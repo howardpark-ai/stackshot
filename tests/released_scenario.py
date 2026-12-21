@@ -334,8 +334,24 @@ def fsnap(): return {i: raw(i) for i in FOREIGN}
 def fsame(s0): return [i for i in s0 if raw(i) != s0[i]]
 ffix(); f0 = fsnap(); p0 = len(pushes())
 try: released_svc.released(surl(7), sha=SIBM[7]); check("refused: a sibling PR with no [released.repos] at all", False)
-except ToolError as e: check("refused: a sibling PR with no [released.repos] at all, saying that none is configured", "pull request URL of this repository" in str(e) and "none is configured" in str(e) and str(e).startswith("Refused:"), str(e))
+except ToolError as e: check("refused: a sibling PR with no [released.repos] at all, saying that none is configured", "this board does not release" in str(e) and "none is configured" in str(e) and str(e).startswith("Refused:"), str(e))
 check("…nothing written", not fsame(f0))
+# client.py says nothing for "this board does not release": the server says it only when it read its own origin and ignores no [released.repos] entry
+def refusal(pr, sha):
+    try: released_svc.released(pr, sha=sha); return ""
+    except ToolError as e: return str(e)
+for name, own, table, pr, sha in (("its own origin was not read", "", None, surl(7), SIBM[7]),
+                                  ("the released repository's entry is ignored (a relative checkout path)", REPO, {SIB: {"checkout": "sib"}}, surl(7), SIBM[7]),
+                                  ("[released.repos] is not a table", REPO, [SIB], surl(7), SIBM[7]),
+                                  ("its origin reads wrong but its checkout knows the merge", "example-owner/wrong", None, PR, M[41])):
+    released_svc._OWN_REPO[:] = [own]
+    if table is not None: _cfg.CFG["released"] = {"repos": table}
+    try:
+        said = refusal(pr, sha)
+        check(f"a refusal the release has to show: {name}", "pull request URL of this repository" in said and "this board does not release" not in said, said)
+    finally:
+        released_svc._OWN_REPO[:] = [REPO]; _cfg.CFG.pop("released", None)
+check("…nothing written by any of them", not fsame(f0))
 _cfg.CFG["released"] = {"repos": {SIB: {"checkout": str(SC)}}}
 try:
     for name, pr, sha, want in (("a repository the table does not list, naming the one it does", "https://github.com/someone-else/other/pull/7", SIBM[7], SIB),

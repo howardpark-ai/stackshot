@@ -167,11 +167,12 @@ that cannot be asked is one "skipped" line and never changes the answer.
     dev_srv.answer = {"items": [], "pr": PR(7)}
     rc, said = run_released()
     check("release: no item on any board: the old line, and the boards it looked on", rc == 0 and f"no open item has a release step for PR {PR(7)} (looked on: main, dev)" in said, (rc, said))
-    refusal = f"Refused: --pr takes a pull request URL of this repository (example-org/board-tool) or of a repository in [released.repos] (none is configured): https://github.com/<owner>/<repo>/pull/<n>, got '{PR(7)}'"
+    refusal = f"Refused: this board does not release acme/widgets: --pr takes a pull request URL of example-org/board-tool or of a repository in [released.repos] (none is configured), got '{PR(7)}'"
+    old = f"Refused: --pr takes a pull request URL of this repository (no origin remote) or of a repository in [released.repos] (none is configured): https://github.com/<owner>/<repo>/pull/<n>, got '{PR(7)}'"
     dev_srv.status, dev_srv.answer = 400, {"error": refusal}
     rc, said = run_released()
     check("release: a board that does not take this repository's PRs gets no line and is not among the boards not asked", rc == 0 and "board dev" not in said and "(looked on: main)" in said and "dev" not in said.split("(not asked: ")[-1] and "board nostore skipped" in said, (rc, said))
-    for status, why in ((400, "Refused: PR #7 has no merge commit given"), (403, refusal)):
+    for status, why in ((400, old), (403, refusal)):
         dev_srv.status, dev_srv.answer = status, {"error": why}
         rc, said = run_released()
         check(f"release: a board that refuses otherwise [{status}] is skipped with its server's own reason, whole", rc == 0 and f"board dev skipped: [{status}] {why}" in said and "dev" in said.split("(not asked: ")[-1], (rc, said))
