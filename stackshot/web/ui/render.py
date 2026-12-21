@@ -28,7 +28,7 @@ from stackshot.web.ui.render_state import (RELEASE_LIST, receiver_type, _NET_ERR
     _when_of, wake_of, wait_date_of, wake_key, HOLD_WHY, clean_anchor_entries, hold_whys, HOLD_AT_MAX, hold_set_of, hold_at, hold_by, new_holds, provision_lag,
     _fact_time, CHECKOUT_WHAT, server_commit, machine_alerts, waits_recycle, held_only_for_recycle, recycle_due, _LANE_KINDS, _STATE_KINDS, list_word, ASK_MAX, ASK_RE,
     ASK_FORM, parse_ask, OPTIONS_MIN, OPTIONS_MAX, OPTION_LABEL_MAX, OPTION_LINE_MAX, _watcher_ask, options_of, open_options, YESNO_OPTIONS, yesno_options, option_lines,
-    confirmed_at, _FRESH_KEY, freshness, ask_of, open_ask, mockup_url, ref_links, draft_head_html, mockup_link, stale_tip, _vtime, id_href, item_href, shown_full, shown,
+    confirmed_at, _FRESH_KEY, freshness, ask_of, open_ask, mockup_url, ref_links, draft_head_html, mockup_link, canvas_line, stale_tip, _vtime, id_href, item_href, shown_full, shown,
     rid, issue_url, rid_full, _page_key, proj_key, proj_top, NO_OUTCOME, outcome_word, _OUTCOME_KEYS, outcome_ui, outcome_of)   # the item and row state helpers (the render_state.py module), under the names this module always had
 from stackshot.web.ui.render_chrome import (_panel_btn, _PANEL_BTN, _PANEL_BTN_CLOSED, _RELOAD_FAB, _TOTOP_LINK, _FAB_PAIR, _top_fold, new_head,
     completed_head, state_fold, _account_title, _viewer_is_admin, _landing, _view, _at, _audit_js, _sessions_ui, _site_title, _AGE_AT, _rendered_line, _panel_frame,

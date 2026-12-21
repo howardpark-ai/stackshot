@@ -25,7 +25,7 @@ def note(gid: str, item: "dict[str, Any] | None" = None) -> str:
         ask = str(meta.get("ask") or "").strip()
         if it.get("status") != "open" or "decision" not in _needs_kinds(meta) or not ask or _LINK.search(ask):
             return ""
-        if str(meta.get("draft") or "").strip() or meta.get("links"):      # a draft and reference links are drawn beside the ask: something to open
+        if str(meta.get("draft") or "").strip() or meta.get("links") or meta.get("canvas"):      # a draft, reference links and the canvas field are drawn beside the ask: something to open
             return ""
         if _canvas.root().is_dir() and _canvas.for_item(gid):      # with no canvas store here no canvas names the item
             return ""

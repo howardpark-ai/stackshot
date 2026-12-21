@@ -507,6 +507,11 @@ runs on every box.
                                 creator when that was a front agent, else the project's -main agent; an item whose contact is no front agent any
                                 more falls to the -main agent too. Without --apply it is a dry run: it lists what it would set and the counts by
                                 rule, and writes nothing. Exit 0 · 1 refused or not reached. (tools/backfill_contact.py is the dry run on a copy.)
+  client.py decision-canvas [--apply]
+                                once, by hand: every open decision whose ask links a canvas of its board gets the canvas field set and the link
+                                taken out of the ask (the Decide part stays); an ask that is no ask without the link, or a canvas that is not on
+                                the board, is listed as manual and left. Without --apply it is a dry run: before and after of each ask, nothing
+                                written. Exit 0 · 1 refused or not reached. (tools/decision_canvas_migrate.py runs it on every board.)
   client.py repoint <from> <to> [--apply]
                                 before a session is retired: hand what open items hold under its name to another listed session: mover, then, needs, observers, the open next lines that name it,
                                 contact, and tell_him when <to> is a front agent. It also lists the settings and project marks that name <from>, which it does not edit. A new holder that is not a
@@ -1282,6 +1287,27 @@ def backfill_contact(argv: list[str], timeout: float = 180.0) -> int:
     print("stackshot: " + ("applied" if apply_ else "dry run (nothing written)") + ": " + ", ".join(f"{k} {v}" for k, v in (d.get("counts") or {}).items()))
     for r in d.get("items") or []:
         print(f"{r.get('item')}  {r.get('rule')}  {r.get('was') or '-'} → {r.get('to') or '-'}  ({r.get('project')})")
+    if apply_:
+        print(f"stackshot: {d.get('written', 0)} item(s) written")
+    return 0
+
+
+DECISION_CANVAS_USAGE = "usage: client.py decision-canvas [--apply]"
+
+
+def decision_canvas(argv: list[str], timeout: float = 180.0) -> int:
+    """By hand: move the canvas link of every open decision from its ask to the canvas field (a dry run unless --apply) → exit 0, 1 refused or not reached."""
+    a = list(argv); apply_ = "--apply" in a
+    a = [x for x in a if x != "--apply"]
+    opt = _opts(a, (), DECISION_CANVAS_USAGE)
+    if opt is None:
+        return 1
+    status, d = post("decision-canvas", {**opt, "apply": apply_}, timeout)
+    if status != 200 or not isinstance(d, dict):
+        print(f"stackshot: decision-canvas not run [{status}] {d.get('error') if isinstance(d, dict) else d}"[:600]); return 1
+    print("stackshot: " + ("applied" if apply_ else "dry run (nothing written)") + ": " + ", ".join(f"{k} {v}" for k, v in (d.get("counts") or {}).items()))
+    for r in d.get("items") or []:
+        print(f"{r.get('item')}  {r.get('state')}  canvas {r.get('canvas')}" + (f"  ({r.get('why')})" if r.get("why") else "") + f"\n  before: {r.get('before')}\n  after:  {r.get('after')}")
     if apply_:
         print(f"stackshot: {d.get('written', 0)} item(s) written")
     return 0
@@ -2362,6 +2388,9 @@ def main(argv: list[str]) -> int:
     if cmd == "backfill-contact":
         try: return backfill_contact(argv[2:])
         except Exception as e: print(f"stackshot: backfill not run ({type(e).__name__}: {str(e)[:160]})"); return 1
+    if cmd == "decision-canvas":
+        try: return decision_canvas(argv[2:])
+        except Exception as e: print(f"stackshot: decision-canvas not run ({type(e).__name__}: {str(e)[:160]})"); return 1
     if cmd == "repoint":
         try: return repoint(argv[2:])
         except Exception as e: print(f"stackshot: items not moved ({type(e).__name__}: {str(e)[:160]})"); return 1

@@ -9,6 +9,7 @@ from stackshot.model import states as _states   # an open item's stored state, o
 from stackshot.model import consent_step as _cstep
 from stackshot.web import consent_words as _cwords   # the consent step's question and options, drawn for a waiting item (consent_step.py)
 from stackshot.model import option_labels as _ol   # the letter an option's label repeats from its badge, dropped on read (option_labels.py)
+from stackshot.model import canvas_field as _cfield   # the canvas of a decision, drawn on one line under its question (canvas_field.py)
 from stackshot.model import ref_links as _reflinks   # the reference links of a decision, drawn as chips beside its ask (ref_links.py)
 from stackshot.model import draft_head as _dhead   # the header facts of a drafted email, drawn above the draft's box (draft_head.py)
 from stackshot.model import item_project as _iproj   # an item's project by its permanent id: the page key read through the id (item_project.py)
@@ -396,6 +397,21 @@ def ref_links(r):
     ls = _reflinks.of(r.get("metadata"))
     if not ls: return ""
     return ' <span class="reflinks">' + "".join(f'<a class="reflink" href="{esc(x["url"])}" target="_blank" rel="noopener">{esc(x["label"])} ↗</a>' for x in ls) + "</span>"
+def canvas_line(r):
+    """The canvas of an open decision (metadata.canvas, model/canvas_field.py) as the one line drawn right under its question: "Canvas <n> · <title>" in the reader's language, a link to the canvas. The words come from the catalog and
+    the title from the canvas record, never from the ask and never from the translator, so the line is the same on every page that draws the ask (the home row, the panel, the item page, the brief). "" when the item holds no canvas,
+    is no open decision, or the board has no record of that canvas (nothing to open). Escaped."""
+    if r.get("status") == "completed" or needs_kind(r) != "call": return ""
+    n = _cfield.of(r.get("metadata"))
+    if not n: return ""
+    from stackshot.service import canvas as _canvas_store
+    from stackshot.web.ui import canvas as _ui_canvas      # at the call: that module reads the store and the sign-in
+    try: rec = _canvas_store.read(n)
+    except Exception: rec = None      # noqa: BLE001  (a record that cannot be read: nothing to open, the page is drawn without the line)
+    if rec is None: return ""
+    title = " ".join(str(rec.get("title") or "").split())
+    label = _t("item.canvas", n=n, title=title) if title else _t("canvas.name", n=n)
+    return f'<span class="askcanvas"><a class="askcanvas-link" href="{esc(_ui_canvas.link(n))}">{esc(label)}</a></span>'
 def draft_head_html(r):
     """The header facts of an item's draft (metadata.draft_head, model/draft_head.py) as one small list above the draft's box: From, To, Cc, Subject, Attachments, in that order, each only when set; "" with none. It holds no <code> and
     sits outside the box, so the page's copy script (which reads the first <code> of the .draft block) takes the body alone. Escaped."""
@@ -409,6 +425,7 @@ def mockup_link(r, shown=""):
     """The "Mockup ↗" link drawn beside an open decision's question (an outside link: a new tab), "" when the item names no mockup, or when `shown`, the question text
     the page draws, already carries that link (the refusal tells a session to put [mockup](url) in the ask, so the chip would sit beside the same link), or when a typed reference link
     (ref_links) already is that mockup: one chip for one link."""
+    if _cfield.of(r.get("metadata")): return ""      # the canvas has its own line under the question (canvas_line): no second chip for it
     u = mockup_url(r)
     if u and u in shown: return ""
     if u and any(x["url"] == u for x in _reflinks.of(r.get("metadata"))): return ""

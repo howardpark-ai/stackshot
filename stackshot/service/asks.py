@@ -20,6 +20,7 @@ from typing import Any
 from fastmcp.exceptions import ToolError
 
 from stackshot.core import config as _cfg
+from stackshot.model import canvas_field as _cf
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import ask_leaves as _askl
@@ -106,6 +107,9 @@ def _gate_ask(ask: str, links: bool = True) -> str:
     """An ask as given → its stored form; the shape refusal whatever the stage. The refusal names the test the ask failed and shows an ask that passes it: the writer's own parts in the form when they are all there, else an example.
     A link to a page the instance lists as too long to decide from is refused first ([ask] refuse_link_prefixes): the shape refusal would hand the link back in the corrected ask.
     `links` False (a script's question, the cold call's ask: a script cannot make a decision page) skips that refusal."""
+    bad = _cf.link_faults(ask=ask)      # a link to a canvas is the `canvas` field's, never the ask's text: refused first, so the shape refusal never hands the link back
+    if bad:
+        raise ToolError(bad[0])
     if links:
         _dg._gate_ask_links(ask)
     if _hooks().parse_ask(ask) is None:
@@ -257,7 +261,7 @@ def _ask_leave(gid: str, why: str, sender: str = "", expect: str = "", moved: st
         back = next((a for a in ([sender.strip()] if sender.strip() else []) + authors if a and not _members.is_member(a)), "")
         shown_opts = _hooks().options_of(item)
         offered = _draft.of(item) and (_draft._offer(meta) or not _draft.owner_steps(item))      # did this ask offer the item's draft (the test draft.settle makes for his pick), read before the take-off changes what is open
-        meta.pop("ask", None); meta.pop("options", None); meta.pop("links", None); meta.pop("idle", None)      # the reference links go with the ask they stood beside
+        meta.pop("ask", None); meta.pop("options", None); meta.pop("links", None); meta.pop("canvas", None); meta.pop("idle", None)      # the reference links go with the ask they stood beside
         _holders._state_end(meta, "your-call")
         _needs_store(meta, _canon_needs([x for x in _needs_of(meta) if x.lower() != "decision"]))
         if back and _handover._then_live(back, meta):

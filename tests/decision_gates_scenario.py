@@ -1146,9 +1146,8 @@ def part_decision_mockup():
                 "https://other.example.invalid/canvas/169", f"http://{BH}/canvas/169", f"https://{BH}.evil.example/canvas/169", f"https://{BH}:8443/canvas/169", f"https://{BH}/canvas/abc",
                 f"https://{BH}/canvas/", f"https://{BH}/canvases/1", f"https://{BH}/x/canvas/1", f"https://{BH}/canvas/12x")), None)
             check("4 canvas: the /mockup/<n> page of a configured host is as before", r1.mockup_hit(SALA) == SALA and r1.mockup_hit(f"https://{BH}/mockup/7") == "", None)
-            refused("4 canvas create: a decision whose description links the board's canvas page and whose ask does not is refused", lambda: mk(description=f"- A new layout, drawn at {CV}\n- Done when picked"), *WANT, CV, "description")
-            out = mk(description=f"- A new layout, drawn at {CV}\n- Done when picked", ask=f"Decide: ship the new layout [mockup]({CV})? · Recommend: yes · Stakes: low · By: Fri")
-            check("4 canvas create: …and one whose ask carries it is accepted", bool(re.match(r"created \w\d+", out)), out[:300])
+            refused("4 canvas create: a decision whose description links the board's canvas page and whose ask does not is refused", lambda: mk(description=f"- A new layout, drawn at {CV}\n- Done when picked"), "Refused", "canvas=169", "description")
+            refused("4 canvas create: …and one whose ask carries the link is refused too, naming the canvas field (the link is no longer typed into the ask)", lambda: mk(description=f"- A new layout, drawn at {CV}\n- Done when picked", ask=f"Decide: ship the new layout [mockup]({CV})? · Recommend: yes · Stakes: low · By: Fri"), "Refused", "canvas=169")
             out = mk(description="- A new layout, drawn at https://other.example.invalid/canvas/169\n- Done when picked", ask=ASK)
             check("4 canvas create: a canvas link of another host needs no link in the ask", bool(re.match(r"created \w\d+", out)), out[:300])
             _inst.BOARD_URL = f"https://{BH}/work"
@@ -1165,7 +1164,7 @@ def part_decision_mockup():
     snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
     for tool in ("create", "update"):
         d = snap[tool]["description"]
-        check(f"3 text: {tool} names the /mockup/<n> page beside the claude.ai artifact page", "claude.ai/artifact/… page, a /mockup/<n> page of the fleet tool's web UI (host set in the instance config), or a /canvas/<n> page of the board itself) puts [mockup]" in d, d[:200])
+        check(f"3 text: {tool} names the /mockup/<n> page beside the claude.ai artifact page", "claude.ai/artifact/… page or a /mockup/<n> page of the fleet tool's web UI, host set in the instance config) puts [mockup]" in d and "A canvas of the board itself is never a link in the ask, an option or a step" in d, d[:200])
         check(f"3 text: {tool} says a decision's mockup link goes in the ask's Decide part", "puts [mockup](<that link>) in the ask's Decide part too, or the write is refused" in d and "Mockup ↗ beside the question" in d, d[:200])
         check(f"3 text: {tool} says a mockup link goes in the ask only and an option holding a link is refused", "goes in the ask only" in d and "markdown link" in d and "http(s) URL" in d and "is refused" in d, d[:200])
         check(f"3 text: {tool} no longer lets the options carry the mockup link", "description, next or options link a mockup" not in d, d[:200])

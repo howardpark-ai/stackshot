@@ -46,6 +46,7 @@ from stackshot.model import nextlines as _nl
 from stackshot.model import next_rules as _nr
 from stackshot.model import owner_steps as _owner_steps
 from stackshot.model import steps as _steps
+from stackshot.service import canvas_arg as _canvas_arg
 from stackshot.service import row_text as _row_text
 from stackshot.model import timeline as _timeline
 from stackshot.model.needs import _canon_needs, _needs_kinds, _needs_sessions
@@ -216,6 +217,7 @@ def create_item(
     ask_by: str = "",
     draft: str = "",
     links: Any = None,
+    canvas: Any = None,
     draft_head: Any = None,
     brief: str = "",
     happened: str = "",
@@ -348,6 +350,7 @@ def create_item(
     brief_txt, _ = fc.call(_gates.gate_brief_args, brief, False, default=("", False))             # the item's brief (brief_text.py): a decision's mover writes it, a create stores it as written
     happened_txt = fc.call(_gates.gate_happened_args, happened, default="")      # the create's timeline sentence (timeline.py)
     draft_txt, _ = fc.call(_gates.gate_draft_args, draft, False, default=("", False))             # the verbatim text the owner pastes elsewhere; a create has no state to guard it by (the guard runs when an update sets your-step)
+    canvas_txt = fc.call(_canvas_arg.gate, canvas, default=None)      # the decision's canvas (canvas_field.py): the number of a canvas of this board, never a link in the ask
     links_txt = fc.call(_gates.gate_links_arg, links, default=None)                               # the reference links (ref_links.py), drawn beside the ask; never in the draft
     head_txt = fc.call(_gates.gate_draft_head_arg, draft_head, default=None)                      # the draft's header facts (draft_head.py), drawn above the box; never in the draft
     for why in _gates.draft_head_faults(head_txt, bool(draft_txt), links_txt or []):
@@ -389,6 +392,8 @@ def create_item(
         meta["draft"] = draft_txt
     if links_txt:
         meta["links"] = links_txt
+    if canvas_txt:
+        meta["canvas"] = canvas_txt
     if head_txt:
         meta["draft_head"] = head_txt
     if brief_txt:

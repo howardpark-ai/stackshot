@@ -127,7 +127,7 @@ def _ask_of(gid: str) -> str:
         from stackshot.service.store import _load
         it = _load(gid)
         meta = it.get("metadata") or {}
-        return "\n".join(str(x) for x in (meta.get("ask"), meta.get("brief"), it.get("description"), meta.get("next")) if x)
+        return _canvas.field_lead(meta, "\n".join(str(x) for x in (meta.get("ask"), meta.get("brief"), it.get("description"), meta.get("next")) if x))
     except Exception:      # noqa: BLE001  (an item that cannot be read: the newest canvas leads)
         return ""
 

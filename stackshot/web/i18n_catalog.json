@@ -704,6 +704,7 @@
   "item.no_open_steps": "no open steps",
   "item.none": "none",
   "item.ask": "Ask",
+  "item.canvas": "Canvas {n} · {title}",
   "item.ask.decide": "Decide",
   "item.ask.recommend": "Recommend",
   "item.ask.stakes": "Stakes",

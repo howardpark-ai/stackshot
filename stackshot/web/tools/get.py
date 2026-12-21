@@ -22,6 +22,7 @@ from stackshot.model import item_project as _ip
 from stackshot.model import member_gates as _mgates
 from stackshot.model import draft_head as _draft_head
 from stackshot.model import consent as _consent
+from stackshot.model import canvas_field as _cfield
 from stackshot.model import ref_links as _ref_links
 from stackshot.model import model as _model
 from stackshot.model import said as _said
@@ -159,6 +160,8 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
         ls_ = _ref_links.of(item.get("metadata"))    # the reference links the card shows beside the ask, label: url, one per line
         if ls_:
             out.append("links:\n" + "\n".join(f"{x['label']}: {x['url']}" for x in ls_))
+        if (cv_ := _cfield.of(item.get("metadata"))):      # the decision's canvas, drawn under the question: its number as stored (the board writes the line in the reader's language)
+            out.append(f"canvas: {cv_}")
         dh_ = _draft_head.of(item.get("metadata")) if _draft.of(item) else {}    # the draft's header facts, shown above its box and never copied, one per line
         if dh_:
             rows_ = [f"{k}: {', '.join(dh_[k]) if isinstance(dh_[k], list) else dh_[k]}" for k in (*_draft_head.LINES, "attachments") if dh_.get(k)]

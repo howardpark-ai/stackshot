@@ -169,6 +169,13 @@ def asked_numbers(ask: str | None, own: str | None = None) -> list[int]:
     return out
 
 
+def field_lead(meta: dict[str, Any] | None, text: str | None) -> str:
+    """`text` (the item's own words, the `ask` of for_item) with the canvas the item's `canvas` field names put first as this board's bare address, so that canvas leads: the field is the link the ask no longer carries."""
+    from stackshot.model import canvas_field as _cf
+    n = _cf.of(meta)
+    return (f"/canvas/{n}\n" if n else "") + (text or "")
+
+
 def for_item(gid: str, ask: str | None = None, linked: bool = False) -> list[dict[str, Any]]:
     """The records of the canvases the item `gid` (a store id) is shown with, newest (highest number) first: every canvas that has a current page and names the item, whatever the item's state;
     empty when there is none. With the item's `ask` text, the canvas it links (the first link that names the item) comes first, so a later page that only links the item never replaces it; an ask

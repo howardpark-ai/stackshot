@@ -127,10 +127,9 @@ subscription or payment plan ("the hosting plan renewal"), a software package ("
 ("the design system rollout", "the spec change") name no design and need none.
 A decision
 to change wording quotes the current and the proposed text, labeled before and after, in the description or the
-options' lines. A needs=decision item whose description or next links a mockup (a https://claude.ai/artifact/… page,
-a /mockup/<n> page of the fleet tool's web UI (host set in the instance config), or a /canvas/<n> page of the board itself) puts [mockup](<that link>) in the
+options' lines. A needs=decision item whose description or next links a mockup (a https://claude.ai/artifact/… page or a /mockup/<n> page of the fleet tool's web UI, host set in the instance config) puts [mockup](<that link>) in the
 ask's Decide part too, or the write is refused: the home row and the item page show it as Mockup ↗ beside the
-question. A mockup link goes in the ask only: an option label or line holding a markdown link or an http(s) URL is
+question. A canvas of the board itself is never a link in the ask, an option or a step (the write is refused, naming canvas): pass canvas=<number> and the board draws "Canvas <n> · <title>" on its own line right under the question, in the reader's language. A mockup link goes in the ask only: an option label or line holding a markdown link or an http(s) URL is
 refused. A link's address counts toward the ask's character limit, a mockup link too: keep the words short. The link in an ask is a short decision page made for it (an artifact, a document, or a mockup page of the web UI)
 with the decision, its choices and what is at stake on it, never a long project or notes page: where the instance lists
 such pages, an ask that links one is refused when the write sets it, and so is an option that links one (an option holds no link: the short link goes in the ask's Decide part). options: for a pick between alternatives, one per line, {{OPT_FORM}}; the ask's Recommend
@@ -292,6 +291,11 @@ The reference links of a decision (the Gmail draft, canvas, page or mockup to op
 draft text: the card shows these as clickable chips beside the ask. links=[] (or "none") removes them; a write that does not pass links keeps the stored ones. Adding links to a standing ask that had none, with no other change to the ask, the options or the draft, keeps the ask on his move. A write that replaces or removes a link
 while the item stands on his move counts as changing its question: the server takes the whole question off his move in that call (the ask, its options and the links, the ones just written too, go; `decision` leaves needs; the item goes back to its author), so write replaced links together with the ask and its options in one call.
 A Gmail link is refused when it is one Gmail answers with a 404: an address that holds `compose=r-` (that is the API draft id) or the email address in the path (`https://mail.google.com/mail/u/<email address>/#...`). The forms that open: `https://mail.google.com/mail/?authuser=<email address>#drafts/<message id>` for a draft and `https://mail.google.com/mail/?authuser=<email address>#all/<thread id>` for a thread (a numeric account index, `/mail/u/0/#all/<thread id>`, opens too).
+
+## param CANVAS
+The canvas of a decision: the number of a canvas of this board (the number the canvas tool returned), canvas=12. The board draws it on one line of its own right under the question, as "Canvas 12 · <the canvas's title>" in the reader's language (the title is read from the canvas, never
+translated), on the item page, the home row, the brief and the panel. Never write the canvas as a link or a number in the ask, an option or a step: a markdown link to a /canvas/<n> address there is refused, naming this field, and the ask's character limit no longer counts it. The number must be
+a canvas of this board, or the write is refused. A write that does not pass canvas keeps the stored one; canvas="none" or 0, or update clear_canvas=true, removes it; an answer, a clear_ask and a close drop it with the ask. Setting only canvas does not take the ask off his move.
 
 ## param DRAFT
 The text exactly as it is to be pasted. A link goes in `links`, never on a line of its own in the draft: a save that changes the draft is Refused when it holds a link line (a line that is a URL, a markdown link or a short "Label: https://...", with a bullet, number, bold or angle brackets around it allowed), and the refusal names `links`.

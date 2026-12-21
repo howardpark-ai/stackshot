@@ -43,6 +43,7 @@ from stackshot.service import catches as _catches
 from stackshot.service import consent_cross as _consent_cross
 from stackshot.service import consent_end as _consent_end
 from stackshot.service import consent_twin as _consent_twin
+from stackshot.service import canvas_migrate as _canvas_migrate
 from stackshot.service import contacts as _contacts
 from stackshot.service import event_waits as _evwaits
 from stackshot.web import stopping as _stopping
@@ -282,6 +283,11 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
     if what == "backfill-contact":   # every open item without a live contact gets one (client.py backfill-contact [--dry-run]); a dry run unless the body says apply
         try:
             return 200, _contacts._contact_backfill(dry=body.get("apply") is not True)
+        except ToolError as e:
+            return 400, {"error": str(e)}
+    if what == "decision-canvas":   # every open decision's canvas link moves from its ask to the canvas field (client.py decision-canvas [--apply]); a dry run unless the body says apply
+        try:
+            return 200, _canvas_migrate.run(dry=body.get("apply") is not True)
         except ToolError as e:
             return 400, {"error": str(e)}
     if what == "repoint":       # what open items hold under a leaving session's name goes to another (client.py repoint FROM TO); a dry run unless the body says apply
