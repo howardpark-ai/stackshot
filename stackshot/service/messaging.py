@@ -51,6 +51,7 @@ from stackshot.projects import projects as _prj
 from stackshot.router import router as _router
 from stackshot.router import router_live as _router_live
 from stackshot.router import routing as _routing
+from stackshot.service import agent_keys as _agent_keys
 from stackshot.service import agent_names as _agent_names
 from stackshot.service import background_want as _want
 from stackshot.service import front_turn as _front_turn
@@ -531,9 +532,9 @@ _MSG_ID_SHAPE = re.compile(r"m-[0-9a-f]{8}")
 
 
 def _id_fields() -> dict[str, str]:
-    """The `id` (and `reply_to`) a message-log row of the running call carries; {} outside a call (a row written by the router's own pass)."""
-    mid, rt = _MSG_ID.get(), _REPLY_TO.get()
-    return {**({"id": mid} if mid else {}), **({"reply_to": rt} if mid and rt else {})}
+    """The `id` (and `reply_to`) a message-log row of the running call carries, and `verified`, the agent the call's key proves (service/agent_keys.py) when it has one; {} outside a call (a row written by the router's own pass)."""
+    mid, rt, proven = _MSG_ID.get(), _REPLY_TO.get(), _agent_keys.verified()
+    return {**({"id": mid} if mid else {}), **({"reply_to": rt} if mid and rt else {}), **({"verified": proven} if proven else {})}
 
 
 _NOTES: "contextvars.ContextVar[list[str] | None]" = contextvars.ContextVar("message_notes", default=None)
