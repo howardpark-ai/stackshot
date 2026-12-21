@@ -1026,8 +1026,7 @@ with sync_playwright() as p:
         pg.click("#panel-open"); pg.mouse.move(600, 400); pg.wait_for_timeout(500)
         check(f"{tag}: a click on the button unpins it in this page view", closed(pg))
         m0 = pg.evaluate(RECT, "main#top"); w0 = m0[2] - m0[0]
-        vw1 = pg.evaluate(WIDE)[1]; want0 = min(vw1 - 32, 1600)      # the window's width less a scrollbar, if the page has one
-        check(f"{tag}: the main column is {want0} px (the screen less the page's 32 px, and a scrollbar if any; its cap is 1600)", abs(w0 - want0) < 1 and 1408 - 16 <= w0 <= 1409, (w0, vw1))
+        check(f"{tag}: the main column is 1408 px (the screen less the page's 32 px; overlay scrollbars reserve no room; its cap is 1600)", abs(w0 - 1408) < 1, w0)
         check(f"{tag}: closed, the button is where it was pinned", BT() == bt0, (BT(), bt0))
         hb = pg.evaluate(RECT, "header.top")[3]
         pg.mouse.move(1436, 500); pg.wait_for_timeout(350)       # the strip along the right edge

@@ -11,7 +11,7 @@ network beyond this machine), and a second server on another port, which is anot
   - the frame sent to /ui/logout, and the page's own tab sent there, sign nobody out;
   - a reload and a board address inside the frame: what they show is printed; neither writes anything nor sends the browser to sign in;
   - a page on another origin cannot frame it;
-  - the item page and the item brief page use a PC window's width (1152 and 1440 px: the column up to 1600 px, the canvas frame wider than 900 px on the brief page, the header and the item box on the same edges) and a phone's as before;
+  - the item page and the item brief page use a PC window's width (1152 and 1440 px: the column the window less the scrollbar's room and 32 px, up to 1600 px, the canvas frame wider than 900 px on the brief page, the header and the item box on the same edges) and a phone's as before;
   - a page of `data-tip` spans gets the shared tooltip, which opens on a click, never on hover alone, and closes on a second click, a click outside or Esc, inside the screen; a page with no link color
     gets the default one.
 
@@ -365,18 +365,20 @@ def run(br):
         box = lambda q: p.evaluate("q => { const r = document.querySelector(q).getBoundingClientRect(); return [r.left, r.right, r.width] }", q)
         # the sticky header is a full-bleed bar (margin -16px, padding 16px), so its content box, not its border box, is what lines up with the item box
         inner = lambda q: p.evaluate("q => { const e = document.querySelector(q), r = e.getBoundingClientRect(), s = getComputedStyle(e), l = r.left + parseFloat(s.paddingLeft) + parseFloat(s.borderLeftWidth), rt = r.right - parseFloat(s.paddingRight) - parseFloat(s.borderRightWidth); return [l, rt, rt - l] }", q)
-        got = {"main": box("main#top"), "head": inner("header.top"), "frame": box(".bcanvas>iframe"), "scroll": p.evaluate("() => document.documentElement.scrollWidth"), "client": p.evaluate("() => document.documentElement.clientWidth")}
+        got = {"main": box("main#top"), "head": inner("header.top"), "frame": box(".bcanvas>iframe"), "scroll": p.evaluate("() => document.documentElement.scrollWidth"), "room": p.evaluate("() => document.documentElement.getBoundingClientRect().width")}
         if path.endswith("/brief"): got["item"] = box("#brief-page>.bitem")
         shot(p, f"05-wide-{path.split('/')[-1]}-{w}"); c.close(); return got
-    for w, main_min, main_max, frame_min in ((1152, 1080, 1121, 900), (1440, None, None, 1100)):
+    # the column is cut from the root element's box ("room"): the window less the classic scrollbar's 15 px that the stylesheet reserves (scrollbar-gutter: stable; this launch hides
+    # its scrollbars but the gutter stays, and documentElement.clientWidth counts only a drawn scrollbar, so it reads the whole window), less the page's 16 px each side, up to 1600 px;
+    # the room is within 17 px (a Windows scrollbar) of the window, so the column is still the window's
+    column = lambda g, w: w - 17 <= g["room"] <= w and abs(g["main"][2] - min(g["room"] - 32, 1600)) <= 1
+    for w, frame_min in ((1152, 900), (1440, 1100)):
         g = wide("/items/a1/brief", w)
-        if main_min is None: main_min = main_max = min(g["client"] - 32, 1600); main_min -= 1; main_max += 1   # a classic scrollbar (15 px) takes from the window the column is cut from
-        check(f"wide brief page {w}: the column is the window's width up to 1600 px ({g['main'][2]:.0f})", main_min <= g["main"][2] <= main_max, g)
+        check(f"wide brief page {w}: the column is the window's width less the scrollbar's room and 32 px, up to 1600 px ({g['main'][2]:.0f})", column(g, w), g)
         check(f"wide brief page {w}: the canvas frame is wider than {frame_min} px ({g['frame'][2]:.0f})", g["frame"][2] > frame_min, g)
         check(f"wide brief page {w}: the header's content and the item box share their left and right edges", abs(g["head"][0] - g["item"][0]) < 1.5 and abs(g["head"][1] - g["item"][1]) < 1.5, g)
         g = wide("/items/a1", w)
-        if w == 1440: main_min = main_max = min(g["client"] - 32, 1600); main_min -= 1; main_max += 1
-        check(f"wide item page {w}: the column is the window's width up to 1600 px ({g['main'][2]:.0f})", main_min <= g["main"][2] <= main_max, g)
+        check(f"wide item page {w}: the column is the window's width less the scrollbar's room and 32 px, up to 1600 px ({g['main'][2]:.0f})", column(g, w), g)
         check(f"wide item page {w}: the canvas frame is wider than 760 px, as the item's main column allows ({g['frame'][2]:.0f})", g["frame"][2] > 760, g)
     for path in ("/items/a1/brief", "/items/a1"):
         g = wide(path, 390)
