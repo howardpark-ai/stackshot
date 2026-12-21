@@ -819,4 +819,187 @@ projects/app-two (and below them, not a completed item or another page), the age
     sys.exit(1 if fails else 0)
 
 
-_parts.main(__file__, "agent_views", [("agent_live_view", part_agent_live_view, []), ("agent_one_board", part_agent_one_board, []), ("agent_surface", part_agent_surface, []), ("leftover_report", part_leftover_report, [])])
+def part_agent_move():
+    """Scenario test: `agent_move` moves an agent's entry from a project of this board to a project of another board (or of this one), and nothing about the agent but its board changes.
+
+Two real boards (this board and a second in its boards_dir). The second board's step runs as that board's own tools/project.py child, as it does in production.
+
+  1  dry run      writes nothing on either record; the plan says where the agent goes
+  2  apply        a front agent moves: name, front flag, mandate, role and surface are the same on the target as they were on the source; the source lists none; one board lists the name (the one-board check
+                  does not refuse the move's own add, and still refuses a second add of the name elsewhere); the roster answers the new board
+  3  same board   a move to another project of this board; and a back agent keeps its role and mandate
+  4  refusals     an unknown agent (404), a project that does not exist (404, source or target), a target that already lists the name (409), a name a third board lists (409), an agent a board field names (409),
+                  a non-form web call (403): each writes nothing
+  5  second write the source step fails after the target was written: the target's add is taken back and the error says nothing changed; when the undo fails too the error says the name is on BOTH boards, with the commands
+
+    tests/run-suite agent_views        -> exit 0 / 1"""
+    import json, os, re, sys, pathlib, logging
+    SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+    import _scratch, _instance
+    tmp = _scratch.mkdtemp(prefix="agentmove-"); T = pathlib.Path(tmp)       # removed, and locked while this runs, by _scratch
+    os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()
+    base = _instance.apply(_instance.base_toml(), owner=True)
+    base = base.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in base
+
+    def toml_of(root, extra=""):
+        t = base
+        for key, val in (("repo", root), ("store", f"{root}/store"), ("markdown", f"{root}/board.md"), ("brain", f"{root}/brain"),
+                         ("state", f"{root}/state"), ("secrets", f"{root}/secrets"), ("project_touch", f"{root}/touch"), ("rules", f"{root}/RULES.md"), ("timezone", "Asia/Dubai")):
+            t, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', t); assert n == 1, key
+        t, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', t); assert n == 1
+        return t + extra
+
+    main = T / "main"; dev = T / "boards/dev"; third = T / "boards/third"
+    for root in (main, dev, third):
+        for d in ("store/a", "state", "brain/projects", "secrets", "touch"): (root / d).mkdir(parents=True)
+        (root / "store/next-id").write_text("10"); (root / "store/anchors.json").write_text("{}")
+    (main / "stackshot.toml").write_text(toml_of(main, f'\n[board_create]\nboards_dir = "{T / "boards"}"\nmembers_file = "{T / "members/members.json"}"\n'), encoding="utf-8")
+    (dev / "stackshot.toml").write_text(toml_of(dev), encoding="utf-8"); (third / "stackshot.toml").write_text(toml_of(third), encoding="utf-8")
+    (main / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+    (T / "fleet/a").mkdir(parents=True); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"})); (T / "fleet/a/sessions.json").write_text("{}")
+    os.environ.update(STACKSHOT_CONFIG=str(main / "stackshot.toml"), STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=str(T / "fleet"), STACKSHOT_SALA=str(T / "no-such-sala")); os.environ.pop("STACKSHOT_URL", None)
+
+    sys.path.insert(0, STACK); logging.disable(logging.INFO)
+    fails = []; ran = []
+    def check(name, cond, got=None):
+        ran.append(name)
+        if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
+
+    from stackshot.core import boards
+    from stackshot.projects import pages as p
+    from stackshot.projects import project_registry as pr
+    from stackshot.projects import project_verbs as pv
+    from stackshot.service import projects as svc
+    p.cmd_registry(quiet=True)
+    DEVCFG = str(dev / "stackshot.toml"); THIRDCFG = str(third / "stackshot.toml")
+    RECORD = main / "store/project-record.json"; DREC = dev / "store/project-record.json"; TREC = third / "store/project-record.json"
+    def err(fn):
+        try: fn(); return None, ""
+        except pv.VerbError as e: return e.status, str(e)
+    PID = {}                       # label -> (store, project id)
+    def agents_of(rec, key):
+        store, pid = PID[key]
+        return pv._record_agents(store, pid) or {}
+    def cli(cfg, *argv):
+        rc, out, e = pv.project_cli(cfg, ["--by", "t", *argv]); return rc, out, e
+    def snap(): return (RECORD.read_bytes() if RECORD.exists() else b"", DREC.read_bytes() if DREC.exists() else b"", TREC.read_bytes() if TREC.exists() else b"")
+
+    FRONT, BACK, MAND = "home-mine-main", "home-mine-back", "talks with him"
+    MAINSTORE, DEVSTORE, THIRDSTORE = main / "store", dev / "store", third / "store"
+    for nm in ("home-mine", "home-twin"): PID[nm] = (MAINSTORE, pv.create(nm, "home", io=None)["project"])
+    for cfg, nm, st_ in ((DEVCFG, "home-dev", DEVSTORE), (THIRDCFG, "home-third", THIRDSTORE)):
+        rc, out, e = cli(cfg, "--json", "create", nm, "--scope", "home", "--page", f"projects/{nm}"); check(f"setup: {nm} created by its own tool", rc == 0, (rc, out[-200:], e[-300:]))
+        PID[nm] = (st_, json.loads(out)["project"])
+    pv.agent_add("home-mine", FRONT, True, MAND); pv.agent_add("home-mine", BACK, False, "builds", role="builder")
+    before_ent = agents_of(RECORD, "home-mine")[FRONT]
+    ros0 = pr.roster_build()
+    check("setup: the roster answers this board for the front agent", ros0.board_of(FRONT) is not None, ros0.board_of(FRONT))
+
+    # ---- 1. dry run
+    snap0 = snap()
+    r = pv.agent_move("home-mine", FRONT, "home-dev", to_config=DEVCFG, by="t", dry=True)
+    check("1: the dry run answers a plan and moved is false", r["dry"] is True and r["moved"] is False and r["name"] == FRONT and r["front"] is True and r["to"]["project"] == PID["home-dev"][1], r)
+    check("1: …and writes nothing on any record", snap() == snap0)
+
+    # ---- 4. refusals (before the real move: each writes nothing)
+    cases = [("unknown agent", lambda: pv.agent_move("home-mine", "home-mine-nobody", "home-dev", to_config=DEVCFG, by="t"), 404),
+             ("unknown source project", lambda: pv.agent_move("no-such-project", FRONT, "home-dev", to_config=DEVCFG, by="t"), 404),
+             ("unknown target project", lambda: pv.agent_move("home-mine", FRONT, "no-such-project", to_config=DEVCFG, by="t"), 404),
+             ("empty target", lambda: pv.agent_move("home-mine", FRONT, "", to_config=DEVCFG, by="t"), 400)]
+    for label, fn, want in cases:
+        st, msg = err(fn); check(f"4: {label} is refused with {want}", st == want, (st, msg)); check(f"4: …{label}: nothing was written", snap() == snap0)
+    rc, out, e = cli(THIRDCFG, "agent-add", "home-third", "home-third-other", "--back", "--mandate=holds it")
+    check("4: setup: the third board lists a name", rc == 0, (rc, e[-300:]))
+    pv.agent_add("home-mine", "home-mine-moved", False, "x")
+    snap1 = snap()
+    pv.agent_retire("home-mine", "home-mine-moved"); snap1 = snap()
+    rc, out, e = cli(DEVCFG, "agent-add", "home-dev", BACK, "--back", "--mandate=holds it too")
+    check("4: setup: the target lists the name already", rc == 0, (rc, e[-300:]))
+    snap1 = snap()
+    st, msg = err(lambda: pv.agent_move("home-mine", BACK, "home-dev", to_config=DEVCFG, by="t"))
+    check("4: a target that lists the name is refused (409), and nothing is written", st == 409 and "already listed" in msg and snap() == snap1, (st, msg))
+    rc, out, e = cli(THIRDCFG, "agent-add", "home-third", BACK, "--back", "--mandate=a third listing", "--moving-from", str(main / "stackshot.toml"))
+    check("4: setup: a third board lists the name too (an inconsistent state, written past the check)", rc == 0, (rc, e[-300:]))
+    snap1 = snap()
+    st, msg = err(lambda: pv.agent_move("home-mine", BACK, "home-dev", to_config=DEVCFG, by="t"))
+    check("4: a name a third board lists is refused (409): a move leaves no second board", st == 409 and snap() == snap1, (st, msg))
+    cli(THIRDCFG, "agent-retire", "home-third", BACK, "--no-archive"); snap1 = snap()
+    cli(DEVCFG, "agent-retire", "home-dev", BACK, "--no-archive"); snap1 = snap()
+    rc, out, e = cli(str(main / "stackshot.toml"), "board-set", "front", FRONT)
+    st, msg = err(lambda: pv.agent_move("home-mine", FRONT, "home-dev", to_config=DEVCFG, by="t"))
+    check("4: an agent a board field names is refused (409) with the fix", rc == 0 and st == 409 and "board-set" in msg, (rc, st, msg))
+    cli(str(main / "stackshot.toml"), "board-set", "front", ""); snap1 = snap()
+    check("4: …nothing was written by the refused moves", agents_of(DREC, "home-dev") == {} and FRONT in agents_of(RECORD, "home-mine"))
+
+    # ---- 2. apply
+    r = pv.agent_move("home-mine", FRONT, "home-dev", to_config=DEVCFG, by="t")
+    now_ent = agents_of(DREC, "home-dev").get(FRONT)
+    check("2: the move is done and read back", r["moved"] is True and r["changed"] is True and r["readback"] == {"target": "ok", "source": "ok"}, r)
+    check("2: the entry is on the target with the same front flag and mandate line", bool(now_ent) and now_ent.get("mandate_line") == before_ent.get("mandate_line") == MAND and now_ent.get("role") == before_ent.get("role"), (now_ent, before_ent))
+    check("2: …and none is left on the source (its other agent stays)", FRONT not in agents_of(RECORD, "home-mine") and BACK in agents_of(RECORD, "home-mine"), agents_of(RECORD, "home-mine"))
+    check("2: the name is on exactly one board", boards.one_board_refusal(FRONT) != "" and r["name"] == FRONT, boards.one_board_refusal(FRONT))
+    (dev / "state" / boards.ROLES_FILE).write_text(json.dumps({"sessions": {FRONT: {"role": "front", "project": "projects/home-dev"}}}))     # what the target board's own server publishes at its next sync (the roster reads other boards' agents from it)
+    ros1 = pr.roster_build()
+    check("2: the roster answers the target board for the name, not this one", ros1.board_of(FRONT) is not None and ros1.board_of(FRONT) != ros0.board_of(FRONT), (ros0.board_of(FRONT), ros1.board_of(FRONT)))
+    st, msg = err(lambda: pv.agent_add("home-mine", FRONT, True, MAND))
+    check("2: a plain add of the name on this board is refused again (one board)", st == 409, (st, msg))
+    st, msg = err(lambda: pv.agent_move("home-mine", FRONT, "home-dev", to_config=DEVCFG, by="t"))
+    check("2: a repeat of the move says the agent is not listed there any more (404)", st == 404, (st, msg))
+
+    # ---- 3. same board, a back agent
+    r = pv.agent_move("home-mine", BACK, "home-twin", by="t")
+    ent = agents_of(RECORD, "home-twin").get(BACK)
+    check("3: a back agent moves to another project of this board, role and mandate kept", r["moved"] is True and bool(ent) and ent.get("mandate_line") == "builds" and ent.get("role") == "builder" and BACK not in agents_of(RECORD, "home-mine"), (r, ent))
+
+    # ---- 5. a failed second write
+    pv.agent_add("home-twin", "home-mine-late", False, "late"); snap2 = snap()
+    real = pv.agent_retire
+    def failing_retire(*a, **k):
+        if k.get("dry"): return real(*a, **k)
+        raise pv.VerbError(500, "the source record could not be written")
+    pv.agent_retire = failing_retire
+    try:
+        st, msg = err(lambda: pv.agent_move("home-twin", "home-mine-late", "home-dev", to_config=DEVCFG, by="t"))
+    finally:
+        pv.agent_retire = real
+    check("5: a failed source step is told, the target's add taken back, and nothing changed", st == 500 and "source record could not be written" in msg and "nothing changed" in msg and "home-mine-late" not in agents_of(DREC, "home-dev") and "home-mine-late" in agents_of(RECORD, "home-twin"), (st, msg))
+    def runner_no_undo(cfg, argv):
+        if "agent-retire" in argv: return 1, "", "project agent-retire: [500] disk full"
+        return pv.project_cli(cfg, argv)
+    pv.agent_retire = failing_retire
+    try:
+        st, msg = err(lambda: pv.agent_move("home-twin", "home-mine-late", "home-dev", to_config=DEVCFG, by="t", runner=runner_no_undo))
+    finally:
+        pv.agent_retire = real
+    check("5: when the undo fails too the error says BOTH boards and the commands that finish it", st == 502 and "BOTH boards" in msg and "agent-retire" in msg and "disk full" in msg, (st, msg))
+    check("5: …and that is what stands: listed on both", "home-mine-late" in agents_of(DREC, "home-dev") and "home-mine-late" in agents_of(RECORD, "home-twin"))
+    cli(DEVCFG, "agent-retire", "home-dev", "home-mine-late", "--no-archive")
+    check("5: the hand command (agent-retire --no-archive on the target) leaves one board", "home-mine-late" not in agents_of(DREC, "home-dev"))
+    r = pv.agent_move("home-twin", "home-mine-late", "home-dev", to_config=DEVCFG, by="t")
+    check("5: after that the move goes through", r["moved"] is True and "home-mine-late" in agents_of(DREC, "home-dev") and "home-mine-late" not in agents_of(RECORD, "home-twin"), r)
+
+    # ---- 4b. the web gate
+    snap3 = snap()
+    st, out = svc._project_agent_move("box-a", {"project": "home-dev", "name": "home-mine-late", "to_project": "home-twin", "sender": "someone"})
+    check("4: a non-form web call is refused (403) with the form text, nothing written", st == 403 and out["error"] == pv.MOVE_NOT_FORM and snap() == snap3, (st, out))
+    st, out = svc._project_agent_move("box-a", {"project": "home-dev"})
+    check("4: a web call with no name is a 400", st == 400, (st, out))
+    fields, bad = pv.move_fields("k", {"project": "a", "name": "b-c", "to_project": "d", "to_board": "dev", "sender": "k-x"}, lambda m, s: True)
+    check("4: the gate's names for a form call", bad is None and fields == ("a", "b-c", "d", "dev", "k-x"), (fields, bad))
+
+    # ---- one real command line
+    rc, out, e = cli(str(main / "stackshot.toml"), "agent-add", "home-mine", "home-mine-cli", "--front", "--mandate=cli front")
+    check("setup: cli add", rc == 0, (rc, e[-300:]))
+    cmd = [sys.executable, "-m", "stackshot.tools.project", "--json", "agent-move", "home-mine-cli", "--from", "home-mine", "--to", "home-dev", "--from-board", str(main / "stackshot.toml"), "--to-board", DEVCFG]
+    import subprocess
+    r = subprocess.run(cmd, capture_output=True, text=True, cwd=STACK, timeout=300, env=dict(os.environ))
+    got = json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else {}
+    check("cli: agent-move --from --to --to-board moves it, exit 0, read back ok", r.returncode == 0 and got.get("moved") is True and "home-mine-cli" in agents_of(DREC, "home-dev") and "home-mine-cli" not in agents_of(RECORD, "home-mine"), (r.returncode, r.stdout[-300:], r.stderr[-400:]))
+    r = subprocess.run(cmd[:4] + ["agent-move", "home-mine-cli", "--from", "home-dev", "--to", "home-mine", "--from-board", DEVCFG, "--to-board", str(main / "stackshot.toml")], capture_output=True, text=True, cwd=STACK, timeout=300, env=dict(os.environ))
+    check("cli: and back again (the other direction), exit 0", r.returncode == 0 and "home-mine-cli" in agents_of(RECORD, "home-mine") and "home-mine-cli" not in agents_of(DREC, "home-dev"), (r.returncode, r.stdout[-300:], r.stderr[-400:]))
+
+    print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+    sys.stdout.flush(); os._exit(1 if fails else 0)
+
+
+_parts.main(__file__, "agent_views", [("agent_live_view", part_agent_live_view, []), ("agent_one_board", part_agent_one_board, []), ("agent_move", part_agent_move, []), ("agent_surface", part_agent_surface, []), ("leftover_report", part_leftover_report, [])])

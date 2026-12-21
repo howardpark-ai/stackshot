@@ -222,6 +222,14 @@ runs on every box.
                                 next change writes it), "retired" that the page gets no copy of the record (a shared brain, or [pages] copy_project_lines off). Refused, reason on stderr, exit 1: 404 unknown project · 400 a
                                 missing field, a bad name, an ambiguous slug, a page that is not a hub · 403 not the form · 409 "a rename or retire of
                                 <page> is in progress; try again" · 503 the record cannot be written.
+  client.py post project-agent-move <project> <name> <to_project> [--to-board <board>] [--sender <label>]
+                                an agent's entry moves from <project> of this board to <to_project> of the board <to-board> names (a board's name as the
+                                roster calls it; leave it out for another project of this board): the same name, front flag, mandate line, role and surface, none left
+                                on <project>. The target board is written first, then the entry is taken off <project>; a failed second step takes the first back, or
+                                the error says the name is on both boards and the commands that finish it. Same gate as post project-agent-retire (--sender is the label of
+                                the key whose pass the call carries, or starts with it and a `-`, else 403). Prints the server's JSON, exit 0: {"moved": true, "name", "front",
+                                "mandate", "from", "to", "readback", "lines"}. Refused, reason on stderr, exit 1: 400 a missing field or bad name · 403 not the form ·
+                                404 unknown project, agent or board · 409 the target lists the name, a board field names the agent, a move is running · 502 a step failed.
   client.py post for-you-seen --id <row id | all> --sender <label>
                                 the web server's write on the For you list (the fleet tool's web server): mark a row (or every row) seen. It is refused (403)
                                 unless the call carries a pass of an approved caller key
@@ -571,6 +579,6 @@ The server's address: $STACKSHOT_URL, else <secrets>/client.url (one line), else
 Who the call is from: this machine's token (<secrets>/client.token), unless $STACKSHOT_CLIENT_PASS holds a value: then that value goes as the
 Bearer of every call to this machine's own board instead, and the token file is not read. A call to another board sends that board's pass, $STACKSHOT_CLIENT_PASS_<BOARD>, when it holds a value, else that board's token; $STACKSHOT_CLIENT_PASS never goes there. A caller with a key of its own (docs/client-contract.md, *A caller's
 own key*) trades a signed claim at POST /keys/pass for a pass (ssp_...) and sets the variable for the New session form's calls (post project-agent,
-project-agent-rename, project-agent-retire) only. The client sends the value as it is; the server decides what a pass opens, and refuses what it does not.
+project-agent-rename, project-agent-retire, project-agent-move) only. The client sends the value as it is; the server decides what a pass opens, and refuses what it does not.
 An unset or empty variable changes nothing. The value is never printed, logged or written to a file, and no error text of this client repeats it.
 The machine's fetcher is puller.py, next to this file.

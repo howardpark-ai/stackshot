@@ -451,16 +451,28 @@ def live_holder(keys: list[str], now: float | None = None) -> tuple[str, str] | 
     return (board_name_of(got[0][0]), got[0][1]) if got else None
 
 
-def other_board_of(name: str) -> tuple[str, str] | None:
+def store_of_config(config: str) -> Path | None:
+    """The `[paths] store` of the board whose stackshot.toml is `config`, or None when the file cannot be read or names none. Never raises."""
+    try:
+        v = (_cfg.read(Path(config)).get("paths") or {}).get("store")
+        return Path(os.path.expanduser(str(v))) if v else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def other_board_of(name: str, skip_stores: tuple[Path, ...] = ()) -> tuple[str, str] | None:
     """(board name, project label) of the project of another board that lists the agent `name` (matched without case), or None. One board per agent: a verb that lists an agent calls this and refuses on a hit.
-    The main board (this process's) is not looked at. An archived project and an agent retired from its map are not listed (see `agent_boards`), and a name that board's roles-own.json keeps only as the old name of
+    The main board (this process's) is not looked at, and neither is a board whose store is one of `skip_stores` (the board an agent is being moved off: it still lists the agent until the move's last step). An archived project and an agent retired from its map are not listed (see `agent_boards`), and a name that board's roles-own.json keeps only as the old name of
     a renamed session (`renamed_to`) is none either. Never raises: a board that cannot be read lists nobody."""
     try:
         others = [b for b in listing()[0] if not b.main]
     except OSError:
         return None
     want = name.casefold()
+    skip = {os.path.realpath(p) for p in skip_stores}
     for b in others:
+        if b.store is not None and os.path.realpath(b.store) in skip:
+            continue
         for agent, where in agent_boards([b]).items():
             if agent.casefold() != want:
                 continue
@@ -506,9 +518,10 @@ def user_agents(boards: list[Board] | None = None) -> set[str]:
     return out
 
 
-def one_board_refusal(name: str) -> str:
-    """The refusal text for listing `name` when another board already has it, or "" when it is free. A personal board's user agent (`user_agents`) is never refused: it acts across boards."""
-    hit = other_board_of(name)
+def one_board_refusal(name: str, skip_stores: tuple[Path, ...] = ()) -> str:
+    """The refusal text for listing `name` when another board already has it, or "" when it is free. A personal board's user agent (`user_agents`) is never refused: it acts across boards.
+    `skip_stores`: see `other_board_of` (only the move of an agent between boards passes it)."""
+    hit = other_board_of(name, skip_stores)
     if hit is None or name.strip().casefold() in user_agents():
         return ""
     board, label = hit

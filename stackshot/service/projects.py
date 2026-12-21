@@ -539,6 +539,50 @@ def _project_agent_retire(machine: str, body: dict[str, Any]) -> tuple[int, dict
             _RENAMING.discard(busy)
 
 
+def _project_agent_move(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """`client.py post project-agent-move <project> <name> <to_project> [--to-board <board>] [--sender <label>]`: the agent's entry moves from a project of THIS board (the server that answers) to a project of the board `to_board`
+    names (a board's name as the roster calls it, or this board's own; none = this board): the same name, front flag, mandate line, role and surface, none left here (project_verbs.agent_move). The gate is the retire's and nothing wider: a pass of
+    an approved key whose label covers `sender`, else 403. The target board is written by that board's own tool in a child process (a server holds one board's record lock), first; this board's record then drops the entry. A failed second step
+    takes the first back, or says the name is on both boards and the commands that finish it. The quick checks and the key in _RENAMING are under _PROJECT_LOCK, the writes outside it.
+    Answers: 200 {moved: true, name, front, mandate, from, to, readback, lines} · 400 a bad body · 403 not the form · 404 unknown project, agent or board · 409 the target lists the name, a board field names the agent, a third board lists it, a move is running, a rename or retire is in progress · 502 a step failed (the error says what stands)."""
+    fields, bad = _verbs.move_fields(machine, body, _caller_pass.form_pass_ok)
+    if bad:
+        return bad
+    project, name, to_project, to_board, sender = fields
+    to_config = ""
+    if to_board:
+        boards, _unreadable = _boards.listing()
+        hit = next((b for b in boards if b.config and b.store and to_board in (b.name, _boards.board_name_of(b))), None)
+        if hit is not None:
+            to_config = hit.config
+        elif to_board not in (_boards.MAIN, _verbs.board_name() or _boards.MAIN):
+            return 404, {"error": f"no board {to_board!r} on this server (a board the roster lists, or none for this board)"}
+    with _PROJECT_LOCK:
+        reg = _prj.with_made(_registry("projects"))
+        rec, bad = _verbs.pick_project(project, _recs_of(project, reg))
+        if bad:
+            return bad
+        bad = _verbs.hub_refusal(rec, reg.get(rec["key"]) or {}, "move the agent from there")
+        if bad:
+            return bad
+        busy = rec["key"] or rec["id"]
+        if busy in _RENAMING:
+            return 409, {"error": f"a rename, retire or move of {busy} is in progress; try again"}
+        _RENAMING.add(busy)
+    try:
+        try:
+            res = _verbs.agent_move(rec["id"], name, to_project, to_config=to_config, by=sender, io=_page_io())
+        except _verbs.VerbError as e:
+            return e.status, {"error": e.message}
+        except ValueError as e:
+            return 503, {"error": _verbs.unwritable(e)}
+        _projects_sync_safe(force=True)
+        return 200, res
+    finally:
+        with _PROJECT_LOCK:
+            _RENAMING.discard(busy)
+
+
 if __name__ == "__main__":      # `python -m stackshot.service.projects agent-name <key> <a,b,c>`: the answer of this process's board, for another board's server (`_agent_name_elsewhere`); `board` is set so it never asks again
     if len(sys.argv) == 4 and sys.argv[1] == "agent-name":
         _st, _ct, _body = _agent_name({"key": sys.argv[2], "names": sys.argv[3], "board": "self"})

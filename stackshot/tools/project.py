@@ -18,6 +18,7 @@
     tools/project.py board-set front_agent NAME --mandate-line TEXT [--keeper]            the front's own entry (NAME is the board's front, set first): its mandate line and keeper flag, which stand for its line on the map of the project it serves
     tools/project.py agent-background PROJECT NAME                                        a listed front agent turned background in place: its keeper mark and the project's status stay
     tools/project.py agent-retire PROJECT NAME                                            the agent off the map; then the archive rule: a project left with no agent and no open item is ARCHIVED (the answer says `project KEY archived (its last agent retired)`, the record keeps the reason); a project the board's front agent is laid on is never archived by it; the front agent keeps the mark
+    tools/project.py agent-move NAME --from PROJECT --to PROJECT [--from-board B] [--to-board B]   the agent's entry moved to a project of another board (or another project of this one): the same name, front flag, mandate line, role and surface, and none left on the source. The target is written first, then the entry taken off the source (the keeper and sub-page marks follow as a retire moves them; the archive rule is not applied); a failed second step takes the first back, or says the name is listed on both boards and the commands that finish it. --dry-run plans it and writes nothing. --from-board is this call's board (the same as --board), --to-board the board that takes the agent (a folder of ~/.config/stackshot/boards or a stackshot.toml path; default: this board). Refused (409) when a board field names the agent: take the field off first
     tools/project.py agent-rename PROJECT OLD NEW                                         the entry renamed in place (the board's front, audit_agent, builder that name it follow)
     tools/project.py keeper PROJECT AGENT [--apply]                                       moves the project's keeper mark to a listed agent: a dry run unless --apply (old mark, new mark, the sessions whose roles move); --apply keeps an undo file
     tools/project.py page-keeper PAGE [PAGE ...] (--agent AGENT | --hand-back) [--apply]  sets the own keeper mark of sub-pages to a listed agent, or hands them back to the keeper above (--hand-back): a dry run unless --apply
@@ -98,7 +99,11 @@ def _parser() -> argparse.ArgumentParser:
     aa = sub.add_parser("agent-add"); aa.add_argument("project"); aa.add_argument("name"); g = aa.add_mutually_exclusive_group(required=True)
     g.add_argument("--front", action="store_true"); g.add_argument("--back", action="store_true"); aa.add_argument("--mandate", required=True); aa.add_argument("--surface", default="", help="where a front agent talks with him: sala (default) or slack"); aa.add_argument("--role", default="", choices=["", "lead", "builder"], help="the stored role of a background agent; leave it out for an extra engineer (its role is the part of its name after the project's), and set builder only after the current builder has another role (a project has one) (a front agent is always front)")
     am = sub.add_parser("agent-mandate"); am.add_argument("project"); am.add_argument("name"); am.add_argument("--mandate", required=True)
-    ar = sub.add_parser("agent-retire"); ar.add_argument("project"); ar.add_argument("name")
+    aa.add_argument("--moving-from", metavar="CONFIG", default="", help="the stackshot.toml of the board the agent is being moved off (agent-move's own call): that board's listing of the name is no clash")
+    ar = sub.add_parser("agent-retire"); ar.add_argument("project"); ar.add_argument("name"); ar.add_argument("--no-archive", action="store_true", help="skip the archive rule (agent-move's undo of a target it just added)")
+    mv = sub.add_parser("agent-move", description="move an agent's entry to a project of another board: the same name, front flag, mandate line and role, none left on the source (the target is written first)"); mv.add_argument("name")
+    mv.add_argument("--from", dest="project", required=True, metavar="PROJECT", help="the project that lists the agent now"); mv.add_argument("--to", dest="to_project", required=True, metavar="PROJECT", help="the project that takes it")
+    mv.add_argument("--from-board", default="", metavar="NAME|CONFIG", help="the board that lists the agent now (the same as --board)"); mv.add_argument("--to-board", default="", metavar="NAME|CONFIG", help="the board that takes the agent (default: the same board)")
     ao = sub.add_parser("agent-role"); ao.add_argument("project"); ao.add_argument("name"); ao.add_argument("role", choices=["front", "lead", "builder"])
     bs = sub.add_parser("board-set", description="store the agent the board itself names: front, audit_agent or builder (an empty NAME takes the field off); front_agent stores the front's own entry: NAME is the front, with --mandate-line (required) and --keeper"); bs.add_argument("field", choices=["front", "audit_agent", "builder", "front_agent"]); bs.add_argument("name")
     bs.add_argument("--mandate-line", default="", help="front_agent only: the front's mandate line"); bs.add_argument("--keeper", action="store_true", help="front_agent only: the front is its project's keeper")
@@ -154,7 +159,14 @@ def _copy_runner(args: list[str]) -> tuple[int, str]:
     return 1, "rename_page.py is not run under --store/--brain/--state: it reads the instance's own config, not the copy"
 
 
-WRITE_VERBS = ("agent-add", "agent-retire", "agent-role", "keeper", "page-keeper", "rename", "adopt", "move-page")
+WRITE_VERBS = ("agent-add", "agent-retire", "agent-move", "agent-role", "keeper", "page-keeper", "rename", "adopt", "move-page")
+
+
+def _board_config(board: str) -> str:
+    """The stackshot.toml a board named as --board names it (a config path, or a folder of the boards folder); "" when there is none."""
+    cand = Path(board).expanduser()
+    cand = cand if cand.is_file() else Path("~/.config/stackshot/boards").expanduser() / board / "stackshot.toml"
+    return str(cand) if cand.is_file() else ""
 
 
 def _board_word() -> str:
@@ -206,7 +218,7 @@ def run(a: argparse.Namespace) -> dict:
     front_turn.install_door()   # the verbs below refuse the front agent a background place while [front] back is set
     from stackshot.router import page_debt
     io = None
-    if a.cmd in ("create", "adopt", "rename", "language", "archive", "reopen", "agent-add", "agent-mandate", "agent-role", "agent-background", "agent-retire", "agent-rename", "keeper", "page-keeper", "mirror", "move-page"):
+    if a.cmd in ("create", "adopt", "rename", "language", "archive", "reopen", "agent-add", "agent-mandate", "agent-role", "agent-background", "agent-retire", "agent-move", "agent-rename", "keeper", "page-keeper", "mirror", "move-page"):
         io = page_debt.page_io()
     kw = {"by": a.by, "io": io}
     dry = {"dry": a.dry_run}
@@ -228,7 +240,9 @@ def run(a: argparse.Namespace) -> dict:
     if a.cmd == "reopen":
         return pv.reopen(a.project, **kw, **dry)
     if a.cmd == "agent-add":
-        return pv.agent_add(a.project, a.name, a.front, a.mandate, surface=a.surface, role=a.role, **kw, **dry)
+        return pv.agent_add(a.project, a.name, a.front, a.mandate, surface=a.surface, role=a.role, moving_from=a.moving_from, **kw, **dry)
+    if a.cmd == "agent-move":
+        return pv.agent_move(a.project, a.name, a.to_project, to_config=_board_config(a.to_board) if a.to_board else "", **kw, **dry)
     if a.cmd == "agent-mandate":
         return pv.agent_mandate(a.project, a.name, a.mandate, **kw, **dry)
     if a.cmd == "agent-role":
@@ -239,7 +253,7 @@ def run(a: argparse.Namespace) -> dict:
         return pv.agent_background(a.project, a.name, **kw, **dry)
     if a.cmd == "agent-retire":
         res = pv.agent_retire(a.project, a.name, **kw, **dry)
-        if not a.dry_run and res["result"] in ("line removed", "dropped"):
+        if not a.dry_run and not a.no_archive and res["result"] in ("line removed", "dropped"):
             import datetime as dt
             from stackshot.core import config as _cfg
             from stackshot.projects import project_archive as arc
@@ -295,16 +309,23 @@ def main(argv: list[str]) -> int:
             _RESTORE.print_usage(sys.stderr)
             print(f"project restore: {bad}", file=sys.stderr)
             return 2
+    if a.cmd == "agent-move":
+        if a.from_board and a.board and a.from_board != a.board:
+            print("project agent-move: --from-board and --board name the board this call reads: give one", file=sys.stderr)
+            return 2
+        a.board = a.board or a.from_board
+        if a.to_board and not _board_config(a.to_board):
+            print(f"project agent-move: no board {a.to_board!r}: it is no config file and there is no folder of that name in ~/.config/stackshot/boards", file=sys.stderr)
+            return 2
     if a.board and "stackshot.core.config" in sys.modules:
         print("project: --board is read before the config; set STACKSHOT_CONFIG instead when this runs inside another program", file=sys.stderr)
         return 2
     if a.board:                              # a board named as move_item.py names one: the path of its config, or a folder of the boards folder
-        cand = Path(a.board).expanduser()
-        cand = cand if cand.is_file() else Path("~/.config/stackshot/boards").expanduser() / a.board / "stackshot.toml"
-        if not cand.is_file():
-            print(f"project {a.cmd}: no board {a.board!r}: it is no config file and there is no {cand}", file=sys.stderr)
+        cfg = _board_config(a.board)
+        if not cfg:
+            print(f"project {a.cmd}: no board {a.board!r}: it is no config file and there is no folder of that name in ~/.config/stackshot/boards", file=sys.stderr)
             return 2
-        os.environ["STACKSHOT_CONFIG"] = str(cand)
+        os.environ["STACKSHOT_CONFIG"] = cfg
     from stackshot.core import config as _cfg
     if not a.store:                          # a copy named with --store is a rehearsal on purpose; the instance's own record is read and written only where it lives
         why = _cfg.record_host_refusal("python3 ~/stackshot/stackshot/tools/project.py", argv)
