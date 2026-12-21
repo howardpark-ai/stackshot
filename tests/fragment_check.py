@@ -100,6 +100,8 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
             check(f"{key}: the full page keeps {mark}", mark in full.text.lower() or mark in full.text, full.text[:200])
         check(f"{key}: the fragment holds the page's main, its marker, its styles and its init entry", all(x in frag.text for x in ('<main', 'data-ss-fragment="1"', "<style data-ss-style>", "window.SSI_init", 'data-ss-part')), frag.text[:300])
         check(f"{key}: the fragment is no longer than the full page", len(frag.text) < len(full.text), (len(frag.text), len(full.text)))
+        boot = (re.search(r"<script data-ss-boot>(.*?)</script>", frag.text, flags=re.S) or [0, ""])[1]
+        check(f"{key}: the served boot is version 2 and its guard replaces an older one (compares with >=, never === 1)", "init.v=2;" in boot and bool(re.search(r"\.v>=2\)return", boot)) and "===1" not in boot, boot[:200])
         body = re.sub(r"<script data-ss-boot>.*?</script>", "", frag.text, flags=re.S)       # the init entry's own helpers read the document's address; every other script must not
         check(f"{key}: the fragment names the address it was drawn for (data-url)", f'data-url="{html.escape(path, quote=True)}"' in frag.text, frag.text[:300])
         left = NAV.findall(body)
@@ -222,6 +224,14 @@ try:
                 pg.evaluate("() => { window.__n = 0 }")
                 pg.mouse.click(5, 5); pg.wait_for_timeout(100)
                 check(f"{label}: one click runs the fragment's click handler once, after three inits ({pg.evaluate('() => window.__n')})", pg.evaluate("() => window.__n") == 1)
+                # a shell tab that loaded an older boot: it must be replaced by the served one, its bindings removed once, and the served one kept when it runs again
+                bootjs = pg.evaluate("() => document.querySelector('#host script[data-ss-boot]').textContent")
+                old = pg.evaluate("""(js) => { let calls = [];
+                  const o = function(r){ calls.push(r && r.nodeType) }; o.v = 1; window.SSI_init = o; window.__oldcalls = calls;
+                  const run = () => { const s = document.createElement('script'); s.text = js; document.head.appendChild(s); document.head.removeChild(s) };
+                  run(); const first = window.SSI_init; run();
+                  return {v: first.v, replaced: first !== o, again: window.SSI_init === first, teardown: calls.length, empty: calls[0] === 11, nav: typeof window.SSI_nav}; }""", bootjs)
+                check(f"{label}: a boot of version 2 replaces an older one, tears it down once, and runs once more as a no-op ({old})", old["v"] == 2 and old["replaced"] and old["again"] and old["teardown"] == 1 and old["empty"] and old["nav"] == "function", old)
                 check(f"{label}: no script error ({errs[:2]})", not errs, errs)
                 ctx.close()
         # The home's live update inside a host. Where it used to reload the page (a render whose frame differs) it must leave the host's page alone and ask the shell instead; where it swaps blocks it swaps them

@@ -52,7 +52,9 @@ def vary(resp) -> None:
 # Helpers the page's scripts call in a fragment (see SHELL_SAFE): SSI_url() is the address the fragment was drawn for (the wrapper's data-url, which a shell may set to the address it fetched the fragment from;
 # else the document's own), SSI_loc() the same as a URL, and SSI_nav(href, replace) asks the shell to go somewhere: it fires a cancelable `ssi:navigate` event on the document ({href, replace}; an empty href
 # means "fetch this fragment again, in place") and returns true when a listener took it (preventDefault). A page script never moves the shell's own page.
-BOOT = r"""(function(){if(window.SSI_init&&window.SSI_init.v===1)return;var U=[];
+# BOOT_VERSION: a change to BOOT bumps it. A boot whose version is already the current one returns early (defined once per shell page); an older one is replaced, after its init is run on an empty fragment so
+# that every listener and timer it bound is removed first (the new init then binds each once).
+BOOT = r"""(function(){var o=window.SSI_init;if(o&&o.v>=2)return;if(o)try{o(document.createDocumentFragment())}catch(e){}var U=[];
 window.SSI_url=function(){var f=document.querySelector('[data-ss-fragment]'),u=f&&f.getAttribute('data-url');return u||location.pathname+location.search};
 window.SSI_loc=function(){return new URL(window.SSI_url(),location.href)};
 window.SSI_nav=function(h,r){var e=new CustomEvent('ssi:navigate',{cancelable:true,detail:{href:h,replace:!!r}});document.dispatchEvent(e);return e.defaultPrevented};
@@ -65,7 +67,7 @@ window.setTimeout=function(){var i=st.apply(window,arguments);U.push(function(){
 try{var ps=root.querySelectorAll('script[data-ss-part]');
 for(var k=0;k<ps.length;k++){var s=document.createElement('script');s.text=ps[k].textContent;document.head.appendChild(s);document.head.removeChild(s)}}
 finally{P.addEventListener=add;window.setInterval=si;window.setTimeout=st}}
-init.v=1;window.SSI_init=init})();"""
+init.v=2;window.SSI_init=init})();"""
 
 _MAIN = re.compile(r"<main\b.*?</main>", re.S)
 _HEAD = re.compile(r"<head>.*?</head>", re.S)
