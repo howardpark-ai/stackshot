@@ -87,14 +87,19 @@ def _decision_rx() -> "re.Pattern[str]":
 _OUTSIDE_RX = re.compile(r"(?:\bouter\b|\boutside\s+(?:party|the\s+perimeter)\b|\bthird[- ]party\b|\bvendor\b|\bcustomers?\b|\bsupport\s+ticket\b|\btheir\s+(?:reply|answer|response)\b|\b(?:wait(?:ing|s)?\s+(?:for|on)\s+)(?:a\s+|the\s+|an\s+)?(?:reply|response|answer)\s+from\b)", re.I)
 
 
-def _last_write(item: dict[str, Any]) -> float:
-    """When a session or the owner last wrote the item, as an epoch (0.0 = unknown). `written_at` is the stamp only such a write sets (`writes.record_writer` in service/writes.py: a wake, an idle mark or a server save leaves it alone); a stamp of the
-    migration or a script is no session's write, so for those, and for an item with no stamp, the item's own clock `updated` stands in (a server save can move it, which can only hide an idle item, never invent one)."""
+def session_write(item: dict[str, Any]) -> float:
+    """When a session or the owner last wrote the item, from `written_at` alone, 0.0 when no such stamp stands (none, the migration's or a script's): never the item's own clock, which a server save moves."""
     who = str(item.get("written_by") or "").lower()
     ts = _nr._float(item.get("written_at"))
     if ts > 0 and who and not any(who == w or who.startswith(w + " ") or " via a script" in who for w in SCRIPT_WRITERS):
         return ts
-    return _nr._float(item.get("updated")) or ts
+    return 0.0
+
+
+def _last_write(item: dict[str, Any]) -> float:
+    """When a session or the owner last wrote the item, as an epoch (0.0 = unknown). `written_at` is the stamp only such a write sets (`writes.record_writer` in service/writes.py: a wake, an idle mark or a server save leaves it alone); a stamp of the
+    migration or a script is no session's write, so for those, and for an item with no stamp, the item's own clock `updated` stands in (a server save can move it, which can only hide an idle item, never invent one)."""
+    return session_write(item) or _nr._float(item.get("updated")) or _nr._float(item.get("written_at"))
 
 
 def fallback_mover(project: str) -> str:
