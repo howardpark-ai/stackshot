@@ -73,7 +73,7 @@ def _auth():
         grant is not that. The token stands for the owner (`auth.portal_identity`); the direct OAuth path is untouched."""
         async def verify_token(self, token: str):
             import hmac
-            from stackshot.service import agent_keys as _keys      # at the call: it imports the roster and the key store
+            from stackshot.service import agent_keys as _keys      # at the call: a heavy module (the key store and what it judges a sender by)
             if _keys.is_key(token):
                 # An agent key (`ssk_...`): signed in by the board's own key store (service/agent_keys.py `sign_in`) and by nothing else, and only with `[agent_keys] mode` enforce; otherwise (and for a key the
                 # store does not hold) it is refused, never passed on to the Google check below and never taken for the machine token or the owner: a key is nobody's Google token and does not leave the board.
