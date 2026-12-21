@@ -153,6 +153,20 @@ def home(pg, clean=False):
     pg.evaluate("() => { document.querySelector('#agents-at-work > details').open = true }")      # the list of items under way starts closed
 
 
+def send_and_wait(pg):
+    """click Send and wait up to 10 s for the sent panel's next-item button. A miss has flaked twice on a loaded runner with nothing to tell a slow reply from a panel drawn and then replaced, so it raises
+    with what the page's requests answered, when, and the panel as it stands, which names the cause the next time"""
+    seen, t0 = [], time.time()
+    def note(r): seen.append((round(time.time() - t0, 2), r.status, r.request.method, r.url.replace(BOARD, "")))
+    pg.on("response", note)
+    try:
+        pg.click("#brief button[name=act]")
+        try: pg.wait_for_selector("#brief .bsent .bnext", timeout=10000)
+        except Exception as e:  # noqa: BLE001  — re-raised with the evidence
+            raise AssertionError(f"no sent panel after 10 s; responses (s after click, status, method, path): {seen}; panel: {pg.evaluate('() => document.getElementById(`brief`).innerHTML.slice(0, 1500)')}") from e
+    finally: pg.remove_listener("response", note)
+
+
 def poll(pg, until=None):
     """bring the page back to the front as a person does, until `until` (a JavaScript test) holds"""
     for _ in range(5):
@@ -353,7 +367,7 @@ def desktop(br, errors):
     open_(pg, 2)
     check("the panel's decision form has the paperclip", pg.evaluate("() => !!document.querySelector('#brief form.ianswer .abox .attach-btn')"), None)
     pg.click("#brief .acard:has-text('Drop')")
-    pg.fill("#brief textarea", "sent from the panel"); pg.click("#brief button[name=act]"); pg.wait_for_selector("#brief .bsent .bnext", timeout=10000); s = state(pg)
+    pg.fill("#brief textarea", "sent from the panel"); send_and_wait(pg); s = state(pg)
     check("one answer is recorded, from one click", len(answers(2)) == 1 and "Drop" in str(answers(2)[0].get("choice")) and answers(2)[0].get("text") == "sent from the panel", answers(2))
     ok, r = row_put_away(pg, 2)
     check("the row says it was sent and its box is put away", ok, r)
