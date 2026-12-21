@@ -9,7 +9,7 @@ page as before. The board root and an item page are drawn by the real app (a mad
 
     tests/run-suite fragment_check     -> exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)"""
-import http.server, json, logging, os, pathlib, re, subprocess, sys, threading, time
+import html, http.server, json, logging, os, pathlib, re, subprocess, sys, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _look_assets
 sys.path.insert(0, STACK)
@@ -41,6 +41,7 @@ now = time.time(); H = 3600
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "box-a", "claude": "1.0.0"}))
 (T / "store/a/1.json").write_text(json.dumps({"id": "1", "subject": "[work] the agent job", "description": "- A fixture item.", "status": "open", "updated": now - 3 * H, "state_updated": now - 3 * H,
     "confirmed": now - 3 * H, "metadata": {"project": "projects/alpha", "mover": "alpha-build", "next": "alpha-build: build it"}}))
+(T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "status": "active"}}}))
 (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
 git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
 git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
@@ -74,8 +75,11 @@ _runners.enabled = lambda: False
 
 HDR = {"X-Sala-Shell": "1"}
 ITEM = _gh.item_path("a1")
-PATHS = {"home": "/", "item": ITEM}
+PATHS = {"home": "/", "item": ITEM, "project": "/projects/alpha", "brief": ITEM + "/brief", "runners": "/runners",
+         "closed": "/closed", "projects": "/projects", "audits": "/audits", "search": "/search?q=job"}
 FULL, FRAG = {}, {}
+# what moves or rewrites the page the script runs in; the fragment must hold none of it (the shell owns its own page), the page's own address is read through SSI_loc()
+NAV = re.compile(r"location\.(?:reload|assign|replace)\(|location\.href\s*=[^=]|(?<![\w.$])location\.(?:pathname|search|hash|href)\b|history\.(?:pushState|replaceState|back|forward|go)\b|window\.open\(")
 FRAME_MARKS = ("<html", "<head>", "<body", "</body", 'id="layout"', 'id="panel"', 'id="panel-open"', 'id="panel-edge"', 'id="panel-scrim"', 'class="b ico sbtn"', 'id="reload"', 'id="totop"')
 app = server.mcp.http_app()
 COOKIE = _signin._ui_sign(json.dumps({"email": ADA, "exp": time.time() + 3600}))
@@ -96,23 +100,21 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
             check(f"{key}: the full page keeps {mark}", mark in full.text.lower() or mark in full.text, full.text[:200])
         check(f"{key}: the fragment holds the page's main, its marker, its styles and its init entry", all(x in frag.text for x in ('<main', 'data-ss-fragment="1"', "<style data-ss-style>", "window.SSI_init", 'data-ss-part')), frag.text[:300])
         check(f"{key}: the fragment is no longer than the full page", len(frag.text) < len(full.text), (len(frag.text), len(full.text)))
+        body = re.sub(r"<script data-ss-boot>.*?</script>", "", frag.text, flags=re.S)       # the init entry's own helpers read the document's address; every other script must not
+        check(f"{key}: the fragment names the address it was drawn for (data-url)", f'data-url="{html.escape(path, quote=True)}"' in frag.text, frag.text[:300])
+        left = NAV.findall(body)
+        check(f"{key}: no reload, navigation, history call or window.open is left in the fragment ({left[:3]})", not left, left)
+        check(f"{key}: the full page keeps its own scripts as they were (no SSI_ helper in it)", "SSI_" not in full.text, key)
         c.cookies.clear()
         out = c.get(path, headers=HDR, follow_redirects=False)
         check(f"{key}: signed out with the header, a bare 401 (not a redirect, no body) ({out.status_code}, {len(out.content)})", out.status_code == 401 and out.content == b"", out.headers)
         check(f"{key}: the signed-out 401 carries the Vary too", "x-sala-shell" in out.headers.get("vary", "").lower(), out.headers)
         out = c.get(path, follow_redirects=False)
         check(f"{key}: signed out without the header, the sign-in as before ({out.status_code})", out.status_code in (302, 401), out.status_code)
+        check(f"{key}: that sign-in answer carries the Vary too", "x-sala-shell" in out.headers.get("vary", "").lower(), out.headers)
+check("the project page names the project", "alpha" in FRAG["project"].text.lower(), FRAG["project"].text[:300])
+check("the brief fragment is the item's brief", "agent job" in FRAG["brief"].text, FRAG["brief"].text[:300])
 check("the item fragment names the item", "agent job" in FRAG["item"].text, FRAG["item"].text[:300])
-# the other pages that open with the same frame helpers: the same stage covers them, shown here without a browser
-OTHER = ("/closed", "/projects", "/audits", "/search?q=job")
-with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
-    for path in OTHER:
-        c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE)
-        full, frag = c.get(path, follow_redirects=False), c.get(path, headers=HDR, follow_redirects=False)
-        if full.status_code != 200:
-            print(f"note: {path} answers {full.status_code} on this fixture; not checked", flush=True); continue
-        check(f"{path}: the fragment has no frame ({[m for m in FRAME_MARKS if m in frag.text]})", frag.status_code == 200 and all(m not in frag.text for m in FRAME_MARKS) and "<main" in frag.text, frag.text[:200])
-        check(f"{path}: the full page and the fragment both carry the Vary", all("x-sala-shell" in r.headers.get("vary", "").lower() for r in (full, frag)), (full.headers, frag.headers))
 print(f"drew {len(FRAG)} fragments: {[len(v.text) for v in FRAG.values()]}", flush=True)
 
 HOST = """<!doctype html><html><head><meta charset="utf-8"><title>host</title></head><body><div id="host"></div><script>
@@ -124,13 +126,46 @@ P.removeEventListener=function(ty,f,o){if(this===document||this===window){var ke
 </script></body></html>"""
 
 
+# The home's live update, against a stand-in board: what the page's own update asks for (the stamp, then the page again) and what it is answered with.
+HOME = FRAG["home"].text
+RENDERED = int(re.search(r'<meta name="stackshot-rendered" content="(\d+)"', HOME).group(1))
+BLOCKS = re.search(r'<meta name="stackshot-blocks" content="([^"]*)"', HOME).group(1)
+BLOCK = BLOCKS.split(" ")[0].split("=")[0]
+MODE = {"v": "none"}; HITS = {"host": 0, "page": [], "stamp": 0}
+
+
+def newer_home() -> str:
+    """The home as a later render would draw it: a newer stamp, and under MODE 'shell' a page frame that differs (what a deploy does), under 'block' one block changed."""
+    t = HOME.replace(f'name="stackshot-rendered" content="{RENDERED}"', f'name="stackshot-rendered" content="{RENDERED + 10}"', 1)
+    if MODE["v"] == "shell":
+        t = re.sub(r'(<meta name="stackshot-shell" content=")([^"]*)', r"\1\2x", t, count=1)
+    if MODE["v"] == "block":
+        t = t.replace(f'{BLOCK}=', f'{BLOCK}=z', 1)
+        t = re.sub(r'(<[a-z0-9]+\b[^>]*\bid="' + re.escape(BLOCK) + r'"[^>]*>)', r'\1<span id="swap-mark">swapped</span>', t, count=1)
+    return t
+
+
 class H1(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         p = self.path.split("?", 1)[0]
+        if p == "/render-stamp":
+            HITS["stamp"] += 1
+            if "after=" in self.path:
+                time.sleep(2)
+            body = json.dumps({"ts": RENDERED + (10 if MODE["v"] != "none" else 0)}).encode()
+            try:
+                self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):      # the page gave up a held request (a hidden tab, a swapped fragment)
+                pass
+            return
+        if p == "/" and MODE["v"] != "none":
+            HITS["page"].append(self.headers.get("X-Sala-Shell"))
+            self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.end_headers(); self.wfile.write(newer_home().encode("utf-8")); return
         icon = _look_assets.asset(p)
         if icon is not None:
             self.send_response(200); self.send_header("Content-Type", icon[0]); self.end_headers(); self.wfile.write(icon[1]); return
         if p == "/host":
+            HITS["host"] += 1
             body, ct = HOST, "text/html; charset=utf-8"
         elif p.startswith("/frag/") and p[6:] in FRAG:
             body, ct = FRAG[p[6:]].text, "text/plain; charset=utf-8"
@@ -189,6 +224,39 @@ try:
                 check(f"{label}: one click runs the fragment's click handler once, after three inits ({pg.evaluate('() => window.__n')})", pg.evaluate("() => window.__n") == 1)
                 check(f"{label}: no script error ({errs[:2]})", not errs, errs)
                 ctx.close()
+        # The home's live update inside a host. Where it used to reload the page (a render whose frame differs) it must leave the host's page alone and ask the shell instead; where it swaps blocks it swaps them
+        # in the fragment, fetching the address the fragment was drawn for, as a fragment. (The stand-in board answers the stamp and the page.)
+        for width, phone in ((1280, False), (390, True)):
+            for mode in ("shell", "block", "shell-handled"):
+                MODE["v"] = "block" if mode == "block" else "shell"; HITS.update(host=0, page=[], stamp=0)
+                ctx = br.new_context(viewport={"width": width, "height": 800}, **({"has_touch": True, "is_mobile": True} if phone else {}))
+                pg = ctx.new_page(); errs = []
+                pg.on("pageerror", lambda e, errs=errs: errs.append(str(e)[:200]))
+                pg.goto(ORIGIN + "/host", wait_until="load")
+                pg.evaluate("() => { window.__marker = 'same page'; window.__nav = []; window.__swapped = 0; document.addEventListener('stackshot:swapped', () => window.__swapped++);"
+                            + ("document.addEventListener('ssi:navigate', e => { window.__nav.push(e.detail); e.preventDefault() })" if mode == "shell-handled" else
+                               "document.addEventListener('ssi:navigate', e => { window.__nav.push(e.detail) })") + " }")
+                label = f"live update ({mode}) at {width} px"
+                pg.evaluate(MOUNT, "home")
+                addr = pg.evaluate("() => typeof SSI_url === 'function' ? SSI_url() : null")
+                check(f"{label}: the fragment names the address it asks for again ({addr})", addr == "/", addr)
+                pg.evaluate("() => window.SSI_init(document.getElementById('host'))")
+                pg.wait_for_timeout(4500)
+                st = pg.evaluate("() => ({marker: window.__marker, nav: window.__nav, swapped: window.__swapped, mark: !!document.getElementById('swap-mark'), conn: (document.getElementById('conn') || {}).className, shown: document.getElementById('conn') ? !document.getElementById('conn').hidden : null})")
+                check(f"{label}: the host's page was not reloaded or navigated (marker {st['marker']!r}, {HITS['host']} visit)", st["marker"] == "same page" and HITS["host"] == 1, (st, HITS))
+                check(f"{label}: the update asked for the page again as a fragment ({HITS['page'][:2]})", bool(HITS["page"]) and all(h == "1" for h in HITS["page"]), HITS)
+                if mode == "block":
+                    check(f"{label}: the changed block was swapped in place", st["mark"] and st["swapped"] >= 1, st)
+                    check(f"{label}: nothing was asked of the shell", not st["nav"], st)
+                else:
+                    check(f"{label}: the shell was asked to fetch the fragment again ({st['nav']})", len(st["nav"] or []) == 1 and st["nav"][0].get("href") == "" and st["nav"][0].get("replace") is True, st)
+                    if mode == "shell":
+                        check(f"{label}: with no one to take that, the banner says a newer page is there ({st['conn']})", st["shown"] and "new" in (st["conn"] or "").split(), st)
+                check(f"{label}: no script error ({errs[:2]})", not errs, errs)
+                ctx.close()
+        MODE["v"] = "none"
+        ctx = br.new_context(); pg = ctx.new_page(); pg.goto(ORIGIN + "/host", wait_until="load")
+        ctx.close()
         br.close()
 finally:
     srv.shutdown()
