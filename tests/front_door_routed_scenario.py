@@ -128,12 +128,12 @@ def waiting(who): return held.count(ID[who])
 def failing(who):
     for ref in (who, ID[who]): (T / f"fail-{ref}").write_text("x")
 def mlog(): return [json.loads(l) for l in _messaging.MSG_LOG.read_text().splitlines()] if _messaging.MSG_LOG.exists() else []
-def asked(front, other):
+def asked(front, other, question=True):
     """A row of the message log: `front` put a question to `other` a minute ago."""
     _messaging.MSG_LOG.parent.mkdir(parents=True, exist_ok=True)
     t = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=1)).isoformat(timespec="seconds")
     with open(_messaging.MSG_LOG, "a", encoding="utf-8") as f:
-        f.write(json.dumps({"t": t, "from": front, "auth": "", "to": other, "outcome": "delivered", "error": "", "text": "which one?", "question": True}) + "\n")
+        f.write(json.dumps({"t": t, "from": front, "auth": "", "to": other, "outcome": "delivered", "error": "", "text": "which one?", "question": question}) + "\n")
 def mark(): return _messaging._FOR_OWNER
 LINE = _messaging._NO_ITEM_LINE
 def rerouted(out, sender="my-front", back="other-builder", front="other-front", project="projects/beta"):
