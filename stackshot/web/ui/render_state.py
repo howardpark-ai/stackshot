@@ -395,6 +395,8 @@ def ref_links(r):
     drawn (the home row, the item page, the brief) calls this and nothing else, so the links sit in one place in one style and never inside the draft. Each chip is an outside link (a new tab); label and url are escaped."""
     if r.get("status") == "completed" or needs_kind(r) != "call": return ""
     ls = _reflinks.of(r.get("metadata"))
+    own = _cfield.of(r.get("metadata"))
+    if own: ls = [x for x in ls if (_cfield.first_link(x["url"]) or ("", 0))[1] != own]      # a link to the item's own canvas is the canvas line (canvas_line) already: drawn once
     if not ls: return ""
     return ' <span class="reflinks">' + "".join(f'<a class="reflink" href="{esc(x["url"])}" target="_blank" rel="noopener">{esc(x["label"])} ↗</a>' for x in ls) + "</span>"
 def canvas_line(r):

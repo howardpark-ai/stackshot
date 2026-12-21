@@ -234,6 +234,7 @@ PLAIN_ANSWERS = {
     "-\uAE4C": HEAD + " \uBB58 \uC801\uC744\uAE4C",
     "-\uB77C": HEAD + " \uC801\uC73C\uB77C",
     "-\uC57C": HEAD + " \uADF8\uAC8C \uB9DE\uB294\uC9C0 \uBCF4\uB294 \uAC70\uC57C",
+    "a plain sentence next to the label word da": "\uC774\uAC83\uC744 \uC2E4\uD589\uD55C\uB2E4",
     "-boja": HEAD + " \uAC19\uC774 \uD655\uC778\uD574 \uBCF4\uC790",
     "-dwae": HEAD + " \uC774\uB300\uB85C \uD574\uB3C4 \uB3FC",
     "-dwae alone": "\uC548 \uB3FC",
@@ -285,6 +286,9 @@ POLITE_ANSWERS = {
     "noun media": "\uBBF8\uB514\uC5B4",
     "an adverb": "\uBE60\uB974\uAC8C",
     "the interjection": "\uC544",
+    "a label: both (a numeral and the word da)": "\uB458 \uB2E4",
+    "a label: both (modu)": "\uB458 \uBAA8\uB450",
+    "a label: both sides": "\uC591\uCABD \uBAA8\uB450",
 }
 for name, ans in PLAIN_ANSWERS.items():
     check(f"register: {name} is rejected", tr._plain(ans), ans)
