@@ -78,6 +78,15 @@ A 401 carries the `WWW-Authenticate` value the board's own `/mcp` sends for the 
 
 **What the sign-in service can rely on.** A 200 says the token is valid and no registration refuses it, not that the account is a member of any board: the sign-in service checks membership. The service treats any 5xx as a refusal. The signed header is bound to neither the token nor the request, so whoever gets hold of one can send it again, with any token, until it is older than `identity_max_age_seconds`: keep that hop as private as the one the signed identity takes. The verify secret and the identity secret must differ, because the service holds the verify secret and with the identity secret it could sign a call as any member: a board that checks identities and whose two files hold the same value answers no check, and its log says why.
 
+## Agent keys at the front door
+
+A direct call to a board's `/mcp` with `Authorization: Bearer ssk_...` signs in one agent, on its own board only, when `[agent_keys] mode` is `enforce` ([Agent keys: sign-in by key](configuration-integrations.md#agent-keys-sign-in-by-key)). Behind the front door the sign-in service asks the board, as for any bearer, and the board's `/frontdoor/verify` answers a key it accepts with 200 `{"agent": "<name>", "board": "<board>", "sid": "<stamp>", "via": "agent-key"}` in place of an address. A key the board refuses is 401, as any unknown token is.
+
+- **The board check.** The service compares the answering board with the board it asked: `board_name` in `[frontdoor_signin]` for the first board, the table name for each entry of `board_verify_urls`. A board that answers as another board is refused with one `agent_key_refused` line (`wrong-board`), and a first board with no `board_name` is refused too (`board-unnamed`). The door then maps the agent to that one board: no members file, no brain, and a call that names another board is refused.
+- **Never cached.** The service does not keep an agent's answer, and the board checks the key store again at every call, so a revoke takes effect on the next call.
+- **The stamp.** The identity the door signs is `!agent:<board>:<agent>:<stamp>`. The stamp is the time the key was issued, taken from the store (never key text). A key issued again for the same agent has a new stamp, so the identity signed for the old key is refused at once, not at the end of the 300 s signed-identity window.
+- **A board name the identity cannot carry** is refused and logged (`board-name`), not signed.
+
 ## The sign-in service
 
 `python -m stackshot.frontdoor.signin` (`stackshot/frontdoor/signin.py`) is the program the proxy's `forward_auth` asks about each request. It is a program of its own and listens on 127.0.0.1 only; `./install.sh units` renders its unit when the config has its table, and nothing enables or starts it.

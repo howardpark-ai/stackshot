@@ -1,4 +1,5 @@
 [agent_keys]                                        # OPTIONAL: a check of the board-boundary write rule against the sender a tool call claims (stackshot/service/agent_keys.py; docs/configuration-integrations.md)
 # mode = "off"                                      # "off" (the default): nothing. "observe": a write the rule would refuse (the sender is no registered agent of the board, or belongs to another board) goes through and writes one `agent_key_shadow` access-log line.
-                                                    # "enforce": such a write is refused with the rule named. A value that is none of the three reads as "off"
+                                                    # "enforce": such a write is refused with the rule named, and a bearer agent key (`Authorization: Bearer ssk_...`, from the key store) signs in that one agent on this board (never a member or the owner). In "off" and "observe" a bearer key is refused (logged) and, in "off", the key store is not read.
+                                                    # A value that is none of the three reads as "off"
 
