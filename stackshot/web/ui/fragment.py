@@ -49,7 +49,13 @@ def vary(resp) -> None:
 # The init entry. window.SSI_init(root) runs the fragment's parts (the scripts of the page, in order) after tearing down what the previous call bound:
 # every listener (on document, window or an element) and every interval/timeout a part registered while it ran is removed first, so a second call leaves exactly one live handler per event, and the
 # closures are the new ones (they read the DOM now in place, not the one a swap replaced). A part is run as a script element appended to <head> and removed, so no eval is needed.
+# Helpers the page's scripts call in a fragment (see SHELL_SAFE): SSI_url() is the address the fragment was drawn for (the wrapper's data-url, which a shell may set to the address it fetched the fragment from;
+# else the document's own), SSI_loc() the same as a URL, and SSI_nav(href, replace) asks the shell to go somewhere: it fires a cancelable `ssi:navigate` event on the document ({href, replace}; an empty href
+# means "fetch this fragment again, in place") and returns true when a listener took it (preventDefault). A page script never moves the shell's own page.
 BOOT = r"""(function(){if(window.SSI_init&&window.SSI_init.v===1)return;var U=[];
+window.SSI_url=function(){var f=document.querySelector('[data-ss-fragment]'),u=f&&f.getAttribute('data-url');return u||location.pathname+location.search};
+window.SSI_loc=function(){return new URL(window.SSI_url(),location.href)};
+window.SSI_nav=function(h,r){var e=new CustomEvent('ssi:navigate',{cancelable:true,detail:{href:h,replace:!!r}});document.dispatchEvent(e);return e.defaultPrevented};
 function undo(){var u=U;U=[];u.forEach(function(f){try{f()}catch(e){}})}
 function init(root){root=root||document;undo();
 var P=EventTarget.prototype,add=P.addEventListener,rm=P.removeEventListener,si=window.setInterval,st=window.setTimeout;
@@ -78,7 +84,49 @@ def _shell_owned() -> tuple[str, ...]:
             J._THEME_JS, J._RELOAD_JS, J._TOTOP_JS, J._BFCACHE_JS, C._RELOAD_FAB + "\n" + C._TOTOP_LINK, C._ct.BODY)
 
 
-def to_fragment(page: str, lang: str | None = None) -> str | None:
+# What a page script does that would move or rewrite the shell's own page (a reload, a navigation, a history entry), as the exact text of the page's scripts and its one inline handler, and what the fragment runs in its place.
+# Applied to the fragment only; the full page keeps its text. tests/fragment_check.py proves each is found and that no reload, navigation, history call or window.open is left in any fragment.
+SHELL_SAFE: tuple[tuple[str, str], ...] = (
+    # the home's in-place update (render_js _LIVE_JS): a render it cannot swap in asks the shell to fetch the fragment again (else it shows the "newer" banner), never a page reload
+    ("function reload(){ss(KY,String(window.scrollY||0));location.reload()}", "function reload(){if(!SSI_nav('',1))newer=true}"),
+    # the landing page's update (web/landing_live.py): the same
+    ("function reload(){location.reload()}", "function reload(){if(!SSI_nav('',1))newer=true}"),
+    # both updates fetch their own page again: the address the fragment was drawn for, as a fragment
+    ("fetch(location.pathname+location.search,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'text/html'}})", "fetch(SSI_url(),{cache:'no-store',credentials:'same-origin',headers:{'Accept':'text/html','X-Sala-Shell':'1'}})"),
+    # the blocks of the summary panel (machines, runners, audit and projects panels) are the shell's, not in the fragment: a block that is in neither copy is not one to swap (else every update read it as a changed page frame)
+    ("var P=K.map(function(k){var o=document.getElementById(k)", "var P=K.filter(function(k){return document.getElementById(k)||D.getElementById(k)}).map(function(k){var o=document.getElementById(k)"),
+    # a late answer for a fragment the shell already replaced swaps nothing
+    ("function apply(t){var D=new DOMParser()", "function apply(t){if(!B.isConnected)return 'busy';var D=new DOMParser()"),
+    # a sent answer opens the item (or the page with the sent notice) through the shell; with no one to take it the form is simply given back
+    ("if(/^\\/(?!\\/)/.test(to)){replied(1);location.replace(to);return}",
+     "if(/^\\/(?!\\/)/.test(to)){replied(1);if(!SSI_nav(to,1)){btns(F,true);F.removeAttribute('aria-busy');C.removeAttribute('data-sending');if(S)S.removeAttribute('aria-busy')}return}"),
+    # the sent notice cleans ?sent off the address: the shell's address is not the page's to rewrite
+    ("if(window.history&&history.replaceState)history.replaceState(null,'',location.pathname+pageScope('?board=')+location.hash)", ""),
+    # a count card scrolls to its section and writes the hash
+    ("if(history.replaceState)history.replaceState(null,'','#'+id);", ""),
+    # the brief panel: no history entry for the open item, no clean-up of ?sent, a link to an item goes through the shell
+    ("if(/[?&]sent=/.test(location.search)&&history.replaceState)history.replaceState(history.state,'',location.pathname);", ""),
+    ("function address(k){var q=where(k);if(param()===k)return;if(param())history.replaceState(history.state,'',q);else{history.scrollRestoration='manual';history.pushState({brief:1},'',q)}}", "function address(k){}"),
+    ("if(history.state&&history.state.brief)history.back();else history.replaceState(null,'',where(''))", ""),
+    ("history.scrollRestoration='auto';", ""),
+    ("else location.href=page(k)}", "else SSI_nav(page(k))}"),
+    # the answer frame came back signed in
+    ("{location.reload();return}", "{SSI_nav('',1);return}"),
+)
+INLINE_SAFE: tuple[tuple[str, str], ...] = (      # the one inline handler (the item page's translation switch, item_words.py): it set its cookie, the shell fetches the page again
+    (";location.reload()\"", ";SSI_nav('',1)\""),
+)
+_READ = re.compile(r"(?<![\w.$])location\.(pathname|search|hash|href)\b(?!\s*=[^=])")      # the page's own address, read: the one the fragment was drawn for, not the shell's
+
+
+def shell_safe(s: str) -> str:
+    """The text of a page script with each SHELL_SAFE text replaced and every read of the page's own address (`location.pathname`, `.search`, `.hash`, `.href`) taken from `SSI_loc()`."""
+    for old, new in SHELL_SAFE:
+        s = s.replace(old, new)
+    return _READ.sub(lambda m: "SSI_loc()." + m.group(1), s)
+
+
+def to_fragment(page: str, lang: str | None = None, url: str | None = None) -> str | None:
     """The fragment of `page` (a full page the renderers drew), or None for a page with no <main> (a sign-in form, an error): that one is served as it is."""
     m = _MAIN.search(page)
     if m is None:
@@ -107,13 +155,15 @@ def to_fragment(page: str, lang: str | None = None) -> str | None:
     parts = []
 
     def part(mo):
-        js = mo.group(1)
+        js = shell_safe(mo.group(1))
         if js.strip():
             parts.append(js)
         return ""
+    for old, new in INLINE_SAFE:      # the markup is the page's words as well: only the exact handler text is changed, never the text around it
+        body, tail = body.replace(old, new), tail.replace(old, new)
     body, tail = _SCRIPT.sub(part, body), _SCRIPT.sub(part, tail)       # a script inside <main> runs first, the tail's after, as in the page
     keep = tail.strip()
-    out = (f'<div data-ss-fragment="1" data-title="{html.escape(html.unescape(t.group(1)) if t else "", quote=True)}" data-lang="{html.escape(lg or _i18n.DEFAULT)}" style="display:contents">'
+    out = (f'<div data-ss-fragment="1" data-title="{html.escape(html.unescape(t.group(1)) if t else "", quote=True)}" data-lang="{html.escape(lg or _i18n.DEFAULT)}"' + (f' data-url="{html.escape(url, quote=True)}"' if url else "") + ' style="display:contents">'
            + styles + metas + body + keep
            + "".join(f'<script type="text/plain" data-ss-part>{p}</script>' for p in ["".join(words), *parts])
            + f"<script data-ss-boot>{BOOT}</script></div>")
