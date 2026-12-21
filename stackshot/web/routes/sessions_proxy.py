@@ -112,11 +112,6 @@ def is_owner(address: str) -> bool:
     return bool(address) and _members.is_admin_email(address)
 
 
-def link_wanted() -> bool:
-    """Whether a page may offer the Sessions link at all: the table names a usable listener."""
-    return _conf.settings().enabled
-
-
 def _text(status: int, text: str) -> Response:
     return PlainTextResponse(text, status_code=status, headers=_NO_STORE)
 

@@ -1,6 +1,6 @@
 ## The sessions page
 
-A board can offer the pages of a sessions manager (a separate program, on another machine) under `/sessions/` of its own address, for the board's owner alone. The owner signs in once, at the board's address, and finds a Sessions icon next to Log out; nothing of the manager is reachable without that sign-in.
+A board can offer the pages of a sessions manager (a separate program, on another machine) under `/sessions/` of its own address, for the board's owner alone. The owner signs in once, at the board's address, and opens the manager's pages from the sala app's menu; the board's header has no Sessions icon (it was taken out for the one shell's menu); nothing of the manager is reachable without that sign-in.
 
 ```toml
 [sessions_proxy]

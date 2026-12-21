@@ -9,13 +9,13 @@ Covers:
     in English, the routes under the board's own mount (the same list at the root and at `/bd/`);
   * signed out: a bare 401 (no body, no redirect, no-store, Vary) with the header, without it and for a script's fetch; at `/bd/` the same, and for any other board name alike;
   * every listed route answers as a fragment: the test fills each route's placeholders and asks it with the header, signed in (200, the fragment's wrapper) and signed out (the bare 401), at the mount;
-  * one registry: a page added to `PAGES` is listed, a page taken out is not, and no listed route is a canvas, the join page or a route the registry lacks;
+  * one registry: a page added to `PAGES` is listed, a page taken out is not, and no listed page is a canvas, the join page or a route the registry lacks; the canvas is a box a shell frames (`boxes`), listed apart and answered whole;
   * a signed-in person who is on no list of the board gets the board's one 404 for the list and for a fragment, not the list;
   * a fragment request at `/bd/...` is signed in by the same cookie as the page, and the signed-out page request (no header) still gets the sign-in redirect, now with the Vary;
   * the front door's Caddyfile keeps the header and the cookie on the way to the board (no line that removes or rewrites either).
 
     tests/run-suite fragment_routes -> exit 0 / 1"""
-import json, logging, os, pathlib, re, subprocess, sys, time
+import hashlib, json, logging, os, pathlib, re, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
@@ -116,7 +116,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     pages = body.get("pages") if isinstance(body, dict) else None
     check(f"{label} the list answers 200 JSON to a signed-in person ({r.status_code}, {r.headers.get('content-type')})", r.status_code == 200 and r.headers.get("content-type", "").startswith("application/json"), r.text[:200])
     check(f"{label} the list is no-store and carries Vary: X-Sala-Shell", r.headers.get("cache-control") == "no-store" and vary_has(r), dict(r.headers))
-    check(f"{label} the body is {{pages: [...]}} and nothing else", isinstance(pages, list) and list(body) == ["pages"], body)
+    check(f"{label} the body is {{pages: [...], boxes: [...]}} and nothing else", isinstance(pages, list) and sorted(body) == ["boxes", "pages"], body)
     pages = pages or []
     check(f"{label} each entry is exactly {{route, fragment_url, title}}, all text", bool(pages) and all(sorted(p) == ["fragment_url", "route", "title"] and all(isinstance(v, str) and v for v in p.values()) for p in pages), pages[:2])
     check(f"{label} the routes are addresses under the mount, with no prefix in them", all(p["route"].startswith("/") and not p["route"].startswith("/bd") and p["fragment_url"] == p["route"] for p in pages), pages)
@@ -128,6 +128,24 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
           and titles.get("/runners") == "CI runners" and titles.get("/search") == "Search" and titles.get("/") == "Board" and titles.get("/items/{id}") == "Item"
           and titles.get("/items/{id}/brief") == "Item summary" and titles.get("/open") == "Open items" and titles.get("/projects/{page}") == "Project", titles)
     check(f"{label} none is a canvas, the join page or a machine route", not [p for p in pages if p["route"].split("/")[1] in ("canvas", "join", "client", "mcp", "ui", "mockup")], pages)
+    # ---- the boxes: pages a shell frames, whole, instead of mounting (the canvases)
+    boxes = body.get("boxes") if isinstance(body, dict) else None
+    boxes = boxes if isinstance(boxes, list) else []
+    check(f"{label} each box is exactly {{route, box_url, title}}, all text", bool(boxes) and all(sorted(b) == ["box_url", "route", "title"] and all(isinstance(v, str) and v for v in b.values()) for b in boxes), boxes)
+    check(f"{label} the boxes are what the box registry draws, the canvas alone, in English, under the mount with no prefix", boxes == _frag.box_listing()
+          and boxes == [{"route": "/canvas/{n}", "box_url": "/canvas/{n}", "title": "Canvas"}], boxes)
+    check(f"{label} no box is also a fragment page", not {b["route"] for b in boxes} & {p["route"] for p in pages}, boxes)
+    from stackshot.service import canvas as _cv
+    data = b"<!doctype html><title>box</title><p>hello</p>"
+    _cv._store(7, None, data, {"sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data), "modified": time.time(), "session": "t"}, {"title": "A box"})
+    for b in boxes:
+        path = PRE + re.sub(r"\{n\}", "7", b["box_url"])
+        got = req(path, ADA)
+        csp = got.headers.get("content-security-policy", "")
+        check(f"{label} {b['route']}: a signed-in person gets the shell page, to be framed by the board's own page ({got.status_code}, {got.headers.get('x-frame-options')})",
+              got.status_code == 200 and "<iframe" in got.text and got.headers.get("x-frame-options") == "SAMEORIGIN" and "frame-ancestors 'self'" in csp and "data-ss-fragment" not in got.text, (got.status_code, got.headers.get("location"), csp))
+        out = req(path, None, {"Sec-Fetch-Mode": "navigate"})
+        check(f"{label} {b['route']}: signed out it is no page ({out.status_code})", out.status_code in (302, 401) and "<iframe" not in out.text, dict(out.headers))
     r2 = req(LIST, ADA, HDR)
     check(f"{label} the same list with the header", r2.status_code == 200 and r2.json() == body and vary_has(r2), r2.text[:200])
 
@@ -168,6 +186,15 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         check(f"{label} a page taken out of the registry is not listed", "/audits" not in [p["route"] for p in got] and len(got) == len(pages) - 1, got)
     finally:
         _frag.PAGES = keep
+    keep_b = _frag.BOXES
+    try:
+        _frag.BOXES = keep_b + (_frag.Page("extra", "/extra/{n}", "audit.title"),)
+        got = req(LIST, ADA).json()["boxes"]
+        check(f"{label} a box added to the registry is listed", {"route": "/extra/{n}", "box_url": "/extra/{n}", "title": "Audits"} in got, got)
+        _frag.BOXES = ()
+        check(f"{label} a box taken out is not listed", req(LIST, ADA).json()["boxes"] == [], req(LIST, ADA).text[:200])
+    finally:
+        _frag.BOXES = keep_b
     check(f"{label} the registry's keys are unique and every title key is in the catalog", len({x.key for x in keep}) == len(keep) and all(_frag._i18n.EN.get(x.title_key) for x in keep), [x.title_key for x in keep])
     _cfg.CFG.setdefault("pages", {})["dirs"] = ["projects", "infra"]
     try:

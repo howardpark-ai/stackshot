@@ -622,7 +622,7 @@ function settle(){return new Promise(function(r){setImmediate(r)})}
 
     # ================================================================ the links module: every name moved out of my_boards is still read there
     from stackshot.web.routes import my_boards_links as _mbl
-    _MOVED = ("PATH ROOT LOGOUT LOGIN _HEADERS enabled ACCT acct_slot account_title sessions_ui account_name _SLOT with_account _scope_href closed_of closed_href home_href "
+    _MOVED = ("PATH ROOT LOGOUT LOGIN _HEADERS enabled ACCT acct_slot account_title account_name _SLOT with_account _scope_href closed_of closed_href home_href "
               "closed_of_in own_name own_closed own_view page_at _SENT item_at item_page_at item_redirect canvas_at canvas_redirect").split()
     gone = [n for n in _MOVED if getattr(_mb, n, None) is not getattr(_mbl, n, object())]
     check("every name routes/my_boards_links.py holds is the same object under `my_boards`, for the renderers, the routes and the tests that read it there", not gone, gone)

@@ -790,7 +790,7 @@ The other scenarios cover the pieces, in one process:
 `tests/frontdoor_skills_scenario.py` covers [The shared skills area](#the-shared-skills-area): a stand-in brain under the real front door, the owner and an editor writing under `team-skills/` with `edited_by` set by the door and one log line each, a plain member refused with the proposal sentence and the brain never reached, a proposal written and applied, the slug tricks refused for everyone, an unclassified tool refused for a page under either area, an editor removed or named in the config taking effect on the open session, a brain with no setting served as before, every tool of today's catalog classified (and a live brain's, when `SKILLS_CATALOG_URL` and `SKILLS_CATALOG_TOKEN_FILE` name one), the instructions paragraph and the config notes.
 ## The sessions page
 
-A board can offer the pages of a sessions manager (a separate program, on another machine) under `/sessions/` of its own address, for the board's owner alone. The owner signs in once, at the board's address, and finds a Sessions icon next to Log out; nothing of the manager is reachable without that sign-in.
+A board can offer the pages of a sessions manager (a separate program, on another machine) under `/sessions/` of its own address, for the board's owner alone. The owner signs in once, at the board's address, and opens the manager's pages from the sala app's menu; the board's header has no Sessions icon (it was taken out for the one shell's menu); nothing of the manager is reachable without that sign-in.
 
 ```toml
 [sessions_proxy]

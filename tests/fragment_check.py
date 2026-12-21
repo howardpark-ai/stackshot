@@ -2,7 +2,7 @@
 page as before. The board root and an item page are drawn by the real app (a made-up board and its one member, in a temporary folder, no network). Checked:
 
   - with the header, each page has no document wrapper (no html, head, body, #layout), no summary panel, no panel button and no Sessions icon, and carries `Vary: X-Sala-Shell`, no validators;
-  - without the header the page is the full page (html, body, the panel, the panel button, the Sessions icon for the owner) and carries the same Vary;
+  - without the header the page is the full page (html, body, the panel, the panel button, and no Sessions icon, for the owner either) and carries the same Vary;
   - a signed-out request with the header gets a bare 401: no body, no redirect;
   - a fragment dropped into a host element of a scratch page renders (the page's own header and main) and its scripts run, raising no script error;
   - the pages proved here are the pages of the registry the route list is drawn from (ui/fragment.py PAGES; tests/fragment_routes_scenario.py proves the list itself);
@@ -70,7 +70,7 @@ from stackshot.web import runners as _runners
 from stackshot.github import ghsync as _gh
 
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
-_cfg.CFG["sessions_proxy"] = {"url": "https://127.0.0.1:9", "host": "sessions.example.test"}      # a named manager listener: the owner's header carries the Sessions icon (nothing is sent to it)
+_cfg.CFG["sessions_proxy"] = {"url": "https://127.0.0.1:9", "host": "sessions.example.test"}      # a named manager listener: a manager listener is named, and the header still draws no Sessions icon (nothing is sent to it)
 _signin._ui_client_id = lambda: "test-client"
 _signin._auth_mode = lambda: "google"
 _audit.status = lambda *a, **k: {"enabled": True, "running": False, "last": None}
@@ -88,7 +88,7 @@ from stackshot.web.ui import fragment as _fragmod
 check("every page of the fragment registry (ui/fragment.py PAGES, which the route list is drawn from) is proved here, and nothing else is", set(PATHS) == {p.key for p in _fragmod.PAGES}, (sorted(PATHS), [p.key for p in _fragmod.PAGES]))
 # what moves or rewrites the page the script runs in; the fragment must hold none of it (the shell owns its own page), the page's own address is read through SSI_loc()
 NAV = re.compile(r"location\.(?:reload|assign|replace)\(|location\.href\s*=[^=]|(?<![\w.$])location\.(?:pathname|search|hash|href)\b|history\.(?:pushState|replaceState|back|forward|go)\b|window\.open\(")
-FRAME_MARKS = ("<html", "<head>", "<body", "</body", 'id="layout"', 'id="panel"', 'id="panel-open"', 'id="panel-edge"', 'id="panel-scrim"', 'class="b ico sbtn"', 'id="reload"', 'id="totop"')
+FRAME_MARKS = ("<html", "<head>", "<body", "</body", 'id="layout"', 'id="panel"', 'id="panel-open"', 'id="panel-edge"', 'id="panel-scrim"', 'sbtn', 'id="reload"', 'id="totop"')
 app = server.mcp.http_app()
 COOKIE = _signin._ui_sign(json.dumps({"email": ADA, "exp": time.time() + 3600}))
 with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
@@ -104,8 +104,9 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         check(f"{key}: the fragment carries no validator", "etag" not in frag.headers and "last-modified" not in frag.headers, dict(frag.headers))
         for mark in FRAME_MARKS:
             check(f"{key}: the fragment has no {mark}", mark not in frag.text, frag.text[:300])
-        for mark in ("<!doctype", "<html", "<body", 'id="layout"', 'id="panel"', 'id="panel-open"', 'class="b ico sbtn"'):
+        for mark in ("<!doctype", "<html", "<body", 'id="layout"', 'id="panel"', 'id="panel-open"'):
             check(f"{key}: the full page keeps {mark}", mark in full.text.lower() or mark in full.text, full.text[:200])
+        check(f"{key}: the full page has no Sessions icon, though a manager listener is named", 'sbtn' not in full.text and 'href="/sessions/"' not in full.text, full.text[:200])
         check(f"{key}: the fragment holds the page's main, its marker, its styles and its init entry", all(x in frag.text for x in ('<main', 'data-ss-fragment="1"', "<style data-ss-style>", "window.SSI_init", 'data-ss-part')), frag.text[:300])
         check(f"{key}: the fragment is no longer than the full page", len(frag.text) < len(full.text), (len(frag.text), len(full.text)))
         boot = (re.search(r"<script data-ss-boot>(.*?)</script>", frag.text, flags=re.S) or [0, ""])[1]
