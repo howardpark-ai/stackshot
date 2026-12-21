@@ -1109,7 +1109,7 @@ def regenerate(translator: Translator, gid: str) -> None:
 def main(argv: list[str] | None = None, make_model: Callable[[Settings], Model] = bedrock_model) -> int:
     ap = argparse.ArgumentParser(prog="stackshot translate", description="Translate the items already on the board into Korean (docs/item-translation.md).")
     ap.add_argument("--backfill", action="store_true", help="open items, then closed ones, then earlier versions; run it again to go on")
-    ap.add_argument("--item", metavar="ID", help="make the Korean of this one item again (its id as stored, such as a12): its stored Korean is dropped first, then translated under the cap; rerun it if it stops")
+    ap.add_argument("--item", metavar="ID", help="make the Korean of this one item again (its id as stored, such as a12), read in the item's own sense (its subject and neighbouring text go along as context): its stored Korean is dropped first, then translated under the cap; rerun it if it stops")
     ap.add_argument("--cap-usd", type=float, help="the most the backfill may spend, all its runs together; without it nothing is sent")
     a = ap.parse_args(argv)
     if a.backfill == bool(a.item):

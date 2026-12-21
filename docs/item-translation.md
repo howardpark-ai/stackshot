@@ -55,6 +55,16 @@ stackshot translate --item <id> --cap-usd 1
 
 `python3 -m stackshot.tools.translation_names_report [--json] [--max N]` is a read-only report: for every open item of every board the server knows it lists the words that look like a person's name (a capitalized word or two in the English text, with a stoplist; the heuristic is in the file's docstring), the English and Korean sentence beside each, whether the Latin name still stands in the Korean text and whether the names file has it. A name gone from the Korean comes first. It prints counts, ids, subjects and snippets only, at most 200 rows, and always exits 0.
 
+## The item's sense
+
+A phrase is read in the sense its item gives it. Each string of an item goes to the model with the item's context in the instructions (never in the numbered lines): the subject, the goal and the item's other strings, each cut to 240 characters and 1,200 in all, the string itself left out. The model is told that this text is only for the sense of a phrase and is never translated or copied into the answer; it is not stored. So "the school site" in an item about an event called FHE School 2027 is the event's site, not a public school.
+
+- Event names of the subject and goal (capitalized words that end in a year, such as `FHE School 2027`, or an acronym with capitalized words after it, and each without its year) are kept as written like a session name: a placeholder stands for them in the call, so an answer that loses one is thrown away. The prompt also says that event, product and program names (FHE School, Examplecon, rump session) stay in the original.
+- A person's board answer (`Dana's board answer`) is that person's answer on the item, never a board named after them. The call says so when the line holds such a phrase, and an answer that writes a board word right after the name (the name, an optional possessive particle, then a board word) is thrown away.
+- A technical or academic term is written in Korean only in a form the field already uses (a term list such as the Korean Mathematical Society's, KCI, RISS, DBpia, earlier published posts); the model never coins one by translating the English. Where it knows no such form it keeps the English term with a short Korean explanation at its first use. This one is a prompt rule only.
+
+A stored translation is not made again when this changes; `stackshot translate --item <id>` makes one item's again.
+
 ## On the page
 
 When the page's language is Korean, the item page and the side panel show the translation of each piece they have one for. A piece with none, or whose translation failed, shows as written, with no gap and no notice. One button under an item that has a translation, *Show original*, switches the whole item to the original and back; the choice is kept in a cookie of that browser.
