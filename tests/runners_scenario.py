@@ -18,7 +18,7 @@ route (sign-in, same origin, per-machine token, size cap, fleet-name check, read
 a button machine without being in the fleet's names, and a box in neither is refused.
 
     tests/run-suite runners        → exit 0 / 1"""
-import base64, datetime as dt, json, os, re, sys, pathlib, logging
+import base64, datetime as dt, http.client, json, os, re, sys, pathlib, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="runnerstest-"); T = pathlib.Path(tmp)
@@ -875,7 +875,7 @@ check("…and the example config's default is true, so the key is what stops it"
 
 # 9i. 'unknown' means the runner LIST read failed (snapshot["failed"]); a failed jobs read keeps the runners and is not unknown
 def runs_broken_get(path, timeout=8):
-    if "/actions/runs?" in path: raise RunnersError("GitHub answered 502 for /repos/example-owner/salamander/actions/runs")
+    if "/actions/runs?" in path: raise RunnersError("GitHub answered 502 for /repos/example-owner/salamander/actions/runs", 502)
     return fake_get(path, timeout)
 fresh(); R._get = runs_broken_get; snap = aged(); R._get = fake_get; R.reset(); R._CACHE["snap"] = snap
 sec = runners_section(board_html()); cl = card_lines(sec)
@@ -1408,6 +1408,14 @@ try:
             jd = get_settled(c, "/runners.json", headers={"Cookie": f"{_signin._UI_COOKIE}={COOKIE}"}).json()
             check("/runners.json: the same buttons in its html", len(forms(row(jd["html"], "box-a"))) == 1 and jd["counts"]["runners"] == 10, jd.get("counts"))
             check("the token follows the viewer and the machine only", tok("box-b") == tok("box-b") and tok("box-b") != tok("box-a") and tok("box-b") != tok("box-b", "x@example.org"))
+            # a render cookie (the board's read-only headless reader) gets the page with no token maker, so no button and no form token; a normal signed-in request still gets one
+            from starlette.requests import Request as _Rq
+            from stackshot.web.auth import render_cookie as _rcm
+            def _rq(**extra): return _Rq({"type": "http", "method": "GET", "path": "/runners", "query_string": b"", "headers": [(b"cookie", f"{_signin._UI_COOKIE}={COOKIE}".encode())], **extra})
+            mk = _rt_ui._runners_token_maker(_rq())
+            check("a signed-in request that is not a render cookie gets a token maker (the viewer's token)", mk is not None and mk("box-b") == tok("box-b"))
+            check("a request the render cookie guard let through (MARK in its scope) gets no token maker", _rt_ui._runners_token_maker(_rq(**{_rcm.MARK: "feedfeedfeedfeed"})) is None)
+            check("the render cookie's check allows GET and HEAD of /runners and /open, not their feeds or writes", all(_rcm.is_page_view(m, p) == "" for m in ("GET", "HEAD") for p in ("/runners", "/open")) and all(_rcm.is_page_view(m, p) != "" for m in ("GET", "POST") for p in ("/runners.json", "/runners/switch", "/runners/x", "/open-counts.json", "/fragment-routes.json")) and _rcm.is_page_view("POST", "/runners") != "" and _rcm.is_page_view("POST", "/open") != "")
             # read-only copy: refused first, and no buttons drawn
             from stackshot.core import readonly
             try:
@@ -2161,6 +2169,62 @@ try:
     check("18: serve_live() carries the variables next to the snapshot", set(sv.get("vars") or {}) == {"salamander", "stackshot"}, sv.keys())
 finally:
     VSET.pop("WEB_RUNNER", None); fresh(); R._get = fake_get
+
+# ---- 19. a dropped GitHub call: once more, then the last good jobs with a quiet age note, red only after SOFT_RED_S of failed reads
+real_open19, real_pause = R._open, R.RETRY_PAUSE_S
+SAVED19 = dict(R._cfg.CFG["runners"])
+try:
+    R._cfg.CFG["runners"].update({"recent_runs": 0}); R._cfg.CFG["runners"].pop("route_var", None)
+    JOBS_RE = re.compile(r"/repos/example-owner/\w+/actions/runs/\d+/jobs\?filter=latest&per_page=100")
+    def busy_jobs(snap): return {n: x["job"] for n, x in by(snap).items() if x["state"] == "running"}
+    # the connection is dropped once on every jobs call and answered the second time: the page shows no error and the jobs
+    DROPS = []; OPENED = []
+    def drop_once_open(req, timeout=0):
+        path = req.full_url.split("https://api.github.com", 1)[1]
+        OPENED.append(path)
+        if JOBS_RE.fullmatch(path) and path not in DROPS:
+            DROPS.append(path); raise urllib.error.URLError(http.client.RemoteDisconnected("Remote end closed connection without response"))
+        return io.BytesIO(json.dumps(fake_get(path)).encode())
+    ghsync.token = lambda *a, **k: SECRET
+    R.RETRY_PAUSE_S = 0.0; R._open = drop_once_open; R._get = REAL_GET
+    fresh(); snap = R.snapshot(force=True); h = R2.table_html(snap, CLOCK[0]); w = words(h)
+    check("19: a jobs call whose connection is dropped once is made again: no error on the page", not snap["errors"] and "could not be read" not in w and "not reachable" not in w, (snap["errors"], w[:400]))
+    check("19: …and the busy runners show their jobs (PR 17 and the nightly branch), nothing marked old", busy_jobs(snap)["box-a-salamander-2"]["pr"] == 17 and busy_jobs(snap)["box-a-stackshot-2"]["branch"] == "nightly-fix"
+          and not any(j.get("read") for j in busy_jobs(snap).values()) and "last read" not in w, busy_jobs(snap))
+    check("19: …each dropped call was asked for exactly twice", len(DROPS) >= 2 and all(OPENED.count(p) == 2 for p in DROPS), (DROPS, OPENED))
+    R._open = real_open19
+
+    # GitHub keeps failing: under SOFT_RED_S the last good jobs stay, with a quiet note of their age and no red line
+    GONE = "GitHub not reachable for /repositories/1448966369/actions/runs/11/jobs (RemoteDisconnected)"
+    DOWN = [False]
+    def flaky(path, timeout=8):
+        if DOWN[0] and JOBS_RE.fullmatch(path): raise RunnersError(GONE)
+        return fake_get(path, timeout)
+    R._get = flaky; fresh(); R.snapshot(force=True)
+    DOWN[0] = True; CLOCK[0] = T0 + 60; snap = R.snapshot(force=True); h = R2.table_html(snap, CLOCK[0]); w = words(h)
+    check("19: the jobs fail 60 s after a good read: no error line, no 'GitHub error' on the page", not [k for k in snap["errors"] if k.startswith("jobs:")] and "GitHub error" not in w and "could not be read" not in w, (snap["errors"], w[:500]))
+    check("19: …the last good jobs stay (PR 17, the nightly branch)", busy_jobs(snap)["box-a-salamander-2"]["pr"] == 17 and busy_jobs(snap)["box-a-stackshot-2"]["branch"] == "nightly-fix", busy_jobs(snap))
+    ago = R._i18n.t("runners.ago", dur=R.dur(60))
+    check("19: …and one quiet grey line says the jobs were last read that long ago", f"Running jobs as last read {ago} (GitHub did not answer). The runners below are current." in w and 'class="rerr"' not in h, w[:500])
+    SOFT_RED_S = R.SOFT_RED_S; CLOCK[0] = T0 + 60 + SOFT_RED_S - 1
+    snap = R.snapshot(force=True); h = R2.table_html(snap, CLOCK[0])
+    check("19: one second short of the limit (failing since the first failed read): still quiet, still the job read at the start", 'class="rerr"' not in h and busy_jobs(snap)["box-a-salamander-2"]["read"] == T0, (snap["errors"], busy_jobs(snap)))
+    CLOCK[0] = T0 + 60 + SOFT_RED_S; snap = R.snapshot(force=True); h = R2.table_html(snap, CLOCK[0]); w = words(h)
+    check("19: failing for SOFT_RED_S in a row: the red line, with GitHub's words", "jobs:salamander" in snap["errors"] and 'class="rerr"' in h and "the running jobs could not be read" in w and "RemoteDisconnected" in w, (snap["errors"], w[:500]))
+    # a good read between two failures starts the count again
+    DOWN[0] = False; CLOCK[0] += 30; snap = R.snapshot(force=True)
+    check("19: a good read clears it: no error, no old mark, and the count is gone", not [k for k in snap["errors"] if k.startswith("jobs:")] and not snap["soft"] and not any(j.get("read") for j in busy_jobs(snap).values()), (snap["errors"], snap["soft"]))
+    DOWN[0] = True; CLOCK[0] += 100; snap = R.snapshot(force=True)
+    check("19: failing again 100 s later: quiet again (the count began anew)", not [k for k in snap["errors"] if k.startswith("jobs:")] and busy_jobs(snap)["box-a-salamander-2"]["pr"] == 17, snap["errors"])
+    # a missing permission is not quiet
+    def noperm(path, timeout=8):
+        if JOBS_RE.fullmatch(path): raise RunnersError("GitHub answered 403 for x", 403)
+        return fake_get(path, timeout)
+    R._get = noperm; fresh(); snap = R.snapshot(force=True)
+    check("19: a 403 on the jobs is an error line at once", "jobs:salamander" in snap["errors"], snap["errors"])
+finally:
+    R._open = real_open19; R.RETRY_PAUSE_S = real_pause
+    R._cfg.CFG["runners"].clear(); R._cfg.CFG["runners"].update(SAVED19); R._get = fake_get; fresh()
 
 
 print(("ok" if not fails else "FAILED") + f": runners scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""))

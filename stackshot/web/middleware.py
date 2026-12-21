@@ -1,6 +1,6 @@
 """middleware.py: the tool middleware of the server, in the order app.build adds them: the tool-set fingerprint (`_Fingerprint`), the board links (`_LinkIds`, with `_link_ids` and `_unlink_ids`: every item id in a tool's text reply is a link to its page, a write's text arguments are unlinked first), the refusal log (`_RefusalLog`: one stderr line for every ToolError a tool call ends in, the call count
 and the one reply line for a correction the server made itself), the gate that answers lists, reads, calls and the instructions text to members only (`_MembersOnly`), the read-only refusal of a warm standby copy (`_ReadOnly`, with `_RO_WRITE_TOOLS` and `_ro_tool_changes`), and the refusal of the
-retired item-state inputs (`_RetiredInputs`).
+retired item-state inputs (`_RetiredInputs`), and the shadow check of the board-boundary write rule (`_AgentKeys`, service/agent_keys.py).
 
 web/app.py makes the FastMCP instance and adds these to it; the order of the `mcp.add_middleware(...)` calls is there."""
 from __future__ import annotations
@@ -23,6 +23,7 @@ from stackshot.core import readonly as _ro
 from stackshot.core import retired_inputs as _retired
 from stackshot.model import model as _model
 from stackshot.github import ghsync as _gh
+from stackshot.service import agent_keys as _agent_keys
 from stackshot.model.ids import _item_url, item_head, _norm_id
 from stackshot.service.store import _path
 from stackshot.web.auth import oauth as _oauth
@@ -267,6 +268,15 @@ class _RetiredInputs(_MW):
             if why:
                 raise ToolError(why)
             msg.arguments = {k: v for k, v in args.items() if k not in _retired.RETIRED}
+        return await call_next(context)
+
+
+class _AgentKeys(_MW):
+    """The one call of the shadow check (service/agent_keys.py `check`): `[agent_keys] mode` off does nothing, observe logs a write the board-boundary rule would refuse for the sender the call claims, enforce refuses it. After _ArgShape, so
+    the call's arguments are the ones the tool gets; inside _RefusalLog, which logs a refusal."""
+    async def on_call_tool(self, context, call_next):  # type: ignore[override]
+        msg = context.message
+        _agent_keys.check(str(getattr(msg, "name", "") or ""), getattr(msg, "arguments", None))
         return await call_next(context)
 
 

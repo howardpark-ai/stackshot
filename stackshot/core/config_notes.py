@@ -50,6 +50,20 @@ def _kind_notes(cfg: dict[str, Any] | None) -> list[str]:
     return []
 
 
+def _agent_keys_notes(cfg: dict[str, Any] | None) -> list[str]:
+    """The line for `[agent_keys] mode` when it is no word of off, observe, enforce: it reads as off (service/agent_keys.py), so the shadow check does nothing."""
+    from stackshot.core import config as _c
+    tab = _c.get("agent_keys", cfg=cfg)
+    if tab is None:
+        return []
+    raw = tab.get("mode") if isinstance(tab, dict) else None
+    if isinstance(raw, str) and raw.strip().casefold() in ("off", "observe", "enforce"):
+        return []
+    if isinstance(tab, dict) and raw is None:
+        return []
+    return [f"[agent_keys] mode = {raw!r} is not off, observe or enforce, so it reads as off and the sender check does nothing"]
+
+
 def _consent_notes(cfg: dict[str, Any] | None) -> list[str]:
     """The line for `[consent] enforce_from`: a value that is not a real YYYY-MM-DD date (no shared item is asked for consent then, as with the key unset), or a table that is not one."""
     from stackshot.core import config as _c
@@ -84,6 +98,7 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
     out += _alias_notes(cfg)
     out += _kind_notes(cfg)
     out += _consent_notes(cfg)
+    out += _agent_keys_notes(cfg)
     from stackshot.registry import connect as _registry
     if off := _registry.switched_off_note(cfg):
         out.append(off)

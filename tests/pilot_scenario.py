@@ -774,7 +774,7 @@ p = wait_push(n0 + 1); check("the agent is told, the keeper is not", len(p) == n
 res = _update_svc._update("a4", next="the agent edits its own page's item", sender="work-osprey-x"); owed = _web_page_debts._owed_load()
 check("the agent's own write is not relayed and is its own debt", "charged" not in res and len(wait_push(n0 + 1)) == n0 + 1 and list(owed.get("projects/alpha/kept", {})) == [X], (res, len(wait_push(n0 + 1)), n0, owed))
 res = _update_svc._update("a2", next="a step on the keeper-less sub-page", sender="home-beta"); p = wait_push(n0 + 2)
-check("a keeper-less sub-page still charges the keeper", "charged to the keeper work-osprey" in res and p[-1][0] == S, res)
+check("a keeper-less sub-page still charges the keeper's debt; a next-only write on the item the keeper moves sends it no page-owed notice", len(p) == n0 + 1 and any(S in v for v in _web_page_debts._owed_load().values()), (res, len(p), n0, _web_page_debts._owed_load()))
 
 # ---- 10. the reminders (the keeper reminded, the -main agent told at three hours, a held notice re-surfaced, the re-send every hour and its cap, the lane check,
 # the batch of reminders) are gone with the keeper: the router rules every notice, a notice it cannot rule is passed to a front agent at once, and the
@@ -2744,8 +2744,8 @@ check("mentions: nothing inside backticks, an existing link or its href is touch
       "<code>a82 and work-osprey</code>" in md_ and '<a href="https://example.invalid/a83" target="_blank" rel="noopener">see a83 ↗</a>' in md_
       and '<a href="https://example.invalid/work-osprey" target="_blank" rel="noopener">example.invalid ↗</a>' in md_, md_)
 check("mentions: the text is still escaped (an injected tag stays text, the id beside it linked)", f"&lt;b&gt;{_ia('a84')}&lt;/b&gt;" in md_ and "<b>a84" not in md_, md_)
-check("mentions: next and the ask link too; the item's own id stays plain on its page",
-      f"ask {_sa} about {_ia('a85')}" in mp_ and "then close a88" in mp_ and f"is {_ia('a86')} still needed?" in mp_ and "/items/a88" not in mp_, mp_[mp_.find("<h2>Next"):mp_.find("<h2>Description")])
+check("mentions: next and the ask link too; the item's own id stays plain on its page, the pinned line's link to the item itself aside",
+      f"ask {_sa} about {_ia('a85')}" in mp_ and "then close a88" in mp_ and f"is {_ia('a86')} still needed?" in mp_ and "/items/a88" not in re.sub(r'<div class="pinline">.*?</div>', "", mp_, flags=re.S), mp_[mp_.find("<h2>Next"):mp_.find("<h2>Description")])
 check("mentions: the subject in the page title links another item, never its own id", f'<span class="hid">a88</span> mentions {_ia("a81")} and a88</h1>' in mp_ and "<title>a88 · mentions a81 and a88</title>" in mp_, mp_[:900])
 check("mentions: on raw HTML, code and existing links are left whole and an entity is no id",
       mb.mentions('<code>a81 work-osprey</code> <a href="/x">a81</a> it&#x27;s a81') == f'<code>a81 work-osprey</code> <a href="/x">a81</a> it&#x27;s {_ia("a81")}')
@@ -2859,6 +2859,25 @@ check("the keeper's own write is its own, as before", S in _web_page_debts._owed
 _cfg.CFG["pilot"]["writer_owes_page"] = False; _web_page_debts._owed_save({}); n0 = len(wait_push(0))
 res = _update_svc._update(gid_new, next="switch off again", sender="work-osprey-main"); p = wait_push(n0 + 1)
 check("off: today's behaviour (the keeper charged and told at once)", "charged to the keeper work-osprey" in res and list(_web_page_debts._owed_load()["projects/alpha"]) == [S] and len(p) == n0 + 1 and p[-1][0] == S, res)
+# off, and the keeper moves the item: a write by another session that only touches the item's text sends no page-owed notice; the debt stays marked
+item(60, "projects/alpha", S); item(61, "projects/alpha", A)
+def keeper_told(n0, gid): return [m for m in wait_push(0)[n0:] if m[0] == S and m[1].startswith(f"[board] {gid} ")]
+for kw, label in (({"description": "- Goal: The same thing, said again\n- It lives here\n- Done when done"}, "description"), ({"needs": "decision", "ask": "Decide: whether to pick the first vendor · Recommend: yes · Stakes: a week · By: no date"}, "needs")):
+    _web_page_debts._owed_save({}); n0 = len(wait_push(0))
+    _update_svc._update("a60", sender="work-osprey-main", **kw); time.sleep(0.5)
+    check(f"keeper moves the item: another session's {label}-only write sends the keeper no page-owed notice", not keeper_told(n0, "a60"), wait_push(0)[n0:])
+    check(f"…and the page debt of that write stays marked ({label})", A in _web_page_debts._owed_load().get("projects/alpha", {}) or S in _web_page_debts._owed_load().get("projects/alpha", {}), _web_page_debts._owed_load())
+    item(60, "projects/alpha", S)
+_web_page_debts._owed_save({}); n0 = len(wait_push(0))
+_update_svc._update("a60", sender="work-osprey-main", hold=True, wake=D(2)); time.sleep(0.5); p_ = keeper_told(n0, "a60")
+check("keeper moves the item: a park by another session still notifies the keeper", len(p_) == 1 and "parked" in p_[0][1], wait_push(0)[n0:])
+item(60, "projects/alpha", S); _web_page_debts._owed_save({}); n0 = len(wait_push(0))
+_update_svc._update("a60", status="completed", outcome="done", reason="finished here", sender="work-osprey-main", description="- Goal: Done here"); time.sleep(0.5); p_ = keeper_told(n0, "a60")
+check("keeper moves the item: a complete by another session still notifies the keeper", len(p_) == 1 and "completed" in p_[0][1], wait_push(0)[n0:])
+_web_page_debts._owed_save({}); n0 = len(wait_push(0))
+_update_svc._update("a61", sender="work-osprey-x", description="- Goal: Another thing\n- It lives here\n- Done when done"); time.sleep(0.5)
+check("an item the keeper does not move: a text-only write still notifies the keeper", len(keeper_told(n0, "a61")) == 1, wait_push(0)[n0:])
+(T / "store/a/60.json").unlink(missing_ok=True); (T / "store/a/61.json").unlink(missing_ok=True)
 _web_page_debts._page_ts, _pg.ct_changed_since = _pts0, _ct0
 # ---- the pane gate follows [pilot] writer_owes_page, and settles as the server does
 from stackshot.projects import pages as _pg2

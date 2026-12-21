@@ -1422,7 +1422,11 @@ def update_unlocked(
             what = (f"completed ({outcome}{' by ' + _gh.shown(superseded_by) if superseded_by else ''})" if closing else "reopened" if reopening else "completed" if status == "completed" else "parked" if now_parked and not was_parked else "unparked" if clear_hold and was_parked
                     else "changed (" + ", ".join(k for k, v in (("description", description), ("next", next_touch), ("needs", needs_set or clear_needs), ("status", status), ("due", due or clear_due),
                                                                  ("hold", hold or clear_hold), ("wake", wake or clear_wake), ("after", after_set or clear_after)) if v) + ")")
-            if not moved:
+            keeper_moves = h.session_id(_telling.holder(item)) == stew      # the keeper is the item's mover
+            text_only = what.startswith("changed (") and not (status or hold or wake or clear_hold or clear_wake)      # not closing, reopening, completed, parked, unparked, nor a status: the page's Current state does not change
+            if not moved and keeper_moves and text_only:
+                pass          # the debt stays marked (owed_mark above): the audit's page-debt pass and the grace path still catch a stale page
+            elif not moved:
                 told = _telling.pilot_relay(meta.get("project", ""), gid, item, what, debtor, stew, role)
                 relayed = bool(told)
             else:
