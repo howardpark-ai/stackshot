@@ -27,6 +27,8 @@ from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
 from stackshot.model import model as _model
 from stackshot.core import members as _members
+from stackshot.fleet import front_door as _fd
+from stackshot.fleet.front_door import door_alive, door_back, door_front as _door_front
 from stackshot.model.needs import _tell_him_of, _waits_decision
 from stackshot.service.store import _load
 
@@ -84,52 +86,9 @@ def turn_sender_cap_per_hour() -> int:
     return raw if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0 else RESULT_TURN_CAP_PER_HOUR
 
 
-def door_back() -> str:
-    """`[front] back`: the one back session that stands at the board's front agent's door (the name of a session). "" when the key is missing, is no name or is not set: nothing changes for the instance (a message or notice for the front agent goes to it as before)."""
-    raw = _cfg.get("front", "back", default="")
-    return raw.strip() if isinstance(raw, str) else ""
-
-
-def door_alive(back: str) -> bool:
-    """Can a line still reach the back session `back`? Its row is in the sessions index under that name or id, is running or gone for less than the grace, is no retired name-line session and its pane is not dead (liveness.pane_dead).
-    False on any failure and for a session the index does not know: the door then stays open to the front agent (fail open)."""
-    try:
-        from stackshot.fleet import liveness as _lv
-        from stackshot.fleet import sessions_registry as _sr
-        idx = _sr._sessions_index()
-        rows = [r for k, r in idx.items() if isinstance(r, dict) and (k == back or str(r.get("name") or "") == back)]
-        if not rows:
-            return False
-        roles = _anc.session_roles()
-        held = next((k for k in roles if k.casefold() == back.casefold()), "")
-        if held and roles[held].get("retired") and not any(_lv.running(r) for r in rows):
-            return False
-        return any(_lv.present(r) and not _lv.pane_dead(r) for r in rows)
-    except Exception:  # noqa: BLE001
-        return False
-
-
-def _door_front() -> str:
-    """The front agent the door guards: the one front agent anchors.sole_front resolves, else, with `[front] back` set, the name `[front] agent` (or the board's record) gives as it stands, so a board whose roster has no entry for the configured name still guards its door. "" with no `back`."""
-    if not door_back():
-        return ""
-    return _anc.sole_front() or _anc.front_value()
-
-
 def door_for(agent: str) -> str:
-    """The back session a message or notice for `agent` goes to instead, when `agent` is the board's front agent (anchors.sole_front, else the name `[front] agent` or the board's record gives: `_door_front`) and `[front] back` names a back session that is alive (`door_alive`); else "".
-    "" for any other agent, for the back session itself, with no `back` key and on any failure: today's routing stands."""
-    try:
-        back = door_back()
-        if not back or not str(agent or "").strip():
-            return ""
-        front = _door_front()
-        if not front or not _anc.same_session(agent, front) or _anc.same_session(agent, back):
-            return ""
-        return back if door_alive(back) else ""
-    except Exception as exc:  # noqa: BLE001
-        log.warning("front door: door_for gave no door after %s; the message goes where it was addressed", type(exc).__name__)
-        return ""
+    """front_door.door_for (the back session a line for the board's front agent goes to instead), asked with this module's `door_alive`."""
+    return _fd.door_for(agent, door_alive)
 
 
 def install_door() -> None:

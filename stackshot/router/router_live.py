@@ -128,7 +128,7 @@ _LOCK = threading.Lock()
 
 # What the server wires in (configure): the front-agent test (telling.front_keeper), the push, the call made after a ruling
 # (the release of a hold that waited on the notice's anchor, the board's republish), and the front gate for an fyi or a page-owed notice (telling.front_fyi). The defaults stand alone, for the tests and the CLI.
-_HOOKS: dict[str, Any] = {"is_front": None, "deliver": None, "after_rule": None, "front_fyi": None, "front_answer": None, "front_result": None, "front_turn": None, "his_items": None, "want_background": None, "front_words": None, "front_reroute": None, "front_trace": None}      # his_items: service/front_turn.his_items, which of the named items are open ones of his; front_answer: messaging.router_answer, what becomes of an answer to a front agent's own question; front_turn: service/front_turn.warranted, whether a notice may start a turn of a front agent; want_background: service/background_want.want_background, the record that a project with no background agent could use one; front_words: service/sibling_words.held_words, whether a sibling front agent's message quotes his words; front_reroute: messaging.router_to_background, the sender's name when `[front] to_background_senders` lists it; front_trace: telling.front_trace, the History line a notice the switch moved leaves on the items it names
+_HOOKS: dict[str, Any] = {"is_front": None, "deliver": None, "after_rule": None, "front_fyi": None, "front_answer": None, "front_result": None, "front_turn": None, "his_items": None, "want_background": None, "front_words": None, "front_reroute": None, "front_trace": None, "front_door": None}      # his_items: service/front_turn.his_items, which of the named items are open ones of his; front_answer: messaging.router_answer, what becomes of an answer to a front agent's own question; front_turn: service/front_turn.warranted, whether a notice may start a turn of a front agent; want_background: service/background_want.want_background, the record that a project with no background agent could use one; front_words: service/sibling_words.held_words, whether a sibling front agent's message quotes his words; front_reroute: messaging.router_to_background, the sender's name when `[front] to_background_senders` lists it; front_trace: telling.front_trace, the History line a notice the switch moved leaves on the items it names
 
 
 def configure(**kw: Any) -> None:
@@ -331,12 +331,12 @@ def _owner_mark(target: str = "") -> str:
 
 
 # ----------------------------------------------------------------------------- delivery
-def deliver_via(push: list[str], target: str, text: str, timeout: float = 110.0, kind: str = "") -> str:
+def deliver_via(push: list[str], target: str, text: str, timeout: float = 110.0, kind: str = "", door_open: bool = False) -> str:
     """Push `text` to `target` the way the server's relays do (push.py, the message source's queue) → push.py's last line
     ("delivered …", "queued …", "inbox …") or an error word. `kind` is the front gate's kind of the line (`exempt` for a result turn), stored on the queued line: the pane's digest never files an exempt one."""
     try:
         r = subprocess.run([*_interp.resilient(push), "--from", BY, target, text], capture_output=True, text=True, timeout=timeout,
-                           env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", **({"ANCHOR_PUSH_KIND": kind} if kind else {})})
+                           env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", **({"ANCHOR_PUSH_KIND": kind} if kind else {}), **({"ANCHOR_PUSH_DOOR": "open"} if door_open else {})})
         return (r.stdout.strip().splitlines() or [r.stderr.strip().splitlines()[-1] if r.stderr.strip() else "no result"])[-1]
     except subprocess.TimeoutExpired:
         return "timed out"
@@ -344,11 +344,32 @@ def deliver_via(push: list[str], target: str, text: str, timeout: float = 110.0,
         return f"failed: {type(e).__name__}"
 
 
-def _deliver(target: str, text: str, kind: str = "") -> str:
+def _deliver(target: str, text: str, kind: str = "", door_open: bool = False) -> str:
     fn = _HOOKS["deliver"]
+    extra = {**({"kind": kind} if kind else {}), **({"door_open": True} if door_open else {})}
     if fn:
-        return fn(target, text, kind=kind) if kind else fn(target, text)
-    return deliver_via([sys.executable, _paths.program("fleet", "push")], target, text, kind=kind)
+        return fn(target, text, **extra)
+    return deliver_via([sys.executable, _paths.program("fleet", "push")], target, text, **extra)
+
+
+def _door(who: str, sender: str, body: str) -> tuple[str, bool]:
+    """A line the router places for `who` (the `front_door` hook, messaging.router_door) -> (the agent it goes to, whether the door let this sender through to a guarded front agent). (`who`, False) on any failure."""
+    try:
+        fn = _HOOKS["front_door"]
+        back, through = fn(who, sender, body) if fn and who else ("", False)
+        return back or who, bool(through)
+    except Exception:  # noqa: BLE001
+        return who, False
+
+
+def _tell_sender(n: dict[str, Any], front: str, back: str) -> None:
+    """The session whose message the door moved is told so with its next turn (no turn of its own). Never raises."""
+    try:
+        sender = _sender_name(n)
+        if sender and sender.casefold() != back.casefold() and _is_session_message(n, _body(n)) and _held.can_fetch(sender):
+            _held.add(_held.key_of(sender), "fyi", f"[stackshot] Your message ({n['id']}) was placed for {front}; it went to {back}, {front}'s back session, instead.", sender=BY, nid=f"door-{n['id']}")
+    except Exception:  # noqa: BLE001
+        return
 
 
 def _ok(outcome: str) -> bool:
@@ -650,6 +671,16 @@ def _file_for_front(n: dict[str, Any], ln: dict[str, Any], front: str, cx: "_rou
         return False
 
 
+def _file_at_door(n: dict[str, Any], ln: dict[str, Any], front: str, cx: "_router.Context") -> str:
+    """`_file_for_front` at the front agent's door -> who it is held for: the back session (a held line, as a background agent's), else `front`; "" when nothing can be held."""
+    door_ = _door(front, _sender_name(n), _body(n))[0]
+    if door_ == front:
+        return front if _file_for_front(n, ln, front, cx) else ""
+    if _held.add(_held.key_of(door_), "fyi", _body(n), sender=str(n.get("who") or ""), gid=str(ln.get("item") or ""), nid=n["id"], whole=True, where=_held_where(n)):
+        return door_
+    return ""
+
+
 def _trace_reroute(n: dict[str, Any], ln: dict[str, Any], base: dict[str, Any], back: str) -> None:
     """A notice the reroute switch moved off a front agent and that reached the background agent `back` leaves, on the items it names, the History line that holding it leaves (the `front_trace` hook); nothing for any other notice. Never raises."""
     try:
@@ -839,6 +870,7 @@ def rehome_person(cx: "_router.Context", last: dict[str, dict[str, Any]] | None 
                                   "reason": f"a person's line held for {nm}, who is gone, and the page has no live agent whose hook fetches held lines: it stays where it is"})
                             last[sid] = {"status": "stranded"}
                     continue
+                dest = _door(dest, "", "")[0]
                 for r in rows:
                     if _held.add(_held.key_of(dest), "person", str(r.get("text") or ""), sender=str(r.get("from") or ""), gid=str(r.get("gid") or ""), nid=str(r.get("nid") or ""), now=float(r.get("ts") or 0) or None, whole=True) and _held.ack(nm, ids=[str(r["id"])]):
                         moved += 1
@@ -974,15 +1006,16 @@ def _act_split(n: dict[str, Any], root: str, aroot: str, ln: dict[str, Any], cx:
     for agent, ids in split.items():
         if agent in sent:
             continue
-        dest = main if failed and main and agent != main else agent
+        first = main if failed and main and agent != main else agent
+        dest, through = _door(first, _sender_name(n), body)
         mark = _is_front(dest, aroot, cx)
         if mark and _HOOKS["front_turn"] and not _front_warranted(dest, ids):      # a finding is a task, not a need of his: a front mover hears it only when he asked it to tell him about the item; else its lines are archived, never held
             sent[agent] = f"{dest}: archived"
             continue
         text = _router.audit_text(body, ids, with_rest=agent == main)
         why = f"the audit's batch is split by item mover: these are the lines for {', '.join(ids) or 'the other lines'}"
-        why += f" (mover {agent}; delivery to it failed {MAX_TRIES} times)" if dest != agent else (f" (mover {agent})" if agent != main else "")
-        out = _deliver(dest, compose(n, root, dest, why, mark, text))
+        why += f" (mover {agent}; delivery to it failed {MAX_TRIES} times)" if first != agent else (f" (mover {agent})" if agent != main else "")
+        out = _deliver(dest, compose(n, root, dest, why, mark, text), door_open=through)
         if _ok(out):
             sent[agent] = f"{dest}: {out}"
             marks.append(mark)
@@ -1028,7 +1061,8 @@ def _act(n: dict[str, Any], key: str, root: str, ln: dict[str, Any], cx: "_route
         moved_from = str(prior.get("reroute_from") or "")          # the front agent whose pass the earlier tries sent to the background agent (the reroute switch)
         filed = False          # that agent could not take it, and it is held for the front agent
         if ruling == "passed" and moved_from and prior.get("status") != "delivered" and int(prior.get("tries", 0)) >= MAX_TRIES:
-            filed = _file_for_front(n, ln, moved_from, cx)
+            filed_for = _file_at_door(n, ln, moved_from, cx)
+            filed = bool(filed_for)
             if not filed:          # nothing can be held for it either: from here the notice is handled as with the switch off, its own tries counted from now
                 base["switches_off"] = int(prior.get("tries", 0))
                 moved_from, prior = "", {}
@@ -1063,14 +1097,17 @@ def _act(n: dict[str, Any], key: str, root: str, ln: dict[str, Any], cx: "_route
                 _note(res, root, n["id"])
                 return res
         if filed:
-            held_for = moved_from
+            if filed_for != moved_from:
+                base["door_from"] = moved_from
+            held_for = moved_from = filed_for
             ruling, target, reason = "held", "", f"held: front agent, the background agent {prior.get('target') or 'it was passed to'} could not be reached (rides its next turn, starts none)"
             base.update({"ruling": ruling, "target": "", "reason": reason, "marked": False, "held_for": held_for, "hold": "fyi", "reroute_from": moved_from})          # kept on the line: a ruling that fails to write holds again, it does not deliver
         if ruling == "passed" and prior.get("status") != "delivered" and "switches_off" not in base:      # a sender that sends nothing to front agents: before every rule below that would hold a line for one or give it a turn
             from_, back_ = _front_reroute(n, target, aroot, cx)
             if back_ and base.get("source") == "fallback" and back_ == str(prior.get("target") or ""):      # the fallback after deliveries to the background agent, the ruling's own target, failed: held for the front agent, never delivered to it
-                if _file_for_front(n, ln, target, cx):
-                    held_for = target
+                if held_for := _file_at_door(n, ln, target, cx):
+                    if held_for != target:
+                        base["door_from"] = target
                     ruling, target, reason = "held", "", f"held: front agent, {from_} sends nothing to front agents and the background agent {back_} could not be reached (rides its next turn, starts none)"
                     base.update(ruling=ruling, target="", reason=reason, marked=False, held_for=held_for, hold="fyi", reroute_from=held_for)
                 else:          # nothing can be held for it: the fallback goes on as with the switch off
@@ -1079,6 +1116,14 @@ def _act(n: dict[str, Any], key: str, root: str, ln: dict[str, Any], cx: "_route
                 reason = f"{reason} ({from_} sends nothing to front agents: passed to the project's background agent {back_}, not to {target})"
                 base.update(target=back_, reason=reason, reroute_from=target)
                 target = back_
+        door_open = False          # the door lets this sender through to the front agent
+        if ruling == "passed" and prior.get("status") != "delivered" and target and not ln.get("split"):      # the board's front agent has one door, its back session: before every rule below that would hold a line for it or give it a turn
+            door_, door_open = _door(target, _sender_name(n), _body(n))
+            if door_ != target and not (base.get("source") != "fallback" and _front_result_turn(n, ln, target, aroot, cx)):      # a result turn is let through, as the message tool lets it
+                base.update(target=door_, door_from=target, reason=f"{reason} ({target} takes this through its back session, {door_})")
+                target, reason = door_, base["reason"]
+            else:
+                door_open = door_open or door_ != target
         unmarked_front = False         # a pass to a front agent that goes unmarked: an answer to the agent's own question, while the person is in that conversation
         person_front = False           # a person's message passed to a front agent (the read-first gate: a need of the owner, or a page with no background agent)
         if ruling == "passed" and ln.get("person") and ln.get("rule") != "watch" and prior.get("status") != "delivered" and target and _is_front(target, aroot, cx):
@@ -1160,7 +1205,7 @@ def _act(n: dict[str, Any], key: str, root: str, ln: dict[str, Any], cx: "_route
             if prior.get("status") == "delivered":            # delivered earlier; only the ruling is missing
                 out = str(prior.get("outcome") or "delivered")
             else:
-                out = _deliver(target, compose(n, root, target, reason, mark), "exempt" if result_front else "")
+                out = _deliver(target, compose(n, root, target, reason, mark), "exempt" if result_front else "", door_open)
                 if not _ok(out):
                     return {**base, "status": "error", "outcome": out, "error": f"delivery to {target} failed: {out}"}
                 _trace_reroute(n, ln, base, target)
@@ -1184,6 +1229,8 @@ def _act(n: dict[str, Any], key: str, root: str, ln: dict[str, Any], cx: "_route
                 done(key, after)
             except Exception as e:  # noqa: BLE001
                 base["error"] = f"after-rule: {type(e).__name__}: {str(e)[:100]}"
+        if base.get("door_from"):
+            _tell_sender(n, str(base["door_from"]), str(base.get("held_for") or base.get("target") or ""))
         _note(base, root, n["id"])
         return {**base, "status": "ruled"}
     except Exception as e:  # noqa: BLE001

@@ -859,6 +859,15 @@ def _door_back(to: str, text: str, sender: str) -> str:
     return back
 
 
+def router_door(front: str, who: str, raw: str) -> tuple[str, bool]:
+    """The door for a line the router places for `front`, by the message tool's own rule (`_door_back`, `who` = the notice's sender) -> (the back session it goes to, False); ("", True) when `front` has a door that lets this
+    sender through; ("", False) when `front` has no door."""
+    if not _front_turn.door_for(front):
+        return "", False
+    back = _door_back(front, raw, who)
+    return back, not back
+
+
 def _door_pass(sender: str, front: str, project: str, back: str) -> "_Pass":
     """The pass of a message for the board's front agent `front` to its back session `back` (`[front] back`). The reply starts with the lead; a back session that cannot take it sends the call again as with the switches off, to the front agent."""
     who = _front_person(front)
@@ -1763,7 +1772,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
             _router_live.stash(nid, envelope); outcome, err = "held for the router", ""
         else:
             r = subprocess.run([*_interp.resilient(_telling.PUSH), "--from", who, ref, envelope], capture_output=True, text=True, timeout=110,
-                               env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", **({"ANCHOR_PUSH_KIND": "exempt"} if result_turn_ or script_turn_ else {})})      # its own queue and pause (the reboot hook); `ref` = a permanent id stays one, push.py turns it into the address and the inbox keeps the id
+                               env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", "ANCHOR_PUSH_DOOR": "open", **({"ANCHOR_PUSH_KIND": "exempt"} if result_turn_ or script_turn_ else {})})      # its own queue and pause (the reboot hook); `ref` = a permanent id stays one, push.py turns it into the address and the inbox keeps the id
             outcome = (r.stdout.strip().splitlines() or [""])[-1]
             err = r.stderr.strip().splitlines()[-1] if r.stderr.strip() else ""
     except subprocess.TimeoutExpired:

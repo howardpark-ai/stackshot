@@ -2006,7 +2006,7 @@ def tell_woken(gid: str, owner: str, note: str, tag: str = "wake", result: "dict
         pass
     def push(to: str, text: str) -> tuple[str, str]:
         r = subprocess.run([*_interp.resilient(PUSH), "--from", NAME, to, text], capture_output=True, text=True, timeout=110,
-                           env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", "ANCHOR_PUSH_KIND": kind})      # push.py stores the kind on the queued line: the "N queued earlier" digest never files an exempt one
+                           env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", "ANCHOR_PUSH_KIND": kind, "ANCHOR_PUSH_DOOR": "open"})      # the door was applied above (door_target); push.py stores the kind on the queued line: the "N queued earlier" digest never files an exempt one
         return (r.stdout.strip().splitlines() or [""])[-1], (r.stderr.strip().splitlines() or [""])[-1]
     def run() -> None:
         try:

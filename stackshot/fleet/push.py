@@ -376,9 +376,26 @@ def deliver_server(name: str, text: str, sender: str = "") -> int:
     return 2
 
 
+def door(name: str, sender: str) -> str:
+    """The back session a line for `name` goes to instead (front_door.door_for: `name` is the board's front agent), else "". Every line the server delivers passes here, so a notice path need not know the door.
+    The back session's own line passes. A caller that applied the door itself, with its exceptions (the message tool, telling.tell_woken, the router), says so with ANCHOR_PUSH_DOOR=open."""
+    if os.environ.get("ANCHOR_PUSH_DOOR") == "open":
+        return ""
+    try:
+        from stackshot.fleet import front_door
+        back = front_door.door_for(name)
+        return "" if back and sender.casefold() == back.casefold() else back
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def deliver(name: str, text: str, sender: str = "") -> int:
     if server_mode():
         return deliver_server(name, text, sender)
+    back = door(name, sender)
+    if back:
+        text = f"[stackshot] Addressed to {_sr.delivery(name)}; you are its back session, so it comes to you instead.\n{text}"
+        name = back
     ref = name                      # as the caller wrote it: the inbox resolves it to the permanent id once
     name = _sr.delivery(name)       # a permanent session id is delivered to the session by the name it has now
     if not sender and _cfg.get("anchor_hub", "require_sender"):     # the end state, one config line away
