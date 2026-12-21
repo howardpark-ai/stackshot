@@ -2,7 +2,8 @@
 
 A page is cut into tags and text by a scan that never changes a byte it does not replace: `nodes(html)` lists the words a reader sees, `localize(html, lookup)` gives the page back with each of those words
 replaced by what `lookup` says (and left as written where it says nothing). Tags and every attribute in them, comments, doctype, and the whole content of script, style, textarea, pre, code, kbd, samp, svg,
-math, noscript and template are never text nodes: they come back exactly as they were. A text node is the run of text between two tags, its entities read (`&amp;`) and its runs of white space made one;
+math, noscript and template are never text nodes: they come back exactly as they were. So is the content of an element that marks itself as text to keep: `translate="no"`, or a
+`data-deliverable-lang` attribute with any value (a draft post, an email or a message that is the deliverable, in the language it is written in). A text node is the run of text between two tags, its entities read (`&amp;`) and its runs of white space made one;
 a translation goes back escaped (`<`, `>`, `&`), so a translation can never open a tag."""
 from __future__ import annotations
 
@@ -16,6 +17,20 @@ _RUN = re.compile(r"[^\s/>]*")        # what a tag name can run on through
 _STEP = re.compile(r"[^>\"']*")       # plain characters in a tag, up to its `>` or a quote
 _RAW = frozenset(("script", "style", "textarea"))      # their content ends at the next closing tag of the same name, whatever it holds
 _SKIP = frozenset(("pre", "code", "kbd", "samp", "svg", "math", "noscript", "template"))      # their content is skipped while one is open
+
+
+_VOID = frozenset(("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"))
+_ATTR = re.compile(r"""([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]*)))?""")
+
+
+def _keeps(tag: str) -> bool:
+    """True when an opening tag marks its content as text that is kept as written: `translate="no"` (any case, quoted or not) or a `data-deliverable-lang` attribute that has a value."""
+    for m in _ATTR.finditer(tag, len(_NAME.match(tag).group(0))):
+        name = m.group(1).lower()
+        value = next((g for g in m.groups()[1:] if g is not None), "").strip()
+        if (name == "translate" and value.lower() == "no") or (name == "data-deliverable-lang" and value):
+            return True
+    return False
 
 
 class _Tags:
@@ -108,13 +123,15 @@ def _segments(text: str) -> list[tuple[int, int]]:
     """The (start, end) of every run of text outside a tag and outside the skipped elements."""
     out: list[tuple[int, int]] = []
     depth = 0
+    kept: list[str] = []      # the name of the element that keeps its content, and how many of its own name are open inside it
+    inside = 0
     at = 0
     pos = 0
     tags = _Tags(text)
     while True:
         m = tags.search(pos)
         end = m[0] if m else len(text)
-        if end > at and not depth and text[at:end].strip():
+        if end > at and not depth and not kept and text[at:end].strip():
             out.append((at, end))
         if not m:
             return out
@@ -125,6 +142,18 @@ def _segments(text: str) -> list[tuple[int, int]]:
             continue
         name = named.group(1).lower()
         closing = tag.startswith("</")
+        if kept:
+            if name == kept[0] and not tag.endswith("/>"):
+                inside += -1 if closing else 1
+                if inside == 0:
+                    kept.clear()
+            if not (name in _RAW and not closing):
+                continue
+        elif not closing and name not in _VOID and not tag.endswith("/>") and _keeps(tag):
+            kept[:] = [name]
+            inside = 1
+            if name not in _RAW:
+                continue
         if name in _RAW and not closing and not tag.endswith("/>"):
             close = re.compile(rf"</{re.escape(name)}(?![A-Za-z0-9])", re.I).search(text, pos)
             pos = at = close.start() if close else len(text)

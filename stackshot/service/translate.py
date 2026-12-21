@@ -246,6 +246,7 @@ def wants(source: str) -> bool:
     """Is there English here to translate? Not when it is longer than a field that is sent, or when, code and links aside, it has fewer than 12 Latin letters or Hangul at least a sixth as many; except Korean text that holds an English word of its own (`_stray_english`), which is sent."""
     if len(source) > MAX_CHARS:
         return False
+    source = KEEP.sub(" ", source)          # what an author marked to keep is no reason to translate
     # a link target and a URL scheme have a length limit, so that text full of openings that never close is still read in linear time
     prose = re.sub(r"```.*?(?:```|\Z)|`[^`\n]*`|\]\([^)\n]{0,2000}\)|[A-Za-z][A-Za-z0-9+.-]{0,40}://\S+", " ", source, flags=re.S)
     latin = len(_LATIN.findall(prose))
@@ -332,6 +333,7 @@ class Prepared:
     parts: list[Any]
     polite: bool = True         # the answer must be in the polite register (a canvas page's text nodes are not held to it)
     mapped: dict[str, str] = field(default_factory=dict)        # the names file's pairs: the Korean form of each that stands in a line must stand in its answer
+    held: dict[str, str] = field(default_factory=dict)      # {token: the span an author marked to keep as written}: the model never sees a span, only its token
 
     def system(self) -> str:
         """The instructions of the call: the rules, and the required Korean spelling of each mapped name this field holds."""
@@ -395,7 +397,37 @@ class Prepared:
     def join(self, lines: list[str]) -> str:
         """The field with `lines`, one for each line that was sent and in its order, put among the lines that were kept."""
         rest = iter(lines)
-        return "\n".join(p if isinstance(p, str) else next(rest) for p in self.parts)
+        out = "\n".join(p if isinstance(p, str) else next(rest) for p in self.parts)
+        if self.held:
+            out = re.sub("|".join(re.escape(t) for t in sorted(self.held, key=len, reverse=True)), lambda m: self.held[m.group(0)], out)
+        return out
+
+
+# A span an author wants left as written, in any language view: `{{keep}}text{{/keep}}` (the text may run over several lines). It is cut out before the call and put back, markers and all, after it; the pages draw it without the markers
+# (`unkeep`, which web/render.py calls). Each span is a token that the protect patterns above already read as one mark (snake_case), so the model never sees the text and has to place the token.
+KEEP = re.compile(r"\{\{keep\}\}(.*?)\{\{/keep\}\}", re.S)
+
+
+def unkeep(text: str) -> str:
+    """`text` with each `{{keep}}...{{/keep}}` span reduced to what is inside it: how a page draws it."""
+    return KEEP.sub(lambda m: m.group(1), text) if "{{keep}}" in text else text
+
+
+def prepare_kept(source: str, names: list[str] | tuple[str, ...] = (), mapped: dict[str, str] | None = None) -> Prepared:
+    """`prepare`, with every keep span held back from the model and put back by `join` byte for byte."""
+    held: dict[str, str] = {}
+    pad = "_"
+    while f"keptspan{pad}" in source:
+        pad += "_"
+
+    def hold(m: re.Match) -> str:
+        token = f"keptspan{pad}{len(held)}"
+        held[token] = m.group(0)
+        return token
+
+    prepared = prepare(KEEP.sub(hold, source), names, mapped)
+    prepared.held = held
+    return prepared
 
 
 def prepare(source: str, names: list[str] | tuple[str, ...] = (), mapped: dict[str, str] | None = None) -> Prepared:
@@ -562,7 +594,7 @@ class Translator:
             return True
         if self.unsaved[gid, k] >= MAX_TRIES:
             return False                    # not sent again by this process; after a restart the item is still due
-        prepared = prepare(source, names, names_map())
+        prepared = prepare_kept(source, names, names_map())
         prepared.polite = put is None           # a canvas page's batch of text nodes is not held to the register
         return not prepared.sent or self._string(gid, k, prepared, put)
 

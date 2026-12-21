@@ -30,6 +30,7 @@ from stackshot.model import states as _states   # an open item's stored state, o
 from stackshot.waits import waiting as _wt   # what an item waits on and whose move it is (waiting.py)
 from stackshot.waits import watchers as _watchers   # a relay or "stop waiting?" question may mark no option recommended (options_of)
 from stackshot.anchors import anchor_scope as _ascope   # which anchors count for an item, from every project's page (anchor_scope.py)
+from stackshot.service import translate as _translate   # unkeep: the `{{keep}}` markers of a span the author keeps as written are not drawn
 from stackshot.web import itempage as _ip  # the item page's words on the item model: since, next lines
 from stackshot.model import steps as _steps   # the checklist behind next: done, dropped and open steps (steps.py)
 from stackshot.waits import dated_wait as _dw   # a stored doing item whose open steps are all dated for a later day reads as waiting (dated_wait.py)
@@ -729,11 +730,13 @@ def _md_prep(text):
     return "\n".join(out)
 def md_block(text):
     """Item text (a description, a comment) → HTML, block level: the safe markdown subset above, after _md_prep."""
+    text = _translate.unkeep(str(text or ""))
     md = _md()
     if md is None: return "<ul>" + nested_html(sentences(text)) + "</ul>"     # no parser: the text as it was shown before, escaped, one bullet per sentence
     return md.render(_md_prep(text))
 def md_inline(text):
     """One line (a Next step) → HTML, inline level: bold, italic, code and links only, no block."""
+    text = _translate.unkeep(str(text or ""))
     md = _md()
     return linkify(text) if md is None else md.renderInline(str(text or ""))
 # what a mention never reaches in escaped HTML (Board.mentions): an existing link, code, a tag (its attributes, an href), a

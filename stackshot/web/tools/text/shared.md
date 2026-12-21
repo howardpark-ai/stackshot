@@ -284,7 +284,7 @@ The item's background as `- ` bullets, at most {{DESC_MAX_LINES}} lines, every l
 under a minute\n- Problem: the nightly run takes 9 minutes". The first bullet opens `Goal:`, a
 symptom or cause goes in a later `Problem:` bullet, {{OWNER}}'s words go in a bullet such as `- {{OWNER}}: …`, and
 parallel bullets go under one parent bullet, indented two spaces. A longer bullet is split onto further lines, which
-count toward the {{DESC_MAX_LINES}}.
+count toward the {{DESC_MAX_LINES}}. Wording that must reach a reader as written (a post, an email or a message to send) goes between `{{keep}}` and `{{/keep}}`: the Korean copy leaves it untouched and no page shows the markers.
 
 ## param LINKS
 The reference links of a decision (the Gmail draft, canvas, page or mockup to open before deciding): links=[{"label": "Gmail draft", "url": "https://mail.google.com/..."}],

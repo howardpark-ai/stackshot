@@ -1,6 +1,7 @@
 """The text and link helpers of ui/render.py: splitting and bulleting of step text, linkify and the bare-address rule, the markdown subset, the escapes, the command boxes, the short ages and labels.
 Pure string helpers: no board state. render.py imports every name below back, so `render.esc` and the rest keep working. This module never imports render.py."""
 import sys, re, html as H
+from stackshot.service import translate as _translate   # unkeep: the `{{keep}}` markers of a span the author keeps as written are not drawn
 from stackshot.web import i18n as _i18n   # the string table: a page's words in the person's language, the English ones when it has none (i18n.py)
 from stackshot.web.i18n import t as _t
 from stackshot.web.render import mockup_hit   # the one rule for what counts as a mockup link (render.py): server.py's write gate uses it too
@@ -351,11 +352,13 @@ def _md_prep(text):
     return "\n".join(out)
 def md_block(text):
     """Item text (a description, a comment) → HTML, block level: the safe markdown subset above, after _md_prep."""
+    text = _translate.unkeep(str(text or ""))
     md = _md()
     if md is None: return "<ul>" + nested_html(sentences(text)) + "</ul>"     # no parser: the text as it was shown before, escaped, one bullet per sentence
     return md.render(_md_prep(text))
 def md_inline(text):
     """One line (a Next step) → HTML, inline level: bold, italic, code and links only, no block."""
+    text = _translate.unkeep(str(text or ""))
     md = _md()
     return linkify(text) if md is None else md.renderInline(str(text or ""))
 def badge(txt, cls=""): return f'<span class="badge {cls}">{esc(txt)}</span>'
