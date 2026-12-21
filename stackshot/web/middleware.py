@@ -273,19 +273,19 @@ class _RetiredInputs(_MW):
 
 class _AgentKeys(_MW):
     """The one call of the shadow check (service/agent_keys.py `check`): `[agent_keys] mode` off does nothing, observe logs a write the board-boundary rule would refuse for the sender the call claims, enforce refuses it. An agent signed in by
-    its key (`oauth._agent`) is the one `VERIFIED` holds, and a write that names another sender than that agent is refused (`check_sender`). It also
+    its key (`oauth._agent`) is the one `VERIFIED` holds, a write that names another sender than that agent is refused (`check_sender`), and the rule refuses its call in observe as in enforce. It also
     reads the agent key header (`verify`): the agent it proves is held in `agent_keys.VERIFIED` for the call and a mismatch with the claimed sender is logged; nothing is refused for it. After _ArgShape, so
     the call's arguments are the ones the tool gets; inside _RefusalLog, which logs a refusal."""
     async def on_call_tool(self, context, call_next):  # type: ignore[override]
         msg = context.message
         name, args = str(getattr(msg, "name", "") or ""), getattr(msg, "arguments", None)
-        agent = ""
+        agent = signed = ""
         if _agent_keys.mode() != _agent_keys.OFF:
             signed = _oauth._agent()      # an agent that signed in by its key (the bearer, or the identity the front door signed): that key is the proof, and what it writes is written as that agent
             if signed:
                 _agent_keys.check_sender(name, args, signed)
             agent = signed or _agent_keys.verify(name, args, get_http_headers(include={_agent_keys.HEADER}))
-        _agent_keys.check(name, args)
+        _agent_keys.check(name, args, signed=signed)
         token = _agent_keys.VERIFIED.set(agent)
         try:
             return await call_next(context)

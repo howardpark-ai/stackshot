@@ -6,6 +6,7 @@ sender of a call is a label the caller typed. This module decides what the rule 
     `[agent_keys] mode`   "off" (the default, and any value this module does not know): the check does nothing.
                           "observe": a call the rule would refuse writes one `agent_key_shadow` access-log line (tool, board, the claimed sender, the rule) and goes on.
                           "enforce": the call is refused with a ToolError that names the rule. Nothing in the repo sets it; a test covers it.
+A call of an agent signed in by its key (below) is not a shadow case: the rule refuses it in observe as in enforce, and it judges the agent the key proves, however the sender is written.
 
 `check(tool, args)` is the one entry point; web/middleware.py `_AgentKeys` calls it for every tool call. A call that carries no sender claims nothing, so it is never judged, and a read is never judged.
 A fault of the check (a roster that cannot be built) writes one stderr line and lets the call through, in every mode. Arguments and texts are never logged: the line holds the tool name, the board, the sender
@@ -22,16 +23,15 @@ in `detail` (each only when it has the shape of a name, else `?`), never the key
 
 Sign-in by key (stage five): a client that connects with `Authorization: Bearer ssk_...` (the key of the store, 43 characters after the prefix) is signed in as the one agent the key belongs to, on the one board whose
 store holds it, and as nobody else: never the owner, never a member. `sign_in(token)` is the whole decision, for the board's own sign-in (`web/auth/oauth.py _Provider.verify_token`, before any other check, so a key is
-never handed to Google; it is also what the board's token check for the sign-in service asks: `web/routes/door_verify.py`). It signs an agent in ONLY when `[agent_keys] mode` is `enforce`:
-    off      the store is not read; a bearer that starts with `ssk_` is refused (401) as any bearer the board does not know, with one `agent_key_refused` line (`mode-off`)
-    observe  log-only as before; a bearer key is refused (401), with one `agent_key_refused` line (`mode-observe`)
-    enforce  the key signs in
+never handed to Google; it is also what the board's token check for the sign-in service asks: `web/routes/door_verify.py`). It signs an agent in when `[agent_keys] mode` is `observe` or `enforce`, with the same restrictions in both:
+    off               the store is not read; a bearer that starts with `ssk_` is refused (401) as any bearer the board does not know, with one `agent_key_refused` line (`mode-off`)
+    observe, enforce  the key signs in; the mode still decides what the board-boundary rule does to a call with no key (observe logs, enforce refuses)
 The store is read again whenever its file changed, so a key revoked by `tools/agent_keys.py revoke` is refused at the next request, with no restart. A call of an agent that is already signed in (it came through the
 front door, or on the board's own sign-in) is checked against the store again, and against the key's stamp (`still_signed_in`: a key issued again for the same agent is another stamp, so the old sign-in ends at once, whatever
 window a signed identity has). A signed-in agent is never a member and never the owner: `web/auth/oauth.py _who` answers it with the label `agent:<name>`, which no member list holds, and the invite tool refuses it.
 A write it makes that names another sender is refused (`check_sender`); a write with no sender is stamped with the agent as its verified writer (`VERIFIED`, stage four), the sender text is left as the caller wrote it.
 Every sign-in writes one `agent_key_signin` line and every refusal one `agent_key_refused` line (access_log.event, none held back: each request is one line), with event, the agent (`?` when the key proves nobody), the board
-and the reason: `mode-off`, `mode-observe`, `malformed` (it starts with `ssk_` and is not a key's shape), `key-unknown` (no such key; a revoked or replaced key is this too, as the store keeps only hashes), `wrong-board` (the
+and the reason: `mode-off`, `malformed` (it starts with `ssk_` and is not a key's shape), `key-unknown` (no such key; a revoked or replaced key is this too, as the store keeps only hashes), `wrong-board` (the
 key's entry names another board than this one, or a call named another board: the front door logs that), `board-name` (this board's name cannot be written in an agent identity), `sender-differs`, `check-failed` (the check itself raised). No line holds a key, a part of
 one or a hash.
 Stdlib plus the config, the roster, the key store, the front door's identity words and the access log."""
@@ -57,7 +57,7 @@ UNKNOWN_SENDER, OTHER_BOARD = "unknown-sender", "other-board"
 EVENT = "agent_key_shadow"
 MISMATCH_EVENT = "agent_key_mismatch"
 KEY_UNKNOWN, SENDER_DIFFERS = "key-unknown", "sender-differs"
-MALFORMED, MODE_OFF, MODE_OBSERVE, WRONG_BOARD, BOARD_NAME = "malformed", "mode-off", "mode-observe", _ident.AGENT_WRONG_BOARD, "board-name"
+MALFORMED, MODE_OFF, WRONG_BOARD, BOARD_NAME = "malformed", "mode-off", _ident.AGENT_WRONG_BOARD, "board-name"
 CHECK_FAILED = "check-failed"
 SIGNIN_EVENT, REFUSED_EVENT = _ident.AGENT_SIGNIN_EVENT, _ident.AGENT_REFUSED_EVENT
 KEY_SHAPE = re.compile(rf"{re.escape(_store.PREFIX)}[A-Za-z0-9_-]{{43}}")      # a key as `agent_key_store.issue` makes it: the prefix and token_urlsafe(32)
@@ -131,11 +131,14 @@ def load_world() -> World:
     return w
 
 
-def check(tool: str, args: Any, *, world: Callable[[], World] | None = None) -> None:
-    """The one entry point. off: nothing. observe: one access-log line for a call the rule would refuse. enforce: raises ToolError with the rule's text. Never raises for a fault of its own."""
+def check(tool: str, args: Any, *, world: Callable[[], World] | None = None, signed: str = "") -> None:
+    """The one entry point. off: nothing. observe: one access-log line for a call the rule would refuse. enforce: raises ToolError with the rule's text. Never raises for a fault of its own.
+    `signed` is the agent signed in by its key ("" for any other caller): such a call is refused in observe too, and a sender it writes (already held to the agent by `check_sender`) is judged by the agent's own name."""
     m = mode()
     if m == OFF:
         return
+    if signed and isinstance(args, dict) and args.get("sender"):
+        args = {**args, "sender": signed}
     try:
         rule, sender, board = decide(tool, args, (world or load_world)())
     except Exception as e:  # noqa: BLE001 — a check that cannot be made never costs a call
@@ -143,7 +146,7 @@ def check(tool: str, args: Any, *, world: Callable[[], World] | None = None) -> 
         return
     if not rule:
         return
-    if m == ENFORCE:
+    if m == ENFORCE or signed:
         from fastmcp.exceptions import ToolError          # at the call: the check of mode off needs none
         raise ToolError(refusal_text(rule, sender, board))
     _access.event(EVENT, "refused", actor=sender.casefold() if _NAME.fullmatch(sender.casefold()) else "?", board=board, reason=rule, tool=tool)
@@ -209,11 +212,10 @@ def _refused(reason: str, agent: str = "?", board: str = "") -> None:
 
 
 def sign_in(token: Any) -> SignedIn | None:
-    """The agent a bearer key signs in on this board, or None; one access-log line either way. Never raises. Only mode `enforce` signs an agent in; with `off` the store is not read."""
+    """The agent a bearer key signs in on this board, or None; one access-log line either way. Never raises. Modes `observe` and `enforce` sign an agent in; with `off` the store is not read."""
     try:
-        m = mode()
-        if m != ENFORCE:
-            _refused(MODE_OFF if m == OFF else MODE_OBSERVE)
+        if mode() == OFF:
+            _refused(MODE_OFF)
             return None
         if not isinstance(token, str) or not KEY_SHAPE.fullmatch(token):
             _refused(MALFORMED)
@@ -244,12 +246,11 @@ def board() -> str:
 
 
 def still_signed_in(agent: str, sid: str) -> bool:
-    """Whether an agent that signed in is still one: the mode is `enforce` and the store holds, for this board now, the key of it that carries the stamp `sid` (a revoked or replaced key is no longer there). A no is one
-    `agent_key_refused` line (`mode-off`, `mode-observe` or `key-unknown`). Never raises."""
+    """Whether an agent that signed in is still one: the mode is not `off` and the store holds, for this board now, the key of it that carries the stamp `sid` (a revoked or replaced key is no longer there). A no is one
+    `agent_key_refused` line (`mode-off` or `key-unknown`). Never raises."""
     try:
-        m = mode()
-        if m != ENFORCE:
-            _refused(MODE_OFF if m == OFF else MODE_OBSERVE, _name(agent), _name(_store.board_name()))
+        if mode() == OFF:
+            _refused(MODE_OFF, _name(agent), _name(_store.board_name()))
             return False
         if _store.holds(agent, _store.board_name(), sid):
             return True

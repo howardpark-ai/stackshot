@@ -75,7 +75,7 @@ def _auth():
             import hmac
             from stackshot.service import agent_keys as _keys      # at the call: a heavy module (the key store and what it judges a sender by)
             if _keys.is_key(token):
-                # An agent key (`ssk_...`): signed in by the board's own key store (service/agent_keys.py `sign_in`) and by nothing else, and only with `[agent_keys] mode` enforce; otherwise (and for a key the
+                # An agent key (`ssk_...`): signed in by the board's own key store (service/agent_keys.py `sign_in`) and by nothing else, and only with `[agent_keys] mode` observe or enforce; otherwise (and for a key the
                 # store does not hold) it is refused, never passed on to the Google check below and never taken for the machine token or the owner: a key is nobody's Google token and does not leave the board.
                 got = _keys.sign_in(token)
                 if got is None:
@@ -129,7 +129,7 @@ AGENT_LABEL = "agent:"      # what `_who` answers for an agent signed in by its 
 
 def _agent() -> str:
     """The agent that signed in by its key on this request, "" when none did: behind a front door the identity the door signed for this board (the guard checked it), else the claims of the board's own bearer. An
-    agent counts only while the key store still holds, for this board, the very key it signed in with (`agent_keys.still_signed_in`: a revoked key, a key issued again and a mode other than enforce end it, each with one
+    agent counts only while the key store still holds, for this board, the very key it signed in with (`agent_keys.still_signed_in`: a revoked key, a key issued again and mode off end it, each with one
     refusal line); a signed identity of another board than this one counts for nothing (one `wrong-board` line)."""
     from stackshot.service import agent_keys as _keys
     name = sid = ""

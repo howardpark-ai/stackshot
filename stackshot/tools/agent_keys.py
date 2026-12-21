@@ -4,7 +4,7 @@
   python3 stackshot/tools/agent_keys.py revoke AGENT     removes AGENT's key (revoking an agent with none is fine)
   python3 stackshot/tools/agent_keys.py list             the agents that hold a key: name, board, created, issuing machine (never a key or a hash)
 
-The key is shown once, by `issue`; the store keeps only its hash (service/agent_key_store.py), so a lost key is replaced by a new `issue`. The key signs its agent in on this board (`Authorization: Bearer <key>`) only when `[agent_keys] mode` is `enforce`; a new `issue` ends the old key's sign-in at once. Every other line goes to stderr. This is not an MCP tool and no route
+The key is shown once, by `issue`; the store keeps only its hash (service/agent_key_store.py), so a lost key is replaced by a new `issue`. The key signs its agent in on this board (`Authorization: Bearer <key>`) only when `[agent_keys] mode` is `observe` or `enforce`; a new `issue` ends the old key's sign-in at once. Every other line goes to stderr. This is not an MCP tool and no route
 reaches it: a session can neither issue nor read a key. Exit 0 · 1 for a store that cannot be read or written · 2 for a bad call."""
 from __future__ import annotations
 import os as _os, sys as _sys
@@ -32,7 +32,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if a.cmd == "issue":
             key = _store.issue(a.agent)
-            print(f"agent_keys: issued a key for {a.agent.strip()}; it replaces any earlier one (and ends its sign-in) and is shown only now; it signs in only with [agent_keys] mode = enforce", file=sys.stderr)
+            print(f"agent_keys: issued a key for {a.agent.strip()}; it replaces any earlier one (and ends its sign-in) and is shown only now; it signs in only with [agent_keys] mode = observe or enforce", file=sys.stderr)
             print(key)
         elif a.cmd == "revoke":
             print(f"agent_keys: {'revoked the key of' if _store.revoke(a.agent) else 'no key to revoke for'} {a.agent.strip()}", file=sys.stderr)
