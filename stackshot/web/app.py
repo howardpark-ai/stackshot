@@ -415,11 +415,15 @@ class BoardAddress:
         elif not _signin._ui_signed_in(request):
             from urllib.parse import quote
             from starlette.responses import RedirectResponse
-            if not _signin._ui_is_navigation(request):
+            if scope.get("method") in ("GET", "HEAD") and (_fragment_mod.wanted(request.headers) or rest == _fragment_mod.ROUTES_PATH):      # a shell asking at this board's address (a fragment, or its route list) while signed out: the same bare 401 a page at the root gets (`_fragment`), never the sign-in redirect or a sentence
+                resp = Response(status_code=401, headers={"Cache-Control": "no-store"})
+            elif not _signin._ui_is_navigation(request):
                 resp = PlainTextResponse("signed out: open the board in the browser to sign in again", status_code=401, headers={"Cache-Control": "no-store"})
             else:
                 nxt = str(scope.get("path") or "/") + (("?" + scope["query_string"].decode("latin-1")) if scope.get("query_string") else "")
                 resp = RedirectResponse("/ui/login?next=" + quote(nxt, safe=""), status_code=302)
+            if scope.get("method") in ("GET", "HEAD"):
+                _fragment_mod.vary(resp)      # the answer differs with the header, so no cache serves one form for the other
             await resp(scope, receive, send)
             return
         elif where == "none" or not _signin._ui_email(request):      # signed in, and no member of this board (or this is no board of this server's)
