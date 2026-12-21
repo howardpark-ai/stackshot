@@ -949,6 +949,9 @@ def serve_live() -> dict[str, Any]:
     out = serve()
     if enabled() and not out.get("pending"):
         out["vars"] = vars_view()
+        from stackshot.web import hosted as _hosted      # the GitHub-hosted section (hosted.py): its own reads, its own cache
+        if _hosted.LIVE and _hosted.enabled():
+            out["hosted"] = _hosted.view()
     return out
 
 
