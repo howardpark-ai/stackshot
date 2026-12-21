@@ -8,6 +8,7 @@ folder, no live store, no network) and served from a loopback server that answer
   - draws no Projects section in the side panel;
   - does not scroll sideways (`documentElement.scrollWidth` is not wider than the window) and every header part lies inside the window;
   - raises no script error;
+  - the update-time chip (#rendered) beside the title keeps a text contrast of at least 4.5 to its background, ancestors' opacity counted, on every page here;
   - on Runners, draws each running job's name on one line (a ref too long for the phone is cut off, not wrapped);
   - as the board's owner sees them, with the panel button alone in the header (no Sessions icon; the theme, language, log-out and notification controls are in the sala app account popup), at 390 px the title keeps room to read: its link is at least 96 px wide, on one line, whole,
     clear of the icon, the panel button keeps its 44 px touch size, and the page does not scroll sideways.
@@ -156,6 +157,18 @@ TOPBAR = """() => {
           notif: q('[id*=notif], [class*=notif], [id*=push], [class*=push], [role=switch]', h || document).length,
           words: own.filter(o => words.test(o.id + ' ' + o.cls + ' ' + o.label)).map(o => o.id || o.cls || o.label),
           counts: q('#counts, .hcards, header.top .hcard').length, panel: q('#panel-open').length, sbox: q('header.top .sbox, header.top input[type=search]').length}; }"""
+AGE = """() => {
+  const e = document.getElementById('rendered');
+  if (!e) return null;
+  const rgb = c => (c.match(/[\\d.]+/g) || []).map(Number), cs = getComputedStyle(e);
+  let op = 1; for (let n = e; n && n.nodeType === 1; n = n.parentElement) op *= parseFloat(getComputedStyle(n).opacity);
+  let bg = [0, 0, 0]; const chain = []; for (let n = e; n; n = n.parentElement) chain.unshift(n);
+  for (const n of chain) { const c = rgb(getComputedStyle(n).backgroundColor); if (c.length >= 3) { const a = c.length > 3 ? c[3] : 1; bg = bg.map((v, i) => v * (1 - a) + c[i] * a); } }
+  const fg = rgb(cs.color), a0 = (fg.length > 3 ? fg[3] : 1) * op, mix = fg.slice(0, 3).map((v, i) => v * a0 + bg[i] * (1 - a0));
+  const lum = c => { const f = c.map(v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }); return .2126 * f[0] + .7152 * f[1] + .0722 * f[2]; };
+  const l1 = lum(mix), l2 = lum(bg);
+  return {ratio: (Math.max(l1, l2) + .05) / (Math.min(l1, l2) + .05), opacity: op, text: e.textContent.trim()};
+}"""
 JOBS = """() => Array.from(document.querySelectorAll('.rjob')).map(j => { const w = j.querySelector('.rwhat'), t = j.querySelector('.rtail').getBoundingClientRect();
   return {text: w.textContent, h: j.getBoundingClientRect().height, line: parseFloat(getComputedStyle(j.closest('li')).lineHeight), cut: w.scrollWidth > w.clientWidth, right: t.right, tail: t.width, vw: document.documentElement.clientWidth}; })"""
 try:
@@ -194,6 +207,8 @@ try:
                     check(f"{label}: no sideways scroll (page {m['sw']} px in a window of {m['vw']})", m["sw"] <= m["vw"], m)
                     check(f"{label}: every header part lies inside the window ({m['wide'][:3]})", not m["wide"], m["wide"])
                     check(f"{label}: no script error", not errs, errs)
+                    age = pg.evaluate(AGE)
+                    check(f"{label}: the update-time chip beside the title reads (contrast >= 4.5 against its background, opacity counted)", bool(age) and age["ratio"] >= 4.5, age)
                     if path in ACCOUNT:
                         check(f"{label}: the owner's header has the panel button and no Sessions icon", all("w" in i for i in m["icons"]) and m["sess"] == 0, m["icons"])
                     if phone and path in ACCOUNT:
