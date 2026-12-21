@@ -210,7 +210,7 @@ The board-boundary rule says every agent reads on every board, writes only on it
 | `observe` | The call goes through. One `agent_key_shadow` line goes to the access log ([the access log](access-log.md)): `tool`, `board`, `actor` (the claimed sender, kept only when it has the shape of a session name, else `?`) and `reason`, the rule: `unknown-sender` (the roster lists no such agent) or `other-board` (the roster lists the agent on another board and it is no personal board's user agent). Never the call's arguments or text. |
 | `enforce` | The call is refused with a text that names the rule. Nothing sets this yet. |
 
-Only writes are judged (`stackshot/web/tools/access.py` lists each tool as a read or a write; `canvas` and `anchors` by their arguments). A call with no sender claims nothing and is not judged, and a sender that names a member of the board (a person) is let through. A fault of the check lets the call through and writes one stderr line.
+Only writes are judged (`stackshot/service/tool_access.py` lists each tool as a read or a write; `canvas` and `anchors` by their arguments). A call with no sender claims nothing and is not judged, and a sender that names a member of the board (a person) is let through. A fault of the check lets the call through and writes one stderr line.
 
 ## Brain spend cap
 

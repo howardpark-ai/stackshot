@@ -1,6 +1,6 @@
-"""access.py: whether each MCP tool reads or writes, kept beside the tools. The board-boundary rule is read on every board, write on the caller's own board, so each tool is one or the other.
+"""tool_access.py: whether each MCP tool reads or writes. The board-boundary rule is read on every board, write on the caller's own board, so each tool is one or the other.
 
-`TOOL_CLASS` names every tool this package registers (tests/agent_keys_shadow_scenario.py fails when a registered tool is missing, or a name listed here is no tool). A tool whose class depends on its
+`TOOL_CLASS` names every tool stackshot/web/server.py registers (tests/agent_keys_shadow_scenario.py fails when a registered tool is missing, or a name listed here is no tool). A tool whose class depends on its
 arguments says `BY_ARGS`, and `_WRITES_BY_ARGS` holds its test. `is_write` answers for one call; a tool the table does not know counts as a write, so a new tool is held to the stricter rule until it is listed.
 Pure: no file, no clock, no config. Stdlib only."""
 from __future__ import annotations

@@ -25,7 +25,7 @@ from typing import Any, Callable
 
 from stackshot.core import access_log as _access
 from stackshot.core import config as _cfg
-from stackshot.web.tools import access as _tools
+from stackshot.service import tool_access as _tools
 
 OFF, OBSERVE, ENFORCE = "off", "observe", "enforce"
 MODES = (OFF, OBSERVE, ENFORCE)

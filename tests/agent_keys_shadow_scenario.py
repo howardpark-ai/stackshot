@@ -1,4 +1,4 @@
-"""Scenario test for the shadow check of the board-boundary write rule (service/agent_keys.py, web/tools/access.py, web/middleware.py `_AgentKeys`) — fixture roster, no live store, no network, no server socket.
+"""Scenario test for the shadow check of the board-boundary write rule (service/agent_keys.py, service/tool_access.py, web/middleware.py `_AgentKeys`) — fixture roster, no live store, no network, no server socket.
 
 A write is judged against the sender the call claims: off does nothing, observe writes one `agent_key_shadow` access-log line for a write the rule would refuse and lets the call go on, enforce refuses
 it with the rule named. Covers:
@@ -32,7 +32,7 @@ from stackshot.core import config as _cfg, config_notes as _notes, access_log as
 from stackshot.service import agent_keys as ak
 from stackshot.tools import rulebook_scan as _scan
 from stackshot.web import middleware as _mw
-from stackshot.web.tools import access as _acc
+from stackshot.service import tool_access as _acc
 
 ran, fails = [], []
 def check(name, cond, got=None):
