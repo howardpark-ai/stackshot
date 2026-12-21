@@ -1140,6 +1140,18 @@ def part_item_brief():
         out = sess(lambda: screate(subject="[home] good searched line", needs=["decision"], ask=ASK, brief=NOSRCH + "\n" + good, happened=H))
         check(f"11 create: a valid line ({good[:30]!r}) passes and is stored in the brief", out.startswith("created") and good in rd(key(made(out)))["metadata"].get("brief", ""), out[:300])
     check("11 parts: Searched is a part of its own", BT.parts("Question: q\nSearched: items, none")[1] == ("searched", "items, none") and BT.searched_ok("Searched: none found") and not BT.searched_ok("Searched: nothing"), BT.parts("Searched: x"))
+    # a Searched: line in Korean is judged on the same terms (the escapes: this file holds no Hangul)
+    KO_GOOD = ("\ud56d\ubaa9\uc5d0\uc11c \ub0b4\ubcf4\ub0b4\uae30 \ubcc0\uacbd\uc744 \ucc3e\uc558\uace0 \uc815\ud560 \uacb0\uc815\uc740 \uc5c6\uc5c8\uc74c",      # names items, says what was found
+               "\ub0b4\ubcf4\ub0b4\uae30 \ubcc0\uacbd\uc744 \uac80\uc0c9\ud588\uace0 \ub2eb\ud78c \uacb0\uc815 \ud558\ub098",      # names a search, says what was found
+               "items\uc5d0\uc11c export \ubcc0\uacbd\uc744 search\ud588\uace0 \ub2eb\ud78c \uacb0\uc815 \ud558\ub098",      # English words with particles attached
+               "\uac80\uc0c9 \uacb0\uacfc \uc5c6\uc74c", "\ucc3e\uc740 \uac83 \uc5c6\uc74c", "\ubabb \ucc3e\uc74c", "\ucc3e\uc9c0 \ubabb\ud568", "\ubc1c\uacac\ub418\uc9c0 \uc54a\uc74c",      # nothing found
+               "none found\uc600\uc74c")
+    KO_BAD = ("\uc5c6\uc74c", "\uac80\uc0c9", "\uac80\uc0c9 \uc548 \ud568", "items\ub97c", "\ub300\ucda9 \uc774\uac83\uc800\uac83 \ub458\ub7ec \ubd24\uc74c",      # no content, or vague
+              "\uc544\uc9c1 \ubabb \ucc3e\uc544\ubd04", "\uc798\ubabb \ucc3e\uc74c", "myitems\uc5d0\uc11c \ud558\ub098\ub97c \ubcf4\uc558\uc74c \uadf8\ub9ac\uace0")
+    for i, v in enumerate(KO_GOOD): check(f"11 korean: valid line {i} passes", BT.searched_ok("Searched: " + v), v)
+    for i, v in enumerate(KO_BAD): check(f"11 korean: empty or vague line {i} is refused", not BT.searched_ok("Searched: " + v), v)
+    out = sess(lambda: screate(subject="[home] korean searched line", needs=["decision"], ask=ASK, brief=NOSRCH + "\nSearched: " + KO_GOOD[1], happened=H))
+    check("11 korean: a create with a Korean line passes", out.startswith("created"), out[:300])
     try:
         sess(lambda: screate(subject="[home] nothing at all", needs=["decision"], ask=ASK)); msg11 = "not refused"
     except Exception as e:
