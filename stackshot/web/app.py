@@ -9,7 +9,7 @@ from pathlib import Path
 
 from fastmcp import FastMCP
 from mcp_types import Icon as _Icon
-from starlette.responses import FileResponse, HTMLResponse, PlainTextResponse
+from starlette.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 
 from stackshot import version as _version
 from stackshot.core import android_link as _android, config as _cfg, instance as _inst, members as _members, readonly as _ro, store as _store
@@ -46,6 +46,7 @@ from stackshot.web import page_notes as _page_notes
 from stackshot.web.routes import join as _routes_join
 from stackshot.web.routes import my_boards as _routes_my_boards
 from stackshot.web.routes import sessions_proxy as _routes_sessions_proxy
+from stackshot.web.ui import fragment as _fragment_mod
 from stackshot.web.routes import app_passthrough as _routes_app_passthrough
 from stackshot.web.routes import app_signin_start as _routes_app_signin_start
 from stackshot.web.routes import app_root_calls as _routes_app_root_calls
@@ -98,13 +99,43 @@ def _request_viewer(request) -> str:
         return ""
 
 
+def _fragment(request, resp):
+    """A page's HTML answer marked `Vary: X-Sala-Shell` (every page answer, so no cache mixes the two forms), and, for a request with the header `X-Sala-Shell: 1`, the page's content-only fragment in place of the
+    full page (ui/fragment.py, docs/board-ui.md): its validators go, the body is the fragment and `_panel_ordered` leaves it alone (no panel to order, no document to set the language on). Any other answer
+    (a redirect, a 401, a page with no <main>) as it is; a page that cannot be changed is served whole, never refused for it."""
+    try:
+        if request.method not in ("GET", "HEAD"):
+            return resp
+        if _fragment_mod.wanted(request.headers) and _fragment_mod.is_signed_out(resp):      # a shell asking while signed out: a bare 401, never the sign-in page or a redirect to it (the shell handles the sign-in)
+            bare = Response(status_code=401, headers={"Cache-Control": "no-store"})
+            _fragment_mod.vary(bare)
+            return bare
+        if not isinstance(resp, HTMLResponse) or not str(resp.media_type or "").startswith("text/html"):
+            return resp
+        _fragment_mod.vary(resp)
+        if resp.status_code != 200 or not _fragment_mod.wanted(request.headers):
+            return resp
+        out = _fragment_mod.to_fragment(bytes(resp.body).decode("utf-8"), _request_lang(request))
+        if out is None:
+            return resp
+        resp.body = out.encode("utf-8")
+        resp.headers["content-length"] = str(len(resp.body))
+        for k in ("etag", "last-modified"):
+            if k in resp.headers:
+                del resp.headers[k]
+        resp._ss_fragment = True
+    except Exception as e:  # noqa: BLE001
+        print(f"fragment not made: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    return resp
+
+
 def _panel_ordered(request, resp):
     """A page's HTML answer with the side panel as the signed-in person left it: its sections in their saved order (ui/render_chrome.py apply_panel_order) and the panel closed when they closed
     it (apply_panel_open), and in their language (apply_lang: <html lang>, the page scripts' words, the fixed buttons); any other answer, a visitor not signed in and a person who never moved a
     section, closed the panel or picked a language get it as it is. The page is drawn in the default order with the panel open (the home is one kept draw per language), so both are put in on
     the way out and are in the first paint. A page that cannot be read or changed is served as it was, never refused for it."""
     try:
-        if (request.method != "GET" or not isinstance(resp, HTMLResponse)
+        if (request.method != "GET" or not isinstance(resp, HTMLResponse) or getattr(resp, "_ss_fragment", False)
                 or resp.status_code != 200 or not str(resp.media_type or "").startswith("text/html")):
             return resp
         email = _signin._ui_email(request)
@@ -200,7 +231,7 @@ def _custom_route_ro(path, methods, **kw):
                         resp = await fn(request)
                 finally:
                     _i18n.reset_current(tok)
-                resp = _app_root.finish(_ui_renewed(request, _android_links(request, _board_menu(request, _panel_ordered(request, resp)))), request, grant, cookie)
+                resp = _app_root.finish(_ui_renewed(request, _android_links(request, _board_menu(request, _panel_ordered(request, _fragment(request, resp))))), request, grant, cookie)
                 if request.method == "POST" and path.startswith(_UI_WRITES) and not path.startswith(_UI_WRITES_KEEP_HOME) and not path.endswith("/send-report"):      # a write from a page of the board: the home is drawn again on its next read
                     _board_home_drop()
                 return resp
@@ -214,7 +245,7 @@ def _custom_route_ro(path, methods, **kw):
                     resp = await fn(request)
             finally:
                 _i18n.reset_current(tok)
-            return _ui_renewed(request, _ro_with_banner(_android_links(request, _board_menu(request, _panel_ordered(request, resp)))))
+            return _ui_renewed(request, _ro_with_banner(_android_links(request, _board_menu(request, _panel_ordered(request, _fragment(request, resp))))))
         deco(guarded)
         return fn
     return wrap

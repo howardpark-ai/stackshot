@@ -32,3 +32,4 @@ mcp.example.com {
 - On the board the service asks, `[auth] base_url` is the public address (`https://mcp.example.com` here), so that the metadata's `resource` and the `resource_metadata` of a 401 name the URL a connector uses. The board's Google OAuth client lists `https://mcp.example.com/auth/callback` as a redirect URI.
 - The board's own browser sign-in (`[auth] ui_open = false`) is built on `base_url` too and ends at `/ui/callback`, which this block does not send to the board, so with `base_url` at the front door's address that sign-in does not work.
 
+- The board's pages are proxied to the board with every request header kept, except the identity headers removed above. `X-Sala-Shell: 1`, which asks a page for its content-only fragment (see the board pages doc), reaches the board unchanged; only `reverse_proxy`'s own `X-Forwarded-*` headers are added. An edge written by hand must not strip it.
