@@ -719,4 +719,103 @@ saying `slack agent`.
     sys.exit(1 if fails else 0)
 
 
-_parts.main(__file__, "agent_views", [("agent_live_view", part_agent_live_view, []), ("agent_one_board", part_agent_one_board, []), ("agent_surface", part_agent_surface, [])])
+def part_leftover_report():
+    """Scenario test for tools/board_leftover_report.py: the stage 1 and 2 measures of the board-boundaries plan, read only, on invented boards.
+
+Three boards (this one named `alpha`, `beta` and `gamma` in the boards folder). Covers: each board's agents, the ones off its name prefix, the ones another board lists too, and the changed cells of the
+dry run (a pending agent its project does not list, a session of the board's own roles its record does not list; 0 once the record holds them); the gamma board's open items under projects/app-one and
+projects/app-two (and below them, not a completed item or another page), the agents of those projects, and the `side-brain` brain route (its secret file path never printed); exit 0 and nothing written.
+
+    tests/run-suite agent_views        -> exit 0 / 1"""
+    import contextlib, io, json, os, re, sys, pathlib, logging
+    SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+    import _scratch, _instance
+    tmp = _scratch.mkdtemp(prefix="leftover-"); T = pathlib.Path(tmp)
+    os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()
+    base = _instance.apply(_instance.base_toml(), owner=True)
+    base = base.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in base
+
+    def toml_of(root, extra=""):
+        t = base
+        for key, val in (("repo", root), ("store", f"{root}/store"), ("markdown", f"{root}/board.md"), ("brain", f"{root}/brain"),
+                         ("state", f"{root}/state"), ("secrets", f"{root}/secrets"), ("project_touch", f"{root}/touch"), ("rules", f"{root}/RULES.md"), ("timezone", "Asia/Dubai")):
+            t, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', t); assert n == 1, key
+        t, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', t); assert n == 1
+        return t + extra
+
+    main = T / "main"; beta = T / "boards/beta"; how = T / "boards/gamma"
+    for root in (main, beta, how):
+        for d in ("store/a", "state", "brain/projects", "secrets", "touch"): (root / d).mkdir(parents=True)
+        (root / "store/next-id").write_text("10"); (root / "store/anchors.json").write_text("{}")
+    (main / "stackshot.toml").write_text(toml_of(main, f'\n[board_create]\nboards_dir = "{T / "boards"}"\n'), encoding="utf-8")
+    (beta / "stackshot.toml").write_text(toml_of(beta), encoding="utf-8")
+    SECRET = "/nonexistent/leftover-secret-path"
+    (how / "stackshot.toml").write_text(toml_of(how, f'\n[[brains]]\nname = "side-brain"\npath = "{T}/brain-sd"\nslugs = ["projects/app-one"]\nsecret_file = "{SECRET}"\n'
+                                                      f'\n[[brains]]\nname = "other"\npath = "{T}/brain-o"\n'), encoding="utf-8")
+    (main / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+    os.environ.update(STACKSHOT_CONFIG=str(main / "stackshot.toml"), STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=str(T / "fleet"), STACKSHOT_SALA=str(T / "no-such-sala")); os.environ.pop("STACKSHOT_URL", None)
+
+    sys.path.insert(0, STACK); logging.disable(logging.INFO)
+    fails = []; ran = []
+    def check(name, cond, got=None):
+        ran.append(name)
+        if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
+
+    def rec(root, projects, pending=None):
+        (root / "store/project-record.json").write_text(json.dumps({"projects": projects, "pending_agents": pending or {}}))
+    def proj(page, *agents, status="active"):
+        return {"page": page, "name": page, "status": status, "agents": {a: {"role": "front", "mandate_line": "x"} for a in agents}}
+    rec(main, {"p1": proj("projects/alpha-app", "alpha-front", "ops-extra")}, {"p1": {"alpha-pend": {"front": False}, "alpha-front": {"front": True}}})
+    (main / "state/roles-own.json").write_text(json.dumps({"sessions": {"alpha-front": {"role": "front"}, "alpha-orphan": {"role": "front"}, "alpha-gone": {"role": "front", "renamed_to": "alpha-new"}}}))
+    rec(beta, {"b1": proj("projects/beta-app", "beta-one", "alpha-front")})
+    rec(how, {"h1": proj("projects/app-one", "gamma-sb", "delta-x"), "h2": proj("projects/app-two/sub", "gamma-sal"),
+              "h3": proj("projects/other", "gamma-other"), "h4": proj("projects/app-one/old", "gamma-old", status="archived")})
+    def item(n, status, project, subject):
+        (how / f"store/a/{n}.json").write_text(json.dumps({"id": n, "status": status, "subject": subject, "metadata": {"project": project}}))
+    item(1, "pending", "projects/app-one/sub", "Fix one"); item(2, "completed", "projects/app-one", "Done one"); item(3, "pending", "projects/other", "Other work")
+    item(4, "in_progress", "projects/app-two", "Sala work"); item(5, "pending", "h1", "By id"); item(6, "pending", "projects/app-onety", "Near miss")
+
+    from stackshot.core import config as _c
+    _c.CFG.setdefault("behind_frontdoor", {})["board_name"] = "alpha"
+    from stackshot.tools import board_leftover_report as R
+    ARGS = ("gamma", ["projects/app-one", "projects/app-two"], "side-brain")
+    def snap():
+        return sorted((str(p), p.read_bytes()) for p in T.rglob("*") if p.is_file())
+    before = snap()
+    res = R.read(*ARGS); s1 = {r["board"]: r for r in res["stage1"]["boards"]}; s2 = res["stage2"]
+    check("1: the three boards are listed", sorted(s1) == ["beta", "gamma", "main"], sorted(s1))
+    m = s1.get("main", {})
+    check("1: main lists its two agents; one is off the `alpha-` name; one is also on beta", (m.get("agents"), m.get("off_names"), m.get("on_two_boards")) == (2, ["ops-extra"], ["alpha-front"]), m)
+    check("1: main's changed cells are the pending agent the project lacks and the session its record lacks (not the listed, the renamed away)",
+          sorted(m.get("changed_cells", [])) == ["pending of p1: alpha-pend", "roles: alpha-orphan"], m)
+    b = s1.get("beta", {})
+    check("1: beta lists two agents, one named for another board, one on two boards; no cells", (b.get("agents"), b.get("off_names"), b.get("on_two_boards"), b.get("changed_cells")) == (2, ["alpha-front"], ["alpha-front"], []), b)
+    h = s1.get("gamma", {})
+    check("1: gamma lists four agents, one off its name; none on two boards", (h.get("agents"), h.get("off_names"), h.get("on_two_boards")) == (4, ["delta-x"], []), h)
+    check("1: the total of changed cells is 2", res["stage1"]["changed_cells"] == 2, res["stage1"])
+    rec(main, {"p1": proj("projects/alpha-app", "alpha-front", "ops-extra", "alpha-pend", "alpha-orphan")}, {"p1": {"alpha-front": {"front": True}}})
+    again = {r["board"]: r for r in R.read(*ARGS)["stage1"]["boards"]}
+    check("1: once the record holds them the changed cells are 0", again["main"]["changed_cells"] == [] and R.read(*ARGS)["stage1"]["changed_cells"] == 0, again["main"])
+    check("2: the open items are the three under the two pages (a sub-page and a project id included), not the completed, other or near-miss ones",
+          [i["id"] for i in s2["items"]] == ["a1", "a4", "a5"], s2["items"])
+    check("2: the agents of those projects (not the archived one's) are named, two of them still named gamma-", s2["agents"] == ["delta-x", "gamma-sal", "gamma-sb"] and s2["named_for_board"] == ["gamma-sal", "gamma-sb"], s2)
+    check("2: one brain route to side-brain, with its slug count", s2["brain_routes"] == [{"name": "side-brain", "slugs": 1, "prefixes": 0}], s2["brain_routes"])
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out): code = R.main(["--board", "gamma", "--page", "projects/app-one", "--page", "projects/app-two", "--brain", "side-brain"])
+    text = out.getvalue()
+    check("3: the plain text exits 0, has one line for the total and the measures of stage 2, and prints no secret path",
+          code == 0 and "changed cells: 0" in text and "stage 2 open items on gamma: 3" in text and "brain routes to side-brain: 1" in text and SECRET not in text and "brain-sd" not in text, text)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out): code = R.main(["--json", "--board", "gamma", "--page", "projects/app-one", "--page", "projects/app-two", "--brain", "side-brain"])
+    check("3: --json is the whole report and exits 0", code == 0 and json.loads(out.getvalue())["stage2"]["board"] == "gamma" and SECRET not in out.getvalue())
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out): code = R.main(["--board", "nobody"])
+    check("3: a gamma board that is not listed is one line and still exit 0", code == 0 and "no board named nobody" in out.getvalue(), out.getvalue())
+    rec_after = snap()
+    check("3: nothing was written (apart from the record this test changed itself)", [f for f in rec_after if f not in before and not f[0].endswith("main/store/project-record.json")] == [], None)
+
+    print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+    sys.exit(1 if fails else 0)
+
+
+_parts.main(__file__, "agent_views", [("agent_live_view", part_agent_live_view, []), ("agent_one_board", part_agent_one_board, []), ("agent_surface", part_agent_surface, []), ("leftover_report", part_leftover_report, [])])

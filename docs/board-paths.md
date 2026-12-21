@@ -30,6 +30,7 @@ A code file that calls the board list (`listing`, `readable_in`, `board_units`, 
 | `autospawn-load` | a lead's open load | per-board | `stackshot/service/autospawn.py` | The count of what a lead moves adds the stores of every board. |
 | `job-alert` | the job alert | per-board | `stackshot/service/job_alert.py` | A job's project may sit on another board, so the alert looks at each. |
 | `board-check` | the board check | per-board | `stackshot/tools/board_check.py` | It reads every board folder to find a missing unit or an agent listed twice. |
+| `board-leftover-report` | the board leftover report | per-board | `stackshot/tools/board_leftover_report.py` | It lists each board's agents, the ones off the board's name or on two boards, and the agent entries a move of the lists into the board's own record would change; read only. |
 | `front-door` | the front door, sign-in and splitter | main-only | `units/stackshot-frontdoor.service.in`, `units/stackshot-signin.service.in`, `units/stackshot-splitter.service.in`, `units/stackshot-splitter.Caddyfile.in`, `stackshot/frontdoor/` | One process for the machine, with its boards in its own `[[frontdoor.backends]]` table, which `board-create` writes. |
 | `brain-tools` | a board's brain | main-only | `stackshot/frontdoor/` | A brain is its own backend of the front door (kind `brain`), written by `board-create` next to the board. |
 | `board-server` | a board's server | main-only | `units/stackshot.service.in` | This is the main board's server; `board-create` writes another board's own server unit. |
