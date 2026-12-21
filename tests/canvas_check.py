@@ -365,15 +365,17 @@ def run(br):
         box = lambda q: p.evaluate("q => { const r = document.querySelector(q).getBoundingClientRect(); return [r.left, r.right, r.width] }", q)
         # the sticky header is a full-bleed bar (margin -16px, padding 16px), so its content box, not its border box, is what lines up with the item box
         inner = lambda q: p.evaluate("q => { const e = document.querySelector(q), r = e.getBoundingClientRect(), s = getComputedStyle(e), l = r.left + parseFloat(s.paddingLeft) + parseFloat(s.borderLeftWidth), rt = r.right - parseFloat(s.paddingRight) - parseFloat(s.borderRightWidth); return [l, rt, rt - l] }", q)
-        got = {"main": box("main#top"), "head": inner("header.top"), "frame": box(".bcanvas>iframe"), "scroll": p.evaluate("() => document.documentElement.scrollWidth")}
+        got = {"main": box("main#top"), "head": inner("header.top"), "frame": box(".bcanvas>iframe"), "scroll": p.evaluate("() => document.documentElement.scrollWidth"), "client": p.evaluate("() => document.documentElement.clientWidth")}
         if path.endswith("/brief"): got["item"] = box("#brief-page>.bitem")
         shot(p, f"05-wide-{path.split('/')[-1]}-{w}"); c.close(); return got
-    for w, main_min, main_max, frame_min in ((1152, 1080, 1121, 900), (1440, 1407, 1409, 1100)):
+    for w, main_min, main_max, frame_min in ((1152, 1080, 1121, 900), (1440, None, None, 1100)):
         g = wide("/items/a1/brief", w)
+        if main_min is None: main_min = main_max = min(g["client"] - 32, 1600); main_min -= 1; main_max += 1   # a classic scrollbar (15 px) takes from the window the column is cut from
         check(f"wide brief page {w}: the column is the window's width up to 1600 px ({g['main'][2]:.0f})", main_min <= g["main"][2] <= main_max, g)
         check(f"wide brief page {w}: the canvas frame is wider than {frame_min} px ({g['frame'][2]:.0f})", g["frame"][2] > frame_min, g)
         check(f"wide brief page {w}: the header's content and the item box share their left and right edges", abs(g["head"][0] - g["item"][0]) < 1.5 and abs(g["head"][1] - g["item"][1]) < 1.5, g)
         g = wide("/items/a1", w)
+        if w == 1440: main_min = main_max = min(g["client"] - 32, 1600); main_min -= 1; main_max += 1
         check(f"wide item page {w}: the column is the window's width up to 1600 px ({g['main'][2]:.0f})", main_min <= g["main"][2] <= main_max, g)
         check(f"wide item page {w}: the canvas frame is wider than 760 px, as the item's main column allows ({g['frame'][2]:.0f})", g["frame"][2] > 760, g)
     for path in ("/items/a1/brief", "/items/a1"):
