@@ -226,6 +226,15 @@ def vars_html(snap: dict[str, Any]) -> str:
             f'<table class="rrec rvars"><thead><tr><th scope="col"><span class="sr">{_e(_i18n.t("runners.vars.col.repo"))}</span></th>{cols}</tr></thead><tbody>{"".join(body)}</tbody></table>')
 
 
+def jobs_note(snap: dict[str, Any], now: float) -> str:
+    """The one quiet grey line when a running job shown is the last good read (GitHub did not answer for the jobs): how long ago it was read. The red line comes only after minutes of failed reads."""
+    reads = [float(x["job"]["read"]) for x in snap.get("runners") or [] if x.get("job") and x["job"].get("read")]
+    if not reads:
+        return ""
+    ago = _i18n.t("runners.ago", dur=_dur(now - min(reads)))
+    return f'<p class="sub rrecnote" role="status">{_e(_i18n.t("runners.jobs.late", ago=ago))}</p>'
+
+
 def recent_note(snap: dict[str, Any], now: float) -> str:
     """The one quiet grey line when the recent jobs are not all fresh: a table kept from an earlier read, or one made without a run GitHub did not answer for, or none read yet. It says nothing is
     wrong with the runners; the red error line is for a missing permission only."""
@@ -279,6 +288,7 @@ def table_html(snap: dict[str, Any], now: float | None = None, token: Any = None
     out = [asof_html(snap, now)]
     for key, msg in snap["errors"].items():
         out.append(f'<p class="rerr" role="alert">{_e(msg) if key.startswith(("org:", "route:", "recent:")) else _i18n.t("runners.gh_error", msg=_e(msg))}</p>')
+    out.append(jobs_note(snap, now))
     out.append(_cards(tally(snap)))
     out.append(route_html(snap, now) + vars_html(snap) + recent_html(snap, now))
     failed = snap.get("failed") or []

@@ -617,6 +617,7 @@
   "runners.recent.waiting_cell": "{n} (longest {dur})",
   "runners.recent.late": "Recent jobs as of {at} (GitHub did not answer in time). Runners and jobs below are current.",
   "runners.recent.none": "Recent jobs could not be read yet (GitHub did not answer in time). Runners and jobs below are current.",
+  "runners.jobs.late": "Running jobs as last read {ago} (GitHub did not answer). The runners below are current.",
   "runners.updated": "Updated {when}",
   "runners.ago": "{dur} ago",
   "runners.refreshing": "refreshing now",
