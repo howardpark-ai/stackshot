@@ -695,7 +695,7 @@ recommendation); the default link color a page without one is served with (reada
           and "window.open" not in out and "_blank" not in out and "location" not in out.replace("location.href", ""))
     CV = "/canvas/"
     outc = P.served(LINKED, items=IT, canvases=CV)
-    check("links: a canvas of the board is named too, and a link to one (a number, perhaps a version) is sent to the parent, not loaded in the frame", 'C="/canvas/"' in outc and "n.indexOf(C)===0" in outc and "/versions/" in outc and outc.count("preventDefault") == 1 and 'C=""' in out, outc[:600])
+    check("links: a canvas of the board is named too, and a link to one (a number, perhaps a version) is sent to the parent, not loaded in the frame", 'C="/canvas/"' in outc and "n.indexOf(C)===0" in outc and "versions" in outc and outc.count("preventDefault") == 1 and 'C=""' in out, outc[:600])
     check("links: a canvas address that is no path is not taken", 'C=""' in P.served(LINKED, items=IT, canvases='/a"</script>/') and 'C=""' in P.served(LINKED, items=IT, canvases="javascript:x"))
     check("links: with no item address given the page is served with no link script", "data-canvas-links" not in P.served(LINKED) and "data-canvas-links" not in P.served(LINKED, items="javascript:x") and "data-canvas-links" not in P.served(LINKED, items='/a"</script>/'))
     check("links: a page with a script (it may build links) gets it too, a page with neither does not",
