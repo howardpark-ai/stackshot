@@ -16,6 +16,9 @@ it with the rule named. Covers:
                  line for a write whose key proves nobody (`key-unknown`) or another agent than its sender (`sender-differs`); no line for a match, a read or a call with no key; nothing is ever refused for a
                  key, no key text reaches the line, a fault of the check lets the call through
 
+  10  stamp      stage four: a write made with a key the store knows records the verified agent as `written_by_verified` on the item (`writes.record_writer`) and as `verified` on the message-log row (`messaging._id_fields`);
+                 a write with no key clears the item's field and adds none to the row; mode off records nothing
+
     tests/run-suite agent_keys_shadow         -> exit 0 / 1"""
 import asyncio, io, json, os, pathlib, re, sys, types, contextlib
 
@@ -258,6 +261,28 @@ try:
 finally:
     _mw.get_http_headers = _real_headers; ak.time.monotonic = _orig_mono
 check("the docs name the header, both reasons and the event", all(w in (pathlib.Path(STACK) / "docs/configuration-integrations.md").read_text(encoding="utf-8") for w in ("X-Stackshot-Agent-Key", "agent_key_mismatch", "sender-differs", "key-unknown", "header_up")))
+
+# 10  stamp  stage four: the verified agent is recorded where the sender already goes (an item's writer stamp, a message-log row), and only then
+from stackshot.service import writes as _writes, messaging as _msg
+def stamped(verified_agent, item=None, writer="home-front", author=None):
+    item = {} if item is None else item
+    tok = ak.VERIFIED.set(verified_agent)
+    try: _writes.record_writer(item, writer, author)
+    finally: ak.VERIFIED.reset(tok)
+    return item
+check("stamp: a keyed write records the verified agent beside the writer, whatever sender it wrote", stamped("team-back").get("written_by_verified") == "team-back" and stamped("team-back").get("written_by") == "home-front")
+check("stamp: an owner's board answer keeps the same field rule", stamped("team-back", author=("Oliver", "board")).get("written_by_verified") == "team-back")
+check("stamp: a write with no key adds no field, and clears an earlier one", "written_by_verified" not in stamped("") and "written_by_verified" not in stamped("", {"written_by_verified": "team-back"}))
+check("stamp: a server save with no writer leaves the item, the field included, as it was", stamped("team-back", {"written_by_verified": "old-name"}, writer="") == {"written_by_verified": "old-name"})
+check("stamp: a message-log row carries `verified` for a keyed call and no key of it otherwise", (lambda t: (_msg._id_fields().get("verified"), ak.VERIFIED.reset(t))[0])(ak.VERIFIED.set("team-back")) == "team-back" and "verified" not in _msg._id_fields())
+set_mode("off"); n = len(mlines())
+seen_off = []
+async def _nxt(ctx): seen_off.append((ak.verified(), stamped(ak.verified()), _msg._id_fields())); return "r"
+_mw.get_http_headers = lambda include=None: {H: KEY}
+try: asyncio.run(_mw._AgentKeys().on_call_tool(types.SimpleNamespace(message=types.SimpleNamespace(name="update", arguments={"sender": "team-back"})), _nxt))
+finally: _mw.get_http_headers = _real_headers
+check("stamp, off: a key on the call changes no item and no message row", seen_off and seen_off[0][0] == "" and "written_by_verified" not in seen_off[0][1] and "verified" not in seen_off[0][2], seen_off)
+check("stamp: the docs name both fields", all(w in (pathlib.Path(STACK) / "docs/configuration-integrations.md").read_text(encoding="utf-8") for w in ("written_by_verified", "messages.jsonl")))
 
 print(("ok" if not fails else "FAILED") + f": agent keys shadow scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush()
 os._exit(1 if fails else 0)
