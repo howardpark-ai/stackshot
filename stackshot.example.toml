@@ -1268,3 +1268,7 @@ model = ""                                          # the model of the calls; ""
 judge = "model"                                     # "model": a tool-less call names who takes the item, and the answer is checked in code. "code": the deterministic order decides, with no call and no tokens
 skip_test_items = true                              # a test item (made with the create tool's test flag) is never checked
 
+[agent_keys]                                        # OPTIONAL: a check of the board-boundary write rule against the sender a tool call claims (stackshot/service/agent_keys.py; docs/configuration-integrations.md)
+# mode = "off"                                      # "off" (the default): nothing. "observe": a write the rule would refuse (the sender is no registered agent of the board, or belongs to another board) goes through and writes one `agent_key_shadow` access-log line.
+                                                    # "enforce": such a write is refused with the rule named. A value that is none of the three reads as "off"
+
