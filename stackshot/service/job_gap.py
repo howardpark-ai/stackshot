@@ -193,7 +193,7 @@ def _jobgap_open(found: list[str], rec: dict[str, Any], repo: str, timer: str, c
     extra: dict[str, Any] = {"job_gap": mark}
     if not builder:
         extra["job_gap_fallback"] = True
-    gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=owner, next=nxt, needs=[mover] if builder or as_ else "", priority="p2", mover=mover, by=by, extra=extra)
+    gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=owner, next=nxt, needs=[builder] if builder else _front_turn.needs_for(mover) if as_ else "", priority="p2", mover=mover, by=by, extra=extra)
     meta = _svcstore._load(gid).get("metadata") or {}
     return 200, {"item": _gh.shown(gid), "timer": timer, "code": code, "project": str(meta.get("project") or key), "mover": _sr._session_label(mover), "owner": _sr._session_label(owner),
                  "repeat": False, "fallback": not builder}

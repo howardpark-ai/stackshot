@@ -122,7 +122,7 @@ def mk(project, **kw):
 
 # ---- 1. the scripts' alerts: each is filed, kept by the front agent and moved by the lead or the back session
 LEAD_WORDS = "its lead"
-def words(front_agent): return f"the back session of {front_agent}, its front agent"
+def words(front_agent): return f"the back session of {front_agent}"
 def filed(label, answer, keeper, mover, said):
     """The answer is 200, the item keeps `keeper` as its owner, `mover` moves it, its first step opens with that name, its description says who it is with, and the mover (no front agent) was told of it once and the front agent never."""
     status, d = answer
@@ -146,6 +146,11 @@ for label, agent in (("another board's front agent", FAR), ("a front agent a pag
 front(CHIEF)
 for kind, post in (("job-failed", job_failed), ("job-gap", gap)):
     filed(f"{kind} on the front agent's own project, which lists no builder", post("projects/chief"), CHIEF, BACK, words(CHIEF))
+front(CHIEF, back=INN)      # a back session that is a user-facing agent itself: the needs gate takes no such name, and the item is filed all the same
+for kind, post in (("job-failed", job_failed), ("job-gap", gap), ("item-open", opened)):
+    fresh(); got = post("projects/void")
+    filed(f"a back session that is a user-facing agent, {kind} on projects/void", got, CHIEF, INN, words(CHIEF))
+    check(f"a back session that is a user-facing agent, {kind}: it is named in no needs, as no user-facing agent is, and the front agent is told nothing", got[0] == 200 and not rd(got[1]["item"])["metadata"].get("needs") and not to(CHIEF), (got, pushes()))
 # what another front agent, a builder and a board with no back session get is as before
 filed("job-failed on a front-only project of another front agent: that agent keeps it", job_failed("projects/inn"), INN, INN, "its front agent")
 filed("job-gap on a front-only project of another front agent: that agent keeps it", gap("projects/inn"), INN, INN, "its front agent")

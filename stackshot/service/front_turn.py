@@ -117,10 +117,21 @@ def mover_for(project: str, keeper: str) -> tuple[str, str]:
         lead = _anc.background_lead(project)
         if lead and not _anc.same_session(lead, back) and not door_refusal("mover", [lead]):
             return lead, "its lead"
-        return back, f"the back session of {_door_front()}, its front agent"
+        return back, f"the back session of {_door_front()}"
     except Exception as exc:  # noqa: BLE001
         log.warning("front door: mover_for kept the item's keeper as its mover after %s", type(exc).__name__)
         return keeper, ""
+
+
+def needs_for(mover: str) -> list[str]:
+    """What `needs` holds for a mover that mover_for put in the front agent's place: that session, so the create tells it once; nothing for one the needs gate refuses (gates.gate_needs_session: a user-facing agent, which hears of no item by
+    a notice, or a retired one), because the item must be filed all the same. Nothing on any failure."""
+    try:
+        row = next((r for n, r in _anc.session_roles().items() if _anc.same_session(n, mover)), {})
+        return [] if row.get("role") == "front" or row.get("retired") else [mover]
+    except Exception as exc:  # noqa: BLE001
+        log.warning("front door: needs_for named nobody after %s", type(exc).__name__)
+        return []
 
 
 def _gids(subject: Iterable[str] | str) -> list[str]:
