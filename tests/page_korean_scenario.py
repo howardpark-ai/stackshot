@@ -303,14 +303,15 @@ check("client canvas: a canvas with no copy is English whole, a missing one is 4
 NOW = time.time()
 E = {"title": "Pick how the release goes out", "o1": "A: Ship it today", "o2": "B: Wait for the next window", "o3": "C: Ship it in two parts", "l1": "Fastest way, some risk remains",
      "l2": "Slowest way, the safest", "l3": "Middle way, two small changes", "w1": "Reading the release notes now", "a1": "Go with the first option please", "t1": "The question was sent to the owner"}
+ASK5 = "Decide: ship today or wait"
 rec = {"id": "5", "subject": E["title"], "description": "- A release\n- Ready to go\n- Done when it is out", "status": "open", "updated": NOW - 60, "state_updated": NOW - 60, "confirmed": NOW - 60,
-       "metadata": {"project": "projects/alpha", "owner": "alpha-main", "needs": ["decision"], "ask": "Decide: ship today or wait", "then": "alpha-main",
+       "metadata": {"project": "projects/alpha", "owner": "alpha-main", "needs": ["decision"], "ask": ASK5, "then": "alpha-main",
                     "options": [{"label": E["o1"], "line": E["l1"]}, {"label": E["o2"], "line": E["l2"]}, {"label": E["o3"], "line": E["l3"]}],
                     "work": [{"text": E["w1"], "at": NOW - 30, "state": "open"}], "answers": [{"ts": NOW - 20, "kind": "comment", "text": E["a1"], "via": "board", "files": [{"name": "x"}]}],
                     "timeline": [{"at": NOW - 10, "by": "alpha-main", "text": E["t1"]}]}}
 (T / "store/a/5.json").write_text(json.dumps(rec), encoding="utf-8")
 shown = {"Ship it today": "Ship K1", "Wait for the next window": "Wait K2", "Ship it in two parts": "Parts K3"}
-ko_strings = {E["l1"]: "L1", E["l2"]: "L2", E["l3"]: "L3", E["w1"]: "W1", E["a1"]: "A1", E["t1"]: "T1", **shown}
+ko_strings = {E["title"]: "TT", ASK5: "AK", "ship today or wait": "AP", E["l1"]: "L1", E["l2"]: "L2", E["l3"]: "L3", E["w1"]: "W1", E["a1"]: "A1", E["t1"]: "T1", **shown}
 d = T / "state/translations/ko"; d.mkdir(parents=True, exist_ok=True)
 (d / "a5.json").write_text(json.dumps({"strings": {tr.key(s): v for s, v in ko_strings.items()}, "tries": {}}), encoding="utf-8")
 _s, en = ci.payload("a5")
@@ -320,7 +321,8 @@ check("item: a row carries its plain fields and no nested one", en["answers"][0]
 st, ko = ci.payload("a5", "ko")
 check("item: ko gives the options' label and line, work, answers and timeline in Korean", st == 200 and [o["label"] for o in ko["options"]] == ["Ship K1", "Wait K2", "Parts K3"] and [o["line"] for o in ko["options"]] == ["L1", "L2", "L3"]
       and ko["work"][0]["text"] == "W1" and ko["answers"][0]["text"] == "A1" and ko["timeline"][0]["text"] == "T1" and ko["timeline"][0]["by"] == "alpha-main", ko)
-check("item: ko leaves the other fields as English carries them", {k: v for k, v in ko.items() if k not in ("options", "work", "answers", "timeline")} == {k: v for k, v in en.items() if k not in ("options", "work", "answers", "timeline")}, ko)
+check("item: an open decision with every string it shows stored is in Korean, its title and ask included", ko["title"] == "TT" and ko["ask"] == "AK", (ko["title"], ko["ask"]))
+check("item: ko leaves the other fields as English carries them", {k: v for k, v in ko.items() if k not in ("options", "work", "answers", "timeline", "title", "ask")} == {k: v for k, v in en.items() if k not in ("options", "work", "answers", "timeline", "title", "ask")}, ko)
 (d / "a5.json").unlink()
 check("item: an item with no Korean stored is English whole", ci.payload("a5", "ko") == ci.payload("a5", "en"), ci.payload("a5", "ko"))
 (T / "state/canvas/7/canvas.json").write_text((T / "state/canvas/7/canvas.json").read_text().replace('"item": "a1"', '"item": "a5"'))

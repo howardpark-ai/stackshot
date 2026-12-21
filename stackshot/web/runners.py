@@ -9,7 +9,8 @@ disabled or offline, and a Disable / Enable button on every fleet machine.
                       jobs (drawn "restarting" with the idle dot, no red, counted as idle). Since when it is offline is `off_since` on its row, kept with the snapshot and cleared when it is online again. The page fetches /runners.json every 30 s and swaps its table.
   GET /runners.json   {ts, errors, runners: [...], counts, html}: the same snapshot as data, and the table as HTML (the one rendering both use).
   Also in the snapshot, each off until its key is set: `route` ([runners] route_var: the repo variable that says where the heavy jobs run, its value and updated_at) and `recent` ([runners]
-                      recent_runs: the hosted-versus-local split and queue wait of the jobs of each repo's latest runs), both kept recent_cache_s apart from the runners; a runner with no machine label
+                      recent_runs: the hosted-versus-local split and queue wait of the jobs of each repo's latest runs), both kept recent_cache_s apart from the runners; the recent read has its own time ([runners] recent_s, 10 s), a
+                      run whose jobs GitHub does not give in time is left out, and a read that fails keeps the last good table under one quiet grey line ("Recent jobs as of HH:MM (GitHub did not answer in time)"; only a missing permission is a red line); a runner with no machine label
                       is placed by its name's prefix before -<n>; [runners] switch = false drops the CI switch reads. A read the token may not make is one line naming the permission.
   POST /runners/switch   (server.py) the button: box + action (off = Disable, on = Enable) + the page's token → switch_box() below runs pool-mode.sh for that machine.
 
@@ -25,9 +26,10 @@ Where the facts come from (read only; nothing here changes the pool except the b
            head_branch and pull_requests, the job started_at (a busy org runner is looked for in the runs of every configured repo). The token is ghsync.token(), or the file [runners] token_file names when set (never printed or logged). The whole snapshot is cached for
            [runners] cache_s (25 s) in this process, so many viewers never multiply the calls, and jobs are fetched only when some runner is busy.
            A busy runner's job is told at the two ends of a job too, where GitHub's lists lag the runner by seconds: a run still queued holds the job (one list of at most MAX_QUEUED queued runs,
-           asked only for a runner still unmatched), a job GitHub lists as completed while the runner is still busy is "finishing job…", and a runner no run names is told by what the previous snapshot
+           asked on every build for each busy runner still unmatched, one with an old finished job or one already lost too, since a queued run can hold running shards), a job GitHub lists as completed while the runner is still busy is "finishing job…", and a runner no run names is told by what the previous snapshot
            had it doing: idle there → "starting job…", on a job there → "finishing job…" (that job's PR or branch carried over); the run's name stands in when there is no PR or branch to link. After
-           GAP_S (180 s) of such a gap, with no previous snapshot, or for a mismatch that was one already, it reads "job not found".
+           GAP_S (180 s) of such a gap, with no previous snapshot, or for a mismatch that was one already, it reads "busy; its job is in a run GitHub does not list yet", plain until the runner has been so for LOST_WARN_S (10 minutes), then
+           in the warning style with how long. A running job's own name (job.name, "web-shard 7 of 8") is on its row beside the run.
   Stale while revalidate: /runners, /runners.json (and the pages in ui/runners.py) never build in the request. serve() hands back the last snapshot at once with its age, whether a rebuild is running (`refreshing`) and, only
            when no rebuild is on its way (the last one read nothing, one has overrun past OVERRUN x build_s, or none could start), `stale`; a snapshot that is merely old while a healthy rebuild runs is drawn
            at full strength and the page asks again within seconds. When the snapshot is older than cache_s serve() starts ONE background rebuild (snapshot()'s single flight, shared with the side panel), so GitHub
@@ -93,6 +95,7 @@ DEFAULTS: dict[str, Any] = {
     "ssh_cache_s": 120,
     "ssh_timeout_s": 12,
     "build_s": 20,           # the whole rebuild (GitHub and ssh) is given this long
+    "recent_s": 10,          # the recent jobs of one repo are given this long on their own (apart from build_s), so a slow GitHub there never takes the time of the runner reads
     "call_s": 8,             # one GitHub call at most this long (and never longer than what is left of build_s)
     "switch_script": "",     # the path of pool-mode.sh (a script you provide); "" = no Disable / Enable buttons, and the route refuses
     "switch": True,          # false: this setup has no CI switch (pool-mode.sh): no machine's switch is read (no ssh, no files), no machine row says "switch not read", and an offline runner is a restart or a fault by its time offline alone
@@ -106,7 +109,8 @@ MAX_RUNS = 30            # in-progress runs looked at for a busy runner's job
 MAX_PAGES = 5            # pages of 100 runners per repo or org
 MAX_QUEUED = 5           # queued runs looked at (only when a busy runner is still without its job after the in-progress runs): a job just picked up can still sit in a queued run
 OFFLINE_GRACE_S = 300.0  # an offline runner that nothing disabled is a fault only once it has stayed offline this long (5 minutes): a runner that runs one job and restarts is listed offline by GitHub for a short while between jobs
-GAP_S = 180.0            # a job's start or end gap ("starting job…", "finishing job…") is told this long; a busy runner with no job after that is a real mismatch ("job not found")
+LOST_WARN_S = 600.0      # a busy runner whose job GitHub still lists nowhere is drawn plain until it has been so this long (10 minutes), then as a warning
+GAP_S = 180.0            # a job's start or end gap ("starting job…", "finishing job…") is told this long; a busy runner with no job after that is a real mismatch (told plainly, as a warning after LOST_WARN_S)
 # Labels that never name a machine: the ones GitHub puts on a self-hosted runner, and the pool's role tags (compared in lower case).
 _GH_LABELS = frozenset({"self-hosted", "linux", "windows", "macos", "x64", "arm64", "arm"})
 _ROLE_LABELS = frozenset({"heavy", "light", "pool"})
@@ -368,9 +372,9 @@ def _github_url(u: Any) -> str:
 def _job_info(repo: str, hit: dict[str, Any] | None, phase: str = "") -> dict[str, Any]:
     """The job a busy runner is on. `repo` is the runner's own column; the job's repo is the one whose runs held it (an org runner takes jobs of any repo).
     `phase` is "" for a job GitHub lists as running, "finishing" for one it lists as completed while the runner is still closing it down; no hit at all is "lost" (the page
-    says "job not found"). `run` is the run's name, `gap` when a starting or finishing gap began."""
+    says its job is in a run GitHub does not list yet). `run` is the run's name, `gap` when a starting or finishing gap began."""
     if not hit:
-        return {"repo": "" if repo.endswith(ORG_MARK) else repo, "full": "", "pr": 0, "branch": "", "event": "", "workflow": "", "url": "", "started": 0.0, "run": "", "phase": "lost", "gap": 0.0}
+        return {"repo": "" if repo.endswith(ORG_MARK) else repo, "full": "", "pr": 0, "branch": "", "event": "", "workflow": "", "url": "", "started": 0.0, "run": "", "job": "", "phase": "lost", "gap": 0.0}
     run, job = hit["run"], hit["job"]
     repo = str(hit.get("repo") or repo)
     prs = []
@@ -383,28 +387,33 @@ def _job_info(repo: str, hit: dict[str, Any] | None, phase: str = "") -> dict[st
     return {"repo": repo, "full": full if re.fullmatch(r"[\w.-]+/[\w.-]+", full) else "", "pr": prs[0] if prs else 0, "branch": str(run.get("head_branch") or ""),
             "event": str(run.get("event") or ""), "workflow": _clean_text(" ".join(str(run.get("name") or "").split()), 100),
             "url": _github_url(run.get("html_url") or job.get("html_url")), "started": _epoch(job.get("started_at") or run.get("run_started_at")),
-            "run": _clean_text(" ".join(str(run.get("display_title") or run.get("name") or "").split()), 100), "phase": phase, "gap": 0.0}
+            "run": _clean_text(" ".join(str(run.get("display_title") or run.get("name") or "").split()), 100),
+            "job": _clean_text(" ".join(str(job.get("name") or "").split()), 100), "phase": phase, "gap": 0.0}
 
 
 def _gap_job(col: str, before: dict[str, Any] | None, before_ts: float | None, now: float) -> dict[str, Any]:
     """The job of a busy runner that no run names. GitHub's lists lag the runner by seconds at both ends of a job, so the previous snapshot says which gap this is: the runner
     was idle or offline there → "starting"; it was on a job there → "finishing" that job (its details carried over). A gap already told for GAP_S, a previous snapshot that is
-    missing or older than GAP_S, and a mismatch that was one already → "lost" (the page says "job not found")."""
+    missing or older than GAP_S, and a mismatch that was one already → "lost" (the page says the job is in a run GitHub does not list yet). A lost job's `gap` is when the runner
+    was first seen without a listed job (carried from the snapshot before), so the page can turn to the warning style once that is LOST_WARN_S ago."""
     lost = _job_info(col, None)
+    pj = before.get("job") if isinstance(before, dict) and before.get("state") == "running" else None
+    if isinstance(pj, dict) and pj.get("phase") == "lost":              # still without a listed job: the clock runs from the first sighting
+        return {**lost, "gap": float(pj.get("gap") or 0.0) or now}
+    lost = {**lost, "gap": now}
     if before is None or before_ts is None or now - before_ts > GAP_S:
         return lost
     if before.get("state") != "running":
         return {**lost, "phase": "starting", "gap": now}
-    pj = before.get("job")
     if not isinstance(pj, dict):
         return lost
     ph = str(pj.get("phase") or "")
-    if ph == "lost" or (not ph and not (pj.get("pr") or pj.get("branch") or pj.get("started"))):
+    if not ph and not (pj.get("pr") or pj.get("branch") or pj.get("started")):
         return lost
     gap_phase = ph in ("starting", "finishing")
     since = float(pj.get("gap") or before_ts) if gap_phase else now
     if gap_phase and now - since > GAP_S:
-        return lost
+        return {**lost, "gap": since}
     return {**{k: pj.get(k, lost[k]) for k in lost}, "started": 0.0, "phase": ph if gap_phase else "finishing", "gap": since}      # the old job's start is not carried: the gap is not time on a job
 
 
@@ -957,11 +966,15 @@ def _read_recent(repo: str, dl: float) -> dict[str, Any]:
     try:
         d = _get(f"{_api(repo)}/actions/runs?per_page={n}", min(float(conf("call_s")), _left(dl)))
         side = {"local": {"waits": [], "waiting": []}, "hosted": {"waits": [], "waiting": []}}
-        now, since, runs = _now(), 0.0, 0
+        now, since, runs, skipped, last = _now(), 0.0, 0, 0, None
         for run in ((d.get("workflow_runs") if isinstance(d, dict) else None) or [])[:n]:
             if not isinstance(run, dict):
                 continue
-            jd = _get(f"{_api(repo)}/actions/runs/{run.get('id')}/jobs?filter=latest&per_page=100", min(float(conf("call_s")), _left(dl)))
+            try:
+                jd = _get(f"{_api(repo)}/actions/runs/{run.get('id')}/jobs?filter=latest&per_page=100", min(float(conf("call_s")), _left(dl)))
+            except RunnersError as e:                  # one run's jobs that GitHub did not give in time leave that run out; the table is made of the others
+                skipped, last = skipped + 1, e
+                continue
             runs += 1
             for job in (jd.get("jobs") if isinstance(jd, dict) else None) or []:
                 if not isinstance(job, dict) or job.get("conclusion") == "skipped":
@@ -979,13 +992,16 @@ def _read_recent(repo: str, dl: float) -> dict[str, Any]:
                     s["waits"].append(max(0.0, began - made))
                 else:
                     s["waiting"].append(max(0.0, now - made))
-        out: dict[str, Any] = {"ok": True, "runs": runs, "since": since}
+        if last is not None and not runs:              # not one run could be read: the read failed
+            raise last
+        out: dict[str, Any] = {"ok": True, "runs": runs, "since": since, "at": now, "skipped": skipped}
         for k, s in side.items():
             out[k] = {"jobs": len(s["waits"]) + len(s["waiting"]), "median": _median(s["waits"]), "longest": max(s["waits"], default=0.0), "started": len(s["waits"]),
                       "waiting": len(s["waiting"]), "waiting_longest": max(s["waiting"], default=0.0)}
         return out
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "error": _perm_error(repo, "the recent jobs", "Actions: read", e)}
+        soft = isinstance(e, RunnersError) and e.code not in (403, 404)      # GitHub slow, down or holding the reads: said as a quiet line, not an error (a missing permission is still an error line)
+        return {"ok": False, "soft": soft, "error": _perm_error(repo, "the recent jobs", "Actions: read", e)}
 
 
 def _build(prev: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1045,10 +1061,8 @@ def _build(prev: dict[str, Any] | None = None) -> dict[str, Any]:
         if shared - set(jobs) and repo not in failed:
             _find_jobs(repo, shared, dl, jobs, errors, ended)
     before = {(x.get("repo"), x.get("name")): x for x in (prev or {}).get("runners") or [] if isinstance(x, dict)}
-    mismatch = {k for k, x in before.items() if isinstance(x.get("job"), dict) and x["job"].get("phase") == "lost"}      # already a mismatch: not looked for again in the queued runs
-    for repo in _repos():                               # a job just picked up can still sit in a queued run
-        want = {x["name"] for x in runners if x["state"] == "running" and x["name"] not in jobs and x["name"] not in ended and (x["repo"], x["name"]) not in mismatch
-                and (x["repo"] == repo or x["repo"].endswith(ORG_MARK))}
+    for repo in _repos():                               # a job just picked up can still sit in a queued run (a run GitHub lists as queued while some of its shards run): every busy runner still without a running job is looked for there, one with an old finished job or a lost one too, on every build
+        want = {x["name"] for x in runners if x["state"] == "running" and x["name"] not in jobs and (x["repo"] == repo or x["repo"].endswith(ORG_MARK))}
         if want and repo not in failed:
             _find_jobs(repo, want, dl, jobs, errors, None, "queued", MAX_QUEUED)
     now = _now()
@@ -1082,9 +1096,13 @@ def _build(prev: dict[str, Any] | None = None) -> dict[str, Any]:
             if not route[repo]["ok"]:
                 errors["route:" + repo] = route[repo]["error"]
         if int(conf("recent_runs")) > 0:
-            recent[repo] = _side("recent", repo, lambda repo=repo: _read_recent(repo, dl))
+            recent[repo] = _side("recent", repo, lambda repo=repo: _read_recent(repo, _mono() + float(conf("recent_s"))))      # its own time, apart from the runners' build_s
             if not recent[repo]["ok"]:
-                errors["recent:" + repo] = recent[repo]["error"]
+                old = ((prev or {}).get("recent") or {}).get(repo)
+                if recent[repo].get("soft") and isinstance(old, dict) and old.get("ok") and old.get("runs"):
+                    recent[repo] = {**old, "late": True}      # the last good table stays, with a quiet line that says how old it is
+                elif not recent[repo].get("soft"):
+                    errors["recent:" + repo] = recent[repo]["error"]
     return {"ts": _now(), "errors": errors, "failed": failed, "runners": runners, "switch": sw, "stale": False, "route": route, "recent": recent}
 
 

@@ -933,7 +933,7 @@ check("the files moved to g/<n>.json with the new id", rd("g", 1)["id"] == "1" a
 check("the after list that named a1 now names g1", rd("g", 4)["metadata"]["after"] == ["g1"], rd("g", 4)["metadata"])
 check("_norm_id: the old id, the board form, the hash form and g<n> all name the moved item", _model_ids._norm_id("a1") == "g1" and _model_ids._norm_id("board#2") == "g2"
       and _model_ids._norm_id("#3") == "g3" and _model_ids._norm_id("G4") == "g4" and _model_ids._norm_id("a2") == "a2", [_model_ids._norm_id(x) for x in ("a1", "board#2", "#3", "G4", "a2")])
-refused("a bad id names the board#<n> form", lambda: _model_ids._norm_id("board5"), "board#<n>")
+refused("a bad id names the <board name>#<n> form", lambda: _model_ids._norm_id("board5"), "ids read <board name>#<n> (the old single-board id form still reads")
 check("_path resolves an old id kept in a field", _service_store._path("a1") == STORE / "g/1.json" and _service_store._path("a2") == STORE / "a/2.json", _service_store._path("a1"))
 check("get by the old id answers with the item, shown as board#1", _wt_get.stackshot_get("a1").startswith("board#1 [open] home · item a1"), _wt_get.stackshot_get("a1"))
 check("the board renders the moved items", ui_render.Board(str(STORE)).item("g1")["subject"] == "[home] item a1" and "[home] item a1" not in ui_render.Board(str(STORE)).item_html("g1").split("<aside")[0] and "item a1" in ui_render.Board(str(STORE)).item_html("g1"))

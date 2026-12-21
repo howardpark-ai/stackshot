@@ -13,7 +13,7 @@ from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.web import i18n as _i18n
-from stackshot.web.runners import ORG_MARK, ROUTER_VARS, SWITCH_ACTIONS, _columns, _machines, dur as _dur, _now, asof_html, conf, enabled, pending_html, switch_boxes, switch_enabled, unused
+from stackshot.web.runners import LOST_WARN_S, ORG_MARK, ROUTER_VARS, SWITCH_ACTIONS, _columns, _machines, dur as _dur, _now, asof_html, conf, enabled, pending_html, switch_boxes, switch_enabled, unused
 from stackshot.web.ui import explain as _xp
 
 # ----------------------------------------------------------------------------- the page
@@ -55,6 +55,7 @@ def job_name(repo: str, j: dict[str, Any]) -> str:
 def _running(x: dict[str, Any], now: float) -> str:
     j = x["job"] or {}
     ph = j.get("phase") if j.get("phase") in ("starting", "finishing") else ""
+    lost_tail = ""
     repo = j.get("repo") or ("" if x["repo"].endswith(ORG_MARK) else x["repo"])      # an org runner whose job was not found has no repo to name
     full = j.get("full") or (f"{conf('owner')}/{repo}" if conf("owner") else repo)      # owner/name for github.com: the run's own full_name (it follows a transfer), else [runners] owner
     if j.get("pr") or j.get("branch"):                        # the link is where the full ref is read: the pull request, else the run
@@ -62,9 +63,15 @@ def _running(x: dict[str, Any], now: float) -> str:
         what = f'<a href="{_e(href)}" target="_blank" rel="noopener">{_e(job_name(repo, j))}</a>'
     elif ph:                                                  # no PR or branch to link: the repo and the run's name
         what = " · ".join(p for p in (_e(repo), _e(j.get("run") or "")) if p)
-    else:
+    else:                                                     # busy, and no run GitHub lists names its job: said plainly, as a warning only after LOST_WARN_S
         what = _i18n.t("runners.repo_job_not_found", repo=_e(repo)) if repo else _i18n.t("runners.job_not_found")
-    tail = []
+        waited = now - float(j["gap"]) if j.get("gap") else 0.0
+        if waited >= LOST_WARN_S:
+            what = f'<span class="rlost">⚠ {what}</span>'
+            lost_tail = _i18n.t("runners.job_not_found_long", dur=_dur(waited))
+    tail = [lost_tail] if lost_tail else []
+    if j.get("job"):      # the job's own name ("web-shard 7 of 8"): several shards of one run read as one run with several jobs
+        tail.append(_e(j["job"]))
     if ph:                                                    # the job's start or end gap, told as such: GitHub's lists are seconds behind the runner
         tail.append(_i18n.t("runners.phase." + ph))
     if j.get("started"):
@@ -219,12 +226,27 @@ def vars_html(snap: dict[str, Any]) -> str:
             f'<table class="rrec rvars"><thead><tr><th scope="col"><span class="sr">{_e(_i18n.t("runners.vars.col.repo"))}</span></th>{cols}</tr></thead><tbody>{"".join(body)}</tbody></table>')
 
 
-def recent_html(snap: dict[str, Any]) -> str:
+def recent_note(snap: dict[str, Any], now: float) -> str:
+    """The one quiet grey line when the recent jobs are not all fresh: a table kept from an earlier read, or one made without a run GitHub did not answer for, or none read yet. It says nothing is
+    wrong with the runners; the red error line is for a missing permission only."""
+    rs = [r for r in (snap.get("recent") or {}).values() if isinstance(r, dict)]
+    old = [r for r in rs if r.get("ok") and r.get("runs") and (r.get("late") or r.get("skipped"))]
+    if old:
+        at = min(float(r.get("at") or snap.get("ts") or 0) for r in old)
+        return f'<p class="sub rrecnote" role="status">{_e(_i18n.t("runners.recent.late", at=_when(at, now)))}</p>'
+    if any(not r.get("ok") and r.get("soft") for r in rs):
+        return f'<p class="sub rrecnote" role="status">{_e(_i18n.t("runners.recent.none"))}</p>'
+    return ""
+
+
+def recent_html(snap: dict[str, Any], now: float | None = None) -> str:
     """The recent jobs: per repo, a row for the jobs that ran on local runners and one for those on GitHub-hosted ones (runners.py _read_recent): how many, the median and the longest queue
     wait of those that started, and how many wait now. The heading carries the "?" that says what the numbers are."""
     recs = {k: v for k, v in (snap.get("recent") or {}).items() if v.get("ok") and v.get("runs")}      # a repo with no run yet has nothing to split
+    now = _now() if now is None else now
+    note = recent_note(snap, now)
     if not recs:
-        return ""
+        return note
     many = len(recs) > 1
     body = []
     for repo, r in recs.items():
@@ -239,7 +261,7 @@ def recent_html(snap: dict[str, Any]) -> str:
     tip = _xp.explain("runners-recent", _i18n.t("runners.recent.about", n=runs), _i18n.t("runners.recent.heading"))
     cols = "".join(f'<th scope="col">{_e(_i18n.t("runners.recent.col." + k))}</th>' for k in ("jobs", "median", "longest", "waiting"))
     return (_xp.head(f'<h2>{_e(_i18n.t("runners.recent.heading"))}</h2>', tip)
-            + f'<table class="rrec"><thead><tr><th scope="col"><span class="sr">{_e(_i18n.t("runners.recent.col.where"))}</span></th>{cols}</tr></thead><tbody>{"".join(body)}</tbody></table>')
+            + f'<table class="rrec"><thead><tr><th scope="col"><span class="sr">{_e(_i18n.t("runners.recent.col.where"))}</span></th>{cols}</tr></thead><tbody>{"".join(body)}</tbody></table>' + note)
 
 
 def table_html(snap: dict[str, Any], now: float | None = None, token: Any = None) -> str:
@@ -258,7 +280,7 @@ def table_html(snap: dict[str, Any], now: float | None = None, token: Any = None
     for key, msg in snap["errors"].items():
         out.append(f'<p class="rerr" role="alert">{_e(msg) if key.startswith(("org:", "route:", "recent:")) else _i18n.t("runners.gh_error", msg=_e(msg))}</p>')
     out.append(_cards(tally(snap)))
-    out.append(route_html(snap, now) + vars_html(snap) + recent_html(snap))
+    out.append(route_html(snap, now) + vars_html(snap) + recent_html(snap, now))
     failed = snap.get("failed") or []
     body = []
     for b in boxes:
@@ -305,7 +327,7 @@ _CSS = """
 .rrec thead th{background:var(--card);font-size:12px;color:var(--mut);font-weight:600}.rrec tbody th{background:var(--card);font-weight:600;overflow-wrap:anywhere}
 tr.isoff td{opacity:.6}[data-stale]{opacity:.55}.rstale,.rstale-js{color:var(--warn);font-weight:600;margin:6px 0}.rstale-js{display:none}.rstale-js.on{display:block}
 .rjob{display:flex;min-width:0;white-space:nowrap}.rwhat{min-width:0;overflow:hidden;text-overflow:ellipsis}.rtail{flex:none;white-space:pre}
-.rwhy,.rjob,.rnone{color:var(--mut)}.rjob a{color:var(--acc)}.rnone{font-style:italic}.rerr{color:var(--p1);font-weight:600}.rasof{margin:2px 0 0}
+.rwhy,.rjob,.rnone{color:var(--mut)}.rlost{color:var(--warn);font-weight:600}.rjob a{color:var(--acc)}.rnone{font-style:italic}.rerr{color:var(--p1);font-weight:600}.rasof{margin:2px 0 0}
 #rn-result{margin:8px 0 0;white-space:pre-line;min-height:0}#rn-result.ok{color:var(--ok);font-weight:600}#rn-result.err{color:var(--p1);font-weight:600}
 @media(max-width:600px){.rrec th,.rrec td{padding:5px 6px;font-size:13px}.rcards{grid-template-columns:repeat(3,minmax(0,1fr))}.rtab,.rtab thead,.rtab tbody,.rtab tr,.rtab th,.rtab td{display:block}.rtab thead,.rtab colgroup{display:none}
 .rtab tbody th{border-bottom:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}.mstate{margin:0}.rtab tbody th form.mact{margin:0 0 0 auto}}

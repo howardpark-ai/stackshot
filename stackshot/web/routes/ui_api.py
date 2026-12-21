@@ -469,6 +469,17 @@ async def site_runners(request: Request):
     return HTMLResponse(await run_in_threadpool(page), headers={"Cache-Control": "no-store"})
 
 
+async def fragment_routes(request: Request):
+    """The pages a shell can mount as fragments (ui/fragment.py `PAGES`), for a person signed in: 200 {"pages": [{route, fragment_url, title}, ...]}, the addresses under this board's own mount (a board at
+    `/<name>/` serves the same list at `/<name>/fragment-routes.json`), `Cache-Control: no-store`, `Vary: X-Sala-Shell`. Signed out: the bare 401 a fragment request gets (no body, no redirect), whatever
+    the request carries, so a shell reads it the same way on every route."""
+    if _ui_guard(request) is not None:
+        bare = Response(status_code=401, headers={"Cache-Control": "no-store"})
+        _fragment.vary(bare)
+        return bare
+    return JSONResponse({"pages": _fragment.listing()}, headers={"Cache-Control": "no-store", "Vary": _fragment.VARY})
+
+
 async def site_runners_json(request: Request):
     """The CI runners page's data (runners.data): the counts, the runners with their state, job and reason, and the table as HTML, which the page swaps in every 30 s.
     The snapshot behind it is the last one, at once; a viewer finding it older than [runners] cache_s starts the one background rebuild, so many viewers make one set of GitHub calls."""
@@ -615,6 +626,7 @@ def register(mcp, *, contact_label, runner_status, phase_sweep_status) -> None:
     mcp.custom_route("/landed/seen", methods=["POST"])(landed_seen)
     mcp.custom_route("/runners", methods=["GET"])(site_runners)
     mcp.custom_route("/runners.json", methods=["GET"])(site_runners_json)
+    mcp.custom_route(_fragment.ROUTES_PATH, methods=["GET"])(fragment_routes)
     mcp.custom_route("/runners/switch", methods=["POST"])(site_runners_switch)
     mcp.custom_route("/routing/{key:path}", methods=["GET"])(site_routing)
     mcp.custom_route("/audit/now", methods=_AUDIT_METHODS)(audit_now)

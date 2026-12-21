@@ -415,11 +415,15 @@ class BoardAddress:
         elif not _signin._ui_signed_in(request):
             from urllib.parse import quote
             from starlette.responses import RedirectResponse
-            if not _signin._ui_is_navigation(request):
+            if scope.get("method") in ("GET", "HEAD") and (_fragment_mod.wanted(request.headers) or rest == _fragment_mod.ROUTES_PATH):      # a shell asking at this board's address (a fragment, or its route list) while signed out: the same bare 401 a page at the root gets (`_fragment`), never the sign-in redirect or a sentence
+                resp = Response(status_code=401, headers={"Cache-Control": "no-store"})
+            elif not _signin._ui_is_navigation(request):
                 resp = PlainTextResponse("signed out: open the board in the browser to sign in again", status_code=401, headers={"Cache-Control": "no-store"})
             else:
                 nxt = str(scope.get("path") or "/") + (("?" + scope["query_string"].decode("latin-1")) if scope.get("query_string") else "")
                 resp = RedirectResponse("/ui/login?next=" + quote(nxt, safe=""), status_code=302)
+            if scope.get("method") in ("GET", "HEAD"):
+                _fragment_mod.vary(resp)      # the answer differs with the header, so no cache serves one form for the other
             await resp(scope, receive, send)
             return
         elif where == "none" or not _signin._ui_email(request):      # signed in, and no member of this board (or this is no board of this server's)
@@ -518,7 +522,7 @@ def build(
             f"Description = the item's background: what the item is + where it lives + what done means, as short `- ` bullets (one fact each, at most "
             f"{_DESC_MAX_LINES} lines of {_DESC_LINE_MAX} characters; parallel bullets under one parent, indented two spaces; the server refuses prose), live state only, never steps or commands for {_WHO} (those go in step). metadata.project = the item's gbrain page, projects/<slug> or infra/<slug> for a machine/service item (required; a bare slug is accepted and stored as the full key). sender = your "
             f"own session (cse_… id or name) on a create, an update, a confirm and a complete: the server records it as the item's creator ('created by' in History). mover = who moves it now (with none, the project's builder or fallback agent) (the item model, docs/design). metadata.needs = decision | external. A decision item on {_WHO}'s move (an ask written) comes off it, the server doing it in that same call, when the call changes its draft, options or ask, or a session the item names takes it over and marks it in progress, unless the call writes a fresh ask with its options. due = YYYY-MM-DD {_cfg.get('instance', 'timezone')}, only from a real deadline. next = {_NEXT_WORDS} "
-            f"An update replaces only your own lines of next, and a line of yours it leaves out stays open unless marked done or dropped (clear_next=true wipes all). Ids read <board name>#<n> for a new item (its GitHub issue number; board#<n> still reads), {_gh.local_prefix()}#<n> for one created while "
+            f"An update replaces only your own lines of next, and a line of yours it leaves out stays open unless marked done or dropped (clear_next=true wipes all). Ids read <board name>#<n> for a new item (its GitHub issue number; the old single-board id form still reads), {_gh.local_prefix()}#<n> for one created while "
             f"GitHub was down or the hour's writes were spent (temporary, until it takes its issue number), and <letter><n> for older items; write an id in "
             f"that shown form, never a store id such as {_gh.letter()}7. A board change that reflects a state change is matched by a project-page "
             f"update in the same turn, the page first (a page write up to five minutes before the change counts). If your session did not load {_BOARD}'s standing rulebook at start (a cloud or Cowork session), call the rules tool first and follow it: it overrides any default behaviour. A Claude Code session on the owner's machines has it already through CLAUDE.md and does not call it."

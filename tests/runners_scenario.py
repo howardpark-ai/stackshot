@@ -984,7 +984,7 @@ check("…a row per machine in order, from the labels (box-a, box-b, box-c), eac
 check("…idle, running and offline as before", x["box-a-1"]["state"] == "idle" and x["box-b-2"]["state"] == "running" and x["box-c-2"]["state"] == "offline", [(n, v["state"]) for n, v in x.items()])
 check("…the runner is in the org column (repo 'example-org/*') and the page counts all eight", x["box-b-1"]["repo"] == "example-org/*" and [tcard(html, w) for w in ("Runners", "Running", "Idle", "Disabled", "Offline")] == [8, 1, 6, 0, 1], html[:700])
 check("…an offline org runner on a WSL box with its switch on is a fault, as for a repo's runner", x["box-c-2"]["kind"] == "fault", x["box-c-2"])
-check("…the busy org runner's job was looked for in the runs of the repos and, none holding it, reads 'job not found' without a repo name", "job not found" in html and ", job not found" not in html, html[:600])
+check("…the busy org runner's job was looked for in the runs of the repos and, none holding it, says its job is in a run GitHub does not list yet, without a repo name", "its job is in a run GitHub does not list yet" in html and ", busy; " not in html, html[:600])
 check("…the JSON carries the same runners", len(R2.data(snap, T0)["runners"]) == 8 and "box-a-1</b>" in R2.data(snap, T0)["html"])
 cl = card_lines((lambda s: (R.reset(), R._CACHE.__setitem__("snap", s))[0] or runners_section(board_html()))(snap))
 check("…the side panel: a card per machine with the org's runners as its one count", cl == {"box-a": ["0/2"], "box-b": ["1/3"], "box-c": ["0/2"]}, cl)
@@ -1089,7 +1089,7 @@ snap = R.snapshot(); html = R2.table_html(snap, T0)
 check("a busy org runner and a failed jobs read on salamander: the line is shown, the runners stay, and no salamander column or unknown cell appears",
       "jobs:salamander" in snap["errors"] and "salamander" not in snap["errors"] and snap["failed"] == [] and len(snap["runners"]) == 8 and heads(snap) == ["example-org (shared)"]
       and "unknown (GitHub error)" not in html and "the running jobs could not be read" in html, (snap["errors"], heads(snap)))
-check("…the busy runner's job was not in stackshot's runs, so it reads 'job not found'", "job not found" in html)
+check("…the busy runner's job was not in stackshot's runs, so it says its job is not listed yet", "its job is in a run GitHub does not list yet" in html)
 world(owners={"salamander": RunnersError("GitHub answered 502 for /repos/example-owner/salamander", 502), "stackshot": ORG}, org={"example-org": FLEET})
 snap = R.snapshot(); html = R2.table_html(snap, T0)
 check("a failed owner read: its line is shown, with no salamander column and no unknown cell", "account:salamander" in snap["errors"] and heads(snap) == ["example-org (shared)"]
@@ -1592,7 +1592,7 @@ with TestClient(server.mcp.http_app()) as c:
     check("the page's script asks again within seconds while a rebuild runs or nothing is read", all("d.refreshing||d.pending" in t_ and "setTimeout(load,3000)" in t_ for t_ in pages_))
     settle()
 
-# 13g. a busy runner's job: the gaps at the start and end of a job are named, "job not found" is left for a real mismatch
+# 13g. a busy runner's job: the gaps at the start and end of a job are named, the plain "not listed yet" text is left for a real mismatch
 SAVED = (copy.deepcopy(RUNS), copy.deepcopy(JOBS), copy.deepcopy(RUNNERS), copy.deepcopy(QUEUED))
 def restore_data():
     RUNS.clear(); RUNS.update(copy.deepcopy(SAVED[0])); JOBS.clear(); JOBS.update(copy.deepcopy(SAVED[1])); RUNNERS.clear(); RUNNERS.update(copy.deepcopy(SAVED[2])); QUEUED.clear(); QUEUED.update(copy.deepcopy(SAVED[3]))
@@ -1604,17 +1604,17 @@ try:
     check("the normal case is unchanged: the in-progress run names the job (PR 17, 5 minutes), no phase", j["pr"] == 17 and j["phase"] == "" and "salamander · PR 17 · 5m" in line(snap, S2), line(snap, S2))
     # a job whose run is still queued
     QUEUED["salamander"] = RUNS["salamander"]; RUNS["salamander"] = []; fresh(); snap = R.snapshot(); j = by(snap)[S2]["job"]
-    check("a run still queued while its job has started: the job is found in the queued runs and named (PR 17), not 'job not found'", j["pr"] == 17 and j["phase"] == "" and "job not found" not in line(snap, S2)
+    check("a run still queued while its job has started: the job is found in the queued runs and named (PR 17), not the 'not listed yet' text", j["pr"] == 17 and j["phase"] == "" and "does not list yet" not in line(snap, S2)
           and any("status=queued" in p for p in CALLS), (j, line(snap, S2)))
     check("…at most MAX_QUEUED queued runs are asked for, one list call per repo with an unmatched runner", all(p.endswith(f"per_page={R.MAX_QUEUED}") for p in CALLS if "status=queued" in p) and sum("status=queued" in p for p in CALLS) == 1, [p for p in CALLS if "queued" in p])
     restore_data()
     # the job has just finished, the run goes on
     JOBS[11][0]["status"] = "completed"; JOBS[11][0]["completed_at"] = iso(T0 - 10); fresh(); snap = R.snapshot(); j = by(snap)[S2]["job"]
     check("a job completed 10 s ago, its run still going: 'finishing job…' with the PR it ran for", j["phase"] == "finishing" and j["pr"] == 17 and "salamander · PR 17 · finishing job…" in line(snap, S2)
-          and "job not found" not in R2.table_html(snap, T0), (j, line(snap, S2)))
-    check("…and a runner whose finished job is already listed is not looked for in the queued runs", not any("status=queued" in p for p in CALLS), [p for p in CALLS if "queued" in p])
+          and "its job is in a run GitHub does not list yet" not in R2.table_html(snap, T0), (j, line(snap, S2)))
+    check("…and a runner whose finished job is already listed is looked for in the queued runs too (its next job may sit there), and stays 'finishing' when none holds it", any("status=queued" in p for p in CALLS) and j["phase"] == "finishing", [p for p in CALLS if "queued" in p])
     JOBS[11][0]["completed_at"] = iso(T0 - 1000); fresh(); snap = R.snapshot(); j = by(snap)[S2]["job"]
-    check("a job completed 1000 s ago is no explanation for a runner busy now: 'job not found' (nothing else to go on)", j["phase"] == "lost" and "job not found" in line(snap, S2), line(snap, S2))
+    check("a job completed 1000 s ago is no explanation for a runner busy now: the plain 'not listed yet' text (nothing else to go on)", j["phase"] == "lost" and "its job is in a run GitHub does not list yet" in line(snap, S2), line(snap, S2))
     restore_data()
     # the run has completed: the previous snapshot knew the job
     fresh(); snap = R.snapshot(); RUNS["salamander"] = []; CLOCK[0] = T0 + 30; snap = R.snapshot(force=True); j = by(snap)[S2]["job"]
@@ -1623,14 +1623,14 @@ try:
     CLOCK[0] = T0 + 100; snap = R.snapshot(force=True); j = by(snap)[S2]["job"]
     check("…still told at the next rebuild, 70 s into the gap", j["phase"] == "finishing" and j["gap"] == T0 + 30, j)
     CLOCK[0] = T0 + 230; snap = R.snapshot(force=True); j = by(snap)[S2]["job"]
-    check("…and past GAP_S (180 s) of it a mismatch: 'job not found'", j["phase"] == "lost" and "job not found" in line(snap, S2), (j, line(snap, S2)))
+    check("…and past GAP_S (180 s) of it a mismatch: the plain 'not listed yet' text", j["phase"] == "lost" and "its job is in a run GitHub does not list yet" in line(snap, S2), (j, line(snap, S2)))
     CLOCK[0] = T0 + 260; CALLS.clear(); snap = R.snapshot(force=True)
-    check("…a mismatch already told is not looked for in the queued runs again (no extra calls beyond today's)", not any("status=queued" in p for p in CALLS) and by(snap)[S2]["job"]["phase"] == "lost", [p for p in CALLS if "queued" in p])
+    check("…a mismatch already told is looked for in the queued runs again on every build, and stays one when none holds the job", any("status=queued" in p for p in CALLS) and by(snap)[S2]["job"]["phase"] == "lost", [p for p in CALLS if "queued" in p])
     restore_data()
     # a runner that was idle in the last snapshot and is busy now with no run naming it yet
     RUNNERS["salamander"][1]["busy"] = False; fresh(); snap = R.snapshot(); RUNNERS["salamander"][1]["busy"] = True; RUNS["salamander"] = []; CLOCK[0] = T0 + 30; snap = R.snapshot(force=True)
     j = by(snap)[S2]["job"]
-    check("busy now, idle in the last snapshot, no run names it: 'starting job…' with its repo, no 'job not found'", j["phase"] == "starting" and "salamander · starting job…" in line(snap, S2) and "job not found" not in line(snap, S2), (j, line(snap, S2)))
+    check("busy now, idle in the last snapshot, no run names it: 'starting job…' with its repo, no 'not listed yet' text", j["phase"] == "starting" and "salamander · starting job…" in line(snap, S2) and "does not list yet" not in line(snap, S2), (j, line(snap, S2)))
     restore_data(); CLOCK[0] = T0 + 60; snap = R.snapshot(force=True)
     check("…and when the run is listed at the next rebuild the job is named", by(snap)[S2]["job"]["pr"] == 17 and by(snap)[S2]["job"]["phase"] == "", by(snap)[S2]["job"])
     # the run's name is told when there is no PR or branch to link
@@ -1639,10 +1639,47 @@ try:
     check("a finishing job with no PR or branch names the run (whitespace squeezed): 'salamander · nightly build of things · finishing job…'", "salamander · nightly build of things · finishing job…" in (line(snap, S2) or ""), line(snap, S2))
     # a real mismatch: no run anywhere names the runner, nothing before it either
     restore_data(); RUNS["salamander"] = []; fresh(); snap = R.snapshot()
-    check("a busy runner no run names and no earlier snapshot knows: 'job not found' stays", by(snap)[S2]["job"]["phase"] == "lost" and "salamander, job not found" in line(snap, S2), line(snap, S2))
+    check("a busy runner no run names and no earlier snapshot knows: the plain 'not listed yet' text stays", by(snap)[S2]["job"]["phase"] == "lost" and "salamander, busy; its job is in a run GitHub does not list yet" in line(snap, S2), line(snap, S2))
     check("…and the JSON carries the phase for a script (job.phase, job.run)", {"phase", "run"} <= set(next(q for q in R2.data(snap, T0)["runners"] if q["name"] == S2)["job"]))
 finally:
     restore_data(); fresh()
+
+
+# 13i. a busy runner's job in a queued run (some shards of a run wait for a runner while others run), a runner with an old finished job, a lost runner tried again, the job's own name, the plain text and its warning
+def runrec(i, pr, title="merge group"): return {"id": i, "head_branch": "feature-x", "name": "tests", "display_title": title, "html_url": f"https://github.com/example-owner/salamander/actions/runs/{i}", "pull_requests": [{"number": pr}], "run_started_at": iso(T0 - 60)}
+def shard(i, runner, name, status="in_progress", ago=120): return {"id": i, "status": status, "runner_name": runner, "name": name, "started_at": iso(T0 - ago)}
+S1, S10 = "box-a-salamander", "box-a-salamander-10"
+WARN_TEXT = "its job is in a run GitHub does not list yet"
+try:
+    # one merge-group run, GitHub lists it as queued, three of its shards run on three runners
+    restore_data(); RUNS["salamander"] = []; QUEUED["salamander"] = [runrec(12, 17)]
+    for r in RUNNERS["salamander"]:
+        if r["name"] in (S1, S10): r["busy"] = True
+    JOBS[12] = [shard(121, S2, "web-shard 7 of 8"), shard(122, S1, "web-shard 3 of 8"), shard(123, S10, "api-shard 1 of 2")]
+    fresh(); snap = R.snapshot(); x = by(snap)
+    check("a queued-status run holding in-progress jobs maps each busy runner to its own job (three shards, three runners)", all(x[n]["job"]["phase"] == "" and x[n]["job"]["pr"] == 17 for n in (S1, S2, S10)), [x[n]["job"] for n in (S1, S2, S10)])
+    check("…and each row names its job beside the run (web-shard 7 of 8), so three shards of one run read as one run with three jobs", "web-shard 7 of 8" in line(snap, S2) and "web-shard 3 of 8" in line(snap, S1) and "api-shard 1 of 2" in line(snap, S10), [line(snap, n) for n in (S1, S2, S10)])
+    check("…the job name is in the JSON too", next(q for q in R2.data(snap, T0)["runners"] if q["name"] == S2)["job"].get("job") == "web-shard 7 of 8")
+    # a runner whose old job is finished and listed, and a new job in a queued run
+    restore_data(); RUNS["salamander"][0]["pull_requests"] = [{"number": 17}]; JOBS[11][0]["status"] = "completed"; JOBS[11][0]["completed_at"] = iso(T0 - 10)
+    QUEUED["salamander"] = [runrec(13, 18)]; JOBS[13] = [shard(131, S2, "web-shard 2 of 8")]
+    fresh(); snap = R.snapshot(); j = by(snap)[S2]["job"]
+    check("a runner with a finished job (the 'ended' entry) and a new running job in a queued run is mapped to the new job, not left 'finishing' or lost", j["phase"] == "" and j["pr"] == 18 and "web-shard 2 of 8" in line(snap, S2), (j, line(snap, S2)))
+    # a runner already told 'lost' is looked for again at every build
+    restore_data(); RUNS["salamander"] = []; fresh(); snap = R.snapshot(); j = by(snap)[S2]["job"]
+    check("a busy runner no run lists: lost, said in plain words (busy; its job is in a run GitHub does not list yet), no warning mark yet", j["phase"] == "lost" and WARN_TEXT in line(snap, S2) and "rlost" not in R2.table_html(snap, T0), line(snap, S2))
+    QUEUED["salamander"] = [runrec(14, 19)]; JOBS[14] = [shard(141, S2, "web-shard 5 of 8")]; CLOCK[0] = T0 + 30; snap = R.snapshot(force=True); j = by(snap)[S2]["job"]
+    check("…and once a queued run holds its job the next build maps it, though it was lost before", j["phase"] == "" and j["pr"] == 19 and WARN_TEXT not in line(snap, S2), (j, line(snap, S2)))
+    # the warning style only after 10 minutes
+    restore_data(); RUNS["salamander"] = []; fresh(); snap = R.snapshot(); first = by(snap)[S2]["job"]["gap"]
+    for dt_s in (100, 200, 300, 400, 500, 590):
+        CLOCK[0] = T0 + dt_s; snap = R.snapshot(force=True)
+    check("a runner still without a listed job after 590 s keeps the plain text, with the clock from its first sighting", first == T0 and by(snap)[S2]["job"]["gap"] == T0 and "rlost" not in R2.table_html(snap, CLOCK[0]) and WARN_TEXT in line(snap, S2), (first, line(snap, S2)))
+    CLOCK[0] = T0 + 660; snap = R.snapshot(force=True); h = R2.table_html(snap, CLOCK[0])
+    check("…after 10 minutes the text turns to the warning style, with how long", 'class="rlost"' in h and "no job listed for 11m" in line(snap, S2), line(snap, S2))
+finally:
+    restore_data(); fresh()
+    for k in (12, 13, 14): JOBS.pop(k, None)
 
 
 # 13h. the review's cases for the pages' rebuild: a stalled thread, a press during a build, a build that reads nothing, a saved file of another shape
@@ -2013,6 +2050,34 @@ try:
     R._get = gh16_noruns; snap = R.snapshot(force=True); h = R2.table_html(snap, CLOCK[0])
     check("16: no 'Actions: read' for the token: a plain line says so, the runners are still listed",
           "Actions: read" in snap["errors"]["recent:stackshot"] and len(snap["runners"]) == 3 and "Recent jobs" not in h and "ci-box-1" in h, snap["errors"])
+    # a jobs call that times out for ONE run leaves that run out: the table is made of the others, with one quiet grey line, never the red banner
+    R.reset(); G16.clear(); CLOCK[0] = T0
+    TIMEOUT_MSG = "GitHub not reachable for /repos/example-owner/stackshot/actions/runs/32/jobs (TimeoutError)"
+    def gh16_one_run(path, timeout=8):
+        if re.fullmatch(r"/repos/example-owner/\w+/actions/runs/32/jobs\?filter=latest&per_page=100", path): raise RunnersError(TIMEOUT_MSG)
+        return gh16(path, timeout)
+    R._get = gh16_one_run; snap = R.snapshot(force=True); h = R2.table_html(snap, CLOCK[0]); rc = snap["recent"]["stackshot"]
+    check("16: one run's jobs call times out: the read still counts the other run (1 run, 1 local job), no red error for it", rc["ok"] and rc["runs"] == 1 and rc["local"]["jobs"] == 1 and "recent:stackshot" not in snap["errors"], (rc, snap["errors"]))
+    check("16: …the Recent jobs table is drawn, with the quiet grey line (as of the time, GitHub did not answer in time, the runners are current) and no 'TimeoutError' or 'not reachable' on the page",
+          "Recent jobs" in h and f"Recent jobs as of {CLK} {ABBR} (GitHub did not answer in time). Runners and jobs below are current." in words(h) and "TimeoutError" not in h and "not reachable" not in h, words(h)[:900])
+    # the whole read fails later: the last good table stays, with the grey line
+    R.reset(); R._get = gh16; CLOCK[0] = T0; snap = R.snapshot(force=True)
+    def gh16_down(path, timeout=8):
+        if re.fullmatch(r"/repos/example-owner/\w+/actions/runs\?per_page=\d+", path): raise RunnersError("GitHub not reachable for /repos/example-owner/stackshot/actions/runs (TimeoutError)")
+        return gh16(path, timeout)
+    R._get = gh16_down; CLOCK[0] = T0 + 70; snap = R.snapshot(force=True); h = R2.table_html(snap, CLOCK[0]); w = words(h)
+    check("16: the run list times out a minute later: the last good Recent jobs table stays (4 local jobs) and the grey line says as of the earlier read; no red banner", snap["recent"]["stackshot"]["local"]["jobs"] == 4 and "recent:stackshot" not in snap["errors"]
+          and f"Recent jobs as of {CLK} {ABBR} (GitHub did not answer in time)." in w and "TimeoutError" not in w and "could not be read" not in w, (snap["errors"], w[:700]))
+    R.reset(); R._get = gh16_down; CLOCK[0] = T0; snap = R.snapshot(force=True); w = words(R2.table_html(snap, CLOCK[0]))
+    check("16: with no good table yet the grey line says so (no red banner either)", "Recent jobs could not be read yet (GitHub did not answer in time). Runners and jobs below are current." in w and "recent:stackshot" not in snap["errors"], (snap["errors"], w[:500]))
+    # the recent read has its own time, apart from the runner reads' build_s
+    seen_dl = []
+    def gh16_budget(path, timeout=8):
+        if re.fullmatch(r"/repos/example-owner/\w+/actions/runs\?per_page=\d+", path): seen_dl.append(timeout)
+        return gh16(path, timeout)
+    R._cfg.CFG["runners"].update({"build_s": 1, "recent_s": 6, "call_s": 8}); R.reset(); R._get = gh16_budget; R.snapshot(force=True)
+    check("16: the recent read is given [runners] recent_s of its own: a call asked for within 1 s of build_s is allowed up to 6 s", seen_dl and max(seen_dl) > 1.5, seen_dl)
+    R._cfg.CFG["runners"].update({"build_s": 20}); R._cfg.CFG["runners"].pop("recent_s", None); R.reset()
     # off by default: with neither key set nothing more is read
     R._cfg.CFG["runners"].update({"route_var": "", "recent_runs": 0}); R.reset(); G16.clear(); R._get = gh16
     snap = R.snapshot(force=True)

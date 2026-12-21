@@ -39,8 +39,20 @@ class Words:
             return text
         have = self._have.get(gid)
         if have is None:
-            have = self._have[gid] = _translate.cached(gid)
+            have = self._have[gid] = self._stored(gid)
         return _translate.kept(have, text) or text
+
+    @staticmethod
+    def _stored(gid: str) -> dict[str, str]:
+        """The item's cache, or nothing while it is an open decision whose Korean is not all stored (translate.held): the whole item stands in English, never a mix."""
+        have = _translate.cached(gid)
+        if not have:
+            return have
+        try:
+            item = _load(gid)
+        except (ToolError, ValueError, TypeError):
+            return have
+        return {} if _translate.held(gid, item, have) else have
 
     def title(self, gid: str, subject: Any) -> str:
         """The subject without its filing prefix, in Korean when translated."""
