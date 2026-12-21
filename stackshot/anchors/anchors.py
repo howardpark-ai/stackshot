@@ -1284,7 +1284,7 @@ def chore_main(project: str, reg: dict[str, dict[str, Any]] | None = None, roots
 def sole_front(reg: dict[str, dict[str, Any]] | None = None) -> str:
     """The board's one front agent (front_value: `[front] agent`, else the front the board's record stores): the one front agent that stands for a project whose page, top-level page and hub (front_pages) list no front agent of their own: a question or a script's item is filed under it, it is the contact of such a
     project's items, it can be named as one, and it ends the fallback chain of fallback_main. An agent's name or a page key (as general_<scope>); it counts while the board's record names it as the front or some page lists it as a front
-    agent (a lookup handed a copy of the registry keeps the page answer). "" when the key is not set or names none: nothing changes for the instance."""
+    agent (a lookup handed a copy of the registry keeps the page answer), and, with `[front] back` set, an agent of another board that the session registry knows (_door_front_elsewhere). "" when the key is not set or names none: nothing changes for the instance."""
     value = front_value()
     if not value:
         return ""
@@ -1292,7 +1292,22 @@ def sole_front(reg: dict[str, dict[str, Any]] | None = None) -> str:
     got = _general_resolve(value, reg)[0]
     if not got and isinstance(reg, LiveRegistry) and value == str(_cfg.get("front", "agent") or "").strip():
         got = _board_agent(value, reg, False, any_board=True)[0]      # the explicit setting stands though the roster files the agent under another board (a board run as its own server)
+        got = got or _door_front_elsewhere(value)
     return got
+
+
+def _door_front_elsewhere(name: str) -> str:
+    """`name`, the `[front] agent` setting that no page and no roster entry resolves, when `[front] back` is set (the door then guards the name as it stands), the session registry knows it as a session that is not retired, and
+    it is no agent of this board (no entry, or another board's) and no surface agent; else "". An agent of another board works as the front this way; a misspelled or gone name, and a background agent of this board, do not."""
+    if not str(_cfg.get("front", "back") or "").strip() or not _sr.resolve(name) or _sr.retired(name):
+        return ""
+    try:
+        ros = _roster()
+        e = ros.entries.get(name)
+        return name if e is None or (e.board != ros.board and e.kind != "surface") else ""
+    except Exception as exc:  # noqa: BLE001
+        _roster_read.fell_back("sole_front", name, type(exc).__name__)
+        return ""
 
 
 def contact_main(project: str, reg: dict[str, dict[str, Any]] | None = None, without: str = "") -> str:
