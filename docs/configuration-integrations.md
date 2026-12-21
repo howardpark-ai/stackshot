@@ -214,6 +214,22 @@ The board-boundary rule says every agent reads on every board, writes only on it
 
 Only writes are judged (`stackshot/service/tool_access.py` lists each tool as a read or a write; `canvas` and `anchors` by their arguments). A call with no sender claims nothing and is not judged, and a sender that names a member of the board (a person) is let through. A fault of the check lets the call through and writes one stderr line.
 
+## Agent keys: the key store
+
+Stage two of the per-agent key plan keeps one key for each agent and nothing else: no request reads a key yet, `[agent_keys] mode` above still judges the sender a call claims, and no setting is added. The launcher issues a key when it starts or restarts an agent's session (the new key replaces the old one) and revokes it when the agent is retired. A key never expires by time. It sits in the session's environment and is never shown to the model.
+
+The store is `agent-keys.json` in `[paths] state`, one file for each board, mode `0600`, written to a temporary file beside it and renamed over it. A key is `ssk_` and 43 random characters (256 bits), so a leaked one is found by searching for the prefix. The file keeps only the sha256 of each key, with the agent, the board, the creation time and the issuing machine; one agent has one entry, whatever the case of its name. A file that cannot be read is never overwritten: the tool refuses and the other agents keep their keys.
+
+The launcher runs `stackshot/tools/agent_keys.py` on the box that hosts the board (with that board's config), over ssh:
+
+| Call | What it does |
+|---|---|
+| `issue AGENT` | Prints the new key on stdout, alone, once. Any earlier key of the agent stops working. Everything else the tool says goes to stderr. |
+| `revoke AGENT` | Removes the agent's key. An agent with none is not an error. |
+| `list` | Name, board, creation time and machine of each agent that holds a key. Never a key or a hash. |
+
+Exit 0 on success, 1 when the store cannot be read or written, 2 for a bad call. There is no route and no MCP tool for it, so a session can neither issue a key nor read one. `agent_for_key(key)` in `stackshot/service/agent_key_store.py` answers the agent a key belongs to (a constant-time compare against every stored hash) and is what the next stage calls.
+
 ## Brain spend cap
 
 A board's brain spends on two meters, Claude (model steps) and Voyage (embeddings). `stackshot/core/brain_spend.py` counts each apart, per KST day (midnight to midnight), in the board's own `brain-spend.log` (one JSON line per event: `python3 -m stackshot.core.brain_spend record --log <log> claude|voyage <dollars>`). When the two add up to `[brain_db] spend_cap_usd_per_day` the brain's model and embedding cycles stop (its autopilot is paused with `gbrain autopilot pause`); page reads and writes go on. At midnight KST the day starts at zero and the autopilot is resumed, but only if this watcher paused it. `python3 -m stackshot.core.brain_spend status --log <log> --config <config>` prints `claude $x, voyage $y of $10.00 today (YYYY-MM-DD KST)` and exits 0 to run or 3 to stop; the watcher prints the same line to the brain's journal when it stops or resumes.
