@@ -23,7 +23,8 @@ A server can carry more than one name on a box: the claude.ai connector, and the
 user-scope servers and claude.ai connectors appear and no folder's local server hides a claude.ai one; of a host's names the
 `claude.ai ` one is the primary ("connector", "prefix", as before), and every other name, from that list and from every
 server with a URL in ~/.claude.json (user scope and each project's), is an alias ("aliases": [{connector, prefix}]). resolve
-matches a server or the portal by any of its names and any of its prefixes.
+matches a server or the portal by any of its names and any of its prefixes. The board's own server is also known by its
+bare id, `mcp__stackshot__<tool>`, whether or not the catalog lists that name.
 
 The catalog goes to [portal] catalog_file (default <paths.state>/connectors.json); with [portal] catalog_commit = true and
 the file inside a git checkout, build commits and pushes it, which is how an instance's config repo carries it to every box. A hook on a box without a catalog gets None and keeps its old behaviour.
@@ -66,6 +67,7 @@ from stackshot.core import config as _cfg  # noqa: E402  (stackshot.toml: [porta
 
 EXECUTE = "portal_codemode_execute"
 PORTAL = "portal"                                   # the server id of the portal's own meta-tools (search, list, toggle)
+BOARD = "stackshot"                                 # this package's own server id in the catalog (pages.py's rules name it)
 CF_API = "https://api.cloudflare.com/client/v4"
 CLAUDE_JSON = "~/.claude.json"                      # the CLI's own config: user-scope and per-project MCP servers (aliases)
 
@@ -114,13 +116,27 @@ def catalog_path() -> str:
     return os.path.expanduser(str(v)) if v else str(_cfg.state("connectors.json"))
 
 
-def load_catalog(path: str | None = None) -> dict | None:
+def _read_catalog(path: str | None = None) -> dict | None:
+    """The catalog as the file holds it: what `build` carries names over from."""
     try:
         with open(path or catalog_path(), encoding="utf-8") as f:
             d = json.load(f)
     except Exception:
         return None
     return d if isinstance(d, dict) and isinstance(d.get("servers"), dict) else None
+
+
+def load_catalog(path: str | None = None) -> dict | None:
+    """The catalog as the hooks read it: the file, and the board server's bare id as one more of its names."""
+    d = _read_catalog(path)
+    if d is None:
+        return None
+    # A session may hold the board server under its bare id (`mcp__stackshot__<tool>`). `build` cannot be relied on to list
+    # that name: it sees only the CLI's list and ~/.claude.json, matched by the portal's upstream host.
+    board = d["servers"].get(BOARD)
+    if isinstance(board, dict) and prefix_of(BOARD) not in [p for _, p in names_of(board)]:
+        board["aliases"] = [*(board.get("aliases") or []), {"connector": BOARD, "prefix": prefix_of(BOARD)}]
+    return d
 
 
 def names_of(entry: dict | None) -> list[tuple[str, str]]:
@@ -687,7 +703,7 @@ def build(quiet: bool = False) -> str:
         raise SystemExit(f"connectors: no portal of account {acct[:4]}… carries the entry {sid!r}")
     direct, cli_err = cli_connectors()
     cfg, cfg_err = config_connectors()
-    old = load_catalog() or {}
+    old = _read_catalog() or {}
     old_servers = old.get("servers") or {}
     servers: dict = {}
     for p in mine:
