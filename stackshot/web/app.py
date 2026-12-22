@@ -49,6 +49,7 @@ from stackshot.web.routes import my_boards as _routes_my_boards
 from stackshot.web.routes import sessions_proxy as _routes_sessions_proxy
 from stackshot.web.ui import fragment as _fragment_mod
 from stackshot.web.routes import app_passthrough as _routes_app_passthrough
+from stackshot.web.routes import app_links as _routes_app_links
 from stackshot.web.routes import app_signin_start as _routes_app_signin_start
 from stackshot.web.routes import app_root_calls as _routes_app_root_calls
 from stackshot.web import app_root_session as _app_root
@@ -539,7 +540,7 @@ def build(
     mcp.add_middleware(_ReadOnly())
     mcp.add_middleware(_RetiredInputs())
     mcp.add_middleware(_ArgShape(mcp))
-    mcp.add_middleware(_AgentKeys())      # the shadow check of the board-boundary write rule: off by default (service/agent_keys.py)
+    mcp.add_middleware(_AgentKeys())    # the shadow check of the board-boundary write rule: off by default (service/agent_keys.py)
     install_board_address(mcp)      # [web] path_prefix: the board's pages at /<name>/..., and the one answer for any other board's address (BoardAddress). Innermost, so the guards outside it treat its answers as a route's
     _door_guard.install(mcp)      # a board behind a front door checks the signed identity of a call to /mcp (web/door_guard.py); with no [behind_frontdoor] identity_secret_file it touches nothing. Before the request log's wrapper, so the log is the outermost and sees a refusal too
     _render_cookie.install(mcp)      # a request with a read-only render cookie is served for GET and HEAD of page views only, and refused 403 otherwise (web/auth/render_cookie.py). Inside the frame guard, so its refusals say the frame headers too
@@ -583,6 +584,7 @@ def build(
     _routes_push_redirects.register(mcp)      # `GET /chat` and `GET /s/<name>`: a push url's two addresses, redirected into /sessions/ (web/routes/push_redirects.py); before the catch-all
     _routes_answer_frame.register(mcp)      # before the catch-all of board_pages, which answers the address for a person with no origin set
     _routes_canvas.register(mcp)      # before the catch-all too
+    _routes_app_links.register(mcp)      # `GET /.well-known/assetlinks.json`: Android's App Links check, no sign-in (web/routes/app_links.py); before the catch-all too
     _routes_brief.register(mcp, contact_label=contact_label)      # /items/<key>/brief, before the catch-all too
     _routes_board_pages.register(mcp, contact_label=contact_label)
     return mcp

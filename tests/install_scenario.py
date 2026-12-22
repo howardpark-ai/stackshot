@@ -140,7 +140,8 @@ check("stackshot.service and the reload path are wanted by default.target",
 check("no Wants=network-online.target (the user manager has none to pull in)", "Wants=network-online.target" not in uout)
 check("the reload service reloads the server and anchor-hub with systemctl --user, never restarts them",
       re.findall(r"(?m)^ExecStart=.*systemctl.*", U.get("stackshot-reload.service", "")) == ["ExecStart=/usr/bin/systemctl --user reload stackshot.service",
-                                                                                     "ExecStart=-/usr/bin/systemctl --user reload anchor-hub.service"]
+                                                                                     "ExecStart=-/usr/bin/systemctl --user reload anchor-hub.service",
+                                                                                     "ExecStart=-/usr/bin/systemctl --user reload stackshot-board-*.service"]
       and " restart " not in U.get("stackshot-reload.service", ""), U.get("stackshot-reload.service"))
 check("the reload path watches the config file and nothing else (code is deploy.sh's)",
       re.findall(r"(?m)^PathChanged=.*", U.get("stackshot-reload.path", "")) == [f"PathChanged={os.path.realpath(ucfg)}"], re.findall(r"(?m)^PathChanged=.*", U.get("stackshot-reload.path", "")))
@@ -576,7 +577,8 @@ check("minute unit: ReloadPropagatedFrom=stackshot.service in [Unit]: the server
       mu.get("ReloadPropagatedFrom") == ["stackshot.service"] and ms.get("ExecReload") == ["/bin/kill -HUP $MAINPID"], mu)
 rl = after["stackshot-reload.service"]      # rendered once above, same config and environment
 check("the reload service still reloads the server and anchor-hub and names no minute unit (at unit as at inline)",
-      re.findall(r"(?m)^ExecStart=.*systemctl.*", rl) == ["ExecStart=/usr/bin/systemctl --user reload stackshot.service", "ExecStart=-/usr/bin/systemctl --user reload anchor-hub.service"]
+      re.findall(r"(?m)^ExecStart=.*systemctl.*", rl) == ["ExecStart=/usr/bin/systemctl --user reload stackshot.service", "ExecStart=-/usr/bin/systemctl --user reload anchor-hub.service",
+                                                        "ExecStart=-/usr/bin/systemctl --user reload stackshot-board-*.service"]
       and "minute" not in rl and rl == before["stackshot-reload.service"], rl)
 check("minute unit: [Install] WantedBy=default.target", MP.get("Install", {}).get("WantedBy") == ["default.target"], MP.get("Install"))
 tpl = pathlib.Path(STACK, "units", MIN + ".in").read_text(encoding="utf-8")

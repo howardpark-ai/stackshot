@@ -6,7 +6,8 @@ Each is a tool error whose text a client shows as it is; a refused tool list is 
 | --- | --- |
 | on several boards, no `board`, and the call's item id or `to` does not decide it (also: a board did not answer, or the item id and the recipient are on different boards; the text then says so) | `board required: you are on 2 boards (a, b); pass board="a" or "b" on this call.` |
 | a create, or an update that changes the `project`, for a project that lives on another board (that board holds its own, not retired record of it, and this board holds none live; a sub-page counts as its project) | `Refused: project projects/x is on board b: pass board="b"` (a board whose record cannot be read holds nothing: the call goes through) |
-| a board that is not the caller's, or does not exist | `board '<x>' is not one of your boards. You are on: a.` (for a brain tool: the boards of the caller's brains) |
+| a board that is not the caller's, or does not exist | `board '<x>' is not one of your boards. You are on: a.` (for a brain tool: the boards of the caller's brains; a board the caller is on gets the next line instead) |
+| a brain tool naming a board the caller is on that has no brain for them | `board 'b' has no brain here for you. For its brain, use that brain's own connector, if you have one. Brain tools here answer for: a.` |
 | a member of no board | `you are not a member of any board.`, followed, where the identity is an address, by `The address that signed in: <address>.` |
 | a sign-in a registration refuses ([Inviting a person](#inviting-a-person)) | `you are not a member of any board. <address> signed in and is not let in. <reason>` |
 | every backend of the caller is a board that does not list the caller (its members and the front door's differ), on a list or a call | `Refused: <identity> is not allowed on this board` |

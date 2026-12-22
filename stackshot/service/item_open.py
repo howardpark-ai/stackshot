@@ -89,9 +89,9 @@ def _itemopen_lines(raw: Any) -> tuple[list[str], str]:
 
 
 def _itemopen_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    """`client.py post item-open <marker> --project P --subject S --mover M --step "<M>: ..." --line "..." [--line ...] [--sender L]`: a script asks for ONE board item for a background agent of project P (a front-only project, whose page lists none, files it under its -main agent: see below).
+    """`client.py post item-open <marker> --project P --subject S [--mover M] --step "[<M>: ]..." --line "..." [--line ...] [--sender L]`: a script asks for ONE board item for a background agent of project P (a front-only project, whose page lists none, files it under its -main agent: see below).
     body: marker (`<kind>:<what>`, the item's mark), project (an id, a page key or a bare slug), subject (the action and its object, no tag: the server adds none, and a
-    leading tag of the instance's list the caller wrote is taken off), description (the bullets: a list of lines or one text of lines), step (one line that starts `<mover>: `), mover (a background agent listed under `background:` on the
+    leading tag of the instance's list the caller wrote is taken off), description (the bullets: a list of lines or one text of lines), step (one line that starts `<mover>: `; with no mover, the words alone), mover (optional: left out, the page's background agents decide, the builder first (anchors.background_ranked), and the step is given that name; named, a background agent listed under `background:` on the
     project's page, nobody else: a front agent, the owner, an unlisted name are refused; in a front-only project, where the page lists none, the name the script gives is replaced by the -main agent), sender (the script's own label, one word; default client.py). Any other key is refused.
     The item is filed through create_item (service/create.py), the create tool's own code, so the subject, description and next gates, the project page and the GitHub mirror all apply and a refusal is the tool's text (400);
     the caller picks no field the tool does not take for a script (no needs, owner, priority, ask or date). The project's front agent (its -main first) is the item's creator and the mover is named in needs, so it is
@@ -109,7 +109,7 @@ def _itemopen_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
         return 400, {"error": "marker is required: the item's mark, <kind>:<what> (for example test_trim:stackshot), the same every time the same piece of work is asked for"}
     if not _ITEMOPEN_MARKER.fullmatch(marker):
         return 400, {"error": "marker = <kind>:<what>: a lower-case kind (at most 40 characters of letters, digits, _ . -), a colon, then at most 80 characters of letters, digits and _ . - / (no spaces)"}
-    for k, v in (("project", project), ("subject", subject), ("step", step), ("mover", mover)):
+    for k, v in (("project", project), ("subject", subject), ("step", step)):
         if not v:
             return 400, {"error": f"{k} is required"}
     if any(ord(c) < 32 or ord(c) == 127 for c in str(body.get("subject")) + str(body.get("step"))):
@@ -139,6 +139,12 @@ def _itemopen_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
     front = _item_read._front_keepers(key, "item_open")
     lead = "" if front else _anc.background_lead(key)      # a project that lists no front agent: its lead keeps the item, as job_alert files it
     fallback = loose and not lead      # the front-only fallback (as job_gap.py does) is for a project with no lead: a lead found on a hub or sibling page takes the item in the lead branch
+    if not mover:      # the caller keeps no session name of its own that could go stale: the page's background agents, the builder first
+        ranked = [n for _c, _i, n in _anc.background_ranked(key) if n in back]
+        mover = (ranked or back or [""])[0] or ("-" if loose else "")      # "-": a front-only project's mover is picked below
+        if not mover:
+            return 400, {"error": f"{key}'s page lists no background agent (its agents map) to move the item: list one there, or name the mover"}
+        step = step if step.startswith(mover + ": ") else f"{mover}: {step}"
     if mover not in back and not loose:
         return 400, {"error": f"mover {mover!r} is not a background agent listed on {key}'s page (its agents map): " + (", ".join(back) or "the page lists none")}
     if not step.startswith(mover + ": ") or not step[len(mover) + 2:].strip():

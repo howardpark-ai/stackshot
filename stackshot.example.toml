@@ -117,8 +117,8 @@ notice_cmd = ""                                     # the command that tells the
 [release]                                           # release.sh
 report_to = "projects/example"                      # the page key (or session name) release.sh sends the report of each release to (green or red, the PR, the commit, what was restarted), and names in the line
                                                     # it prints when a release starts. The default is the stand-in page of the example config: point it at a page of your own, for example "projects/example-reports"
-item_mover = "release"                              # release.sh files one board item (client.py post item-open, on the report_to page) when its live check of the public site fails; this is who moves it. A project page that lists
-                                                    # background agents needs one of their names here; a front-only project takes any name. A refused item is a warning in the log and the report, never a failed release
+item_mover = ""                                     # release.sh files one board item (client.py post item-open, on the report_to page) when its live check of the public site fails; this is who moves it. Empty: the board takes a background agent the page lists. A project page that lists
+                                                    # background agents needs one of their names when one is set here; a front-only project takes any name. A refused item is a warning in the log and the report, never a failed release
 codex_review = true                                 # release.sh starts `salamander codex-review <repo> <pr>` for each single-PR release (a group release starts none): a read-only review of the PR by another model, posted as a PR comment, in a user unit of its own, never waited for.
                                                     # false = not started: this is the switch for a queued release and for `release.sh N`. The environment variable SALA_CODEX_REVIEW=off (also false, no, 0, in any case,
                                                     # surrounding whitespace ignored) works only in a direct `release.sh --run <pr>` call: a unit started by `release.sh N` or the queue has none of the calling shell's variables.
@@ -532,6 +532,8 @@ mirror_url = "https://github.com/example/brain/blob/main/{key}.md"
 # with it) or whose `prefixes` it starts with (plain prefixes of the page key). Fail open: when an entry's copy is missing or stale, or its CLI
 # call fails, the board never blocks on it (a copy with no .git or no page counts as missing): create's page check and the page hook accept the item and log a warning naming the brain; pages owed
 # and the audit's page call skip that brain's pages for the run and say so once per outage; the registry keeps that brain's pages as it last read them.
+# One settings file may serve two machines: on a machine that holds the pages checkout (the server table's `box` unset) but has no folder at an entry's
+# path, the pane hooks ask the server about that brain's pages (freshness, whether a page exists); only `box = true` takes a missing folder there as an outage.
 # A brain whose CLI is a thin client of a remote gbrain (it refuses `gbrain call`) needs no extra key: a read or a timeline line that `call` refuses is
 # retried as the named command (`gbrain get`, `gbrain timeline-add`), and a read that fails is reported with the CLI's own error, never as "no page".
 # [[brains]]
@@ -770,7 +772,7 @@ look_minutes = 30                                   # how long after the ask the
 [autospawn]                                        # the server asks sala for one more scoped engineer on an idle item (stackshot/service/autospawn.py, docs/scoped-engineer-autospawn.md). OFF by default. An open p1 or p2 item its project's lead moves, with no real
                                                     # progress for `idle_minutes` (a step done, a pull request opened or merged, a commit, a passed verification; not a confirm, a next or work-line edit), while that lead holds more than `busy_over` STARTED items (taken, a step in progress, a subagent running)
                                                     # on every board of this machine, gets `sala op spawn --auto --item <board>#N` (sala's own door, no words). sala's door is off by default too: the request fails closed (exit 10) and is asked again in an hour. sala's own caps (SALA_OP_AUTOSPAWN_CAP_PROJECT, default 1; _CAP_TOTAL, default 4) are a second guard: below per_project and total there, sala answers 11 and the item is asked again in an hour.
-                                                    # Over a cap nothing is asked and the agent of `escalate_project` gets one message. Every outcome is a line of <state>/autospawn.log; GET /audit/status shows per builder the started items held, the cap, the engineers asked for and running. Live (read at use)
+                                                    # Over a cap nothing is asked and a project's lead gets one message (see `escalate_project`). Every outcome is a line of <state>/autospawn.log; GET /audit/status shows per builder the started items held, the cap, the engineers asked for and running. Live (read at use)
 enabled = false                                     # true: the pass runs; false (the default): it does nothing, writes nothing and asks sala nothing
 idle_minutes = 60                                   # minutes without real progress before an item is asked for
 busy_over = 6                                       # the cap of started items per builder: the lead must hold MORE than this many STARTED items (all boards) before an engineer is asked for
@@ -778,7 +780,7 @@ per_project = 3                                     # scoped engineers at once o
 total = 9                                           # scoped engineers at once, all projects (an engineer asked for and still pending counts too); three projects at per_project reach it
 per_pass = 2                                        # requests one pass (a minute) may raise; items beyond it wait for the next pass
 sala = ""                                           # the sala command (empty: the STACKSHOT_SALA environment variable, then `sala` on PATH)
-escalate_project = ""                                # the project key whose front agent hears of a refusal (a cap, sala's exit 2, 11, 13, 14 or 15, a second stuck answer); empty: nobody is told, the log has it
+escalate_project = ""                                # the project key whose lead (a background agent, never a front one) hears of a refusal (a cap, sala's exit 2, 11, 13, 14 or 15, a second stuck answer); empty: the lead of the item's own project. With no lead, or a message that was not delivered or queued, the log says `escalation_unsent` and the next refusal tries again
 sala_timeout = 30                                   # seconds one request may take; a longer one is a stuck spawn, asked once more after five minutes
 
 [answer_timeline]                                   # the server writes ONE timeline line on the item's project page for each decision the person answers on the board (stackshot/service/answer_timeline.py, docs/answer-timeline.md). OFF by default; read at use
@@ -854,18 +856,22 @@ request_item_senders = []                           # the agents whose hand-off 
 # brains = []                                      # the front door's brain backends (names): never shown as a board of the menu, the / list or the all-boards view; `stackshot board-create` writes it
 # verify_secret_file = "~/.config/stackshot/frontdoor-verify.key"   # the secret the sign-in service signs a token check with (private to the owner, mode 600): set = the board answers GET /frontdoor/verify for a request carrying that signed header and a bearer token (who the board's own sign-in says the token is for); unset = no such route. Works alone
 
-# [sessions_proxy]                                  # the sessions manager's pages under /sessions/ of this address, for the board's owner alone (docs/front-door.md, "The sessions page"). Read live; absent = off, /sessions/ is a 404
+# [sessions_proxy]                                  # the sessions manager's pages under /sessions/ of this address, for the board's owner alone (docs/front-door.md, "The sessions page"). The instance's main config alone holds it: every board of the instance reads it from there, its owner is the main board's. Read live; absent = off, /sessions/ is a 404
 # url = "https://192.0.2.10:8445"                   # REQUIRED: the manager's private HTTPS listener (an https address, optional port, no path); the connection goes here
 # host = "sessions.example.test"                    # the name in the listener's certificate, sent as the TLS server name and as Host; the certificate is always checked. Default: the url's host (a name, never an IP)
 # key_file = "~/.config/stackshot/sala-proxy.key"   # the shared key sent as X-Stackshot-Proxy-Key (private to the owner, mode 600; 16 characters or more); read again when the file changes. Missing or weak = every /sessions/ request is a 403
 # timeout_seconds = 30                              # connect and read limit of a call (above 0, up to 300); the live event stream has no read limit
 # chat_at_root = false                              # true: the manager's chat and session pages are served at /chat and /s/<name> of this address too, and /sessions/chat and /sessions/s/<name> are sent there (301); false (default): /chat and /s/<name> are sent to /sessions/chat and /sessions/s/<name> (302)
 
-# [sala_app]                                        # the shared relay for the sala app's calls (web/sala_relay.py): off unless this table exists. It reuses the url, host and key_file of [sessions_proxy] (no address of its own) and registers no route by itself. Read live
+# [sala_app]                                        # the shared relay for the sala app's calls (web/sala_relay.py): off unless this table exists. Like [sessions_proxy], it is written in the instance's main config alone and holds on every board. It reuses the url, host and key_file of [sessions_proxy] (no address of its own) and registers no route by itself. Read live
 # max_body_bytes = 100000000                        # a request body above this is refused with 413 (a length above it before anything is sent; a body that runs past it is cut). Default 100000000
 # connect_timeout_seconds = 5                       # connect limit of a call (above 0, up to 600). Default 5
 # read_timeout_seconds = 60                         # read limit of a call; a body that keeps moving has no total limit (above 0, up to 600). Default 60
 # origins = ["https://app.example.test"]              # the full origins (https, host, optional port) the app's pages post from, as their Origin (else Referer) header says: a write of the board's own pages (answer, Done, comment, files of a note) from one of them is accepted when the request also carries a valid sala app cookie (web/app_origin.py). Exact match, never taken from Host. Default none
+
+# [android_app_links]                               # the Android App Links file, GET /.well-known/assetlinks.json, served without sign-in (web/routes/app_links.py). Both keys are needed; unset or malformed answers 404 and logs a line. Read live
+# package_name = "com.example.app"                  # the Android package that may open this address's links
+# sha256_cert_fingerprints = ["00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF"]   # SHA-256 of each signing certificate, 32 hex pairs joined by colons
 
 # [frontdoor_signin]                                # the sign-in service the proxy's forward_auth asks (python -m stackshot.frontdoor.signin; docs/front-door.md, "The sign-in service"). A separate program on 127.0.0.1. Restart-only
 # listen_port = 8021                                # a whole number from 1 to 65535 (anything else reads as 8021)
@@ -1271,6 +1277,7 @@ judge = "model"                                     # "model": a tool-less call 
 skip_test_items = true                              # a test item (made with the create tool's test flag) is never checked
 
 [agent_keys]                                        # OPTIONAL: a check of the board-boundary write rule against the sender a tool call claims (stackshot/service/agent_keys.py; docs/configuration-integrations.md)
-# mode = "off"                                      # "off" (the default): nothing. "observe": a write the rule would refuse (the sender is no registered agent of the board, or belongs to another board) goes through and writes one `agent_key_shadow` access-log line.
-                                                    # "enforce": such a write is refused with the rule named. A value that is none of the three reads as "off"
+# mode = "off"                                      # "off" (the default): nothing. "observe": a write the rule would refuse (the sender is no registered agent of the board, or belongs to another board) goes through and writes one `agent_key_shadow` access-log line, except for an agent signed in by its key.
+                                                    # "enforce": such a write is refused with the rule named. In "observe" and "enforce" a bearer agent key (`Authorization: Bearer ssk_...`, from the key store) signs in that one agent on this board (never a member or the owner), and the rule refuses its own writes in both. In "off" a bearer key is refused (logged) and the key store is not read.
+                                                    # A value that is none of the three reads as "off"
 

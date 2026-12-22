@@ -1,5 +1,5 @@
 """Scenario test for tools/prepush and its part of .githooks/pre-push: a throwaway repository holding the real tools
-(clean_text, retired_terms, tool_text), with stand-ins for the suite runner and the suite map, which only record how they were
+(clean_text, retired_terms, tool_text, single_writer), with stand-ins for the suite runner and the suite map, which only record how they were
 called. Each mistake a check exists for is planted on a branch and the command must fail on it; the clean branch must pass.
 
     tests/run-suite prepush   (or python3: stdlib and git only)   → exit 0 / 1"""
@@ -56,13 +56,16 @@ check("every whole-tree suite is a suite of this repository", all(os.path.isfile
 # ---- the fixture: main, with origin/main at the same commit
 R.mkdir()
 git("init", "-q", "-b", "main")
-for f in ("tools/prepush", "tools/clean_text.py", "tools/title_check.py", "tools/retired_terms.py", "tools/tool_text.py", ".githooks/pre-push", ".githooks/chain-global"):
+for f in ("tools/prepush", "tools/clean_text.py", "tools/title_check.py", "tools/retired_terms.py", "tools/tool_text.py", "tools/single_writer.py", "tools/example_toml_parts.py", ".githooks/pre-push", ".githooks/chain-global"):
     (R / f).parent.mkdir(parents=True, exist_ok=True); shutil.copy(os.path.join(STACK, f), R / f)
 write("tests/retired_terms.toml", '[[term]]\nretired = "gizmo"\nuse = "widget"\n\n[[scan]]\nfiles = ["docs/*.md"]\n')
 write("tests/tool_text.snapshot.json", "{}\n")
 SERVER = '@mcp.tool()\ndef hello(name: str) -> str:\n    return "hello " + name\n'
 write("stackshot/web/server.py", SERVER)
 write("docs/notes.md", "A widget.\n")
+write(".github/single-writer-files", "stackshot.example.toml\n")   # a generated file, with the real generator
+write("stackshot.example.toml.d/000-header.toml", "# an example\n")
+write("stackshot.example.toml", "# an example\n")
 write("tests/suitemap.py", """import os, sys
 open(os.environ["CALLS"], "a").write("select " + " ".join(sys.argv[2:]) + "\\n")
 print("suitemap: CI map of main abc", file=sys.stderr)
@@ -78,7 +81,7 @@ git("update-ref", "refs/remotes/origin/main", base)
 branch("fix/clean"); write("docs/notes.md", "Two widgets.\n"); commit()
 rc, out = run()
 check("a clean branch passes", rc == 0 and "every check that ran passed" in out, (rc, out))
-check("it names what it ran", "ran 4 check(s): commit and PR text, retired terms, tool text, suite pick" in out, out)
+check("it names what it ran", "ran 5 check(s): commit and PR text, retired terms, tool text, single writer, suite pick" in out, out)
 check("it names what is left: the whole-tree suites, the picked ones and the PR text",
       "left to you:" in out and f"run -T 600 {' '.join(WHOLE)}\n" in out and "run -T 600 alpha\n" in out and "--title and --body-file" in out, out)
 check("without --suites no suite runs, and the pick is asked for the branch's own change", calls() == [f"select --base {base} --to HEAD"], calls())
@@ -88,7 +91,7 @@ check("with a title and a body nothing about PR text is left", rc == 0 and "--ti
 check("a title with no Conventional prefix prints one warn line and leaves the exit code at 0",
       rc == 0 and out.count("warn title:") == 1 and "no Conventional prefix" in out and "every check that ran passed" in out, (rc, out))
 check("the warning is advice: it is not among the checks that ran and does not name a failure",
-      "ran 4 check(s): commit and PR text, retired terms, tool text, suite pick" in out and "FAILED" not in out, out)
+      "ran 5 check(s): commit and PR text, retired terms, tool text, single writer, suite pick" in out and "FAILED" not in out, out)
 rc, out = run("--title", "fix(docs): count the widgets", "--body-file", "body.md")
 check("a Conventional title prints nothing extra", rc == 0 and "warn title" not in out and "title" not in out.replace("--title and --body-file", ""), (rc, out))
 rc, out = run("--body-file", "body.md")
@@ -117,6 +120,15 @@ check("a tool body changed with the snapshot unchanged fails", rc == 1 and line(
 (T / "body.md").write_text("tool-text: unchanged: only the greeting inside moved\n")
 rc, out = run("--body-file", "body.md")
 check("the PR body's tool-text line lets it pass", rc == 0 and line(out, "tool text") == "ok  ", (rc, out))
+
+# ---- a generated file (CI's single-writer job, run here by the same script)
+branch("fix/hand"); write("stackshot.example.toml", "# an example, edited by hand\n"); commit()
+rc, out = run()
+check("a generated file edited by hand fails, naming the file and the command that writes it",
+      rc == 1 and line(out, "single writer") == "FAIL" and "stackshot.example.toml: edited" in out and "python3 tools/example_toml_parts.py    # writes" in out, (rc, out))
+branch("fix/regen"); write("stackshot.example.toml.d/000-header.toml", "# another\n"); write("stackshot.example.toml", "# another\n"); commit()
+rc, out = run()
+check("a fragment committed with the file it makes passes", rc == 0 and line(out, "single writer") == "ok  ", (rc, out))
 
 # ---- the pick
 branch("fix/pick"); commit()

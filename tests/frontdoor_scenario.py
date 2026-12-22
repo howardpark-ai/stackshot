@@ -564,6 +564,14 @@ async def main():
         for tool in ("whoami", "brief"):
             e = await refusal(c, tool); check(f"refusal: a member of the brain only calling the board tool `{tool}` is told it is not offered (not another caller's list, not 'not a member')", e == fdprov.not_offered(tool), e)
         check("routing: a member of the brain only reaches it", await call(c, "get_page", {"slug": "s2"}) == "page s2")
+    async with fclient("gina") as c:      # boards a, b and c, and the brain, which belongs to none of those boards
+        no_brain = "board 'a' has no brain here for you. For its brain, use that brain's own connector, if you have one. Brain tools here answer for: brain."
+        for args in ({"query": "q", "board": "a"}, {"query": "q", "board": "A"}):
+            e = await refusal(c, "search", args); check(f"refusal: a brain tool naming a board of the caller's that has no brain says so ({args['board']})", e == no_brain, e)
+        e = await refusal(c, "get_page", {"slug": "s", "board": "a"}); check("refusal: so does every other brain tool", e == no_brain, e)
+        e = await refusal(c, "search", {"query": "q", "board": "zzz"}); check("refusal: a brain tool naming no board of the caller's keeps the not-your-board text", e == "board 'zzz' is not one of your boards. You are on: brain.", e)
+    async with fclient("fred") as c:      # the brain only: board a is not his
+        e = await refusal(c, "search", {"query": "q", "board": "a"}); check("refusal: and so does a brain tool naming a board the caller is not on", e == "board 'a' is not one of your boards. You are on: brain.", e)
     async with fclient("alice") as c:
         e = await refusal(c, "get_page", {"slug": "s"}); check("refusal: a brain tool for a caller who is not on the brain is not offered", e is not None and "not offered" in e or (e is not None and "not a member" in e), e)
 

@@ -3,7 +3,7 @@
     GET /app-signin/start      (the page the app opens in a browser tab; `POST /app-signin/pickup`, which the app calls next, is a plain pass-through in web/routes/app_passthrough.py)
 
 The board's sign-in is the gate here, and the board answers for it to the sala listener:
-  * an owner signed in to the board (its own cookie `stackshot_ui`, `members.is_admin_email`) has the request passed on through the relay (web/sala_relay.py) to the same path on the listener: the key
+  * an owner signed in to the board (its own cookie `stackshot_ui`, `members.is_instance_admin_email`) has the request passed on through the relay (web/sala_relay.py) to the same path on the listener: the key
     header is the relay's own, `X-Forwarded-User` is the owner's address, the query is kept, no cookie and no Origin goes on. The listener's answer (its 303 to the app's own address scheme, its
     cookies named in no list) is handed back as it came: the board rewrites no Location and sets no cookie here;
   * a browser that is signed out is sent to `/ui/login?next=<this address with its query>` (the board's usual redirect, `signin._ui_guard`), and the sign-in returns to the start address; a script's

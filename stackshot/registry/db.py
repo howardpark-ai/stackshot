@@ -35,8 +35,9 @@ def migrations(directory: pathlib.Path = DIR) -> list[tuple[int, str, str]]:
     return sorted(out)
 
 
-def apply_migrations(conn, directory: pathlib.Path = DIR) -> list[int]:
-    found = migrations(directory)
+def apply_migrations(conn, directory: pathlib.Path = DIR, through: int | None = None) -> list[int]:
+    """Apply the pending migrations, up to the version `through` when it is given (a step that needs a backfill in between: 0003, then tools/registry_boards_backfill.py, then 0004)."""
+    found = [m for m in migrations(directory) if through is None or m[0] <= through]
     done: list[int] = []
     with conn.transaction():
         conn.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK_KEY,))

@@ -282,7 +282,12 @@ def _start_background() -> list[str]:
     _lap("project ids")
     # roles.json (and projects.json beside it) is current from the first second, before any publish and before the runner. Its one slow read is `sala sessions --json`, over ssh when the agents live on
     # another box (about 2.6 s of a 5.3 s start), and the passes below do not read what it writes: so it runs in a thread beside them and is joined before the runner starts, which is where it used to be done.
-    _roles_start = threading.Thread(target=lambda: _roles_sync_safe(rows_of=_SALA_ROWS), name="roles-at-start", daemon=True)
+    def _roles_and_kinds_at_start():       # the roles step, then the registry's kind of a board against its config's (a warning only; it reads the registry, so it rides this thread, off the start path)
+        _roles_sync_safe(rows_of=_SALA_ROWS)
+        from stackshot.registry import reader as _regreader
+        for _n in _regreader.kind_check():
+            print(f"config: {_n}", file=sys.stderr, flush=True)
+    _roles_start = threading.Thread(target=_roles_and_kinds_at_start, name="roles-at-start", daemon=True)
     _roles_start.start()
     _lap("roles.json and projects.json started")
     _stallsvc.stall_pause_reload()

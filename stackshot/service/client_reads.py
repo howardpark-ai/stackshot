@@ -28,6 +28,7 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
 from stackshot.model import title_label as _tl
+from stackshot.projects import brains as _brains
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
 from stackshot.core import instance as _inst
@@ -159,9 +160,11 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
             key = key[:-3]
         if not re.fullmatch(_cfg.page_dirs_re() + r"/[\w./-]+", key) or ".." in key:
             return 400, "text/plain", "key = a page key, " + " or ".join(f"{d}/<slug>" for d in _cfg.page_dirs())
-        ts = int(_hooks().page_ts(key))
+        brain = _brains.for_key(key)
+        unread = not brain.default and bool(_brains.problem(brain))     # a second copy that cannot be read: no time, so the caller does not check the page (the registry's old date would read as owed)
+        ts = 0 if unread else int(_hooks().page_ts(key))
         since = str(params.get("since") or "")
-        if re.fullmatch(r"[0-9]{1,12}", since) and ts < int(since):     # the caller is about to call the page owed: an edit the copy has not pulled yet may settle that (waits a few seconds at most)
+        if not unread and re.fullmatch(r"[0-9]{1,12}", since) and ts < int(since):     # the caller is about to call the page owed: an edit the copy has not pulled yet may settle that (waits a few seconds at most)
             try:
                 ts = max(ts, _page_upstream.edit_ts(key, int(since), wait=_page_upstream.WAIT))
             except Exception:  # noqa: BLE001  — the local copy's answer stands

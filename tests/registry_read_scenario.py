@@ -131,14 +131,15 @@ def admin(dbname="postgres"): return psycopg.connect(f"host={SOCK} port={PORT} d
 def load_database(loaded=True, members=True, only=None):
     with admin("registry") as c, c.transaction():
         for t in ("member_boards", "member_aliases", "member_emails", "members", "board_addresses"): c.execute(f"DELETE FROM {t}")
+        c.execute("INSERT INTO boards (name, kind) VALUES ('main', 'shared'), ('side', 'shared') ON CONFLICT (name) DO NOTHING")      # stage 8: a link names a board of `boards`, with its kind and a role
         if only:      # one other member, so the database stays loaded and `dana` is removed
             mid = c.execute("INSERT INTO members (name, ord) VALUES (%s, 0) RETURNING id", (only,)).fetchone()[0]
-            c.execute("INSERT INTO member_boards (member_id, board, ord) VALUES (%s, 'main', 0)", (mid,))
+            c.execute("INSERT INTO member_boards (member_id, board, ord, kind, role) VALUES (%s, 'main', 0, 'shared', 'owner')", (mid,))
             c.execute("INSERT INTO member_emails (member_id, email, ord) VALUES (%s, %s, 0)", (mid, f"{only}@example.invalid"))
         elif members:
             mid = c.execute("INSERT INTO members (name, ord) VALUES ('dana', 0) RETURNING id").fetchone()[0]
             c.execute("UPDATE members SET extra = %s::jsonb WHERE id = %s", (json.dumps({"display_name": "Dana D", "invited": "2026-01-02"}), mid))
-            c.execute("INSERT INTO member_boards (member_id, board, ord) VALUES (%s, 'main', 0), (%s, 'side', 1)", (mid, mid))
+            c.execute("INSERT INTO member_boards (member_id, board, ord, kind, role) VALUES (%s, 'main', 0, 'shared', 'owner'), (%s, 'side', 1, 'shared', 'owner')", (mid, mid))
             c.execute("INSERT INTO member_aliases (member_id, alias, ord) VALUES (%s, 'DD', 0)", (mid,))
             c.execute("INSERT INTO member_emails (member_id, email, ord) VALUES (%s, %s, 0)", (mid, DBMAIL))
             c.execute("INSERT INTO board_addresses (board, address) VALUES ('main', 'db-board')")

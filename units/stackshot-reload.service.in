@@ -1,5 +1,5 @@
 [Unit]
-Description=stackshot — reload the server and anchor-hub after a config change (triggered by stackshot-reload.path)
+Description=stackshot — reload the servers and anchor-hub after a config change (triggered by stackshot-reload.path)
 
 [Service]
 Type=oneshot
@@ -8,3 +8,5 @@ ExecStart=/bin/sleep 3
 ExecStart=/usr/bin/systemctl --user reload stackshot.service
 # anchor-hub is installed only with [anchor_hub] enabled = true: "-" lets the server's reload stand without it
 ExecStart=-/usr/bin/systemctl --user reload anchor-hub.service
+# the other boards of this instance read tables of the same file (config.py INSTANCE_TABLES); the pattern matches none on a box with one board
+ExecStart=-/usr/bin/systemctl --user reload stackshot-board-*.service

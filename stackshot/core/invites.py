@@ -1,5 +1,7 @@
 """invites.py: registrations: a Google address an admin lets in to a board behind a front door, kept as an entry of the front door's members file.
 
+Where the board is shared and `[behind_frontdoor] brains` lists `<board>-brain`, the entry gets that name too (`_brain_of`), and removal takes it back.
+
 An entry the board writes carries `invited`:
 
     "new@example.com": {"boards": ["main"], "emails": ["new@example.com"],
@@ -41,6 +43,7 @@ from typing import Any, Callable, Iterator
 from stackshot.core import access_log as _access
 from stackshot.core import behind_door_log as _log
 from stackshot.core import behind_door_settings as _door
+from stackshot.core import board_names as _names
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_files as _files
 from stackshot.core import readonly as _ro
@@ -91,6 +94,19 @@ class Settings:
     mcp_url: str = ""
     board: str = ""                   # this board's name in the members file
     members_file: str = ""
+    brain: str = ""                   # the board's brain, which an invite gives with the board ("" = none: `_brain_of`)
+
+
+def _brain_of(cfg: dict[str, Any] | None, door: _door.Settings) -> str:
+    """The name of this board's brain where an invite may give it, else "". Only a board whose config says `[board] kind = "shared"` in words, so never a personal board's
+    (that brain is one person's notes) nor one that says nothing; only a brain the board is told the front door has (`[behind_frontdoor] brains`); and never one the
+    front door's table, where this config holds it, marks personal."""
+    name = door.board + _names.BRAIN
+    if str(_cfg.get("board", "kind", cfg=cfg) or "").strip().lower() != "shared" or name not in door.brains:
+        return ""
+    listed = _cfg.get("frontdoor", "backends", cfg=cfg)      # read as written: an entry the front door would leave out for another fault still counts
+    mine = any(isinstance(b, dict) and b.get("name") == name and b.get("personal") not in (None, False) for b in (listed if isinstance(listed, list) else ()))
+    return "" if mine else name
 
 
 def _auth_mode(cfg: dict[str, Any] | None) -> str:
@@ -143,7 +159,7 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
     if _cfg.get("frontdoor_signin", "accept_portal_token", cfg=cfg) is True:
         out.append(f"[{TABLE}] is on and [frontdoor_signin] accept_portal_token is true: whoever holds the board's machine token reaches the front door as its identity, "
                    f"and invites as that member where the member is an admin")
-    return Settings(True, admins, base + PAGE_PATH, mcp_url, door.board, door.members_file), out
+    return Settings(True, admins, base + PAGE_PATH, mcp_url, door.board, door.members_file, _brain_of(cfg, door)), out
 
 
 def settings(cfg: dict[str, Any] | None = None) -> Settings:
@@ -284,14 +300,15 @@ def _write(real: str, doc: _Object) -> None:
             os.unlink(part)
 
 
-def _change(path: str, edit: Callable[[_Object], tuple[Any, bool]], event: str = "member_change", actor: str = "", account: str = "", board: str = "") -> Any:
+def _change(path: str, edit: Callable[[_Object], tuple[Any, bool]], event: str = "member_change", actor: str = "", account: str = "", board: str = "",
+            prepare: Callable[[Any], None] | None = None) -> Any:
     """Run `edit` on the members read under the lock (the database's where there is one, `_change_database`, else the file's): it returns (the answer, whether it changed the document).
     InviteError when they cannot be read or written.
     A change that is written leaves one line in the access log (core/access_log.py): `event`, who made it, whose entry, and what changed field by field."""
     if _ro.is_read_only():
         raise InviteError(_ro.REFUSAL)
     if _regdb.configured():
-        return _change_database(path, edit, event, actor, account, board)
+        return _change_database(path, edit, event, actor, account, board, prepare)
     real = os.path.realpath(os.path.expanduser(path))
     try:
         with _locked(real):
@@ -312,7 +329,7 @@ def _change(path: str, edit: Callable[[_Object], tuple[Any, bool]], event: str =
         raise InviteError(f"the members file {real} cannot be changed: {e.strerror or type(e).__name__}") from None
 
 
-def _change_database(path: str, edit: Callable[[_Object], tuple[Any, bool]], event: str, actor: str, account: str, board: str) -> Any:
+def _change_database(path: str, edit: Callable[[_Object], tuple[Any, bool]], event: str, actor: str, account: str, board: str, prepare: Callable[[Any], None] | None = None) -> Any:
     """`_change` with a registry database: `edit` runs on the members as the registry database holds them, under the lock of its state row, and the database is written first
     (one transaction). Only then are both files rewritten from the database (`registry/exchange.py`): a file that cannot be written is logged by its class and does not fail the change. InviteError
     when the database cannot be read or written (naming its class, never a password or a row)."""
@@ -322,6 +339,8 @@ def _change_database(path: str, edit: Callable[[_Object], tuple[Any, bool]], eve
             before = json.loads(json.dumps(doc))
             answer, changed = edit(doc)
             if changed:
+                if prepare:
+                    prepare(w)      # rows the members write relies on, in the same transaction
                 w.put_members(list(doc.items()))
     except InviteError:
         raise
@@ -446,7 +465,8 @@ def has_former(address: str, s: Settings) -> bool:
 
 
 def register(address: str, by: str, s: Settings) -> tuple[bool, bool]:
-    """Register `address` (as `address_of` gives it) on this board, by the admin `by`. (whether the file changed, whether an account has joined with it already)."""
+    """Register `address` (as `address_of` gives it) on this board and its brain (`s.brain`), by the admin `by`. (whether the file changed, whether an account has joined with it already)."""
+    wanted_names = [s.board, *([s.brain] if s.brain else [])]
     created: list[bool] = []      # set when this call wrote a new entry: only a person new to the file is due a personal board
 
     def add(doc: _Object) -> tuple[tuple[bool, bool], bool]:
@@ -454,7 +474,7 @@ def register(address: str, by: str, s: Settings) -> tuple[bool, bool]:
         if not holders:
             created[:] = [True]
             doc[address] = _Object([])
-            doc[address].update({"boards": [s.board], "emails": [address],
+            doc[address].update({"boards": wanted_names, "emails": [address],
                                  KEY: {"by": by, "at": datetime.datetime.now(_cfg.tz()).isoformat(timespec="seconds"), PIN: ""}})
             return (True, False), True
         key, value = holders[0]
@@ -463,15 +483,17 @@ def register(address: str, by: str, s: Settings) -> tuple[bool, bool]:
             raise InviteError(f"{address} is already written in the members file, in an entry that was not registered this way (or not only this way): "
                               f"change that entry in the file")
         joined = bool(_pin_of(value))
-        if s.board in value["boards"]:
-            return (False, joined), False
+        missing = [n for n in wanted_names if n not in value["boards"]]
+        if s.board not in missing:
+            value["boards"].extend(missing)
+            return (bool(missing), joined), bool(missing)
         gone = value[KEY].get(REMOVED)
         if joined and isinstance(gone, list) and s.board in gone:
             raise InviteError(f"{address} was removed from board {s.board}, and the entry still holds the Google account of the earlier registration (it is on other boards): "
                               f"remove {address} from every board first (or set google_sub to \"\" in the file), then register it again so the new registration is the new person's own")
         if isinstance(gone, list):
             value[KEY][REMOVED] = [b for b in gone if b != s.board]
-        value["boards"].append(s.board)
+        value["boards"].extend(missing)
         return (True, joined), True
     got = _change(s.members_file, add, "invite_created", by, address, s.board)
     if created:
@@ -492,8 +514,33 @@ def join(member: str, boards: tuple[str, ...], path: str, by: str = "") -> bool:
             raise InviteError(f"the entry of member {member} has no list of boards: change that entry in the file")
         missing = [b for b in boards if b not in have]
         have.extend(missing)
-        return bool(missing), bool(missing)
+        hosted = False
+        if isinstance(value, dict) and isinstance(value.get("unhosted"), list):      # a board joined with its backends is hosted now: the lists show it
+            now = {*boards, *(b.removesuffix("-brain") for b in boards)}
+            left = [b for b in value["unhosted"] if b not in now]
+            hosted = left != value["unhosted"]
+            if left:
+                value["unhosted"] = left
+            else:
+                del value["unhosted"]
+        return bool(missing) or hosted, bool(missing) or hosted
     return _change(path, add, "member_boards", by, member, ",".join(boards))
+
+
+def record(member: str, board: str, path: str, by: str = "") -> None:
+    """Record `board` as the personal board of `member` in the registry database without hosting it: its `boards` row, the one link of the member, and the entry's `unhosted` mark, which keeps it off
+    every list until `board-create` makes the board under that name. One transaction, then the files are rewritten from the database."""
+    if not _regdb.configured():
+        raise InviteError("a board is recorded in the registry database, and this config has none ([registry_database])")
+
+    def add(doc: _Object) -> tuple[None, bool]:
+        value = next((v for k, v in doc.pairs if k == member), None)
+        if not isinstance(value, dict) or not isinstance(value.get("boards"), list):
+            raise InviteError(f"member {member} has no entry with a list of boards in the registry: change that entry first")
+        value["boards"].append(board)
+        value["unhosted"] = [*(value.get("unhosted") or []), board]
+        return None, True
+    _change(path, add, "member_boards", by, member, board, prepare=lambda w: w.add_board(board, "personal"))
 
 
 def _listed_on(value: Any, board: str) -> bool:
@@ -502,7 +549,7 @@ def _listed_on(value: Any, board: str) -> bool:
 
 
 def remove(address: str, s: Settings, by: str = "") -> tuple[tuple[str, ...], bool]:
-    """Take this board from the registration of `address`; an entry left on no board is deleted, unless an account joined with it: it then stays on no board, with that account's id in `former_subs`, which a later registration refuses. (the boards the registration is still on, whether an entry
+    """Take this board, and its brain, from the registration of `address`; an entry left on no board is deleted, unless an account joined with it: it then stays on no board, with that account's id in `former_subs`, which a later registration refuses. (the boards the registration is still on, whether an entry
     that was not registered this way still lists the address on this board)."""
     def take(doc: _Object) -> tuple[tuple[tuple[str, ...], bool], bool]:
         holders = [(k, v) for k, v in doc.pairs if _holds(k, v, address)]
@@ -517,9 +564,9 @@ def remove(address: str, s: Settings, by: str = "") -> tuple[tuple[str, ...], bo
             raise InviteError(f"{address} is not registered on board {s.board}")
         left: list[str] = []
         for key, value in here:
-            value["boards"] = [b for b in value["boards"] if b != s.board]
+            value["boards"] = [b for b in value["boards"] if b not in (s.board, s.board + _names.BRAIN)]      # the brain goes whatever `s.brain` says now
             if value["boards"]:
-                left.extend(b for b in value["boards"] if isinstance(b, str))
+                left.extend(b for b in value["boards"] if isinstance(b, str) and not b.endswith(_names.BRAIN))
                 if isinstance(value.get(KEY), dict) and _pin_of(value):      # the recorded account stays for the other boards: say this board was taken off
                     value[KEY][REMOVED] = list(dict.fromkeys([*(value[KEY].get(REMOVED) or []), s.board]))
             elif isinstance(value.get(KEY), dict) and _pin_of(value):      # the account that joined may still hold tokens: keep its id, so a later registration refuses it

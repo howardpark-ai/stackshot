@@ -220,7 +220,7 @@ def _jobalert_project(project: str) -> tuple[dict[str, Any] | None, str, tuple[i
         if rec:
             return rec, "", None
         if project != "-" and (hit := _jobalert_holder(project)):      # the live page is another board's: nothing can be filed here, and the client sends the call there
-            return None, "", (409, {"error": f'project {hit[1]} is on board {hit[0]}, not here: send the call to that board (client.py --board {hit[0]} job-failed ...)', "board": hit[0]})
+            return None, "", (409, {"error": f'project {hit[1]} is on board {hit[0]}, not here: send the call to that board (client.py --board {hit[0]} job-failed ...)', "board": hit[0], "project": hit[1]})
         why = f"{project} is no project page here" if project != "-" else "the job names no project"
         general = str(_cfg.get("job_alert", "fallback_project") or "").strip()
         recs = _prj.refs(general, reg) if general else []

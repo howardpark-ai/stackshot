@@ -208,7 +208,7 @@ check("3 the page hook warns naming the brain", "second brain 'second'" in err.g
 out = io.StringIO()
 with contextlib.redirect_stdout(out):
     sys.stdin = io.StringIO(json.dumps({"session_id": SID})); _pg.cmd_nag()
-check("3 the nag says the second brain was not checked and does not block", "second brain not readable" in out.getvalue() and "brain second" in out.getvalue(), out.getvalue())
+check("3 the nag says the second brain was not checked and does not block", "second brain not checked" in out.getvalue() and "brain second" in out.getvalue(), out.getvalue())
 OWNER = "bbbbbbbb-0000-4000-8000-000000000002"
 _web_page_debts._owed_save({"projects/beta-one": {OWNER: {"ts": time.time() - 3 * 3600, "item": "s1"}}})
 brains._WARNED.clear()      # the server is a process of its own: it says so once for its own run
@@ -223,6 +223,73 @@ _web_page_debts._owed_save({"projects/beta-one": {OWNER: {"ts": time.time() - 3 
 page_debt.write_days({})
 r = pdebt_svc.page_debt_pass(runner=lambda msg: (_ for _ in ()).throw(AssertionError("no call for a skipped brain")))
 check("3 the audit's page call skips the unreadable brain's page", r.get("pages") == 0 and "projects/beta-one" in _web_page_debts._owed_load(), r)
+
+# ---- 3b. a machine that reads its own pages checkout but holds no copy of the second brain (one settings file, a path of another machine) asks the server
+from stackshot.service import client_reads as _reads
+st, _ct, body = _reads._client_get("page-ts", {"key": "projects/beta-one"})
+check("3b the server answers no time for a page whose second copy it cannot read", st == 200 and json.loads(body)["ts"] is None, body)
+asked, answers = [], {}
+def fake_api(what, key="", timeout=6.0, **extra):
+    asked.append((what, key))
+    return answers.get(what)
+orig_api, _pg._api = _pg._api, fake_api
+BKEY = "projects/beta-one"
+def gate(box=None):
+    """(owed keys, the pages not checked, whether the touch is kept) for one touch of the second brain's page made an hour ago."""
+    _cfg.CFG.setdefault("server", {}).pop("box", None)
+    if box is not None: _cfg.CFG["server"]["box"] = box
+    _pg.save_state(SID, {"touches": {BKEY: {"ts": int(time.time()) - 3600, "task": "s1"}}}); asked.clear(); brains._WARNED.clear()
+    not_checked = {}
+    with stderr(): owed = _pg.stale_touches(SID, skipped=not_checked)
+    return [k for k, _v in owed], not_checked, BKEY in _pg.load_state(SID)["touches"]
+for box in (None,):
+    answers["page-ts"] = json.dumps({"ts": int(time.time())})
+    got = gate(box)
+    check(f"3b box={box}: the server's newer time settles the touch", got == ([], {}, False) and ("page-ts", BKEY) in asked, (got, asked))
+    answers["page-ts"] = json.dumps({"ts": 1000})
+    got = gate(box)
+    check(f"3b box={box}: the server's older time leaves the page owed", got == ([BKEY], {}, True), got)
+    answers.clear(); answers["registry"] = json.dumps({"pages": {BKEY: {"updated": "1000"}}})
+    got = gate(box)
+    check(f"3b box={box}: no time from the server accepts the touch unchecked and says so", got == ([], {BKEY: "second"}, True), got)
+got = gate(True)
+check("3b box = true: a missing copy is an outage, the page is skipped and the server is not asked", got == ([], {BKEY: "second"}, True) and asked == [], (got, asked))
+_cfg.CFG["server"].pop("box", None)
+check("3b exists() asks the server's registry", _pg.exists(BKEY) is True and _pg.exists("projects/beta-two") is False, asked)
+check("3b the keeper's excerpt says this machine holds no copy", "no copy of this page" in _pg.excerpts([BKEY], 4000), _pg.excerpts([BKEY], 4000))
+_pg._api = orig_api
+# one unanswered ask is the last one (each can hold the 30 s prompt hook for its whole timeout), and the nag says what happened
+from stackshot.fleet import client as _client
+orig_get, TWO = _client.get, [BKEY, "projects/gamma"]
+orig_local, _pg.LOCAL_ONLY = _pg.LOCAL_ONLY, False     # the hook is its own process, never the server
+def nag_two(status, body, box=None):
+    """(the nag's text, the page-ts reads made, the touches kept) for two touched pages of the second brain, the server answering (status, body)."""
+    reads = []
+    def fake_get(what, key="", timeout=10.0, **kw):
+        if what == "page-ts": reads.append(key)
+        return status, body
+    _client.get = fake_get
+    _cfg.CFG.setdefault("server", {}).pop("box", None)
+    if box is not None: _cfg.CFG["server"]["box"] = box
+    _pg.save_state(SID, {"touches": {k: {"ts": int(time.time()) - 3600, "task": "s1"} for k in TWO}})
+    _pg.UNREACHABLE.clear(); brains._WARNED.clear()
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said), stderr():
+        sys.stdin = io.StringIO(json.dumps({"session_id": SID})); _pg.cmd_nag()
+    return said.getvalue(), reads, sorted(_pg.load_state(SID)["touches"])
+for box in (None, False):
+    said, reads, kept = nag_two(0, "no route", box)
+    check(f"3b box={box}: after the first unreachable answer no further page is asked for, and both touches are kept", reads == [BKEY] and kept == sorted(TWO), (reads, kept))
+    check(f"3b box={box}: a server that is down is said as such, for both pages", "server unreachable" in said and all(k in said for k in TWO) and "not readable" not in said, said)
+said, reads, kept = nag_two(401, "no")
+check("3b a refused sign-in is said as such", "refused this machine's sign-in" in said and "not readable" not in said and all(k in said for k in TWO) and kept == sorted(TWO), (said, kept))
+said, reads, kept = nag_two(200, json.dumps({"ts": None}))
+check("3b a server with no time for the page is said as such", "the server gave no time" in said and "not readable" not in said and all(k in said for k in TWO) and kept == sorted(TWO), (said, kept))
+said, reads, kept = nag_two(200, json.dumps({"ts": None}), True)
+check("3b box = true: the missing copy is still said as not readable", "second brain not readable" in said and reads == [], (said, reads))
+_client.get, _pg.LOCAL_ONLY = orig_get, orig_local
+_pg.UNREACHABLE.clear()
+_cfg.CFG["server"].pop("box", None)
 shutil.move(str(T / "second-away"), str(T / "second"))
 brains._WARNED.clear()
 class NoPage:

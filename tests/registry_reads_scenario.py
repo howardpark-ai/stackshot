@@ -152,8 +152,8 @@ Skipped, with the reason printed, where there are no Postgres server binaries (i
 
         # ---------------------------------------------------------------- the migration, twice
         m1 = provision("--migrate")
-        check("migrate applies versions 1 and 2", m1.returncode == 0 and "migrations applied: 1, 2" in m1.stdout and not leaks(m1.stdout, m1.stderr), (m1.returncode, m1.stdout, m1.stderr[-400:]))
-        TABLES = ("members", "member_emails", "member_aliases", "member_boards", "board_addresses")
+        check("migrate applies versions 1 to 4", m1.returncode == 0 and "migrations applied: 1, 2, 3, 4" in m1.stdout and not leaks(m1.stdout, m1.stderr), (m1.returncode, m1.stdout, m1.stderr[-400:]))
+        TABLES = ("members", "member_emails", "member_aliases", "member_boards", "board_addresses", "boards")
         def state():
             with as_registry() as c:
                 return (c.execute("SELECT version, name FROM schema_migrations ORDER BY 1").fetchall(),
@@ -163,10 +163,10 @@ Skipped, with the reason printed, where there are no Postgres server binaries (i
                         c.execute("SELECT string_agg(column_name, ',' ORDER BY table_name, ordinal_position) FROM information_schema.columns WHERE table_schema = 'public'").fetchone()[0],
                         c.execute("SELECT count(*) FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE c.relnamespace = 'public'::regnamespace AND r.rolname <> 'registry'").fetchone()[0])
         a = state()
-        check("both migrations are recorded, under their file names", a[0] == [(1, "0001_registry.sql"), (2, "0002_member_extra.sql")], a[0])
+        check("all four migrations are recorded, under their file names", a[0] == [(1, "0001_registry.sql"), (2, "0002_member_extra.sql"), (3, "0003_boards_roles.sql"), (4, "0004_boards_constraints.sql")], a[0])
         check("the registry's tables exist", sorted(t for (t,) in a[1]) == sorted(TABLES + ("registry_state", "schema_migrations")), a[1])
         check("every registry table is empty", a[3] == [0] * len(TABLES), a[3])
-        check("registry_state is one row, not loaded, at schema version 2", len(a[2]) == 1 and a[2][0][1:] == (False, 2) and a[2][0][0] == 1, a[2])
+        check("registry_state is one row, not loaded, at schema version 4", len(a[2]) == 1 and a[2][0][1:] == (False, 4) and a[2][0][0] == 1, a[2])
         check("the tables are owned by the registry role", a[5] == 0, a[5])
         m2 = provision("--migrate")
         check("migrate (second run) says it is already current", m2.returncode == 0 and "migrations: already current" in m2.stdout, (m2.returncode, m2.stdout, m2.stderr[-300:]))
@@ -195,7 +195,7 @@ Skipped, with the reason printed, where there are no Postgres server binaries (i
             try: rdb.apply_migrations(c, d); refused = False
             except rdb.MigrationError: refused = True
             check("a migration applied under another name is refused", refused)
-            c.execute("DROP TABLE probe_one"); c.execute("DELETE FROM schema_migrations WHERE version = 2"); c.execute("INSERT INTO schema_migrations (version, name) VALUES (2, '0002_member_extra.sql')")
+            c.execute("DROP TABLE probe_one"); c.execute("DELETE FROM schema_migrations WHERE version = 2"); c.execute("INSERT INTO schema_migrations (version, name) VALUES (2, '0002_member_extra.sql'), (3, '0003_boards_roles.sql'), (4, '0004_boards_constraints.sql')")
         check("the registry tables are still empty and not loaded after all that", state() == a)
 
         # ---------------------------------------------------------------- the driver, from the lock
@@ -268,6 +268,8 @@ Skipped, with the reason printed, where there are no Postgres server binaries (i
     CONFIG.write_text(f'[paths]\nstate = "{STATE}"\n\n[registry_database]\nhost = "{SOCK}"\nport = {PORT}\npassword_file = "{PWFILE}"\n', encoding="utf-8")
     os.environ["STACKSHOT_CONFIG"] = str(CONFIG)
     os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()
+    (T / "home/.config/stackshot/boards/side").mkdir(parents=True)      # the board's own config says its kind: an import records none it cannot read
+    (T / "home/.config/stackshot/boards/side/stackshot.toml").write_text('[board]\nkind = "shared"\n', encoding="utf-8")
 
     from stackshot.core import config as cfgmod, frontdoor_files as ffiles, invites as inv, registry_snapshot as snap
     from stackshot.registry import exchange, reader as rreader

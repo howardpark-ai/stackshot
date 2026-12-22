@@ -27,6 +27,8 @@ MACHINE = "Refused: this board takes no invite from its machine token. An admin 
 def _admin(s: _invites.Settings) -> str:
     """The member name of the admin this call is signed in as; ToolError for anyone else."""
     who = _oauth._who()
+    if _oauth._agent():      # an agent signed in by its key is no member and no admin, whatever a members file or [invites] admins lists
+        raise ToolError(NOT_ADMIN)
     if not _door.settings().identity:      # behind a front door the caller is the identity the door signed, and the token is the door's own
         from fastmcp.server.dependencies import get_access_token
         if (getattr(get_access_token(), "claims", None) or {}).get("via") == "portal":

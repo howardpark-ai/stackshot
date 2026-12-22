@@ -4,7 +4,7 @@
 
 Unlike the sign-in and update calls (web/routes/app_passthrough.py), these two carry a signed-in app's work, so the board checks who is calling before it sends anything:
   * the owner is proven by the sala app's cookie, as for the sessions page (web/routes/sessions_proxy.py `proven_address`: the board's own sign-in first, else sala's verify, 60 seconds kept,
-    `members.is_admin_email` on the answer). A request that proves nobody is a 401, never the sign-in page; sala that did not answer is a 503 with the unreachable header, never a 401 (the app reads
+    `members.is_instance_admin_email` on the answer). A request that proves nobody is a 401, never the sign-in page; sala that did not answer is a 503 with the unreachable header, never a 401 (the app reads
     a 401 as a sign-out); an address that is no owner is a 403;
   * the route table below is the whole list. A request is passed on only when its path is, byte for byte, a key of TABLE and its method is the one listed; every other address under `/api/` (and the
     bare `/api`) is a 404 and nothing is sent, so no lookalike reaches a listener path nobody listed;

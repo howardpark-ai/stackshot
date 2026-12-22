@@ -21,6 +21,7 @@ import base64
 import binascii
 import hashlib
 import hmac
+import re
 import time
 
 VERSION = "v1"
@@ -51,6 +52,43 @@ def barred_of(identity: str | None) -> tuple[str, str] | None:
         return None
     why, _, address = identity[len(_BARRED):].partition(":")
     return (why if why in REFUSALS else "unreadable"), address
+
+
+# An agent that signed in with its key (service/agent_keys.py `sign_in`) travels the same way, as an identity of its own shape: the sign-in service makes it from a board's answer, the front door lists the one
+# board it names and signs it to that board, and the board checks it against its own key store. It is no member's key and no address, whatever a members file holds, and it is never found in one.
+# The shape is `!agent:<board>:<agent>:<sid>`: the sid is the store's stamp of the key (the key store's stamp), so a key issued again for the same agent is another identity and the old one is refused at once.
+AGENT_SIGNIN_EVENT = "agent_key_signin"        # the access-log events of a key sign-in and of a refusal of a key or of a call it makes (one definition for the board, the sign-in service and the front door)
+AGENT_REFUSED_EVENT = "agent_key_refused"
+KEY_PREFIX = "ssk_"                              # an agent key starts with this (the key store's PREFIX)
+AGENT_WRONG_BOARD = "wrong-board"                # the `reason` of an `agent_key_refused` line for a call that names another board than the agent's
+KEY_VIA = "agent-key"                           # the `via` of a board's token check that was answered for an agent key
+_AGENT = "!agent:"
+_AGENT_BOARD = r"[a-z][a-z0-9-]{1,31}"           # a board's name (core/board_names.py)
+_AGENT_NAME = r"[A-Za-z0-9][A-Za-z0-9-]{0,60}"   # an agent's name (the key store's NAME)
+_AGENT_SID = r"[0-9]{1,20}"                      # the store's stamp of a key (digits)
+_AGENT_SHAPE = re.compile(rf"{_AGENT_BOARD}:{_AGENT_NAME}:{_AGENT_SID}")
+
+
+def agent(board: str, name: str, sid: str) -> str:
+    """The identity of the agent `name` signed in by the key the store stamps `sid` on the board `board`; "" when any is not shaped as it should be (nothing is made from a text that could be taken for anything else)."""
+    ok = isinstance(board, str) and isinstance(name, str) and isinstance(sid, str) and _AGENT_SHAPE.fullmatch(f"{board}:{name}:{sid}")
+    return f"{_AGENT}{board}:{name}:{sid}" if ok else ""
+
+
+def agent_of(identity: str | None) -> tuple[str, str, str] | None:
+    """(board, agent name, sid) of an identity `agent` made; None for every other identity, a member's key included."""
+    if not identity or not identity.startswith(_AGENT):
+        return None
+    rest = identity[len(_AGENT):]
+    if not _AGENT_SHAPE.fullmatch(rest):
+        return None
+    board, name, sid = rest.split(":")
+    return board, name, sid
+
+
+def board_shaped(board: str) -> bool:
+    """Whether `board` can be named in an agent identity (the shape of a board's name, lower case)."""
+    return isinstance(board, str) and re.fullmatch(_AGENT_BOARD, board) is not None
 
 
 def _b64(b: bytes) -> str:

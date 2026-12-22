@@ -51,7 +51,7 @@ The defaults are placeholders that never trigger: set the real values from the m
 report ends with `TRIGGER: <which>` lines (one per threshold, in the order above) and the same lines are kept in the state file. This
 tool cleans nothing up; a trigger is the cue for a cleanup pass (a deep scan for duplicate or obsolete suites), which is not part of this
 report, and the report asks for it by opening ONE builder item for the repository, through the client's `post item-open` route (the mover and
-project are the config keys `item_project` and `item_mover`, strings at the top of the config file or in the repository's table; an optional `item_board`, read the same way, names the board the item is filed on and is passed to the client as `--board`, for a project that is not on the client's default board; the description names the repository, each threshold passed with its value and limit, and the
+project are the config keys `item_project` and `item_mover` (optional: left out, the board takes the mover from the project's page), strings at the top of the config file or in the repository's table; an optional `item_board`, read the same way, names the board the item is filed on and is passed to the client as `--board`, for a project that is not on the client's default board; the description names the repository, each threshold passed with its value and limit, and the
 state file). No trigger, no call. The item's marker is `test_trim:<repo>/<short name of each trigger, in the order above, joined by />`
 (`test_trim:stackshot/suites/growth`): the same triggers give the same marker, so a weekly run that finds the item still open files nothing new
 (the route answers the open item), and a trigger that was not in the set before gives another marker, so another item. `--no-open` (and
@@ -102,7 +102,7 @@ THRESHOLD_MAX = COUNT_MAX    # a limit above this is no limit anyone set; it kee
 # Placeholders that never trigger. They are replaced by the measured medians in the config file, not by editing this table.
 DEFAULTS = {"max_suites": 1_000_000, "max_serial_minutes": 1_000_000.0, "max_suite_minutes": 1_000_000.0, "max_test_line_growth": 1_000_000}
 FOLLOW_UP = "Follow-up: a deep scan for duplicate or obsolete suites (not part of this report)."
-ITEM_KEYS = ("item_project", "item_mover")   # where a trigger's item is filed and who moves it: set in the config file, never in this public code
+ITEM_KEYS = ("item_project", "item_mover")   # where a trigger's item is filed and, when pinned, who moves it: set in the config file, never in this public code
 CONFIG_ITEM_KEYS = ITEM_KEYS + ("item_board",)   # plus the optional board; release_speed_report.py shares ITEM_KEYS and adds item_board itself
 ITEM_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,79}")
 OPEN_KIND = "test_trim"
@@ -602,9 +602,10 @@ def item_request(repo: str, triggers: list[dict], state_file: str, dest: dict) -
     lines += [fit(t["line"][len("TRIGGER: "):]) for t in triggers]
     label = "Full numbers: the report's state file "
     lines.append(label + fit(shown, keep_end=True, width=OPEN_LINE_MAX - len(label)))
-    return {"marker": item_marker(repo, triggers), "project": dest.get("item_project", ""), "mover": dest.get("item_mover", ""), "sender": OPEN_SENDER,
+    mover = dest.get("item_mover", "")
+    return {"marker": item_marker(repo, triggers), "project": dest.get("item_project", ""), "mover": mover, "sender": OPEN_SENDER,
             "subject": fit(f"Deep-scan the {repo[:30]} test suites"),
-            "step": f"{dest.get('item_mover', '')}: run the deep scan for duplicate or obsolete suites in {repo[:30]}, trim what it finds, report",
+            "step": f"{mover + ': ' if mover else ''}run the deep scan for duplicate or obsolete suites in {repo[:30]}, trim what it finds, report",
             "lines": lines, **board_of(dest.get("item_board"))}
 
 
@@ -620,7 +621,7 @@ def client_command(client: str | None) -> list[str]:
 
 
 def request_argv(req: dict) -> list[str]:
-    argv = ["post", "item-open", req["marker"], "--project", req["project"], "--subject", req["subject"], "--mover", req["mover"],
+    argv = ["post", "item-open", req["marker"], "--project", req["project"], "--subject", req["subject"], *(["--mover", req["mover"]] if req["mover"] else []),
             "--step", req["step"], "--sender", req["sender"]]
     for line in req["lines"]:
         argv += ["--line", line]
@@ -635,8 +636,8 @@ def file_item(req: dict, client: str | None, send: bool) -> dict:
     out = {"sent": False, "marker": req["marker"], "project": req["project"], "mover": req["mover"], "subject": req["subject"], "step": req["step"], "lines": req["lines"], **board_of(req.get("board"))}
     if not send:
         return out
-    if not req["project"] or not req["mover"]:
-        raise Fail(f"the item for {req['marker']} was not opened: the config file sets no item_project and item_mover (where the item is filed and who moves it)", 3)
+    if not req["project"]:
+        raise Fail(f"the item for {req['marker']} was not opened: the config file sets no item_project (where the item is filed)", 3)
     try:
         r = subprocess.run(client_command(client) + request_argv(req), capture_output=True, text=True, timeout=OPEN_TIMEOUT)
     except OSError as e:
@@ -655,7 +656,7 @@ def file_item(req: dict, client: str | None, send: bool) -> dict:
 def render_item(res: dict) -> str:
     if res["sent"]:
         return f"item: {res['item']} (marker {res['marker']}; an item still open under that marker is answered, not filed again)"
-    L = ["item: not sent (--no-open or --dry-run); it would be:", f"  marker:  {res['marker']}", f"  project: {res['project'] or '(item_project is not set)'}", f"  mover:   {res['mover'] or '(item_mover is not set)'}",
+    L = ["item: not sent (--no-open or --dry-run); it would be:", f"  marker:  {res['marker']}", f"  project: {res['project'] or '(item_project is not set)'}", f"  mover:   {res['mover'] or "(the project page's builder)"}",
          *([f"  board:   {res['board']}"] if res.get("board") else []),
          f"  subject: {res['subject']}", f"  step:    {res['step']}"]
     L.extend(f"  line:    {x}" for x in res["lines"])

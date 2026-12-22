@@ -40,7 +40,7 @@ apply to every repository, a table named after the repository (`[stackshot]`) ov
     max_open_to_live_median_minutes   default 60: flagged when the open -> live median is above it
     max_same_commit_flakes            default 4: flagged when the count is above it (5 or more)
 
-plus `item_project` and `item_mover`, strings, where a flag's item goes and who moves it; an optional `item_board`, read the same way, names the board
+plus `item_project` and `item_mover`, strings, where a flag's item goes and, when pinned, who moves it (left out, the board takes the mover from the project's page); an optional `item_board`, read the same way, names the board
 the item is filed on and is passed to the client as `--board`; leave it out and the client takes the board from the project (the board roster), so no list of projects and boards is kept here. A mistyped key warns on stderr (`warning: unknown key`);
 a limit that is not a number from 0 to 10**12 (a boolean, a string, nan, inf, a negative), a file that is not UTF-8 text, a pipe or a device in place of
 a file and one nested too deep are config problems, exit 2. A flag is a `FLAG: <which>` line at the end of the report and in the state file, and it
@@ -671,7 +671,7 @@ def item_request(repo: str, flags: list[dict], rec: dict, state_file: str, dest:
     board = {"board": dest["item_board"]} if dest.get("item_board") else {}     # none: the item goes to the client's default board
     return {"marker": marker, "project": dest.get("item_project", ""), "mover": mover, "sender": OPEN_SENDER,
             "subject": TR.fit(f"Speed up the {repo[:30]} release path"),
-            "step": f"{mover}: find what makes the slowest stage of the release path slow in {repo[:30]}, fix it or report why not",
+            "step": f"{mover + ': ' if mover else ''}find what makes the slowest stage of the release path slow in {repo[:30]}, fix it or report why not",
             "lines": lines, **board}
 
 
@@ -679,7 +679,7 @@ def render_item(res: dict) -> str:
     if res["sent"]:
         return f"item: {res['item']} (marker {res['marker']}; an item still open under that marker is answered, not filed again)"
     L = ["item: not sent (--no-open or --dry-run); it would be:", f"  marker:  {res['marker']}", f"  project: {res['project'] or '(item_project is not set)'}",
-         f"  mover:   {res['mover'] or '(item_mover is not set)'}",
+         f"  mover:   {res['mover'] or "(the project page's builder)"}",
          *([f"  board:   {res['board']}"] if res.get("board") else []),
          f"  subject: {res['subject']}", f"  step:    {res['step']}"]
     L.extend(f"  line:    {x}" for x in res["lines"])

@@ -9,6 +9,10 @@ own tables are laid over it key by key (the file wins; a list or an array of tab
 refused, and so is a base that is missing or not TOML (IncludeError, never a silent skip). A relative path is taken from the folder of the including file. signature() and the
 reload unit cover the base too, so an edit of the base alone reloads. Secrets stay in the file's own tables.
 
+The tables of INSTANCE_TABLES (the sala app's and the sessions relay's) are settings of the instance, not of a board: they are written once, in the instance config
+(INSTANCE_CONFIG, the main board's file), and every other board of the instance reads them from there; a copy in its own file is not read. A board is one of the instance's when
+it reads its members from the same front door members file as the instance config. signature() covers the instance config for a board behind a front door.
+
     from stackshot.core.config import CFG, get, path, state, secrets
     get("instance", "title")            → "stackshot"
     path("paths", "store")              → Path, ~ expanded
@@ -83,6 +87,31 @@ def _stat(p: Path) -> tuple | None:
         return None
 
 
+INSTANCE_CONFIG = "~/.config/stackshot/stackshot.toml"      # the instance config: the main board's own file
+INSTANCE_TABLES = ("sessions_proxy", "sala_app")           # read from the instance config on every board of the instance, never from another board's file
+
+
+class Loaded(dict):
+    """A parsed config. On a board of the instance that is not the main one, `instance` is the instance config as read with it (None on the main board and on a board of
+    its own) and `ignored` names the INSTANCE_TABLES the board's own file held, which were not read."""
+    instance: dict | None = None
+    ignored: tuple[str, ...] = ()
+
+
+def _members_file(cfg: dict[str, Any]) -> str | None:
+    """The real path of the front door members file `cfg` reads its members from, else None."""
+    t = cfg.get("behind_frontdoor")
+    v = t.get("members_file") if isinstance(t, dict) else None
+    return os.path.realpath(os.path.expanduser(v.strip())) if isinstance(v, str) and v.strip() else None
+
+
+def _other_instance_file(p: Path) -> Path | None:
+    """The instance config's path when something is there and `p` leads to another file, else None. A link whose target is missing counts as there, so that reading it
+    fails (the running config is kept) instead of the board falling back to its own tables while a save replaces the target."""
+    ip = Path(os.path.expanduser(INSTANCE_CONFIG))
+    return ip if os.path.lexists(ip) and os.path.realpath(ip) != os.path.realpath(p) else None
+
+
 def base_of(p: Path | None = None) -> Path | None:
     """The base file `p` includes (its top-level `include = "<path>"`; a relative path is taken from the folder of `p`, ~ is expanded), else None. Never raises: a file
     that cannot be read or parsed has no base here (load() says why). The answer is kept per signature of `p`, so asking at every poll costs one stat."""
@@ -107,20 +136,84 @@ def _include_path(p: Path, inc: str) -> Path:
     return q if q.is_absolute() else Path(os.path.dirname(os.path.abspath(p))) / q
 
 
+def _read_file(p: Path) -> dict[str, Any]:
+    """The file `p` with its include: its own tables laid over the base (see read)."""
+    with open(p, "rb") as f:
+        own = tomllib.load(f)
+    if "include" not in own:
+        return own
+    inc = own.pop("include")
+    if not isinstance(inc, str) or not inc.strip():
+        raise IncludeError(f'{p}: include must be a path, e.g. include = "/path/to/base.toml" (got {inc!r})')
+    bp = _include_path(p, inc)
+    try:
+        with open(bp, "rb") as f:
+            base = tomllib.load(f)
+    except OSError as e:
+        raise IncludeError(f"{p}: include {bp} cannot be read ({e.strerror or e})") from None
+    except tomllib.TOMLDecodeError as e:
+        raise IncludeError(f"{p}: include {bp} is not valid TOML ({e})") from None
+    if "include" in base:
+        raise IncludeError(f"{p}: include {bp} itself has an include line; only one level is read, so move its keys into the base or the board file")
+    return _merge(base, own)
+
+
+def read(p: Path = PATH) -> Loaded:
+    """The file `p` as the instance reads it before the defaults of board_defaults: its own tables laid over the base named by its top-level `include = "<path>"`
+    (the board file wins key by key; a list or an array of tables is replaced whole; a relative path is taken from the folder of `p`). One level only. Raises IncludeError
+    (a ValueError) for a base that is missing, unreadable or no TOML, a value that is no non-empty string, or an `include` inside the base; the key itself is not in the result.
+    When `p` is a board of the instance other than the main one, the INSTANCE_TABLES of the result are the instance config's (see Loaded); a board behind a front door
+    whose instance config cannot be read raises IncludeError."""
+    out = Loaded(_read_file(p))
+    door, ip = _members_file(out), _other_instance_file(p)
+    if door is None or ip is None:
+        return out
+    try:
+        main = _read_file(ip)
+    except (OSError, ValueError) as e:
+        raise IncludeError(f"{p}: the instance config {ip} cannot be read ({e})") from None
+    if _members_file(main) != door:
+        return out
+    out.instance = main
+    out.ignored = tuple(t for t in INSTANCE_TABLES if t in out)
+    for t in INSTANCE_TABLES:
+        out.pop(t, None)
+        if t in main:
+            out[t] = main[t]
+    return out
+
+
 def signature(p: Path | None = None) -> tuple | None:
     """What identifies the config's content on disk: the resolved path and the device, inode, size and mtime of the file the path leads to (os.stat follows a link,
     so a stackshot.toml that links into another repository is watched at its target; a link pointed at another file changes the resolved path). A file that includes a
-    base (see load) carries the base's own such tuple as a sixth item (None while the base is missing), so an edit of the base alone changes the signature. None when
+    base (see load) carries the base's own such tuple as a sixth item (None while the base is missing), so an edit of the base alone changes the signature; a board behind
+    a front door that is not the instance config carries the instance config's tuple as the last item, for the same reason. None when
     the file itself cannot be stat'ed (it vanished for a moment)."""
     p = PATH if p is None else p
     sig = _stat(p)
     if sig is None:
         return None
     base = base_of(p)
-    return sig if base is None else sig + (_stat(base),)
+    if base is not None:
+        sig += (_stat(base),)
+    ip = _other_instance_file(p)
+    if ip is not None and _behind_front_door(p, sig):
+        sig += (_stat(ip),)
+    return sig
 
 
-SIG: tuple | None = signature()      # the file's signature as of the last read of it (taken just BEFORE the read, so a change during it is seen at the next look); load() below at import, reload() after
+_BEHIND: dict[tuple, bool] = {}      # (the signature of a file and its base) -> whether it reads its members from a front door, so a poll costs stats only
+
+
+def _behind_front_door(p: Path, sig: tuple) -> bool:
+    if sig not in _BEHIND:
+        try:
+            _BEHIND[sig] = _members_file(_read_file(p)) is not None
+        except (OSError, ValueError):
+            _BEHIND[sig] = False
+        while len(_BEHIND) > 64:
+            _BEHIND.pop(next(iter(_BEHIND)))
+    return _BEHIND[sig]
 
 
 def _loopback(url: str) -> bool:
@@ -183,34 +276,12 @@ def _merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def read(p: Path = PATH) -> dict[str, Any]:
-    """The file `p` as the instance reads it before the defaults of board_defaults: its own tables laid over the base named by its top-level `include = "<path>"`
-    (the board file wins key by key; a list or an array of tables is replaced whole; a relative path is taken from the folder of `p`). One level only. Raises IncludeError
-    (a ValueError) for a base that is missing, unreadable or no TOML, a value that is no non-empty string, or an `include` inside the base; the key itself is not in the result."""
-    with open(p, "rb") as f:
-        own = tomllib.load(f)
-    if "include" not in own:
-        return own
-    inc = own.pop("include")
-    if not isinstance(inc, str) or not inc.strip():
-        raise IncludeError(f'{p}: include must be a path, e.g. include = "/path/to/base.toml" (got {inc!r})')
-    bp = _include_path(p, inc)
-    try:
-        with open(bp, "rb") as f:
-            base = tomllib.load(f)
-    except OSError as e:
-        raise IncludeError(f"{p}: include {bp} cannot be read ({e.strerror or e})") from None
-    except tomllib.TOMLDecodeError as e:
-        raise IncludeError(f"{p}: include {bp} is not valid TOML ({e})") from None
-    if "include" in base:
-        raise IncludeError(f"{p}: include {bp} itself has an include line; only one level is read, so move its keys into the base or the board file")
-    return _merge(base, own)
-
-
 def load(p: Path = PATH) -> dict[str, Any]:
     return board_defaults(read(p))
 
 
+# The file is read at import from here on, after every function the read reaches (tests/board_start_scenario.py): a call above this line could meet a name not yet defined.
+SIG: tuple | None = signature()      # the file's signature as of the last read of it (taken just BEFORE the read, so a change during it is seen at the next look); load() below at import, reload() after
 CFG: dict[str, Any] = load()
 
 
