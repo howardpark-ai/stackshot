@@ -226,12 +226,12 @@ head_old = gate_git("rev-parse", "HEAD~1").stdout.strip()
 (gate_t / "bin" / "gh").write_text('#!/bin/bash\ncase "$*" in "pr checks"*) echo "[]" ;; esac\n', encoding="utf-8"); (gate_t / "bin" / "gh").chmod(0o755)
 # what `git ls-remote origin refs/pull/N/head` reads in the queue: PR 77 is the head with the new key, PR 78 the one before it
 subprocess.run(["git", "init", "-q", "--bare", str(gate_t / "origin.git")], check=True); gate_git("remote", "add", "origin", str(gate_t / "origin.git"))
-gate_git("push", "-q", "origin", f"{head_new}:refs/pull/77/head", f"{head_old}:refs/pull/78/head")
-rel_src = "".join(subprocess.run(["sed", "-n", f"/^{fn}() {{/,/^}}/p", os.path.join(STACK, "release.sh")], capture_output=True, text=True).stdout for fn in ("locale_gap_check", "queue_checks_gate"))
+gate_git("push", "-q", "origin", f"{head_new}:refs/pull/77/head", f"{head_old}:refs/pull/78/head", f"{head_old}:refs/heads/main")
+rel_src = "".join(subprocess.run(["sed", "-n", f"/^{fn}() {{/,/^}}/p", os.path.join(STACK, "release.sh")], capture_output=True, text=True).stdout for fn in ("fetch_retry", "locale_gap_check", "queue_checks_gate"))
 def run_rel(call, head, cfg=True):
     st = gate_t / "state"; _sh.rmtree(st, ignore_errors=True); st.mkdir()
     env = {**os.environ, "STACKSHOT_CONFIG": str(gate_t / "stackshot.toml" if cfg else gate_t / "none.toml"), "PATH": f"{gate_t / 'bin'}:{os.environ['PATH']}", "FAKE_HEAD": head}
-    r = subprocess.run(["bash", "-c", 'trace() { :; }; q_read() { q=(); }; q_log() { echo "$*" >> "$ST/qlog"; }\n' + rel_src + f'\ncd {gate_repo}; REPO=o/r; ST={st}; {call}; echo "exit=$?"'], capture_output=True, text=True, timeout=120, env=env)
+    r = subprocess.run(["bash", "-c", 'set -u; trace() { :; }; q_read() { q=(); }; q_log() { echo "$*" >> "$ST/qlog"; }\n' + rel_src + f'\ncd {gate_repo}; REPO=o/r; ENGINE={STACK}; ST={st}; {call}; echo "exit=$?"'], capture_output=True, text=True, timeout=120, env=env)
     return r.stdout + r.stderr, sorted(p.name for p in st.iterdir())
 whole = test_locale(); whole.pop("zz.new_key", None); write_ko(whole)
 r_gap, r_files = run_rel(f"locale_gap_check 77 {head_new}", head_new)
@@ -252,6 +252,44 @@ r_nohead, _ = run_rel("locale_gap_check 77 " + "0" * 40, "0" * 40)
 check("release.sh's check: a head that is not here and cannot be fetched is a warning, not a refusal", "exit=0" in r_nohead and "WARNING" in r_nohead, r_nohead[-300:])
 r_none, _ = run_rel(f"locale_gap_check 77 {head_new}", head_new, cfg=False)
 check("release.sh's check: a config file that does not exist is no gap (exit 0, at most a warning)", "exit=0" in r_none and "refused" not in r_none, r_none[-300:])
+# a gap on the head's own tree is judged again on the head merged into current main: main retires a key after the head was cut (head_new still carries it), and the language file has dropped its line
+def main_commit(rel, edit, message):   # a commit on top of head_old, pushed as origin's main; the checkout goes back to head_new
+    gate_git("checkout", "-q", "--detach", head_old)
+    p = gate_repo / rel; before = p.read_text(encoding="utf-8"); after = edit(before); assert after != before
+    p.write_text(after, encoding="utf-8"); gate_git("commit", "-q", "-a", "-m", message); gate_git("push", "-q", "-f", "origin", "HEAD:refs/heads/main")
+    gate_git("checkout", "-q", "--detach", head_new)
+main_commit("stackshot/web/i18n_catalog.json", lambda t: t.replace('  "home.send": "Send",\n', "", 1), "retire a key")
+retired = test_locale(**{"zz.new_key": MARK("New thing")}); retired.pop("home.send"); write_ko(retired)
+r_ret, _ = run_rel(f"locale_gap_check 77 {head_new}", head_new)
+check("release.sh's check: a key main has retired is not required of a head that still carries it", r_ret.strip() == "exit=0", r_ret[-400:])
+r_retq, _ = run_rel("queue_checks_gate 77", head_new)
+check("queue: the same head is accepted", "exit=0" in r_retq and "refused" not in r_retq, r_retq[-400:])
+retired.pop("zz.new_key"); write_ko(retired)
+r_add, _ = run_rel(f"locale_gap_check 77 {head_new}", head_new)
+check("release.sh's check: a key the head adds is still required, and the retired one is not named", "exit=1" in r_add and "zz.new_key" in r_add and "home.send" not in r_add, r_add[-400:])
+wrong = dict(retired); wrong["zz.new_key"] = MARK("{nope}"); write_ko(wrong)
+r_wrong, _ = run_rel(f"locale_gap_check 77 {head_new}", head_new)
+check("release.sh's check: a wrong line for a key the head adds (a field the English does not offer) is still refused", "exit=1" in r_wrong and "1 refused" in r_wrong and "zz.new_key" in r_wrong, r_wrong[-400:])
+# a conflict outside stackshot/ (main and the head each add their own notes.md): the catalog merges cleanly, so the merged catalog is still the one judged
+def commit_notes(at, text):
+    gate_git("checkout", "-q", "--detach", at); (gate_repo / "notes.md").write_text(text, encoding="utf-8")
+    gate_git("add", "notes.md"); gate_git("commit", "-q", "-m", text.strip()); return gate_git("rev-parse", "HEAD").stdout.strip()
+main_retired = gate_git("ls-remote", "origin", "refs/heads/main").stdout.split()[0]
+gate_git("push", "-q", "-f", "origin", f"{commit_notes(main_retired, 'main notes' + chr(10))}:refs/heads/main")
+head_notes = commit_notes(head_new, "head notes" + chr(10)); gate_git("checkout", "-q", "--detach", head_new)
+write_ko(dict(retired, **{"zz.new_key": MARK("New thing")}))
+r_out, _ = run_rel(f"locale_gap_check 77 {head_notes}", head_notes)
+check("release.sh's check: a conflict outside stackshot/ still judges the merged catalog", r_out.strip() == "exit=0", r_out[-500:])
+# no merge tree: main changed the same lines as the head (a conflict), or origin has no main to fetch. The head's gap stands, and the output says so
+main_commit("stackshot/web/i18n.py", lambda t: t + '\nEN["zz.other_key"] = "Other"\n', "a key at the same place")
+whole = test_locale(**{"zz.new_key": MARK("New thing")}); whole.pop("home.send"); write_ko(whole)
+r_conf, _ = run_rel(f"locale_gap_check 77 {head_new}", head_new)
+check("release.sh's check: a head that conflicts with main is judged on its own tree, and a warning says so", "exit=1" in r_conf and "home.send" in r_conf and "WARNING" in r_conf and "own tree" in r_conf and r_conf.startswith("refused: PR #77"), r_conf[-500:])
+gate_git("push", "-q", "origin", ":refs/heads/main")
+r_nomain, _ = run_rel(f"locale_gap_check 77 {head_new}", head_new)
+check("release.sh's check: when main cannot be fetched the head's own tree is judged, and a warning says so", "exit=1" in r_nomain and "home.send" in r_nomain and "own tree" in r_nomain, r_nomain[-500:])
+write_ko(test_locale(**{"zz.new_key": MARK("New thing")})); r_nomain_ok, _ = run_rel(f"locale_gap_check 77 {head_new}", head_new)
+check("release.sh's check: a head with no gap of its own is judged without main, quietly", r_nomain_ok.strip() == "exit=0", r_nomain_ok[-400:])
 rel_text = open(os.path.join(STACK, "release.sh"), encoding="utf-8").read()
 loop = rel_text[rel_text.index('lg_out="$(locale_gap_check "$pr" "$headsha"'):rel_text.index("    q_fail=after   # from here a failure is one of a merged release")]
 check("release: the check runs inside the enqueue loop, before enqueue_pr and before q_fail turns to pause, and a gap fails the release (a skip)",
