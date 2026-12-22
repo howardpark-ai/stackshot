@@ -2570,6 +2570,11 @@ try:
     GHD[f"{RP}/actions/runs?head_sha={'9' * 40}&per_page=100"] = {"workflow_runs": [{"check_suite_id": s_, "workflow_id": 9, "event": "pull_request"} for s_ in (1, 2)]}
     one_pass()
     check("anchor-hub CI: a failed run that a newer run of the same check replaced is not named as failed", ci_texts(AN2) == [("ci_passed", "passing on 9999999 (1 checks)")], ci_texts(AN2))
+    del cievs[:]; GHD[f"{RP}/pulls/27"] = {**GHD[f"{RP}/pulls/27"], "head": {"sha": "0f" * 20, "ref": "x/y"}}
+    GHD[f"{RP}/commits/{'0f' * 20}/check-runs?per_page=100"] = {"check_runs": [again(1, 1, "failure"), again(2, 1, "success")]}
+    GHD[f"{RP}/actions/runs?head_sha={'0f' * 20}&per_page=100"] = {"workflow_runs": [{"check_suite_id": 1, "workflow_id": 9, "event": "pull_request"}]}
+    one_pass()
+    check("anchor-hub CI: a failed row beside a passing one of the same name in one check suite is still named", ci_texts(AN2) == [("ci_failed", "failed on 0f0f0f0: 1 of 2 checks — clean-text")], ci_texts(AN2))
     # CI still running when the pull request is first looked at: nothing is seeded, the first finished result is reported once; CI finished at first sight seeds silently
     AN3 = "github:example-owner/stackshot#28"
     GHD[f"{RP}/issues/28"] = {**GHD[f"{RP}/issues/26"], "html_url": "https://github.com/example-owner/stackshot/pull/28"}

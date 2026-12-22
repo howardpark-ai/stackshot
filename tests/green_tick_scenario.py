@@ -374,6 +374,11 @@ try:
     check("superseded: workflow runs refused: the failed row still counts", len(got) == 1, got)
     got = blocked(317, 77, 716, [row(11, 1, "cancelled"), row(12, 2, "success")], [flow(1, 9), flow(2, 9)], mode="down")
     check("superseded: workflow runs unreadable for now: nothing is told yet", not got, got)
+    got = blocked(318, 78, 717, [row(11, 1, "failure", "shard"), row(12, 1, "success", "shard")], [flow(1, 9)])
+    check("superseded: two rows of one name in one check suite both count (a failed matrix job beside a passing one)", len(got) == 1, got)
+    other = {"app": {"id": 7, "slug": "other-ci"}}
+    got = blocked(319, 79, 718, [{**row(11, 1, "failure", "scan"), **other}, {**row(12, 1, "success", "scan"), **other}], [])
+    check("superseded: …and so do another app's", len(got) == 1, got)
     put(304); HUB.pr(64, 304, draft=True, state="draft")
     tick(T2 + 800 * MIN); tick(T2 + 820 * MIN); b4_ = len(skip_msgs(64)); tick(T2 + 831 * MIN); tick(T2 + 900 * MIN)
     check("a draft pull request is told after 30 minutes and not before, once", b4_ == 0 and len(skip_msgs(64)) == 1 and "it is a draft" in skip_msgs(64)[0][1], (b4_, skip_msgs(64)))
