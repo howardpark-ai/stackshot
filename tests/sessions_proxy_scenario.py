@@ -15,7 +15,7 @@ Covers:
   * the Sessions link is on the owner's page and nobody else's.
 
     tests/run-suite sessions_proxy        → exit 0 / 1"""
-import asyncio, datetime, http.server, json, logging, os, pathlib, re, ssl, sys, threading, time
+import asyncio, datetime, http.server, json, logging, os, pathlib, re, socket, ssl, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
@@ -650,6 +650,45 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("on: a member with no chat access goes /board -> / and stays there", r.headers.get("location") == "/" and r2.status_code == 200 and "location" not in r2.headers, (r.headers.get("location"), r2.status_code, r2.headers.get("location")))
     r, got = req("GET", "/?board=main", None, headers=HERE)
     check("on: signed out, a queried root asks for the sign-in that comes back to it", r.status_code == 302 and r.headers.get("location") == "/ui/login?next=%2F%3Fboard%3Dmain" and not got, (r.status_code, r.headers.get("location")))
+
+    # the manager cannot be reached (its machine is off): the board does not depend on it
+    def follow(path, kw):
+        hops = []
+        while len(hops) < 5:
+            r, _ = req("GET", path, ADA, headers=kw)
+            hops.append((path, r.status_code))
+            if r.status_code != 302:
+                return r, hops
+            path = r.headers["location"]
+        return r, hops
+
+    with socket.socket() as dead:      # bound, never listening: every connection to it is refused
+        dead.bind(("127.0.0.1", 0))
+        _cfg.CFG["sessions_proxy"] = {**TABLE, "url": f"https://127.0.0.1:{dead.getsockname()[1]}", "chat_at_root": True}
+        for path, end in (("/board", "/?chat=down"), ("/board??board=main", "/?board=main&chat=down"), ("/board??sent=ok&item=main/1&x=a%2520b", "/?sent=ok&item=main/1&x=a%20b&chat=down"),
+                          ("/", "/?chat=down"), ("/?board=main", "/?board=main&chat=down"), ("/?view=board", "/?chat=down")):
+            for label, kw in (("a board link", HERE), ("a browser with no Sec-Fetch headers", {})):
+                if not kw and path.startswith("/?"):      # such a client is never redirected off a queried root (checked above)
+                    continue
+                if path == "/" and not kw:      # and its bare root opened from outside is the chat
+                    continue
+                r, hops = follow(path, kw)
+                check(f"down: {path} from {label} ends on the board", r.status_code == 200 and hops[-1][0] == end and "text/html" in r.headers.get("content-type", ""), hops)
+        for kw in (HERE, DOC, {}):
+            r, _ = req("GET", "/?chat=down", ADA, headers=kw)
+            check("down: the fallback address is the board and is never redirected again", r.status_code == 200 and "location" not in r.headers, (kw, r.status_code, r.headers.get("location")))
+        for label, kw in (("a script's read", SCRIPT), ("a frame", FRAME)):
+            r, _ = req("GET", "/board", ADA, headers=kw)
+            check(f"down: /board for {label} is still the 502", r.status_code == 502, (r.status_code, r.headers.get("location")))
+        r, _ = req("GET", "/overview", ADA, headers=HERE)
+        check("down: a page that is the manager's own is still the 502", r.status_code == 502, r.status_code)
+        r, _ = req("GET", "/board", None, headers=HERE)
+        check("down: signed out, /board still asks for the sign-in", r.status_code == 302 and r.headers.get("location") == "/ui/login?next=%2Fboard", (r.status_code, r.headers.get("location")))
+        r, _ = req("GET", "/?chat=down", None, headers=HERE)
+        check("down: signed out, the fallback address asks for the sign-in", r.status_code == 302 and r.headers.get("location", "").startswith("/ui/login?next="), (r.status_code, r.headers.get("location")))
+        r, _ = req("GET", "/board", BEA, headers=HERE)
+        check("down: a member with no chat access still goes /board -> /", r.status_code == 302 and r.headers.get("location") == "/", (r.status_code, r.headers.get("location")))
+    _cfg.CFG["sessions_proxy"] = {**TABLE, "chat_at_root": True}
 
     # the addresses the sala app and board pages use for an item or a canvas: answered at the root exactly as with the switch off
     OPENS = ("/?item=main/1", "/?board=main&item=main/1", "/?board=main&canvas=1", "/?board=main&canvas=1&v=20260101T000000.000000Z", "/?canvas=1")
