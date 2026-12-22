@@ -48,13 +48,29 @@ check("1 a front agent is not made up for it", "side-builder" not in front, fron
 front, back = cx.agents("projects/moved")
 check("2 front agent and background agent on the other board: both are read, each on its own side", "side-front" in front and "side-engineer" in back and "side-engineer" not in front, (front, back))
 check("2 the front agent is the contact and the background agent the live one", cx.main_agent("projects/moved") == "side-front" and cx.live_background("projects/moved") == "side-engineer", (cx.main_agent("projects/moved"), cx.live_background("projects/moved")))
+# 2b: every front lookup answers the same for that project, without the other board's record here (the roster knows no board for it) and with it (the roster places it on the other board)
+from stackshot.model import contact as C
+from stackshot.projects import project_registry as PR
+from stackshot.service import item_read as IR
+def fronts():
+    k, c = "projects/moved", router.Context()
+    return {"contact_main": _anc.contact_main(k), "has_front": _anc.has_front(k), "fallback_main": _anc.fallback_main(k), "router_has_front": c.has_front(k), "router_contact": c.contact(k),
+            "contact_fronts": sorted(C.fronts(k, _anc.registry())), **{r: IR._front_keepers(k, r) for r in ("question", "job_alert", "item_open", "terminal_prompt")}}
+def forget(): _fc.forget(); PR._CACHE["sig"] = None
+WANT = {"contact_main": "side-front", "has_front": True, "fallback_main": "side-front", "router_has_front": True, "router_contact": "side-front", "contact_fronts": ["side-front"],
+        **{r: ["side-front"] for r in ("question", "job_alert", "item_open", "terminal_prompt")}}
+check("2b the front lookups name the other board's front agent", fronts() == WANT, fronts())
+RECORD = SIDE / "store" / "project-record.json"
+RECORD.write_text(json.dumps({"schema": 1, "projects": {"prj_moved": {"page": "projects/moved", "status": "active"}}})); forget()
+check("2b the roster here places the project on the other board", PR.roster_build().board_of_project("projects/moved") == "side-board", PR.roster_build().board_of_project("projects/moved"))
+check("2b and the front lookups name the same agent", fronts() == WANT, fronts())
+RECORD.unlink(); forget()
 # 3: what the other board's entry must not change
 check("3 a retired entry of the other board adds no agent", cx.live_background("projects/dead") == "", cx.live_background("projects/dead"))
 check("3 a page that lists agents of its own keeps them, whatever the other board holds", set(cx.agents("projects/ownlist")[1]) == {"own-back"}, cx.agents("projects/ownlist"))
 check("3 an entry whose page this board has no row for makes no row", "projects/nopage" not in _anc.registry(), list(_anc.registry()))
 check("3 the other pages of this board are as they were", "side-builder" not in _anc.registry()["projects/alpha"].get("agents", {}), _anc.registry()["projects/alpha"])
 # 4: this board's own record of the key wins
-from stackshot.projects import project_registry as PR
 PID = "prj_%08x" % 0x5ca1ab1e
 own = {PID: {"page": "projects/widget", "title": "Widget", "agents": {"home-front": {"role": "front", "mandate_line": "front"}, "own-engineer": {"role": "builder", "mandate_line": "builds"}}}}
 (T / "store/project-record.json").write_text(json.dumps({"schema": 1, "ids": {PID: "projects/widget"}, "projects": own}))

@@ -1202,6 +1202,7 @@ from stackshot.anchors import anchors as _anc
 GREG = {"projects/delta": {"session": "delta", "role": "name", "status": "active", "agents": {"delta-main": "x", "delta-gone": "was renamed"}, "back_agents": {}}}
 _real_registry = _anc.registry
 _anc.registry = lambda: GREG                                    # the real Env.main_of reads the registry through anchors: give it the fixture, nothing else is stood in
+(T / "store/projects.json").write_text(json.dumps({"pages": GREG}))      # and the roster, which its front lookups ask, is built from the store
 try:
     genv = env(sessions=lambda: ({"alpha-main", "bravo-main", "delta-builder"}, set()), registry=lambda: GREG)
     genv.fallback = None                                        # no fallback lambda: Env.main_of takes the real anchors.fallback_main
@@ -1218,6 +1219,7 @@ try:
     # a project with a background agent and no front (its mandate has no build/maintain/merge/engineer word): its chores go to that agent, not the scope's general -main agent or [audit] main
     BREG = {**GREG, "projects/theta": {"session": "theta", "role": "name", "status": "active", "agents": {"theta-docs": "writes the chapters"}, "back_agents": {"theta-docs": "writes the chapters"}}}
     _anc.registry = lambda: BREG
+    (T / "store/projects.json").write_text(json.dumps({"pages": BREG}))
     benv = env(sessions=lambda: ({"theta-docs", "delta-main"}, set()), registry=lambda: BREG)
     benv.fallback = None; benv.builder = None; benv.front_only_of = None
     check("a background-only project: the audit's tell, its named -main and the chase go to its own lead, the chase unmarked; a project with a front stays as before",
@@ -1257,6 +1259,7 @@ try:
 finally:
     _anc.registry = _real_registry
     ROLES.pop("falcon-main", None)
+    (T / "store/projects.json").write_text(json.dumps({"pages": {}}))
 rec_clear()
 
 # ---- 27. the retired judgment kinds (ask-missing as a model kind, unneeded-escalation, obsolete-wait, why-not-now): no suspect, no call, no rubric text; a record that names them still reads

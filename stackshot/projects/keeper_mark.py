@@ -153,7 +153,7 @@ def _front(key: str, reg: dict) -> bool:
     """Has the project a front agent: the roster's answer, as the server gives it (anchors.has_front on the live registry), and where the roster lists none the pages of `reg`, the registry the pending change is
     laid over (a promotion lists an agent there, which the roster does not know yet). `reg` is a plain dict, so the lookup is handed a LiveRegistry copy of it to ask the roster; muted, since a dry run is no use of the fallback."""
     from stackshot.anchors import anchors as anc
-    with _rr.muted():
+    with _rr.dry_run():
         return anc.has_front(key, anc.LiveRegistry(reg))
 
 
@@ -162,7 +162,7 @@ def _stand_in(key: str, reg: dict, live_page: bool = False) -> str:
     roster first, as _front does."""
     from stackshot.anchors import anchors as anc
     from stackshot.router import router_live as rl
-    with _rr.muted():
+    with _rr.dry_run():
         return (rl.stand_in if live_page else rl.stand_in_of)(key, anc.LiveRegistry(reg))
 
 

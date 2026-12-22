@@ -285,7 +285,7 @@ class Context:
         return {k: v for k, v in agents.items() if k not in back and k not in off}, back
 
     def agents(self, root: str) -> tuple[dict[str, str], dict[str, str]]:
-        """(front, back) agents of the project at `root`, {name: mandate} each. The front agents are the ones the roster lists (anchors.roster_fronts: the page's where it lists none); the background agents are the
+        """(front, back) agents of the project at `root`, {name: mandate} each. The front agents are the ones the roster lists (anchors.roster_fronts: none where it lists none, but for another board's agents laid on a stub page); the background agents are the
         page's, with the project's builder among them. A project with no user-facing agent has one: its hub's front agent, else
         the general agent of its scope (anchors.fallback_main), and nobody else of that page: a notice of a project with no agent of its
         own is the fallback agent's, never a pass to the other agents of the page that stands in."""
@@ -425,7 +425,7 @@ class Context:
         return next((a for a in self.agents(root)[0] if not self.gone(a)), "")      # the main front agent is retired: any other front agent that is live
 
     def has_front(self, root: str) -> bool:
-        """Has the project a user-facing agent of its own (anchors.has_front): one the roster lists, else one the pages do? The page answer reads a copy of the registry: the live one would ask the roster a second time and write a second fallback line."""
+        """Has the project a user-facing agent of its own (anchors.has_front): one the roster lists? The pages answer for a retired project only, from a copy of the registry: the live one would ask the roster a second time."""
         return bool(_anc.roster_fronts(root, self.reg, lambda: [root] if _anc.has_front(root, dict(self.reg)) else [], "has_front"))
 
     def contact(self, root: str) -> str:
