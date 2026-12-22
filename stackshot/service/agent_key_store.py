@@ -4,7 +4,7 @@ The only reader on a request path is service/agent_keys.py: `verify` (the header
 
 File `<paths.state>/agent-keys.json`, mode 0600, written whole to a temporary file beside it and renamed over it (never half of one). One entry per agent, keyed by the case-folded name:
 
-    {"schema": 1, "keys": {"<name>": {"agent": "<name>", "board": "<board>", "created": <epoch seconds>, "machine": "<host>", "session": "<permanent id>", "others": {"<permanent id>": <bool>}, "sha256": "<hex of sha256(key)>", "stopped": <epoch seconds>}}}
+    {"schema": 1, "keys": {"<name>": {"agent": "<name>", "board": "<board>", "created": <epoch seconds>, "machine": "<host>", "session": "<permanent id>", "others": {"<permanent id>": <bool>}, "sha256": "<hex of sha256(key)>", "waiting": true, "held": true, "stopped": <epoch seconds>}}}
 
 `session` is the session the key was issued to: the id the launcher sends with the issue, else the session that goes by the name then, by the sessions registry (the latest made, where several live ones share it), and left out when
 the registry holds no live session of that name. A key with no `session` goes by the name alone. `others` is every other session the registry then showed with that name, now or before, and whether it was then a live session under it.
@@ -12,6 +12,9 @@ The registry is published behind the launcher, so a key is judged only once the 
 session: once the name looks up to another session, or a session that is not in `others` (and was not retired before the issue) has the name, or one in `others` that was not live under it at issue is now, the key
 belongs to nobody, so the session that had it never signs in as the one that has it now. An entry with no `others` (issued before it was kept) is judged by the name lookup alone. The first lookup that sees a
 takeover writes `stopped` into the entry, and a stopped key never works again, whatever later happens to the name. A new `issue` is the way back.
+
+The registry may also hold the session at issue and be behind on its name or state (a rename or a revive not yet published). Such an entry carries `waiting` until a use finds the session live under the name. While it
+waits, a takeover refuses the key and writes `held`, not `stopped`: a held key works again only once its own session is shown live under the name, and is judged from then on as above.
 
 A key is `PREFIX` plus `secrets.token_urlsafe(32)` (256 random bits), so a plain sha256 is enough and the prefix lets a scan find a leaked key. The key text exists in the caller of `issue` and nowhere else: not in this
 file, not in a log, not in an error text. A second `issue` for the same agent replaces the first (the old key stops working at once); `revoke` removes the entry. Keys never expire by time.
@@ -175,21 +178,38 @@ def _taken(entry: dict[str, Any]) -> bool:
     return False
 
 
-def _stopped(entry: dict[str, Any]) -> bool:
-    """Whether the key of the entry has stopped working, for good: it says so, or the name was taken, which is then written into it. A write that fails still answers yes."""
-    if "stopped" in entry:
-        return True
-    if not _taken(entry):
-        return False
+def _mark(entry: dict[str, Any], change: dict[str, Any], drop: tuple[str, ...] = ()) -> None:
+    """Write `change` into the stored entry of this key and take the `drop` fields out; a key issued since is left alone. A write that fails says so on stderr and no more."""
     try:
         with _Locked():
             keys = _load()
             name = entry["agent"].casefold()
-            if name in keys and keys[name]["sha256"] == entry["sha256"]:      # not a key issued since
-                keys[name]["stopped"] = round(time.time(), 3)
+            if name in keys and keys[name]["sha256"] == entry["sha256"]:
+                keys[name].update(change)
+                for k in drop:
+                    keys[name].pop(k, None)
                 _write(keys)
     except StoreError as e:
-        print(f"agent keys: a stopped key of {entry['agent']} is not marked: {e}", file=sys.stderr, flush=True)
+        print(f"agent keys: the state of a key of {entry['agent']} is not written: {e}", file=sys.stderr, flush=True)
+
+
+def _stopped(entry: dict[str, Any]) -> bool:
+    """Whether the key of the entry is refused. For good once it says `stopped`, or the name was taken from a session the registry has shown under it, which is then written into it; an entry still `waiting` for that is refused without it. A write that fails still answers the same."""
+    if "stopped" in entry:
+        return True
+    if entry.get("waiting"):
+        if _sr.carriers(entry["agent"]).get(entry.get("session")):
+            _mark(entry, {}, ("waiting", "held"))
+        elif entry.get("held"):
+            return True
+        elif _taken(entry):
+            _mark(entry, {"held": True})
+            return True
+        else:
+            return False
+    if not _taken(entry):
+        return False
+    _mark(entry, {"stopped": round(time.time(), 3)})
     return True
 
 
@@ -201,7 +221,10 @@ def issue(agent: str, *, board: str | None = None, machine: str | None = None, s
     sent = (session or "").strip().lower()
     if sid := sent if _SESSION.fullmatch(sent) else _sr.newest_live(name):
         entry["session"] = sid
-        entry["others"] = {i: holds for i, holds in _sr.carriers(name).items() if i != sid}
+        carriers = _sr.carriers(name)
+        entry["others"] = {i: holds for i, holds in carriers.items() if i != sid}
+        if _sr.is_perm_id(sid) and not carriers.get(sid):      # held by the registry, not yet shown under the name: it may be behind
+            entry["waiting"] = True
     with _Locked():
         keys = _load()
         keys[name.casefold()] = entry

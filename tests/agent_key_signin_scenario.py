@@ -651,6 +651,50 @@ try:
         ks.revoke("team-bot"); rows(); key = ks.issue("team-bot", session=SECOND); sid = ks.stamp(ks.entry_for_key(key))
         rows((THIRD, "team-bot"), (SECOND, "team-bot"), retired=(THIRD,), at="2099-01-01T00:00:00Z")
         check("a session that had the name and was retired after the issue: refused", dead(key, sid))
+        # the earlier session was still shown live at issue, so it counts as sharing the name
+        here, gone = ((FIRST, "team-bot"), (SECOND, "team-bot")), ((FIRST, "other-2", "team-bot"), (SECOND, "team-bot"))
+        key, sid = ahead_of(); rows(*gone)
+        live(key, sid); rows(*here)
+        check("it comes back beside the key's session: the key works", live(key, sid))
+        key, sid = ahead_of(); rows((FIRST, "team-bot"), (SECOND, "other-2", "team-bot"))
+        check("it has the name alone and the key is used: refused", dead(key, sid))
+        rows(*gone)
+        check("and stays refused", dead(key, sid))
+        key, sid = ahead_of(); rows((FIRST, "team-bot"), (SECOND, "other-2", "team-bot")); rows(*gone)
+        check("it takes and frees the name with no use in between: the key works", live(key, sid))
+        rows(*here, (THIRD, "team-bot"))
+        check("a third session takes the name: refused", dead(key, sid))
+        rows(*gone)
+        check("for good", dead(key, sid))
+        # the key's session is published, but the registry is behind on its name or state: refused until it catches up, never for good
+        def behind(of, *spec, **kw):
+            ks.revoke("team-bot"); rows(*spec, **kw); k = ks.issue("team-bot", session=of); return k, ks.stamp(ks.entry_for_key(k) or ks._load()["team-bot"])
+        def stored(): return ks._load()["team-bot"]
+        key, sid = behind(SECOND, (FIRST, "team-bot"), (SECOND, "other-2"))      # FIRST retired and SECOND renamed to the name, neither published
+        check("renamed to the name, registry behind: refused meanwhile", dead(key, sid))
+        check("and nothing permanent is written", "stopped" not in stored(), sorted(stored()))
+        rows((FIRST, "team-bot"), (SECOND, "other-2"), retired=(FIRST,))
+        check("only the retirement published: refused meanwhile", dead(key, sid) and "stopped" not in stored())
+        rows((FIRST, "team-bot"), (SECOND, "team-bot", "other-2"), retired=(FIRST,))
+        check("renamed to the name, registry caught up: the key works", live(key, sid))
+        key, sid = behind(FIRST, (FIRST, "team-bot"), (SECOND, "team-bot"), retired=(FIRST,))      # SECOND retired and FIRST revived, not published
+        check("revived under the name, registry behind: refused meanwhile", dead(key, sid) and "stopped" not in stored())
+        rows((FIRST, "team-bot"), (SECOND, "team-bot"), retired=(SECOND,))
+        check("revived under the name, registry caught up: the key works", live(key, sid))
+        rows((FIRST, "other-2", "team-bot"), (SECOND, "team-bot"))
+        check("once its session was seen under the name, a takeover is for good", dead(key, sid) and "stopped" in stored())
+        rows((FIRST, "team-bot"), (SECOND, "other-2", "team-bot"))
+        check("and stays refused when its session has the name again", dead(key, sid))
+        # a session that really left: its row never shows the name, so the key never comes back
+        key, sid = behind(SECOND, (FIRST, "team-bot"), (SECOND, "other-2"))
+        check("never shown under the name, another session has it: refused", dead(key, sid))
+        for what, gone in (("renamed away", ()), ("retired", (SECOND,))):
+            rows((FIRST, "front-2", "team-bot"), (SECOND, "other-2"), retired=gone)
+            check(f"the name freed, the key's session {what}: still refused", dead(key, sid))
+        rows((SECOND, "other-2"))
+        check("the other session gone from the registry: still refused", dead(key, sid))
+        rows((FIRST, "front-2", "team-bot"), (THIRD, "third-2", "team-bot"), (SECOND, "team-bot", "other-2"))
+        check("its session shown under the name after a later one had it: refused for good", dead(key, sid) and "stopped" in stored())
         ks.revoke("team-bot")
     # no state of three sessions is let through that the name lookup alone would refuse, and an entry with no list of others is judged by that lookup alone
     looks = [None] + [(n, al, state) for n, al in (("team-bot", []), ("x", ["team-bot"]), ("x", [])) for state in ("live", "retired")]
