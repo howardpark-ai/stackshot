@@ -140,7 +140,7 @@ txt = mine[0][2]
 check("3 (a) it names the item, the minutes since progress (71), the last real progress and when, in the owner's zone", "a1 " in txt and "item 1" in txt and "71 min" in txt and "step 2 done at" in txt
       and dt.datetime.fromtimestamp(T0 - 40 * MIN, TZ).strftime("%H:%M") in txt, txt)
 check("3 (a) the front agent's message names the mover too and says what to do", "home-peer" in front[0][2] and "hand the item on" in front[0][2] and "71 min" in front[0][2], front[0][2])
-check("3 (a) the mover is told what counts, and the ETA form", "a confirm" in txt and "ETA HH:MM" in txt, txt)
+check("3 (a) the mover is told what counts, and is not asked for an ETA", "a confirm" in txt and "ETA" not in txt, txt)
 check("3 (a) a History line is written on the item, the item's own state untouched", len(log_of(1)) == 1 and "p1 alarm" in log_of(1)[0]["text"] and mt(1)["mover"] == "home-peer" and rd(1)["updated"] == 0 + (T0 - 7200), (log_of(1), rd(1)["updated"]))
 
 # ================================================================ 4. (b) a confirm and an edit of next and work line is not progress
