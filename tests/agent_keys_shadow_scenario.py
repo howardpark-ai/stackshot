@@ -175,7 +175,7 @@ async def drive(tool, args):
     ctx = types.SimpleNamespace(message=types.SimpleNamespace(name=tool, arguments=args))
     err = io.StringIO()
     with contextlib.redirect_stderr(err):
-        try: out = await _mw._AgentKeys().on_call_tool(ctx, nxt)
+        try: out = await _mw._AgentKeys(None).on_call_tool(ctx, nxt)
         except ToolError as e: return "refused", str(e), ran_tool
     return "ok", out, ran_tool
 try:
@@ -193,7 +193,7 @@ try:
 finally:
     ak.time.monotonic = _orig_mono
 app_src = (pathlib.Path(STACK) / "stackshot/web/app.py").read_text(encoding="utf-8")
-check("the server adds the check after the argument-shape refusal", app_src.index("add_middleware(_ArgShape(mcp))") < app_src.index("add_middleware(_AgentKeys())"))
+check("the server adds the check after the argument-shape refusal", app_src.index("add_middleware(_ArgShape(mcp))") < app_src.index("add_middleware(_AgentKeys(mcp))"))
 check("the example config documents the key with mode off", re.search(r'(?m)^# mode = "off"', (pathlib.Path(STACK) / "stackshot.example.toml").read_text(encoding="utf-8")) is not None)
 check("the docs name the key and the three modes", all(w in (pathlib.Path(STACK) / "docs/configuration-integrations.md").read_text(encoding="utf-8") for w in ("`[agent_keys] mode`", "`observe`", "`enforce`", "agent_key_shadow")))
 
@@ -240,7 +240,7 @@ async def drive2(tool, args, headers):
     _mw.get_http_headers = lambda include=None: headers
     err = io.StringIO()
     with contextlib.redirect_stderr(err):
-        try: return "ok", await _mw._AgentKeys().on_call_tool(ctx, nxt)
+        try: return "ok", await _mw._AgentKeys(None).on_call_tool(ctx, nxt)
         except ToolError as e: return "refused", str(e)
 _real_headers = _mw.get_http_headers
 ak._cache = (10 ** 12, WORLD); ak.time.monotonic = lambda: 10 ** 12 + 1      # the fixture world again for the tool's own check
@@ -279,7 +279,7 @@ set_mode("off"); n = len(mlines())
 seen_off = []
 async def _nxt(ctx): seen_off.append((ak.verified(), stamped(ak.verified()), _msg._id_fields())); return "r"
 _mw.get_http_headers = lambda include=None: {H: KEY}
-try: asyncio.run(_mw._AgentKeys().on_call_tool(types.SimpleNamespace(message=types.SimpleNamespace(name="update", arguments={"sender": "team-back"})), _nxt))
+try: asyncio.run(_mw._AgentKeys(None).on_call_tool(types.SimpleNamespace(message=types.SimpleNamespace(name="update", arguments={"sender": "team-back"})), _nxt))
 finally: _mw.get_http_headers = _real_headers
 check("stamp, off: a key on the call changes no item and no message row", seen_off and seen_off[0][0] == "" and "written_by_verified" not in seen_off[0][1] and "verified" not in seen_off[0][2], seen_off)
 check("stamp: the docs name both fields", all(w in (pathlib.Path(STACK) / "docs/configuration-integrations.md").read_text(encoding="utf-8") for w in ("written_by_verified", "messages.jsonl")))

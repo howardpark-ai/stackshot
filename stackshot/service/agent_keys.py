@@ -6,9 +6,9 @@ sender of a call is a label the caller typed. This module decides what the rule 
     `[agent_keys] mode`   "off" (the default, and any value this module does not know): the check does nothing.
                           "observe": a call the rule would refuse writes one `agent_key_shadow` access-log line (tool, board, the claimed sender, the rule) and goes on.
                           "enforce": the call is refused with a ToolError that names the rule. Nothing in the repo sets it; a test covers it.
-A call of an agent signed in by its key (below) is not a shadow case: the rule refuses it in observe as in enforce, and it judges the agent the key proves, however the sender is written.
+A call of an agent signed in by its key (below) is not a shadow case: the rule refuses it in observe as in enforce, and it judges the agent the key proves, on every write: whatever sender it writes, with an empty one or none, and on a tool that takes no sender.
 
-`check(tool, args)` is the one entry point; web/middleware.py `_AgentKeys` calls it for every tool call. A call that carries no sender claims nothing, so it is never judged, and a read is never judged.
+`check(tool, args)` is the one entry point; web/middleware.py `_AgentKeys` calls it for every tool call. A call with no signed-in agent that carries no sender claims nothing, so it is never judged, and a read is never judged.
 A fault of the check (a roster that cannot be built) writes one stderr line and lets the call through, in every mode. Arguments and texts are never logged: the line holds the tool name, the board, the sender
 (only when it has the shape of a name) and the rule.
 
@@ -29,7 +29,8 @@ never handed to Google; it is also what the board's token check for the sign-in 
 The store is read again whenever its file changed, so a key revoked by `tools/agent_keys.py revoke` is refused at the next request, with no restart. A call of an agent that is already signed in (it came through the
 front door, or on the board's own sign-in) is checked against the store again, and against the key's stamp (`still_signed_in`: a key issued again for the same agent is another stamp, so the old sign-in ends at once, whatever
 window a signed identity has). A signed-in agent is never a member and never the owner: `web/auth/oauth.py _who` answers it with the label `agent:<name>`, which no member list holds, and the invite tool refuses it.
-A write it makes that names another sender is refused (`check_sender`); a write with no sender is stamped with the agent as its verified writer (`VERIFIED`, stage four), the sender text is left as the caller wrote it.
+A write it makes that names another sender is refused (`check_sender`); a write with no sender, to a tool that takes one, is given the agent's name as its sender (`as_sender`), so what the tool records and who it
+holds the write to is that agent, never the item's mover. Every write of it is stamped with the agent as its verified writer (`VERIFIED`, stage four).
 Every sign-in writes one `agent_key_signin` line and every refusal one `agent_key_refused` line (access_log.event, none held back: each request is one line), with event, the agent (`?` when the key proves nobody), the board
 and the reason: `mode-off`, `malformed` (it starts with `ssk_` and is not a key's shape), `key-unknown` (no such key; a revoked or replaced key is this too, as the store keeps only hashes), `wrong-board` (the
 key's entry names another board than this one, or a call named another board: the front door logs that), `board-name` (this board's name cannot be written in an agent identity), `sender-differs`, `check-failed` (the check itself raised). No line holds a key, a part of
@@ -41,7 +42,7 @@ import contextvars
 import re
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable
 
 from stackshot.core import access_log as _access
@@ -133,14 +134,16 @@ def load_world() -> World:
 
 def check(tool: str, args: Any, *, world: Callable[[], World] | None = None, signed: str = "") -> None:
     """The one entry point. off: nothing. observe: one access-log line for a call the rule would refuse. enforce: raises ToolError with the rule's text. Never raises for a fault of its own.
-    `signed` is the agent signed in by its key ("" for any other caller): such a call is refused in observe too, and a sender it writes (already held to the agent by `check_sender`) is judged by the agent's own name."""
+    `signed` is the agent signed in by its key ("" for any other caller): every write of such a call is judged, by the agent's own name whatever sender it carries (already held to the agent by `check_sender`) or with none, a member
+    of that name lifts nothing, and a refusal holds in observe too."""
     m = mode()
     if m == OFF:
         return
-    if signed and isinstance(args, dict) and args.get("sender"):
-        args = {**args, "sender": signed}
+    if signed:
+        args = {**(args if isinstance(args, dict) else {}), "sender": signed}
     try:
-        rule, sender, board = decide(tool, args, (world or load_world)())
+        w = (world or load_world)()
+        rule, sender, board = decide(tool, args, replace(w, is_person=lambda _: False) if signed else w)
     except Exception as e:  # noqa: BLE001 — a check that cannot be made never costs a call
         print(f"agent keys: check not made for {tool}: {e.__class__.__name__}", file=sys.stderr, flush=True)
         return
@@ -259,6 +262,14 @@ def still_signed_in(agent: str, sid: str) -> bool:
     except Exception:  # noqa: BLE001
         _refused(CHECK_FAILED, _name(agent))
         return False
+
+
+def as_sender(tool: str, args: Any, agent: str, takes: Any) -> Any:
+    """The arguments of a signed-in agent's call as the tool gets them: a write with no sender, or an empty one, to a tool whose parameters (`takes`) hold `sender`, gets the agent's name. Any other call is as it was."""
+    a = args if isinstance(args, dict) else {}
+    if "sender" not in takes or not _tools.is_write(tool, a) or str(a.get("sender") or "").strip():
+        return args
+    return {**a, "sender": agent}
 
 
 def check_sender(tool: str, args: Any, agent: str) -> None:

@@ -13,12 +13,13 @@ core/frontdoor_identity.py): on the board's own `/mcp` (direct) and through the 
   9  nomember   a key is no member and no owner: `_who` answers `agent:<name>` on both paths, the invite tool refuses it, a member's sign-in is as before
   10 sender     a write by a key that names another sender is refused and logged; its own name and a read pass; a write with no sender is stamped with the agent (`VERIFIED`) by the middleware
   10b roster    the board-boundary check refuses a signed-in agent the roster lists on another board or not at all, in observe too; an unkeyed call is logged in observe and refused in enforce, as it was
+  12 writes     every registered tool that can write, with no sender or an empty one, is judged by the boundary rule as the agent and goes on as the agent; a step status never lands under the mover's name
   11 logs       every sign-in and refusal is one access-log line with event, agent, board, reason, none held back, and no line, anywhere, holds a key, a prefix of it or its hash
 
 Sections 3 to 10b run twice, with `[agent_keys] mode` observe and then enforce: every restriction on a signed-in agent holds in both.
 
     tests/run-suite agent_key_signin         -> exit 0 / 1"""
-import asyncio, dataclasses, hashlib, json, logging, os, pathlib, re, sys, types
+import asyncio, dataclasses, hashlib, json, logging, os, pathlib, re, sys, time, types
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -32,6 +33,12 @@ for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 os.environ["STACKSHOT_CONFIG"] = str(T / "stackshot.toml")
+os.environ["STACKSHOT_FLEET_DIR"] = f"{tmp}/fleet"
+for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "secrets"): (T / d).mkdir(parents=True, exist_ok=True)
+(T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
+(T / "fleet/a/sessions.json").write_text(json.dumps({"00000000-0000-4000-8000-000000000001": {"name": "home-agent", "machine": "a", "seen": 4102444800}}))
+(T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "session": "home-agent", "status": "active"}}}))
+(T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
 os.environ.update(STACKSHOT_AUTH="google", STACKSHOT_GOOGLE_CLIENT_ID="client.example.test", STACKSHOT_GOOGLE_CLIENT_SECRET="not-a-real-secret-for-the-test", FASTMCP_HOME=str(T / "fastmcp"))
 from fastmcp.exceptions import ToolError
 import fastmcp.server.dependencies as _dep
@@ -43,6 +50,10 @@ from stackshot.web.tools import invite as _invite
 from stackshot.web import middleware as _mw
 from stackshot.frontdoor import provider as fp, signin as fsi
 
+class NoTools:
+    """the middleware's server in the sections that drive it with a bare context: no tool, so no argument is filled (section 12 runs the real server)"""
+    async def list_tools(self, run_middleware=True): return []
+NO_TOOLS = NoTools()
 ran, fails = [], []
 MODE = ""      # the mode sections 3 to 10b run under ("" outside them): part of each check's name
 def check(name, cond, got=None):
@@ -62,6 +73,10 @@ def raw_lines():
     for f in sorted((T / "state/access").glob("*.jsonl")) if (T / "state/access").exists() else []:
         out += [json.loads(x) for x in f.read_text(encoding="utf-8").splitlines() if x.strip()]
     return out
+
+def item(i, **meta):
+    (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item a{i}", "description": "- A thing, finished when it works", "status": "open", "updated": time.time() - 3600,
+                                                     "metadata": {"owner": "00000000-0000-4000-8000-000000000001", "project": "projects/alpha", "next": "home-agent: build the thing", **meta}}), encoding="utf-8")
 
 def lines(event): return [r for r in raw_lines() if r["event"] == event]
 def reasons(event, since=0): return [r["reason"] for r in lines(event)[since:]]
@@ -112,7 +127,7 @@ for MODE in ("observe", "enforce"):
 
     # ---- 4 reissue
     OLD = ks.issue("home-front"); old_sid = ks.stamp(ks.entry_for_key(OLD))
-    import time; time.sleep(0.01)
+    time.sleep(0.01)
     KEY = ks.issue("home-front")
     check("a key issued again: the old key is refused, the new one signs in", ak.sign_in(OLD) is None and ak.sign_in(KEY) is not None)
     check("the new key has another stamp", SID() != old_sid and ks.holds("home-front", BOARD, SID()) and not ks.holds("home-front", BOARD, old_sid))
@@ -227,7 +242,7 @@ for MODE in ("observe", "enforce"):
     def put_door(identity):
         _dep.get_http_request = lambda: types.SimpleNamespace(scope={_bd.SCOPE_KEY: identity}, headers=types.SimpleNamespace(items=lambda: []))
     def put_claims(claims):
-        _dep.get_access_token = lambda: types.SimpleNamespace(claims=claims)
+        _dep.get_access_token = lambda: types.SimpleNamespace(claims=claims, client_id="test", scopes=[])
     KEY = ks.issue("home-front"); AG = ident.agent(BOARD, "home-front", SID()); PERSON = _oauth._members.members()[0].name
     # direct path: the board's own sign-in
     claims = claims_of(KEY)
@@ -286,26 +301,26 @@ for MODE in ("observe", "enforce"):
     put_claims(claims_of(KEY)); seen = []
     class Ctx: message = types.SimpleNamespace(name="update", arguments={"item_id": "1"})
     async def nxt(context): seen.append(ak.VERIFIED.get()); return "done"
-    res = asyncio.run(_mw._AgentKeys().on_call_tool(Ctx(), nxt))
+    res = asyncio.run(_mw._AgentKeys(NO_TOOLS).on_call_tool(Ctx(), nxt))
     check("a write with no sender is stamped with the agent for the call, and the stamp is reset after", res == "done" and seen == ["home-front"] and ak.VERIFIED.get() == "", seen)
     class Ctx2: message = types.SimpleNamespace(name="update", arguments={"item_id": "1", "sender": "sam"})
-    check("the middleware refuses a write that names another sender", "signed in as the agent" in refused(lambda: asyncio.run(_mw._AgentKeys().on_call_tool(Ctx2(), nxt))))
+    check("the middleware refuses a write that names another sender", "signed in as the agent" in refused(lambda: asyncio.run(_mw._AgentKeys(NO_TOOLS).on_call_tool(Ctx2(), nxt))))
     put_claims({"email": "pat@example.org", "via": "google"}); seen.clear(); _dep.get_http_request = lambda: types.SimpleNamespace(scope={}, headers=types.SimpleNamespace(items=lambda: []))
-    asyncio.run(_mw._AgentKeys().on_call_tool(Ctx2(), nxt))
+    asyncio.run(_mw._AgentKeys(NO_TOOLS).on_call_tool(Ctx2(), nxt))
     check("a member's write is not touched by the agent check", seen == [""], seen)
 
     class Ctx3: message = types.SimpleNamespace(name="create", arguments={"subject": "s", "owner": "sam"})
     put_claims(claims_of(KEY))
-    check("create: the old owner input naming another is refused as a sender is", "signed in as the agent" in refused(lambda: asyncio.run(_mw._AgentKeys().on_call_tool(Ctx3(), nxt))))
+    check("create: the old owner input naming another is refused as a sender is", "signed in as the agent" in refused(lambda: asyncio.run(_mw._AgentKeys(NO_TOOLS).on_call_tool(Ctx3(), nxt))))
     check("create: its own name in owner passes", sender_check("create", owner="home-front", subject="s") == "")
     check("owner is no writer on update", sender_check("update", owner="sam") == "")
     # the same refusal for a call that came through the front door
     _oauth._door_settings.settings = lambda *a: dataclasses.replace(real_set(*a), identity=True)
     try:
         put_door(ident.agent(BOARD, "home-front", SID())); seen.clear(); n = n_of(ident.AGENT_REFUSED_EVENT)
-        check("door: the middleware refuses a write that names another sender", "signed in as the agent" in refused(lambda: asyncio.run(_mw._AgentKeys().on_call_tool(Ctx2(), nxt))) and reasons(ident.AGENT_REFUSED_EVENT, n) == ["sender-differs"] and not seen, reasons(ident.AGENT_REFUSED_EVENT, n))
-        check("door: a write with no sender is stamped with the agent", asyncio.run(_mw._AgentKeys().on_call_tool(Ctx(), nxt)) == "done" and seen == ["home-front"], seen)
-        check("door: the old owner input naming another is refused", "signed in as the agent" in refused(lambda: asyncio.run(_mw._AgentKeys().on_call_tool(Ctx3(), nxt))))
+        check("door: the middleware refuses a write that names another sender", "signed in as the agent" in refused(lambda: asyncio.run(_mw._AgentKeys(NO_TOOLS).on_call_tool(Ctx2(), nxt))) and reasons(ident.AGENT_REFUSED_EVENT, n) == ["sender-differs"] and not seen, reasons(ident.AGENT_REFUSED_EVENT, n))
+        check("door: a write with no sender is stamped with the agent", asyncio.run(_mw._AgentKeys(NO_TOOLS).on_call_tool(Ctx(), nxt)) == "done" and seen == ["home-front"], seen)
+        check("door: the old owner input naming another is refused", "signed in as the agent" in refused(lambda: asyncio.run(_mw._AgentKeys(NO_TOOLS).on_call_tool(Ctx3(), nxt))))
     finally:
         _oauth._door_settings.settings = real_set
 
@@ -315,7 +330,7 @@ for MODE in ("observe", "enforce"):
     def call(sender, tool="update"):
         ctx = types.SimpleNamespace(message=types.SimpleNamespace(name=tool, arguments={"item_id": "1", "sender": sender}))
         seen.clear()
-        return refused(lambda: asyncio.run(_mw._AgentKeys().on_call_tool(ctx, nxt)))
+        return refused(lambda: asyncio.run(_mw._AgentKeys(NO_TOOLS).on_call_tool(ctx, nxt)))
     signed_claims = claims_of(KEY)
     signed_door = ident.agent(BOARD, "home-front", SID())
     real_same = ak._sr.same
@@ -354,6 +369,76 @@ for MODE in ("observe", "enforce"):
         ak._sr.same = real_same
         _oauth._door_settings.settings = real_set
         ak.load_world = world(**{"home-front": "main"})
+MODE = ""
+set_mode("enforce")
+
+# ---- 12 every write: each registered tool that can write, by a signed-in agent, through the real server's middleware; a probe stands where the tool body would run
+from stackshot.web import server as _server
+from stackshot.web import middleware as _mw2
+from stackshot.service import tool_access as _acc
+mcp = _server.mcp
+WRITE_ARGS = {"anchors": {"project": "projects/alpha", "add": ["https://github.com/o/r/pull/1"]}, "canvas": {"action": "add"}}      # a by-args tool needs the arguments that make its call a write
+tools = {t.name: t for t in asyncio.run(mcp.list_tools(run_middleware=False))}
+WRITERS = sorted(n for n in tools if _acc.TOOL_CLASS.get(n, _acc.WRITE) != _acc.READ)
+check("every by-args tool has write arguments here", {n for n in WRITERS if _acc.TOOL_CLASS.get(n) == _acc.BY_ARGS} <= set(WRITE_ARGS))
+TAKES = {n for n in WRITERS if "sender" in (tools[n].parameters.get("properties") or {})}
+check("the walk sees writers with and without a sender", {"update", "create", "complete", "confirm", "message", "canvas", "route"} <= TAKES and {"anchors", "bump_versions"} <= set(WRITERS) - TAKES, (sorted(TAKES), WRITERS))
+got = []
+class Probe(_mw2._MW):
+    async def on_call_tool(self, context, call_next):
+        got.append((dict(context.message.arguments or {}), ak.VERIFIED.get()))
+        raise ToolError("probe")
+probe = Probe()
+def run_tool(name, args):
+    got.clear()
+    return refused(lambda: asyncio.run(mcp.call_tool(name, dict(args))))
+def as_path(path, signed):
+    """the caller of the next calls: the signed-in agent, or the member, on the board's own sign-in or through the door"""
+    if path == "door":
+        _oauth._door_settings.settings = lambda *a: dataclasses.replace(real_set(*a), identity=True)
+        put_door(ident.agent(BOARD, "home-front", SID()) if signed else PERSON)
+    else:
+        _oauth._door_settings.settings = real_set
+        put_claims(claims_of(KEY) if signed else {"email": "pat@example.org", "via": "google"})
+def world(**homes):
+    return lambda: ak.World(board="main", board_of=homes.get, is_person=lambda w: w.casefold() in ("sam", "home-front"))      # a member of the agent's own name does not lift the rule
+KEY = ks.issue("home-front")
+for MODE in ("observe", "enforce"):
+    set_mode(MODE)
+    for path in ("direct", "door"):
+        mcp.add_middleware(probe)
+        try:
+            for name in WRITERS:
+                base = WRITE_ARGS.get(name, {})
+                variants = {"no sender": base, **({"empty sender": {**base, "sender": ""}} if name in TAKES else {})}
+                for label, args in variants.items():
+                    as_path(path, True)
+                    ak.load_world = world(**{"home-front": "second"})
+                    e = run_tool(name, args)
+                    check(f"{path}: {name}, {label}: refused for an agent of another board", "belongs to another board" in e and not got, (e, got))
+                    ak.load_world = world(**{"home-front": "main"})
+                    e = run_tool(name, args)
+                    want = {**args, "sender": "home-front"} if name in TAKES else args
+                    check(f"{path}: {name}, {label}: goes on as the agent", e == "probe" and got == [(want, "home-front")], (e, got, want))
+                    as_path(path, False)
+                    e = run_tool(name, args)
+                    check(f"{path}: {name}, {label}: a call with no key is as before", e == "probe" and got == [(args, "")], (e, got))
+            as_path(path, True)
+            e = run_tool("get", {"item_id": "a1"})
+            check(f"{path}: a read is given no sender", e == "probe" and got == [({"item_id": "a1"}, "home-front")], (e, got))
+        finally:
+            mcp.middleware.remove(probe)
+        # the real update: a step status written with no sender is the agent's, never the mover's
+        as_path(path, True)
+        ak.load_world = world(**{"home-front": "main"})
+        item(1, needs=["home-agent"]); item(2, needs=["home-agent", "home-front"])
+        for label, extra in (("no sender", {}), ("empty sender", {"sender": ""})):
+            e = run_tool("update", {"item_id": "a1", "work": {"text": "looking", "state": "doing"}, **extra})
+            check(f"{path}: work= with {label} by an agent that is neither mover nor in needs is refused", "home-front is neither" in e, e)
+        e = run_tool("update", {"item_id": "a2", "work": {"text": "looking", "state": "doing"}})
+        stored = json.loads((T / "store/a/2.json").read_text(encoding="utf-8"))
+        check(f"{path}: work= by an agent named in needs is its own step", e == "" and "home-front: looking" in stored["metadata"].get("next", "") and stored.get("written_by") == "home-front", (e, stored["metadata"].get("next"), stored.get("written_by")))
+_oauth._door_settings.settings = real_set
 MODE = ""
 set_mode("enforce")
 
