@@ -206,7 +206,6 @@ class BriefMixin:
         # in the Landed rows below, Clear and Undo swap in place: one fixed width (64px, the span.lgone width) so the text
         # beside them never moves, and no colour fade on the new button. Kept here, outside the shipped CSS, so no page carries it.
         css = """
-__D2FACE__
 __THEME__
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .badge.call,:root:not([data-theme=light]) .badge.rec{background:var(--lab-bg);color:var(--lab-fg);border-color:var(--lab-bd)}:root:not([data-theme=light]) .tag.t-you{background:var(--lab-bg);color:var(--lab-fg);box-shadow:inset 0 0 0 1px var(--lab-bd)}:root:not([data-theme=light]) .b:disabled:not(.busy,.on,[aria-busy=true],form[aria-busy] .b){opacity:1;background:var(--dis-bg);border-color:var(--dis-bg);color:var(--dis-fg)}}
 :root[data-theme=dark] .badge.call,:root[data-theme=dark] .badge.rec{background:var(--lab-bg);color:var(--lab-fg);border-color:var(--lab-bd)}:root[data-theme=dark] .tag.t-you{background:var(--lab-bg);color:var(--lab-fg);box-shadow:inset 0 0 0 1px var(--lab-bd)}:root[data-theme=dark] .b:disabled:not(.busy,.on,[aria-busy=true],form[aria-busy] .b){opacity:1;background:var(--dis-bg);border-color:var(--dis-bg);color:var(--dis-fg)}
@@ -290,6 +289,7 @@ body.panel-pin #layout{padding-right:__PRES__px}
 html{container:page/inline-size}nav.hcards{max-width:calc(100cqw - __HCARDS_OPEN__px)}
 body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1px);width:1px;height:__PTOP__px;background:var(--line);z-index:31;pointer-events:none}body.panel-pin::after,body.panel-peek::after{display:block}
 .phead{display:none}}
+__D2FACE__
 """
         css = css.replace("__PTOP__", str(_PANEL_TOP_PX)).replace("__PW__", str(_PANEL_PX)).replace("__PRES__", str(_PANEL_RESERVE_PX)).replace("__HCARDS_OPEN__", str(_PANEL_RESERVE_PX + _BODY_PAD_PX))
         css = css.replace("__ISTRIP_PIN__", _scoped(_ISTRIP_CSS, "body.panel-pin ")).replace("__ISTRIP__", _ISTRIP_CSS)

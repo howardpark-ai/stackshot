@@ -137,7 +137,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
             pg, got = open_item(num)
             total = sum(v for v in got.values() if isinstance(v, int))
             print(f"{lang} code text at 390 px: {total} bytes of font in {len(got)} file(s) {got}", flush=True)
-            names = set(got)
+            names = {n.partition("?")[0] for n in got}        # each URL carries ?v=<version> of its bytes
             check(f"{lang}: every font file answered", all(isinstance(v, int) for v in got.values()), got)
             check(f"{lang}: the latin slice is downloaded", "StackshotMono-latin.woff2" in names, got)
             check(f"{lang}: no hanja slice is downloaded", not any("hanja" in n for n in names), got)
