@@ -281,7 +281,7 @@ def _stream(request: Request, closed: bool) -> Response:
 
         async def drawn():
             reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, number) if boards else None
-            return _live.version(page(boards, member=member, reads=reads, scope=scope, closed=closed))
+            return _live.version(await run_in_threadpool(page, boards, member=member, reads=reads, scope=scope, closed=closed))      # off the event loop, as for a page view
 
         v = await _push.shared(("landing", who, member, scope, closed, number, _i18n.current()), _live.LOOK_S, drawn)
         key, extra = await _bp.panel_state(request)
