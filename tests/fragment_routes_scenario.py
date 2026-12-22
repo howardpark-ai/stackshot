@@ -161,6 +161,8 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         check(f"{label} {p['route']}: the page answers 200 ({full.status_code})", full.status_code == 200, full.headers.get("location"))
         check(f"{label} {p['route']}: with the header it answers 200 as a fragment ({frag.status_code})", frag.status_code == 200 and 'data-ss-fragment="1"' in frag.text and "<html" not in frag.text and "<main" in frag.text, frag.text[:200])
         check(f"{label} {p['route']}: the fragment carries Vary and no validator", vary_has(frag) and "etag" not in frag.headers and "last-modified" not in frag.headers, dict(frag.headers))
+        left = re.findall(r"fetch\((?:SSI_loc\(\)\.|location\.|SSI_url\(\)(?![^)]*X-Sala-Shell)).{0,160}", frag.text)
+        check(f"{label} {p['route']}: every fetch of the page's own address in the fragment asks for the fragment", not left, left)
         out = req(path, None, HDR)
         check(f"{label} {p['route']}: signed out with the header, the bare 401 ({out.status_code}, {len(out.content)}, {out.headers.get('location')})", bare(out), dict(out.headers))
         page = req(path, None, {"Sec-Fetch-Mode": "navigate"})
