@@ -5,7 +5,7 @@ What a session learns a stackshot tool from is its name, its parameters, its des
 that text in one committed snapshot, tests/tool_text.snapshot.json, and holds three gates over it:
 
     python3 tools/tool_text.py dump                    print the live text (what the server registers, as a snapshot)
-    python3 tools/tool_text.py check                   exit 1, with a readable diff, when the live text differs from the snapshot
+    python3 tools/tool_text.py check                   exit 1, with a readable diff, when the live text differs from the snapshot; exit 2 when it cannot run
     python3 tools/tool_text.py update                  write the snapshot from the live text (the refresh command; commit the result)
     python3 tools/tool_text.py touched --base SHA --head SHA [--body-file F]
                                                        exit 1 when a tool function, an output helper or a text file (web/tools/text/*.md, reported as `file:text`) has changed between the two commits
@@ -45,6 +45,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import traceback
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +54,7 @@ SNAPSHOT_REL = "tests/tool_text.snapshot.json"
 SNAPSHOT = ROOT / SNAPSHOT_REL
 FORMAT = 1
 REFRESH = "python3 tools/tool_text.py update"
+CANNOT_RUN = 2     # `check` exits 1 for a snapshot that differs, so "could not run" needs a code of its own (tools/single_writer.py)
 LABELLED = ("get", "brief", "create", "update", "message", "complete")     # the tools whose returned lines have labels in the snapshot
 
 SERVER_REL = "stackshot/web/server.py"
@@ -496,8 +498,15 @@ def ensure_env() -> None:
     env = dict(os.environ)
     env.setdefault("UV_PROJECT_ENVIRONMENT", str(Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "stackshot" / "test-venv"))
     if not Path(uv).exists():
-        raise SystemExit("tool_text: fastmcp is missing and uv was not found: run `tests/run-suite tool_text`, or install uv")
-    os.execve(uv, [uv, "run", "--locked", "--project", str(ROOT), "--only-group", "tests", "python", str(Path(__file__).resolve()), *sys.argv[1:]], env)
+        print("tool_text: fastmcp is missing and uv was not found: run `tests/run-suite tool_text`, or install uv", file=sys.stderr)
+        raise SystemExit(CANNOT_RUN)
+    run = [uv, "run", "--locked", "--project", str(ROOT), "--only-group", "tests", "python"]
+    # uv exits 1 on a failed download, the code of a differing snapshot: build the environment on its own first
+    built = subprocess.run([*run, "-c", "import fastmcp"], env=env, capture_output=True, text=True)
+    if built.returncode != 0:
+        print(f"tool_text: uv could not build the environment:\n{built.stderr.strip()[-1200:]}", file=sys.stderr)
+        raise SystemExit(CANNOT_RUN)
+    os.execve(uv, [*run, str(Path(__file__).resolve()), *sys.argv[1:]], env)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -532,7 +541,13 @@ def main(argv: list[str] | None = None) -> int:
         print(whatschanged.record(SNAPSHOT))
         return 0
     ensure_env()
-    live = live_snapshot()
+    try:
+        live = live_snapshot()
+    except (Exception, SystemExit):    # no live text, so no verdict on the snapshot
+        traceback.print_exc()
+        sys.stderr.flush()
+        cleanup()
+        os._exit(CANNOT_RUN)
     rc = 0
     if a.cmd == "dump":
         sys.stdout.write(render(live))
