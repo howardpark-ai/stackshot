@@ -1,6 +1,6 @@
 """infer.py: the board of a call that names none, for a caller who is on several boards.
 
-`Door.route` asks here only when the call has no `board` and the caller is on two boards or more; with one board, or a `board`, the call goes where it always went. The order, and the first step that decides wins:
+`Door.route` asks here only when the call has no `board` and the caller is on two boards or more; with one board, or a `board`, `route` decides without this module (its one exception, an item id of another of the caller's boards, is told there). The order, and the first step that decides wins:
 
   1. a qualified item id (`item_id` = `<board>#N` or `<board>#sN`) names the board by its name or alias. A name that is none of the caller's boards is the refusal of a board that is not theirs (the
      same text as for any name that does not exist, so nothing tells a caller that another person's board is there). `board#N` and `board-tmp-<machine>#N` fit every board and decide nothing;
