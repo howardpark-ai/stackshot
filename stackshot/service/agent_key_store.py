@@ -7,9 +7,10 @@ File `<paths.state>/agent-keys.json`, mode 0600, written whole to a temporary fi
     {"schema": 1, "keys": {"<name>": {"agent": "<name>", "board": "<board>", "created": <epoch seconds>, "machine": "<host>", "session": "<permanent id>", "others": {"<permanent id>": <bool>}, "sha256": "<hex of sha256(key)>", "stopped": <epoch seconds>}}}
 
 `session` is the session that goes by the name when the key is issued, by the sessions registry (the latest made, where several live ones share it); it is left out when the registry holds no live session of that name yet. A key with
-no `session` goes by the name alone. `others` is every other session the registry then showed with that name, now or before, and whether it was its name then. A name can be given up and taken by another session: once a session
-that is not in `others` has the name, or one that only used to have it takes it again, the key belongs to nobody, so the session that had it never signs in as the one that has it now. The first lookup that sees this writes
-`stopped` into the entry, and a stopped key never works again, whatever later happens to the name. A new `issue` is the way back.
+no `session` goes by the name alone. `others` is every other session the registry then showed with that name, now or before, and whether it was then a live session under it. A name can be given up and taken by another session:
+once the name looks up to another session, or a session that is not in `others` has the name, or one in `others` that was not live under it at issue is now, the key belongs to nobody, so the session that had it never signs in as
+the one that has it now. An entry with no `others` (issued before it was kept) is judged by the name lookup alone. The first lookup that sees a takeover writes `stopped` into the entry, and a stopped key never works again,
+whatever later happens to the name. A new `issue` is the way back.
 
 A key is `PREFIX` plus `secrets.token_urlsafe(32)` (256 random bits), so a plain sha256 is enough and the prefix lets a scan find a leaked key. The key text exists in the caller of `issue` and nowhere else: not in this
 file, not in a log, not in an error text. A second `issue` for the same agent replaces the first (the old key stops working at once); `revoke` removes the entry. Keys never expire by time.
@@ -157,8 +158,11 @@ def _taken(entry: dict[str, Any]) -> bool:
     sid, others = entry.get("session"), entry.get("others")
     if not sid:
         return False
-    others = others if isinstance(others, dict) else {}
-    return any(i != sid and (i not in others or (current and not others[i])) for i, current in _sr.carriers(entry["agent"]).items())
+    if _sr.resolve(entry["agent"]) not in (None, sid):
+        return True
+    if not isinstance(others, dict):
+        return False
+    return any(i != sid and (i not in others or (holds and not others[i])) for i, holds in _sr.carriers(entry["agent"]).items())
 
 
 def _stopped(entry: dict[str, Any]) -> bool:
@@ -186,7 +190,7 @@ def issue(agent: str, *, board: str | None = None, machine: str | None = None) -
     entry = {"agent": name, "board": board or board_name(), "created": round(time.time(), 3), "machine": machine or socket.gethostname(), "sha256": hash_key(key)}
     if sid := _sr.newest_live(name):
         entry["session"] = sid
-        entry["others"] = {i: current for i, current in _sr.carriers(name).items() if i != sid}
+        entry["others"] = {i: holds for i, holds in _sr.carriers(name).items() if i != sid}
     with _Locked():
         keys = _load()
         keys[name.casefold()] = entry

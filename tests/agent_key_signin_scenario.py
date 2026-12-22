@@ -23,7 +23,7 @@ core/frontdoor_identity.py): on the board's own `/mcp` (direct) and through the 
 Sections 3 to 10b run twice, with `[agent_keys] mode` observe and then enforce: every restriction on a signed-in agent holds in both.
 
     tests/run-suite agent_key_signin         -> exit 0 / 1"""
-import asyncio, dataclasses, hashlib, json, logging, os, pathlib, re, sys, time, types
+import asyncio, dataclasses, hashlib, itertools, json, logging, os, pathlib, re, sys, time, types
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -548,8 +548,8 @@ try:
         ks.revoke("team-bot")
     # a key that stopped stays stopped, whatever later happens to the name
     THIRD = "00000000-0000-4000-8000-00000000000c"
-    def rows(*spec):      # (permanent id, current name, *old names), in the order the sessions were made
-        out = {i: {"id": i, "name": n, "aliases": list(old), "state": "live", "created": f"2026-01-0{k}T00:00:00Z"} for k, (i, n, *old) in enumerate(spec, 1)}
+    def rows(*spec, retired=()):      # (permanent id, current name, *old names), in the order the sessions were made
+        out = {i: {"id": i, "name": n, "aliases": list(old), "state": "retired" if i in retired else "live", "created": f"2026-01-0{k}T00:00:00Z"} for k, (i, n, *old) in enumerate(spec, 1)}
         REG.write_text(json.dumps({"schema": 1, "machine": "a", "sessions": out}), encoding="utf-8"); _sr.reset()
     def fresh():
         ks.revoke("team-bot"); rows((FIRST, "team-bot")); k = ks.issue("team-bot"); return k, ks.stamp(ks.entry_for_key(k))
@@ -583,7 +583,43 @@ try:
         check("a session that had the name before the key was issued stops nothing", live(key, sid))
         rows((SECOND, "team-bot", "other-2"), (FIRST, "team-bot-9", "team-bot"))
         check("until it takes the name again", dead(key, sid))
+        # a retired session that still shows the name (the usual state once a name is used again) comes back
+        def reused():
+            ks.revoke("team-bot"); rows((FIRST, "team-bot"), (SECOND, "team-bot"), retired=(FIRST,)); k = ks.issue("team-bot"); return k, ks.stamp(ks.entry_for_key(k))
+        key, sid = reused()
+        check("a retired session still showing the name stops nothing", live(key, sid))
+        rows((FIRST, "team-bot"), (SECOND, "other-2", "team-bot"))
+        check("it is revived under the name after the key's session left it: refused", dead(key, sid))
+        key, sid = reused(); rows((FIRST, "team-bot"), (SECOND, "team-bot"))
+        check("it is revived beside the key's session: refused", dead(key, sid))
+        # a second live session there at issue: once the key's own session leaves the name, the name is the other's
+        ks.revoke("team-bot"); rows((FIRST, "team-bot"), (SECOND, "team-bot")); key = ks.issue("team-bot"); sid = ks.stamp(ks.entry_for_key(key))
+        rows((FIRST, "team-bot"), (SECOND, "other-2", "team-bot"))
+        check("the key's session leaves the name to the one that shared it: refused", dead(key, sid))
+        # an entry written before `others` was kept (a key already issued): it goes on as it did
+        def old_entry(spec, **kw):
+            ks.revoke("team-bot"); rows(*spec, **kw); k = ks.issue("team-bot"); doc = json.loads((T / "state" / ks.FILE).read_text(encoding="utf-8"))
+            doc["keys"]["team-bot"].pop("others", None); (T / "state" / ks.FILE).write_text(json.dumps(doc), encoding="utf-8")
+            return k, ks.stamp(ks.entry_for_key(k))
+        key, sid = old_entry(((FIRST, "team-bot"), (SECOND, "team-bot"), (THIRD, "third-2", "team-bot")), retired=(FIRST,))
+        check("an entry with no list of others, on a name others had before: the key works", live(key, sid))
+        rows((SECOND, "other-2", "team-bot"), (THIRD, "team-bot"))
+        check("and once another session has the name it is refused", dead(key, sid))
+        rows((SECOND, "team-bot"))
+        check("and stays refused", dead(key, sid))
         ks.revoke("team-bot")
+    # no state of three sessions is let through that the name lookup alone would refuse, and an entry with no list of others is judged by that lookup alone
+    looks = [None] + [(n, al, state) for n, al in (("team-bot", []), ("x", ["team-bot"]), ("x", [])) for state in ("live", "retired")]
+    ids, weaker, differs = (FIRST, SECOND, THIRD), [], []
+    for combo in itertools.product(looks, repeat=3):
+        out = {i: {"id": i, "name": c[0], "aliases": c[1], "state": c[2]} for i, c in zip(ids, combo) if c}
+        REG.write_text(json.dumps({"schema": 1, "machine": "a", "sessions": out}), encoding="utf-8"); _sr.reset()
+        lookup = _sr.resolve("team-bot") not in (None, SECOND)
+        old = {"agent": "team-bot", "session": SECOND, "sha256": ""}
+        if ks._taken(old) != lookup: differs.append(combo)
+        if lookup and not all(ks._taken({**old, "others": {i: v for i in (FIRST, THIRD)}}) for v in (True, False)): weaker.append(combo)
+    check("every state the name lookup refuses is refused", not weaker, weaker[:2])
+    check("an entry with no list of others is judged as the name lookup judges it", not differs, differs[:2])
 finally:
     REG.unlink(); _sr.reset()
 MODE = ""

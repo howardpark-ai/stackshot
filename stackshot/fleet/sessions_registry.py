@@ -270,15 +270,15 @@ def explain(x: Any) -> tuple[str | None, str]:
 
 
 def carriers(name: Any) -> dict[str, bool]:
-    """Every session, live or retired, that goes or went by `name`: permanent id → whether it is the session's current name. {} when there is no registry."""
+    """Every session, live or retired, that goes or went by `name`: permanent id → whether it is a live session whose current name it is. {} when there is no registry."""
     s = _text(name)
     reg = load()
-    return {i: _text(reg.rows[i].get("name")) == s for i in reg.by_name.get(s) or ()}
+    return {i: reg.rows[i].get("state") == "live" and _text(reg.rows[i].get("name")) == s for i in reg.by_name.get(s) or ()}
 
 
 def newest_live(name: Any) -> str:
     """The permanent id of the live session whose current name is `name`, the latest made where several share it; "" when there is none."""
-    live = [i for i, current in carriers(name).items() if current and load().rows[i].get("state") == "live"]
+    live = [i for i, holds in carriers(name).items() if holds]
     return max(live, key=lambda i: (_text(load().rows[i].get("created")), i), default="")
 
 
