@@ -1094,6 +1094,7 @@ def router_result(front: str, who: str, raw: str, nid: str = "") -> bool:
 def _gate_front(to: str, text: str, idx: dict[str, dict[str, Any]], sender: str = "", script: str = "", fyi: bool = False) -> "str | _Hold | _Pass | _Turn | None":
     """(the owner's decision): a front agent, a session he talks to, hears a peer's message with a turn only when it needs him. A message addressed to a project page goes to the
     project (the router rules it) and never reaches this gate. What the gate cannot give a turn it handles another way and tells the sender (`_handled`), and it refuses only what nothing can carry. In order:
+      to an agent this board lists in no front role that is behind the door all the same (`[front] back`, _door_back): a listed script's turn_senders message as below, any other that the door does not let through to the back session, else None;
       before everything else, from a front agent that `[front] to_background_senders` lists (none by default), to any front agent, marked or not, fyi or not: passed to the target project's background agent (_Pass, a reroute), else held for the
         target's next turn (_Hold); a decision or step for him that names no open item of his is refused first (`_refuse_unseen_decision`); when neither can carry it (no live background agent, and nothing can be held for the target, `_holdable`) the call is handled as with the switch off (_AsSwitchedOff);
       next, a message from a script that `[front] turn_senders` lists (none by default; the script's bare name, case-insensitive, and only a message that came in as a script's, never a session's, whatever it calls itself; not an fyi; at most `[front] turn_sender_cap_per_hour` an hour per script and
@@ -1117,7 +1118,11 @@ def _gate_front(to: str, text: str, idx: dict[str, dict[str, Any]], sender: str 
     roles = _anc.session_roles()
     name = _sr._role_name(roles, to, str((idx.get(to) or {}).get("name") or ""))
     if not name or roles[name]["role"] != "front":
-        return None
+        if not (door := _door_back(to, text, sender)):          # the door is asked before the role: `[front] agent` need not be listed on this board's pages
+            return None
+        if script.strip() and not sender.strip() and script_turn(to, script, idx, fyi):
+            return _Turn(script=True)
+        return _door_pass(sender, to, str(roles.get(name, {}).get("project") or ""), door)
     project = roles[name]["project"]
     who = _front_person(name)
     lines = text.splitlines()
