@@ -292,6 +292,18 @@ _pg.UNREACHABLE.clear()
 _cfg.CFG["server"].pop("box", None)
 shutil.move(str(T / "second-away"), str(T / "second"))
 brains._WARNED.clear()
+
+# ---- 3c. the server left this box ([release] deploy_ssh names another machine) and a copy of the second brain stayed: the server is asked all the same
+_pg._api, local_was, _pg.LOCAL_ONLY = fake_api, _pg.LOCAL_ONLY, False
+rel = _cfg.CFG.setdefault("release", {}); ssh_was = rel.get("deploy_ssh"); rel["deploy_ssh"] = "elsewhere.invalid"
+answers.clear(); answers["page-ts"] = json.dumps({"ts": 1000})
+got = gate()
+check("3c server moved: the copy's own time does not settle the touch, the server's older one leaves it owed", got == ([BKEY], {}, True) and ("page-ts", BKEY) in asked, (got, asked))
+shown = _pg.excerpts([BKEY], 4000)
+check("3c server moved: a keeper's excerpt is still read from the copy here", "no copy of this page" not in shown, shown)
+rel["deploy_ssh"] = ssh_was or ""
+_pg._api, _pg.LOCAL_ONLY = orig_api, local_was
+_pg.save_state(SID, {"touches": {}}); brains._WARNED.clear()
 class NoPage:
     def get(self, slug): return None, None
     def put(self, *a): raise AssertionError("no put")
