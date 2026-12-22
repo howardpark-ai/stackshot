@@ -10,6 +10,8 @@
 # and a base that is missing is an error, not a skip. A relative path is taken from this file's folder. Secrets stay in this file, never in the base.
 # Settings of the server, written once in the instance config (the main board's ~/.config/stackshot/stackshot.toml): a board that reads its members from the same front door
 # members file reads these from there and not from its own file: [sessions_proxy], [sala_app], [agents_box], [hosts], [registry_database], [said], [consent], [ui] locale_dir, [router] command.
+# A board may set these for itself, an empty value included; unset, it takes the instance config's: [released.repos], [keywords.dates] hour_suffix and weekday_suffix, [client] mockup_hosts,
+# [front] turn_senders, request_item_senders and to_background_senders.
 
 [instance]
 name = "stackshot"                       # the product, written lowercase in prose; the claude.ai connector's display name is set on claude.ai, not read from here
@@ -1282,4 +1284,5 @@ skip_test_items = true                              # a test item (made with the
 # mode = "off"                                      # "off" (the default): nothing. "observe": a write the rule would refuse (the sender is no registered agent of the board, or belongs to another board) goes through and writes one `agent_key_shadow` access-log line, except for an agent signed in by its key.
                                                     # "enforce": such a write is refused with the rule named. In "observe" and "enforce" a bearer agent key (`Authorization: Bearer ssk_...`, from the key store) signs in that one agent on this board (never a member or the owner), and the rule refuses its own writes in both. In "off" a bearer key is refused (logged) and the key store is not read.
                                                     # A value that is none of the three reads as "off"
+                                                    # A `message` from another board's agent is the exception: it is not refused in "observe" or "enforce".
 

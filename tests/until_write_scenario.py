@@ -1,7 +1,7 @@
 """Scenario test for the write side of the `until` date of a wait (stackshot/waits/until_write.py and the update / create paths in the server) — a scratch store and config, no port, no network, no model call.
 
 A wait is one stored date, `until`, with an optional `wait_kind` beside it. The old parameters wake, ask_by and hold still work, as aliases that write `until` (and no old field); a write that gives a
-kind and no date is never refused (it takes a date); the server clears `until` and `wait_kind` when the wait ends. The read side of `until` is held by the `until` suite; this one holds the writers:
+kind and no date is never refused (it takes a date); the server clears `until` and `wait_kind` when the wait ends. The read side of `until` is held by the `until` part of tests/date_waits_scenario.py; this one holds the writers:
 
   1  aliases       wake, ask_by and hold(+wake) on update and ask_by on create store `until` and none of the old fields, and the reply names `until`; the `until` parameter stores it with no such note;
                    until=none drops it; after [model] wait_alias_until the old parameters are refused with the way out

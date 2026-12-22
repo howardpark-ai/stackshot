@@ -4,7 +4,7 @@
     uv run --extra server python -m stackshot.tools.registry_agents_backfill --apply    inserts, updates and deletes rows of `agents` in one transaction
 
 Run it under the front door's config, the one with the [frontdoor] table, which reaches every other board under [board_create] boards_dir; any other config is refused. A row is an agent that the record of a board lists on a project
-that is not archived: its name, that board (as `boards` names it: [behind_frontdoor] board_name, else `main`, and each other board by its folder) and that project's id. The table follows the
+that is not archived: its name, that board (as `boards` names it: [behind_frontdoor] board_name, else `main`, or another board's folder) and that project's id. The table follows the
 records, so a row no record gives is deleted; a row of a board whose config was not read is left as it is, and a recorded name that differs only in case from such a row is a refusal.
 
 The dry run also builds each board's roster.json and roles.json twice, in memory, in a process under that board's config: once from the records alone, then with each record's agents cut to
@@ -22,41 +22,20 @@ import json
 import os
 import subprocess
 import sys
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from stackshot import paths as _paths
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
+from stackshot.registry.agents import Plan, Row, Source, agents_of, has_table, name_of, plan, rows_of, write
 from stackshot.registry import connect as _connect
 from stackshot.registry import store as _store
-from stackshot.tools.registry_boards_backfill import home_name
 
 VIEW_SECONDS = 300
 
-Row = tuple[str, str | None]                 # (board, project)
-
-
 class Refused(Exception):
     pass
-
-
-@dataclass
-class Source:
-    board: str                               # as `boards` names it
-    config: str                              # the toml the board runs with
-    agents: list[tuple[str, str]]            # (name, project id) in the record's order
-
-
-@dataclass
-class Plan:
-    rows: dict[str, Row]                     # what the records give: name -> (board, project)
-    insert: dict[str, Row] = field(default_factory=dict)
-    update: dict[str, Row] = field(default_factory=dict)
-    delete: list[str] = field(default_factory=list)
-    left: list[str] = field(default_factory=list)          # rows of a board that was not read
-    problems: list[str] = field(default_factory=list)
 
 
 def record_agents(path: Path) -> list[tuple[str, str]]:
@@ -68,7 +47,7 @@ def record_agents(path: Path) -> list[tuple[str, str]]:
         raise Refused(f"a board has no project record ({path})") from None
     except (OSError, ValueError) as e:
         raise Refused(f"{path} cannot be read ({e})") from None
-    return [(n, i) for i, e in entries.items() if e.get("status", "active") != "archived" for n in (e.get("agents") or {})]
+    return agents_of(entries)
 
 
 def sources() -> list[Source]:
@@ -82,44 +61,8 @@ def sources() -> list[Source]:
         raise Refused("a board cannot be read: " + "; ".join(f"{n}: {why}" for n, why in skipped))
     out = []
     for b in listed:
-        name = home_name(_cfg.CFG) if b.main else b.name
-        out.append(Source(name, str(_cfg.PATH) if b.main else b.config, record_agents(b.store / "project-record.json")))
+        out.append(Source(name_of(b), str(_cfg.PATH) if b.main else b.config, record_agents(b.store / "project-record.json")))
     return out
-
-
-def plan(found: list[Source], current: dict[str, Row], boards: set[str]) -> Plan:
-    """The change from `current` (the table's rows) to what `found` gives; `boards` are the names `boards` holds."""
-    p = Plan({})
-    held: dict[str, list[tuple[str, str, str]]] = {}            # folded name -> (name, board, project) of each place a record lists it
-    for s in found:
-        if s.agents and s.board not in boards:
-            p.problems.append(f"board {s.board!r} has agents and no row in `boards`")
-        for name, project in s.agents:
-            held.setdefault(name.lower(), []).append((name, s.board, project))
-    for places in held.values():
-        name, board, project = places[0]
-        p.rows[name] = (board, project)
-        said = ", ".join(f"{n} on {b}/{i}" for n, b, i in places)
-        if len({b for _n, b, _i in places}) > 1:
-            p.problems.append(f"a name on two boards: {said}")
-        elif len({i for _n, _b, i in places}) > 1:
-            p.problems.append(f"an agent on two projects: {said}")
-        elif len(places) > 1 or name != name.strip() or not name:
-            p.problems.append(f"a name the table cannot hold once: {said!r}")
-    read = {s.board for s in found}
-    for name, row in current.items():
-        if row[0] not in read and name not in p.rows:
-            p.left.append(name)
-            if name.lower() in held:
-                p.problems.append(f"a name the table cannot hold once: {held[name.lower()][0][0]} is recorded and {name} is a row of board {row[0]!r}, which was not read")
-        elif name not in p.rows:
-            p.delete.append(name)
-    for name, row in p.rows.items():
-        if name not in current:
-            p.insert[name] = row
-        elif current[name] != row:
-            p.update[name] = row
-    return p
 
 
 def overlay(entries: dict, rows: dict[str, str]) -> dict:
@@ -185,18 +128,6 @@ def compare(found: list[Source], rows: dict[str, Row]) -> tuple[list[str], int, 
     return changed, seen, len(without)
 
 
-def has_table(conn) -> bool:
-    return conn.execute("SELECT to_regclass('public.agents')").fetchone()[0] is not None
-
-
-def write(conn, p: Plan) -> None:
-    """The plan's rows, in the transaction `conn` is in. What changes is deleted first, so a name that differs only in case from the row it replaces is no clash."""
-    for name in [*p.delete, *p.update]:
-        conn.execute("DELETE FROM agents WHERE name = %s", (name,))
-    for name, (board, project) in [*p.insert.items(), *p.update.items()]:
-        conn.execute("INSERT INTO agents (name, board, project) VALUES (%s, %s, %s)", (name, board, project))
-
-
 def render(p: Plan) -> list[str]:
     out = [f"insert {n}: {b} {i}" for n, (b, i) in sorted(p.insert.items())]
     out += [f"update {n}: {b} {i}" for n, (b, i) in sorted(p.update.items())]
@@ -228,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     conn.execute("SET TRANSACTION READ ONLY ISOLATION LEVEL REPEATABLE READ")
                 table = has_table(conn)
-                current = {n: (b, i) for n, b, i in conn.execute("SELECT name, board, project FROM agents").fetchall()} if table else {}
+                current = rows_of(conn) if table else {}
                 boards = {n for n, in conn.execute("SELECT name FROM boards").fetchall()}
                 p = plan(found, current, boards)
                 for line in render(p) + [f"changed: {c}" for c in changed]:

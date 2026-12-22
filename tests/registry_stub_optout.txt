@@ -5,7 +5,7 @@ derived_cache            the file-stamp cache of the registry is its subject
 project_record           the project record laid over the pages
 project_records          the project records laid over the pages
 project_verbs            the verbs that write the project record
-router_other_board_agents  the other boards' agents laid into the registry
+agents_across_boards     the other boards' agents laid into the registry
 all_boards               pages of every board through the registry
 board_fields             board fields laid by the registry chain
 keeper_mark              reads the registry as the record lays it
@@ -18,8 +18,6 @@ router_live              the router's live registry builder
 one_front                one front agent through the whole registry chain, end to end
 agent_views              agents of every board through the registry chain, end to end
 registry_stub            its subject is the stub against the real registry
-front_role               calls the registry chain's own functions
-router_sub_page_agents   calls the registry chain's own functions
 agent_rename             renames an agent across two projects: the project record's names are the subject
 anchor_lookups           the roster fallback reads the record the real registry lays
 front_behind_door        section 8 builds the real registry with record entries laid over it

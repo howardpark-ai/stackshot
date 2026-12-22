@@ -125,9 +125,7 @@ from starlette.testclient import TestClient
 import uvicorn
 
 from stackshot.web import server, all_boards as _ab, all_boards_view as _view, home_rows as _rows, i18n as _i18n, publish as _web_publish
-from stackshot.web import landing_live as _landing
 from stackshot.web.answers import _answer_token
-_live_pending = getattr(_landing, "PENDING", '<meta name="stackshot-landing" content="pending">')
 from stackshot.core import behind_door_members as _dm, frontdoor_identity as _ident
 from stackshot.service import store as _svcstore, writes as _writes
 from stackshot.model.ids import _ITEM_KEY
@@ -604,35 +602,6 @@ try:
         check("a board the person is not on is not named and was never asked", "/hidden/" not in page and "board-hidden" not in page and "secret item" not in page and hits("hidden", "quiet") == 0, (HITS["hidden"], HITS["quiet"]))
         check("each asked board got the member's own key and its own bearer, and no other",
               all(h == ("ada", True) for n in ("barn", "lag", "bad", "nope") for h in HITS[n]) and all(HITS[n] for n in ("barn", "lag", "bad", "nope")), {n: HITS[n] for n in STAND})
-
-        # ============================================================ an item's link: the item first, the lists after (routes/my_boards.py item_first)
-        NAV, SCRIPT = {"Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate"}, {"Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "cors"}      # the browser opening a page; a script's fetch
-        drawn = lambda t: re.sub(r"(?s)<script\b.*?</script>", "", t)      # what is on the page, without its scripts
-        is_pending = lambda t: '<div id="boards" data-pending>' in drawn(t)
-        rows_on = lambda t: len(re.findall(r'<li[^>]*class="irow', drawn(t)))
-        link = req("/?item=main/a2", ADA, headers=NAV)
-        check("an item's link: the page comes with that item, no list row and no other board asked", link.status_code == 200 and is_pending(link.text) and '<article class="bitem" data-key="a2"' in drawn(link.text)
-              and "decide the main thing?" in drawn(link.text) and not rows_on(link.text) and '<aside id="brief" role="dialog" aria-labelledby="brief-title" tabindex="-1" data-own="main">' in link.text, (link.status_code, is_pending(link.text), rows_on(link.text)))
-        check("... its counts are unknown, never 0, and the chips name the boards", re.findall(r'<a class="hcard[^"]*" href="[^"]*"[^>]*><b>([^<]*)</b>', link.text) == [DASH] * 5 and 'class="bchip"' in link.text and _live_pending in link.text, re.findall(r'<b>([^<]*)</b>', link.text)[:6])
-        asked = sum(len(v) for v in HITS.values())
-        _ab.clear(); req("/?item=main/a2", ADA, headers=NAV)
-        check("... drawing it asks no other board", sum(len(v) for v in HITS.values()) == asked, (asked, HITS))
-        after = req("/?item=main/a2", ADA, headers=SCRIPT)
-        check("... the page's own fetch of the same address is the whole page, the lists on it", after.status_code == 200 and not is_pending(after.text) and rows_on(after.text) > 0 and _live_pending not in after.text, (after.status_code, rows_on(after.text)))
-        other = req("/?item=barn/a2", ADA, headers=NAV)
-        check("another board's item: the frame and an empty panel, which reads the item from that board", other.status_code == 200 and is_pending(other.text) and "bitem\" data-key" not in drawn(other.text) and not rows_on(other.text), (other.status_code, is_pending(other.text)))
-        plain = req("/", ADA, headers=NAV)
-        check("plain / opened by the browser is the whole page as ever", not is_pending(plain.text) and rows_on(plain.text) > 0)
-        missing = req("/?item=main/a999", ADA, headers=NAV)
-        check("an item this board does not hold: the whole page", missing.status_code == 200 and not is_pending(missing.text) and rows_on(missing.text) > 0, missing.status_code)
-        check("a link with no board is the one 404 still", req("/?item=a2", ADA, headers=NAV).status_code == 404)
-        out = req("/?item=main/a2", headers=NAV)
-        check("signed out: to the sign-in, with the link kept, and a script's fetch is 401", out.status_code == 302 and out.headers["location"].startswith("/ui/login?next=") and "a2" in out.headers["location"]
-              and req("/?item=main/a2", headers=SCRIPT).status_code == 401, (out.status_code, out.headers.get("location"), req("/?item=main/a2", headers=SCRIPT).status_code))
-        bea = req("/?item=main/a2", BEA, headers=NAV)
-        check("a person not on this board gets none of the item's text", "decide the main thing?" not in bea.text and '<article class="bitem"' not in drawn(bea.text), bea.status_code)
-        fr = req("/?item=main/a2", ADA, headers={"Sec-Fetch-Dest": "iframe"})
-        check("only a whole page is sent without its lists: a frame gets them", not is_pending(fr.text) and rows_on(fr.text) > 0, fr.status_code)
 
         # ============================================================ the cache: a second load asks nobody
         before = hits(*STAND)

@@ -24,7 +24,7 @@ on = wf.get("on", wf.get(True))      # YAML 1.1 reads a bare `on` as True
 COMMON = {"stackshot.example.toml", "tests/_*.py", "tests/run-suite", "pyproject.toml", "uv.lock"}
 OLD = {   # the `paths:` of each deleted workflow, less its own file (and of `account_pages`, added later with the same shape)
     "account_pages": {"stackshot/web/**", "tests/account_pages_check.py"} | COMMON,
-    "all_boards": {"stackshot/web/**", "shared/**", "tests/all_boards_check.py", "tests/down_board_check.py", "tests/item_link_check.py"} | COMMON,
+    "all_boards": {"stackshot/web/**", "shared/**", "tests/all_boards_check.py", "tests/down_board_check.py"} | COMMON,
     "fragment": {"stackshot/web/**", "tests/fragment_check.py"} | COMMON,
     "answer_frame": {"stackshot/**", "tests/answer_frame_check.py"} | COMMON,
     "brief": {"stackshot/**", "tests/brief_check.py"} | COMMON,
@@ -81,13 +81,13 @@ for j in ("home-look", "light-checks"):
     check(f"{j} never runs on merge_group, and runs only when the plan asks for one of its checks",
           "needs.plan.outputs" in str(jobs[j]["if"]) and jobs[j]["needs"] == "plan" and "github.event_name != 'merge_group'" in str(jobs[j]["if"]) and jobs["plan"]["if"].replace(" ", "") == "${{github.event_name!='merge_group'}}", (jobs[j].get("if"), jobs["plan"].get("if")))
 SUITES = {"home-look": ["home_look_check", "dark_default_check", "hcard_height_check"],
-          "light-checks": ["all_boards_check", "down_board_check", "item_link_check", "answer_frame_check", "brief_check", "canvas_check", "embedded_links_check", "decision_block_check", "explain_check", "link_chips_check", "main_user_check", "pending_buttons_check", "account_pages_check", "fragment_check"]}
+          "light-checks": ["all_boards_check", "down_board_check", "answer_frame_check", "brief_check", "canvas_check", "embedded_links_check", "decision_block_check", "explain_check", "link_chips_check", "main_user_check", "pending_buttons_check", "account_pages_check", "fragment_check"]}
 for j, want in SUITES.items():
     check(f"{j} runs its checks by tests/run-suite, each as its own step", sorted(re.findall(r"tests/run-suite (\w+)", str(jobs[j]))) == sorted(want), re.findall(r"tests/run-suite (\w+)", str(jobs[j])))
 home_steps = [s for s in jobs["home-look"]["steps"] if "tests/run-suite" in str(s.get("run", ""))]
 light_steps = [s for s in jobs["light-checks"]["steps"] if "tests/run-suite" in str(s.get("run", ""))]
 check("a check step of light-checks runs after an earlier one failed (not cancelled), so one failure hides no other, and only when the plan asks for it",
-      all("!cancelled()" in str(s.get("if", "")) and "needs.plan.outputs." in str(s.get("if", "")) for s in light_steps) and len(light_steps) == 14, [s.get("if") for s in light_steps])
+      all("!cancelled()" in str(s.get("if", "")) and "needs.plan.outputs." in str(s.get("if", "")) for s in light_steps) and len(light_steps) == 13, [s.get("if") for s in light_steps])
 check("a check step of home-look likewise", all("!cancelled()" in str(s.get("if", "")) for s in home_steps) and len(home_steps) == 3, [s.get("if") for s in home_steps])
 check("each check keeps its old time budget: 15 minutes a check, 20 for main_user, as step timeouts",
       all(s["timeout-minutes"] == (20 if "main_user_check" in s["run"] else 15) for s in home_steps + light_steps), [(s["run"], s.get("timeout-minutes")) for s in home_steps + light_steps])

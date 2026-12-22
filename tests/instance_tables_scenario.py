@@ -12,6 +12,7 @@ boards rendered by board-create's own renderer (cli.board_files) in a scratch HO
   7  served       the same check against a board process on the loopback: a signed-out request is refused, so no finding; a board whose gate lets a stranger through is named
   8  shared       the other settings of the server: board-create writes none of them, a new board reads the instance config's (board check too), a board's own copy is not read and a note
                 names it (board check too), its other keys of [ui] and [router] stay its own, and a config outside the instance takes none
+  9  defaults   a key of INSTANCE_DEFAULTS: a new board takes the instance config's, a board that writes it (an empty value included) keeps its own, [fleet] retired_letters is never taken
 
     tests/run-suite instance_tables        -> exit 0 / 1"""
 import json, os, pathlib, re, socket, subprocess, sys, time, tomllib, types, urllib.request
@@ -291,6 +292,42 @@ got = python(MAIN, NOW, str(den), str(MAIN))
 check("8 board check says so, in a note", got["found"] == [] and len(got["notes"]) == 1 and got["notes"][0].startswith("NOTE: [said] and [router] command"), got)
 got = python(alone, PICK, asked)
 check("8 a config outside the instance takes none", not [k for k in want if got[k] == want[k]], got)
+MAIN.write_text(BASE + BEHIND + SESSIONS + SALA, encoding="utf-8")
+
+# part 9: keys a board may set for itself and otherwise takes from the instance config (config.INSTANCE_DEFAULTS)
+DEFAULTED = {"released.repos": {"acme/tool": {"checkout": "/srv/tool"}}, "keywords.dates.hour_suffix": ["oclock"], "keywords.dates.weekday_suffix": ["day"],
+             "client.mockup_hosts": ["mockup.example.invalid"], "front.turn_senders": ["nightly"], "front.request_item_senders": ["ada-front"], "front.to_background_senders": ["ada-front"]}
+EMPTY = {k: type(v)() for k, v in DEFAULTED.items()}
+
+
+def with_dotted(text, values):
+    for dotted, value in values.items():
+        section, _, key = dotted.rpartition(".")
+        inline = "{" + ", ".join(f"{json.dumps(k)} = {{checkout = {json.dumps(v['checkout'])}}}" for k, v in value.items()) + "}" if isinstance(value, dict) else json.dumps(value)
+        text = with_key(text, section, key, inline)
+    return text
+
+
+READ_KEYS = """
+import functools, json, sys
+from stackshot.core import config
+print(json.dumps({d: functools.reduce(lambda t, k: (t or {}).get(k), d.split("."), config.CFG) for d in json.loads(sys.argv[1])}))
+"""
+asked = json.dumps([*DEFAULTED, "fleet.retired_letters"])
+MAIN.write_text(with_dotted(BASE + BEHIND + SESSIONS + SALA, {**DEFAULTED, "fleet.retired_letters": ["q"]}), encoding="utf-8")
+den = board("den", 8061)
+got = python(den, READ_KEYS, asked)
+check("9 a board board-create wrote takes each from the instance config", {k: got[k] for k in DEFAULTED} == DEFAULTED, got)
+check("9 retired box letters stay each board's own", got["fleet.retired_letters"] != ["q"], got)
+check("9 nothing is said of an unread copy", python(den, READ)["ignored"] == [], None)
+OWN = {**{k: ["own"] for k in DEFAULTED}, "released.repos": {"acme/own": {"checkout": "/srv/own"}}}
+for label, values in (("its own value", OWN), ("an empty one", EMPTY)):
+    den = board("den", 8061)
+    den.write_text(with_dotted(den.read_text(), values), encoding="utf-8")
+    got = python(den, READ_KEYS, asked)
+    check(f"9 a board keeps {label}", {k: got[k] for k in DEFAULTED} == values, got)
+got = python(alone, READ_KEYS, asked)
+check("9 a config outside the instance takes none of them", not [k for k, v in DEFAULTED.items() if got[k] == v], got)
 MAIN.write_text(BASE + BEHIND + SESSIONS + SALA, encoding="utf-8")
 
 got = served("closed")

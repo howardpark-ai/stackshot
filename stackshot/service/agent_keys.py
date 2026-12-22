@@ -6,6 +6,7 @@ sender of a call is a label the caller typed. This module decides what the rule 
     `[agent_keys] mode`   "off" (the default, and any value this module does not know): the check does nothing.
                           "observe": a call the rule would refuse writes one `agent_key_shadow` access-log line (tool, board, the claimed sender, the rule) and goes on.
                           "enforce": the call is refused with a ToolError that names the rule. Nothing in the repo sets it; a test covers it.
+A `message` by an agent of another board is how a note reaches this board's agents, so it is refused in no mode, for a signed-in agent too: it writes the same access-log line with outcome `observed` and the rule `cross-board-message`.
 A call of an agent signed in by its key (below) is not a shadow case: the rule refuses it in observe as in enforce, and it judges the agent the key proves, on every write: whatever sender it writes, with an empty one or none, and on a tool that takes no sender.
 
 `check(tool, args)` is the one entry point; web/middleware.py `_AgentKeys` calls it for every tool call. A call with no signed-in agent that carries no sender claims nothing, so it is never judged, and a read is never judged.
@@ -14,7 +15,7 @@ A fault of the check (a roster that cannot be built) writes one stderr line and 
 
 Rules (`UNKNOWN_SENDER`, `OTHER_BOARD`), for a write by a sender that is no person of the board:
     unknown-sender   the roster lists no agent of that name (or an old name of one)
-    other-board      the roster lists it on another board, and it is no personal board's user agent
+    other-board      the roster lists it on another board, and it is no personal board's user agent (a `message` of such an agent is `cross-board-message` instead, logged and let through)
 
 The key of a direct connection (stage three): a caller may send the agent key the launcher issued (service/agent_key_store.py) in the request header `HEADER`. In mode observe or enforce, `verify` looks the key up for each
 write, keeps the agent it proves in `VERIFIED` for the rest of that call, and writes one `agent_key_mismatch` access-log line when the key proves nobody (`key-unknown`) or proves another agent than the sender the call
@@ -47,6 +48,8 @@ import time
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable
 
+from stackshot.anchors import anchors as _anc
+
 from stackshot.core import access_log as _access
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_identity as _ident
@@ -58,6 +61,7 @@ from stackshot.service import tool_access as _tools
 OFF, OBSERVE, ENFORCE = "off", "observe", "enforce"
 MODES = (OFF, OBSERVE, ENFORCE)
 UNKNOWN_SENDER, OTHER_BOARD = "unknown-sender", "other-board"
+CROSS_MESSAGE = "cross-board-message"      # not a refusal: the rule of a `message` by an agent of another board, which `check` only logs
 EVENT = "agent_key_shadow"
 MISMATCH_EVENT = "agent_key_mismatch"
 KEY_UNKNOWN, SENDER_DIFFERS = "key-unknown", "sender-differs"
@@ -85,10 +89,11 @@ class World:
     board_of: Callable[[str], str | None]                  # an agent's board by name or old name, case-folded; None when the roster lists none
     is_person: Callable[[str], bool]                       # a member of the board (a person), not an agent
     user_agents: frozenset[str] = field(default_factory=frozenset)      # case-folded names that may act across boards
+    names_of_id: Callable[[str], list[str]] = lambda _: []      # the names of the session a session id stands for; [] for no id and for one nothing maps
 
 
 def decide(tool: str, args: Any, world: World) -> tuple[str, str, str]:
-    """(rule, sender, board) for a call the rule would refuse; ("", "", "") for one it lets through: a read, a call with no sender, a person, an agent of the board, a user agent."""
+    """(rule, sender, board) for a call the rule would refuse, or CROSS_MESSAGE for a `message` by another board's agent; ("", "", "") for one it lets through unremarked: a read, a call with no sender, a person, an agent of the board, a user agent."""
     a = args if isinstance(args, dict) else {}
     sender = re.sub(r"\s+", " ", str(a.get("sender") or "")).strip() if isinstance(a.get("sender"), str) else ""
     if not sender or not _tools.is_write(tool, a):
@@ -98,10 +103,12 @@ def decide(tool: str, args: Any, world: World) -> tuple[str, str, str]:
     if world.is_person(sender):
         return "", "", ""
     home = world.board_of(key)
+    if home is None:      # a caller may write its session id: it is judged by the first name of that session the roster lists
+        key, home = next(((n.casefold(), world.board_of(n.casefold())) for n in world.names_of_id(sender) if world.board_of(n.casefold()) is not None), (key, None))
     if home is None:
         return UNKNOWN_SENDER, sender, board
     if home.casefold() != board.casefold() and key not in world.user_agents:
-        return OTHER_BOARD, sender, board
+        return (CROSS_MESSAGE if tool == "message" else OTHER_BOARD), sender, board
     return "", "", ""
 
 
@@ -114,6 +121,14 @@ def refusal_text(rule: str, sender: str, board: str) -> str:
 
 
 _cache: tuple[float, World] | None = None
+
+
+def _names_of_id(ref: str) -> list[str]:
+    """The names of the session the session id `ref` stands for (anchors.canonical, over the fleet registry), less one another session has now. [] for a name and for an id nothing maps (a cse_ id: no registry holds it)."""
+    if not _anc.is_id(ref):
+        return []
+    sid = _anc.canonical(ref)
+    return [n for n in _sr.names_of(sid) if _sr.resolve(n) == sid]
 
 
 def load_world() -> World:
@@ -130,13 +145,13 @@ def load_world() -> World:
     for e in ros.entries.values():
         for n in (e.name, *e.aliases):
             homes.setdefault(n.casefold(), e.board)
-    w = World(board=ros.board, board_of=homes.get, is_person=_members.is_member, user_agents=frozenset(_boards.user_agents()))
+    w = World(board=ros.board, board_of=homes.get, is_person=_members.is_member, user_agents=frozenset(_boards.user_agents()), names_of_id=_names_of_id)
     _cache = (now, w)
     return w
 
 
 def check(tool: str, args: Any, *, world: Callable[[], World] | None = None, signed: str = "") -> None:
-    """The one entry point. off: nothing. observe: one access-log line for a call the rule would refuse. enforce: raises ToolError with the rule's text. Never raises for a fault of its own.
+    """The one entry point. off: nothing. observe: one access-log line for a call the rule would refuse. enforce: raises ToolError with the rule's text. CROSS_MESSAGE is one `observed` line in either, never a refusal. Never raises for a fault of its own.
     `signed` is the agent signed in by its key ("" for any other caller): every write of such a call is judged, by the agent's own name whatever sender it carries (`sign` has made it the agent's) or with none, a member
     of that name lifts nothing, and a refusal holds in observe too."""
     m = mode()
@@ -152,10 +167,11 @@ def check(tool: str, args: Any, *, world: Callable[[], World] | None = None, sig
         return
     if not rule:
         return
-    if m == ENFORCE or signed:
+    refused = rule != CROSS_MESSAGE
+    if refused and (m == ENFORCE or signed):
         from fastmcp.exceptions import ToolError          # at the call: the check of mode off needs none
         raise ToolError(refusal_text(rule, sender, board))
-    _access.event(EVENT, "refused", actor=sender.casefold() if _NAME.fullmatch(sender.casefold()) else "?", board=board, reason=rule, tool=tool)
+    _access.event(EVENT, "refused" if refused else "observed", actor=_name(sender), board=board, reason=rule, tool=tool)
 
 
 def verified() -> str:

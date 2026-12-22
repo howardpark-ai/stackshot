@@ -24,8 +24,6 @@ from starlette.responses import HTMLResponse, PlainTextResponse, RedirectRespons
 
 from stackshot.core import behind_door_settings as _door
 from stackshot.core import behind_door_members as _door_members
-from stackshot.github import ghsync as _gh
-from stackshot.model.ids import _ITEM_KEY, _item_gid
 from stackshot.web import i18n as _i18n
 from stackshot.web import all_boards as _all_boards
 from stackshot.web import all_boards_view as _view
@@ -135,40 +133,29 @@ def closed_back(request: Request) -> str:
     return base + (("&" if "?" in base else "?") + f"page={page}" if page.isdecimal() and len(page) < 9 and page != "1" else "")
 
 
-def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list | None = None, scope: tuple[str, ...] = (), closed: bool = False, first=None) -> str:
+def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list | None = None, scope: tuple[str, ...] = (), closed: bool = False) -> str:
     """The list in the shared page shell (head, fonts, colors), drawn as the search and runners pages draw theirs. The board's own header (title, search) and its side panel are drawn only
     for `member`, a person of THIS board (the home page's own check, `_signin._ui_email`); anyone else, a person of another board or of none, gets the shell with no text of this board. The header's count
     cards add up every board of the page's scope (`all_boards.totals`) and the row of board links sits under the search box; a person with no header gets both at the top of the page.
-    `scope` names the boards the page shows (none: every board of the person's). `first` (item_first, a member on an item's link): no `reads` yet; the panel holds the item it draws, the lists are a placeholder and
-    every count is UNKNOWN, never 0."""
+    `scope` names the boards the page shows (none: every board of the person's)."""
     from stackshot.web.ui import render as R
     title = html.escape(_i18n.t("boards.closed.title" if closed else "boards.title"))      # `closed`: the review of a combination (closed_review), the same page with a body of its own
-    tab = f"stackshot: {acct_slot()}" if member and enabled() and (reads or first) and boards else title      # the tab reads like the header: `stackshot: <display name>` (with_account fills it)
+    tab = f"stackshot: {acct_slot()}" if member and enabled() and reads and boards else title      # the tab reads like the header: `stackshot: <display name>` (with_account fills it)
     named = len(boards) > 1     # a person on several boards: the title names what the chips select (`all`, the one board, or the combination), once, and the ▾ menu holds the account alone (a person on one board keeps the instance's title and the board's tag)
     label = ", ".join(scope) if scope else _i18n.t("boards.all")
-    head, board = _head(tab, brief=bool((reads or first) and boards))      # the brief's width script goes with the rows it opens from (the all-boards view)
+    head, board = _head(tab, brief=bool(reads and boards))      # the brief's width script goes with the rows it opens from (the all-boards view)
     board.no_board = not is_own_scope(scope)      # a page that names not exactly this board draws no search over, and no Projects of, one board
     top = ""
     tail = live = conn = panel = ""
     cards = chips = ""
     view = "/closed" if closed else ROOT      # the path the chips keep: the Closed review's chips stay on /closed, the home's on /
     heading = ", ".join(scope) if named and scope else ""
-    scripts = lambda: R.row_scripts(f"<script>{R._brief.JS}</script>")
-    if first:      # the item before the lists (item_first)
-        names = [n for n, _t in boards]
-        drawn = first(board)
-        cards = board.home_counts(totals={k: 0 if k == "new" else _view.UNKNOWN for k in _all_boards.totals([])}, closed_href=closed_href(list(scope) or names, names))
-        chips = _view.chips(names, lambda n: _scope_href(n, view), scope, "", view)
-        body = board.sent_notes_html() + _view.pending_body(heading)
-        tail = scripts()
-        panel = R._brief.panel_html(next((n for n in names if _own(n)), ""), drawn)
-        conn = _live.banner(board.when(board.now))
-    elif reads and boards:      # the all-boards view: the rows every board of the scope draws for the person (all_boards.py, all_boards_view.py)
+    if reads and boards:      # the all-boards view: the rows every board of the scope draws for the person (all_boards.py, all_boards_view.py)
         cards = board.home_counts(totals=_view.totals(reads), closed_href=closed_href(list(scope) or [n for n, _t in boards], [n for n, _t in boards]),
                                   home_href=home_href(list(scope) or [n for n, _t in boards], [n for n, _t in boards]) if closed else "")
         chips = _view.chips([n for n, _t in boards], lambda n: _scope_href(n, view), scope, _view.totals_tip(reads), view)
         body = board.sent_notes_html() + (_view.closed_body(reads, _own, closed_of_in([n for n, _t in boards])) if closed else _view.body(reads, _own, heading))
-        tail = scripts() + (f"<script>{R._LANDED_JS}</script>" if closed else "")      # an item's title opens the side panel here, on any board's row (ui/brief_assets.py); the Closed page's own script: Clear, Clear all and Undo in place, each post to the board its form names
+        tail = R.row_scripts(f"<script>{R._brief.JS}</script>") + (f"<script>{R._LANDED_JS}</script>" if closed else "")      # an item's title opens the side panel here, on any board's row (ui/brief_assets.py); the Closed page's own script: Clear, Clear all and Undo in place, each post to the board its form names
         panel = R._brief.panel_html(next((r.name for r in reads if _own(r.name)), ""))      # the name this server's own rows' links carry (a page of other boards only has none: every row is placed and names its board)
         conn = _live.banner(board.when(board.now))
     else:
@@ -176,7 +163,7 @@ def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list 
     if not (member and enabled()):      # the header's ▾ menu has the Sign out item; a page with no header (a person of another board or none) or no menu (this server offers no sign-in) keeps the link here
         body += f'<p><a href="{LOGOUT}">{html.escape(_i18n.t("boards.signout"))}</a></p>'
     if conn:      # the page that shows boards keeps itself current (web/landing_live.py)
-        live = (_live.PENDING if first else _live.fingerprint(cards, chips, body)) + _live.script()
+        live = _live.fingerprint(cards, chips, body) + _live.script()
     if not member:
         return head + f'{R._PANEL_BODY_CLOSED}<div id="layout"><main id="top">{conn}{cards}{chips}{body}</main></div>' + panel + _xp.SCRIPT + R._THEME_JS + R._BFCACHE_JS + tail + live + '</body></html>'
     return (head + f'{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header(counts=cards or None, chips=chips, chips_css=False, conn=conn, board_tag=label if named else "", board_named=named)}{body}</main>' + board.panel_tail() + panel
@@ -254,11 +241,6 @@ async def root(request: Request) -> Response:
     if "canvas" in request.query_params and "sent" not in request.query_params:      # a canvas opened in the shell: its bar and its one frame, no list of boards
         return canvas_view(request, scope)
     ids = {n: i for i, n in (_door_members.board_ids_of(who) or ())}
-    if (first := item_first(request, boards, member)) is not None:
-        try:
-            return HTMLResponse(page(boards, member=member, scope=scope, first=first), headers=_HEADERS)
-        except KeyError:      # this board holds no such item: the page as ever, whose panel says so
-            pass
     reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, fresh=_fresh(request)) if boards else None      # the boards of the scope, read at once; a board that fails is its own grey section
     return HTMLResponse(page(boards, member=member, reads=reads, scope=scope), headers=_HEADERS)
 
@@ -266,30 +248,6 @@ async def root(request: Request) -> Response:
 def _fresh(request: Request) -> bool:
     """The page's script has sent an answer (web/landing_live.py, ui/brief_assets.py): another board may have recorded it, which this server's kept reads do not show."""
     return request.headers.get("x-stackshot-fresh") == "1"
-
-
-def item_first(request: Request, boards: tuple[tuple[str, str], ...], member: bool):
-    """An item's link opened by the browser (`/?item=<board>/<key>`), for a member of this board: the page is sent with the item and without the lists, which it then asks this same address for (web/landing_live.py).
-    That second request is a script's fetch, so it gets the whole page, behind the same sign-in and membership checks. Returns what draws the item's article from the page's Board ('' for another board's item:
-    this server holds no text of it, so the panel reads it from that board at once, as on a tap), or None for every other request. A client that sends no Sec-Fetch-Dest gets the whole page as ever."""
-    q = request.query_params
-    name, _, key = q.get("item", "").partition("/")
-    if (not member or request.headers.get("sec-fetch-dest") != "document" or "sent" in q or "canvas" in q
-            or name not in {n for n, _t in boards} or not re.fullmatch(_ITEM_KEY, key)):
-        return None
-    if not _own(name):
-        return lambda board: ""
-    gid = _item_gid(key)
-    if not gid or _gh.href_id(gid) != key or _signin._ui_guard(request) is not None:      # an old form of an id, and whoever the item's own brief route would turn away
-        return None
-    from stackshot.web.routes import board_pages as _bp
-    from stackshot.web.ui import brief, item_words
-    box = _bp._answer_box(request, _signin._ui_email(request), gid)
-
-    def draw(board) -> str:
-        with item_words.reading(request.cookies):
-            return brief.article(board, gid, box)[0]
-    return draw
 
 
 async def closed_review(request: Request) -> Response:

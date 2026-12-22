@@ -13,6 +13,7 @@ STUB = '''import os, sys
 d = os.environ["RT_DIR"]
 open(d + "/boards.log", "a").write(" ".join(sys.argv[1:]) + "\\n")
 if os.environ.get("RT_BOARDS_BROKEN"): print("board_health: the boards could not be listed"); sys.exit(2)
+if os.environ.get("RT_UNREADABLE"): print("FAIL stackshot-board-two.service: NameError: the config module broke"); sys.exit(1)
 n = len(open(d + "/boards.log").read().splitlines())   # 1 = the check before the deploy, 2 = the one after it
 if os.environ.get("RT_CRASH") == str(n): print("Traceback (most recent call last):"); print("RuntimeError: the tool broke"); sys.exit(1)
 if os.environ.get("RT_UNREACHABLE") == str(n): print("ssh: connect to host failed"); sys.exit(255)
@@ -27,6 +28,8 @@ FILES = {"box/tools/board_health.py": STUB}
 AFTER = {"RT_DOWN_AFTER": "1", "RT_MOVED_HEAD": MERGE}
 paused = lambda s, f="queue.paused": (s["dir"] / "releases" / f).read_text() if (s["dir"] / "releases" / f).exists() else ""
 boards_log = lambda s: (s["dir"] / "boards.log").read_text().splitlines() if (s["dir"] / "boards.log").exists() else []
+green = lambda s: [m for m in s["msgs"] if "| --release | green |" in m]
+WHY = "the config module broke"
 
 s = fast("boards-down", merge="ok", files=FILES, extra=AFTER)
 check("a board that stops answering with the deploy: the release fails and rolls back to the last good commit, which stays the record",
@@ -40,12 +43,27 @@ check("...the same with [release] deploy_ssh: the boards are asked on the server
 s = fast("boards-down-before", merge="ok", files=FILES, extra={"RT_DOWN_BEFORE": "1"})
 check("a board that did not answer before the deploy either: no rollback", s["deploys"] == [MERGE], (s["deploys"], s["log"][-1500:]))
 check("...but it is loud: the queue is paused and the report names the board", UNIT in paused(s) and any(UNIT in m and "before the deploy" in m for m in s["msgs"]), (paused(s), s["msgs"]))
+check("...no report of it is green, and the commit is not recorded as last-good: a board still down may be down because of it", s["msgs"] and not green(s) and s["lastgood"] == GOOD, (s["lastgood"], s["msgs"]))
+
+s = fast("boards-unreadable", merge="ok", files=FILES, extra={"RT_UNREADABLE": "1"})
+check("a board whose config cannot be loaded, before and after: nothing is rolled back and no report is green", s["deploys"] == [MERGE] and s["msgs"] and not green(s), (s["deploys"], s["msgs"], s["log"][-1500:]))
+check("...the queue is paused and the report says why the board could not be checked", WHY in paused(s) and any(WHY in m and UNIT in m for m in s["msgs"]), (paused(s), s["msgs"]))
+check("...and the commit is not recorded as last-good", s["lastgood"] == GOOD, (s["lastgood"], s["log"][-1500:]))
+
+# a release whose merge another release deployed already (the queue starts the next one at the merge, before the deploy): the live commit is asked for here too
+s = fast("boards-live-unreadable", merge="ok", files=FILES, heads=MERGE, extra={"RT_UNREADABLE": "1"})
+check("already live, a board cannot be checked: nothing deploys, no report is green, the queue is paused with the why",
+      s["deploys"] == [] and "already live" in s["log"] and s["msgs"] and not green(s) and WHY in paused(s), (s["deploys"], paused(s), s["msgs"], s["log"][-1500:]))
+check("...and the commit is not recorded as last-good", s["lastgood"] == GOOD, (s["lastgood"], s["log"][-1500:]))
+s = fast("boards-live-ok", merge="ok", files=FILES, heads=MERGE)
+check("already live, every board answers: green as before, the queue not paused, the commit recorded", s["deploys"] == [] and green(s) and not paused(s) and s["lastgood"] == MERGE, (paused(s), s["lastgood"], s["msgs"], s["log"][-1500:]))
 
 s = fast("boards-unlisted", merge="ok", files=FILES, extra={"RT_BOARDS_BROKEN": "1"})
 check("boards that cannot be listed are never a silent pass: no rollback, the report says the boards were not checked", s["deploys"] == [MERGE] and any("boards were not checked" in m for m in s["msgs"]), (s["deploys"], s["msgs"], s["log"][-800:]))
 
 s = fast("boards-ok", merge="ok", files=FILES)
 check("every board answers: one deploy, exit 0, asked before and after, the unit seen before is asked for again", s["rc"] == 0 and s["deploys"] == [MERGE] and len(boards_log(s)) == 2 and UNIT in boards_log(s)[1], (s["rc"], s["deploys"], boards_log(s)))
+check("...the report is green, the queue not paused, the commit recorded", green(s) and not paused(s) and s["lastgood"] == MERGE, (paused(s), s["lastgood"], s["msgs"]))
 
 for name, when, word, env in (("crash-after", "after", "boards were not checked after the deploy", {"RT_CRASH": "2"}),
                               ("crash-before", "before", "boards were not checked before the deploy", {"RT_CRASH": "1"}),
@@ -55,6 +73,7 @@ for name, when, word, env in (("crash-after", "after", "boards were not checked 
     check(f"a check that did not run to its end {when} the deploy ({name}) is not a pass: no rollback, the queue paused, the report says so",
           s["deploys"] == [MERGE] and "boards" in paused(s) and any(word in m for m in s["msgs"]), (s["deploys"], s["msgs"], s["log"][-1500:]))
     check(f"...and the commit is not recorded as last-good ({name}), although main's run passes", s["lastgood"] == GOOD, (s["lastgood"], s["log"][-1500:]))
+    check(f"...and no report of it is green ({name})", s["msgs"] and not green(s), s["msgs"])
 
 s = fast("boards-unknown-down", merge="ok", files=FILES, extra={**AFTER, "RT_UNREACHABLE": "1"})
 check("an unknown state before and a board down after: nothing is rolled back for it, deploy.sh is told to hold no board against the deploy, the report names the board",
