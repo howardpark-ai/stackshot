@@ -34,7 +34,7 @@ must name this agent or the call is refused, and the tool gets the agent's name 
 name who gets a step, an item or a message stay free. Every write of it is stamped with the agent as its verified writer (`VERIFIED`, stage four).
 Every sign-in writes one `agent_key_signin` line and every refusal one `agent_key_refused` line (access_log.event, none held back: each request is one line), with event, the agent (`?` when the key proves nobody), the board
 and the reason: `mode-off`, `malformed` (it holds a key's prefix and is not exactly a key: another shape, or a space or a quote around it), `key-unknown` (no such key; a revoked or replaced key is this too, as the store keeps only hashes, and so is
-the key of a session whose name another session has now), `wrong-board` (the key's entry names another board than this one, or a call named another board: the front door logs that), `board-name` (this board's name cannot be written in an agent identity), `sender-differs` (a write names another writer), `check-failed` (the check itself raised). No line holds a key, a part of
+a key that stopped working because another session took its name: that line names the agent), `wrong-board` (the key's entry names another board than this one, or a call named another board: the front door logs that), `board-name` (this board's name cannot be written in an agent identity), `sender-differs` (a write names another writer), `check-failed` (the check itself raised). No line holds a key, a part of
 one or a hash.
 Stdlib plus the config, the roster, the key store, the front door's identity words and the access log."""
 from __future__ import annotations
@@ -230,10 +230,10 @@ def sign_in(token: Any) -> SignedIn | None:
         if not isinstance(token, str) or not KEY_SHAPE.fullmatch(token):
             _refused(MALFORMED)
             return None
-        entry = _store.entry_for_key(token)
+        entry, stopped = _store.match_key(token)
         sid = _store.stamp(entry)
-        if entry is None or not sid:
-            _refused(KEY_UNKNOWN)
+        if entry is None or stopped or not sid:
+            _refused(KEY_UNKNOWN, _name(str(entry.get("agent") or "")) if entry else "?")
             return None
         agent, board, home = str(entry.get("agent") or ""), _store.board_name().casefold(), str(entry.get("board") or "")
         if home.casefold() != board:

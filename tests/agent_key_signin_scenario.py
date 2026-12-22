@@ -16,7 +16,7 @@ core/frontdoor_identity.py): on the board's own `/mcp` (direct) and through the 
   12 writes     every registered tool that can write, with no sender or an empty one, is judged by the boundary rule as the agent and goes on as the agent; a step status never lands under the mover's name
   13 writer     every argument that names a writer (`tool_access.ARGS`: sender, owner, owner_name, the `agent` of `work` in each of its forms) and names another is refused before the tool body runs, the agent's own
                 name in any case is written as the agent's, an argument that names a target goes on as given, and a call with no key is as before; the real update leaves another agent's step untouched
-  14 renamed    a key signs in the session it was issued to: once another session has the name, it is refused, at the sign-in and at the next call; a key with no session of its own goes by the name
+  14 renamed    a key signs in the session it was issued to: once another session has the name, it is refused, at the sign-in and at the next call, and stays refused whatever later happens to the name; a key with no session of its own goes by the name
   15 table      every parameter of every registered tool that can write, and every key of a structured one, is in one class of `tool_access.ARGS`; one that nobody classified fails here
   11 logs       every sign-in and refusal is one access-log line with event, agent, board, reason, none held back, and no line, anywhere, holds a key, a prefix of it or its hash
 
@@ -591,12 +591,12 @@ set_mode("enforce")
 
 # a check that raises refuses with a line, not silently
 def boom(*a): raise RuntimeError("x")
-real_entry, real_holds, n = ks.entry_for_key, ks.holds, n_of(ident.AGENT_REFUSED_EVENT)
-ks.entry_for_key = ks.holds = boom
+real_match, real_holds, n = ks.match_key, ks.holds, n_of(ident.AGENT_REFUSED_EVENT)
+ks.match_key = ks.holds = boom
 try:
     check("a check that raises signs nobody in", ak.sign_in(KEY) is None and not ak.still_signed_in("home-front", "1"))
 finally:
-    ks.entry_for_key, ks.holds = real_entry, real_holds
+    ks.match_key, ks.holds = real_match, real_holds
 check("and each is logged as check-failed", reasons(ident.AGENT_REFUSED_EVENT, n) == ["check-failed", "check-failed"], reasons(ident.AGENT_REFUSED_EVENT, n))
 
 # the sign-in service's own log: nothing made from a key

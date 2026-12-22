@@ -269,6 +269,19 @@ def explain(x: Any) -> tuple[str | None, str]:
     return None, "a name no registry session carries"
 
 
+def carriers(name: Any) -> dict[str, bool]:
+    """Every session, live or retired, that goes or went by `name`: permanent id → whether it is the session's current name. {} when there is no registry."""
+    s = _text(name)
+    reg = load()
+    return {i: _text(reg.rows[i].get("name")) == s for i in reg.by_name.get(s) or ()}
+
+
+def newest_live(name: Any) -> str:
+    """The permanent id of the live session whose current name is `name`, the latest made where several share it; "" when there is none."""
+    live = [i for i, current in carriers(name).items() if current and load().rows[i].get("state") == "live"]
+    return max(live, key=lambda i: (_text(load().rows[i].get("created")), i), default="")
+
+
 def retired(x: Any) -> bool:
     """Is the session `x` a retired one: `x` is a name the registry holds only on retired rows (as a name or an alias), or a permanent id, short id or transcript id that resolves to a retired row? False for a
     reference the registry does not know, for a live session and when there is no registry (a doubt is never "gone"). What is sent to a retired session is read by nobody."""
