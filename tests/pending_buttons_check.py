@@ -184,7 +184,7 @@ def redraw(pg):
     """the server draws its home again after another item changed, and the page asks for it"""
     time.sleep(1.1); item(5, needs=["decision"], ask=ASK.replace("to ship", "to hold"), options=OPTS)
     with _rt_board._BOARD_HOME_LOCK: board_home._BOARD_HOME["html"] = None; board_home._BOARD_HOME["at"] = 0; board_home._BOARD_HOME["failed"] = 0
-    _rt_board._board_home(); pg.wait_for_timeout(2200); pg.evaluate("window.dispatchEvent(new Event('focus'))"); pg.wait_for_timeout(1500)
+    _rt_board._board_home(); pg.wait_for_timeout(2200); pg.evaluate("window.dispatchEvent(new Event('online'))"); pg.wait_for_timeout(1500)
 
 def dead_taps(br, scheme):
     ctx = br.new_context(viewport={"width": 390, "height": 844}, has_touch=True, color_scheme=scheme); ctx.add_cookies([COOKIE]); ctx.set_default_timeout(10000)

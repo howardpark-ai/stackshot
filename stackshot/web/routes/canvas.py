@@ -20,6 +20,7 @@ from stackshot.github import ghsync as _gh
 from stackshot.service import canvas as _canvas
 from stackshot.service import canvas_page as _canvas_page
 from stackshot.service import translate as _translate
+from stackshot.web import live as _live
 from stackshot.web import i18n as _i18n
 from stackshot.web.auth.signin import _ui_guard
 from stackshot.web.ui import canvas as _ui_canvas, under
@@ -141,6 +142,13 @@ async def canvas_revision(request: Request):
     if _ui_guard(request) is not None:
         return PlainTextResponse("signed out: open the board in the browser to sign in again", status_code=401)
     got = _found(request)
+    if got is not None and _live.wanted(request):
+        async def look():
+            if _ui_guard(request) is not None:
+                return None
+            now = _found(request)
+            return None if now is None else (now[2]["sha256"], {"rev": now[2]["sha256"]})
+        return _live.stream(look)
     return _not_found() if got is None else PlainTextResponse(got[2]["sha256"])
 
 

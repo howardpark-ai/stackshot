@@ -3,7 +3,7 @@
 `GET /`, signed in, on a board that reads its members from the front door's file: the all-boards view (web/all_boards_view.py: the totals, the compact list of boards, one merged Your move, a section per board; what each board
 holds is read by web/all_boards.py, only for boards the file lists for the person), one board or several (it never jumps to a board), none is one sentence and no board name. A board that reads no members file, and one whose browser sign-in is left to the edge (`[auth] ui_open`), answers `/` with its home, as ever.
 The one renderer draws the page for any scope, always at `/`: every board of the person's, `/?board=a` one board, `/?board=a,b` a combination. A chip filters in place and never changes the path; this server's own bare address `/<name>` (also `/<name>/`, the mark BoardAddress puts on the request) is a redirect to `/?board=<name>`, after its sign-in and membership check, and the board's other addresses under `/<name>/` are as before. A board the person is not on and a board there is none of get the same 404 as BoardAddress gives (`not_found`).
-A page that shows boards keeps itself current (web/landing_live.py): it polls its own address and swaps what changed in place, or shows the home's "newer board" notice while the home's busy guard holds.
+A page that shows boards keeps itself current (web/landing_live.py): its event stream says when it changed, and it swaps the changed parts in place, or shows the home's "newer board" notice while the home's busy guard holds.
 The Closed card of these pages opens the review (`closed_href`): plain `GET /closed` when the page shows all of the person's boards (one shell, no board in the address), `GET /closed?board=a` for one board, `GET /closed?board=a,b` for a subset, kept in the query as `/` keeps it (`closed_review`, the Closed page's New and Last 14 days sections with each board nested in them). `GET /boards` is an alias that sends the browser to `/`.
 
 Which server answers: the board server at the root address, the one whose sign-in cookie the browser holds. The front door's app never sees a browser (the proxy sends it only /mcp, with an identity
@@ -32,6 +32,7 @@ from stackshot.web import i18n as _i18n
 from stackshot.web import all_boards as _all_boards
 from stackshot.web import all_boards_view as _view
 from stackshot.web import landing_live as _live
+from stackshot.web import live as _push
 from stackshot.web import legacy_redirect as _legacy
 from stackshot.web import ui as _ui
 from stackshot.web.ui import brief_assets as _brief, explain as _xp
@@ -247,6 +248,8 @@ async def root(request: Request) -> Response:
     scope = asked(request, boards)
     if scope is None:
         return not_found()
+    if _push.wanted(request):
+        return _stream(request, closed=False)
     if "canvas" in request.query_params and "sent" not in request.query_params:      # a canvas opened in the shell: its bar and its one frame, no list of boards
         return canvas_view(request, scope)
     ids = {n: i for i, n in (_door_members.board_ids_of(who) or ())}
@@ -258,6 +261,33 @@ async def root(request: Request) -> Response:
 def _fresh(request: Request) -> bool:
     """The page's script has sent an answer (web/landing_live.py, ui/brief_assets.py): another board may have recorded it, which this server's kept reads do not show."""
     return request.headers.get("x-stackshot-fresh") == "1"
+
+
+def _stream(request: Request, closed: bool) -> Response:
+    """The landing page's stream (web/landing_live.py): the fingerprint of the page this person would be drawn now, and the panel's state."""
+    async def look():
+        from stackshot.web.routes import board_pages as _bp
+        who = _signin._ui_signed_address(request)
+        if not who or not _door_members.listed(who):
+            return None
+        boards = _door_members.boards_of(who) or ()
+        scope = asked(request, boards)
+        if scope is None:
+            return None
+        member = bool(_signin._ui_email(request))
+        at = request.query_params.get("page", "") if closed else ""
+        number = int(at) if len(scope or boards) == 1 and at.isdecimal() and len(at) < 9 else 1
+        ids = {n: i for i, n in (_door_members.board_ids_of(who) or ())}
+
+        async def drawn():
+            reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, number) if boards else None
+            return _live.version(page(boards, member=member, reads=reads, scope=scope, closed=closed))
+
+        v = await _push.shared(("landing", who, member, scope, closed, number, _i18n.current()), _live.LOOK_S, drawn)
+        key, extra = await _bp.panel_state(request)
+        return (v, key), {"v": v, **extra}
+
+    return _push.stream(look)
 
 
 async def closed_review(request: Request) -> Response:
@@ -275,6 +305,8 @@ async def closed_review(request: Request) -> Response:
     if scope is None or not shown:
         return not_found()
     ids = {n: i for i, n in (_door_members.board_ids_of(who) or ())}
+    if _push.wanted(request):
+        return _stream(request, closed=True)
     at = request.query_params.get("page", "")      # one board's Last 14 days rows are paged (`?page=2` for a person of one board, `?board=a&page=2`), home_rows.CLOSED_ROWS to a page); a combination shows each board's first
     reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, int(at) if len(shown) == 1 and at.isdecimal() and len(at) < 9 else 1, fresh=_fresh(request))
     drawn = await run_in_threadpool(page, boards, member=bool(_signin._ui_email(request)), reads=reads, scope=scope, closed=True)

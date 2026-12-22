@@ -372,15 +372,16 @@ class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
 {_LACT_JS}
 var NET=new RegExp({json.dumps(_NET_ERR)},'i');
 var gone=false;document.addEventListener('stackshot:signedout',function(){{gone=true}});
-function rcv(){{if(gone{'' if _viewer_is_admin() else '||true'})return;fetch('{PREFIX}/receivers.json',{{cache:'no-store'}}).then(function(r){{if(r.status===401)gone=true;return r.ok?r.json():null}}).then(function(d){{if(!d)return;
+function rcv(){{if(gone{'' if _viewer_is_admin() else '||true'})return;fetch('{PREFIX}/receivers.json',{{cache:'no-store'}}).then(function(r){{if(r.status===401)gone=true;return r.ok?r.json():null}}).then(rap).catch(function(){{}})}}
+function rap(d){{if(!d)return;
 document.querySelectorAll('[data-rcv]').forEach(function(c){{var v=d[c.getAttribute('data-rcv')];if(!v)return;
 var raw=String(v.error||(v.ok?'healthy':'down')).slice(0,500),k=v.ok?'ok':NET.test(raw)?'warn':'bad';
 ['ok','warn','bad'].forEach(function(x){{c.classList.toggle(x,x===k)}});c.title=SST('js.rcv.title',{{raw:raw,checked:v.checked,tz:'{_cfg.tz_abbr()}'}});
 var h=c.querySelector('.st');if(h){{h.className='lbl st '+k;h.title=raw;h.textContent=SST(k==='ok'?'js.rcv.ok':k==='warn'?'js.rcv.warn':'js.rcv.bad')}}
 if(v.ok&&+v.stale>0){{var sw=SST('js.rcv.stale',{{age:dur(+v.stale)}}),sn=String(v.stale_note||sw);c.classList.remove('ok','bad');c.classList.add('warn');c.title=SST('js.rcv.title',{{raw:sn,checked:v.checked,tz:'{_cfg.tz_abbr()}'}});if(h){{h.className='lbl st warn';h.title=sn;h.textContent=sw}}}}
 var t=c.querySelector('[data-ts]');if(t&&v.ts){{t.setAttribute('data-ts',v.ts);t.setAttribute('data-tip',v.checked+' {_cfg.tz_abbr()}')}}
-var y=c.querySelector('.rtype');if(y&&v.type)y.textContent=v.type}});tick()}}).catch(function(){{}})}}
-rcv();setInterval(rcv,60000);document.addEventListener('stackshot:swapped',function(){{tick();rcv()}});}})();
+var y=c.querySelector('.rtype');if(y&&v.type)y.textContent=v.type}});tick()}}
+rcv();document.addEventListener('stackshot:live',function(e){{rap(e.detail.rcv)}});document.addEventListener('stackshot:swapped',function(){{tick();rcv()}});}})();
 {_AUDIT_JS}
 {_FORYOU_JS if _SHOW_FOR_YOU else ''}
 {_LIVE_JS}
