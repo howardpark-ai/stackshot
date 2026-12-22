@@ -7,7 +7,7 @@
     mirror(record, read)   what a board's record save does (projects/projects.py write_atomic): that board's rows are made what its record gives, in one transaction
 
 The backfill (tools/registry_agents_backfill.py) takes every board at once and refuses as a whole on any conflict. The mirror takes one board and never touches a row another board holds: a name another
-board holds, or one the record lists on two projects, is left as the table has it. A name that leaves this board's record goes to the one other board whose record lists it (that board's own save left it
+board holds, or one the record lists on two projects, is left as the table has it. A record with no project entries changes nothing. A name that leaves this board's record goes to the one other board whose record lists it (that board's own save left it
 alone while this one held the row). It never raises and never holds the save longer than WAIT_SECONDS. A name left as it is, and a failure, is one log line and one `registry_agents_mirror` line in the
 access log (core/access_log.py), and `python -m stackshot.tools.registry_agents_backfill --apply` repairs the table.
 """
@@ -157,13 +157,16 @@ def sync_board(conn, board: str, record: Path, read: Callable[[Path], dict]) -> 
         return []
     with conn.transaction():
         conn.execute("SELECT 1 FROM registry_state WHERE id = 1 FOR UPDATE")
-        agents = agents_of(read(record))
+        entries = read(record)
+        agents = agents_of(entries)
         current = rows_of(conn)
         boards = {n for n, in conn.execute("SELECT name FROM boards").fetchall()}
         if board not in boards:
             if agents:
                 raise _store.NotReady(f"board {board!r} has no row in `boards`")
             return []
+        if not entries:                         # a lost record file, then a save that only mints ids: not the removal of every agent
+            return ["the record has no project entries, so no row is deleted"] if any(b == board for b, _i in current.values()) else []
         elsewhere = {n.lower() for n, (b, _i) in current.items() if b != board}
         listed = [n.lower() for n, _i in agents]
         skip = elsewhere | {n.lower() for n, _i in agents if listed.count(n.lower()) > 1 or n != n.strip() or not n}

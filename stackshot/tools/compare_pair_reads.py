@@ -54,15 +54,23 @@ def ensure_env(script: str = __file__) -> None:
     os.execve(uv, [uv, "run", "--locked", "--project", str(HERE), "--only-group", "tests", "python", str(Path(script).resolve()), *sys.argv[1:]], env)
 
 
+def without_registry_database(text: str) -> str:
+    """The config text less its [registry_database] table: a record save on a copy must not reach the live rows."""
+    text = re.sub(r"(?ms)^[ \t]*\[[ \t]*registry_database[ \t]*\].*?(?=^[ \t]*\[|\Z)", "", text)
+    if "registry_database" in tomllib.loads(text):
+        raise SystemExit("the [registry_database] settings could not be taken out of the config's copy: write them as a [registry_database] table")
+    return text
+
+
 def scratch_config(text: str, root: Path) -> str:
-    """The live config text with every path of [paths] inside `root`, git and GitHub sync off. Only the keys are rewritten; every rule, label and setting stays as the live config has it."""
+    """The live config text with every path of [paths] inside `root`, git and GitHub sync off, no registry database. Only those are changed; every rule, label and setting stays as the live config has it."""
     for key, rel in PATH_KEYS.items():
         text, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{root}/{rel}"', text, count=1)
         if n != 1:
             raise SystemExit(f"compare_pair_reads: [paths] {key} not found in {LIVE_CONFIG}")
     text = re.sub(r"(?m)^git = true", "git = false", text)
     text = re.sub(r"(?m)^sync = true", "sync = false", text, count=1)
-    return text
+    return without_registry_database(text)
 
 
 def make_scratch(store: Path, brain: Path | None) -> Path:

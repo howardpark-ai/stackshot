@@ -77,7 +77,7 @@ def paths_of(toml: str) -> dict[str, str]:
 
 
 def throwaway_config(toml: str, tmp: Path, store: Path) -> str:
-    """The config text with every [paths] folder moved under `tmp` (the store to the copy `store`): the server imported on it can touch nothing of the instance's."""
+    """The config text with every [paths] folder moved under `tmp` (the store to the copy `store`) and no registry database: the server imported on it can touch nothing of the instance's."""
     sect = ""
     out = []
     for ln in toml.splitlines():
@@ -89,7 +89,8 @@ def throwaway_config(toml: str, tmp: Path, store: Path) -> str:
             val = str(store) if k.group(1) == "store" else str(tmp) if k.group(1) == "repo" else str(tmp / k.group(1))     # the store lies inside the repo folder, as publish.py requires
             ln = f'{k.group(1)} = "{val}"'
         out.append(ln)
-    return "\n".join(out) + "\n"
+    from stackshot.tools.compare_pair_reads import without_registry_database  # noqa: PLC0415
+    return without_registry_database("\n".join(out) + "\n")
 
 
 def run(a: argparse.Namespace) -> dict:
