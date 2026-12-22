@@ -6,8 +6,9 @@ File `<paths.state>/agent-keys.json`, mode 0600, written whole to a temporary fi
 
     {"schema": 1, "keys": {"<name>": {"agent": "<name>", "board": "<board>", "created": <epoch seconds>, "machine": "<host>", "session": "<permanent id>", "sha256": "<hex of sha256(key)>"}}}
 
-`session` is the session that goes by the name when the key is issued, by the sessions registry; it is left out when the registry holds no live session of that name yet. A name can be given up and taken by another session: the
-key then belongs to nobody (`_moved`), so the session that had it never signs in as the one that has it now. A key with no `session` goes by the name alone.
+`session` is the session the key was issued to: the id the launcher sends with the issue, else the session that goes by the name then, by the sessions registry, and left out when the registry holds no live session of that name.
+The registry is published behind the launcher, so a sent id it does not hold yet is a new session. A name can be given up and taken by another session: once the registry holds the key's session and gives the name to another, the key
+belongs to nobody (`_moved`), so the session that had it never signs in as the one that has it now. A key with no `session` goes by the name alone.
 
 A key is `PREFIX` plus `secrets.token_urlsafe(32)` (256 random bits), so a plain sha256 is enough and the prefix lets a scan find a leaked key. The key text exists in the caller of `issue` and nowhere else: not in this
 file, not in a log, not in an error text. A second `issue` for the same agent replaces the first (the old key stops working at once); `revoke` removes the entry. Keys never expire by time.
@@ -37,6 +38,7 @@ SCHEMA = 1
 PREFIX = "ssk_"               # a key starts with this: a leaked one is found by a scan for it
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,60}")     # the shape of a session name (an agent's written name)
 _LOCK = threading.Lock()
+_SESSION = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")      # a permanent session id
 
 
 class StoreError(Exception):
@@ -155,17 +157,18 @@ def _session_now(name: str) -> str:
 
 
 def _moved(entry: dict[str, Any]) -> bool:
-    """Whether the name of the entry is another session's now than the one its key was issued to. A registry that cannot tell is no."""
+    """Whether the name of the entry is another session's now than the one its key was issued to. A registry that cannot tell is no, and so is one that does not hold the key's session (not published yet)."""
     sid = entry.get("session")
-    return bool(sid) and _sr.resolve(entry["agent"]) not in (None, sid)
+    return bool(sid) and _sr.is_perm_id(sid) and _sr.resolve(entry["agent"]) not in (None, sid)
 
 
-def issue(agent: str, *, board: str | None = None, machine: str | None = None) -> str:
-    """A new key for `agent`, returned once; only its hash is stored. Any earlier key of the agent stops working. Raises StoreError."""
+def issue(agent: str, *, board: str | None = None, machine: str | None = None, session: str | None = None) -> str:
+    """A new key for `agent`, returned once; only its hash is stored. Any earlier key of the agent stops working. `session` is the permanent id of the session it is for; a text that is none is ignored. Raises StoreError."""
     name = _check_name(agent)
     key = PREFIX + secrets.token_urlsafe(32)
     entry = {"agent": name, "board": board or board_name(), "created": round(time.time(), 3), "machine": machine or socket.gethostname(), "sha256": hash_key(key)}
-    if sid := _session_now(name):
+    sent = (session or "").strip().lower()
+    if sid := sent if _SESSION.fullmatch(sent) else _session_now(name):
         entry["session"] = sid
     with _Locked():
         keys = _load()
