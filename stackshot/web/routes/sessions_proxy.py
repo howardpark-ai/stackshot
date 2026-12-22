@@ -55,6 +55,7 @@ from stackshot.core import members as _members
 from stackshot.core import readonly as _ro
 from stackshot.core import sessions_proxy_config as _conf
 from stackshot.web import sala_owner as _sala
+from stackshot.web.auth import render_cookie as _render
 from stackshot.web.auth import signin as _signin
 
 PREFIX = "/sessions"
@@ -146,9 +147,9 @@ def _new_address(request: Request, path: str) -> str:
 
 
 async def chat_first(request: Request) -> Response | None:
-    """The 302 to `/chat` for an owner who opens this address (`/`, no query) in a browser while chat_at_root is on, else None and the root answers as ever. A frame or a script (the manager's `/board` shows the
-    board in one) and a link on a page of this origin (the board's own links to `/`) get the board; so does anyone who could not open `/chat`: not the owner, a standby copy, no usable key."""
-    if not chat_at_root() or request.url.path != "/" or request.url.query or request.scope.get("board_own_address") or _ro.is_read_only():
+    """The 302 to `/chat` for an owner who opens this address (`/`, no query) in a browser while chat_at_root is on, else None and the root answers as ever. A frame or a script's fetch() (the manager's `/board` shows the
+    board in one) and a link on a page of this origin (the board's own links to `/`) get the board; so does anyone who could not open `/chat`: not the owner, the read-only render cookie (it reads pages only), a standby copy, no usable key."""
+    if not chat_at_root() or request.url.path != "/" or request.url.query or request.scope.get("board_own_address") or request.scope.get(_render.MARK) or _ro.is_read_only():
         return None
     if not (_signin._ui_is_navigation(request) and _signin._ui_opened_as_page(request)) or request.headers.get("sec-fetch-site") == "same-origin":
         return None

@@ -636,6 +636,21 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         _sp._ro.is_read_only = _orig_ro3
     check("on: on a standby copy / stays the board", r.status_code == 200, (r.status_code, r.headers.get("location")))
 
+    # the read-only render cookie (web/auth/render_cookie.py) is signed in as the owner but may read pages only, and /chat is none of them: / stays the board for it. The headers are tools/live_guard.py's own
+    from stackshot.web.auth import render_cookie as _rc
+    _home, os.environ["HOME"] = os.environ.get("HOME"), str(T / "home")      # `issue` writes the cookie under ~/.config/stackshot
+    try:
+        rid, _, cookie_path = _rc.issue()
+    finally:
+        os.environ.pop("HOME") if _home is None else os.environ.update(HOME=_home)
+    LIVE = {"cookie": cookie_path.read_text(encoding="utf-8").strip(), "sec-fetch-mode": "navigate", "accept": "text/html,application/json"}
+    for flag in (False, True):
+        _cfg.CFG["sessions_proxy"] = {**TABLE, "chat_at_root": flag}
+        for method in ("GET", "HEAD"):
+            r, got = req(method, "/", headers=LIVE)
+            check(f"chat_at_root {'on' if flag else 'off'}: {method} / with the render cookie is the board, not a redirect", r.status_code == 200 and "location" not in r.headers and not got, (r.status_code, r.headers.get("location"), got))
+    check("the render cookie used is this board's own", _rc.standing(rid, time.time()) == "", _rc.standing(rid, time.time()))
+
     # a board that has an address of its own: /<name>/ stays its home, the pages answer under it, and with the switch off the words are other boards' names as before
     from stackshot.web import app as _webapp
     named = TestClient(_webapp.BoardAddress(app, "/xyz"), base_url=BOARD, raise_server_exceptions=False)
