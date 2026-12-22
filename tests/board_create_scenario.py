@@ -258,6 +258,25 @@ def part_run():
     own = tomllib.loads(OWNER_CFG.read_text()); own["frontdoor"]["backends"] = [{"name": "team-brain", "kind": "brain", "url": "http://127.0.0.1:8099/mcp", "token_file": f"{T}/tb", "board": "main"}]
     text, _rules = cli.board_files(plan, bc.Request("lab", ("alice@example.com",), 8051, "", 0), own, str(MEMBERS))
     check("run: the front door's other brains are named too, from its one backend list", tomllib.loads(text)["behind_frontdoor"]["brains"] == ["lab-brain", "team-brain"], text[-900:])
+    from stackshot.core import sala_app_config as app
+    own = tomllib.loads(OWNER_CFG.read_text())
+    own["members"] = [{"name": "Alice", "emails": ["alice@example.com"]}]
+    own["sessions_proxy"] = {"url": "https://127.0.0.1:8445", "host": "sessions.example.test", "key_file": f"{T}/proxy.key"}
+    own["sala_app"] = {"origins": ["https://app.example.test"]}
+
+    def made(cfg_, *who):
+        return cli.board_files(plan, bc.Request("lab", who, 8051, "", 0), cfg_, str(MEMBERS))[0]
+
+    got = tomllib.loads(made(own, "alice@example.com"))
+    check("app: a new board of this board's admin gets both tables and the app can send from it", app.settings(got).enabled and app.settings(got).origins == ("https://app.example.test",)
+          and got.get("sessions_proxy") == own["sessions_proxy"] and got.get("sala_app") == own["sala_app"], (got.get("sessions_proxy"), got.get("sala_app")))
+    other = tomllib.loads(made(own, "alice@example.com", "bob@example.com"))
+    check("app: a board with a member who is no admin here gets neither table", "sessions_proxy" not in other and "sala_app" not in other, (other.get("sessions_proxy"), other.get("sala_app")))
+    lone = {k: v for k, v in own.items() if k != "sessions_proxy"}
+    e = raised(made, lone, "alice@example.com")
+    check("app: [sala_app] without a usable [sessions_proxy] is refused", isinstance(e, bc.CreateError) and "[sessions_proxy]" in str(e), e)
+    none_ = tomllib.loads(made({k: v for k, v in own.items() if k != "sala_app"}, "alice@example.com"))
+    check("app: with no [sala_app] on this board a new board gets neither table", "sessions_proxy" not in none_ and "sala_app" not in none_, none_.get("sessions_proxy"))
     check("run: the brain's address has no password and the cap is unset", cfg["brain_db"]["url"] == fake.address(login, login) and pw not in (home / "stackshot.toml").read_text()
           and "spend_cap_usd_per_day" not in cfg["brain_db"] and "# spend_cap_usd_per_day" in (home / "stackshot.toml").read_text(), cfg["brain_db"])
     git = subprocess.run(["git", "-C", str(home / "data"), "log", "--format=%s"], capture_output=True, text=True)

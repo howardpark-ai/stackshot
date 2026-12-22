@@ -525,6 +525,25 @@ def cmd_setup(a: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------- board-create
+def app_tables(owner_cfg: dict, members: tuple[str, ...]) -> str:
+    """The text of the creating board's [sessions_proxy] and [sala_app] for a new board's config, so the app can send from it (web/app_origin.py needs both). "" when this board has no
+    [sala_app]. They also open the sessions manager's pages to the new board's admin, so a board with a member who is no admin of this one gets a comment instead. A [sala_app] that is
+    off for want of a usable [sessions_proxy] is refused."""
+    from stackshot.core import board_create as bc
+    from stackshot.core import members as people_of
+    from stackshot.core import sala_app_config as app
+    if owner_cfg.get("sala_app") is None:
+        return ""
+    if not app.settings(owner_cfg).enabled:
+        raise bc.CreateError("this config has [sala_app] but no usable [sessions_proxy], so the app cannot send from it or from a board copied from it: set [sessions_proxy] url and host first")
+    people = people_of.build(owner_cfg)
+    mine = {e.casefold() for p in ([p for p in people if p.admin] or people[:1]) for e in p.emails}
+    if not all(m.casefold() in mine for m in members):
+        return ("\n# No [sessions_proxy] or [sala_app]: they open the sessions manager to this board's admin, and a member here is no admin of the board that made this one.\n"
+                "# The app cannot send from this board until both tables are added by hand.\n")
+    return "".join(f"\n[{name}]\n" + "".join(f"{key} = {toml_str(value)}\n" for key, value in owner_cfg[name].items()) for name in ("sessions_proxy", "sala_app"))
+
+
 def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str]:
     """(the new board's config text, its RULES.md): the example patched for this board, then the tables of a board behind the front door."""
     inst = owner_cfg.get("instance") or {}
@@ -572,6 +591,7 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
              f"url = {toml_str(plan.address)}\npassword_file = {toml_str(str(plan.home / 'secrets' / 'brain-db.password'))}\n"
              f"serve_port = {req.brain}                            # the port of this board's own gbrain (stackshot-brain-{plan.name}.service)\n"
              "# spend_cap_usd_per_day =                          # unset = the brain's model steps are refused; set it (10 = ten dollars a day, KST day) to turn the cap on\n"))
+    t += app_tables(owner_cfg, req.members)
     tomllib.loads(t)                                         # never write a file the code cannot read
     rules = RULES_MD.format(title=f"stackshot: {plan.name}", owner=owner, tz=tzname, pages=str(data / "pages"), prefixes="`[todo] `", max_lines=8, line_max=120)
     return t, rules

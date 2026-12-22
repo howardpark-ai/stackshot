@@ -183,6 +183,9 @@ try:
         _cfg.CFG["sala_app"] = LISTED; _cfg.CFG.pop("sessions_proxy", None)
         r, did = answers_call(origin=APP_ORIGIN, app=GOOD_ADMIN)
         check("(8) origins listed but the relay has no address ([sessions_proxy] unset): the app's Origin is a 403", r.status_code == 403 and not did, r.status_code)
+        _cfg.CFG.pop("sala_app", None)
+        r, did = answers_call(origin=APP_ORIGIN, app=GOOD_ADMIN)
+        check("(8) neither [sessions_proxy] nor [sala_app]: the app's Origin is a 403", r.status_code == 403 and not did, r.status_code)
 finally:
     _sala.verify = _was_verify
     for k, v in _was_cfg.items():
