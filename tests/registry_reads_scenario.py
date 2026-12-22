@@ -268,6 +268,8 @@ Skipped, with the reason printed, where there are no Postgres server binaries (i
     CONFIG.write_text(f'[paths]\nstate = "{STATE}"\n\n[registry_database]\nhost = "{SOCK}"\nport = {PORT}\npassword_file = "{PWFILE}"\n', encoding="utf-8")
     os.environ["STACKSHOT_CONFIG"] = str(CONFIG)
     os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()
+    (T / "home/.config/stackshot/boards/side").mkdir(parents=True)      # the board's own config says its kind: an import records none it cannot read
+    (T / "home/.config/stackshot/boards/side/stackshot.toml").write_text('[board]\nkind = "shared"\n', encoding="utf-8")
 
     from stackshot.core import config as cfgmod, frontdoor_files as ffiles, invites as inv, registry_snapshot as snap
     from stackshot.registry import exchange, reader as rreader

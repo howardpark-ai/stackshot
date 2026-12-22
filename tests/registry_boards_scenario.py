@@ -151,12 +151,12 @@ try:
         said = str(e)
     check("and its refusal says to run the backfill", "registry_boards_backfill" in said and version() == 3, said)
 
-    with admin("registry") as c:        # a write between 0003 and the backfill (links with no kind) works and names every board
+    with admin("registry") as c:        # a write between 0003 and the backfill (links with no kind) works and records no kind
         with c.transaction(force_rollback=True):
             store.Writer(c, 3, kinds=lambda: {"bea-home": "personal"}).put_members(list(pairs_now.items()))
-            got = c.execute("SELECT m.name, mb.board, mb.kind, mb.role FROM member_boards mb JOIN members m ON m.id = mb.member_id ORDER BY m.ord, mb.ord").fetchall()
-            check("a writer between 0003 and the backfill gives each link a kind and the first listed member of a board its ownership",
-                  ("Ada", "main", "shared", "owner") in got and ("Bea", "dev", "shared", "member") in got and ("Bea", "bea-home", "personal", "owner") in got, got)
+            got = c.execute("SELECT kind, role FROM member_boards").fetchall()
+            check("a writer between 0003 and the backfill gives no link a kind or an ownership and adds no board row",
+                  got == [(None, "member")] * 6 and c.execute("SELECT count(*) FROM boards").fetchone()[0] == 0, got)
 
     # ---------------------------------------------------------------- the backfill, clean
     board_config("solo", "personal"); board_config("ghost", "shared")
@@ -230,9 +230,9 @@ try:
     r2 = read()
     check("a new member of a shared board is a member, and a new board takes its kind from the config's answer and its only user as owner", r2.roles[("Cy", "dev")] == "member" and r2.roles[("Ada", "dev")] == "owner"
           and r2.kinds["cy-home"] == "personal" and r2.roles[("Cy", "cy-home")] == "owner", (r2.kinds, r2.roles))
-    put(r2.members + [("Di", {"boards": ["club"]}), ("Ed", {"boards": ["club"]})])
+    put(r2.members + [("Di", {"boards": ["club"]}), ("Ed", {"boards": ["club"]})], kinds={"club": "shared"})
     r3 = read()
-    check("a new shared board with no config is shared and its first listed member is its owner", r3.kinds["club"] == "shared" and r3.roles[("Di", "club")] == "owner" and r3.roles[("Ed", "club")] == "member", (r3.kinds, r3.roles))
+    check("a new shared board is shared and its first listed member is its owner", r3.kinds["club"] == "shared" and r3.roles[("Di", "club")] == "owner" and r3.roles[("Ed", "club")] == "member", (r3.kinds, r3.roles))
     snapshot = sql("SELECT * FROM member_boards ORDER BY 1, 2")
 
     def refuses(pairs, word):
@@ -383,6 +383,9 @@ else:
         r = subprocess.run([sys.executable, "-c", WRITE, json.dumps({"members": members, "addresses": addresses})], capture_output=True, text=True, timeout=120,
                            env={**ENV, "STACKSHOT_CONFIG": str(config), "PYTHONPATH": STACK})
         return r.stdout.strip() or "crashed: " + r.stderr[-500:]
+    def front_backfill(*argv):       # the backfill asks the front door's config what kind the home instance is, as at release
+        r = subprocess.run([sys.executable, "-m", "stackshot.tools.registry_boards_backfill", *argv], capture_output=True, text=True, timeout=120, env={**ENV, "STACKSHOT_CONFIG": str(FRONT[1]), "PYTHONPATH": STACK})
+        return r.returncode, r.stdout, r.stderr
     def held():
         return (kinds_roles(), sql("SELECT name, kind FROM boards ORDER BY name"), sql("SELECT board, address FROM board_addresses ORDER BY board"))
     def members_now():
@@ -440,9 +443,9 @@ else:
             said = write(config, pairs, {"main": "main-room", "team": "team-room"})
             results.append((said, held()))
         check(f"{variant}: every config's write gives the same rows before the backfill", results[0][0] == "ok" and all(r == results[0] for r in results), results)
-        rc, out, err = run_backfill()
+        rc, out, err = front_backfill()
         check(f"{variant}: the dry run is all zeros after those writes", rc == 0 and "unmapped 0, personal boards with other than one user 0, users with other than one personal board 0" in out, (rc, out, err))
-        rc, out, err = run_backfill("--apply")
+        rc, out, err = front_backfill("--apply")
         check(f"{variant}: the backfill applies", rc == 0, (rc, out, err))
         want = {("Ada", "main", "personal", "owner"), ("Ada", "team", "shared", "owner"), ("Bea", "team", "shared", "member"), ("Bea", second, "personal", "owner")}
         check(f"{variant}: kinds and roles are the ones expected", want <= set(kinds_roles()), kinds_roles())

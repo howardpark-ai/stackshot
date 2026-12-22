@@ -17,8 +17,9 @@ The data shape. A registry is `Registry(members, addresses)`:
 
 Boards and roles (schema 3, stage 8). From migration 0003 on, `boards` holds each board's kind ("personal" or "shared") and each member_boards row its kind and role ("owner" or "member"). `Registry.kinds`
 ({board: kind}) and `Registry.roles` ({(member, board): role}) carry them; the files hold neither, so the comparison with the files (exchange.py) is still about what the files hold. A write keeps the roles the
-rows had and the kind a board has; a board the registry does not know yet takes the kind its own config gives (`plan_boards`), and "shared" when no config says. A shared board with members always has an owner (a new
+rows had and the kind a board has; a board the registry does not know yet takes the kind its own config gives (`plan_boards`), and is refused when no config says. A shared board with members always has an owner (a new
 board's first listed member is it), a personal board has one user and a user has one personal board: a change that breaks one of them raises `RuleRefused`, whose text is plain, before a row is written.
+Until the backfill has run (a link with no kind, `backfilled`) the writer asks no config: a board with no `boards` row gets no kind, no role and no row, and no rule, so the same write gives the same rows under any board's config.
 Below schema 3 the writer works as it did.
 
 A write replaces the half it touches whole (delete, then insert in the new order), so the rows are what the caller passed, in its order, and never a merge. The driver is imported at the call
@@ -108,11 +109,11 @@ def boards_of(conn) -> tuple[dict[str, str], dict[tuple[str, str], str]]:
 
 
 def config_kinds() -> dict[str, str]:
-    """{board: kind} from the boards' own configs and the home instance's (`personal_boards.kinds_in`): the fallback for a board the registry does not know. Empty when the config cannot be read."""
+    """{board: kind} from the boards' own configs and the home instance's (`personal_boards.kinds_in`): the answer for a board the registry does not know. Empty when the config cannot be read."""
     try:
         from stackshot.core import boards as _boards, config as _cfg, personal_boards as _pb
         return dict(_pb.kinds_in(str(_boards.boards_dir()), _cfg.CFG))
-    except Exception:       # noqa: BLE001  (no config, no boards folder: the board is then "shared", the kind that is never trusted with a person's accounts)
+    except Exception:       # noqa: BLE001  (no config, no boards folder: the kind is then not known, and `new_kind` refuses)
         return {}
 
 
@@ -125,10 +126,24 @@ def brain_stem(name: str) -> str | None:
     return name[:-len(BRAIN)] if name.endswith(BRAIN) and len(name) > len(BRAIN) else None
 
 
-def plan_boards(pairs: Pairs, known: dict[str, str], config: Callable[[], dict[str, str]], roles: dict[tuple[str, str], str], had: set[str]) -> tuple[dict[str, str], dict[tuple[str, str], str]]:
+def backfilled(conn) -> bool:
+    """Whether every link the registry holds has its kind: False on the rows migration 0003 leaves until tools/registry_boards_backfill.py --apply has written them."""
+    return conn.execute("SELECT 1 FROM member_boards WHERE kind IS NULL LIMIT 1").fetchone() is None
+
+
+def new_kind(board: str, config: dict[str, str]) -> str:
+    """The kind of a board `boards` does not hold, from the boards' configs; `RuleRefused` when none says it, since a row once written is never rewritten by a later write."""
+    kind = config.get(board) or config.get(brain_stem(board) or board)
+    if kind is None:
+        raise RuleRefused(f"the kind of board {board!r} is not known here: the registry has no row for it and no board config says it")
+    return kind
+
+
+def plan_boards(pairs: Pairs, known: dict[str, str], config: Callable[[], dict[str, str]], roles: dict[tuple[str, str], str], had: set[str], filled: bool = True) -> tuple[dict[str, str], dict[tuple[str, str], str]]:
     """({board: kind}, {(member, board): role}) for the boards `pairs` list, or `RuleRefused`.
 
-    kind: the one `known` (the registry's) holds, else the one `config()` gives, else "shared". role: a personal board's one user is its owner; on a shared board a link keeps the role it had (`roles`),
+    kind: the one `known` (the registry's) holds, else `new_kind` of what `config()` gives. Before the backfill (`filled` False) no config is asked, because the same write must give the same rows
+    whatever board's config the writer runs under: a board with no row then gets no kind, no entry here and no rule. role: a personal board's one user is its owner; on a shared board a link keeps the role it had (`roles`),
     a new link is a member, and a board that had no members before (`had` lists the boards that had some) takes its first listed member as owner. A board that had members and would be left with none of
     them an owner is refused, as is a personal board with two users, its brain access held by anyone but its user, and a user with two personal boards."""
     users: dict[str, list[str]] = {}
@@ -140,18 +155,22 @@ def plan_boards(pairs: Pairs, known: dict[str, str], config: Callable[[], dict[s
     cfg_kinds: dict[str, str] | None = None
     personal: dict[str, list[str]] = {}
 
-    def kind_of(b: str) -> str:
+    def kind_of(b: str) -> str | None:
         nonlocal cfg_kinds
         if b in known:
             return known[b]
+        if not filled:
+            return None
         if cfg_kinds is None:
             cfg_kinds = config()
-        return cfg_kinds.get(b, "shared")
+        return new_kind(b, cfg_kinds)
 
     for b in sorted(users, key=lambda x: brain_stem(x) is not None):        # boards first, then their brains
         who = users[b]
         stem = brain_stem(b)
         k = known.get(b) or (kinds[stem] if stem in kinds else kind_of(stem if stem else b))
+        if k is None:
+            continue
         kinds[b] = k
         if k == "personal":
             if stem is None and len(who) > 1:
@@ -197,7 +216,7 @@ class Writer:
         roles: dict[tuple[str, str], str] = {}
         if self.version >= BOARDS_SCHEMA:
             known, had_roles = boards_of(c)
-            kinds, roles = plan_boards(pairs, known, self.kinds, had_roles, {b for _n, b in had_roles})
+            kinds, roles = plan_boards(pairs, known, self.kinds, had_roles, {b for _n, b in had_roles}, backfilled(c))
             for b, k in kinds.items():
                 c.execute("INSERT INTO boards (name, kind) VALUES (%s, %s) ON CONFLICT (name) DO NOTHING", (b, k))      # a board row is never deleted: addresses and links refer to it
         c.execute("DELETE FROM members")                                # the three lists go with it (ON DELETE CASCADE)
@@ -207,18 +226,17 @@ class Writer:
             for table, col, vals in (("member_boards", "board", boards), ("member_aliases", "alias", aliases), ("member_emails", "email", emails)):
                 for i, v in enumerate(vals):
                     if table == "member_boards" and self.version >= BOARDS_SCHEMA:
-                        c.execute("INSERT INTO member_boards (member_id, board, ord, kind, role) VALUES (%s, %s, %s, %s, %s)", (mid, v, i, kinds[v], roles[(name, v)]))
+                        c.execute("INSERT INTO member_boards (member_id, board, ord, kind, role) VALUES (%s, %s, %s, %s, %s)", (mid, v, i, kinds.get(v), roles.get((name, v), "member")))
                     else:
                         c.execute(f"INSERT INTO {table} (member_id, {col}, ord) VALUES (%s, %s, %s)", (mid, v, i))
 
     def put_addresses(self, addresses: dict[str, str]) -> None:
-        if self.version >= BOARDS_SCHEMA:
-            known = {n: k for n, k in self.conn.execute("SELECT name, kind FROM boards").fetchall()}
-            fallback = None
-            for board in sorted(addresses):
-                if board not in known:
-                    fallback = self.kinds() if fallback is None else fallback
-                    self.conn.execute("INSERT INTO boards (name, kind) VALUES (%s, %s) ON CONFLICT (name) DO NOTHING", (board, fallback.get(board, "shared")))
+        if self.version >= BOARDS_SCHEMA and backfilled(self.conn):
+            known = {n for n, in self.conn.execute("SELECT name FROM boards").fetchall()}
+            if new := sorted(set(addresses) - known):
+                config = self.kinds()
+                for board in new:
+                    self.conn.execute("INSERT INTO boards (name, kind) VALUES (%s, %s)", (board, new_kind(board, config)))
         self.conn.execute("DELETE FROM board_addresses")
         for board, address in sorted(addresses.items()):
             self.conn.execute("INSERT INTO board_addresses (board, address) VALUES (%s, %s)", (board, address))
