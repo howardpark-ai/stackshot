@@ -215,13 +215,13 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&drag){e.pre
 # and keeps its label, and the card around the form (the home row, else the form) carries data-sending, which dims it. The .aerr line says Sending until the reply. The POST asks for JSON ({sent}, and for a home row {to}, the page the redirect would open);
 # on success the page opens there, on any failure the card, the label and the typed text come back as they were and the .aerr line says why.
 # No reply at all (no network, 29 s, a 5xx, a reply cut off) may follow a recorded answer: the line says that it may or may not have been recorded, never that nothing was sent (a second send is safe: web/send_once.py).
-# The 29 s give-up releases the form but keeps the request open: a save that comes back later is shown as saved, unless a newer send of the form is under way or done. With the pick, the text or the files changed since,
+# The 29 s give-up releases the form but keeps the request open: a save that comes back later is shown as saved, unless a newer send of the item, from a row or the panel, is under way or done. With the pick, the text or the files changed since,
 # the page stays where it is and the .aerr line says Sent.
 _ANSWER_JS = r"""<script>(function(){if(!window.fetch||!window.URLSearchParams)return;
 function pageScope(k){var q=new URLSearchParams(location.search),v=(q.has('sent')&&!/^\/projects\//.test(location.pathname)?q.getAll('scope'):q.getAll('board')).join(',');return /^[a-z0-9,-]+$/.test(v)?k+v:''}
 function btns(F,on){[].forEach.call(F.querySelectorAll('button'),function(b){b.disabled=!on})}
 function held(F){var p=F.querySelector('input[name=choice]:checked'),t=F.querySelector('textarea');return JSON.stringify([p?p.value:'',t?t.value:'',F._ids?F._ids():''])}
-var N={};      // sends per form address: a late reply counts only while its own send is the newest
+var N=window.ssSends||(window.ssSends={});      // sends per form address, the panel's counted too (ui/brief_assets.py post): a late reply counts only while its own send is the newest
 document.addEventListener('submit',function(ev){var F=ev.target,s=ev.submitter;if(!F||!F.matches||!F.matches('form.ianswer,form.hanswer')||ev.defaultPrevented||s===undefined)return;ev.preventDefault();if(F.hasAttribute('aria-busy'))return;
 var E=F.querySelector('.aerr'),S=s,L=s?s.innerHTML:'',C=F.closest('[id^="task-"]')||F,d=new FormData(F);if(s&&s.name)d.append(s.name,s.value);if(F._ids){var fi=F._ids();if(fi)d.append('files',fi)}
 btns(F,false);F.setAttribute('aria-busy','true');C.setAttribute('data-sending','');if(s){s.setAttribute('aria-busy','true')}if(E){E.textContent=SST('js.send.sending');E.hidden=false}      // the button keeps its label and width: the words are on the message line

@@ -292,10 +292,10 @@ function both(k){if(cur&&cur.k===k){var f=boxForm();if(f)put(k,f,false);notes()}
 // ---- sending
 function noticeOf(code,i){try{return JSON.parse(document.getElementById('sent-notes').getAttribute('data-notes'))[code][i]}catch(e){return i?code:''}}
 // no reply (in time, or at all) and a server that failed both leave it unknown whether the answer was recorded, and say so. The request stays open past the limit: a save that comes back
-// later goes to `late`, unless a newer send to the same address has started
-var POSTS={};
-function post(url,data,done,fail,late){var n=POSTS[url]=(POSTS[url]||0)+1,over=false,t=setTimeout(function(){end(fail,SST('js.brief.unsure'))},LIMIT);
-function end(fn,v){if(over){if(fn===done&&late&&POSTS[url]===n)late(v);return}over=true;clearTimeout(t);fn(v)}
+// later goes to `late`, unless a newer send of the item has started, from here or from a row (window.ssSends, counted per form address and shared with ui/render_js.py _ANSWER_JS)
+var SENDS=window.ssSends||(window.ssSends={});
+function post(url,data,done,fail,late){var n=SENDS[url]=(SENDS[url]||0)+1,over=false,t=setTimeout(function(){end(fail,SST('js.brief.unsure'))},LIMIT);
+function end(fn,v){if(over){if(fn===done&&late&&SENDS[url]===n)late(v);return}over=true;clearTimeout(t);fn(v)}
 fetch(url,{method:'POST',body:data,credentials:'same-origin',cache:'no-store',headers:{'Accept':'application/json'}})
 .then(function(r){return r.text().then(function(x){var j=null;try{j=JSON.parse(x)}catch(e){}
 if(r.ok&&j&&typeof j.sent==='string'&&j.sent)return end(done,j.sent);
@@ -309,7 +309,7 @@ var p=chosen(f),snap={c:p?p.value:'',l:p?label(p):'',t:noteOf(f),rec:(art.getAtt
 var d=entry(k);if(d.f&&d.f!==family(f))stash(d);d.t=snap.t;d.c=snap.c;d.l=p?label(p):'';d.r=refOf(f);d.f=d.c||d.t?family(f):'';d.s=Date.now();delete d.e;
 SENDING[k]={v:b?b.value:''};cur.n++;save();notes();lockAll();rowNote(k);
 post(f.getAttribute('action'),data,function(code){answered(k,code,snap)},function(why){delete SENDING[k];guard();lockAll();failure(k,why);if(cur&&cur.k===k)check()},
-function(code){if(SENDING[k])return;SENDING[k]={v:''};if(toast.getAttribute('data-k')===k)toast.hidden=true;if(cur&&cur.k===k)cur.n++;lockAll();answered(k,code,snap)})}      // the save came back after the give-up: shown as one in time is
+function(code){if(SENDING[k])return;SENDING[k]={v:''};if(toast&&toast.getAttribute('data-k')===k)toast.hidden=true;if(cur&&cur.k===k)cur.n++;lockAll();answered(k,code,snap)})}      // the save came back after the give-up: shown as one in time is
 // the board replied with a code: a code that recorded something ends the draft (what he typed meanwhile stays), any other keeps all of it. Then the item is read again.
 function answered(k,code,snap){var rec=snap.rec.indexOf(code)>=0,d=entry(k);delete d.s;
 if(rec){if(d.t===snap.t)d.t='';if(d.c===snap.c)d.c='';delete d.e;delete d.x;if(!d.c&&!d.t)d.f=''}
