@@ -11,10 +11,15 @@ The object it returns is shared with every other caller of the same file: a call
 
 `derived(name, files, token, build)` keeps what is worked out from several files (and from settings, the `token`) the same way: under the stamps of the files, so it is built again only when one was written. The same
 FRESH_NS rule decides what is kept (a coarse clock is the one assumption: a write always moves a file's time by more than FRESH_NS, or its size or inode), and a writer in this process may `drop` it at once.
+
+`read_json_dir(folder)` is for a folder of item files, which holds more files than MAX_FILES keeps and whose readers write into what they get. It keeps each file's parse as bytes (`marshal`), so every call hands out a
+new object the caller owns, under a stamp that also holds the change time (no program can set it back). It keeps one entry for each file the folder holds now: a removed file leaves at the next call.
 Standard library only: every layer may import it."""
 from __future__ import annotations
 
+import glob
 import json
+import marshal
 import os
 import threading
 import time
@@ -25,6 +30,7 @@ MAX_FILES = 2048                # the most files kept; past it the oldest keep g
 _LOCK = threading.Lock()
 _KEPT: dict[str, tuple[tuple[int, int, int], Any]] = {}
 _DERIVED: dict[Hashable, tuple[Hashable, tuple, Any]] = {}     # name -> (token, the files' stamps, the value built under them)
+_DIRS: dict[str, dict[str, tuple[tuple[int, int, int, int], bytes]]] = {}     # folder -> file -> (its stamp, its parse as marshal bytes)
 _GEN = [0]                                                     # counts the drops: a value built while one happened is not kept
 
 
@@ -54,6 +60,36 @@ def read_json(path: "str | os.PathLike[str]") -> Any:
                 _KEPT.pop(next(iter(_KEPT)), None)
             _KEPT[key] = (now, val)
     return val
+
+
+def read_json_dir(folder: "str | os.PathLike[str]") -> "list[tuple[str, Any]]":
+    """(path, parsed JSON) of each `*.json` file of a folder, hidden files left out, in the order of the sorted paths; a file that cannot be read or parsed is left out. Each value is the caller's own (see the
+    module text). A file written since the last call, by any process, is parsed again."""
+    key = os.fspath(folder)
+    with _LOCK:
+        kept = _DIRS.get(key, {})
+    keep: dict[str, tuple[tuple[int, int, int, int], bytes]] = {}
+    out: "list[tuple[str, Any]]" = []
+    for p in sorted(glob.glob(os.path.join(key, "*.json"))):
+        try:
+            st = os.stat(p)
+            now = (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
+            hit = kept.get(p)
+            if hit is not None and hit[0] == now:
+                keep[p] = hit
+                out.append((p, marshal.loads(hit[1])))
+                continue
+            with open(p, encoding="utf-8") as f:
+                val = json.load(f)
+            st = os.stat(p)
+            if (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino) == now and time.time_ns() - max(now[0], now[1]) > FRESH_NS:      # the rule of `read_json`
+                keep[p] = (now, marshal.dumps(val))
+        except Exception:  # noqa: BLE001  — as a page always read the folder: a file that fails is not on it
+            continue
+        out.append((p, val))
+    with _LOCK:
+        _DIRS[key] = keep
+    return out
 
 
 def derived(name: Hashable, files: "Iterable[str | os.PathLike[str]]", token: Hashable, build: Callable[[], Any]) -> Any:
@@ -91,4 +127,5 @@ def forget() -> None:
     with _LOCK:
         _KEPT.clear()
         _DERIVED.clear()
+        _DIRS.clear()
         _GEN[0] += 1
