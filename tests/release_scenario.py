@@ -1300,6 +1300,13 @@ for port_, why in (("broken", "NameError: the config module broke"), (None, "its
     rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_NONE, boards=(("second", "active", port_, True), BT_))
     check(f"deploy.sh, a restarted board whose port cannot be read from its config ({why}): the deploy fails (exit 1) naming the unit and why, and the other board is still checked",
           rc == 1 and f"{BS}: /healthz was not checked, no port from its config ({why}): systemctl --user status {BS}" in out and f"{BT}: healthz ok" in out and "a board's health check failed after the deploy" in out, (rc, log, out[-500:]))
+genv["DEPLOY_BOARDS_DOWN_BEFORE"] = BS      # release.sh: this board did not answer before the deploy either
+try:
+    for port_, curl_, line in (("8101", "8101", f"WARNING: {BS}: /healthz did not answer on port 8101, as before this deploy"), ("broken", "", f"WARNING: {BS}: /healthz was not checked, no port from its config")):
+        rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_NONE, boards=(("second", "active", port_, True), BT_), curl_fail=curl_)
+        check(f"deploy.sh, a board named as down before the deploy (port {port_}) is a WARNING line and does not fail the deploy", rc == 0 and line in out and f"{BT}: healthz ok" in out, (rc, log, out[-500:]))
+finally:
+    genv.pop("DEPLOY_BOARDS_DOWN_BEFORE", None)
 # a board's own minute runner (stackshot-minute-<board>.service, made by hand beside install.sh): in the plan and restarted (reset-failed first) after the board servers, a heartbeat waited for, a failure a WARNING only
 MD = "stackshot-minute-second.service"
 rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_MIN, boards=(B2, BT_), minutes=("second",))

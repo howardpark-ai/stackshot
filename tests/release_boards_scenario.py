@@ -14,20 +14,23 @@ d = os.environ["RT_DIR"]
 open(d + "/boards.log", "a").write(" ".join(sys.argv[1:]) + "\\n")
 if os.environ.get("RT_BOARDS_BROKEN"): print("board_health: the boards could not be listed"); sys.exit(2)
 deps = open(d + "/deploys").read().splitlines() if os.path.exists(d + "/deploys") else []
-down = os.environ.get("RT_DOWN_BEFORE") or (os.environ.get("RT_DOWN_AFTER") and deps and not deps[-1].startswith("rollback "))
+after = os.environ.get("RT_DOWN_AFTER") and deps and not deps[-1].startswith("rollback ")
+if after: open(d + "/moved", "w").close()   # the deploy moved the checkout (the harness's deploy stub does not)
+down = os.environ.get("RT_DOWN_BEFORE") or after
 print("FAIL stackshot-board-two.service: /healthz on port 2 did not answer" if down else "ok stackshot-board-two.service")
 sys.exit(1 if down else 0)
 '''
 FILES = {"box/tools/board_health.py": STUB}
+AFTER = {"RT_DOWN_AFTER": "1", "RT_MOVED_HEAD": MERGE}
 paused = lambda s, f="queue.paused": (s["dir"] / "releases" / f).read_text() if (s["dir"] / "releases" / f).exists() else ""
 boards_log = lambda s: (s["dir"] / "boards.log").read_text().splitlines() if (s["dir"] / "boards.log").exists() else []
 
-s = fast("boards-down", merge="ok", files=FILES, extra={"RT_DOWN_AFTER": "1"})
+s = fast("boards-down", merge="ok", files=FILES, extra=AFTER)
 check("a board that stops answering with the deploy: the release fails and rolls back to the last good commit, which stays the record",
       s["rc"] == 1 and s["deploys"] == [MERGE, f"rollback {GOOD}"] and s["lastgood"] == GOOD, (s["rc"], s["deploys"], s["lastgood"], s["log"][-1500:]))
 check("...the report names the board and the rollback, and deploys are paused", any(UNIT in m and f"rolled back to {GOOD[:7]}" in m for m in red(s)) and paused(s, "deploy.paused"), (s["msgs"], s["log"][-800:]))
 
-s = fast("boards-down-ssh", merge="ok", files=FILES, deploy_ssh="deploy-host", extra={"RT_DOWN_AFTER": "1"})
+s = fast("boards-down-ssh", merge="ok", files=FILES, deploy_ssh="deploy-host", extra=AFTER)
 check("...the same with [release] deploy_ssh: the boards are asked on the server box, the rollback runs there",
       s["rc"] == 1 and s["deploys"] == [MERGE, f"rollback {GOOD}"] and any("python3 -I -" in l for l in ssh_all(s)), (s["rc"], s["deploys"], ssh_all(s), s["log"][-800:]))
 
@@ -43,7 +46,7 @@ check("every board answers: one deploy, exit 0, asked before and after, the unit
 
 HANGS = "648e390298321c8edc2b5a1bf762be32ed80288c"
 s = fast("boards-never", merge="ok", files=FILES, lastgood=HANGS, good=HANGS, history=HIST.replace(GOOD, HANGS), runs=json.dumps([{"databaseId": 7, "headSha": MERGE}, {**GOOD_RUN, "headSha": HANGS}]), noreach=True,
-         extra={"RT_DOWN_AFTER": "1"})
+         extra=AFTER)
 check("the commit known to hang a board is never a rollback target: no rollback runs, and the report says so",
       s["rc"] == 1 and s["deploys"] == [MERGE] and any("never a rollback target" in m for m in red(s)), (s["rc"], s["deploys"], s["msgs"], s["log"][-1500:]))
 
@@ -54,7 +57,7 @@ T = pathlib.Path(_scratch.mkdtemp(prefix="releasetest-boardhealth-")); dirs.appe
 
 class Ok(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        self.send_response(200); self.end_headers(); self.wfile.write(b"ok\n")
+        self.send_response(200); self.end_headers(); self.wfile.write(b"ok\nread-only: yes; data age: 5s\n")
 
     def log_message(self, *a):
         pass
