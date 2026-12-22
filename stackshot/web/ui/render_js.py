@@ -217,6 +217,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&drag){e.pre
 # No reply at all (no network, 29 s, a 5xx, a reply cut off) may follow a recorded answer: the line says that it may or may not have been recorded, never that nothing was sent (a second send is safe: web/send_once.py).
 # The 29 s give-up releases the form but keeps the request open: a save that comes back later is shown as saved, unless a newer send of the item, from a row or the panel, is under way or done. With the pick, the text or the files changed since,
 # the page stays where it is and the .aerr line says Sent.
+# A late refusal (a code that recorded nothing: stale, closed, toolong, nostep, …) changes nothing here: the may-or-may-not line and the brief's send-under-way marker stay. The codes listed are the "ok" ones of ui/render_parts.py (checked by tests/home_scenario.py).
 _ANSWER_JS = r"""<script>(function(){if(!window.fetch||!window.URLSearchParams)return;
 function pageScope(k){var q=new URLSearchParams(location.search),v=(q.has('sent')&&!/^\/projects\//.test(location.pathname)?q.getAll('scope'):q.getAll('board')).join(',');return /^[a-z0-9,-]+$/.test(v)?k+v:''}
 function btns(F,on){[].forEach.call(F.querySelectorAll('button'),function(b){b.disabled=!on})}
@@ -231,7 +232,7 @@ var A=F.getAttribute('action'),n=N[A]=(N[A]||0)+1,H=held(F),late=false,tm=setTim
 fetch(F.action,{method:'POST',body:new URLSearchParams(d),credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){
 return r.text().then(function(t){got();var j=null;try{j=JSON.parse(t)}catch(e){}
 var ok=r.ok&&j&&typeof j.sent==='string';
-if(late){if(!ok||N[A]!==n)return;if(held(F)!==H){replied(1);if(E){E.textContent=SST('js.brief.sent');E.hidden=false}return}}
+if(late){if(!ok||!/^(decision|comment|done|donenote|stepreply|stalenote|closednote|partdone)$/.test(j.sent)||N[A]!==n)return;if(held(F)!==H){replied(1);if(E){E.textContent=SST('js.brief.sent');E.hidden=false}return}}
 if(ok){if(E)E.hidden=true;if(F.matches('form.hanswer')&&window.ssBrief&&ssBrief.row){if(F._att)F._att.clear();replied(1);F.removeAttribute('aria-busy');C.removeAttribute('data-sending');if(S){S.removeAttribute('aria-busy');S.innerHTML=L}if(ssBrief.row(F,j.sent))return}      // a row of a page that has the brief's script is marked sent where it stands: the address, the scroll and the open panel stay as they are
 var bb=F.getAttribute('data-board'),m2=/\/items\/([^\/]+)\/answer$/.exec(F.getAttribute('action')||''),to=bb&&m2?location.pathname+'?sent='+encodeURIComponent(j.sent)+'&item='+encodeURIComponent(m2[1])+'&board='+encodeURIComponent(bb)+pageScope('&scope='):typeof j.to==='string'?j.to:F.getAttribute('action').replace(/\/answer$/,'')+'?sent='+encodeURIComponent(j.sent);if(/^\/(?!\/)/.test(to)){replied(1);location.replace(to);return}}
 if(r.status>=500)return fail('',1);
