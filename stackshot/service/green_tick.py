@@ -17,7 +17,7 @@ one ladder at its look rung (`ladder_enter_quiet`, as the dates pass does), once
 Neither happens while the newest verification verdict on the head commit is FAIL: nothing should be queued there. The comments are read only when one of the two is due (after a FAIL, at most every ten minutes); a list that cannot be read silences nothing.
 
 Feeder-skipped check (same pass, same notice kind): the release feeder never queues a pull request that conflicts with main, has a failed check, or is a draft, and says nothing. A tied pull request that reads as one of
-these (from the detail already read: `mergeable_state` dirty or `mergeable` false; `unstable`; draft; a `blocked` one only when a check run on its head failed, one more read of the commit's check runs, made when it is due and at most every ten minutes)
+these (from the detail already read: `mergeable_state` dirty or `mergeable` false; `unstable`; draft; a `blocked` one only when a check run on its head failed, one more read of the commit's check runs, and of its workflow runs when a name is listed twice, so only the newest run of a check decides; made when it is due and at most every ten minutes)
 for `minutes` (30 from when the pass first read it as skipped, kept in <state>/green-pr.json `skipped` with the head, the first-seen time and the reason) tells its item's mover once. A new head restarts the clock; a changed reason keeps the first-seen
 time and takes the new reason; a pull request that stops being skipped, closes or merges drops its record. A body line `Release: hold` never alarms as skipped. A green pull request without a verdict is not covered.
 
@@ -42,6 +42,7 @@ from typing import Any
 
 from stackshot.anchors import event_log as _events
 from stackshot.anchors import merge_log as _mlog
+from stackshot.core import check_runs as _runs
 from stackshot.core import config as _cfg
 from stackshot.core.store import _item_files
 from stackshot.github import ghsync as _gh
@@ -345,15 +346,28 @@ SKIP_WHY = {"conflict": "it conflicts with main", "check": "a required check fai
 SKIP_DO = {"conflict": "Rebase it on main and resolve the conflict.", "check": "Fix the failing check (or re-run it if it was a flake).", "draft": "Mark it ready for review, or close it if it is not going to ship."}
 
 
+def _workflow_runs(repo: str, sha: str) -> list[Any] | None:
+    """The head commit's workflow runs (first page); None when GitHub refuses the read, so a failed row still counts. GitHubDown is the caller's: nothing is told until it can be read."""
+    try:
+        r = _client_get(repo, "/actions/runs", {"head_sha": sha, "per_page": LIST_MAX})
+    except _gh.GitHubDown:
+        raise
+    except _gh.GitHubError as e:
+        print(f"green pr: {repo}@{sha[:8]} workflow runs not read: {e.__class__.__name__}: {str(e)[:120]}", file=sys.stderr, flush=True)
+        return None
+    return r.get("workflow_runs") if isinstance(r, dict) else None
+
+
 def _failed_check(repo: str, sha: str) -> bool:
-    """Did a check run on the head commit fail (one read of the commit's check runs, first page); False when that cannot be read."""
+    """Did the newest run of a check on the head commit fail (core/check_runs.py; one read of the commit's check runs, first page, and one of its workflow runs when a name is listed twice); False when that cannot be read."""
     try:
         r = _client_get(repo, f"/commits/{sha}/check-runs", {"per_page": LIST_MAX})
+        runs = r.get("check_runs") if isinstance(r, dict) else None
+        runs = _runs.newest(runs or [], lambda: _workflow_runs(repo, sha))
     except (_gh.GitHubDown, _gh.GitHubError) as e:
         print(f"green pr: {repo}@{sha[:8]} checks not read: {e.__class__.__name__}: {str(e)[:120]}", file=sys.stderr, flush=True)
         return False
-    runs = r.get("check_runs") if isinstance(r, dict) else None
-    return any(isinstance(x, dict) and str(x.get("conclusion") or "").lower() in FAILED_CONCLUSIONS for x in runs or [])
+    return any(str(x.get("conclusion") or "").lower() in FAILED_CONCLUSIONS for x in runs)
 
 
 def skip_reason(d: dict[str, Any], row: dict[str, Any]) -> str | None:
