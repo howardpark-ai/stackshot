@@ -151,7 +151,7 @@ close(o5["item"])
 
 # ---- 4. the mover must be a background agent the page lists
 n3 = len(items())
-for who, why in (("home-sparrow-main", "a front agent"), ("home-sparrow-docs", "a front agent"), ("Oliver", "the owner"), ("heron-engineer", "another project's background agent"), ("no-such-agent", "a made-up name"),
+for who, why in (("home-sparrow-main", "a front agent"), ("home-sparrow-docs", "a front agent"), ("Oliver", "the owner"), ("heron-engineer", "another project's background agent"), ("no-such-agent", "a made-up name"), ("release", "the name release.sh used to send when none was configured"),
                  ("HOME-SPARROW-BUILDER", "the right name in other capitals"), ("home-sparrow", "a prefix of a name")):
     st, e = io_(mover=who, step=f"{who}: deep-scan")
     check(f"mover {who!r} ({why}): 400 naming the listed background agents, nothing filed", st == 400 and "not a background agent" in e["error"] and "home-sparrow-builder" in e["error"] and "home-sparrow-notes" in e["error"] and len(items()) == n3, (st, e))
@@ -187,6 +187,22 @@ st, o = io_(marker="test_trim:notes", mover="home-sparrow-notes", step="home-spa
 check("any background agent of the page is taken (not only the builder)", st == 200 and o["mover"] == "home-sparrow-notes" and sr._session_label(item(o["item"])["metadata"]["mover"]) == "home-sparrow-notes", (st, o))
 close(o["item"])
 
+# ---- 4b. a call that names no mover: the page's own background agents decide, so a script's config holds no session name that can go stale
+st, o = io_(marker="test_trim:unnamed", mover=None, step="deep-scan the suites")
+uit = item(o["item"]) if st == 200 else {"metadata": {}}
+check("no mover named: 200, the page's builder is the mover and is in needs, the step opens with its name", st == 200 and o["mover"] == "home-sparrow-builder" and [sr._session_label(x) for x in uit["metadata"].get("needs") or []] == ["home-sparrow-builder"]
+      and named_line(uit["metadata"].get("next", "").strip()) == "home-sparrow-builder: deep-scan the suites", (st, o, uit["metadata"].get("next")))
+close(o["item"]) if st == 200 else None
+st, o = io_(marker="test_trim:unnamed-prefixed", mover="", step="home-sparrow-builder: deep-scan the suites")
+check("…a step that already opens with that name is not given it twice", st == 200 and named_line(item(o["item"])["metadata"].get("next", "").strip()) == "home-sparrow-builder: deep-scan the suites", (st, o))
+close(o["item"]) if st == 200 else None
+st, o = io_(marker="test_trim:unnamed2", project="projects/nobuild", mover=None, step="deep-scan the suites")
+check("…in a front-only project the -main agent takes it, as with a named mover", st == 200 and o["mover"] == "home-nobuild-main" and o["fallback"] is True and named_line(item(o["item"])["metadata"].get("next", "").strip()) == "home-nobuild-main: deep-scan the suites", (st, o))
+close(o["item"]) if st == 200 else None
+n3 = len(items())
+st, e = io_(marker="test_trim:unnamed3", project="projects/alpha/side", mover=None, step="deep-scan the suites")
+check("…a page that lists no background agent (and is not front-only) is refused, nothing filed", st == 400 and "lists no background agent" in e.get("error", "") and len(items()) == n3, (st, e))
+
 # ---- 5. bad bullets: refused, never cut, nothing filed
 n4 = len(items())
 max_lines, line_max = _fg._description_limits()
@@ -213,7 +229,7 @@ n5 = len(items())
 for name, kw, needle in (("no marker", dict(marker=""), "marker is required"), ("a marker with no kind", dict(marker="alpha"), "marker ="), ("a marker with a space", dict(marker="test_trim:a b"), "marker ="),
                          ("a marker in capitals", dict(marker="Test:alpha"), "marker ="), ("a marker with markup", dict(marker="test_trim:<b>"), "marker ="), ("a marker with a mention", dict(marker="a:@b"), "marker ="),
                          ("a marker of 41 kind characters", dict(marker="k" * 41 + ":x"), "marker ="), ("a marker of 81 characters after the colon", dict(marker="k:" + "x" * 81), "marker ="),
-                         ("no project", dict(project=""), "project is required"), ("no subject", dict(subject=""), "subject is required"), ("no step", dict(step=""), "step is required"), ("no mover", dict(mover=""), "mover is required"),
+                         ("no project", dict(project=""), "project is required"), ("no subject", dict(subject=""), "subject is required"), ("no step", dict(step=""), "step is required"),
                          ("a step that does not name the mover", dict(step="deep-scan the suites"), "starts with the mover"), ("a step that names another agent", dict(step="home-sparrow-notes: deep-scan"), "starts with the mover"),
                          ("a step with only the name", dict(step="home-sparrow-builder: "), "starts with the mover"), ("a step with a line break", dict(step="home-sparrow-builder: a\nb"), "one line"),
                          ("a subject with a line break", dict(subject="a\nb"), "one line"), ("a sender with a space", dict(sender="a b"), "sender ="), ("a sender with markup", dict(sender="<i>x</i>"), "sender ="),
@@ -1331,6 +1347,10 @@ with TestClient(app) as c:
     check("…and none of them filed an item", len(items()) == before, (len(items()), before))
     rc, o, e = run(*[x if x != "home-sparrow-builder" else "home-sparrow-main" for x in BASE[:9]], "--step", "home-sparrow-main: x", "--line", "l")
     check("client.py with a mover the page does not list: the server's 400 on stderr, exit 1, nothing on stdout", rc == 1 and o == "" and "[400]" in e and "not a background agent" in e and len(items()) == before, (rc, o, e))
+    rc, o, e = run("post", "item-open", "test_trim:cli-unnamed", "--project", "projects/alpha", "--subject", "No mover over the client", "--step", "deep-scan", "--line", "first fact")
+    check("client.py with no --mover: taken, the id on stdout, exit 0, the page's builder moves it", rc == 0 and re.fullmatch(r"\S+\n", o) and sr._session_label(item(o.strip())["metadata"]["mover"]) == "home-sparrow-builder", (rc, o, e))
+    close(o.strip()) if rc == 0 else None
+    before = len(items())
     tokfile = pathlib.Path(client.TOKEN); hold = tokfile.with_suffix(".held"); tokfile.rename(hold)
     try:
         rc, o, e = run(*BASE)

@@ -143,6 +143,12 @@ check("exit 1: one report line: the failure, the pause, the by-hand rollback to 
       len(tells) == 1 and tells[0].startswith("[release] PR #7:") and "FAILED HARD" in tells[0] and "queue is paused" in tells[0] and "Nothing was rolled back" in tells[0]
       and f"DEPLOY_ROLLBACK=1 DEPLOY_TO={back} ./deploy.sh" in tells[0] and f"flock {d}/deploy.lock" in tells[0] and tells[0].endswith("· log /log/pr-7.log"), tells)
 check("exit 1: no rollback is run (no deploy.sh anywhere, the checkout stays on its commit)", git(d, "rev-parse", "HEAD") == head and "deploy.sh" not in r.stdout.replace("./deploy.sh", ""), r.stdout)
+step = calls[0][calls[0].index("--step") + 1] if calls and "--step" in calls[0] else ""
+check("release.item_mover unset: no --mover is sent (the board takes it from the page) and the step is the words alone", "--mover" not in calls[0] and step == "look at the failing checks, fix the site or roll back by hand", calls)
+dm = world("hard-mover", cfg={"release.item_mover": "example-builder"})
+act(dm, 1, HARD_OUT)
+c = rd(dm, ITEM).rstrip("\n").split("\0")
+check("release.item_mover set: it is sent as --mover and starts the step", c[c.index("--mover") + 1] == "example-builder" and c[c.index("--step") + 1] == "example-builder: look at the failing checks, fix the site or roll back by hand", c)
 first = pause
 r2 = act(d, 1, HARD_OUT, back=back)
 calls2 = [c.split("\0") for c in lines(rd(d, ITEM))]

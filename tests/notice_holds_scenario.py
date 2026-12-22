@@ -397,7 +397,7 @@ the record, so the sweep reads it again. The client sends a refused job-failed t
 
     for label in ("sala/moved", "projects/moved"):
         code, got = failed("sweep.service", label)
-        check(f"{label}: the stub is archived and the board holds the live page: refused at once, naming the board", code == 409 and got.get("board") == "side-board" and 'is on board side-board' in got.get("error", ""), (code, got))
+        check(f"{label}: the stub is archived and the board holds the live page: refused at once, naming the board and its page key there", code == 409 and got.get("board") == "side-board" and got.get("project") == "projects/moved" and 'is on board side-board' in got.get("error", ""), (code, got))
         check(f"{label}: nothing is held as pending (no item could ever open here)", not is_held("sweep.service"), held())
     code, got = failed("once.service", "sala/moved")
     check("a one-shot unit of that project: the same refusal, no item", code == 409 and got.get("board") == "side-board" and not _ja._jobalert_open_items("once.service on box-a"), (code, got))
@@ -443,7 +443,7 @@ the record, so the sweep reads it again. The client sends a refused job-failed t
     third = sweep()
     check("the other board no longer holds it: the next sweep reads that again, files under the general project here and drops the record", len(_ja._jobalert_open_items("old.service on box-a")) == 1 and not OLD.exists(), (held(), third))
 
-    # the client: a refused job-failed goes to the board the server names; a job-ok goes to every other board too
+    # the client: a refused job-failed goes to the board the server names, under the page key it names there; a job-ok goes to every other board too
     from stackshot.fleet import client as _cl
     calls, other = [], object()
     _cl._boards = lambda: ("main-board", [], {"side-board": other})
@@ -453,11 +453,12 @@ the record, so the sweep reads it again. The client sends a refused job-failed t
             calls.append((what, _cl._CALL.get("board", ""), body)); return answers.pop(0)
         return post
     _cl._CALL.clear(); _cl._CALL.update(cli=True, board="")
-    _cl.post = fake_post([(409, {"error": 'project projects/moved is on board side-board: pass board="side-board"', "board": "side-board"}), (200, {"item": "side-item-seven", "action": "opened", "failures": 1, "fallback": False})])
+    _cl.post = fake_post([(409, {"error": 'project projects/moved is on board side-board: pass board="side-board"', "board": "side-board", "project": "projects/moved"}), (200, {"item": "side-item-seven", "action": "opened", "failures": 1, "fallback": False})])
     err, out = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         rc = _cl.job_failed(["sweep.service", "box-a", NOW, "sala/moved"])
     check("job-failed: sent again to the board the server names, the item printed", rc == 0 and out.getvalue().strip() == "side-item-seven" and [c[1] for c in calls] == ["", "side-board"], (rc, out.getvalue(), calls))
+    check("…under the page key the refusing board mapped the label to (the other board has no such map)", [c[2]["project"] for c in calls] == ["sala/moved", "projects/moved"], calls)
     check("…and the call is back on this machine's own board after", _cl._CALL.get("board") == "", dict(_cl._CALL))
     calls.clear()
     _cl.post = fake_post([(409, {"error": "x", "board": "side-board"}), (409, {"error": "again", "board": "main-board"})])
