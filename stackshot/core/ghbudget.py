@@ -49,7 +49,8 @@ LOCK_NAME = "budget.lock"
 WRITE, READ = "w", "r"
 BY = "by"                   # the optional key holding {kind: {caller: [stamps]}}: only callers other than "other" are kept, "other" is what no tag claims
 OTHER = "other"
-CALLERS = ("done_check", "step_proof", "event_wait", "release", "receivers", "ghsync", "comments", OTHER)   # a tag outside this list is "other" (it bounds the file)
+CALLERS = ("done_check", "step_proof", "event_wait", "release", "receivers", "ghsync", "comments", "runners", "hosted",
+           "hub_issue", "hub_pull", "hub_comments", "hub_list", "hub_release", "hub_checks", "hub_notifications", OTHER)   # a tag outside this list is "other" (it bounds the file)
 
 _MEM: dict[str, Any] = {WRITE: [], READ: [], BY: {WRITE: {}, READ: {}}}     # the fallback when the file cannot be used
 _MEM_LOCK = threading.Lock()

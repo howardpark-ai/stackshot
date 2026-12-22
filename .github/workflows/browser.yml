@@ -183,6 +183,10 @@ jobs:
         env:
           ACCOUNT_PAGES_SHOTS: ${{ runner.temp }}/browser-shots/account-pages
         run: tests/run-suite account_pages_check
+      - name: the runners page while GitHub reads are held (tests/runners_hold_check.py; docs/board-ui.md)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.plan.outputs.account_pages == 'true' }}
+        timeout-minutes: 15
+        run: tests/run-suite runners_hold_check
       - name: the board root and the item page as fragments for a shell (tests/fragment_check.py; docs/board-ui.md)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.plan.outputs.fragment == 'true' }}
         timeout-minutes: 15
