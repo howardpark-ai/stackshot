@@ -159,7 +159,7 @@ def logged(pg, n, reason):
 
 def tap(pg, sel):
     """a finger on the middle of the element, whether or not it takes presses"""
-    el = pg.locator(sel).first; el.scroll_into_view_if_needed(); b = el.bounding_box()
+    el = pg.locator(sel).first; el.evaluate("e => e.scrollIntoView({block: 'center'})"); b = el.bounding_box()      # mid-screen, clear of the page's floating buttons
     pg.touchscreen.tap(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
 
 def told(pg, form, words):
@@ -214,7 +214,9 @@ def dead_taps(br, scheme):
     check(f"{scheme}: … and is logged, one request only", logged(pg, 4, "busy") and len(H.calls) == 1, (lines(4), H.calls))
     H.release(None, fail=True); H.done()
     pg.goto(BASE + "/items/a3"); tap(pg, "form.ianswer button.sendbtn")
-    check(f"{scheme}: the item page says it too", told(pg, "form.ianswer", "Choose an option or write a note first."))
+    said = told(pg, "form.ianswer", "Choose an option or write a note first.")
+    check(f"{scheme}: the item page says it too", said, None if said else pg.evaluate("""() => { const f = document.querySelector('form.ianswer'), b = f.querySelector('button.sendbtn'), r = b.getBoundingClientRect(), t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return {disabled: b.disabled, under: t && t.outerHTML.slice(0, 120), line: f.querySelector('.aerr').textContent, note: f.querySelector('textarea').value, picked: !!f.querySelector('input[name=choice]:checked'), box: [r.x, r.y, r.width, r.height]} }"""))
     pg.route("**/answer-tokens*", lambda r: r.fulfill(status=500, body="down")); pg.goto(BASE + "/")
     check(f"{scheme}: a row whose token cannot be read says why it has no Send", told(pg, F, "Can't send from here now. Reload the page."))
     check(f"{scheme}: … and is logged", logged(pg, 3, "no-token"), lines(3))

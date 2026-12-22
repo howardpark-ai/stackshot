@@ -179,6 +179,10 @@ def poll(pg, until=None):
             pass
 
 
+# the form's message line once a reply (or the lack of one) has been said on it: while the send is under way the same line reads Sending
+REPLIED = "(s) => { const e = document.querySelector(s); return !!e && !e.hidden && e.textContent !== 'Sending…' }"
+
+
 def state(pg):
     """what the panel and the page hold now"""
     return pg.evaluate("""() => { const p = document.getElementById('brief'), f = p.querySelector('form.ianswer'), c = f && f.querySelector('input[name=choice]:checked'),
@@ -349,7 +353,7 @@ def desktop(br, errors):
 
     # sends that write nothing
     home(pg); open_(pg, 4); pg.fill("#brief textarea", "kept when the send fails")
-    pg.route("**/items/a4/answer", lambda r: r.abort()); pg.click("#brief button[name=act]"); pg.wait_for_selector("#brief .aerr:not([hidden])"); s = state(pg)
+    pg.route("**/items/a4/answer", lambda r: r.abort()); pg.click("#brief button[name=act]"); pg.wait_for_function(REPLIED, arg="#brief .aerr"); s = state(pg)
     check("a send that gets no reply says it is not known whether it was recorded, and keeps the note", "may or may not have been recorded" in pg.inner_text("#brief .aerr") and s["note"] == "kept when the send fails" and s["send"] and answers(4) == [], (s, pg.inner_text("#brief .aerr")))
     pg.unroute("**/items/a4/answer")
     pg.route("**/items/a4/answer", lambda r: r.fulfill(status=200, content_type="application/json", body='{"sent":"empty"}')); pg.click("#brief button[name=act]")
@@ -733,7 +737,7 @@ def sc_replied(pg, say):
     a, b = fresh(), fresh()
     home(pg, clean=True); tokened(pg, a)
     pg.route(f"**/items/a{a}/answer", lambda r: r.fulfill(status=403, content_type="text/plain", body="refused for this check"))
-    pg.evaluate(ROW_SEND, row(a)); soon(pg, "(s) => { const e = document.querySelector(s + ' .aerr'); return !!e && !e.hidden }", row(a))
+    pg.evaluate(ROW_SEND, row(a)); soon(pg, REPLIED, row(a) + " .aerr")
     kept = pg.evaluate(STORED)
     say("a row's send the server refused leaves no in-flight marker", '"s":1' not in kept, kept)
     pg.unroute(f"**/items/a{a}/answer"); home(pg)
@@ -790,7 +794,7 @@ def sc_timeout(pg, say):
     n = fresh(); pg.clock.install(); home(pg); held = []
     pg.route(f"**/items/a{n}/answer", lambda r: held.append(r))
     open_(pg, n); pg.fill("#brief textarea", "kept when no reply comes"); pg.click("#brief button[name=act]"); pg.wait_for_selector("#brief button[name=act]:disabled")
-    pg.clock.fast_forward(31000); pg.wait_for_selector("#brief .aerr:not([hidden])"); s = state(pg); why = pg.inner_text("#brief .aerr")
+    pg.clock.fast_forward(31000); pg.wait_for_function(REPLIED, arg="#brief .aerr"); s = state(pg); why = pg.inner_text("#brief .aerr")
     say("a send with no reply ends after its time, says it is not known whether it was recorded, and keeps the note",
         "may or may not have been recorded" in why and s["note"] == "kept when no reply comes" and s["send"] and answers(n) == [], (why, s))
 
@@ -1052,7 +1056,7 @@ def sc_files(pg, say):
     soon(pg, "() => { const f = document.querySelector('#brief form.ianswer'); return !!f && !!f._ids && f._ids() !== '' }")
     pg.fill(f"{box} textarea", "a note with a file")
     pg.route(f"**/items/a{n}/answer", lambda r: r.fulfill(status=400, content_type="text/plain", body="not today"))
-    pg.click(f"{box} button[name=act]"); pg.wait_for_selector(f"{box} .aerr:not([hidden])")
+    pg.click(f"{box} button[name=act]"); pg.wait_for_function(REPLIED, arg=f"{box} .aerr")
     say("a refused send keeps the file's chip, so the note can be sent again", pg.locator(f"{box} .attach-chips .chip").count() == 1 and pg.evaluate("() => document.querySelector('#brief form.ianswer')._ids() !== ''"), pg.inner_text("#brief"))
     pg.unroute(f"**/items/a{n}/answer")
     pg.click(f"{box} button[name=act]"); pg.wait_for_selector("#brief .bsent")
