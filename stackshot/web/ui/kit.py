@@ -129,6 +129,8 @@ li.irow:target{background:color-mix(in srgb,var(--acc) 8%,var(--card));box-shado
 .ir-id{font-weight:400;font-variant-numeric:tabular-nums}
 .ir-age{flex:none;font-size:13px;line-height:18px;color:var(--mut);white-space:nowrap}
 .ir-age.amber{color:var(--amber);font-weight:600}.ir-age.red{color:var(--red);font-weight:600}
+/* on a phone a Queued for release row's stage label is long, so it takes its own line under the title and the title keeps the row's width */
+@media(max-width:480px){li.irow[data-st=release]>.ir-top{flex-wrap:wrap;row-gap:2px}li.irow[data-st=release]>.ir-top>.ir-title{flex-basis:100%}}
 /* the last activity of an On agent row: the age on the title line and the pill and words under the mover take one of three bands (data-b: ok green under 45 minutes, warn amber to an hour, bad red past it; the page script moves them as time passes) */
 .ir-age[data-b=ok],.ir-pill[data-b=ok]{color:var(--t-done)}.ir-age[data-b=warn],.ir-pill[data-b=warn]{color:var(--amber)}.ir-age[data-b=bad],.ir-pill[data-b=bad]{color:var(--red)}
 .ir-age[data-b]{font-weight:600;font-variant-numeric:tabular-nums}
