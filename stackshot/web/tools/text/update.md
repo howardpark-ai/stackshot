@@ -323,7 +323,7 @@ create, a complete, or an update to description, next, needs, status, due, after
 {{SENDER_MIRROR}}Pass clear_needs=true (or needs="none") to remove the needs badge, clear_check=true (or check="none")
 to remove the done check, clear_due=true (or due="none") to remove a date that no longer holds (a postponement with no
 new date). priority: p1 | p2 | p3, shown but not sorted. project re-files the item under another page (projects/<slug>
-or infra/<slug>; pass the page `(filed on X)` names, never the shown top-level key; a project that lives on another of your boards is refused, naming that board: pass that board). A state change also confirms the
+or infra/<slug>; pass the page `(filed on X)` names, never the shown top-level key; a project that lives on another of your boards is refused, naming that board: pass it only when it is your own, else send its project or lead a `message`). A state change also confirms the
 item (it reads fresh again); the confirm tool says it is still true without changing it. recycle=true: the item's work
 waits for the panes to be relaunched (a connector re-login, a settings, hook or plugin change, a CLI update; not a
 change to a connector's tools, which claude.ai refreshes on its own within about a day); set it only once the change
@@ -342,7 +342,7 @@ no, or hold a sentence that asks nothing (or a part set off by a semicolon or a 
 An argument this tool does not take is refused with its list; a near miss gets "did you mean": id is item_id, title is subject. Card markup the board would refuse in the description, ask, options, step or next is saved as written, never refused; the reply says what the card changes (the words stay, a link shows as plain words).
 
 ## param project
-Re-files the item under this page, as `(filed on X)` shows it, never the shown top-level key. A project that lives on another of your boards is refused, naming that board (pass `board`).
+Re-files the item under this page, as `(filed on X)` shows it, never the shown top-level key. A project that lives on another of your boards is refused, naming that board (pass `board` only when it is your own, else send its project or lead a `message`).
 
 ## param brief
 A write that sets `step=` or needs="decision" carries `brief` and `happened` in that same call, and a decision a `Searched:` line in its brief, or it is refused. The item's brief (the item's own field, not the `brief` tool): labeled lines Question, Recommendation, Next, Risk (only when there is a real one); at most {{BRIEF_MAX}} characters. Written by the mover of the decision or step; the home panel shows it. Required on a write that puts a decision or a step to him (needs=decision, a changed ask or options, or a new or changed step=) when the item has none: that write is refused without it, and without happened. A decision's brief also needs a Searched: line (see brief), naming each closed decision that asked the same question. A write that does not pass it keeps the stored one; "none" or clear_brief=true removes it. A write that changes the step text (or his next line) while the item holds a brief and this call passes none, nor a clear, is refused as stale: pass a brief for the new step, or clear_brief=true. The reply notes when the step, his next lines and the brief are not in one language (Korean or English); never a refusal.
