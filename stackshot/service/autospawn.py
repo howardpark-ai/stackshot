@@ -2,7 +2,7 @@
 
 An open p1 or p2 item its project's lead moves, with no real progress for [autospawn] idle_minutes (60), while that lead holds more than [autospawn] busy_over (6) STARTED items counted over EVERY board of this
 machine (core/boards.py; started is `hand_idle.started_reason`, the balancer's reading), and with no scoped engineer on it, gets one `sala op spawn --auto` request that names the item as `<board>#N`. The server counts the caps first ([autospawn] per_project 3, total 9): over a
-cap nothing is asked and the escalation project's agent ([autospawn] escalate_project) gets one message with the item and the cap; with no such project set the refusal is logged only. The rules (progress, the limits, sala's exit codes) are in waits/autospawn.py; the clock is the stalled-item alarm's
+cap nothing is asked and the escalation project's agent ([autospawn] escalate_project) gets one message with the item and the cap; a message that could not be sent (no such project set, or the send failed) is a log line `escalation_unsent` and is tried again at the item's next refusal. The rules (progress, the limits, sala's exit codes) are in waits/autospawn.py; the clock is the stalled-item alarm's
 (`last_progress`, and the first sight of the item in scope for its mover).
 
 OFF unless `[autospawn] enabled = true`: then the pass does nothing, writes nothing and asks sala nothing. sala's door is off by default as well, so the request FAILS CLOSED: exit 10 leaves a log line and is asked
@@ -201,17 +201,27 @@ def ask_sala(gid: str, project: str, lead: str, board: str) -> tuple[int | None,
     return r.returncode, out
 
 
-def escalate(gid: str, text: str) -> None:
-    """One message to the agent of the escalation project ([autospawn] escalate_project) about `gid`; it never raises. With no project set nothing is sent (the refusal is in the log)."""
+def escalate(gid: str, text: str) -> str:
+    """One message to the agent of the escalation project ([autospawn] escalate_project) about `gid` → "" when it was handed over, else why it was not sent; it never raises."""
     try:
         proj = str(_cfg.get("autospawn", "escalate_project", default="") or "").strip()
         name = _hooks().main_agent(proj) if proj else ""
         if not name:
             print(f"autospawn: no escalation agent to tell about {gid}", file=sys.stderr, flush=True)
-            return
+            return "no escalation agent to tell"
         _alarm_svc._send(name, proj, gid, text)
+        return ""
     except Exception as e:  # noqa: BLE001
         print(f"autospawn: the message to the escalation agent about {gid} failed: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return f"the send failed: {e.__class__.__name__}"
+
+
+def _told(now: float, gid: str, rec: dict[str, Any], text: str) -> bool:
+    """`escalate`, with a log line for a message that was not sent: the record stays untold, so the item's next refusal tries again."""
+    why = escalate(gid, text)
+    if why:
+        log_line(now, "escalation_unsent", gid, rec, why)
+    return not why
 
 
 def _said(gid: str, item: dict[str, Any], lead: str, project: str, why: str) -> str:
@@ -281,10 +291,9 @@ def _pass(now: float) -> list[str]:
             active = [r for g, r in recs.items() if g != gid and _as.live(r)]
             hit = _as.cap_hit(sum(1 for r in active if r.get("project") == project), len(active), per_project, total)
             if hit:
-                if not rec.get("told"):
-                    escalate(gid, _said(gid, it, lead, project, hit))
-                    rec["told"] = True
                 rec.update(code=11, at=now, active=False, tries=int(rec.get("tries") or 0))
+                if not rec.get("told"):
+                    rec["told"] = _told(now, gid, rec, _said(gid, it, lead, project, hit))
                 if not (recs.get(gid) or {}).get("capped"):
                     log_line(now, "cap_reached", gid, rec, hit)
                 rec["capped"] = True
@@ -306,9 +315,8 @@ def _pass(now: float) -> list[str]:
                 log_line(now, "spawn" if o.kind == "spawned" else o.kind, gid, rec, "sala exit " + ("timeout" if code is None else str(code)))
             rec["last_kind"] = o.kind
             if (o.escalate or final_stuck) and not rec.get("told"):
-                escalate(gid, _said(gid, it, lead, project, "sala " + ("could not take the request" if o.kind == "refused" else "reached its own cap" if o.kind == "cap_reached"
-                                                                       else "did not answer twice")))
-                rec["told"] = True
+                rec["told"] = _told(now, gid, rec, _said(gid, it, lead, project, "sala " + ("could not take the request" if o.kind == "refused" else "reached its own cap" if o.kind == "cap_reached"
+                                                                                              else "did not answer twice")))
             recs[gid] = rec
             save(st)        # per request: a crash later in the pass never loses a spawn already asked for
             if o.kind == "spawned":
