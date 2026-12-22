@@ -487,7 +487,7 @@ async def fragment_routes(request: Request):
 
 async def site_runners_json(request: Request):
     """The CI runners page's data (runners.data): the counts, the runners with their state, job and reason, and the table as HTML, which the page swaps in when its stream (`?live=1`, web/live.py) says it changed.
-    The snapshot behind it is the last one, at once; a viewer finding it older than [runners] cache_s starts the one background rebuild, so many viewers make one set of GitHub calls."""
+    The snapshot behind it is the last one, at once; a view or a stream starts no read: the server reads on its own schedule (runners.loop), so more viewers make no more GitHub calls."""
     g = _admin.guard(request)
     if g is not None:
         return g
