@@ -305,10 +305,10 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
         return c.post("/prefs/lang", content=json.dumps({"lang": lang}), headers={"Origin": BOARD, "Content-Type": "application/json"}, follow_redirects=False)
     post_lang("en", NOOR)      # the English person chose English: with no choice they would read the board's default (ko) once a locale is set
     R.reset(); BROKEN.clear(); CLOCK[0] = T0
-    # the first request answers from nothing (the placeholder) and kicks the rebuild; the next one has the table
+    # the first request answers from nothing (the placeholder); one scheduled rebuild reads (a request never does; panel = false here, so tick() would start none), and the next one has the table
     first_ko = None
     check("the person's choice is saved", post_lang("ko").status_code == 200)
-    first_ko = get("/runners", MINA); settle(); page_ko = get("/runners", MINA); page_en = get("/runners", NOOR)
+    first_ko = get("/runners", MINA); R.refresh_if_due(); settle(); page_ko = get("/runners", MINA); page_en = get("/runners", NOOR)
     check("the runners page: 200 for both, <html lang> follows the person", first_ko.status_code == page_ko.status_code == page_en.status_code == 200 and '<html lang="ko">' in page_ko.text and '<html lang="en">' in page_en.text, (page_ko.status_code, page_en.status_code))
     check("the placeholder page (the first request) is in the test locale too", MARK(EN["runners.pending"]) in first_ko.text or MARK(EN["runners.not_used"]) in first_ko.text, visible(first_ko.text)[-400:])
     h_ko, h_en = page_ko.text, page_en.text
@@ -332,7 +332,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     with i18n.use("ko"): sn_k = aged_snapshot()
     check("a snapshot read in the test locale holds no marker (the stored text is English whatever the request's language)", "[x:" not in json.dumps(sn_k, default=str), None)
     BROKEN.add("stackshot"); R.reset()
-    get("/runners", MINA); settle(); err_ko = get("/runners", MINA).text; err_en = get("/runners", NOOR).text
+    R.refresh_if_due(); settle(); err_ko = get("/runners", MINA).text; err_en = get("/runners", NOOR).text
     BROKEN.clear(); R.reset()
     check("a GitHub error over HTTP: the line is the test locale's with GitHub's own words inside it", "[x:GitHub error: " in plain(err_ko) and "502" in plain(err_ko), re.findall(r"GitHub error[^|]{0,80}", plain(err_ko))[:2])
     check("…and English has the same line, unmarked", "GitHub error: " in plain(err_en) and "502" in plain(err_en) and "[x:" not in err_en, re.findall(r"GitHub error[^|]{0,80}", plain(err_en))[:2])

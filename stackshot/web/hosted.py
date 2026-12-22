@@ -12,8 +12,8 @@ Where the facts come from (read only, GET only; the page's own reader runners._g
   minutes  GET /organizations/<owner>/settings/billing/usage/summary?repository=<owner>/<repo> once per SLOW_S per repo (a user: /users/<owner>/...): the Actions minutes this month.
            A token without the billing permission gets 403/404: "not readable", said quietly. A public repository's standard-runner minutes are free; a private one's are counted against the plan's included minutes.
 Every part is its own try: a read that fails is tried once more (a dropped call: no answer, 5xx), and when it still fails the part keeps its last good answer with the time it is from; the
-other parts are not touched. Nothing here ever raises into a page. Called by runners.serve_live() only while LIVE is on (server.py turns it on at start, never at import, so a test that renders the
-page makes no GitHub call), and the refresh runs in a thread of its own: a page draws the last answer at once."""
+other parts are not touched. Nothing here ever raises into a page. Read only while LIVE is on (server.py turns it on at start, never at import, so a test that renders the
+page makes no GitHub call). The server's schedule refreshes it (runners.tick → tick()) in a thread of its own; a page view only draws the last answer."""
 from __future__ import annotations
 
 import re
@@ -21,15 +21,15 @@ import threading
 from typing import Any
 
 from stackshot.core import config as _cfg
+from stackshot.core import ghbudget as _gb
 from stackshot.web import runners as _r
 
 LIVE = False
-CACHE_S = 90.0           # the jobs of a repo are read again after this long (a page asks every 30 s; a viewer-driven refresh, so nobody watching means no call)
+CACHE_S = 600.0          # the jobs of a repo are read again after this long, on the server's schedule (it runs with nobody watching, so it is slow: each read counts against the hourly cap)
 FAIL_S = 30.0            # a part whose read failed is tried again after this long
-REPO_S = 600.0           # the repo (private or not, owner) and the plan are kept this long
-SLOW_S = 600.0           # the month's minutes are kept this long
+REPO_S = 1800.0          # the repo (private or not, owner) and the plan are kept this long
+SLOW_S = 1800.0          # the month's minutes are kept this long
 RUNS_MAX = 10            # runs of each status looked at per repo
-WAIT_S = 6.0             # a page with nothing read yet waits this long for the first refresh
 CALL_S = 8.0
 # GitHub's published limits per plan (docs: "Actions limits", "GitHub Actions billing"): concurrent jobs on standard hosted runners, and the included Linux minutes a month (the included compute is
 # a dollar amount, $12 / $18 / $18 / $300; 2,000 / 3,000 / 3,000 / 50,000 minutes at the standard Linux rate of $0.006 a minute).
@@ -59,16 +59,18 @@ def _twice(read: Any) -> Any:
 
 
 def _part(kind: str, key: str, ttl: float, read: Any) -> dict[str, Any]:
-    """The part's state, read again when it is older than `ttl` (a failed one after FAIL_S). A failed read keeps `val` and `at` of the last good one and sets `err`."""
+    """The part's state, read again when it is older than `ttl` (a failed one after FAIL_S, one the cap held at the next refresh). A failed read keeps `val` and `at` of the last good one and sets `err`."""
     with _L:
         st = _PARTS.get((kind, key))
     now = _now()
-    if st and now - st["tried"] < (FAIL_S if st["err"] else ttl):
+    if st and not st.get("held") and now - st["tried"] < (FAIL_S if st["err"] else ttl):
         return st
+    n0 = _r.refusals()
     try:
         new = {"at": now, "tried": now, "val": _twice(read), "err": ""}
     except Exception as e:  # noqa: BLE001  — a part that fails keeps its last good answer
         new = {"at": (st or {}).get("at", 0.0), "tried": now, "val": (st or {}).get("val"), "err": _r._say(e), "code": getattr(e, "code", None)}
+    new["held"] = _r.refusals() != n0
     with _L:
         _PARTS[(kind, key)] = new
     return new
@@ -204,7 +206,8 @@ def refresh() -> dict[str, dict[str, Any]]:
 
 def _safe(repo: str) -> dict[str, Any]:
     try:
-        return _one(repo)
+        with _gb.tag("hosted"):                           # the ledger's caller of this thread's reads
+            return _one(repo)
     except Exception as e:  # noqa: BLE001  — never a broken page
         return {"repo": repo, "private": None, "owner": "", "jobs": None, "jobs_error": _r._say(e), "plan": "", "minutes": None}
 
@@ -216,24 +219,27 @@ def _go() -> None:
         return
     with _L:
         _TH["view"] = (_now(), view_now)
+    _r.save_state()
 
 
-def view() -> dict[str, dict[str, Any]]:
-    """What a page draws: the last refresh at once. When it is older than CACHE_S one refresh starts in a thread of its own (one at a time); a page with nothing yet waits WAIT_S for it."""
+def tick() -> None:
+    """When the last refresh is older than CACHE_S (cache_s when the cap held a part of it), one starts in a thread of its own (one at a time). The schedule calls this; a page view never does."""
     with _L:
         have = _TH.get("view")
         th = _TH["thread"]
-        if (have is None or _now() - have[0] >= CACHE_S) and (th is None or not th.is_alive()):
-            th = threading.Thread(target=_go, name="runners-hosted", daemon=True)
-            _TH["thread"] = th
+        held = any(st.get("held") for st in _PARTS.values())
+        if (have is None or _now() - have[0] >= (float(_r.conf("cache_s")) if held else CACHE_S)) and (th is None or not th.is_alive()):
+            th = _TH["thread"] = threading.Thread(target=_go, name="runners-hosted", daemon=True)
             try:
                 th.start()
             except Exception:  # noqa: BLE001
-                th = None
-    if have is None and th is not None:
-        th.join(WAIT_S)
-        with _L:
-            have = _TH.get("view")
+                _TH["thread"] = None
+
+
+def view() -> dict[str, dict[str, Any]]:
+    """What a page draws: the last refresh, at once; {} before the first."""
+    with _L:
+        have = _TH.get("view")
     return have[1] if have else {}
 
 

@@ -565,6 +565,7 @@
   "runners.not_used": "This board does not use self-hosted CI runners.",
   "runners.none_listed": "GitHub lists no self-hosted CI runners for the repositories this board follows.",
   "runners.gh_error": "GitHub error: {msg}",
+  "runners.held": "GitHub reads are paused by the hourly limit; the figures here are the last ones read.",
   "runners.unknown_gh": "{repo}: unknown (GitHub error)",
   "runners.no_runners": "no runners",
   "runners.col.machine": "Machine",

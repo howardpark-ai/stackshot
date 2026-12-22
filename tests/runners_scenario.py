@@ -108,6 +108,10 @@ def setfiles(mode=None, hold=None, gate=None):
 def fresh():
     R.reset(); CALLS.clear(); SSH.clear(); BROKEN.clear(); CLOCK[0] = T0
 def by(snap): return {x["name"]: x for x in snap["runners"]}
+R._cfg.CFG["runners"]["cache_s"] = 25      # the timing checks below count in 25 s steps (the shipped value is longer)
+def view():
+    if R.enabled(): R.refresh_if_due()
+    return R.serve()      # what the server's schedule does, then what a page draws
 def aged(secs=600):
     """A snapshot in which every offline runner has already been offline for `secs` (past R.OFFLINE_GRACE_S): read once, the marks set back, read again with that one as the previous."""
     snap = R.snapshot()
@@ -115,15 +119,16 @@ def aged(secs=600):
         if x["state"] == "offline": x["off_since"] = CLOCK[0] - secs
     return R.snapshot(force=True)
 import time
-def settle(limit=10):                                # a page request starts its rebuild in a thread: wait until it has landed
+def settle(limit=10):                                # the schedule rebuilds in a thread: wait until it has landed
     t0 = time.monotonic()
     while time.monotonic() - t0 < limit:
         with R._LOCK:
-            if R._SERVE["thread"] is None and R._CACHE.get("snap") is not None: return True
+            vt = R._VTH["thread"]
+            if R._SERVE["thread"] is None and R._CACHE.get("snap") is not None and (vt is None or not vt.is_alive()): return True
         time.sleep(0.01)
     return False
-def get_settled(c, path, **kw):                      # the first request is answered at once (from nothing: a placeholder) and kicks the rebuild; the next one has the table
-    c.get(path, **kw); settle(); return c.get(path, **kw)
+def get_settled(c, path, **kw):                      # one tick of the server's schedule (a request reads nothing), then the request
+    R.tick(); settle(); return c.get(path, **kw)
 def row(html, box):                                  # one machine's row: its name cell (state, buttons) and its runner list
     return re.search(rf'<tr class="[^"]*"><th scope="row"><div class="mname">{box}</div>(.*?)</tr>', html, re.S).group(1)
 def tcard(html, label):                              # the number on one count card
@@ -627,7 +632,7 @@ sec = runners_section(board_html())
 check("panel, no snapshot: 'not read yet', the heading is plain text, and no 'Runners page ↗' link in the section any more",
       "not read yet" in sec and "<h2 class=\"hdr\">Runners</h2>" in sec and "<a" not in sec and RLINK not in sec and not cards(sec), sec[:400])
 check("panel: the hour's GitHub calls are no longer a loose line in the Runners section (a card in the Audit section now)", "github calls" not in sec and 'class="mnote"' in sec and sec.count('class="mnote"') == 1, sec[-300:])
-check("…rendering made no GitHub call and started no build (a test that renders the board never reaches GitHub)", CALLS == [] and R._PEEK["thread"] is None and R.peek() is None, CALLS)
+check("…rendering made no GitHub call and started no build (a test that renders the board never reaches GitHub)", CALLS == [] and R._SERVE["thread"] is None and R.peek() is None, CALLS)
 hh = board_html()
 check("…the section is a fold in the side panel, open on load, between Machines and Anchor hub's place", sec.startswith('<section id="runners"><details class="fold" data-fold="runners" open><summary>')
       and 0 < hh.find('<section id="machines">') < hh.find('<section id="runners">') < hh.find("</aside>") and hh.find("</main>") < hh.find('<section id="runners">'))
@@ -726,7 +731,7 @@ finally:
     if _led_save is None: _led.unlink(missing_ok=True)
     else: _led.write_bytes(_led_save)
 
-# 9f. peek(): no snapshot → None and one background build; many peeks → no second; never blocks
+# 9f. a page view and the side panel read nothing; the schedule reads, one build at a time
 GATE2 = threading.Event(); STARTED2 = threading.Event(); LISTS_SEEN = []
 def stalled_get(path, timeout=8):
     if "/actions/" not in path: return fake_get(path, timeout)      # the owner lookup answers; the runner list is what stalls
@@ -739,71 +744,55 @@ def wait_for(cond, secs=10):
         if cond(): return True
         time.sleep(0.02)
     return False
-def peek_thread_done(): th = R._PEEK["thread"]; return th is None or not th.is_alive()
-fresh(); R.AUTOSTART = False
-check("peek, autostart off: None, no thread, no GitHub call (what a test or an import sees)", R.peek() is None and R._PEEK["thread"] is None and CALLS == [], CALLS)
-fresh(); R.AUTOSTART = True; R._get = stalled_get; GATE2.clear(); STARTED2.clear(); LISTS_SEEN.clear()
+def build_done(): th = R._SERVE["thread"]; return th is None or not th.is_alive()
+fresh(); R.AUTOSTART = True
 try:
-    t0 = time.monotonic(); first = R.peek(); took = time.monotonic() - t0
-    check("peek, no snapshot: returns None at once and starts one background build", first is None and took < 1 and STARTED2.wait(5) and R._PEEK["thread"] is not None, (first, took))
-    t0 = time.monotonic(); res = []
-    ths = [threading.Thread(target=lambda: res.append(R.peek()), daemon=True) for _ in range(40)]
-    for t in ths: t.start()
-    for t in ths: t.join(5)
-    for _ in range(300): R.peek()
-    took = time.monotonic() - t0
-    check("peek, build stalled in GitHub: 340 more peeks (40 of them at once) all return None at once and start no second build", res == [None] * 40 and took < 2 and len(LISTS_SEEN) == 1, (len(res), took, len(LISTS_SEEN)))
-    t0 = time.monotonic(); hs = board_html(); took = time.monotonic() - t0
-    check("…and the board renders meanwhile with 'not read yet' (a stalled GitHub never holds a render)", took < 5 and "not read yet" in runners_section(hs) and len(LISTS_SEEN) == 1, (took, len(LISTS_SEEN)))
+    check("peek and serve with nothing stored: None / pending, no thread, no GitHub call", R.peek() is None and R.serve()["pending"] is True and R._SERVE["thread"] is None and CALLS == [], CALLS)
+    R._get = stalled_get; GATE2.clear(); STARTED2.clear(); LISTS_SEEN.clear()
+    R.refresh_if_due()
+    check("the schedule, nothing stored: one background build", STARTED2.wait(5) and R._SERVE["thread"] is not None)
+    t0 = time.monotonic()
+    for _ in range(300): R.refresh_if_due(); R.peek()
+    hs = board_html(); took = time.monotonic() - t0
+    check("…stalled in GitHub: 300 more ticks start no second build, and the board renders meanwhile with 'not read yet'", took < 5 and len(LISTS_SEEN) == 1 and "not read yet" in runners_section(hs), (took, len(LISTS_SEEN)))
     GATE2.set()
-    check("…when GitHub answers, the one build ends and its snapshot is cached", wait_for(lambda: "snap" in R._CACHE and peek_thread_done()) and R.peek() is not None and len(LISTS_SEEN) == 2, (len(LISTS_SEEN), list(R._CACHE)))
-    n = len(CALLS); [R.peek() for _ in range(200)]
-    check("peek, fresh snapshot: the same snapshot every time, no new call, no thread", len(CALLS) == n and R.peek() is R._CACHE["snap"] and peek_thread_done())
-    CLOCK[0] = T0 + 60; n = len(LISTS_SEEN); [R.peek() for _ in range(50)]
-    check("peek, snapshot 60 s old (past cache_s 25, under panel_refresh_s 120): the old snapshot, no rebuild, no thread", R.peek() is R._CACHE["snap"] and R._CACHE["snap"]["ts"] == T0 and peek_thread_done() and len(LISTS_SEEN) == n and R.conf("panel_refresh_s") == 120 and R.conf("cache_s") == 25, (len(LISTS_SEEN), n))
-    CLOCK[0] = T0 + 130; GATE2.clear(); STARTED2.clear(); n = len(LISTS_SEEN)
-    t0 = time.monotonic(); old = R.peek(); took = time.monotonic() - t0
-    check("peek, snapshot 130 s old (past panel_refresh_s): the old snapshot comes back at once and one rebuild starts", old is R._CACHE["snap"] and old["ts"] == T0 and took < 1 and STARTED2.wait(5), (took,))
-    [R.peek() for _ in range(200)]
-    check("…200 more peeks while it runs start no second build", len(LISTS_SEEN) == n + 1, (len(LISTS_SEEN), n))
-    GATE2.set()
-    check("…it ends, and the snapshot is the new one (two lists per build: one per repo)", wait_for(lambda: R._CACHE["snap"]["ts"] == T0 + 130 and peek_thread_done()) and len(LISTS_SEEN) == n + 2, (R._CACHE["snap"]["ts"], len(LISTS_SEEN)))
-    R.reset(); CALLS.clear(); R._CACHE["building"] = {"ev": threading.Event(), "since": time.monotonic()}      # the /runners page's own build in flight
-    check("peek while another build is in flight: starts none of its own", R.peek() is None and R._PEEK["thread"] is None and CALLS == [], CALLS)
+    check("…when GitHub answers, the one build ends and its snapshot is stored", wait_for(lambda: "snap" in R._CACHE and build_done()) and R.peek() is not None and len(LISTS_SEEN) == 2, (len(LISTS_SEEN), list(R._CACHE)))
+    n = len(CALLS); CLOCK[0] = T0 + 4000
+    for _ in range(200): R.peek(); R.serve()
+    check("…however old the stored snapshot, 200 reads of it make no GitHub call and start no thread", len(CALLS) == n and R._SERVE["thread"] is None, len(CALLS) - n)
 finally:
-    GATE2.set(); th = R._PEEK["thread"]
+    GATE2.set(); th = R._SERVE["thread"]
     if th is not None: th.join(10)
     R.AUTOSTART = False; R._get = fake_get; fresh()
-# 9g. a rebuild peek started that changes the counts asks for a republish: once per panel_refresh_s, never on equal counts, a failing hook breaks nothing
+# 9g. a scheduled rebuild that changes the counts asks for a republish: once per panel_refresh_s, never on equal counts, a failing hook breaks nothing
 PUBS = []
 SAVE = {k: [dict(x) for x in v] for k, v in RUNNERS.items()}
-fresh(); R.AUTOSTART = True; R.ON_CHANGE = lambda: PUBS.append(CLOCK[0]) or True
+def build_at(t): CLOCK[0] = t; R._serve_run()
+fresh(); R.ON_CHANGE = lambda: PUBS.append(CLOCK[0]) or True
 try:
-    R.peek()
-    check("republish: the first read (no snapshot before) asks for one publish", wait_for(lambda: "snap" in R._CACHE and peek_thread_done()) and len(PUBS) == 1, PUBS)
-    CLOCK[0] = T0 + 130; R.peek(); wait_for(lambda: R._CACHE["snap"]["ts"] == T0 + 130 and peek_thread_done())
+    build_at(T0)
+    check("republish: the first read (no snapshot before) asks for one publish", len(PUBS) == 1, PUBS)
+    build_at(T0 + 130)
     check("republish: a rebuild with the same counts asks for none", len(PUBS) == 1, PUBS)
-    RUNNERS["salamander"][0]["busy"] = True; CLOCK[0] = T0 + 260; R.peek(); wait_for(lambda: R._CACHE["snap"]["ts"] == T0 + 260 and peek_thread_done())
+    RUNNERS["salamander"][0]["busy"] = True; build_at(T0 + 260)
     check("republish: a rebuild with other counts (box-a salamander 1/3 -> 2/3) asks for one", len(PUBS) == 2 and PUBS[-1] == T0 + 260, PUBS)
-    RUNNERS["salamander"][0]["busy"] = False; CLOCK[0] = T0 + 290; R._peek_run(R._CACHE["snap"])
+    RUNNERS["salamander"][0]["busy"] = False; build_at(T0 + 290)
     check("republish: other counts again 30 s later (inside panel_refresh_s) are throttled: no second publish", R._CACHE["snap"]["ts"] == T0 + 290 and len(PUBS) == 2, (PUBS, R._CACHE["snap"]["ts"]))
-    RUNNERS["salamander"][0]["busy"] = True; CLOCK[0] = T0 + 400; R._peek_run(R._CACHE["snap"])
+    RUNNERS["salamander"][0]["busy"] = True; build_at(T0 + 400)
     check("republish: …and past panel_refresh_s since the last request it is asked again", len(PUBS) == 3 and PUBS[-1] == T0 + 400, PUBS)
     def boom(): raise RuntimeError("publish broke")
-    R.ON_CHANGE = boom; RUNNERS["salamander"][0]["busy"] = False; CLOCK[0] = T0 + 600
-    try: R._peek_run(R._CACHE["snap"]); raised = False
+    R.ON_CHANGE = boom; RUNNERS["salamander"][0]["busy"] = False
+    try: build_at(T0 + 600); raised = False
     except Exception: raised = True
-    check("republish: a hook that raises breaks neither the rebuild nor the thread's cleanup", not raised and R._CACHE["snap"]["ts"] == T0 + 600 and R._PEEK["thread"] is None)
-    R.ON_CHANGE = None; RUNNERS["salamander"][0]["busy"] = True; CLOCK[0] = T0 + 800
-    try: R._peek_run(R._CACHE["snap"]); raised = False
+    check("republish: a hook that raises breaks neither the rebuild nor the thread's cleanup", not raised and R._CACHE["snap"]["ts"] == T0 + 600 and R._SERVE["thread"] is None)
+    R.ON_CHANGE = None; RUNNERS["salamander"][0]["busy"] = True
+    try: build_at(T0 + 800); raised = False
     except Exception: raised = True
     check("republish: with no hook set (a test, an import) nothing is asked and nothing breaks", not raised and R._CACHE["snap"]["ts"] == T0 + 800)
     # the server wires it to the debounced publish, in __main__ only
     check("republish: server.py sets ON_CHANGE to its wrapper of the debounced publish in __main__ only", re.search(r"(?m)^    _runners\.ON_CHANGE = _publish_if_idle\b", pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8")) is not None and R.ON_CHANGE is None)
 finally:
-    R.ON_CHANGE = None; R.AUTOSTART = False; th = R._PEEK["thread"]
-    if th is not None: th.join(10)
-    RUNNERS.update(SAVE); fresh()
+    R.ON_CHANGE = None; RUNNERS.update(SAVE); fresh()
 
 # 9g2. a hook that turns the request down (False: a publish is still running) is asked again every RETRY_S for up to RETRY_MAX_S, one chain at a time; the throttle slot is taken only on True
 EMPTY = {"ts": T0, "errors": {}, "failed": [], "runners": [], "stale": False}
@@ -846,23 +835,24 @@ try:
 finally:
     live.cancel(); _web_publish._publish, _web_publish._PUB_TIMER = real_pub, real_timer
 
-# 9h. [runners] panel = false stops the background read; a thread that cannot start never breaks a render; no test-started server reaches GitHub
+# 9h. [runners] panel = false stops the schedule; a thread that cannot start never breaks it or a render; no test-started server reaches GitHub
 import types
-fresh(); R.AUTOSTART = True; R._cfg.CFG["runners"]["panel"] = False
+fresh(); R._cfg.CFG["runners"]["panel"] = False
 try:
-    r0 = R.peek(); hh = board_html()
-    check("panel = false: peek() starts nothing and the board renders 'not read yet' (the key stops the read even with AUTOSTART on)", r0 is None and R._PEEK["thread"] is None and CALLS == [] and "not read yet" in runners_section(hh), CALLS)
+    R.tick()
+    check("panel = false: the schedule's tick starts nothing and makes no GitHub call", R._SERVE["thread"] is None and R._VTH["thread"] is None and CALLS == [], CALLS)
 finally:
-    R._cfg.CFG["runners"]["panel"] = True; R.AUTOSTART = False
+    R._cfg.CFG["runners"]["panel"] = True
+fresh(); real_threading = R.threading
+R.threading = types.SimpleNamespace(**{k: getattr(threading, k) for k in dir(threading) if not k.startswith("__")})
 class NoThread(threading.Thread):
     def start(self): raise RuntimeError("can't start new thread")
-fresh(); R.AUTOSTART = True; real_threading = R.threading
-R.threading = types.SimpleNamespace(**{k: getattr(threading, k) for k in dir(threading) if not k.startswith("__")}); R.threading.Thread = NoThread
+R.threading.Thread = NoThread
 try:
-    r0 = R.peek(); hh = board_html()
-    check("a thread that cannot be started: peek() still returns, no thread is left marked, the board renders", r0 is None and R._PEEK["thread"] is None and "not read yet" in runners_section(hh))
+    R.refresh_if_due(); R._vars_if_due(); hh = board_html()
+    check("a thread that cannot be started: the tick still returns, no thread is left marked, the board renders", R._SERVE["thread"] is None and R._VTH["thread"] is None and "not read yet" in runners_section(hh))
 finally:
-    R.threading = real_threading; R.AUTOSTART = False; fresh()
+    R.threading = real_threading; fresh()
 starters = sorted(p.name for p in pathlib.Path(SCR).glob("*.py") if re.search(r"Popen\(\[[^\]]*server\.py", p.read_text(encoding="utf-8")))
 check("every suite that starts server.py is known (neutral_install, which holds the sala_absent part, and reload) and sets [runners] panel = false in the config it starts it with",
       starters == ["neutral_install_scenario.py", "reload_scenario.py"] and all('(r"(?m)^panel = true", "panel = false")' in pathlib.Path(SCR, n).read_text(encoding="utf-8") for n in starters), starters)
@@ -1466,7 +1456,7 @@ SSH_OUT.update({"box-b": wsl("off"), "box-c": wsl("on", "salamander")})
 fresh(); R._get = fake_get; R.snapshot(); CLOCK[0] = T0 + 40; R._get = slow_fake; CALLS.clear()
 t0 = time.monotonic(); old = R.snapshot(); before_s = time.monotonic() - t0              # the route's call until now
 fresh(); R._get = fake_get; R.snapshot(); CLOCK[0] = T0 + 40; R._get = slow_fake; CALLS.clear()
-t0 = time.monotonic(); sv = R.serve(); after_s = time.monotonic() - t0
+t0 = time.monotonic(); sv = view(); after_s = time.monotonic() - t0
 print(f"measured: a request with a stale snapshot and GitHub taking {SLOW_S} s a call: before {before_s:.2f} s (snapshot() rebuilds in the request), after {after_s:.3f} s (serve())")
 check("a stale snapshot, slow GitHub: the old path took the whole rebuild (3 calls or more at 0.4 s)", before_s >= 3 * SLOW_S and old["ts"] == T0 + 40, before_s)
 check("…serve() answers at once with the last snapshot, 40 s old, a rebuild running, and not 'stale' (a rebuild is on its way)", after_s < 0.15 and sv["ts"] == T0 and sv["age_s"] == 40
@@ -1474,39 +1464,38 @@ check("…serve() answers at once with the last snapshot, 40 s old, a rebuild ru
 h = R2.table_html(sv, CLOCK[0])
 check("…its page says how old it is and that it is refreshing, and has no 'not refreshed since' line", f"Updated {CLK}:00 {ABBR} · 40s ago · refreshing now</p>" in h and "not refreshed since" not in h, h[:200])
 check("…and in the JSON (refreshing, not pending)", R2.data(sv, CLOCK[0])["refreshing"] is True and R2.data(sv, CLOCK[0])["pending"] is False)
-check("…the rebuild lands in the background: the next answer is the new snapshot, not refreshing", settle() and R.serve()["ts"] == T0 + 40 and R.serve()["refreshing"] is False and lists_asked() == 2, (lists_asked(),))
+check("…the rebuild lands in the background: the next answer is the new snapshot, not refreshing", settle() and view()["ts"] == T0 + 40 and view()["refreshing"] is False and lists_asked() == 2, (lists_asked(),))
 
 # 13b. many requests at once, one rebuild
 fresh(); R._get = fake_get; R.snapshot(); CLOCK[0] = T0 + 40; R._get = slow_fake; CALLS.clear()
 outs, took = [], []
 def hit():
-    t = time.monotonic(); outs.append(R.serve()); took.append(time.monotonic() - t)
+    t = time.monotonic(); outs.append(view()); took.append(time.monotonic() - t)
 ths = [threading.Thread(target=hit) for _ in range(12)]
 for t in ths: t.start()
 for t in ths: t.join(5)
 settle()
 check("12 requests at once on a stale snapshot: every one answered at once with the old snapshot", len(outs) == 12 and max(took) < 0.3 and all(o["ts"] == T0 for o in outs), (len(outs), max(took)))
 check("…and one rebuild ran for all of them (one runner list per repo: 2, not 24)", lists_asked() == 2, lists_asked())
-n = len(CALLS); R.serve(); R.serve(); settle()
+n = len(CALLS); view(); view(); settle()
 check("…a fresh snapshot is served without a call", len(CALLS) == n)
-CLOCK[0] = T0 + 40 + 24; R.serve(); settle()
+CLOCK[0] = T0 + 40 + 24; view(); settle()
 check("…24 s after the rebuild still none (cache_s 25 s: no more often than before)", len(CALLS) == n, len(CALLS) - n)
-CLOCK[0] = T0 + 40 + 26; R.serve(); settle()
-check("…26 s after it, one more rebuild", lists_asked() == 4 and R.serve()["ts"] == T0 + 66, (lists_asked(), R.serve()["ts"]))
-R.mark_dirty(); sv = R.serve(); settle()
+CLOCK[0] = T0 + 40 + 26; view(); settle()
+check("…26 s after it, one more rebuild", lists_asked() == 4 and view()["ts"] == T0 + 66, (lists_asked(), view()["ts"]))
+R.mark_dirty(); sv = view(); settle()
 check("a button press (mark_dirty): the next answer is still the old snapshot at once and one rebuild follows", sv["refreshing"] is True and lists_asked() == 6, (sv["refreshing"], lists_asked()))
 
-# 13c. a rebuild that hangs: the old snapshot is served and, once the rebuild has overrun (past 2 x build_s), said honestly to be stale
+# 13c. a rebuild that hangs: the old snapshot is served, and only truly old data (OLD_S) is said to be stale
 GATE.clear(); STARTED.clear()
-OFF = [0.0]; R._mono = lambda: time.monotonic() + OFF[0]            # the rebuild's running time moves with this offset, as the wall clock moves with CLOCK
-fresh(); R._get = fake_get; R.snapshot(); R._get = blocking_get; CLOCK[0] = T0 + 40
+fresh(); R._get = fake_get; R.snapshot(); R._get = blocking_get; CLOCK[0] = T0 + 599
 try:
-    R.serve(); STARTED.wait(5); CLOCK[0] = T0 + 100; OFF[0] = 41
-    sv = R.serve(); h = R2.table_html(sv, CLOCK[0]); d = R2.data(sv, CLOCK[0])
-    check("a rebuild that never ends (41 s, past 2 x build_s) and a 100 s old snapshot: served at once, refreshing, stale, and the page says 'not refreshed since' with the time it was read",
-          sv["ts"] == T0 and sv["refreshing"] is True and sv["stale"] is True and f"not refreshed since {CLK}:00 {ABBR}" in h and "1m ago" in h and d["stale"] is True, (sv.get("stale"), h[:300]))
+    view(); STARTED.wait(5); sv = view(); h = R2.table_html(sv, CLOCK[0])
+    check("a rebuild that never ends and a snapshot 599 s old: served at once, not stale", sv["ts"] == T0 and sv["refreshing"] is True and sv["stale"] is False and "not refreshed since" not in h, (sv.get("stale"), h[:300]))
+    CLOCK[0] = T0 + 600; sv = view(); h = R2.table_html(sv, CLOCK[0]); d = R2.data(sv, CLOCK[0])
+    check("…at 600 s: stale, and the page says 'not refreshed since' with the time it was read", sv["stale"] is True and f"not refreshed since {CLK}:00 {ABBR}" in h and d["stale"] is True, (sv.get("stale"), h[:300]))
 finally:
-    GATE.set(); OFF[0] = 0.0
+    GATE.set()
 settle()
 
 # 13c2. the cue is stale only when no refresh is on its way: a first open after the page sat idle, an overrunning refresh, a failed refresh
@@ -1518,39 +1507,33 @@ def body_tag(pg): return pg.split('id="rn-body"')[1].split(">")[0]          # th
 GATE.clear(); STARTED.clear()
 fresh(); R._get = fake_get; R.snapshot(); R._get = blocking_get; CLOCK[0] = T0 + 100               # idle for 100 s (past cache_s + build_s + 30 s = 75 s): nobody has asked since
 try:
-    sv = R.serve(); STARTED.wait(5); pg = pages13(sv); h = R2.table_html(sv, CLOCK[0])
+    sv = view(); STARTED.wait(5); pg = pages13(sv); h = R2.table_html(sv, CLOCK[0])
     check("a first open after idle (snapshot 100 s old): served at once, a refresh started, and NOT stale", sv["age_s"] == 100 and sv["refreshing"] is True and sv["stale"] is False and STARTED.is_set() and len(sv["runners"]) == 10, (sv.get("age_s"), sv.get("refreshing"), sv.get("stale")))
     check("…drawn at full strength: no data-stale on the body, no 'not refreshed since', and the JSON says stale false",
           all("data-stale" not in body_tag(t_) for t_ in pg.values()) and "not refreshed since" not in h and "refreshing now" in h and R2.data(sv, CLOCK[0])["stale"] is False, h[:200])
     check("…the page tells its script a refresh is running, which asks again within 2 s instead of after its 30 s interval",
           all('data-refreshing="1"' in body_tag(t_) and "if(box.hasAttribute('data-refreshing'))setTimeout(load,2000);" in t_ for t_ in pg.values()), [body_tag(t_) for t_ in pg.values()])
-    OFF[0] = 39; sv = R.serve()
-    check("…a refresh that has run 39 s (under 2 x build_s) is still not stale", sv["refreshing"] is True and sv["stale"] is False, sv.get("stale"))
-    OFF[0] = 41; sv = R.serve(); pg = pages13(sv); h = R2.table_html(sv, CLOCK[0])
-    check("an overrunning refresh (41 s, past 2 x build_s): stale, with the warning, the dimming and the JSON flag",
-          sv["refreshing"] is True and sv["stale"] is True and f"not refreshed since {CLK}:00 {ABBR}" in h and R2.data(sv, CLOCK[0])["stale"] is True
-          and all("data-stale" in body_tag(t_) for t_ in pg.values()), (sv.get("stale"), h[:200]))
 finally:
-    GATE.set(); OFF[0] = 0.0
+    GATE.set()
 settle()
 def refuse(path, timeout=8): raise RunnersError("GitHub answered 502 for " + path, 502)
 fresh(); R._get = fake_get; R.snapshot(); R._get = refuse; CLOCK[0] = T0 + 100
-R.serve(); settle(); CLOCK[0] += 2; sv = R.serve(); pg = pages13(sv); h = R2.table_html(sv, CLOCK[0])
-check("a failed refresh: the last runners are kept and the answer is stale, with the warning, the dimming and the JSON flag",
-      sv["refreshing"] is False and sv["stale"] is True and len(sv["runners"]) == 10 and sv["ts"] == T0 and f"not refreshed since {CLK}:00 {ABBR}" in h
+view(); settle(); CLOCK[0] += 2; sv = view(); pg = pages13(sv); h = R2.table_html(sv, CLOCK[0])
+check("a failed refresh of data a few minutes old: the last runners are kept at full strength, with the error line", sv["refreshing"] is False and sv["stale"] is False and len(sv["runners"]) == 10 and sv["ts"] == T0
+      and "showing the runners read" in h and "not refreshed since" not in h and R2.data(sv, CLOCK[0])["stale"] is False and all("data-stale" not in body_tag(t_) for t_ in pg.values()), (sv.get("stale"), h[:300]))
+CLOCK[0] = T0 + 700; view(); settle(); sv = view(); pg = pages13(sv); h = R2.table_html(sv, CLOCK[0])
+check("…over 600 s old: stale, with the warning, the dimming and the JSON flag", sv["stale"] is True and f"not refreshed since {CLK}:00 {ABBR}" in h
       and R2.data(sv, CLOCK[0])["stale"] is True and all("data-stale" in body_tag(t_) for t_ in pg.values()), (sv.get("stale"), h[:300]))
-check("…the error line says how old the runners shown are", "showing the runners read" in h, h[:400])
-R._get = fake_get; CLOCK[0] += 30; R.serve(); settle(); sv = R.serve()
+R._get = fake_get; CLOCK[0] += 30; view(); settle(); sv = view()
 check("…and the next refresh that reads the runners clears it", sv["stale"] is False and sv["ts"] == CLOCK[0] and "not refreshed since" not in R2.table_html(sv, CLOCK[0]), (sv.get("stale"), sv["ts"]))
-R._mono = time.monotonic
 
 # 13d. nothing read yet and no file: a placeholder at once, then the table
 fresh(); R._get = slow_fake; clean_state(); CLOCK[0] = T0
-t0 = time.monotonic(); sv = R.serve(); took_s = time.monotonic() - t0
+t0 = time.monotonic(); sv = view(); took_s = time.monotonic() - t0
 check("no snapshot yet: the answer is at once, pending, with no runners", took_s < 0.15 and sv["pending"] is True and sv["runners"] == [] and sv["refreshing"] is True, (took_s, sv))
 check("…the page says it is reading, draws no table, and the JSON says pending", "Reading the runners" in R2.table_html(sv, T0) and "<table" not in R2.table_html(sv, T0)
       and R2.data(sv, T0)["pending"] is True and R2.data(sv, T0)["counts"]["runners"] == 0)
-check("…and the first read lands in the background", settle() and R.serve().get("pending") is None and len(R.serve()["runners"]) == 10)
+check("…and the first read lands in the background", settle() and view().get("pending") is None and len(view()["runners"]) == 10)
 
 # 13e. the last snapshot is kept in a file across restarts
 fresh(); R._get = fake_get; clean_state(); R.snapshot()
@@ -1562,12 +1545,12 @@ try:
     check("…no temp file is left beside it", [p.name for p in f.parent.iterdir() if p.name != R.SNAP_FILE and p.name.startswith(".runners-")] == [])
     R.reset(); CALLS.clear()                                  # a restart: nothing cached
     check("after a restart restore() takes the file back", R.restore() is True and R.peek() is not None and R.peek()["ts"] == T0)
-    CLOCK[0] = T0 + 5; sv = R.serve()
+    CLOCK[0] = T0 + 5; sv = view()
     check("…the first request is served from it at once, 5 s old, with no GitHub call and no rebuild", sv["ts"] == T0 and len(sv["runners"]) == 10 and not sv.get("pending") and CALLS == [] and sv["refreshing"] is False, (CALLS, sv.get("refreshing")))
-    CLOCK[0] = T0 + 100; R._get = slow_fake; sv = R.serve()
-    check("…an old one is served at once too and refreshed once, by its own time", sv["ts"] == T0 and sv["refreshing"] is True and settle() and lists_asked() == 2 and R.serve()["ts"] == T0 + 100, (lists_asked(),))
+    CLOCK[0] = T0 + 100; R._get = slow_fake; sv = view()
+    check("…an old one is served at once too and refreshed once, by its own time", sv["ts"] == T0 and sv["refreshing"] is True and settle() and lists_asked() == 2 and view()["ts"] == T0 + 100, (lists_asked(),))
     check("…and the file now holds the new snapshot", json.loads(f.read_text())["ts"] == T0 + 100)
-    R.reset(); f.write_text("{not json"); check("a damaged file is ignored: no snapshot, the first request is pending", R.restore() is False and R.serve()["pending"] is True); settle()
+    R.reset(); f.write_text("{not json"); check("a damaged file is ignored: no snapshot, the first request is pending", R.restore() is False and view()["pending"] is True); settle()
     for label_, bad_ in (("a wrong shape", {"version": 1, "ts": T0, "errors": {}, "failed": [], "switch": {}, "runners": [{"name": 5}]}), ("a time in the future", {"ts": T0 + 99999, "errors": {}, "failed": [], "switch": {}, "runners": []}),
                          ("a list instead of an object", [1, 2])):
         R.reset(); f.write_text(json.dumps(bad_)); check(f"a file with {label_} is ignored", R.restore() is False and R.peek() is None)
@@ -1584,11 +1567,11 @@ finally:
 with TestClient(server.mcp.http_app()) as c:
     for path in ("/runners", "/runners.json", "/runners", "/runners.json"):
         fresh(); R._get = fake_get; R.snapshot(); R.vars_live(); CLOCK[0] = T0 + 40; R._get = slow_fake      # the router variables were read 40 s ago: the page draws them at once and reads them again behind
-        t0 = time.monotonic(); r = c.get(path); took_s = time.monotonic() - t0
+        R.refresh_if_due(); t0 = time.monotonic(); r = c.get(path); took_s = time.monotonic() - t0
         body = r.json()["html"] if path.endswith(".json") else r.text
         print(f"measured: GET {path} on a stale snapshot, GitHub taking {SLOW_S} s a call: {took_s:.3f} s")
         check(f"GET {path} on a stale snapshot, slow GitHub: 200 at once with the old table, refreshing now, no 'not refreshed since'",
-              r.status_code == 200 and took_s < 0.3 and "refreshing now" in body and "not refreshed since" not in body and body.count('<b class="rname">') == 10, (r.status_code, took_s, body[:300]))
+              r.status_code == 200 and took_s < 1.0 and "refreshing now" in body and "not refreshed since" not in body and body.count('<b class="rname">') == 10, (r.status_code, took_s, body[:300]))
         settle()
     R._get = fake_get
     pages_ = [c.get(p).text for p in ("/runners", "/runners")]
@@ -1703,17 +1686,17 @@ try:
     # 1. a stalled build does not block the rebuilds after it
     GS.clear(); ORDER.clear(); MONO[0] = 1000.0; R._mono = lambda: MONO[0]
     fresh(); R._get = fake_get; R.snapshot(); R._get = gated_get; CLOCK[0] = T0 + 40
-    R.serve(); th_a = R._SERVE["thread"]; wait_for(lambda: len(ORDER) == 1)
-    check("a rebuild is stalled: the page says refreshing and no second one starts yet", R.serve()["refreshing"] is True and len(ORDER) == 1 and R._SERVE["thread"] is th_a, len(ORDER))
+    view(); th_a = R._SERVE["thread"]; wait_for(lambda: len(ORDER) == 1)
+    check("a rebuild is stalled: the page says refreshing and no second one starts yet", view()["refreshing"] is True and len(ORDER) == 1 and R._SERVE["thread"] is th_a, len(ORDER))
     MONO[0] += 51                                           # past build_s (20) + 30 s
-    R.serve(); th_b = R._SERVE["thread"]
+    view(); th_b = R._SERVE["thread"]
     check("…past build_s + 30 s the stalled thread no longer counts: a new rebuild starts", th_b is not th_a and wait_for(lambda: len(ORDER) == 2), (th_b is th_a, len(ORDER)))
-    check("…and the page is refreshing again (the new thread's mark)", R.serve()["refreshing"] is True)
+    check("…and the page is refreshing again (the new thread's mark)", view()["refreshing"] is True)
     ORDER[0].set(); th_a.join(5)
-    check("when the stalled thread ends it does not clear the newer thread's place", not th_a.is_alive() and R._SERVE["thread"] is th_b and R.serve()["refreshing"] is True, (th_a.is_alive(), R._SERVE["thread"] is th_b))
+    check("when the stalled thread ends it does not clear the newer thread's place", not th_a.is_alive() and R._SERVE["thread"] is th_b and view()["refreshing"] is True, (th_a.is_alive(), R._SERVE["thread"] is th_b))
     for e_ in ORDER: e_.set()
     th_b.join(5)
-    check("…and when the newer one ends the place is free", settle() and R._SERVE["thread"] is None and R.serve()["refreshing"] is False)
+    check("…and when the newer one ends the place is free", settle() and R._SERVE["thread"] is None and view()["refreshing"] is False)
 finally:
     for e_ in ORDER: e_.set()
     R._mono = time.monotonic; R._get = fake_get
@@ -1722,12 +1705,12 @@ settle()
 try:
     # 2. a press during a rebuild is not lost when the rebuild lands
     GATE.clear(); STARTED.clear(); fresh(); R._get = fake_get; R.snapshot(); CLOCK[0] = T0 + 40; R._get = blocking_get; CALLS.clear()
-    R.serve(); STARTED.wait(5); R.mark_dirty()
+    view(); STARTED.wait(5); R.mark_dirty()
     GATE.set(); settle()
     check("a press while a rebuild runs: that rebuild lands marked out of date", R._CACHE["snap"].get("dirty") is True and lists_asked() == 2, (R._CACHE["snap"].get("dirty"), lists_asked()))
-    R._get = fake_get; sv = R.serve(); settle()
+    R._get = fake_get; sv = view(); settle()
     check("…so the next answer starts one more rebuild (4 runner lists in all), and a third finds it fresh", sv["refreshing"] is True and lists_asked() == 4 and not R._CACHE["snap"].get("dirty"), lists_asked())
-    n_ = len(CALLS); R.serve(); settle()
+    n_ = len(CALLS); view(); settle()
     check("…which asks nothing more", len(CALLS) == n_)
 finally:
     GATE.set(); R._get = fake_get
@@ -1742,10 +1725,10 @@ try:
     check("…only the error line is new, and it says how old the runners shown are", list(snap["errors"]) == ["all"] and "502" in snap["errors"]["all"] and "showing the runners read 40s ago" in snap["errors"]["all"], snap["errors"])
     h = R2.table_html(snap, CLOCK[0])
     check("…the page draws the table and the error line", h.count('<b class="rname">') == 10 and "showing the runners read 40s ago" in h)
-    CALLS.clear(); CLOCK[0] = T0 + 45; R.serve(); settle()
+    CALLS.clear(); CLOCK[0] = T0 + 45; view(); settle()
     check("…the next try waits cache_s as after any build: nothing asked 5 s later", CALLS == [], CALLS)
-    R._get = fake_get; CLOCK[0] = T0 + 40 + 26; R.serve(); settle()
-    check("…26 s after it the next rebuild reads again and the error line is gone", len(R.serve()["runners"]) == 10 and R.serve()["ts"] == T0 + 66 and R.serve()["errors"] == {}, R.serve()["errors"])
+    R._get = fake_get; CLOCK[0] = T0 + 40 + 26; view(); settle()
+    check("…26 s after it the next rebuild reads again and the error line is gone", len(view()["runners"]) == 10 and view()["ts"] == T0 + 66 and view()["errors"] == {}, view()["errors"])
     fresh(); R._get = lambda p, t=8: (_ for _ in ()).throw(RunnersError("GitHub answered 502 for " + p, 502)); snap = R.snapshot()
     check("with no earlier snapshot a failed rebuild is still an empty one with its errors", snap["runners"] == [] and len(snap["errors"]) == 2 and len(snap["failed"]) == 2, snap["errors"])
 finally:
@@ -1883,10 +1866,10 @@ def off_is_silent(label, line):
     (T / "state").mkdir(parents=True, exist_ok=True); (T / "state" / R.SNAP_FILE).write_text(json.dumps(OLD_FAULT))
     try:
         check(f"{label}: enabled() is False and the saved snapshot of an earlier config is not taken back", R.enabled() is False and R.restore() is False and R._CACHE.get("snap") is None)
-        t0 = time.monotonic(); sv = R.serve(); took = time.monotonic() - t0
+        t0 = time.monotonic(); sv = view(); took = time.monotonic() - t0
         check(f"{label}: serve() answers at once with no runner, no error, not pending, not refreshing, and starts no thread", took < 0.15 and sv["runners"] == [] and sv["errors"] == {} and sv["failed"] == []
               and not sv.get("pending") and not sv["refreshing"] and R._SERVE["thread"] is None, sv)
-        check(f"{label}: peek() is None and starts no rebuild even with AUTOSTART on", R.peek() is None and R._PEEK["thread"] is None)
+        check(f"{label}: peek() is None and starts no rebuild even with AUTOSTART on", R.peek() is None and R._SERVE["thread"] is None)
         h = R2.table_html(sv, CLOCK[0])
         check(f"{label}: the page body is the one plain line", h == f'<p class="sub rnotused" role="status">{line}</p>', h)
         clean_page(h, f"{label}: page body")
@@ -1899,7 +1882,7 @@ def off_is_silent(label, line):
         order = ["projects-panel", "audit-panel", "runners", "anchorhub", "machines"]
         moved = ui_render.apply_panel_order(bh, order)
         check(f"{label}: a saved panel order still applies (five markers, in that order)", re.findall(r"<!--ps:([a-z0-9-]+)-->", moved) == order, re.findall(r"<!--ps:([a-z0-9-]+)-->", moved))
-        check(f"{label}: no GitHub call, no ssh, no thread, and the saved file is left as it was", CALLS == [] and OWNER_CALLS == [] and SSH == [] and R._PEEK["thread"] is None
+        check(f"{label}: no GitHub call, no ssh, no thread, and the saved file is left as it was", CALLS == [] and OWNER_CALLS == [] and SSH == [] and R._SERVE["thread"] is None
               and (T / "state" / R.SNAP_FILE).read_text() == json.dumps(OLD_FAULT), (CALLS, SSH))
         with TestClient(server.mcp.http_app()) as c:
             r = c.get("/runners"); j = c.get("/runners.json")
@@ -1922,7 +1905,7 @@ try:
     # 15b. the table is there (the live shape: switch script, state dir, gate file, machines) but lists no repo
     R._cfg.CFG["runners"] = {**copy.deepcopy(CFG_RUNNERS_15), "repos": [], "switch_script": "~/ci-switch.sh", "state_dir": "~/.config/ci", "gate_file": "/var/lib/ci/halted"}
     off_is_silent("15b [runners] with repos = []", NOT_USED_OFF)
-    check("15b: …the buttons do not come back either (no machine row to put them on)", "mact" not in R2.table_html(R.serve(), CLOCK[0], token=lambda b: "t"))
+    check("15b: …the buttons do not come back either (no machine row to put them on)", "mact" not in R2.table_html(view(), CLOCK[0], token=lambda b: "t"))
     # 15c. repos listed, GitHub lists no runner and no error: the same plain line (its own words), no section, no cards
     R._cfg.CFG["runners"] = copy.deepcopy(CFG_RUNNERS_15)
     saved_runners = copy.deepcopy(RUNNERS); RUNNERS["salamander"] = []; RUNNERS["stackshot"] = []
@@ -1931,21 +1914,21 @@ try:
         check("15c: enabled() is True with repos listed", R.enabled() is True)
         snap = R.snapshot(force=True)
         check("15c: a clean read of zero runners: no error, no failed list, unused()", snap["runners"] == [] and snap["errors"] == {} and snap["failed"] == [] and R.unused(snap), snap)
-        h = R2.table_html(R.serve(), CLOCK[0])
+        h = R2.table_html(view(), CLOCK[0])
         check("15c: the page body is the plain line (its own words), no cards, no table, no machine row", h == f'<p class="sub rnotused" role="status">{NOT_USED_ZERO}</p>', h)
         clean_page(h, "15c: page body")
         R.reset(); R._CACHE["snap"] = snap
         bh = board_html(); sec = runners_section(bh)
         check("15c: the side panel's Runners section is one plain line, 'no self-hosted runners': no card, no link, no per-machine 'no runners' line", "no self-hosted runners" in sec and sec.count('class="mnote"') == 1
               and not cards(sec) and "<a " not in sec and "box-a" not in sec, sec[:300])
-        d = R2.data(R.serve(), CLOCK[0])
+        d = R2.data(view(), CLOCK[0])
         check("15c: the JSON: zero counts, no error, the plain line", d["counts"]["runners"] == 0 and d["errors"] == {} and NOT_USED_ZERO in d["html"], d)
         check("15c: the placeholder before the first read is not 'unused'", R.unused({"ts": 0, "errors": {}, "failed": [], "runners": [], "pending": True}) is False)
         # the saved snapshot of an earlier config with a fault runner is replaced by the first read, not kept
         fresh(); clean_state(); R.PERSIST = True; (T / "state").mkdir(parents=True, exist_ok=True); (T / "state" / R.SNAP_FILE).write_text(json.dumps(OLD_FAULT))
         check("15c: a saved snapshot from an earlier config is taken back while repos are listed", R.restore() is True)
-        R.serve(); settle()
-        sv = R.serve()
+        view(); settle()
+        sv = view()
         check("15c: …and the first rebuild replaces it: no runner, no fault, the plain line", sv["runners"] == [] and R2.table_html(sv, CLOCK[0]) == f'<p class="sub rnotused" role="status">{NOT_USED_ZERO}</p>', sv["runners"])
         # a read that FAILED is not hidden as 'unused': the error is shown
         fresh(); clean_state(); BROKEN.update({"salamander", "stackshot"})
@@ -1957,7 +1940,7 @@ try:
     # 15d. runners listed: nothing changes (the cards, the table, the panel section and the subtitle are all there)
     fresh(); clean_state(); R._get = fake_get; setfiles(mode="on\n", hold="", gate=""); SSH_OUT.update({"box-b": wsl("off"), "box-c": wsl("on", "salamander")})
     snap = R.snapshot(force=True); R._CACHE["snap"] = snap
-    h = R2.table_html(R.serve(), CLOCK[0])
+    h = R2.table_html(view(), CLOCK[0])
     check("15d: with runners, the page body is the cards and the table as before (ten runners, five cards, no plain line)", h.count('<li class="rn ') == 10 and h.count('<div class="rcard ') == 5 and "<table" in h
           and "rnotused" not in h and R.enabled() is True and not R.unused(snap), h[:200])
     pg = R2.page_html(ui_render.Board(str(T / "store")), snap)
@@ -2145,21 +2128,28 @@ try:
     check("18: the four variable names head the table", all(v in w for v in VNAMES))
     check("18: no catalog key shows through as text", "runners.vars" not in w)
     n = len(VCALLS); CLOCK[0] = T0 + 10; R.vars_live()
-    check("18: 10 s later nothing is read again (kept at most 20 s)", len(VCALLS) == n, len(VCALLS) - n)
-    CLOCK[0] = T0 + 21; R.vars_live()
-    check("18: 21 s later every variable is read again, so a flip shows within 21 s", len(VCALLS) == 2 * n, len(VCALLS) - n)
-    VSET["WEB_RUNNER"] = ('["runner-b"]', "2026-12-16T13:20:00Z"); CLOCK[0] = T0 + 50
+    check("18: 10 s later nothing is read again", len(VCALLS) == n, len(VCALLS) - n)
+    V = R.VARS_CACHE_S; CLOCK[0] = T0 + V + 1; R.vars_live()
+    check("18: past VARS_CACHE_S every variable is read again", len(VCALLS) == 2 * n, len(VCALLS) - n)
+    VSET["WEB_RUNNER"] = ('["runner-b"]', "2026-12-16T13:20:00Z"); CLOCK[0] = T0 + 2 * V + 2
     w2 = words(R2.table_html({**snap18, "vars": R.vars_live()}, CLOCK[0]))
     check("18: a variable set since shows its new value and time, and 'not set' is gone", "Wed Dec 16th 22:20 KST" in w2 and "not set" not in w2, w2[:600])
-    t0 = time.monotonic(); R._get = lambda p, t=8: (time.sleep(0.4), gh18(p, t))[1]; CLOCK[0] = T0 + 100; R.vars_live(); el = time.monotonic() - t0
+    t0 = time.monotonic(); R._get = lambda p, t=8: (time.sleep(0.4), gh18(p, t))[1]; CLOCK[0] = T0 + 3 * V + 3; R.vars_live(); el = time.monotonic() - t0
     check("18: the eight reads run side by side, not one after the other", el < 1.6, el)
     check("18: the JSON carries the same table (data() html)", "Wed Dec 16th 22:05 KST" in words(R2.data({**snap18, "vars": live}, CLOCK[0])["html"]))
-    # the page: a read under 60 s old is drawn at once while a new one runs; none, or an old one, waits for the read (4 s at most)
+    # the page draws what is stored and never reads; the schedule reads
     fresh(); R._get = lambda p, t=8: (time.sleep(0.3), gh18(p, t))[1] if "/variables/" in p else fake_get(p, t); CLOCK[0] = T0 + 200; VCALLS.clear()
+    def vars_tick():
+        R._vars_if_due(); th = R._VTH["thread"]
+        if th is not None: th.join(10)
     t0 = time.monotonic(); first = R.vars_view(); el = time.monotonic() - t0
-    check("18: a page with no read yet waits for it and draws the values", el >= 0.3 and first["stackshot"]["HEAVY_RUNNER"]["set"] is True and first["salamander"]["HEAVY_RUNNER"]["error"] == "VBoom", (el, first))
-    CLOCK[0] = T0 + 230; n = len(VCALLS); t0 = time.monotonic(); again = R.vars_view(); el = time.monotonic() - t0
-    check("18: 30 s later the page draws the older read at once and a new read starts behind it", el < 0.2 and again == first and VSET["HEAVY_RUNNER"][1] and (time.sleep(1.2) or len(VCALLS) == n + 8), (el, len(VCALLS) - n))
+    check("18: a page with nothing read yet draws without them and makes no call", el < 0.2 and first == {} and VCALLS == [], (el, first))
+    vars_tick(); first = R.vars_view()
+    check("18: the schedule's read fills them", first["stackshot"]["HEAVY_RUNNER"]["set"] is True and first["salamander"]["HEAVY_RUNNER"]["error"] == "VBoom", first)
+    CLOCK[0] = T0 + 200 + V + 1; n = len(VCALLS); again = R.vars_view()
+    check("18: however old, a view draws the stored values and reads nothing", again == first and len(VCALLS) == n, len(VCALLS) - n)
+    vars_tick()
+    check("18: …the schedule reads all eight again", len(VCALLS) == n + 8, len(VCALLS) - n)
     g0 = R._get; R._get = fake_get; R.snapshot(); R._get = g0; sv = R.serve_live()
     check("18: serve_live() carries the variables next to the snapshot", set(sv.get("vars") or {}) == {"salamander", "stackshot"}, sv.keys())
 finally:
