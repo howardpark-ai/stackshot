@@ -223,6 +223,41 @@ _web_page_debts._owed_save({"projects/beta-one": {OWNER: {"ts": time.time() - 3 
 page_debt.write_days({})
 r = pdebt_svc.page_debt_pass(runner=lambda msg: (_ for _ in ()).throw(AssertionError("no call for a skipped brain")))
 check("3 the audit's page call skips the unreadable brain's page", r.get("pages") == 0 and "projects/beta-one" in _web_page_debts._owed_load(), r)
+
+# ---- 3b. a machine that reads its own pages checkout but holds no copy of the second brain (one settings file, a path of another machine) asks the server
+from stackshot.service import client_reads as _reads
+st, _ct, body = _reads._client_get("page-ts", {"key": "projects/beta-one"})
+check("3b the server answers no time for a page whose second copy it cannot read", st == 200 and json.loads(body)["ts"] is None, body)
+asked, answers = [], {}
+def fake_api(what, key="", timeout=6.0, **extra):
+    asked.append((what, key))
+    return answers.get(what)
+orig_api, _pg._api = _pg._api, fake_api
+BKEY = "projects/beta-one"
+def gate(box=None):
+    """(owed keys, the pages not checked, whether the touch is kept) for one touch of the second brain's page made an hour ago."""
+    _cfg.CFG.setdefault("server", {}).pop("box", None)
+    if box is not None: _cfg.CFG["server"]["box"] = box
+    _pg.save_state(SID, {"touches": {BKEY: {"ts": int(time.time()) - 3600, "task": "s1"}}}); asked.clear(); brains._WARNED.clear()
+    not_checked = {}
+    with stderr(): owed = _pg.stale_touches(SID, skipped=not_checked)
+    return [k for k, _v in owed], not_checked, BKEY in _pg.load_state(SID)["touches"]
+for box in (None,):
+    answers["page-ts"] = json.dumps({"ts": int(time.time())})
+    got = gate(box)
+    check(f"3b box={box}: the server's newer time settles the touch", got == ([], {}, False) and ("page-ts", BKEY) in asked, (got, asked))
+    answers["page-ts"] = json.dumps({"ts": 1000})
+    got = gate(box)
+    check(f"3b box={box}: the server's older time leaves the page owed", got == ([BKEY], {}, True), got)
+    answers.clear(); answers["registry"] = json.dumps({"pages": {BKEY: {"updated": "1000"}}})
+    got = gate(box)
+    check(f"3b box={box}: no time from the server accepts the touch unchecked and says so", got == ([], {BKEY: "second"}, True), got)
+got = gate(True)
+check("3b box = true: a missing copy is an outage, the page is skipped and the server is not asked", got == ([], {BKEY: "second"}, True) and asked == [], (got, asked))
+_cfg.CFG["server"].pop("box", None)
+check("3b exists() asks the server's registry", _pg.exists(BKEY) is True and _pg.exists("projects/beta-two") is False, asked)
+check("3b the keeper's excerpt says this machine holds no copy", "no copy of this page" in _pg.excerpts([BKEY], 4000), _pg.excerpts([BKEY], 4000))
+_pg._api = orig_api
 shutil.move(str(T / "second-away"), str(T / "second"))
 brains._WARNED.clear()
 class NoPage:
