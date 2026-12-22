@@ -178,9 +178,10 @@ pg._api = fake_down
 setbox(False)
 out, sk, unk = stale(SK, 4000)
 check("stale_touches, a second brain whose copy is missing, box = false: the page is not skipped as unreadable (the API answers for it)", sk == {} and out == [] and "page-ts" in CALLS, (out, sk, unk, CALLS))
-for label, box in (("box = true", True), ("unset", None)):
-    setbox(box); out, sk, unk = stale(SK)
-    check(f"stale_touches, a second brain whose copy is missing, {label}: the page is skipped (fail open) and the API is not asked", sk == {SK: "second"} and out == [] and CALLS == [], (out, sk, unk, CALLS))
+setbox(True); out, sk, unk = stale(SK)
+check("stale_touches, a second brain whose copy is missing, box = true: the page is skipped (fail open) and the API is not asked", sk == {SK: "second"} and out == [] and CALLS == [], (out, sk, unk, CALLS))
+setbox(None); out, sk, unk = stale(SK, 4000)
+check("stale_touches, a second brain whose copy is missing, unset: this machine holds no copy, so the API answers for the page", sk == {} and out == [] and "page-ts" in CALLS, (out, sk, unk, CALLS))
 cfg.CFG.pop("brains", None)
 pg.save_state(SID, {"touches": {}})
 

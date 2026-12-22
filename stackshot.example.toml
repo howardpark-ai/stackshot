@@ -532,6 +532,8 @@ mirror_url = "https://github.com/example/brain/blob/main/{key}.md"
 # with it) or whose `prefixes` it starts with (plain prefixes of the page key). Fail open: when an entry's copy is missing or stale, or its CLI
 # call fails, the board never blocks on it (a copy with no .git or no page counts as missing): create's page check and the page hook accept the item and log a warning naming the brain; pages owed
 # and the audit's page call skip that brain's pages for the run and say so once per outage; the registry keeps that brain's pages as it last read them.
+# One settings file may serve two machines: on a machine that holds the pages checkout (the server table's `box` unset) but has no folder at an entry's
+# path, the pane hooks ask the server about that brain's pages (freshness, whether a page exists); only `box = true` takes a missing folder there as an outage.
 # A brain whose CLI is a thin client of a remote gbrain (it refuses `gbrain call`) needs no extra key: a read or a timeline line that `call` refuses is
 # retried as the named command (`gbrain get`, `gbrain timeline-add`), and a read that fails is reported with the CLI's own error, never as "no page".
 # [[brains]]
