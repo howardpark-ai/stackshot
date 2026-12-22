@@ -18,7 +18,7 @@ from typing import Any, Awaitable, Callable
 from starlette.requests import Request
 from starlette.responses import StreamingResponse
 
-from stackshot.web import i18n as _i18n, stopping as _stopping
+from stackshot.web import board_home as _board_home, i18n as _i18n, stopping as _stopping
 
 EVERY_S = 5.0          # how often a stream looks
 PING_S = 25.0          # the longest silence on a stream: under the idle limits of the proxies in front, and the page's 60 s watchdog
@@ -57,15 +57,16 @@ def _event(name: str, data: Any) -> str:
 
 def stream(look: Callable[[], Awaitable["tuple[Any, Any] | None"]], wake: "Callable[[], Awaitable[None]] | None" = None, done: "Callable[[], None] | None" = None) -> StreamingResponse:
     """The event stream. `look()` answers (what to compare, what to send), or None when the reader may no longer read (the stream ends, and the page's reconnect meets the plain refusal).
-    `wake()` returns when a change may have happened before EVERY_S is over; `done()` runs when the stream ends. The words of the request's language are the ones `look()` draws with."""
-    lang = _i18n.current()
+    `wake()` returns when a change may have happened before EVERY_S is over; `done()` runs when the stream ends. `look()` runs in the request's language and for its viewer: the body is sent
+    after the handler has returned, where neither is set any more."""
+    lang, who = _i18n.current(), _board_home.viewer()
 
     async def events():
         last, sent = object(), 0.0
         try:
             while not _stopping.stopping():
                 try:
-                    with _i18n.use(lang):
+                    with _i18n.use(lang), _board_home.use_viewer(who):
                         got = await look()
                 except Exception:  # noqa: BLE001  — a look that fails ends the stream: the page reconnects, waiting longer each time
                     return
@@ -103,7 +104,7 @@ WATCH_JS = (r"window.ssWatch=function(url,on,lost){var all=window.ssWatches||(wi
             r"function retry(){shut();if(gone()||document.hidden)return;if(!told){told=true;if(lost)lost()}if(ended)return;t=setTimeout(open,wait+Math.random()*wait/4);wait=Math.min(wait*2,60000)}"
             r"function get(e){if(gone())return;wait=1000;told=false;alive();var d;try{d=JSON.parse(e.data)}catch(x){return}on(d)}"
             r"function open(){if(es||gone()||document.hidden||!window.EventSource)return;es=new EventSource(url);alive();es.onmessage=get;es.addEventListener('ping',get);es.onerror=retry}"
-            r"function now(){if(ended)return;shut();wait=1000;open()}"
+            r"function now(){if(ended)return;shut();wait=1000;told=false;open()}"
             r"document.addEventListener('visibilitychange',function(){if(document.hidden)shut();else now()});"
             r"window.addEventListener('online',now);window.addEventListener('pagehide',shut);window.addEventListener('pageshow',function(e){if(e.persisted)now()});"
             r"open();return me};")

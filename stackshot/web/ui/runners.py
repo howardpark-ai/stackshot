@@ -99,10 +99,10 @@ def _li(x: dict[str, Any], now: float, tag: str = "") -> str:
         tail = "" if x["reason"].startswith("disabled on ") or not x["reason"] else f'<span class="rwhy switch">{_e(x["reason"])}</span>'      # "disabled on <box>" says what the machine's row says already
     elif st == "offline":
         cls, word = ("fault", "offline") if x["kind"] == "fault" else ("idle", "restarting") if x["kind"] == "restarting" else ("offline", "offline")      # restarting: the idle dot and style, no red
-        why = x["reason"]
+        why = _e(x["reason"])
         if x["kind"] == "restarting" and x.get("off_since") is not None:      # the stored reason is English (one snapshot, every reader): this one is said in the request's language
-            why = _i18n.t("runners.offline_for", dur=_dur(now - x["off_since"]))
-        tail = f'<span class="rwhy {_e(x["kind"])}">{"⚠ " if x["kind"] == "fault" else ""}{_e(why)}</span>'
+            why = with_since("runners.offline_for", x["off_since"], now)
+        tail = f'<span class="rwhy {_e(x["kind"])}">{"⚠ " if x["kind"] == "fault" else ""}{why}</span>'
     else:
         cls, word, tail = "idle", "idle", ""
     tg = f' <span class="rtag">{_e(tag)}</span>' if tag else ""
@@ -297,7 +297,8 @@ def table_html(snap: dict[str, Any], now: float | None = None, token: Any = None
         if key == "held":
             out.append(f'<p class="rhold rstale" role="status">{_e(_i18n.t("runners.held"))}</p>')
             continue
-        out.append(f'<p class="rerr" role="alert">{_e(msg) if key.startswith(("org:", "route:", "recent:")) else _i18n.t("runners.gh_error", msg=_e(msg))}</p>')
+        said = _HELD_AGE.sub(lambda m: since(snap["ts"], now), _e(msg))      # how old the runners shown are (runners.py _keep_last) counts on in the open page
+        out.append(f'<p class="rerr" role="alert">{said if key.startswith(("org:", "route:", "recent:")) else _i18n.t("runners.gh_error", msg=said)}</p>')
     out.append(jobs_note(snap, now))
     out.append(_cards(tally(snap)))
     out.append(route_html(snap, now) + vars_html(snap) + recent_html(snap, now))
@@ -328,6 +329,7 @@ def data(snap: dict[str, Any], now: float | None = None, token: Any = None) -> d
 
 
 # What moves on its own in the drawn table: the as-of line, a counted age, an age written into a stored reason or error line. The rest is what a change is told from.
+_HELD_AGE = re.compile(r"(?<=\(showing the runners read )[0-9hms ]+(?= ago\))")
 _MOVING = (re.compile(r'<p class="sub rasof"[^>]*>.*?</p>', re.S), re.compile(r'(?<=<span class="since" )data-since="\d+">[^<]*(?=</span>)'),
            re.compile(r"(?<=offline for )[0-9hms ]+"), re.compile(r"(?<= read )[0-9hms ]+(?= ago)"))
 

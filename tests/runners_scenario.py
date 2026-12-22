@@ -1744,7 +1744,7 @@ try:
     check("every list failed: the 10 runners of the last good snapshot stay, with its own time", len(snap["runners"]) == 10 and snap["ts"] == T0, (len(snap["runners"]), snap["ts"]))
     check("…only the error line is new, and it says how old the runners shown are", list(snap["errors"]) == ["all"] and "502" in snap["errors"]["all"] and "showing the runners read 40s ago" in snap["errors"]["all"], snap["errors"])
     h = R2.table_html(snap, CLOCK[0])
-    check("…the page draws the table and the error line", h.count('<b class="rname">') == 10 and "showing the runners read 40s ago" in h)
+    check("…the page draws the table and the error line, whose age counts on in the page", h.count('<b class="rname">') == 10 and f'showing the runners read <span class="since" data-since="{int(T0)}">40s</span> ago' in h)
     CALLS.clear(); CLOCK[0] = T0 + 45; view(); settle()
     check("…the next try waits cache_s as after any build: nothing asked 5 s later", CALLS == [], CALLS)
     R._get = fake_get; CLOCK[0] = T0 + 40 + 26; view(); settle()
@@ -1783,6 +1783,7 @@ try:
     x = at(0)
     check("14a: offline for 0 s with the switch on and nothing held: not a fault, it reads as restarting", (x["kind"], x["state"], x["disabled"]) == ("restarting", "offline", False), x)
     check("14a: …the reason says how long it has been offline", x["reason"] == "offline for 0s", x["reason"])
+    check("14a: …and the page counts that time on by itself", f'offline for <span class="since" data-since="{int(x["off_since"])}">' in R2.table_html(R.snapshot(), CLOCK[0]))
     snap = R.snapshot(); html = R2.table_html(snap, CLOCK[0])
     check("14a: …the page does not draw it red (no fault class, no warning sign) and the Offline card has none of it", '<li class="rn fault">' not in row(html, "box-b") and "⚠" not in row(html, "box-b"), row(html, "box-b"))
     li = re.search(r'<li class="rn (\w+)">(?:(?!</li>).)*box-b-stackshot</b> <span class="rst">(\w+)</span>', row(html, "box-b"), re.S)
@@ -2248,7 +2249,9 @@ function run(ms){const end=now+ms;for(;;){let t=timers.filter(t=>t.at<=end).sort
 (async()=>{const out={};es.onmessage(say('a'));for(let i=0;i<24;i++){run(25000);es.on.ping(say('a'))}out.idle={opens:opens.length,asked:asked.length};
 es.onmessage(say('b'));await new Promise(r=>setImmediate(r));out.changed=asked.length;
 document.hidden=true;seen.visibilitychange.forEach(f=>f());run(600000);out.hidden={opens:opens.length,asked:asked.length,shut:es.shut};
-document.hidden=false;seen.visibilitychange.forEach(f=>f());out.shown=opens.length;console.log(JSON.stringify(out))})();"""
+document.hidden=false;seen.visibilitychange.forEach(f=>f());out.shown=opens.length;
+const tick=()=>new Promise(r=>setImmediate(r)),n0=asked.length;es.onerror();await tick();out.lost=asked.length-n0;
+document.hidden=true;seen.visibilitychange.forEach(f=>f());document.hidden=false;seen.visibilitychange.forEach(f=>f());es.onerror();await tick();out.lost_again=asked.length-n0;console.log(JSON.stringify(out))})();"""
 if shutil.which("node"):
     fresh(); R._get = fake_get; R.snapshot()
     js = [j for j in re.findall(r"<script>(.*?)</script>", R2.page_html(BOARD13, view()), re.S) if "rn-body" in j and "ssWatch(" in j]
@@ -2257,6 +2260,7 @@ if shutil.which("node"):
     check("an open tab, ten idle minutes: one stream opened and no request made", out.get("idle") == {"opens": 1, "asked": 0}, (out, got.stderr[-600:]))
     check("…a changed table is fetched once", out.get("changed") == 1, out)
     check("…a hidden tab closes the stream and asks nothing for ten minutes, and opens it once when shown", out.get("hidden") == {"opens": 1, "asked": 1, "shut": True} and out.get("shown") == 2, out)
+    check("…a connection lost again after the tab was shown is reported again", out.get("lost") == 1 and out.get("lost_again") == 2, out)
 
 
 print(("ok" if not fails else "FAILED") + f": runners scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""))
