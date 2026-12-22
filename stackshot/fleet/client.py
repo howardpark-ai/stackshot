@@ -1949,7 +1949,7 @@ def _job_alert(what: str, argv: list[str], keys: tuple[str, ...], usage: str, ti
     if len(argv) != len(keys) or any(not a.strip() for a in argv): print(usage, file=sys.stderr); return 1
     body = dict(zip(keys, (a.strip() for a in argv)))
     status, d = post(what, body, timeout)
-    if what == "job-failed" and status == 409 and isinstance(d, dict) and d.get("board"): status, d = _on_board(str(d["board"]), what, body, timeout, (status, d))      # the project's live page is another board's: the call goes there, once
+    if what == "job-failed" and status == 409 and isinstance(d, dict) and d.get("board"): status, d = _on_board(str(d["board"]), what, dict(body, project=str(d.get("project") or body["project"])), timeout, (status, d))      # the project's live page is another board's: the call goes there, once, under its key there
     if what == "job-ok" and not _CALL.get("board") and not (status == 200 and isinstance(d, dict) and d.get("closed")): status, d = _ok_elsewhere(body, timeout, status, d)      # the item may sit on another board (the job's project is not this one's)
     if status != 200 or not isinstance(d, dict):
         print(f"stackshot: {what} not sent [{status}] {d.get('error') if isinstance(d, dict) else d}"[:1200], file=sys.stderr); return 1
@@ -1971,12 +1971,12 @@ def job_ok(argv: list[str], timeout: float = 30.0) -> int:
     return _job_alert("job-ok", argv, ("unit", "host", "time"), JOB_OK_USAGE, timeout)
 
 
-ITEM_OPEN_USAGE = ('usage: client.py post item-open <kind>:<what> --project <key|id|slug> --subject "<action and object>" --mover <agent> --step "<agent>: <what it does>" '
+ITEM_OPEN_USAGE = ('usage: client.py post item-open <kind>:<what> --project <key|id|slug> --subject "<action and object>" [--mover <agent>] --step "[<agent>: ]<what it does>" '
                    '--line "<fact>" [--line "<fact>" ...] [--sender <label>]')
 
 
 def item_open(argv: list[str], timeout: float = 60.0) -> int:
-    """`post item-open <marker> --project P --subject S --mover M --step "M: ..." --line L [--line L ...] [--sender L]`: a script asks for one board item for a background agent of a project
+    """`post item-open <marker> --project P --subject S [--mover M] --step "[M: ]..." --line L [--line L ...] [--sender L]`: a script asks for one board item for a background agent of a project
     (one open item per marker; a repeat answers the same item) -> exit 0 and the item's id on stdout; 1 and the reason on stderr when refused, not reached or misused."""
     if not argv or argv[0].startswith("--"): print(ITEM_OPEN_USAGE, file=sys.stderr); return 1
     marker, a, opt, lines = argv[0].strip(), list(argv[1:]), {}, []
@@ -1987,9 +1987,10 @@ def item_open(argv: list[str], timeout: float = 60.0) -> int:
             if k == "line": lines.append(a[i + 1])
             else: opt[k] = a[i + 1]
             del a[i:i + 2]
-    if a or not marker or not all(opt.get(k, "").strip() for k in ("project", "subject", "mover", "step")) or not lines:
+    if a or not marker or not all(opt.get(k, "").strip() for k in ("project", "subject", "step")) or not lines:
         print(ITEM_OPEN_USAGE, file=sys.stderr); return 1
-    body = {"marker": marker, "project": opt["project"], "subject": opt["subject"], "mover": opt["mover"], "step": opt["step"], "description": lines}
+    body = {"marker": marker, "project": opt["project"], "subject": opt["subject"], "step": opt["step"], "description": lines}
+    if opt.get("mover", "").strip(): body["mover"] = opt["mover"]
     if opt.get("sender", "").strip(): body["sender"] = opt["sender"].strip()
     status, d = post("item-open", body, timeout)
     if status != 200 or not isinstance(d, dict) or not d.get("item"):

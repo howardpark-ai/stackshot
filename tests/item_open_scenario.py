@@ -193,6 +193,9 @@ uit = item(o["item"]) if st == 200 else {"metadata": {}}
 check("no mover named: 200, the page's builder is the mover and is in needs, the step opens with its name", st == 200 and o["mover"] == "home-sparrow-builder" and [sr._session_label(x) for x in uit["metadata"].get("needs") or []] == ["home-sparrow-builder"]
       and named_line(uit["metadata"].get("next", "").strip()) == "home-sparrow-builder: deep-scan the suites", (st, o, uit["metadata"].get("next")))
 close(o["item"]) if st == 200 else None
+st, o = io_(marker="test_trim:unnamed-prefixed", mover="", step="home-sparrow-builder: deep-scan the suites")
+check("…a step that already opens with that name is not given it twice", st == 200 and named_line(item(o["item"])["metadata"].get("next", "").strip()) == "home-sparrow-builder: deep-scan the suites", (st, o))
+close(o["item"]) if st == 200 else None
 st, o = io_(marker="test_trim:unnamed2", project="projects/nobuild", mover=None, step="deep-scan the suites")
 check("…in a front-only project the -main agent takes it, as with a named mover", st == 200 and o["mover"] == "home-nobuild-main" and o["fallback"] is True and named_line(item(o["item"])["metadata"].get("next", "").strip()) == "home-nobuild-main: deep-scan the suites", (st, o))
 close(o["item"]) if st == 200 else None
@@ -226,7 +229,7 @@ n5 = len(items())
 for name, kw, needle in (("no marker", dict(marker=""), "marker is required"), ("a marker with no kind", dict(marker="alpha"), "marker ="), ("a marker with a space", dict(marker="test_trim:a b"), "marker ="),
                          ("a marker in capitals", dict(marker="Test:alpha"), "marker ="), ("a marker with markup", dict(marker="test_trim:<b>"), "marker ="), ("a marker with a mention", dict(marker="a:@b"), "marker ="),
                          ("a marker of 41 kind characters", dict(marker="k" * 41 + ":x"), "marker ="), ("a marker of 81 characters after the colon", dict(marker="k:" + "x" * 81), "marker ="),
-                         ("no project", dict(project=""), "project is required"), ("no subject", dict(subject=""), "subject is required"), ("no step", dict(step=""), "step is required"), ("no mover", dict(mover=""), "mover is required"),
+                         ("no project", dict(project=""), "project is required"), ("no subject", dict(subject=""), "subject is required"), ("no step", dict(step=""), "step is required"),
                          ("a step that does not name the mover", dict(step="deep-scan the suites"), "starts with the mover"), ("a step that names another agent", dict(step="home-sparrow-notes: deep-scan"), "starts with the mover"),
                          ("a step with only the name", dict(step="home-sparrow-builder: "), "starts with the mover"), ("a step with a line break", dict(step="home-sparrow-builder: a\nb"), "one line"),
                          ("a subject with a line break", dict(subject="a\nb"), "one line"), ("a sender with a space", dict(sender="a b"), "sender ="), ("a sender with markup", dict(sender="<i>x</i>"), "sender ="),
