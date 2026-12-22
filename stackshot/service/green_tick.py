@@ -17,7 +17,7 @@ one ladder at its look rung (`ladder_enter_quiet`, as the dates pass does), once
 Neither happens while the newest verification verdict on the head commit is FAIL: nothing should be queued there. The comments are read only when one of the two is due (after a FAIL, at most every ten minutes); a list that cannot be read silences nothing.
 
 Feeder-skipped check (same pass, same notice kind): the release feeder never queues a pull request that conflicts with main, has a failed check, or is a draft, and says nothing. A tied pull request that reads as one of
-these (from the detail already read: `mergeable_state` dirty or `mergeable` false; `unstable`; draft; a `blocked` one only when a check run on its head failed, one more read of the commit's check runs, and of its workflow runs when a name is listed twice, so only the newest run of a check decides; made when it is due and at most every ten minutes)
+these (from the detail already read: `mergeable_state` dirty or `mergeable` false; `unstable`; draft; a `blocked` one only when a check run on its head failed, one more read of the commit's check runs, and of its workflow runs when a name is listed in several suites, so a run replaced in another suite does not count; made when it is due and at most every ten minutes)
 for `minutes` (30 from when the pass first read it as skipped, kept in <state>/green-pr.json `skipped` with the head, the first-seen time and the reason) tells its item's mover once. A new head restarts the clock; a changed reason keeps the first-seen
 time and takes the new reason; a pull request that stops being skipped, closes or merges drops its record. A body line `Release: hold` never alarms as skipped. A green pull request without a verdict is not covered.
 
@@ -359,7 +359,7 @@ def _workflow_runs(repo: str, sha: str) -> list[Any] | None:
 
 
 def _failed_check(repo: str, sha: str) -> bool:
-    """Did the newest run of a check on the head commit fail (core/check_runs.py; one read of the commit's check runs, first page, and one of its workflow runs when a name is listed twice); False when that cannot be read."""
+    """Did the newest run of a check on the head commit fail (core/check_runs.py; one read of the commit's check runs, first page, and one of its workflow runs when a name is listed in several suites); False when that cannot be read."""
     try:
         r = _client_get(repo, f"/commits/{sha}/check-runs", {"per_page": LIST_MAX})
         runs = r.get("check_runs") if isinstance(r, dict) else None
