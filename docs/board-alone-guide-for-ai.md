@@ -53,7 +53,7 @@ Out of scope (mention only as later options): sala, gbrain, a hooks/rulebook lay
 | Units (always) | `stackshot.service`, `stackshot-reload.path`, `stackshot-reload.service`, `stackshot-puller.service`, in `~/.config/systemd/user/` | install.sh |
 | Units (off by default) | `anchor-hub.service`, `stackshot-portal-sync.service` (+ drop-in), `stackshot-audit.{service,timer}` | install.sh |
 | Server command | `uv run --project ~/stackshot --locked --extra server stackshot server` | units/stackshot.service.in:15 |
-| Python | system `python3` 3.12+ (CLI, hooks, puller at `/usr/bin/python3`); server 3.12+ via uv | stackshot; stackshot/web/server.py; units/stackshot-puller.service.in |
+| Python | system `python3` 3.12+ (CLI, hooks; the puller too when uv cannot run the server extra); server 3.12+ via uv | stackshot; stackshot/web/server.py; units/stackshot-puller.service.in |
 | Connector name | `Stackshot` (set on claude.ai) | [INSTALL.md](../INSTALL.md) step 5 |
 | Claude Code tool names | `mcp__claude_ai_Stackshot__<tool>` | [INSTALL.md](../INSTALL.md) step 5 |
 | Tools (12) | `brief get create update confirm complete anchors route message sessions rules bump_versions` | tests/tool_text.snapshot.json |

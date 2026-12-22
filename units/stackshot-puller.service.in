@@ -14,7 +14,8 @@ After=network-online.target@TUNNEL_AFTER@
 [Service]
 Environment=STACKSHOT_CONFIG=@CONFIG@
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/usr/bin/python3 @CHECKOUT@/stackshot/fleet/puller.py
+# the server extra has the registry database's driver (a box whose config names the database); with no uv it still starts, under the system's python3
+ExecStart=/bin/sh @CHECKOUT@/units/server-python.sh @UV@ @CHECKOUT@ @CHECKOUT@/stackshot/fleet/puller.py
 Restart=always
 RestartSec=5
 
