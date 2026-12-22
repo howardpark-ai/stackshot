@@ -189,7 +189,8 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
                 path = PRE + fill(p["fragment_url"])
                 full, frag = req(path, ADA), req(path, ADA, HDR)
                 check(f"{label} {p['route']} in {lang}: the full page has the panel button, labelled in that language", 'id="panel-open"' in full.text and f'aria-label="{word}"' in full.text, (full.status_code, re.findall(r'<button[^>]*id="panel-open"[^>]*>', full.text)))
-                check(f"{label} {p['route']} in {lang}: the fragment is in that language and has no panel button", f'data-lang="{lang}"' in frag.text and 'id="panel-open"' not in frag.text, re.findall(r'data-lang="[^"]*"|<button[^>]*id="panel-open"[^>]*>', frag.text))
+                left = [m for m in ('id="panel-open"', 'id="panel"', 'id="reload"', 'id="totop"') if m in frag.text]
+                check(f"{label} {p['route']} in {lang}: the fragment is in that language, with none of the panel, its button or the floating buttons", f'data-lang="{lang}"' in frag.text and not left, (re.findall(r'data-lang="[^"]*"', frag.text), left))
     finally:
         if had is None:
             ui.pop("locale_dir", None)
