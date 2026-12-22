@@ -27,5 +27,22 @@ Migration `0002_member_extra.sql` adds `members.extra` (one JSON object per memb
 
 **Going back** is a revert to an earlier release. An earlier release uses the database only where the table has `read_from_database = true` and `write_to_database = true`: with a table that lacks them it reads and writes only the files, and a member removed there is never removed from the database. So give every table that lacks both lines as `true` both lines before reverting: a table added after the release, and one whose lines were deleted or set false since (a deleted line gives no warning); best when the table is added. The files hold every write that was exported; compare them with the database first (`stackshot registry import` as a dry run says where they differ). Removing the table also makes the files the registry again.
 
+**Going back past the boards' kinds and roles** (to a release from before pull request 1485, merged on December 22nd, 2026) with the database on. That release takes a database at schema 3 or 4, and its registry write deletes every member and inserts them again without `member_boards.kind` and `role`. That is an invite register or remove, a join, or a new invitee's first sign-in.
+
+- **At schema 3** the write succeeds, and leaves every `member_boards` row with no kind and the role `member`. Once a release with the backfill is running again, run `python -m stackshot.tools.registry_boards_backfill` (a dry run), then with `--apply`. It writes the roles by its own rule (a personal board's user, else the user listed first on a shared board, is the owner), so an owner chosen otherwise has to be set again.
+- **At schema 4** the same write fails with `NotNullViolation` and nothing is written. So undo `0004` before going back:
+
+```sql
+BEGIN;
+ALTER TABLE board_addresses DROP CONSTRAINT board_addresses_board_fk;
+ALTER TABLE member_boards DROP CONSTRAINT member_boards_board_kind_fk;
+ALTER TABLE member_boards ALTER COLUMN kind DROP NOT NULL;
+UPDATE registry_state SET schema_version = 3 WHERE id = 1;
+DELETE FROM schema_migrations WHERE version = 4;
+COMMIT;
+```
+
+The database is then at schema 3, as above. After the backfill, `tools/registry_provision.py --migrate` applies `0004` again.
+
 `GET /healthz` of the sign-in service names where the members come from: `{"status": "ok", "source": "database"}`, or `"file"` with no table, and `{"status": "last-good, age 3600s", "source": "last-good, age 3600s"}` when a copy stands in. It is 503 `degraded` with no verify secret or no members from the source or its copy.
 
