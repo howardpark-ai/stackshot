@@ -4,7 +4,7 @@ import hashlib
 import html as H
 import re
 from stackshot.web.ui.render_js import (_ANSWER_JS, _APP_HEAD, _AUDIT_GROUPS, _BFCACHE_JS, _CARDS_JS, _COPY_JS, _FOLD_HEAD, _FOLD_JS, _HDR_JS, _HOME_JS, _LACT_JS,
-    _PANEL_JS, _PORDER_JS, _RELOAD_JS, _SENDKEY_JS, _STAMP_JS, _THEME_HEAD, _THEME_JS, _TOTOP_JS)
+    _PANEL_JS, _PORDER_JS, _RELOAD_JS, _SENDKEY_JS, _STAMP_JS, _THEME_HEAD, _THEME_JS, _TICK_JS, _TOTOP_JS)
 from stackshot.web.ui.render_chrome import (_AUDIT_MODES, _AUDIT_PACES, _FAB_PAIR, _PANEL_BODY, _account_title, _audit_js, _audit_word, _panel_btn,
     _panel_frame, _rendered_line, _site_title, _top_fold, _view, _viewer_is_admin, panel_label)
 from stackshot.web import all_boards_view as _abv, i18n as _i18n, plan_steps as _plan, runners as _runners
@@ -155,7 +155,7 @@ class PanelMixin:
                 f'<link rel="icon" href="{icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{e(font_css)}">' if font_css else "")
                 + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}{_open.CSS}</style><noscript><style>form.hanswer{{display:none}}</style></noscript></head>{_PANEL_BODY}<div id="layout"><main id="top">{self.page_header(chips=chips)}'
                 f'<h1>{_t("open.title")}</h1><nav class="otabs" id="open-tabs" aria-label="{e(_t("open.title"))}">{tabs}</nav><section id="open-list" data-state="{cur.key}">{body}</section>'
-                + (f'<script>(function(){{{_LACT_JS}}})();</script>' if 'data-at="' in body else '') + '</main>' + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _COPY_JS + _CARDS_JS + _attach.bundle()
+                + f'<script>(function(){{{_TICK_JS}\n{_LACT_JS if "data-at=" in body else ""}}})();</script></main>' + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _COPY_JS + _CARDS_JS + _attach.bundle()
                 + f'<script>{_HOME_JS}</script>' + _ANSWER_JS + _SENDKEY_JS + _BFCACHE_JS + '</body></html>')
 
     def audits_html(self, runner=None) -> str:
