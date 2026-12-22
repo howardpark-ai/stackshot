@@ -1169,13 +1169,15 @@ elif mode == "hang":
     # ------------------------------------------------------------------ 4b where the item goes comes from the config file, never from the code
     reset(); CONF.write_text(OVER)
     r = run("--state-dir", str(T / "st4b"))
-    check("no item_project and item_mover in the config: status 3 and the reason, no call, the report and the state as usual", r.returncode == 3 and "item_project and item_mover" in r.stderr and calls() == []
+    check("no item_project in the config: status 3 and the reason, no call, the report and the state as usual", r.returncode == 3 and "sets no item_project" in r.stderr and calls() == []
           and "TRIGGER: max_suites" in r.stdout and (T / "st4b" / "fakerepo.json").exists(), (r.returncode, r.stderr, calls()))
     r = run("--state-dir", str(T / "st4b"), "--no-open")
-    check("--no-open with no destination in the config: says which key is not set, status 0", r.returncode == 0 and "(item_project is not set)" in r.stdout and "(item_mover is not set)" in r.stdout and calls() == [], r.stdout)
+    check("--no-open with no destination in the config: says which key is not set, status 0", r.returncode == 0 and "(item_project is not set)" in r.stdout and "mover:   (the project page's builder)" in r.stdout and calls() == [], r.stdout)
     CONF.write_text('item_project = "projects/example"\n' + OVER)
     r = run("--state-dir", str(T / "st4b"))
-    check("only the project set: still status 3 (a mover is needed), no call", r.returncode == 3 and calls() == [], (r.returncode, r.stderr))
+    c = calls()
+    d = parsed(c[-1]) if c else {}
+    check("only the project set: the call names no mover (the board takes it from the project page) and the step has no name", r.returncode == 0 and len(c) == 1 and "--mover" not in c[-1] and d.get("step", "").startswith("run the deep scan"), (r.returncode, r.stderr, c))
     CONF.write_text(OVER + 'item_project = "projects/top"\nitem_mover = "top-builder"\n[fakerepo]\nitem_mover = "table-builder"\n')
     r = run("--state-dir", str(T / "st4b"))
     d = parsed(calls()[-1]) if calls() else {}

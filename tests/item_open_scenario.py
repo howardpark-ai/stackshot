@@ -187,6 +187,19 @@ st, o = io_(marker="test_trim:notes", mover="home-sparrow-notes", step="home-spa
 check("any background agent of the page is taken (not only the builder)", st == 200 and o["mover"] == "home-sparrow-notes" and sr._session_label(item(o["item"])["metadata"]["mover"]) == "home-sparrow-notes", (st, o))
 close(o["item"])
 
+# ---- 4b. a call that names no mover: the page's own background agents decide, so a script's config holds no session name that can go stale
+st, o = io_(marker="test_trim:unnamed", mover=None, step="deep-scan the suites")
+uit = item(o["item"]) if st == 200 else {"metadata": {}}
+check("no mover named: 200, the page's builder is the mover and is in needs, the step opens with its name", st == 200 and o["mover"] == "home-sparrow-builder" and [sr._session_label(x) for x in uit["metadata"].get("needs") or []] == ["home-sparrow-builder"]
+      and named_line(uit["metadata"].get("next", "").strip()) == "home-sparrow-builder: deep-scan the suites", (st, o, uit["metadata"].get("next")))
+close(o["item"]) if st == 200 else None
+st, o = io_(marker="test_trim:unnamed2", project="projects/nobuild", mover=None, step="deep-scan the suites")
+check("…in a front-only project the -main agent takes it, as with a named mover", st == 200 and o["mover"] == "home-nobuild-main" and o["fallback"] is True and named_line(item(o["item"])["metadata"].get("next", "").strip()) == "home-nobuild-main: deep-scan the suites", (st, o))
+close(o["item"]) if st == 200 else None
+n3 = len(items())
+st, e = io_(marker="test_trim:unnamed3", project="projects/alpha/side", mover=None, step="deep-scan the suites")
+check("…a page that lists no background agent (and is not front-only) is refused, nothing filed", st == 400 and "lists no background agent" in e.get("error", "") and len(items()) == n3, (st, e))
+
 # ---- 5. bad bullets: refused, never cut, nothing filed
 n4 = len(items())
 max_lines, line_max = _fg._description_limits()
@@ -1331,6 +1344,10 @@ with TestClient(app) as c:
     check("…and none of them filed an item", len(items()) == before, (len(items()), before))
     rc, o, e = run(*[x if x != "home-sparrow-builder" else "home-sparrow-main" for x in BASE[:9]], "--step", "home-sparrow-main: x", "--line", "l")
     check("client.py with a mover the page does not list: the server's 400 on stderr, exit 1, nothing on stdout", rc == 1 and o == "" and "[400]" in e and "not a background agent" in e and len(items()) == before, (rc, o, e))
+    rc, o, e = run("post", "item-open", "test_trim:cli-unnamed", "--project", "projects/alpha", "--subject", "No mover over the client", "--step", "deep-scan", "--line", "first fact")
+    check("client.py with no --mover: taken, the id on stdout, exit 0, the page's builder moves it", rc == 0 and re.fullmatch(r"\S+\n", o) and sr._session_label(item(o.strip())["metadata"]["mover"]) == "home-sparrow-builder", (rc, o, e))
+    close(o.strip()) if rc == 0 else None
+    before = len(items())
     tokfile = pathlib.Path(client.TOKEN); hold = tokfile.with_suffix(".held"); tokfile.rename(hold)
     try:
         rc, o, e = run(*BASE)
