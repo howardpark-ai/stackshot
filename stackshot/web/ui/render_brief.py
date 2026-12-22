@@ -206,7 +206,6 @@ class BriefMixin:
         # in the Landed rows below, Clear and Undo swap in place: one fixed width (64px, the span.lgone width) so the text
         # beside them never moves, and no colour fade on the new button. Kept here, outside the shipped CSS, so no page carries it.
         css = """
-__D2FACE__
 __THEME__
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .badge.call,:root:not([data-theme=light]) .badge.rec{background:var(--lab-bg);color:var(--lab-fg);border-color:var(--lab-bd)}:root:not([data-theme=light]) .tag.t-you{background:var(--lab-bg);color:var(--lab-fg);box-shadow:inset 0 0 0 1px var(--lab-bd)}:root:not([data-theme=light]) .b:disabled:not(.busy,.on,[aria-busy=true],form[aria-busy] .b){opacity:1;background:var(--dis-bg);border-color:var(--dis-bg);color:var(--dis-fg)}}
 :root[data-theme=dark] .badge.call,:root[data-theme=dark] .badge.rec{background:var(--lab-bg);color:var(--lab-fg);border-color:var(--lab-bd)}:root[data-theme=dark] .tag.t-you{background:var(--lab-bg);color:var(--lab-fg);box-shadow:inset 0 0 0 1px var(--lab-bd)}:root[data-theme=dark] .b:disabled:not(.busy,.on,[aria-busy=true],form[aria-busy] .b){opacity:1;background:var(--dis-bg);border-color:var(--dis-bg);color:var(--dis-fg)}
@@ -220,7 +219,7 @@ article.task{background:var(--card);border:1px solid var(--line);border-radius:1
 .badge{--bc:var(--mut);display:inline-block;font-size:12px;font-weight:500;line-height:18px;padding:0 7px;border-radius:2em;border:1px solid var(--bc);color:color-mix(in srgb,var(--bc) var(--ink),var(--fg));background:color-mix(in srgb,var(--bc) 16%,transparent);margin-right:4px;vertical-align:baseline}
 .badge.call,.badge.rec{--bc:var(--call)}.badge.agent,.badge.due,.badge.done,.badge.w-assigned{--bc:var(--run)}.badge.relay,.badge.oc-superseded{--bc:var(--relay)}.badge.prio-p1{--bc:var(--p1)}.badge.open,.badge.oc-done,.badge.said,.badge.w-in-progress,.badge.prio-p3{--bc:var(--ok)}.badge.hold,.badge.recycle,.badge.wait,.badge.said.unchecked{--bc:var(--warn)}.badge.prio-p2{--bc:var(--yellow);--ink:var(--yellow-ink)}.badge.w-defined,.badge.w-done,.badge.oc-dropped{--bc:var(--mut)}.badge.oc-dropped,.badge.said.unchecked{border-style:dashed}.badge.said{margin-right:0}
 .row{font-size:14px;margin:2px 0}.next{margin:8px 0 4px;padding:8px 10px;border-left:3px solid var(--acc);background:var(--bg);border-radius:0 8px 8px 0}.next b{display:block;font-size:12px;color:var(--acc);font-weight:600;margin-bottom:2px}.next ol{margin:0;padding-left:20px}.next li{font-size:14px;line-height:1.5;margin:3px 0}.next ol ul{margin:2px 0 0;padding-left:18px;list-style:disc}.next ol ul li{margin:1px 0}.next p{margin:0;font-size:14px;line-height:1.5}.row b{color:var(--mut);font-weight:600;margin-right:6px}.desc{font-size:14px;color:var(--fg);opacity:.85;margin:8px 0 2px;padding-left:20px}.desc li{margin:0 0 4px;line-height:1.5}.desc ul{margin:2px 0 0;padding-left:18px}.desc ul li{margin:0 0 2px}.desc p{margin:0 0 5px;line-height:1.5}
-code{font:13px "D2Coding",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 4px}a{color:var(--acc);text-decoration:none}a:hover{text-decoration:underline}a.sref{text-decoration:none}a.sref code{color:var(--acc);border-color:var(--acc)}a.sref:hover,a.sref:hover code{text-decoration:none}a.sref:hover code{border-color:var(--fg)}
+code{font:13px "Stackshot Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 4px}a{color:var(--acc);text-decoration:none}a:hover{text-decoration:underline}a.sref{text-decoration:none}a.sref code{color:var(--acc);border-color:var(--acc)}a.sref:hover,a.sref:hover code{text-decoration:none}a.sref:hover code{border-color:var(--fg)}
 .empty{color:var(--mut)}ul.done{padding-left:18px}ul.done li{margin:6px 0;font-size:14px}
 
 
@@ -290,6 +289,7 @@ body.panel-pin #layout{padding-right:__PRES__px}
 html{container:page/inline-size}nav.hcards{max-width:calc(100cqw - __HCARDS_OPEN__px)}
 body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1px);width:1px;height:__PTOP__px;background:var(--line);z-index:31;pointer-events:none}body.panel-pin::after,body.panel-peek::after{display:block}
 .phead{display:none}}
+__D2FACE__
 """
         css = css.replace("__PTOP__", str(_PANEL_TOP_PX)).replace("__PW__", str(_PANEL_PX)).replace("__PRES__", str(_PANEL_RESERVE_PX)).replace("__HCARDS_OPEN__", str(_PANEL_RESERVE_PX + _BODY_PAD_PX))
         css = css.replace("__ISTRIP_PIN__", _scoped(_ISTRIP_CSS, "body.panel-pin ")).replace("__ISTRIP__", _ISTRIP_CSS)

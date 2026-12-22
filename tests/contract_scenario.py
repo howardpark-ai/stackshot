@@ -925,17 +925,18 @@ with TestClient(app) as c:
             r2 = (0.4 * w) ** 2
             out = [(x, y) for y, row in enumerate(px_rows) for x, p in enumerate(row) if (x + 0.5 - w / 2) ** 2 + (y + 0.5 - h / 2) ** 2 > r2 and p != tile]
             check(f"{src}: only the tile colour outside the central 80% safe circle", px_rows != [] and not out, out[:5])
-    # the code font (D2Coding, OFL): served by the server from the checkout's fonts/, signed out, WOFF2, versioned by ?v= like the icons
-    fp = pathlib.Path(STACK, "fonts", "D2Coding-Regular.woff2"); fb = fp.read_bytes(); fv0 = _hv(fp); fu = "/fonts/D2Coding-Regular.woff2"
-    r = c.get(fu, follow_redirects=False); rv = c.get(f"{fu}?v={fv0}", follow_redirects=False); rs = c.get(f"{fu}?v=000000000000", follow_redirects=False)
-    check("/fonts/D2Coding-Regular.woff2: served signed out, font/woff2, the committed bytes (a WOFF2 by its signature), no Cache-Control on the unversioned URL",
-          r.status_code == 200 and r.headers.get("content-type", "").split(";")[0] == "font/woff2" and r.content == fb and fb[:4] == b"wOF2" and "cache-control" not in r.headers,
-          (r.status_code, dict(r.headers)))
-    check("…?v=<its version>: kept a year and never revalidated (immutable); a stale version is not",
-          rv.status_code == 200 and rv.content == fb and rv.headers.get("cache-control") == "public, max-age=31536000, immutable"
-          and rv.headers.get("content-type", "").split(";")[0] == "font/woff2" and rs.status_code == 200 and "cache-control" not in rs.headers, (dict(rv.headers), dict(rs.headers)))
-    check("…and the pages' stylesheet names exactly that URL, versioned by the file's bytes", f"{fu}?v={fv0}" == render.font_href(), (render.font_href(), fv0))
-    check("…a name next to it is 404 (no directory listing, no other file under /fonts/)", all(c.get(u, follow_redirects=False).status_code in (404, 302) for u in ("/fonts/", "/fonts/OFL.txt", "/fonts/../server.py", "/fonts/README.md")))
+    # the code font (D2Coding's slices, OFL): served by the server from the checkout's fonts/, signed out, WOFF2, versioned by ?v= like the icons
+    for fn in render.FONT_SLICES:
+        fp = pathlib.Path(STACK, "fonts", fn); fb = fp.read_bytes(); fv0 = _hv(fp); fu = f"/fonts/{fn}"
+        r = c.get(fu, follow_redirects=False); rv = c.get(f"{fu}?v={fv0}", follow_redirects=False); rs = c.get(f"{fu}?v=000000000000", follow_redirects=False)
+        check(f"{fu}: served signed out, font/woff2, the committed bytes (a WOFF2 by its signature), no Cache-Control on the unversioned URL",
+              r.status_code == 200 and r.headers.get("content-type", "").split(";")[0] == "font/woff2" and r.content == fb and fb[:4] == b"wOF2" and "cache-control" not in r.headers,
+              (r.status_code, dict(r.headers)))
+        check(f"…{fn}?v=<its version>: kept a year and never revalidated (immutable); a stale version is not",
+              rv.status_code == 200 and rv.content == fb and rv.headers.get("cache-control") == "public, max-age=31536000, immutable"
+              and rv.headers.get("content-type", "").split(";")[0] == "font/woff2" and rs.status_code == 200 and "cache-control" not in rs.headers, (dict(rv.headers), dict(rs.headers)))
+        check(f"…and the pages' stylesheet names exactly that URL, versioned by the file's bytes ({fn})", f"{fu}?v={fv0}" == render.font_href(fn), (render.font_href(fn), fv0))
+    check("…a name next to them is 404 (no directory listing, no other file under /fonts/)", all(c.get(u, follow_redirects=False).status_code in (404, 302) for u in ("/fonts/", "/fonts/OFL.txt", "/fonts/../server.py", "/fonts/README.md", "/fonts/slices.json")))
     check("…and /manifest.webmanifest/x is not it", c.get("/manifest.webmanifest/x", cookies={"stackshot_ui": sess}, follow_redirects=False).status_code == 404)
     # the favicon: committed as icons/favicon.svg (the mark's own bytes), served from the checkout like the PNG icons, never from <state>/site
     import base64; from stackshot.web.routes import board_pages as _bpg

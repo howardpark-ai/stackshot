@@ -32,6 +32,7 @@ import asyncio, datetime, importlib, inspect, json, logging, os, pathlib, re, sy
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="held-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 toml = _instance.apply(_instance.base_toml())
@@ -59,6 +60,7 @@ AGENTS = {"work-osprey-main": "Oliver's point of contact", "work-osprey-x": "bui
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {
     "title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "session": "work-osprey", "role": "mark", "name_line": "work-osprey", "status": "active", "board": [], "board_row": False,
     "updated": 1, "mirror": "https://example.invalid/alpha", "agents": {**AGENTS, "work-osprey": "keeps the page"}, "back_agents": {"work-osprey-x": AGENTS["work-osprey-x"], "work-osprey-docs": AGENTS["work-osprey-docs"]}}}}))
+_stored_roles.backfill((T / "store/projects.json").parent)
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n# Alpha\n\n## Current state\n\nALPHA-STATE.\n\n<!-- timeline -->\n- 2026-10-01 | old\n")
 DESC = "- A thing\n- It lives here\n- Finished when it works"
 now0 = time.time()

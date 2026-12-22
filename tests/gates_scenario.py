@@ -37,6 +37,7 @@ their counts.
 
     tests/run-suite gates        -> exit 0 / 1"""
 import ast, contextlib, dataclasses, datetime as dt, json, logging, os, pathlib, re, subprocess, sys, time
+import _stored_roles
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 PARTS = ("gates", "form")
 # placeholder ids of the `said` cases: the session whose transcript the scratch store holds, a session with none, and two messages of that transcript
@@ -77,6 +78,7 @@ def part_gates():
                                                                           "projects/ember/keep": {"title": "Ember keep", "name": "Ember keep", "org": "home", "tags": [], "type": "project", "role": "agent", "session": "ember-keeper", "status": "active", "board": [], "board_open": 0},
                                                                           "projects/ember/side": {"title": "Ember side", "name": "Ember side", "org": "home", "tags": [], "type": "project", "session": "", "status": "active", "board": [], "board_open": 0,
                                                                                                   "agents": {"side-desk": "front for the side page"}}}}))
+    _stored_roles.backfill((T / "store/projects.json").parent)
     (T / "brain/projects/quill.md").write_text("---\ntitle: Quill\ndisplay-name: home-stew\nagents:\n  quill-agent: the front\n  background:\n    marsh-builder: builds the back\n---\n\n# Quill\n")
     (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a"} for n, u in U.items()})); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
     fails = []; ran = []

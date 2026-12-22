@@ -202,8 +202,8 @@ def handoff_admitted(project: str) -> list[str]:
 
 
 def handoff_builder(project: str) -> list[str]:
-    """Where a hand-off nobody took falls first: the project's BUILDER alone (anchors.builder_of, which front_only reads too: the background agent whose mandate says build, else maintain, merge or
-    engineer, the names' alphabetical order within each; not every background agent on the page). A list of one, or none."""
+    """Where a hand-off nobody took falls first: the project's BUILDER alone (anchors.builder_of, which front_only reads too: the builder the roster stores for the
+    project or its hub; not every background agent on the page). A list of one, or none."""
     return _anc.builder_of(project)
 
 

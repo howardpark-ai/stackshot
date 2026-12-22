@@ -790,16 +790,24 @@ def icon_href(name: str) -> str:
     """An icon's URL with its version: /<name>?v=<version>, or /<name> for a file that is not there."""
     v = ICON_V.get(name)
     return f"/{name}?v={v}" if v else f"/{name}"
-# D2Coding (Naver, SIL OFL 1.1), the font of command blocks and inline code on the board and the item pages,
-# served by stackshot itself from the committed fonts/ (auth/signin.py _FONT_PATH): one regular-weight WOFF2 of Naver's
-# Ver 1.4.0 release, converted without subsetting (fonts/README.md). Its URL carries the version of its bytes, like the icons',
-# so the file is kept a year; the @font-face has font-display:swap, so the text shows in the fallback stack until it is in.
+# The font of command blocks and inline code on the board and the item pages: D2Coding (Naver, SIL OFL 1.1) cut into WOFF2
+# slices by unicode-range, named "Stackshot Mono" as the license asks of a changed font (stackshot/tools/font_slices.py,
+# fonts/README.md), so a page downloads only the slices holding characters it shows. stackshot serves them itself from the
+# committed fonts/ (auth/signin.py _FONT_PATHS). Each URL carries the version of its bytes, like the icons', so a file is kept a
+# year; the @font-face has font-display:swap, so the text shows in the fallback stack until it is in.
 FONT_DIR = _paths.ROOT / "fonts"
-FONT_FILE = "D2Coding-Regular.woff2"
-def font_href() -> str:
-    """The D2Coding file's URL with its version: /fonts/D2Coding-Regular.woff2?v=<version>, unversioned when the file is not there."""
-    v = asset_version(FONT_DIR / FONT_FILE)
-    return f"/fonts/{FONT_FILE}?v={v}" if v else f"/fonts/{FONT_FILE}"
+FONT_FAMILY = "Stackshot Mono"
+def font_slices() -> dict:
+    """{file name: its unicode-range} in @font-face order, from fonts/slices.json; empty when that file is not there."""
+    try:
+        return {x["file"]: x["unicodeRange"] for x in json.loads((FONT_DIR / "slices.json").read_text(encoding="utf-8"))}
+    except OSError:
+        return {}
+FONT_SLICES = font_slices()
+def font_href(name: str) -> str:
+    """A font file's URL with its version: /fonts/<name>?v=<version>, unversioned when the file is not there."""
+    v = asset_version(FONT_DIR / name)
+    return f"/fonts/{name}?v={v}" if v else f"/fonts/{name}"
 
 
 # The Board's class-level constants live here, at module level, and the class names them back (`Board.NAME is NAME`), so an edit of one binds that name

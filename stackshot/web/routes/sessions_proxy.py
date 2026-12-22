@@ -26,7 +26,7 @@ The terminal (`/sessions/tty/...`, `/sessions/terminal`) is passed on like any o
 With `chat_at_root = true` in `[sessions_proxy]` (off by default) the manager's page addresses live at the root of this address (ROOT_PAGE): `GET|HEAD` of `/chat`, `/s/<name>`, `/overview`, `/machines`, `/usage`, `/new`, `/side`, `/find`, `/harness`,
 `/board`, `/jobs`, `/jobs/<name>[/on/<machine>]` and `/lane/<id>` are passed on as the same path (same sign-in, owner check, key, `X-Forwarded-Prefix: /sessions`, query kept; `root_page`), and their old addresses under `/sessions/` answer a 301 to them
 (query kept; `/sessions/` itself to `/chat`, `search` to `/find`, `list` to `/overview`, `schedules` to `/jobs`). The terminal, the assets, the API and every other address under `/sessions/` are unchanged. A signed-in member who is no owner is sent from `/board`
-to `/`, and an owner's browser does not draw the board home at `/`: it is sent to `/chat` or `/board` (`chat_first`). The board does not depend on the manager: when it cannot be reached, a `/board` page is a 302 to the board home at
+to `/`, and an owner's browser does not draw the board home at `/`: it is sent to `/chat` or `/board` (`chat_first`). The board does not depend on the manager: when it cannot be reached (no answer, or a proxy in front of it answers 502, 503 or 504), a `/board` page is a 302 to the board home at
 `/?...&chat=down` (CHAT_DOWN), which `chat_first` leaves alone. While it is on, every request passed on (pages, static, `/api/`, the event stream, uploads and the socket) also carries `X-Forwarded-Chat-Root: 1`, which is how
 the manager knows its pages are at the root; off, the header is never sent, and a value the browser sent is never passed on (it is not in FORWARD). Off, `/chat` and `/s/<name>` are the 302 to `/sessions/...` of routes/push_redirects.py, and every other of
 these addresses answers what the board's catch-all answers.
@@ -80,7 +80,8 @@ CHAT_ROOT_HEADER = "X-Forwarded-Chat-Root"      # sent as `1` on every request o
 ROOT_PAGE = re.compile(r"/(?:chat|overview|machines|usage|new|side|find|harness|board|jobs(?:/[^/]+(?:/on/[^/]+)?)?|s/[^/]+|lane/[^/]+)")
 _RENAMED = {"/": "/chat", "/search": "/find", "/list": "/overview", "/schedules": "/jobs"}      # a page under /sessions/ whose address at the root has another name
 CHAT_DOWN = "chat=down"      # in the board home's query: the manager did not answer `/board`, so this address draws the board and is never sent back there
-BOARD_CONNECT_SECONDS = 5.0      # the longest `/board` waits to connect before the board is drawn instead (a machine that is off refuses nothing, it only stays silent)
+GATEWAY_DOWN = (502, 503, 504)      # from a proxy in front of the manager: a `/board` page treats these as no answer
+BOARD_CONNECT_SECONDS = 5.0     # the longest `/board` waits to connect before the board is drawn instead (a machine that is off refuses nothing, it only stays silent)
 
 
 class _Key:
@@ -361,6 +362,11 @@ async def _pass_on(request: Request, s: _conf.Settings, who: str, path: str) -> 
         await client.aclose()
         print(f"sessions_proxy: the sessions manager did not answer ({e.__class__.__name__})", file=sys.stderr, flush=True)
         return _board_without_manager(request) or _text(502, "the sessions manager did not answer")
+    if resp.status_code in GATEWAY_DOWN and (home := _board_without_manager(request)):
+        await resp.aclose()
+        await client.aclose()
+        print(f"sessions_proxy: the sessions manager did not answer ({resp.status_code})", file=sys.stderr, flush=True)
+        return home
 
     async def chunks():
         try:

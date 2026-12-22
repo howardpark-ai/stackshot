@@ -29,6 +29,7 @@ import json, logging, os, pathlib, re, subprocess, sys, tempfile, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
+import _stored_roles
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="answertest-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
@@ -65,6 +66,7 @@ now = time.time()
                                                      STEW: {"name": "home-keeper", "machine": "a", "seen": now}}))
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project",
                                                                                 "session": "home-keeper", "agents": {"home-here": "builds it"}, "back_agents": {"home-here": "builds it"}, "status": "active", "board": [], "board_open": 0}}}))
+_stored_roles.backfill((T / "store/projects.json").parent)
 DESC = "A thing. It lives here. Finished when it works."
 ASK = "Decide: whether to ship · Recommend: yes · Stakes: none either way · By: no date"
 YESNO = "Decide: whether to go ahead · Recommend: go · Stakes: a day either way · By: no date"

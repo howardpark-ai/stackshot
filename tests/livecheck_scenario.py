@@ -39,7 +39,7 @@ def summary(out): return (out.strip().splitlines() or [""])[-1]
 SHA = "abc1234"
 ICONS = {"/favicon.svg": ("image/svg+xml", b"<svg xmlns='http://www.w3.org/2000/svg'/>"), "/manifest.webmanifest": ("application/manifest+json", b"{}"),
          "/icon-192.png": ("image/png", b"\x89PNG1"), "/icon-512.png": ("image/png", b"\x89PNG2"), "/icon-maskable-512.png": ("image/png", b"\x89PNG3"),
-         "/apple-touch-icon.png": ("image/png", b"\x89PNG4"), "/fonts/D2Coding-Regular.woff2": ("font/woff2", b"wOF2x"), "/robots.txt": ("text/plain; charset=utf-8", b"User-agent: *\n")}
+         "/apple-touch-icon.png": ("image/png", b"\x89PNG4"), "/fonts/StackshotMono-latin.woff2": ("font/woff2", b"wOF2x"), "/robots.txt": ("text/plain; charset=utf-8", b"User-agent: *\n")}
 
 def fake(fault=None, running=None):
     born = time.monotonic()

@@ -83,6 +83,7 @@ os.environ["SSL_CERT_FILE"] = str(T / "ca.pem")
 seen = []          # one dict per request the upstream got
 gate = threading.Event()
 sni_names = []
+answer_with = []     # holding a status: the upstream answers every request with it, as a proxy in front of a manager that is not running does
 
 
 class Up(http.server.BaseHTTPRequestHandler):
@@ -95,6 +96,8 @@ class Up(http.server.BaseHTTPRequestHandler):
         n = int(self.headers.get("content-length") or 0)
         body = self.rfile.read(n) if n else b""
         seen.append({"method": self.command, "path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}, "body": body, "sni": sni_names[-1] if sni_names else None})
+        if answer_with:
+            self.send_response(answer_with[-1]); self.send_header("Content-Length", "0"); self.end_headers(); return
         if self.path.startswith("/stream"):
             self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.send_header("Transfer-Encoding", "chunked"); self.end_headers()
             for part in (b"data: one\n\n", None, b"data: two\n\n"):
@@ -689,6 +692,28 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         r, _ = req("GET", "/board", BEA, headers=HERE)
         check("down: a member with no chat access still goes /board -> /", r.status_code == 302 and r.headers.get("location") == "/", (r.status_code, r.headers.get("location")))
     _cfg.CFG["sessions_proxy"] = {**TABLE, "chat_at_root": True}
+
+    # a proxy in front of the manager answers for one that is not running: its 502, 503 or 504 on a /board page load is no answer either
+    for status in (502, 503, 504):
+        answer_with.append(status)
+        try:
+            r, got = req("GET", "/board??board=main", ADA, headers=HERE)
+            check(f"down: /board answered {status} is the 302 to the board home", r.status_code == 302 and r.headers.get("location") == "/?board=main&chat=down" and len(got) == 1, (r.status_code, r.headers.get("location"), got))
+            r2, _ = req("GET", r.headers.get("location", "/"), ADA, headers=HERE)
+            check(f"down: and after a {status} that address draws the board", r2.status_code == 200 and "text/html" in r2.headers.get("content-type", ""), (r2.status_code, r2.headers.get("location")))
+            for label, method, path, kw in (("a script's read of /board", "GET", "/board", SCRIPT), ("/board in a frame", "GET", "/board", FRAME), ("a manager's own page", "GET", "/overview", HERE),
+                                            ("a tap", "POST", "/sessions/api/sessions", {"headers": {"origin": BOARD}}), ("an API read", "GET", "/sessions/api/sessions", HERE)):
+                r, _ = req(method, path, ADA, **(kw if "headers" in kw else {"headers": kw}))
+                check(f"down: {label} keeps the {status}", r.status_code == status and "location" not in r.headers, (r.status_code, r.headers.get("location")))
+        finally:
+            answer_with.clear()
+    for status in (500, 404):
+        answer_with.append(status)
+        try:
+            r, _ = req("GET", "/board", ADA, headers=HERE)
+        finally:
+            answer_with.clear()
+        check(f"down: /board answered {status} is the manager's own answer, passed on", r.status_code == status and "location" not in r.headers, (r.status_code, r.headers.get("location")))
 
     # the addresses the sala app and board pages use for an item or a canvas: answered at the root exactly as with the switch off
     OPENS = ("/?item=main/1", "/?board=main&item=main/1", "/?board=main&canvas=1", "/?board=main&canvas=1&v=20260101T000000.000000Z", "/?canvas=1")

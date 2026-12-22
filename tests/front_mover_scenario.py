@@ -13,6 +13,7 @@ owner as mover, a background agent, and the server's own moves (they do not come
 import json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="frontmover-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's fleet store
@@ -37,6 +38,7 @@ page = lambda **kw: {"title": "T", "name": "T", "org": "home", "tags": [], "type
     "projects/echo": page(title="Echo", name="Echo", agents={ECHO: "front"}),
     "projects/golf": page(title="Golf", name="Golf", agents={GMAIN: "front", GDESK: "front, answers questions"}),
     "projects/foxtrot": page(title="Foxtrot", name="Foxtrot", agents={"home-foxtrot-main": "front", "home-foxtrot-watch": "watches the clock"}, back_agents={"home-foxtrot-watch": "watches the clock"})}}))
+_stored_roles.backfill((T / "store/projects.json").parent)
 (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 fails = []; ran = []
@@ -172,6 +174,7 @@ _PID = _P.ensure_ids(["projects/echo"])["projects/echo"]
 msg = refusal(lambda: _wt_update.stackshot_update(item_id="a10", sender=STRANGER, mover=ECHO))
 check("owed background agent: no builder yet, so the front-only refusal stands (never a substitution by an agent the page does not list)", msg.startswith("Refused:") and "has no builder to hand it to" in msg and "keep the item" not in msg and "<background agent>" not in msg, msg)
 (T / "store/project-record.json").write_text(json.dumps({"schema": 1, "ids": {_PID: "projects/echo"}, "pending_agents": {}}))
+_stored_roles.backfill(T / "store")
 msg = refusal(lambda: _wt_update.stackshot_update(item_id="a10", sender=STRANGER, mover=ECHO))
 check("owed agent gone: the same refusal", msg.startswith("Refused:") and "has no builder to hand it to" in msg, msg)
 

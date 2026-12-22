@@ -27,6 +27,7 @@ An alive item has one mover. A write that changes it to a session other than the
 import contextlib, datetime, io, json, os, re, subprocess, sys, pathlib, tempfile, threading, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _midnight
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="handofftest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -59,6 +60,7 @@ GAMMA = {"home-gamma-front": "the front", "home-gamma-bg": "builds the code", "h
     "projects/alpha": proj("home-stew", ALPHA, {k: ALPHA[k] for k in ("home-docs", "team-back", "home-idle")}),
     "projects/beta": proj("home-beta-stew", {"home-beta-front": "the front"}, {}),
     "projects/gamma": proj("home-gamma-stew", GAMMA, {k: GAMMA[k] for k in ("home-gamma-bg", "home-gamma-docs")})}}))
+_stored_roles.backfill((T / "store/projects.json").parent)
 for key, name, agents in (("alpha", "home-stew", ALPHA), ("beta", "home-beta-stew", {"home-beta-front": "the front"}), ("gamma", "home-gamma-stew", GAMMA)):
     back = [k for k in agents if k in ("home-docs", "team-back", "home-idle", "home-gamma-bg", "home-gamma-docs")]
     front = [k for k in agents if k not in back]

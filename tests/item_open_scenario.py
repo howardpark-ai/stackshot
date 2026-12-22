@@ -19,6 +19,7 @@ through client.py (one line on stdout, usage on misuse).
 import contextlib, datetime, io, json, os, re, socket, sys, pathlib, logging, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="itemopentest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = ""', f'session_links = "{tmp}/sala"', 1); assert f'session_links = "{tmp}/sala"' in toml   # the fixture registry, never the host's sala store
@@ -63,6 +64,7 @@ def check(name, cond, got=None):
 
 from stackshot.projects import pages as p
 p.cmd_registry(quiet=True)
+_stored_roles.backfill(T / "store")
 from stackshot.fleet import sessions_registry as sr
 sr.TTL = 0
 def named_line(t):          # a stored line opens with the session's permanent id; people read its name
@@ -279,6 +281,7 @@ st, e = io_(project="projects/gamma", mover="x", step="x: y")
 check("a project page with no agents is front-only, and has no front agent to hold the item either: 409, nothing filed", st == 409 and "no front agent is listed for" in e["error"] and "its page lists no background agent" in e["error"] and "post project-agent <project> <name> --role <role> --front" in e["error"] and len(items()) == n6, (st, e))
 page("projects/solo.md", "type: project\ntitle: Solo\ndisplay-name: home-solo\nagents:\n  background:\n    home-solo-builder: builds\nstatus: active")
 os.utime(T / "brain/projects/solo.md", (time.time() - 8 * 3600, time.time() - 8 * 3600)); p.cmd_registry(quiet=True)
+_stored_roles.backfill(T / "store")
 solo = dict(project="projects/solo", mover="home-solo-builder", step="home-solo-builder: deep-scan")
 st, so_ = io_(marker="test_trim:solo", **solo)
 sit_ = item(so_["item"]) if st == 200 else {"metadata": {}, "description": ""}; sm_ = sit_["metadata"]
@@ -299,6 +302,7 @@ page("projects/hubx.md", "type: project\ntitle: Hubx\ndisplay-name: home-hubx\na
 page("projects/hubx/sub.md", "type: project\ntitle: Hubx sub\ndisplay-name: home-hubx-sub\nstatus: active")
 for pg_ in ("projects/hubx.md", "projects/hubx/sub.md"): os.utime(T / "brain" / pg_, (time.time() - 8 * 3600, time.time() - 8 * 3600))
 p.cmd_registry(quiet=True)
+_stored_roles.backfill(T / "store")
 nh = len(items())
 st, hl = io_(marker="test_trim:hublead", project="projects/hubx/sub", mover="x", step="x: deep-scan")
 hit_ = item(hl["item"]) if st == 200 else {"metadata": {}, "description": ""}; hm_ = hit_["metadata"]

@@ -16,6 +16,7 @@ BID_A = 9189
 BID_B = 9190
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="pilottest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), keywords=True)
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -42,6 +43,7 @@ page = lambda name, sess: {"title": name, "name": name, "org": "home", "tags": [
 kept = lambda name, sess, role="mark": {**page(name, sess), "session": sess, "role": role, "agents": {sess: "keeps it"}, "back_agents": {sess: "keeps it"}}      # a page whose keeper is marked: the agent is listed, a background one
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": kept("Alpha", "work-osprey"), "projects/alpha/sub": {**page("Alpha sub", "work-osprey"), "session": "work-osprey", "role": "inherited"}, "projects/beta": kept("Beta", "home-beta"), "projects/solo": page("Solo", "home-solo"),
                                                               "projects/alpha/kept": {**page("Alpha kept", "work-osprey-x"), "session": "work-osprey-x", "role": "agent", "page_mark": True}}}))
+_stored_roles.backfill((T / "store/projects.json").parent)
 def _mv(owner, needs=""): return {"then": owner} if needs == "decision" else {"mover": owner}      # the creator moves nothing; a decision is Oliver's, the agent is its `then`
 def item(i, proj, owner): (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": "A thing. It lives here. Done when done.", "status": "open", "metadata": {"owner": owner, "mover": owner, "project": proj}, "updated": 1.0}))
 item(1, "projects/alpha", A); item(2, "projects/alpha/sub", A); item(3, "projects/beta", B); item(4, "projects/alpha/kept", A)
@@ -498,14 +500,15 @@ console.log(JSON.stringify(out));
           len(_o) == 6 and _o[0] == {"moved": "https://board.example.org/search?q=a+b%26c", "stopped": True}, (_o, _r.stderr[:300]))
     check("search box in a tab and the other cases: left to the browser (a tab, no target, a POST form, another origin, a submit already cancelled)",
           len(_o) == 6 and all(x == {"moved": None, "stopped": False} for x in _o[1:5]) and _o[5] == {"moved": None, "stopped": False}, (_o, _r.stderr[:300]))
-# the code font: D2Coding, served by stackshot itself, ahead of the monospace stack on code (command blocks and inline code), the stack kept as the fallback
-_d2v = hashlib.sha256((pathlib.Path(STACK) / "fonts/D2Coding-Regular.woff2").read_bytes()).hexdigest()[:12]
+# the code font: D2Coding's slices (family Stackshot Mono), served by stackshot itself, ahead of the monospace stack on code (command blocks and inline code), the stack kept as the fallback
+_fv = {n: hashlib.sha256((pathlib.Path(STACK) / "fonts" / n).read_bytes()).hexdigest()[:12] for n in render.FONT_SLICES}
+_faces = "".join(f'@font-face{{font-family:"Stackshot Mono";src:url("/fonts/{n}?v={_fv[n]}") format("woff2");font-weight:400;font-style:normal;font-display:swap;unicode-range:{r}}}' for n, r in render.FONT_SLICES.items())
 for nm, pg in (("board", bd.html()), ("routing page", bd.routing_html("projects/alpha")), ("item page", bd.item_html("a1"))):
-    check(f"{nm}: the D2Coding @font-face, once, from our own /fonts/ (woff2, swap), versioned by the file's bytes",
-          pg.count("@font-face{") == 1 and f'@font-face{{font-family:"D2Coding";src:url("/fonts/D2Coding-Regular.woff2?v={_d2v}") format("woff2");font-weight:400;font-style:normal;font-display:swap}}' in pg, nm)
-    check(f"{nm}: code (so .cmd pre code, .md pre code, inline code) is D2Coding first, then the monospace stack as the fallback",
-          'code{font:13px "D2Coding",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;' in pg and "__D2FACE__" not in pg, nm)
-check("render.font_href: the versioned URL of the committed file", render.font_href() == f"/fonts/D2Coding-Regular.woff2?v={_d2v}" and re.fullmatch(r"[0-9a-f]{12}", _d2v), render.font_href())
+    check(f"{nm}: the @font-face of each slice, once, from our own /fonts/ (woff2, swap), versioned by the file's bytes",
+          bool(_fv) and pg.count("@font-face{") == len(_fv) and _faces in pg, nm)
+    check(f"{nm}: code (so .cmd pre code, .md pre code, inline code) is Stackshot Mono first, then the monospace stack as the fallback",
+          'code{font:13px "Stackshot Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;' in pg and "__D2FACE__" not in pg, nm)
+check("render.font_href: the versioned URL of each committed file", all(render.font_href(n) == f"/fonts/{n}?v={v}" and re.fullmatch(r"[0-9a-f]{12}", v) for n, v in _fv.items()), _fv)
 # a phone (dark scheme): the root itself paints each theme's --bg (the overscroll and gesture-bar area), the page
 # declares both schemes and runs edge to edge with the safe-area insets as padding. The width itself is measured in a
 # browser by tests/phone_width_check.py (a manual check, CONTRIBUTING.md); here the markup and style it relies on.
@@ -780,6 +783,7 @@ check("a keeper-less sub-page still charges the keeper's debt; a next-only write
 # the batch of reminders) are gone with the keeper: the router rules every notice, a notice it cannot rule is passed to a front agent at once, and the
 # board's waiting light shows an unruled one. What the later sections need from the old setup stays: the page lists its -main agent, and nothing is left unruled.
 pj = json.load(open(T / "store/projects.json")); pj["pages"]["projects/alpha"]["agents"] = {"work-osprey-main": "does the work"}; (T / "store/projects.json").write_text(json.dumps(pj))
+_stored_roles.backfill((T / "store/projects.json").parent)
 for pk in routing.projects():                                          # earlier sections leave unruled, backdated notices: close them first
     for n in routing.read(pk):
         if n.get("pilot") and not n.get("ruling"): routing.rule(n["id"], "dropped", reason="closed before the checks that follow", by="work-osprey")
@@ -789,6 +793,7 @@ check("reminders are gone: routing has no due() or remind(), the server no _remi
 pj = json.load(open(T / "store/projects.json")); keep = dict(pj["pages"]["projects/alpha"])
 def reg_agents(agents, back):
     pj["pages"]["projects/alpha"]["agents"] = agents; pj["pages"]["projects/alpha"]["back_agents"] = back; (T / "store/projects.json").write_text(json.dumps(pj))
+    _stored_roles.backfill((T / "store/projects.json").parent)
 reg_agents({"x-docs": "writes the docs", "x-main": "sweeps"}, {"x-main": "sweeps"})                 # agents {x-docs, background: {x-main}}
 check("_main_agent: a background -main is never picked; the first front agent is", _agents._main_agent("projects/alpha") == "x-docs", _agents._main_agent("projects/alpha"))
 reg_agents({"x-main": "talks", "x-docs": "writes", "x-ops": "runs"}, {"x-ops": "runs"})              # agents {x-main, x-docs, background: {x-ops}}
@@ -796,9 +801,11 @@ check("_main_agent: the front -main wins", _agents._main_agent("projects/alpha")
 reg_agents({"x-ops": "runs", "x-main": "sweeps"}, {"x-ops": "runs", "x-main": "sweeps"})             # only background agents
 check("_main_agent: only background agents → nobody", _agents._main_agent("projects/alpha") == "", _agents._main_agent("projects/alpha"))
 pj["pages"]["projects/alpha"] = keep; (T / "store/projects.json").write_text(json.dumps(pj))
+_stored_roles.backfill((T / "store/projects.json").parent)
 
 # ---- 12. the "Need your call (agents)" queue at the top of the board: one ticket per session
 Q = T / "qstore"; (Q / "a").mkdir(parents=True); (Q / "projects.json").write_text((T / "store/projects.json").read_text())
+_stored_roles.backfill((Q / "projects.json").parent)
 qnow = datetime.datetime(2026, 2, 22, 12, 0, tzinfo=bd.now.tzinfo)
 def qitem(i, owner, proj, ago, needs="", due="", nxt=""):
     md = {"owner": owner, **_mv(owner, needs), "project": proj, **({"needs": needs} if needs else {}), **({"due": due} if due else {}), **({"next": nxt} if nxt else {})}
@@ -1092,6 +1099,7 @@ check("held, timed wake: a held relay stays out of the relays and the calls", al
 # scope, and the [home] / [work] tag hidden in the list line only, since the sub-heading says it
 W = T / "wstore"; (W / "a").mkdir(parents=True)
 (W / "projects.json").write_text(json.dumps({"pages": {"projects/wk": {**page("Wk", "home-beta"), "org": "work"}, "projects/hm": page("Hm", "home-beta")}}))
+_stored_roles.backfill((W / "projects.json").parent)
 def witem(i, subj, proj, ago, status="open", **md):
     (W / f"a/{i}.json").write_text(json.dumps({"id": str(i), "subject": subj, "description": "x", "status": status,
                                                "metadata": {"owner": B, **({"project": proj} if proj else {}), **md}, "updated": (qnow - ago).timestamp()}))
@@ -1124,6 +1132,7 @@ check("scope groups: a hash to a line opens every fold around it; to a section, 
 # ---- 16. history from the store's git (one item, a few commits) and the anchors scoped to it
 import subprocess
 G = T / "gstore"; (G / "a").mkdir(parents=True); (G / "projects.json").write_text((T / "store/projects.json").read_text())
+_stored_roles.backfill((G / "projects.json").parent)
 (G / "anchors.json").write_text(json.dumps({"projects/beta": [{"url": "https://x.slack.com/archives/C0000000007", "items": ["a70"], "added": 1, "by": "t"},
                                                              {"url": "https://x.slack.com/archives/C0000000006", "items": None, "added": 1, "by": "t"},
                                                              {"url": "https://mail.google.com/mail/u/0/#all/2222222222222222", "items": ["a71"], "added": 1, "by": "t"}]}))
@@ -1173,6 +1182,7 @@ evs, more = ui_render.Board(str(G), now=bgs.now).item_events(bgs.item("a70"))
 check("history: capped at 50, the rest counted", len(evs) == 50 and more > 0 and "older events not shown" in ui_render.Board(str(G), now=bgs.now).item_html("a70"), (len(evs), more))
 # the board item: when the decision leaves the needs, the options leave the page's Ask and stay in History, on that line
 G2 = T / "gstore2"; (G2 / "a").mkdir(parents=True); (G2 / "projects.json").write_text((T / "store/projects.json").read_text())
+_stored_roles.backfill((G2 / "projects.json").parent)
 git2 = lambda *a: subprocess.run(["git", "-C", str(G2), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
 git2("init", "-q")
 dec72 = {"id": "72", "subject": "[home] a choice", "description": "Pick a vendor.", "status": "open", "updated": at(1, 9),
@@ -1438,6 +1448,7 @@ check("wake alone: the brief lists it among the parked, not the active items", "
 check("wake alone: the update description says a wake alone is a wait until that date, never that it implies a hold",
       "alone is a wait: the item waits until that date" in _wt_update._UPDATE_DESC and "a wake implies" not in _wt_update._UPDATE_DESC and "implies hold" not in _wt_update._UPDATE_DESC)
 pj = json.load(open(T / "store/projects.json")); pj["pages"]["projects/zz"] = {**page("Zz", "work-zz"), "agents": {"work-zz-bg": "builds"}, "back_agents": {"work-zz-bg": "builds"}}; (T / "store/projects.json").write_text(json.dumps(pj))
+_stored_roles.backfill((T / "store/projects.json").parent)
 # a session in needs: a background agent (a page's keeper is retired and refused); it has a pane in the heartbeat, or the hand-off's send-time guard (handoff suite) refuses it
 ZZB = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
 _sjz = json.loads((T / "fleet/a/sessions.json").read_text()); _sjz[ZZB] = {"name": "work-zz-bg", "machine": "a", "url": "", "seen": "x"}
@@ -1457,6 +1468,7 @@ check("wake alone pass: the mover of a30 is told its one line, and a25's mover (
       len(p) == n0 + 2 and _rem_b[1].startswith(f"[stackshot] a30 is yours now: its until {D(-1)} came.")
       and [m[1].split(" home ·")[0] for m in _rem_s] == [f"[stackshot] a25 is yours now: its until {D(-1)} came."], p[n0:])
 pj = json.load(open(T / "store/projects.json")); pj["pages"].pop("projects/zz"); (T / "store/projects.json").write_text(json.dumps(pj))
+_stored_roles.backfill((T / "store/projects.json").parent)
 check("wake alone pass: it owes no page, and a second pass finds nothing and tells nobody",
       json.dumps(_web_page_debts._owed_load(), sort_keys=True) == led0 and wakes_svc.wake_pass() == [] and len(wait_push(0)) == n0 + 2)
 b_ = ui_render.Board(str(T / "store"))
@@ -1867,6 +1879,7 @@ check("one decision: create and update descriptions say one decision per item wi
 _reg0 = (T / "store/projects.json").read_text(); _rg = json.loads(_reg0)
 _rg["pages"]["projects/alpha"].update(agents={"work-osprey-main": "front", "work-osprey-z": "front", "work-osprey-y": "back", "work-osprey-bld": "builds, merges and releases the code"}, back_agents={"work-osprey-y": "back", "work-osprey-bld": "builds, merges and releases the code"})   # the builder is the page's keeper (the stand-in)
 (T / "store/projects.json").write_text(json.dumps(_rg))
+_stored_roles.backfill((T / "store/projects.json").parent)
 _sjy = json.loads((T / "fleet/a/sessions.json").read_text())      # the background agents named below have panes in the heartbeat: a hand-off to one without is refused (handoff suite)
 for _i, _n in enumerate(("work-osprey-y",)): _sjy[f"ffffffff-ffff-4fff-8fff-ffffffffff0{_i}"] = {"name": _n, "machine": "a", "url": "", "seen": "x"}
 (T / "fleet/a/sessions.json").write_text(json.dumps(_sjy))
@@ -1896,6 +1909,7 @@ res = _update_svc._update(gd, agent="none", sender="work-osprey"); check("agent=
 res = _update_svc._update(gd, needs=["home-beta"], sender="work-osprey"); check("needs: the keeper of another project may be named (a cross-project doer)", rd(gd)["metadata"].get("needs") == ["home-beta"], res)
 _rg2 = json.loads((T / "store/projects.json").read_text()); _rg2["pages"]["projects/beta"].update(agents={"home-beta-main": "front", "home-beta-ops": "builds and releases the code"}, back_agents={"home-beta-ops": "builds and releases the code"})
 (T / "store/projects.json").write_text(json.dumps(_rg2))
+_stored_roles.backfill((T / "store/projects.json").parent)
 _cfg.CFG.setdefault("model", {})["handoff"] = False      # home-beta-ops is the keeper of projects/beta, whose pushes these suites read by name: it has no heartbeat row here, so the hand-off guard (handoff suite) is off for the needs= lines below
 res = _update_svc._update(gd, needs="home-beta-ops", sender="work-osprey"); check("needs: …or one of its background agents (a one-word string reads as a list)", rd(gd)["metadata"].get("needs") == ["home-beta-ops"], res)
 e = refusal(lambda: _update_svc._update(gd, needs=["home-beta-main"], sender="work-osprey")); check("needs: …never a user-facing agent of another project", e.startswith("Refused: home-beta-main is a user-facing agent of projects/beta") and rd(gd)["metadata"].get("needs") == ["home-beta-ops"], e)
@@ -1976,11 +1990,13 @@ n0 = len(wait_push(0)); r_ = telling.pilot_relay("projects/alpha/kept", "a4", rd
 check("…and told, unmarked", "charged to the agent work-osprey-x" in r_ and any(m[0] == "work-osprey-x" and m[1].startswith("[board] a4 ") for m in pk[n0:]), pk[n0:])
 _rg3 = json.loads((T / "store/projects.json").read_text()); _rg3["pages"]["projects/alpha"]["agents"]["work-osprey-x"] = "front"
 (T / "store/projects.json").write_text(json.dumps(_rg3))
+_stored_roles.backfill((T / "store/projects.json").parent)
 _kr = telling.pilot_charge("projects/alpha/kept", B)
 check("a front agent keeper is passed by: the charge goes to the keeper's role, so the writer owes it and the keeper gets it past the grace", _kr == (S, "name"), _kr)
 n0 = len(wait_push(0)); r_ = telling.pilot_relay("projects/alpha/kept", "a4", rd("a4"), "changed (next)", B, "work-osprey-x", "agent"); time.sleep(0.5)
 check("pilot_relay sends a front agent no page-owed notice", r_ == "" and not [m for m in wait_push(0)[n0:] if m[0] == "work-osprey-x"], wait_push(0)[n0:])
 _rg3["pages"]["projects/alpha"]["agents"].pop("work-osprey-x"); (T / "store/projects.json").write_text(json.dumps(_rg3))
+_stored_roles.backfill((T / "store/projects.json").parent)
 for i, ow in ((47, "home-beta-main"), (48, "nobody-roleless")):
     item(i, "projects/beta", ow); it = rd(f"a{i}"); it["metadata"].update(hold=True, wake=D(-1)); (T / f"store/a/{i}.json").write_text(json.dumps(it))
 n0 = len(wait_push(0)); woke = wakes_svc.wake_pass(); pw = wait_push(n0 + 2)[n0:]
@@ -2009,6 +2025,7 @@ else: _rp.write_text(_rp0)
 # a keeper that is a front agent on another page is still the keeper of its own project: charged, told and woken there
 _rg4 = json.loads((T / "store/projects.json").read_text()); _rg4["pages"]["projects/beta"]["agents"]["work-osprey"] = "front"
 (T / "store/projects.json").write_text(json.dumps(_rg4))
+_stored_roles.backfill((T / "store/projects.json").parent)
 check("session_roles ranks alpha's marked keeper front (for beta), and it is front for an alpha item too: a mark names a front agent of its own map", a.session_roles().get("work-osprey", {}).get("role") == "front"
       and telling.front_keeper("work-osprey", "projects/alpha")[0] and telling.front_keeper("work-osprey", "projects/beta")[0], (a.session_roles().get("work-osprey"), telling.front_keeper("work-osprey", "projects/alpha"), telling.front_keeper("work-osprey", "projects/beta"), telling.pilot_charge("projects/alpha", B)))
 check("…so it is still charged as alpha's keeper", telling.pilot_charge("projects/alpha", B) == (S, "name"), telling.pilot_charge("projects/alpha", B))
@@ -2018,10 +2035,12 @@ item(49, "projects/alpha", A); it = rd("a49"); it["metadata"].update(hold=True, 
 n0 = len(wait_push(0)); wakes_svc.wake_pass(); pw = [m for m in wait_push(n0 + 1)[n0:] if " a49 " in m[1]]
 check("…and alpha's wake goes to the item's mover, unmarked", len(pw) == 1 and pw[0][0] == _web_page_debts._session_id("work-osprey-main") and pw[0][1].startswith("[stackshot] a49 woke") and _wt_text._FOR_OWNER not in pw[0][1], pw)
 (T / "store/a/49.json").unlink(); _rg4["pages"]["projects/beta"]["agents"].pop("work-osprey"); (T / "store/projects.json").write_text(json.dumps(_rg4))
+_stored_roles.backfill((T / "store/projects.json").parent)
 check("needs: the create, update and get descriptions say it; agent=, observers and after are parameters of both tools", _wt_text._NEEDS_FORM in _wt_update._UPDATE_DESC and "agent=\"none\" takes the sessions out" in _wt_text._NEEDS_FORM
       and all(k in __import__("inspect").signature(f).parameters for f in (_wt_create.stackshot_create, _wt_update.stackshot_update) for k in ("needs", "agent", "observers", "after")))
 for g in (gl, gd): (T / f"store/{g[0]}/{g[1:]}.json").unlink()
 (T / "store/projects.json").write_text(_reg0)
+_stored_roles.backfill((T / "store/projects.json").parent)
 
 # a command the owner runs lives on the item: a note, never a refusal
 CMDN = "this item waits on the owner running a command or a paste, but next carries neither the command"
@@ -2188,6 +2207,7 @@ _wt_route._route(n_pd, "dropped", reason="noise", sender="home-beta")
 check("anchor wait: a person's message the keeper drops releases it too (any ruling of a person's message wakes; only a bot's or a trivial one does not)", not held_(g5), rd(g5)["metadata"])
 _update_svc._update(g5, hold=True, wake=wk, sender="home-beta")
 _pj = json.loads((T / "store/projects.json").read_text()); _keep_beta = _pj["pages"]["projects/beta"].get("session"); _pj["pages"]["projects/beta"]["session"] = ""; (T / "store/projects.json").write_text(json.dumps(_pj))
+_stored_roles.backfill((T / "store/projects.json").parent)
 check("anchor wait: with no keeper, a pass before any notice releases nothing", wakes_svc.anchor_pass() == [] and held_(g5))
 routing.record("projects/beta", kind="anchor", to="", label="GitHub #7", who="hub", text="logged, not delivered", target="direct", anchor=TH, reason="direct: log only")
 check("anchor wait: with no keeper, a log-only direct line (no recipient) releases nothing", wakes_svc.anchor_pass() == [] and held_(g5))
@@ -2198,6 +2218,7 @@ check("anchor wait: …and the notice itself does once it arrives, saying the pr
       and any(m[1].startswith(f"[stackshot] {g5} woke: a notice from {TH}, the anchor it waited on, arrived (nobody rules this project's notices)") for m in p[n0:]), (rel, p[n0:]))
 check("anchor wait: the pass releases once", wakes_svc.anchor_pass() == [])
 _pj["pages"]["projects/beta"]["session"] = _keep_beta; (T / "store/projects.json").write_text(json.dumps(_pj))
+_stored_roles.backfill((T / "store/projects.json").parent)
 check("anchor wait: the update description says how the park is released", "releases the park when the project's router (or the project's builder or fallback agent) passes or merges a notice from that anchor" in _wt_update._UPDATE_DESC)
 
 # last confirmed: set on create and on a state change, never on a filing edit
@@ -2269,6 +2290,7 @@ check("_fmt: a held item says (held)", _get_tool._fmt({"id": "99", "gid": "a99",
 check("_fmt: an item without confirmed reads its state_updated", f"confirmed: {render.when_words(datetime.datetime.fromtimestamp(c_, _wt_text.ZONE))} (stale 2 d)" in fm(state_updated=c_))
 # the renderer: every row carries its freshness; the session-start line counts the stale active items
 Z = T / "zstore"; (Z / "a").mkdir(parents=True); (Z / "projects.json").write_text((T / "store/projects.json").read_text())
+_stored_roles.backfill((Z / "projects.json").parent)
 znow = datetime.datetime(2026, 2, 23, 18, 40, tzinfo=_wt_text.ZONE); zt = znow.timestamp()
 def zitem(i, ago, status="open", **md):
     (Z / f"a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] z {i}", "description": "x", "status": status, "metadata": {"owner": B, "project": "projects/beta", **md}, "updated": zt - ago, "confirmed": zt - ago}))
@@ -2281,6 +2303,7 @@ check("session-start line: nothing about staleness when nothing is stale", ui_re
 
 # ---- 18. the ask line and staleness on the board (render.py over #9192's fields): the queue, the item page, the landing lines, board.md
 K = T / "store_k"; (K / "a").mkdir(parents=True); (K / "projects.json").write_text((T / "store/projects.json").read_text())
+_stored_roles.backfill((K / "projects.json").parent)
 know = datetime.datetime(2026, 2, 23, 18, 40, tzinfo=_wt_text.ZONE); kt = know.timestamp()
 KASK = "Decide: whether to take vendor A · Recommend: yes, it is cheaper · Stakes: B costs a month either way · By: Mon Mar 2nd"
 def kitem(i, owner, upd, conf, **md):
@@ -2330,6 +2353,7 @@ check("ask/stale board.md: a stale item that waits says stale after what it wait
 check("ask/stale: brief() is #9192's, untouched", bk.brief().splitlines()[0].endswith("· 3 stale."), bk.brief())
 # history: a confirm alone shows as "confirmed" at its own time; an ask set or edited as "ask edited"
 J = T / "jstore"; (J / "a").mkdir(parents=True); (J / "projects.json").write_text((T / "store/projects.json").read_text())
+_stored_roles.backfill((J / "projects.json").parent)
 gj = lambda *a: subprocess.run(["git", "-C", str(J), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
 gj("init", "-q")
 jv = {"id": "90", "subject": "[home] confirm item", "description": "x", "status": "open", "metadata": {"owner": B, "project": "projects/beta", "needs": "decision"},
@@ -2636,6 +2660,7 @@ check("stale: a hold that has not run out keeps a receiver healthy however old i
 # badge on their lines and pages. Sala runs a flagged recycle itself, so the line is out of "Need your call (agents)"
 # and "Needs your call".
 RS = T / "rstore"; (RS / "a").mkdir(parents=True); (RS / "projects.json").write_text((T / "store/projects.json").read_text())
+_stored_roles.backfill((RS / "projects.json").parent)
 def ritem(i, ago, rec=None, needs="", status="open", hold=False, wake="", after=None):
     md = {"owner": B, "project": "projects/beta", **({"needs": needs} if needs else {}), **({"hold": True} if hold else {}), **({"recycle": rec} if rec is not None else {}),
           **({"wake": wake} if wake else {}), **({"after": after} if after else {})}
@@ -2911,6 +2936,7 @@ up(A, {"item_id": "a1", "hold": True}); check("pane: switch off, a hold alone is
 _reg_a = (T / "store/projects.json").read_text(); _rg = json.loads(_reg_a)
 _rg["pages"]["projects/alpha"].update(agents={"work-osprey-main": "talks", "work-osprey-x": "sweeps"}, back_agents={"work-osprey-x": "sweeps"})
 (T / "store/projects.json").write_text(json.dumps(_rg))
+_stored_roles.backfill((T / "store/projects.json").parent)
 def why(fn):
     try: fn(); return ""
     except ToolError as e: return str(e)
@@ -2974,11 +3000,13 @@ check("gate: the same words to a background agent are delivered", res.startswith
 res = _messaging._message("work-osprey", f"{MK} a900 FYI the build is live, nothing for {_own_members.first_name()}", "home-beta"); pp = wait_push(n0 + 3)
 check("gate: …and to the keeper, marked or not", res.startswith("delivered") and pp[-1][0] == "work-osprey", pp[-1:])
 (T / "store/projects.json").write_text(_reg_a)
+_stored_roles.backfill((T / "store/projects.json").parent)
 
 # ---- observers hear only a close or a reopen (a front agent through its keeper); after = the items that must close first; the migration
 _reg_b = (T / "store/projects.json").read_text(); _rgo = json.loads(_reg_b)
 _rgo["pages"]["projects/alpha"].update(session="", role="", agents={"work-osprey-main": "front", "work-osprey-x": "back", "work-osprey-bld": "builds and releases the code"}, back_agents={"work-osprey-x": "back", "work-osprey-bld": "builds and releases the code"})
 (T / "store/projects.json").write_text(json.dumps(_rgo))
+_stored_roles.backfill((T / "store/projects.json").parent)
 mk2 = lambda **kw: gid_of(_wt_create.stackshot_create(**{"subject": "[home] after test", "description": "- Goal: A thing\n- It lives here\n- Done when done", "project": "beta", "owner": "home-beta", "next": "home-beta: carry on", **kw}))
 o1 = mk2(observers=["work-osprey-x", "work-osprey-main"]); xs = ("work-osprey-x", X)
 check("observers: stored as given; get shows them", rd(o1)["metadata"].get("observers") == ["work-osprey-x", "work-osprey-main"] and "\nobservers: work-osprey-x, work-osprey-main\n" in _wt_get.stackshot_get(o1), _wt_get.stackshot_get(o1))
@@ -3046,12 +3074,14 @@ check("migration: idempotent", migsvc.migrate_needs() == [])
 check("migration: get shows the migrated item's needs; the hub's name line not, since a session is named", "\nneeds: decision, home-beta-ops\n" in _wt_get.stackshot_get("a90") and "keeper:" not in _wt_get.stackshot_get("a90"), _wt_get.stackshot_get("a90"))
 for i in (90, 91): (T / f"store/a/{i}.json").unlink()
 (T / "store/projects.json").write_text(_reg_b)
+_stored_roles.backfill((T / "store/projects.json").parent)
 
 # ---- the board item: step statuses, what is in motion on an item and what waits
 from stackshot.model import work as W; from stackshot.model import steps as _stp; from stackshot.github import ghsync as _ghs
 _regw = (T / "store/projects.json").read_text(); _rgw = json.loads(_regw)
 _rgw["pages"]["projects/alpha"].update(agents={"work-osprey-main": "front", "work-osprey-x": "back"}, back_agents={"work-osprey-x": "back"})
 (T / "store/projects.json").write_text(json.dumps(_rgw))
+_stored_roles.backfill((T / "store/projects.json").parent)
 tags_of = lambda g: [(_stp.opener(x["text"]), x["status"], (x.get("tag") or {}).get("text"), (x.get("tag") or {}).get("state")) for x in rd(g)["metadata"].get("steps") or []]
 w1 = mk2(); st0, cf0 = rd(w1)["state_updated"], rd(w1)["confirmed"]; next0 = rd(w1)["metadata"]["next"]
 n0 = len(wait_push(0)); owed0 = _web_page_debts._owed_load().get("projects/beta", {}).get(B); time.sleep(0.02)   # the create's own debt, as it stands
@@ -3131,12 +3161,14 @@ check("work: an item that still carries the old list (until the migration has ru
       '<dt>Work <span class="count">2</span></dt>' in _side(pO) and "\nstep status: migrating — in progress (work-osprey-x) · docs — defined\n" in _wt_get.stackshot_get(wl_old) and W.in_progress(rd(wl_old)["metadata"])[0]["agent"] == "work-osprey-x", _side(pO)[:300])
 check("work: the update tool's description says it", "work: the status of your open step, one line per call" in _wt_update._UPDATE_DESC and "Written by the mover or a session named in needs" in _wt_update._UPDATE_DESC)
 (T / "store/projects.json").write_text(_regw)
+_stored_roles.backfill((T / "store/projects.json").parent)
 # ---- the board item: the server names the working background agent in needs, at the
 # moments it sees: a handover by message, and a write on the item. Only a background agent; never twice; never on a closed item;
 # decision stays first; a session already named stays and the owner hears it once, through the owner path
 _reg46 = (T / "store/projects.json").read_text(); _rg46 = json.loads(_reg46)
 _rg46["pages"]["projects/alpha"].update(session="", role="", agents={"work-osprey-main": "front", "work-osprey-x": "back", "work-osprey-bld": "builds and releases the code", "work-osprey-ops": "back"}, back_agents={"work-osprey-x": "back", "work-osprey-bld": "builds and releases the code", "work-osprey-ops": "back"})
 (T / "store/projects.json").write_text(json.dumps(_rg46))
+_stored_roles.backfill((T / "store/projects.json").parent)
 _sj46 = json.loads((T / "fleet/a/sessions.json").read_text()); _sj46["55555555-5555-4555-8555-555555555555"] = {"name": "work-osprey-ops", "machine": "a", "url": "", "seen": "x"}      # a session named in needs below has a pane in the heartbeat (the hand-off guard, handoff suite); the same row is written again further down
 (T / "fleet/a/sessions.json").write_text(json.dumps(_sj46))
 def mk46(**kw):                      # a create on the pilot project relays to the keeper in the background: let that push land before counting
@@ -3318,6 +3350,7 @@ O = "55555555-5555-4555-8555-555555555555"; _fl46 = (T / "fleet/a/sessions.json"
 (T / "fleet/a/sessions.json").write_text(json.dumps({**json.loads(_fl46), O: {"name": "work-osprey-ops", "machine": "a", "url": "", "seen": "x"}}))
 _rg46["pages"]["projects/alpha"]["agents"]["work-osprey-ops"] = "back"; _rg46["pages"]["projects/alpha"]["back_agents"]["work-osprey-ops"] = "back"
 (T / "store/projects.json").write_text(json.dumps(_rg46)); _cfg.CFG["pilot"]["never_named"] = ["work-osprey-ops"]
+_stored_roles.backfill((T / "store/projects.json").parent)
 m_a = mk46(); n0 = len(wait_push(0))
 res = _messaging._message("work-osprey-ops", f"release PR #102, which touches {m_a} in passing", "home-beta"); wait_push(n0 + 1); time.sleep(0.3)
 check("never_named: a message-tool handover to a listed background agent that names an item names nobody", "needs" not in rd(m_a)["metadata"] and "(named" not in res, (rd(m_a)["metadata"], res))
@@ -3333,6 +3366,7 @@ _cfg.CFG["pilot"]["never_named"] = []; v4 = mk46(); res = _update_svc._update(v4
 check("never_named: read at each naming (a reload applies it): off the list, the same agent is named again", needs46(v4) == ["work-osprey-ops"] and "(named work-osprey-ops" in res, (needs46(v4), res))
 (T / "fleet/a/sessions.json").write_text(_fl46)
 time.sleep(0.4); (T / "store/projects.json").write_text(_reg46)
+_stored_roles.backfill((T / "store/projects.json").parent)
 
 # ---- 47. green release.sh results are log-only (the turn rule):
 # logged with no recipient and marked log_only, ruled merged by `stackshot (auto)`, a comment on the open items anchored to the
@@ -3898,6 +3932,7 @@ Xn = "work-osprey-x"
 _rgt = json.loads((T / "store/projects.json").read_text())      # this section reads a page whose session is on its name line only: no mark, no agents map on beta
 _rgt["pages"]["projects/beta"].update(session="", role=""); [_rgt["pages"]["projects/beta"].pop(f_, None) for f_ in ("agents", "back_agents")]
 (T / "store/projects.json").write_text(json.dumps(_rgt))
+_stored_roles.backfill((T / "store/projects.json").parent)
 def told_owner(to, g):
     """The [board] lines this section's notices put to one session for one item (the pilot relay's own lines start `[board] a1 changed`)."""
     return [m for m in wait_push(0) if m[0] == to and m[1].startswith(f"[board] {g} home · item ")]
@@ -3944,6 +3979,7 @@ _rg9["pages"]["projects/epsilon"] = {**_rg9["pages"]["projects/beta"], "title": 
 _rg9["pages"]["projects/delta"] = {**_rg9["pages"]["projects/beta"], "title": "Delta", "name": "Delta", "session": "work-osprey-x", "name_line": "work-osprey-x"}      # a plain page whose keeper is a pane that is no front agent
 _rg9["pages"]["projects/beta"].update(agents={"home-beta-main": "front", "home-beta-ops": "back"}, back_agents={"home-beta-ops": "back"})   # beta: a page of user-facing agents with no router, so its stand-in is its -main agent
 (T / "store/projects.json").write_text(json.dumps(_rg9))
+_stored_roles.backfill((T / "store/projects.json").parent)
 _sj = json.loads((T / "fleet/a/sessions.json").read_text()); _sj[P_] = {"name": "plain-owner", "machine": "a", "url": "", "seen": "x"}; _sj[Y_] = {"name": "plain-y", "machine": "a", "url": "", "seen": "x"}
 (T / "fleet/a/sessions.json").write_text(json.dumps(_sj))
 def item2(i, proj, owner, **m): (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": "A thing. It lives here. Done when done.", "status": "open", "metadata": {"owner": owner, "mover": owner, "project": proj, "next": "orig", **m}, "updated": 1, "state_updated": 1, "confirmed": 1}))
@@ -4009,6 +4045,7 @@ _cfg.CFG["board"]["tell_owner"] = True
 # a front agent. Nothing is ever pushed to a front agent, the owner itself included; the reply says the board shows it (the reviewer's A, A2, B, K)
 _sj2 = json.loads((T / "fleet/a/sessions.json").read_text()); _sj2.pop(B, None); (T / "fleet/a/sessions.json").write_text(json.dumps(_sj2))
 _rg10 = json.loads((T / "store/projects.json").read_text()); _rg10["pages"]["projects/beta"]["agents"]["home-beta-two"] = "front"; (T / "store/projects.json").write_text(json.dumps(_rg10))
+_stored_roles.backfill((T / "store/projects.json").parent)
 FRONTS = {A, "work-osprey-main", "home-beta-main", "home-beta-two"}
 QB = "(its mover {} is a front agent: not told; the board shows it)"
 def to_front(n1): return [m for m in wait_push(0)[n1:] if m[0] in FRONTS]

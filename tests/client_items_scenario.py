@@ -40,6 +40,7 @@ worker thread, a read-only standby serves it and a write to it is refused; the 4
 
     tests/run-suite client_items        -> exit 0 / 1"""
 import collections, contextlib, datetime as dt, io, json, logging, os, pathlib, re, subprocess, sys, threading, time
+import _stored_roles
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 
 
@@ -110,6 +111,7 @@ def part_items():
         pages = {f"projects/{pn}": page(pn, **over.get(pn, {})) for pn in PROJECTS}
         for n in range(40): pages[f"projects/extra{n}"] = page(f"extra{n}", summary="s" * 400)
         (T / "store/projects.json").write_text(json.dumps({"pages": pages}))
+        _stored_roles.backfill((T / "store/projects.json").parent)
     write_sessions(); write_registry(); write_pages()
     for pn in PROJECTS: (T / f"brain/projects/{pn}.md").write_text(f"---\ntitle: {pn.title()}\ndisplay-name: {pn}-main\nagents:\n  {pn}-main: the main\n  {pn}-front: a front\n  {pn}-other: another\n  background:\n    {pn}-builder: the builder\n---\n\n# {pn.title()}\n")
     (T / "store/next-id").write_text("900"); (T / "store/anchors.json").write_text("{}")
@@ -591,6 +593,7 @@ def part_involved():
         "transcripts": [{"id": u, "machine": "a", "at": "2026-11-01T00:00:00Z", "why": "start"}]} for n, u in SESS.items()}}))
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "session": M, "status": "active", "board": [], "board_open": 0,
         "agents": {M: "the main", A: "a front agent", B: "another front agent", S: "the builder"}, "back_agents": {S: "the builder"}}}}))
+    _stored_roles.backfill((T / "store/projects.json").parent)
     (T / "brain/projects/alpha.md").write_text(f"---\ntitle: Alpha\ndisplay-name: {M}\nagents:\n  {M}: the main\n  {A}: a front agent\n  {B}: another front agent\n  background:\n    {S}: the builder\n---\n\n# Alpha\n")
     (T / "store/next-id").write_text("9000"); (T / "store/anchors.json").write_text("{}")
     now0 = time.time(); DAY = 86400.0
@@ -924,6 +927,7 @@ def part_your_move():
         "transcripts": [{"id": u, "machine": "a", "at": "2026-11-01T00:00:00Z", "why": "start"}]} for n, u in SESS.items()}}))
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "session": "alpha-main", "status": "active", "board": [], "board_open": 0,
         "agents": {"alpha-main": "the main", "alpha-builder": "the builder"}, "back_agents": {"alpha-builder": "the builder"}}}}))
+    _stored_roles.backfill((T / "store/projects.json").parent)
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\ndisplay-name: alpha-main\nagents:\n  alpha-main: the main\n  background:\n    alpha-builder: the builder\n---\n\n# Alpha\n")
     (T / "store/next-id").write_text("900"); (T / "store/anchors.json").write_text("{}")
     now0 = time.time(); DAY = 86400.0
@@ -1086,6 +1090,7 @@ def part_your_move():
              209: ("", "home", "no project: the default scope"), 210: ("projects/ghost", "home", "a page the registry does not list: the default scope"),
              211: ("ops/ghost", "ops", "an unlisted page, by its key prefix"), 212: ("w", "work", "a bare slug is read as its page")}
     (T / "store/projects.json").write_text(json.dumps(reg))
+    _stored_roles.backfill((T / "store/projects.json").parent)
     pid = _prj.ensure_ids(["projects/marked"])["projects/marked"]
     _prj.set_mark(pid, scope="home")
     for n, (key, _sc, _why) in CASES.items(): put(n, subject=f"[home] scope case {n}", age=3, mover=OWNER, project=key)
@@ -1130,6 +1135,7 @@ def part_your_move():
         ids_file = pathlib.Path(_prj.record_path()); kept = ids_file.read_text()
         # an agent only the project record holds (made through the form, its page line still owed) moves the page's scope by its name prefix, on the home page, your-move and the other reads alike
         reg_p = json.loads((T / "store/projects.json").read_text()); reg_p["pages"]["projects/pend"] = page(org=""); (T / "store/projects.json").write_text(json.dumps(reg_p))
+        _stored_roles.backfill((T / "store/projects.json").parent)
         try:
             pend_id = _prj.ensure_ids(["projects/pend"])["projects/pend"]
             _prj.add_pending(pend_id, "work-x", {"front": True, "role": "x", "mandate_line": "a thing"})
@@ -1145,6 +1151,7 @@ def part_your_move():
         finally:
             for n in (250, 350): drop(n)
             ids_file.write_text(kept); (T / "store/projects.json").write_text(json.dumps(reg))
+            _stored_roles.backfill((T / "store/projects.json").parent)
         # the registry, the id file and the marks are read once per read of items, involved and item-facts, not once per row
         spy = {"ids": 0, "marks": 0, "pending": 0}; real_i, real_m, real_p = _prj.ids_by_key, _prj.marks, _prj.with_pending
         def s_ids(*a, **k): spy["ids"] += 1; return real_i(*a, **k)
@@ -1160,7 +1167,7 @@ def part_your_move():
                                ("item-facts", lambda: cr._client_get("item-facts", {"key": "alpha-builder", "ids": ",".join(f"a{n + 100}" for n in CASES)}))):
                 for k_ in spy: spy[k_] = 0
                 st_, _ct, b_ = call()
-                check(f"scope, {what}: the id file, the marks and the pending agents are read once for the whole read", st_ == 200 and len(json.loads(b_)["items"]) >= len(CASES) and spy == {"ids": 1, "marks": 1, "pending": 1}, spy)
+                check(f"scope, {what}: the id file, the marks and the pending agents are read for the whole read, never once per row (the marks twice: a stored builder's front test reads the roles)", st_ == 200 and len(json.loads(b_)["items"]) >= len(CASES) and spy["ids"] == 1 and spy["pending"] == 1 and 1 <= spy["marks"] <= 2, spy)
         finally:
             _prj.ids_by_key, _prj.marks, _prj.with_pending = real_i, real_m, real_p
             for n in CASES: drop(n + 100)
@@ -1177,6 +1184,7 @@ def part_your_move():
     finally:
         for n in CASES: drop(n)
         (T / "store/projects.json").write_text(reg0)
+        _stored_roles.backfill((T / "store/projects.json").parent)
 
     # the session roles are worked out once for a read: with the queue rule on, the group asks who is a front agent about each item an agent moves
     def roles_builds(call):

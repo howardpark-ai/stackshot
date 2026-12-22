@@ -374,7 +374,7 @@ with sync_playwright() as p:
       for (const c of blocks) { const r = c.getBoundingClientRect(), pre = c.querySelector('pre'), b = c.querySelector('button.copy'), br = b.getBoundingClientRect(), code = c.querySelector('code');
         if (r.left < -0.5 || r.right > vw + 0.5) o.push('a block is outside the screen: ' + Math.round(r.left) + '..' + Math.round(r.right));
         if (pre.scrollWidth > pre.clientWidth + 1) o.push('a command scrolls sideways'); if (br.right > r.right + 0.5 || br.left < r.left - 0.5) o.push('Copy is outside its block');
-        if (!/D2Coding|mono/i.test(getComputedStyle(code).fontFamily)) o.push('not the code font: ' + getComputedStyle(code).fontFamily); }
+        if (!/Stackshot Mono|mono/i.test(getComputedStyle(code).fontFamily)) o.push('not the code font: ' + getComputedStyle(code).fontFamily); }
       for (let i = 0; i < 2; i++) if (!lis[i].querySelector('.cmd')) o.push('item ' + (i + 1) + ' has no block'); if (lis[2].querySelector('.cmd')) o.push('item 3 has a block');
       const t = ol.getBoundingClientRect(); if (t.left < -0.5 || t.right > vw + 0.5) o.push('the list is outside the screen'); return o; }"""
     for scheme in ("light", "dark"):

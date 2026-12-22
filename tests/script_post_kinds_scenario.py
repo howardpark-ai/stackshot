@@ -48,6 +48,7 @@ with nothing filed; eight threads failing one job file one item; over HTTP (401 
     tests/run-suite script_post_kinds        → exit 0 / 1"""
 
 import contextlib, datetime, importlib, io, json, os, re, socket, sys, pathlib, logging, threading, time
+import _stored_roles
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="scriptpostkindstest-"); T = pathlib.Path(tmp)
@@ -131,6 +132,7 @@ def check(name, cond, got=None):
 
 from stackshot.projects import pages as p
 p.cmd_registry(quiet=True)
+_stored_roles.backfill(T / "store")
 from stackshot.fleet import sessions_registry as sr
 sr.TTL = 0
 from stackshot.model.steps import shown as _steps_shown

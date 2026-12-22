@@ -4,6 +4,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
 
     tests/run-suite router_reads  -> exit 0 / 1"""
 import os, sys
+import _stored_roles
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _parts
 
@@ -56,6 +57,7 @@ tool), not on a trivial one; the rubric no longer says "when unsure, archive it"
         "projects/bravo": page("Bravo", "br-name", agents={"br-main": "Oliver's point of contact"}),
         "projects/charlie": page("Charlie", "ch-name", agents={"ch-main": "the contact", "ch-eng": "builds the charlie code"}, back_agents={"ch-eng": "builds the charlie code"}),
         "projects/delta": page("Delta", "de-name", agents={"de-main": "the contact", "de-eng": "builds the delta code"}, back_agents={"de-eng": "builds the delta code"})}}))
+    _stored_roles.backfill(T / "store")
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n# Alpha\n\n## Current state\n\nALPHA-STATE-MARK: the vendor call is open.\n\n<!-- timeline -->\n- 2026-10-01 | old\n")
     def item(i, proj, mover, **meta): (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": "A thing. It lives here. Done when done.", "status": "open", "metadata": {"owner": mover, "mover": mover, "project": proj, **meta}, "updated": 1.0, "state_updated": 1.0}))
     item(1, "projects/alpha", "al-builder")                      # scoped to gmail A: moved by a background agent
@@ -541,11 +543,15 @@ tool), not on a trivial one; the rubric no longer says "when unsure, archive it"
 
     # ---- 20. L-3: a surface agent is never a place for a held line; a burst is a bot's only when every event it folds is; a repeat prefers an earlier one that reached somebody
     cxs = router.Context()
-    cxs.reg = {**cxs.reg, "projects/echo": {**cxs.reg["projects/alpha"], "agents": {"ec-main": "contact", "ec-slack": "builds and answers the Slack app", "ec-eng": "keeps the pages"}, "back_agents": {"ec-slack": "builds and answers the Slack app", "ec-eng": "keeps the pages"},
+    cxs.reg = {**cxs.reg, "projects/echo": {**cxs.reg["projects/alpha"], "agents": {"ec-main": "contact", "ec-slack": "builds and answers the Slack app", "ec-web": "keeps the pages"}, "back_agents": {"ec-slack": "builds and answers the Slack app", "ec-web": "keeps the pages"},
                                             "surface_agents": {"ec-slack": "slack"}}}
     cxs._surface = None
-    check("L-3: a surface agent is gone (no hook of it reads held lines) and is skipped as the page's background agent, the live one after it is chosen; a contact agent is not gone",
-          cxs.gone("ec-slack") and not cxs.gone("ec-eng") and not cxs.gone("ec-main") and not cxs.gone("") and cxs.live_background("projects/echo") == "ec-eng", (cxs.gone("ec-slack"), cxs.live_background("projects/echo")))
+    _pj = T / "store/projects.json"; _kept = _pj.read_text(encoding="utf-8"); _doc = json.loads(_kept)
+    _doc["pages"]["projects/echo"] = cxs.reg["projects/echo"]; _pj.write_text(json.dumps(_doc), encoding="utf-8")      # the roster reads the page file, not a Context's copy of it
+    try:
+        check("L-3: a surface agent is gone (no hook of it reads held lines) and is skipped as the page's background agent, the live one after it is chosen; a contact agent is not gone",
+              cxs.gone("ec-slack") and not cxs.gone("ec-web") and not cxs.gone("ec-main") and not cxs.gone("") and cxs.live_background("projects/echo") == "ec-web", (cxs.gone("ec-slack"), cxs.live_background("projects/echo")))
+    finally: _pj.write_text(_kept, encoding="utf-8")
     def burst(bots):
         ev_ = core.Event(anchor="slack:C0000000001", kind="slack", title="#x", who="Dana", text="the last one", url="https://u/burst-" + "".join(map(str, map(int, bots))), bot=bots[-1])
         hub.send_burst("slack:C0000000001", "al-name", {"count": len(bots), "first": time.time(), "last_at": time.time(), "label": "slack:C0000000001", "last": ev_, "kind": "slack", "etypes": [], "whos": [], "texts": [], "bots": list(bots)})
@@ -864,6 +870,7 @@ shown as `work by` when the mover is a front agent; the rubric says it.
         "projects/ops": page("Ops", "site-main", agents=OPS_AGENTS, back_agents={"ops-builder": "builds and releases"}),
         "projects/fleet": page("Fleet", "fleet-main", agents={"fleet-main": "the contact", "fleet-engineer": "builds the fleet tool"}, back_agents={"fleet-engineer": "builds the fleet tool"}),
         "projects/empty": page("Empty", "empty-main", agents={"empty-main": "the contact"})}}))
+    _stored_roles.backfill(T / "store")
     NITEM = [0]
     def item(proj, subject, mover=None, needs=None, party=None, status="open", updated=1.0, nxt=None):
         NITEM[0] += 1; i = NITEM[0]

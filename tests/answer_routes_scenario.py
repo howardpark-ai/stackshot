@@ -6,6 +6,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _parts
+import _stored_roles
 
 
 def part_answer_other_person():
@@ -60,6 +61,7 @@ A board of two members (member-a the first, member-b with the alias MB). Covers:
     (T / "fleet/a/sessions.json").write_text(json.dumps({BUILD_S: {"name": "alpha-build", "machine": "a", "seen": now}, FRONT_S: {"name": "alpha-main", "machine": "a", "seen": now}}))
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "work", "tags": [], "type": "project", "session": "alpha-main",
         "agents": {"alpha-build": "builds it"}, "back_agents": {"alpha-build": "builds it"}, "status": "active", "board": [], "board_open": 0}}}))
+    _stored_roles.backfill((T / "store/projects.json").parent)
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
     ASK = "Decide: ship ZEBRAWORD on Friday · Recommend: yes · Stakes: low · By: Fri"
     ASK_B = "Decide: member-b: pick GIRAFFEWORD · Recommend: yes · Stakes: low · By: Fri"
@@ -737,6 +739,7 @@ Fixture data, no live store, no network, no tmux: the push is a fake script that
         "projects/alpha": proj("demo-keeper", ALPHA, {"demo-builder": ALPHA["demo-builder"]}),
         "projects/beta": proj("demo-solo", BETA, {}),
         "projects/gamma": proj("demo-keeper", GAMMA, GAMMA)}}))
+    _stored_roles.backfill((T / "store/projects.json").parent)
     for key, name, agents, back in (("alpha", "demo-keeper", ALPHA, ["demo-builder"]), ("beta", "demo-solo", BETA, []), ("gamma", "demo-keeper", GAMMA, ["demo-peer"])):
         front = [k for k in agents if k not in back]
         (T / f"brain/projects/{key}.md").write_text(f"---\ntitle: {key}\ndisplay-name: {name}\nagents:\n" + "".join(f"  {k}: {agents[k]}\n" for k in front)
@@ -1352,6 +1355,7 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
     (T / "fleet/a/sessions.json").write_text(json.dumps({OWNER: {"name": "home-here", "machine": "a", "seen": now}}))
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project",
                                                                                     "session": "home-here", "agents": {}, "back_agents": {}, "status": "active", "board": [], "board_open": 0}}}))
+    _stored_roles.backfill((T / "store/projects.json").parent)
     DESC = "Background words that the frame never draws."
     SUBJECT = "[home] titleword of item"
     ASK = "Decide: whether to ship zebraword · Recommend: yes · Stakes: stakesword either way · By: no date"

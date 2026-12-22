@@ -23,6 +23,7 @@ Every rule is a probe that returns whether the rule held on a fixture, run twice
 import contextlib, json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="admission-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -52,6 +53,7 @@ BACK = {LEAD: "builds the core", AUX: "builds the screens", NEW: "builds the too
     "projects/fox/side": page(title="Side", name="Side", agents={SIDEMAIN: "front", SIDE: "builds the side"}, back_agents={SIDE: "builds the side"}),
     "projects/golf": page(title="Golf", name="Golf", agents={GOLFMAIN: "front"}),
     "projects/golf/crew": page(title="Crew", name="Crew", agents={CREW: "builds it"}, back_agents={CREW: "builds it"})}}))
+_stored_roles.backfill((T / "store/projects.json").parent)
 (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 fails = []; ran = []
@@ -319,10 +321,12 @@ rule("13 an item of the sub-page goes to the sub-page's builder, not the one of 
 def two_own():
     clear(); fox = {FOX: "builds it", AUX: "builds the screens"}; was = (T / "store/projects.json").read_text(); reg = json.loads(was)
     reg["pages"]["projects/fox"].update(agents={FOXMAIN: "front", **fox}, back_agents=fox); (T / "store/projects.json").write_text(json.dumps(reg))
+    _stored_roles.backfill((T / "store/projects.json").parent)
     try:
         got = _adm.builders("projects/fox"); GOT[0] = got; return sorted(got) == sorted(fox)
     finally:
         (T / "store/projects.json").write_text(was)
+        _stored_roles.backfill((T / "store/projects.json").parent)
 rule("13 the load is spread over the project's own builders alone", two_own, HUB_WIDE)
 clear()
 check("13 a page that lists no builder still takes its sub-page's", _adm.builders("projects/golf") == [CREW], _adm.builders("projects/golf"))

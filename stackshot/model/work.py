@@ -3,7 +3,7 @@
 An item has one list, its checklist (`next`, steps.py). A step is a stage of the work ("stage 11: PR 83 up"), not a status. What changes while the stage
 is under way (a pull request is up, a review is running, a release is going out) is the step's status line, `tag` on the step: {text, state, ts}, a few
 words and a state. The update tool's `work` parameter writes it: it changes the status line of the sender's first open step in place, so a long job keeps one
-line on the page, and marking the step done (done=[n], or work with state done and no done=[...] in the call) ticks the step; a call that names steps in done ticks only those. The sender with no open step gets one made from the text.
+line on the page (a line left on another of the sender's open steps is cleared by the next one, `write`), and marking the step done (done=[n], or work with state done and no done=[...] in the call) ticks the step; a call that names steps in done ticks only those. The sender with no open step gets one made from the text.
 
 Pure helpers with no config and no store, shared by the server (the update tool, the get and brief replies), the renderer (a row's "engineer: migrating", the
 item page's Next and History) and the audits (a status line in progress is a build subagent at work on the item).
@@ -203,6 +203,22 @@ def apply(step: dict[str, Any], spec: dict[str, Any], now: float | None = None) 
     if cur and cur["text"] == text and cur["state"] == state:
         return out
     out[_steps.TAG] = {"text": text, "state": state, "ts": now}
+    return out
+
+
+def write(steps: list[dict[str, Any]], at: int, agent: str, spec: dict[str, Any], now: float | None = None, same: Callable[[Any, Any], bool] | None = None, own: bool = True) -> list[dict[str, Any]]:
+    """The checklist after a `work` write on the step at `at`, `agent`'s own. A status stays where it was written when `next` puts another step of the session first, so a new status or a remove also
+    clears the status on the session's other open steps; a state alone on a step with none takes the newest of those along. A status done changes its own step only, and so does a write on another session's step (`own` False)."""
+    same = same or _same
+    out = list(steps)
+    others = [i for i in _steps.open_order(out) if i != at and same(_steps.opener(out[i]["text"]), agent) and _steps.tag_of(out[i])]
+    if not own or (spec.get("state") == "done" and not spec.get("remove")):
+        others = []
+    if others and not spec.get("remove") and not spec.get("text") and not _steps.tag_of(out[at]):
+        spec = {**spec, "text": max((_steps.tag_of(out[i]) for i in others), key=lambda t: t["ts"])["text"]}
+    for i in others:
+        out[i] = apply(out[i], {"remove": True})
+    out[at] = apply(out[at], spec, now)
     return out
 
 

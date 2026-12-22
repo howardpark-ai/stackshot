@@ -17,6 +17,7 @@ request in sala's own auto-spawn shape (`--auto --item <board>#N`), under the ca
 import json, os, re, sys, pathlib, time, logging, datetime as dt
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="autospawn-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -42,6 +43,7 @@ ALPHA = {"home-front": "the front", "team-back": "builds, merges and releases th
     "projects/alpha": {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": "home-stew", "status": "active", "board": [], "board_open": 0, "agents": ALPHA, "back_agents": {"team-back": ALPHA["team-back"]}},
     "projects/ops-desk": {"title": "desk", "name": "desk", "org": "home", "tags": [], "type": "project", "session": "home-desk", "status": "active", "board": [], "board_open": 0, "agents": {"home-desk": "the desk"}, "back_agents": {}},
     "projects/build-desk": {"title": "bd", "name": "bd", "org": "home", "tags": [], "type": "project", "session": "home-desk", "status": "active", "board": [], "board_open": 0, "agents": {"home-desk": "the desk", "team-desk": DESK}, "back_agents": {"team-desk": DESK}}}}))
+_stored_roles.backfill((T / "store/projects.json").parent)
 (T / "brain/projects/alpha.md").write_text("---\ntitle: alpha\ndisplay-name: home-stew\nagents:\n  home-front: the front\n  background:\n    team-back: builds, merges and releases the code\n---\n\n# alpha\n\n## Current state\n\nSTATE: open.\n\n<!-- timeline -->\n")
 (T / "brain/projects/ops-desk.md").write_text("---\ntitle: desk\ndisplay-name: home-desk\nagents:\n  home-desk: the desk\n---\n\n# desk\n\n## Current state\n\nSTATE: open.\n\n<!-- timeline -->\n")
 (T / "brain/projects/build-desk.md").write_text(f"---\ntitle: bd\ndisplay-name: home-desk\nagents:\n  home-desk: the desk\n  background:\n    team-desk: {DESK}\n---\n\n# bd\n\n## Current state\n\nSTATE: open.\n\n<!-- timeline -->\n")

@@ -6,6 +6,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _parts
+import _stored_roles
 
 
 def part_front_pick():
@@ -302,6 +303,7 @@ def part_front_roster():
     st, e = q("delta")
     said = take()      # this roster stores no builder, so the filing's builder lookups fall back and say so; no lookup of the front does
     check("1: a question on a project whose page lists lab-delta-docs is filed under the roster's lab-delta-main", st == 200 and e.get("owner") == "lab-delta-main" and set(said) <= {"roster fallback: router_builder projects/delta"}, (st, e, said))
+    with_roster(roster({**REC_DELTA, ALPHA: {"name": "lab-alpha", "page": "projects/alpha", "agents": {"lab-alpha-engineer": ag(False)}}})); take()
     st, e = q("alpha")
     said = take()      # the filing reaches other roster readers too (the contact, the front), each with its own line
     check("2: a question on a project the roster lists no front agent of is not filed under the page's -main agent, and writes no `question` line", st == 200 and e.get("owner") == "lab-alpha-engineer" and not any(x.startswith("roster fallback: question ") for x in said), (st, e, said))
@@ -399,6 +401,7 @@ moves can never fire. The create and update tools refuse a NEW or reworded open 
         "projects/echo": page(title="Echo", name="Echo", agents={ECHO: "front", PEER: "answers questions"}),
         "projects/golf": page(title="Golf", name="Golf", agents={OTHER: "front"}),
         "projects/solo": page(title="Solo", name="Solo")}}))
+    _stored_roles.backfill((T / "store/projects.json").parent)
     (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
     sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
     fails = []; ran = []

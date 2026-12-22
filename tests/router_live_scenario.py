@@ -20,6 +20,7 @@ a batch whose items one agent owns goes whole to it; an owner that cannot be rea
 
     tests/run-suite router_live        → exit 0 / 1"""
 import json, os, re, sys, threading, time, pathlib, tempfile, logging, subprocess, types
+import _stored_roles
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _notice_ids; _notice_ids.install()
 tmp = _scratch.mkdtemp(prefix="routerlivetest-"); T = pathlib.Path(tmp)
@@ -60,6 +61,7 @@ ALPHA_AGENTS = {"work-osprey-main": "Oliver's point of contact", "work-osprey-do
     "projects/iota": page("Iota", "home-beta", agents={"home-iota-main": "the contact"}),
     "projects/example-general": page("General", "home-commons", agents={"home-commons-main": "Oliver's general contact"}),
     "projects/zeta": page("Zeta", "work-zeta", agents={"work-zeta-main": "Oliver's point of contact", "work-zeta-news": "the news posts", "work-zeta-site": "the website content", "work-zeta-lib": "keeps the pages"}, back_agents={"work-zeta-lib": "keeps the pages"})}}))
+_stored_roles.backfill(T / "store")
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n# Alpha\n\n## Current state\n\nALPHA-STATE-MARK: the vendor call is open.\n\n<!-- timeline -->\n- 2026-10-01 | old\n")
 def item(i, proj, owner, status="open", **meta): (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": "A thing. It lives here. Done when done.", "status": status, "metadata": {"owner": owner, **({} if {"needs", "mover", "then", "hold", "after"} & set(meta) else {"mover": owner}), "project": proj, **meta}, "updated": 1.0, "state_updated": 1.0}))
 item(1, "projects/alpha", A); item(2, "projects/alpha", X, mover=A); item(6, "projects/alpha", A, hold=True, mover=A); item(7, "projects/alpha", A, hold=True, mover=A)
@@ -685,10 +687,12 @@ _pj["pages"]["ops/general"] = page("Harbor general", "heron", agents={"heron-mai
 _pj["pages"]["ops/note-x"] = page("Note X", ""); _pj["pages"]["ops/note-x/child"] = page("Note X child", "")      # pages with no `session:` line and no agents (ops/* note pages)
 _pj["pages"]["projects/bgonly"] = page("Bg only", "home-bg", hub="projects/eta", agents={"home-bg-docs": "keeps the pages"}, back_agents={"home-bg-docs": "keeps the pages"})
 (T / "store/projects.json").write_text(json.dumps(_pj))
+_stored_roles.backfill(T / "store")
 check("a page with background agents only is served by its hub's -main agent, the same in the stand-in and in anchors.fallback_main", live.stand_in("projects/bgonly") == "home-eta-main" == a.fallback_main("projects/bgonly"), (live.stand_in("projects/bgonly"), a.fallback_main("projects/bgonly")))
 _pj = json.loads((T / "store/projects.json").read_text())
 _pj["pages"]["projects/thesis"] = page("Thesis", "home-thesis", agents={"home-thesis-docs": "writes the chapters"}, back_agents={"home-thesis-docs": "writes the chapters"})      # background agent only, no front, no builder words
 (T / "store/projects.json").write_text(json.dumps(_pj))
+_stored_roles.backfill(T / "store")
 check("a project with a background agent and no front: its chores go to that lead, not the scope's general -main agent (fallback_main still names that one)",
       a.background_lead("projects/thesis") == "home-thesis-docs" and a.chore_main("projects/thesis") == "home-thesis-docs" and a.fallback_main("projects/thesis") == "home-commons-main",
       (a.background_lead("projects/thesis"), a.chore_main("projects/thesis"), a.fallback_main("projects/thesis")))
@@ -697,6 +701,7 @@ check("a project with a front (here through its hub), and one with no agent at a
       and a.background_lead("projects/beta") == "" and a.chore_main("projects/beta") == a.fallback_main("projects/beta") == "home-commons-main",
       (a.chore_main("projects/bgonly"), a.chore_main("projects/beta")))
 _pj = json.loads((T / "store/projects.json").read_text()); _pj["pages"].pop("projects/thesis"); (T / "store/projects.json").write_text(json.dumps(_pj))
+_stored_roles.backfill(T / "store")
 check("a nameless page's notices are addressed to its scope's general -main agent, and that agent is front there: (True, no keeper), so a pass to it is marked", a.notice_name("ops/note-x") == "heron-main" and a.notice_name("ops/note-x/child") == "heron-main"
       and telling.front_keeper("heron-main", "ops/note-x") == (True, "") and telling.front_keeper("heron-main", "ops/note-x/child") == (True, ""), (telling.front_keeper("heron-main", "ops/note-x"), a.notice_name("ops/note-x")))
 item(30, "ops/note-x", "work-osprey-main"); item(31, "ops/note-x/child", "work-osprey-main")
@@ -715,6 +720,7 @@ check("page debt fallback on a page with no `session:` line: the debt is deliver
 # review round 2: the 30-minute move of a nameless page's debt (page call not live), a sub-page's own agent, a one-session page's front-agent owner, the completion anchor
 _pj["pages"]["ops/note-x/kept"] = page("Note X kept", "work-osprey-main", role="agent")      # a sub-page kept by a front agent (role agent): its `session:` is its agent, not the project's keeper
 (T / "store/projects.json").write_text(json.dumps(_pj))
+_stored_roles.backfill(T / "store")
 check("the page call is not live here (the 30-minute move below is the relay of today)", not _page_debt.live())
 p_n = len(pushes()); n_log = len(routing.read("ops/note-x"))
 _web_page_debts._owed_mark("ops/note-x", "work-osprey-x", "a30", settle="ct", moves="heron-main", what="changed (next)")
@@ -735,6 +741,7 @@ check("completion anchor on a one-session page: the anchor with no open item lef
       "https://x.slack.com/archives/C0000000009" in txt_ and len(pushes()) == p_n and not [a for a in json.loads((T / "store/anchors.json").read_text()).get("projects/beta", []) if a["items"] == ["a40"]], (txt_, pushes()[p_n:]))
 (T / "store/anchors.json").write_text(json.dumps({**_an, "projects/beta": _an["projects/beta"][:-1]}))
 (T / "store/projects.json").write_text(_pj_save)
+_stored_roles.backfill(T / "store")
 item(21, "projects/eta", "home-beta", status="open", needs=[])
 got = _wt_get.stackshot_get("a21")
 check("get shows the -main agent as the mover of an item whose needs names no session and which has no mover stored (the creator is nothing), not the retired name-line session", "mover: home-eta-main" in got and "home-eta (" not in got and "mover: home-eta\n" not in got, got)
@@ -1024,6 +1031,7 @@ cfg()
 # projects/example: the page listed falcon-engineer before falcon-aux-engineer (a second background agent whose
 # mandate says builds), and the registry, written with sorted keys, put "aux" first: the server named the aux builder the project's keeper.
 from stackshot.projects import pages as pg
+_stored_roles.forget(T / "store")      # this section reads its own page file: the earlier pages' stored roles are not its projects'
 OM = T / "omega-brain"; (OM / "projects").mkdir(parents=True)
 (OM / "projects/alpha.md").write_text("---\ntype: project\ntitle: Alpha\ndisplay-name: ops-tide\nagents:\n  background:\n    ops-tide-audit: 'keep the board fresh: the daily audit'\n"
                                       "    ops-tide-engineer: builds the project, via subagents\n"
@@ -1037,9 +1045,10 @@ try:
           list(omega["back_agents"]) == ["ops-tide-audit", "ops-tide-engineer", "ops-tide-aux-engineer"]
           and list(omega["agents"]) == ["ops-tide-audit", "ops-tide-engineer", "ops-tide-aux-engineer", "ops-tide-main", "ops-tide-aux"], (list(omega["back_agents"]), list(omega["agents"])))
     check("15: …while every other key of the file is still sorted", list(omega) == sorted(omega), list(omega))
-    check("15: the builder is the first background agent the page lists whose mandate says build, whatever the alphabet says",
-          live.builder("projects/alpha") == "ops-tide-engineer" and live.stand_in("projects/alpha") == "ops-tide-engineer", (live.builder("projects/alpha"), live.stand_in("projects/alpha")))
-    check("15: …so the project's keeper (anchors, item notices) is that builder", telling.page_keeper("projects/alpha") == "ops-tide-engineer" and telling.project_keeper("projects/alpha") == "ops-tide-engineer", (telling.page_keeper("projects/alpha"), telling.project_keeper("projects/alpha")))
+    r15 = a.registry()      # mandate wording answers only for a registry the caller hands in (and a retired project); the live lookups take the stored role
+    check("15: the builder by mandate wording is the first background agent the page lists whose mandate says build, whatever the alphabet says",
+          live.builder("projects/alpha", r15) == "ops-tide-engineer" and live.stand_in("projects/alpha", r15) == "ops-tide-engineer", (live.builder("projects/alpha", r15), live.stand_in("projects/alpha", r15)))
+    check("15: …so that registry's keeper of the project is that builder", telling.stand_in_keeper("projects/alpha", r15) == "ops-tide-engineer", telling.stand_in_keeper("projects/alpha", r15))
     check("15: the other builder is still one of the page's own agents, and is no keeper", live.agent_root("projects/alpha", a.registry()) == "projects/alpha" and "ops-tide-aux-engineer" in a.registry()["projects/alpha"]["back_agents"], a.registry()["projects/alpha"].get("back_agents"))
     # the one-time backfill rewrites the file when it adds fields: it must not sort the agents again
     doc = json.loads((T / "omega-registry.json").read_text()); doc["pages"]["projects/alpha"].pop("agent_records", None); (T / "omega-registry.json").write_text(json.dumps(doc))
@@ -1052,6 +1061,7 @@ try:
 finally:
     pg.BRAIN, pg.REG, a.REGISTRY = real
     cfg()
+    _stored_roles.backfill(T / "store")
 
 # ---- 16. a message whose first line is "For <agent>" reaches that agent, a front agent included (notices a1b2c6 and a1b2c7)
 cfg(live=True); c15 = len(calls())

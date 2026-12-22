@@ -1,15 +1,15 @@
 """roster_read.py (on the projects layer, with project_registry, which it loads the roster from): where a reader of "who is the front, lead or builder of this project" asks the roster (core/roster.py), and what it does when the roster does not answer.
 
-The front lookups and the writer of roles.json answer from the roster alone (`front_of`): a project the roster lists no front session for, or places on another board, has none, and a roster that cannot
+The front, lead and builder lookups and the writer of roles.json answer from the roster alone (`front_of`, `role_of`): a project the roster lists no front session for, or places on another board, has none, and a roster that cannot
 be read gives the same empty answer and one `roster unread: <reader> <project key>: <exception class>` line. A project whose stub page here holds another
-board's agents (anchors.laid_from_other_board) is the exception: the page answers where the roster does not. The lead and builder lookups, and the item readers not yet moved off the page lists, still fall
-back to them (`front_with_fallback`, `role_with_fallback`): a use writes one line to stderr, `roster fallback: <reader> <project key>` (with `: other-board`, `: hub`, or `: <exception class>` after the
+board's agents (anchors.laid_from_other_board) is the exception: the page answers where the roster does not. The item readers not yet moved off the page lists still fall
+back to them (`front_with_fallback`): a use writes one line to stderr, `roster fallback: <reader> <project key>` (with `: other-board`, `: hub`, or `: <exception class>` after the
 key). Each such line is written at most once an hour.
 
     load_roster()                                     the roster of the board this process serves, built in process (project_registry.roster_build)
     front_of(project_key, dry_pages, reader)          front_of_project(key), else []; `dry_pages()` only inside `dry_run()` or for another board's agents
     front_with_fallback(project_key, fallback, reader) front_of_project(key) when it is not empty, else fallback()'s answer and one stderr line; never raises for a roster fault
-    role_with_fallback(project_key, role, fallback, reader, usable=)    the same for the lead or the builder
+    role_of(project_key, role, reader, usable=)       the stored lead or builder, else []
                                                       (all take `then=<hub key>`: a page that reads through a hub is asked for, then its hub)
     fell_back(reader, project_key, why)               the line alone, for a caller that does not ask the roster (a page that reads through a hub)
 
@@ -80,16 +80,18 @@ def front_with_fallback(project_key: str, fallback: Callable[[], Any], reader: s
     return _with_fallback(project_key, lambda ros: _fronts(ros, project_key, then, sessions_only), fallback, reader, load, emit)
 
 
-def role_with_fallback(project_key: str, role: str, fallback: Callable[[], Any], reader: str, *, usable: Callable[[str], bool], load: Callable[[], Any] | None = None, emit: Callable[[str], None] | None = None, then: str = "") -> Any:
-    """[name] of the roster's holder of `role` on `project_key` ("lead": Roster.lead_of; "builder": Roster.builder_of) when it stores one that is a sala session and `usable(name)`; else `fallback()` and the line,
-    in the same cases and the same words as front_with_fallback, `then` included."""
-    def ask(ros: Any) -> list[str]:
-        for k in _keys(ros, project_key, then):
+def role_of(project_key: str, role: str, reader: str, *, usable: Callable[[str], bool], load: Callable[[], Any] | None = None, emit: Callable[[str], None] | None = None, then: str = "") -> list[str]:
+    """[name] of the roster's holder of `role` on `project_key` ("lead": Roster.lead_of; "builder": Roster.builder_of) when it stores one that is a sala session and `usable(name)`, else the same of `then` (the hub
+    the page reads through, on whichever board holds it), else []. A roster that cannot be read gives [] and one `roster unread:` line, as front_of does."""
+    try:
+        ros = (load or load_roster)()
+        for k in dict.fromkeys(k for k in (project_key, then) if k):
             n = ros.lead_of(k) if role == "lead" else ros.builder_of(k)
             if n and not _surface(ros, n) and usable(n):
                 return [n]
-        return []
-    return _with_fallback(project_key, ask, fallback, reader, load, emit)
+    except Exception as e:  # noqa: BLE001
+        _say(f"roster unread: {reader} {project_key}: {type(e).__name__}", emit)
+    return []
 
 
 def fell_back(reader: str, project_key: str, why: str = "", emit: Callable[[str], None] | None = None) -> None:

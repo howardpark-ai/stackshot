@@ -18,6 +18,7 @@ ask, changing an item the owner moves. Checked against a scratch store and confi
 
     tests/run-suite server_fixes        -> exit 0 / 1"""
 import datetime as dt, json, logging, os, pathlib, re, sys, time
+import _stored_roles
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
@@ -49,6 +50,7 @@ ZONE_OFFSET = 4 * HOUR                       # the instance timezone (Asia/Dubai
                                                                                 "back_agents": {"team-back": "builds the back", "home-other": "the other"}},
                                                   "projects/echo": {"title": "Echo", "name": "Echo", "org": "home", "tags": [], "type": "project", "session": "", "status": "active", "board": [], "board_open": 0,
                                                                     "agents": {"home-echo-main": "the front"}}}}))
+_stored_roles.backfill(T / "store")
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\ndisplay-name: home-stew\nagents:\n  home-front: the front\n  background:\n    team-back: builds the back\n    home-other: the other\n---\n\n# Alpha\n")
 (T / "store/next-id").write_text("900"); (T / "store/anchors.json").write_text("{}")
 DESC = "- A thing\n- It lives here\n- Done when done"

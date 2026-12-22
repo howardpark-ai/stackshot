@@ -27,13 +27,17 @@ anchor-hub = [
 ]
 # stackshot/tools/make_icons.py
 icons = ["resvg-py==0.5.0"]
+# stackshot/tools/font_slices.py
+fonts = ["fonttools==4.66.1", "brotli==1.2.0"]
 
 [dependency-groups]
 # the dependency set the scenario suites run with (tests/run-suite installs only this group, not the project)
 tests = [
     "coverage>=7.10",   # tests/suitemap.py measures the suites on main; 7.10 brought [run] patch
     "cryptography>=44",
+    "brotli==1.2.0",      # with fonttools: the font slices suite reads the WOFF2 files
     "fastmcp>=4.0,<5",
+    "fonttools==4.66.1",
     "httpx",
     "markdown-it-py>=4,<5",
     "pillow>=11",

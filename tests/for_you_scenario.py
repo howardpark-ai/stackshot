@@ -20,6 +20,7 @@ BID_B = 9161
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _form_pass
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="foryoutest-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 EMAIL = "oliver@example.org"
@@ -48,6 +49,7 @@ AGENTS = {"osprey-main": "Oliver's point of contact", "osprey-x": "builds, merge
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {
     "title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "session": "osprey", "status": "active", "board": [], "board_row": False,
     "updated": 1, "mirror": "https://example.invalid/alpha", "agents": AGENTS, "back_agents": {"osprey-x": AGENTS["osprey-x"]}}}}))
+_stored_roles.backfill((T / "store/projects.json").parent)
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n# Alpha\n\n## Current state\n\nALPHA-STATE.\n\n<!-- timeline -->\n- 2026-10-01 | old\n")
 DESC = "- A thing\n- It lives here\n- Finished when it works"
 now0 = time.time()
