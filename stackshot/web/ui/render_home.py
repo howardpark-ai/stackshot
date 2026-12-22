@@ -23,7 +23,7 @@ from stackshot.service import landed as _ldsvc
 from stackshot.projects import projects as _prj
 from stackshot.web.i18n import t as _t
 from stackshot.web.render import icon_href
-from stackshot.web.ui.render_parts import _ACT_WORD, _AGE_LABEL, _card_order, _cards_html, _named_only, _ref_field
+from stackshot.web.ui.render_parts import _ACT_WORD, _AGE_LABEL, _RELEASE_AGE_LABEL, _card_order, _cards_html, _named_only, _ref_field
 
 
 class HomeMixin:
@@ -95,13 +95,13 @@ class HomeMixin:
     def queued_release_ids(self):
         """The ids of the items linked to a pull request whose release is in the release script's queue (ui/releasing.py: that release is running; the link is an anchor, an open step's proof or an open step's words): read once per Board, one systemctl call, no GitHub call."""
         if getattr(self, "_rel_ids", None) is None:
-            self._rel_start = _rel.queued_starts(self.scoped_urls(), self.rows)
-            self._rel_ids = set(self._rel_start)
+            self._rel_stage = _rel.queued_stages(self.scoped_urls(), self.rows)
+            self._rel_ids = set(self._rel_stage)
         return self._rel_ids
-    def release_started(self, gid):
-        """When the release of the item's pull request started (epoch seconds; the earliest of its running releases), 0 when it is not known: read with queued_release_ids, once per Board, no GitHub call."""
+    def release_stage(self, gid):
+        """The stage of the release of the item's pull request and since when (releasing.queued_stages), read with queued_release_ids, once per Board, no GitHub call; None for an item with no running release."""
         self.queued_release_ids()
-        return (getattr(self, "_rel_start", None) or {}).get(str(gid)) or 0
+        return (getattr(self, "_rel_stage", None) or {}).get(str(gid))
     def home_lists(self, rows=None):
         """The home page's four lists (of the given open rows, default every open item): home_pairs, with the items whose pull request is in the release queue taken out of On agent and out of Waiting into Queued for release (RELEASE_LIST), same order. A running release
         is the one thing that item is doing, so it reads there and nowhere else, whether the item sat On agent or read as waiting (a next line that says it waits, a wait on a release). An item on Your move stays there (it needs him), and an item whose release has not been queued yet stays where it was."""
@@ -581,10 +581,12 @@ class HomeMixin:
         have a part in it (home_step), and the draft only on an item whose member they are."""
         e = esc; m = r["metadata"]; gid = r["gid"]
         ts = _home.since(r, mod, same_ref)
-        if which == RELEASE_LIST: ts = self.release_started(r["gid"]) or ts      # Queued for release counts from when the release started, not from the item's hand-off; no known start leaves the item's own age
+        label = _AGE_LABEL.get(which, "")
+        if which == RELEASE_LIST and (rel := self.release_stage(r["gid"])):      # Queued for release counts the time in the release's stage, else since the release started; no known time leaves the item's own age
+            ts, label = rel.since or ts, _RELEASE_AGE_LABEL[rel.key]
         t0 = datetime.datetime.fromtimestamp(ts, self.now.tzinfo) if ts else None
         cls = _home.age_class((self.now - t0).total_seconds()) if (which == _home.YOUR_MOVE and t0) else ""
-        age = self.stamp(t0, "ir-age" + (f" {cls}" if cls else ""), label=_AGE_LABEL.get(which, "")) if t0 else ""      # every list's age says what it counts
+        age = self.stamp(t0, "ir-age" + (f" {cls}" if cls else ""), label=label) if t0 else ""      # every list's age says what it counts
         theirs = which == _home.WAITING and mod.state == _model.ALIVE      # another member's move, listed in the viewer's Waiting
         if which == _home.WAITING and not theirs: age = self.wait_end_slot(mod, t0)      # Waiting is sorted by end date, so its slot shows the end date; the age is the hover
         act = self.act_parts(r, labelled=True) if which == _home.AGENTS else None      # On agent: the age is the time since the item's last activity, with the pill and what it was under the mover; an item with no record keeps the old age and has no line
