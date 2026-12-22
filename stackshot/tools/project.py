@@ -1,6 +1,6 @@
 """tools/project.py — the verbs that write a project's identity (project_verbs.py): the record first, then the page's mirror lines.
 
-    tools/project.py --board NAME|CONFIG ...                                              any verb on another board's record: NAME is a folder of ~/.config/stackshot/boards, CONFIG the path of its stackshot.toml (the same as STACKSHOT_CONFIG; move_item.py's --from-board names a board the same way). A write verb on an ARCHIVED record, or on a key no record holds, is refused with the board it read and the other board whose record holds the key; a sub-page's key is checked against the project the verb would write
+    tools/project.py --board NAME|CONFIG ...                                              any verb on another board's record: NAME is a folder of ~/.config/stackshot/boards, CONFIG the path of its stackshot.toml (the same as STACKSHOT_CONFIG; move_item.py's --from-board names a board the same way). A write verb on an ARCHIVED record, or on a key no record holds, is refused with the board it read and the other board whose record holds the key; a sub-page's key is checked against the project above it, never against its own status
 
     tools/project.py create NAME --scope S [--page KEY|LINK] [--make-page] [--title T]    a new project; with no --page it has no page and none is made
     tools/project.py adopt PAGE [--name N] [--scope S]                                    a project from a page that never had one: reads the page once, writes the entry (how: adopted); the page is a pointer after
@@ -159,8 +159,7 @@ def _copy_runner(args: list[str]) -> tuple[int, str]:
     return 1, "rename_page.py is not run under --store/--brain/--state: it reads the instance's own config, not the copy"
 
 
-WRITE_VERBS = ("agent-add", "agent-retire", "agent-move", "agent-role", "keeper", "page-keeper", "rename", "adopt", "move-page")
-OWNER_VERBS = ("agent-add", "agent-retire", "agent-move", "agent-role", "rename")     # given a sub-page's key, they write the top-level project that owns it
+WRITE_VERBS = ("agent-add", "agent-retire", "agent-move", "agent-role", "agent-mandate", "agent-background", "language", "keeper", "page-keeper", "rename", "adopt", "move-page")
 
 
 def _board_config(board: str) -> str:
@@ -178,7 +177,7 @@ def _board_word() -> str:
     return f"board {name!r} (config {_cfg.PATH}, " + ("chosen by STACKSHOT_CONFIG" if own else "STACKSHOT_CONFIG is not set: this is the default board, which may not be the board you mean") + ")"
 
 
-def _elsewhere(key: str) -> str:
+def _elsewhere(key: str, flag: str) -> str:
     """" The key is on board X's live record ..." when another configured board holds it; "" else. Read-only, never raises."""
     from stackshot.core import boards as _b
     try:
@@ -188,29 +187,30 @@ def _elsewhere(key: str) -> str:
         return ""
     if not held:
         return ""
+    if flag == "--to-board":          # agent-move's target: STACKSHOT_CONFIG and --board name the source
+        return f" The key is on the live record of board {held[0]!r}: name the target's board with --to-board {held[0]}."
     return f" The key is on the live record of board {held[0]!r}: run it there with --board {held[0]} (or STACKSHOT_CONFIG set to that board's stackshot.toml)."
 
 
-def _keys_of(a: argparse.Namespace) -> list[str]:
+def _keys_of(a: argparse.Namespace) -> list[tuple[str, str]]:
+    """Each project key the write verb is given, with the flag that names that key's board."""
+    from stackshot.projects import project_verbs as pv
     if a.cmd == "page-keeper":
-        return list(a.pages)
-    return [str(getattr(a, "page" if a.cmd == "adopt" else "project", "") or "")]
+        return [(k, "--board") for k in a.pages]
+    keys = [(str(getattr(a, "page" if a.cmd == "adopt" else "project", "") or ""), "--board")]
+    if a.cmd == "agent-move" and pv._same_config(_board_config(a.to_board) if a.to_board else "", ""):          # a target on another board is checked by its own agent-add there
+        keys.append((a.to_project, "--to-board"))
+    return keys
 
 
 def _written(cmd: str, key: str) -> dict | None:
-    """The record of the project the write verb `cmd` changes when it is given `key`, None when none can be told. A sub-page's key has a registry row of its own, but the verb writes the
-    project above it: page-keeper the nearest one, the agent verbs and rename the top-level one."""
+    """The record of the project the write verb `cmd` changes (or refuses to) when it is given `key`, None when none can be told. A sub-page's key has a registry row of its own, whose status
+    says nothing about the project: page-keeper writes the nearest project above it, every other verb answers for the top-level one."""
     from stackshot.projects import project_verbs as pv
     try:
-        rec = pv.one(key)
-        if rec and rec.get("retired"):
-            return rec
-        if cmd == "page-keeper":
-            return pv.one(pv.page_holder(key))
-        if cmd in OWNER_VERBS:
-            return pv.one(pv.pid_of(key))
-        return rec
-    except Exception:          # a key the verb refuses for itself: its own refusal says why
+        pid = pv.page_holder(key) if cmd == "page-keeper" else pv.pid_of(key)
+        return pv.one(pid or key)
+    except Exception:          # a key the verb refuses for itself (a project's own page given to page-keeper, say): its own refusal says why
         return None
 
 
@@ -218,12 +218,12 @@ def archived_refusal(a: argparse.Namespace) -> str:
     """The refusal text when a write verb would change a project whose record here is ARCHIVED, else "". Reads only."""
     if a.cmd not in WRITE_VERBS:
         return ""
-    for k in _keys_of(a):
+    for k, flag in _keys_of(a):
         rec = _written(a.cmd, k) if k else None
         if rec and rec.get("retired"):
             top = str(rec.get("key") or "")
             named = f"{k} belongs to {top}," if top and top != k.strip().strip("/").removesuffix(".md") and "/" in k else f"{k} is"
-            held = _elsewhere(top or k)
+            held = _elsewhere(top or k, flag)
             why = f"This board's record of it takes no change.{held}" if held else "An archived project takes no change: reopen it, or name the board whose record is live."
             return f"{named} an ARCHIVED project on {_board_word()}, record {rec.get('id') or '?'}; nothing was written. {why}"
     return ""
@@ -362,7 +362,7 @@ def main(argv: list[str]) -> int:
     except pv.VerbError as e:
         more = ""
         if e.status == 404 and str(e.message).startswith("no project"):
-            more = f" (read {_board_word()}.{_elsewhere(next((k for k in _keys_of(a) if k), ''))})"
+            more = f" (read {_board_word()}.{_elsewhere(*next(((k, f) for k, f in _keys_of(a) if k), ('', '--board')))})"
         print(f"project {a.cmd}: [{e.status}] {e.message}{more}", file=sys.stderr)
         return 1
     except ValueError as e:
