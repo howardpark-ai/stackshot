@@ -12,7 +12,7 @@ A FastMCP `Provider` lists the tools of the caller's own backends and hands out 
     A brain tool with a `board` property of its own is passed through as it is when one brain is configured, and is not offered when several are.
   * A personal brain (`personal = true`) has exactly one member in the members file and is reached by that member alone, whatever the file says of others: with two members listed,
     nobody reaches it (and the front door does not start with the file so at its start). Every route to a brain is `Door.brain_for(caller, requested)`; a brain that is not the caller's gets
-    the answer a name that does not exist gets. A server-side call of a backend carries a caller (`Backends.client`); with none it reaches a shared brain only.
+    the answer a name that does not exist gets, and a board of the caller's own with no brain for the caller is answered as that (`no_brain_here`), from the caller's boards and brains alone. A server-side call of a backend carries a caller (`Backends.client`); with none it reaches a shared brain only.
   * A tool that is not in the caller's list is not offered: a brain credential limited to read and write lists no admin tool, so the call is refused as one
     the connection does not have (`app.py` maps the NotFoundError FastMCP raises for it).
 
@@ -59,6 +59,12 @@ def board_required(mine: list[str]) -> str:
 
 def not_your_board(board: str, mine: list[str]) -> str:
     return f"board '{board}' is not one of your boards. You are on: {', '.join(mine)}."
+
+
+def no_brain_here(board: str, mine: list[str]) -> str:
+    """The refusal of a brain tool that names a board of the caller's for which the caller has no brain. It says nothing of whether that board has one for somebody else."""
+    return (f"board '{board}' has no brain here for you. For its brain, use that brain's own connector, if you have one. "
+            f"Brain tools here answer for: {', '.join(mine)}.")
 
 
 NOT_A_MEMBER = "you are not a member of any board."
@@ -215,7 +221,8 @@ class Door:
     def brain_for(self, caller: str | None, requested: Any = None, tool: str = "") -> str:
         """The one function every route to a brain goes through: the brain a call of the brain tool `tool` made for `caller` goes to (`requested` is the call's `board` argument, None for none),
         or a ToolError whose text the client shows as it is. Only a brain the caller is a member of can come out: a brain that exists and is not the caller's gets the answer of a name
-        that does not exist, so nothing tells a caller that another person's brain is there."""
+        that does not exist, so nothing tells a caller that another person's brain is there. A board the caller is on with no brain for them is told that (`no_brain_here`); the answer rests on
+        the caller's own boards and brains alone."""
         user, board = caller, requested
         mine = self.brains_of(user)
         if not mine:
@@ -228,7 +235,8 @@ class Door:
             raise ToolError(board_required(shown))
         label = self.pick(list(labels), board) if isinstance(board, str) else None
         if label is None:
-            raise ToolError(not_your_board(str(board)[:60], shown))
+            own = self.pick(self.boards_of(user), board) if isinstance(board, str) else None
+            raise ToolError(no_brain_here(self.name_of(own), shown) if own else not_your_board(str(board)[:60], shown))
         return labels[label]
 
     def resolve(self, user: str | None, board: Any) -> str:
