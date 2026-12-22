@@ -1,10 +1,10 @@
-"""Scenario test for the GitHub-hosted section of the CI runners page (web/hosted.py, web/ui/hosted.py) — a fake GitHub, a fixed clock; no network, no ssh, no live store.
+"""Scenario test for the GitHub-hosted row of the CI runners page (web/hosted.py, web/ui/hosted.py) — a fake GitHub, a fixed clock; no network, no ssh, no live store.
 
-Covers: the hosted jobs running (the pull request linked, the job's own name with its shard, how long it has run) and queued (how long each has waited) per repo, a self-hosted job left out;
+Covers: the hosted jobs running (the pull request linked, the job's own name with its shard, how long it has run) and queued (how long each has waited) in one machines-table row per account, a self-hosted job left out;
 "N of limit" from the account's plan (the count over every listed repo of the owner), the limit "not readable" when the plan cannot be read, [runners] hosted_plan naming it; the month's
 minutes, free for a public repository and against the plan's included minutes for a private one, "not readable" quietly when the billing read is refused; one dropped call asked once more (a
-refusal is not); a part that fails keeps its last good answer with when it is from, and the page stays up when every call fails; the jobs of an unchanged run are not read again and a refresh reads
-at most READS_MAX of them; only GET paths of the page's own reader are used; the "?" is click-only (no hover, no focus open) and says the plan, the limit and what happens past the included minutes;
+refusal is not); a part that fails keeps its last good answer with when it is from, and the page stays up when every call fails; a job that finished leaves the list although its run's updated_at did
+not move; two accounts get a row each; a restarting runner's time offline is said from the catalog; only GET paths of the page's own reader are used; the "?" is click-only (no hover, no focus open) and says the plan, the limit and what happens past the included minutes;
 the page and /runners.json over HTTP in-process, on the standby copy (read-only) too, with no button and no write call; nothing is read while hosted.LIVE is off or [runners] hosted is false.
 
     tests/run-suite runners_hosted         → exit 0 / 1"""
@@ -83,36 +83,37 @@ def fresh():
     H.reset(); CALLS.clear(); FAIL.clear(); CLOCK[0] = T0; BILLING[0] = True
     globals()["PLAN"] = {"name": "free"}
     R._cfg.CFG["runners"].pop("hosted_plan", None); R._cfg.CFG["runners"].pop("hosted", None)
-def html_of(view, now=None): return H2.hosted_html({"hosted": view}, T0 if now is None else now)
-def block(html, repo):                           # one repo's block: from its heading to the next heading
-    m = re.search(rf'<h2>GitHub-hosted: {repo}</h2>.*?(?=<div class="xp-head|$)', html, re.S); return m.group(0) if m else ""
+def html_of(view, now=None): return H2.hosted_rows({"hosted": view}, T0 if now is None else now)
+def block(html, repo):                           # what the row says of one repo: its minutes line, its jobs and its quiet lines
+    return "".join(re.findall(rf'<div>{repo}: .*?</div>|<li class="rn rhj [^>]*>(?:(?!</li>).)*?>{repo} · .*?</li>|<p class="sub rhnote" role="status">{repo}: .*?</p>', html, re.S))
 def text(s): return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", s)).strip()
 
 # ---- 1. running, queued, the limit, the minutes
 fresh(); v = H.refresh(); h = html_of(v); s, p = block(h, "stackshot"), block(h, "salamander")
 check("the running hosted jobs: the PR linked, the job's own name with its shard, the minutes running",
-      'href="https://github.com/example-owner/stackshot/pull/1455"' in s and "stackshot · PR 1455" in s and "web-shard 7 of 8 · 4m" in s and "web-shard 8 of 8 · 1m" in s, s)
+      'href="https://github.com/example-owner/stackshot/pull/1455"' in s and "stackshot · PR 1455" in s and all(w in text(s) for w in ("web-shard 7 of 8 Running stackshot · PR 1455 · 4m", "web-shard 8 of 8 Running stackshot · PR 1455 · 1m")), s)
 check("…the longest-running first; a completed job and a self-hosted job are left out", s.index("web-shard 7 of 8") < s.index("web-shard 8 of 8") and "local-only" not in s and "lint" not in s and "heavy-local" not in s, s)
-check("a queued hosted job: the merge queue's PR and how long it has waited", "Queued" in s and "merge queue" in text(s).lower() and "unit · waiting 2m" in text(s), text(s))
-check("N of limit: the free plan's 20, over the running jobs of the owner's listed repos (2 of 20)", "2 of 20 hosted jobs running" in text(s) and "2 of 20 hosted jobs running" in text(p), (text(s), text(p)))
+check("a queued hosted job: the merge queue's PR and how long it has waited", "unit Queued stackshot · PR 1460 merge queue · waiting 2m" in text(s), text(s))
+check("N of limit: the free plan's 20, over the running jobs of the owner's listed repos (2 of 20)", h.count("2 of 20 hosted jobs running") == 1 and h.count('<tr class="rhrow">') == 1, text(h))
 check("a repo with no hosted job says so in one quiet line", "No hosted job is running or queued." in p, p)
 check("public repo: the month's minutes, free", "98,813 minutes this month, free (public repository)" in text(s), text(s))
 check("private repo: the minutes against the plan's included minutes", "1,234 of 2,000 included minutes used this month" in text(p), text(p))
-tip = re.search(r'id="xp-runners-hosted-stackshot"[^>]*>(.*?)</span>', h, re.S).group(1)
+tip = re.search(r'id="xp-runners-hosted"[^>]*>(.*?)</span>', h, re.S).group(1)
 check("the \"?\" says the plan, the limit and what happens past the included minutes (blocked without a payment method, else billed)", "Plan free: 20 hosted jobs at once and 2,000 included minutes" in tip
       and "blocked, unless the account has a payment method" in tip and "billed per minute" in tip, tip)
-check("the \"?\" is click-only: marked so, and the script opens a marked one neither on hover nor on focus", 'data-xp="runners-hosted-stackshot" data-xp-click' in h
+check("the \"?\" is click-only: marked so, and the script opens a marked one neither on hover nor on focus", 'data-xp="runners-hosted" data-xp-click' in h
       and XP.JS.count("hasAttribute('data-xp-click')") == 2 and "data-xp-click'))&&e.pointerType==='mouse'" in XP.JS and "hasAttribute('data-xp-click'))&&!is(wrap(b)))show(wrap(b),'focus')" in XP.JS
       and "data-xp-click" not in XP.explain("k", "t", "w"), h[:400])
-check("no text of the section is inline apart from the lines: the explanation is only in the \"?\" popup", "(ubuntu-latest)" not in re.sub(r'<span class="xp-pop".*?</span>', "", h, flags=re.S), h[:200])
+check("one row under the name GitHub-hosted, no heading of its own", '<div class="mname">GitHub-hosted ' in h and "<h2" not in h, h[:300])
+check("no text of the row is inline apart from the lines: the explanation is only in the \"?\" popup", "(ubuntu-latest)" not in re.sub(r'<span class="xp-pop".*?</span>', "", h, flags=re.S), h[:200])
 
 # ---- 2. the plan and the minutes that cannot be read
 fresh(); globals()["PLAN"] = None; n0 = len(CALLS); v = H.refresh(); h = html_of(v); s = text(block(h, "stackshot"))
-check("the plan cannot be read (403): the limit is not readable, quietly; the jobs are still there", "2 hosted jobs running · limit not readable" in s and "web-shard 7 of 8" in s and "role=\"alert\"" not in h, s)
+check("the plan cannot be read (403): the limit is not readable, quietly; the jobs are still there", "2 hosted jobs running · limit not readable" in text(h) and "web-shard 7 of 8" in s and "role=\"alert\"" not in h, s)
 check("…its \"?\" says the plan is not readable and still names the way past the free minutes", "The plan is not readable" in h and "payment method" in h, h[:300])
 check("a 403 is not asked twice", sum(1 for c in CALLS if c == "/orgs/example-owner") == 1, CALLS)
 R._cfg.CFG["runners"]["hosted_plan"] = "team"; H.reset(); CALLS.clear(); v = H.refresh(); s = text(block(html_of(v), "stackshot"))
-check("[runners] hosted_plan names the plan when the token cannot read it: 2 of 60", "2 of 60 hosted jobs running" in s, s)
+check("[runners] hosted_plan names the plan when the token cannot read it: 2 of 60", "2 of 60 hosted jobs running" in text(html_of(v)), s)
 fresh(); BILLING[0] = False; v = H.refresh(); h = html_of(v); s, p = text(block(h, "stackshot")), text(block(h, "salamander"))
 check("billing refused (403): the minutes say \"not readable\" quietly, in both repos, and the jobs are untouched", "minutes not readable" in s and "minutes not readable" in p and "web-shard 7 of 8" in s and "role=\"alert\"" not in h, (s, p))
 check("…asked once each (a refusal is not retried)", sum(1 for c in CALLS if "billing" in c) == 2, CALLS)
@@ -125,21 +126,22 @@ fresh(); v = H.refresh(); CLOCK[0] += H.CACHE_S + 1
 FAIL["actions/runs"] = [RunnersError("GitHub answered 502 for /repos/x/actions/runs", 502)] * 8
 v2 = H.refresh(); h2 = html_of(v2, CLOCK[0]); s = text(block(h2, "stackshot"))
 check("a part that fails twice keeps the last good jobs, with a quiet age note", "web-shard 7 of 8" in s and re.search(r"as of \d\d:\d\d [^ ]+, GitHub did not answer in time", s) and "role=\"alert\"" not in h2, s)
-check("…the other parts (plan, minutes) are untouched by it", "2 of 20 hosted jobs running" in s and "98,813 minutes" in s, s)
+check("…the other parts (plan, minutes) are untouched by it", "2 of 20 hosted jobs running" in text(h2) and "98,813 minutes" in s, s)
 fresh(); FAIL["/repos/example-owner"] = [RunnersError("GitHub answered 502", 502)] * 40; FAIL["actions"] = FAIL["/repos/example-owner"]
 v = H.refresh(); h = html_of(v)
 check("every call fails from the start: the page still draws, one quiet line per repo, no alert", h.count("Hosted jobs could not be read yet") == 2 and "role=\"alert\"" not in h, h[:300])
-fresh(); v = H.refresh()
-CLOCK[0] += H.CACHE_S + 1
-for k in list(H._PARTS):
-    if k[0] == "jobs": H._PARTS[k]["tried"] = 0
-CALLS.clear(); H.refresh()
-check("a refresh with no run changed reads no run's jobs again (the run lists only)", not [c for c in CALLS if "/jobs" in c] and [c for c in CALLS if "status=" in c], CALLS)
+fresh(); v = H.refresh(); was = JOBS[1][1]["status"]
+JOBS[1][1]["status"] = "completed"; CLOCK[0] += H.CACHE_S + 1        # the run's updated_at stays "u1", as GitHub leaves it when one job ends
+h = html_of(H.refresh(), CLOCK[0]); JOBS[1][1]["status"] = was
+check("a job that finished is gone from the next refresh and from the count, though its run's updated_at did not move", "web-shard 8 of 8" not in h and "1 of 20 hosted jobs running" in text(h), text(h))
 fresh(); many = [{"id": 100 + i, "updated_at": f"x{i}", "head_branch": "b", "event": "push", "name": "ci", "pull_requests": [], "html_url": ""} for i in range(10)]
 for r in many: JOBS[r["id"]] = [{"id": 1000 + r["id"], "name": f"j{r['id']}", "status": "in_progress", "labels": ["ubuntu-latest"], "runner_name": "GitHub Actions 1", "started_at": iso(T0 - 60), "created_at": iso(T0 - 70)}]
 RUNNING["salamander"] = many
 v = H.refresh(); reads = [c for c in CALLS if "salamander/actions/runs/" in c]
-check("at most READS_MAX job reads per repo per refresh; the rest is said, quietly", len(reads) == H.READS_MAX and "2 runs not looked at yet" in text(html_of(v)), (len(reads), text(block(html_of(v), "salamander"))[-120:]))
+check("every listed run's jobs are read, none left for later", len(reads) == 10 and "not looked at" not in html_of(v), (len(reads), text(html_of(v))[-200:]))
+two = {r: dict(v[r], owner=o) for r, o in (("salamander", "other-owner"), ("stackshot", "example-owner"))}
+h = html_of(two)
+check("repos of two accounts get a row each, named by the account", h.count('<tr class="rhrow">') == 2 and "GitHub-hosted (other-owner)" in h and "GitHub-hosted (example-owner)" in h, text(h)[:300])
 check("only the page's own reader is used, and only these paths: repo, org, billing summary, runs, jobs", all(re.match(r"/(repos/example-owner|orgs/example-owner|organizations/example-owner/settings/billing/usage/summary)", c) for c in CALLS), CALLS[:5])
 RUNNING["salamander"] = []
 
@@ -176,15 +178,24 @@ for ro in (False, True):
                 check("the page (standby copy, read-only): refused (503), and not one GitHub call made", r.status_code == 503 and j.status_code == 503 and not CALLS, (r.status_code, j.status_code, CALLS))
                 continue
             c.get("/runners"); settle(); r = c.get("/runners"); live_page = r.text
-            check(f"the page ({'standby copy, read-only' if ro else 'live'}): 200 with the GitHub-hosted section of both repos", r.status_code == 200 and "GitHub-hosted: stackshot" in r.text and "GitHub-hosted: salamander" in r.text and "web-shard 7 of 8" in r.text, (r.status_code, r.text[-300:]))
+            check(f"the page ({'standby copy, read-only' if ro else 'live'}): 200 with the GitHub-hosted row and both repos", r.status_code == 200 and '<tr class="rhrow">' in r.text and "stackshot: " in r.text and "salamander: " in r.text and "web-shard 7 of 8" in r.text, (r.status_code, r.text[-300:]))
             j = c.get("/runners.json").json()
-            check(f"/runners.json ({'read-only' if ro else 'live'}): carries `hosted` per repo and the same section in `html`", set(j["hosted"]) == {"stackshot", "salamander"} and j["hosted"]["stackshot"]["limit"]["n"] == 20
+            check(f"/runners.json ({'read-only' if ro else 'live'}): carries `hosted` per repo and the same row in `html`", set(j["hosted"]) == {"stackshot", "salamander"} and j["hosted"]["stackshot"]["limit"]["n"] == 20
                   and "2 of 20 hosted jobs running" in j["html"], list(j))
-            check("…no Disable / Enable button" if ro else "…the section sits beside the runners table", ("mact" not in r.text) if ro else ('class="rtab"' in j["html"]), None)
+            check("…no Disable / Enable button" if ro else "…the row sits in the runners table", ("mact" not in r.text) if ro else ('class="rtab"' in j["html"] and 'class="rhrow"' in j["html"]), None)
             check("…every GitHub call it made was a read (the reader has no other verb) of the paths above", paths_ok(), CALLS)
     finally:
         _ro._reload_for_test(False)
-check("the section's CSS is in the page", ".rhline" in live_page and ".rhj.r" in live_page, None)
+check("the row's CSS is in the page", ".rn.queued .rdot" in live_page and ".rhj a" in live_page, None)
+
+# ---- a restarting runner's time offline, in the request's language (the snapshot's stored reason stays English)
+real_t = _i18n.t
+_i18n.t = lambda key, lang=None, **f: f"[x:{f.get('dur')}]" if key == "runners.offline_for" else real_t(key, lang, **f)
+try:
+    li = R2._li({"name": "box-a-1", "repo": "o", "box": "box-a", "state": "offline", "kind": "restarting", "reason": "offline for 0s", "off_since": T0 - 7, "job": None}, T0)
+finally:
+    _i18n.t = real_t
+check("a restarting runner says its time offline from the catalog, not the stored English reason", "[x:" in li and "offline for 0s" not in li, li)
 
 # ---- 6. the catalog
 keys = [k for k in json.load(open(os.path.join(STACK, "stackshot/web/i18n_catalog.json"), encoding="utf-8")) if k.startswith("runners.hosted.")]
