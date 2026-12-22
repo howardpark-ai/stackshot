@@ -95,6 +95,7 @@ def missing(pairs: list[tuple[str, Any]], boards: list[tuple[str, str]], registe
         for b in m.boards:
             by_board.setdefault(b, set()).add(key)
     holders = {next(iter(who)) for name, kind in boards if kind == "personal" and len(who := by_board.get(name, set())) == 1}
+    holders |= {key for key, m in records.items() if m.unhosted}      # a personal board recorded and not hosted yet (`board-personal --record`)
     raw = dict(pairs)
     return [(key, m.emails[0]) for key, m in records.items()
             if m.boards and key not in holders and "@" in (m.emails[0] if m.emails else "") and _due(key, raw.get(key), m.emails, registered)]

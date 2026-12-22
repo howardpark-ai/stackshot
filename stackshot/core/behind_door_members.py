@@ -151,7 +151,7 @@ def listed(address: str, cfg: dict[str, Any] | None = None) -> bool:
 def boards_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[tuple[str, str], ...] | None:
     """The boards the member whose sign-in address is `address` is on, each as (name, label), in the file's order; () when the file has no member with that address (or cannot be read); None when this
     board does not read its members from a front door's file. The file is read as `people` reads it (by stamp, at each call), so a member taken off a board is gone from the next call. The label is the name again: a board has no
-    second name to show. A brain, and a name that cannot be an address, is not a board of the list."""
+    second name to show. A brain, a name that cannot be an address, and a board recorded but hosted nowhere (`unhosted`, unless the front door has a backend for it) are not boards of the list."""
     got = board_ids_of(address, cfg)
     return None if got is None else tuple((shown, shown) for _i, shown in got)
 
@@ -194,7 +194,7 @@ def board_ids_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[tuple
     out = []
     for name in records[who].boards:
         b = known.get(name)
-        if (b is not None and b.kind != "board") or name in s.brains or _names.valid(name):
+        if (b is not None and b.kind != "board") or name in s.brains or _names.valid(name) or (b is None and name in records[who].unhosted):
             continue
         out.append((name, _addresses.resolve(name, b.address if b is not None else "", file.get(name, ""))))
     return tuple(out)

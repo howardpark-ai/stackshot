@@ -284,14 +284,15 @@ def _write(real: str, doc: _Object) -> None:
             os.unlink(part)
 
 
-def _change(path: str, edit: Callable[[_Object], tuple[Any, bool]], event: str = "member_change", actor: str = "", account: str = "", board: str = "") -> Any:
+def _change(path: str, edit: Callable[[_Object], tuple[Any, bool]], event: str = "member_change", actor: str = "", account: str = "", board: str = "",
+            prepare: Callable[[Any], None] | None = None) -> Any:
     """Run `edit` on the members read under the lock (the database's where there is one, `_change_database`, else the file's): it returns (the answer, whether it changed the document).
     InviteError when they cannot be read or written.
     A change that is written leaves one line in the access log (core/access_log.py): `event`, who made it, whose entry, and what changed field by field."""
     if _ro.is_read_only():
         raise InviteError(_ro.REFUSAL)
     if _regdb.configured():
-        return _change_database(path, edit, event, actor, account, board)
+        return _change_database(path, edit, event, actor, account, board, prepare)
     real = os.path.realpath(os.path.expanduser(path))
     try:
         with _locked(real):
@@ -312,7 +313,7 @@ def _change(path: str, edit: Callable[[_Object], tuple[Any, bool]], event: str =
         raise InviteError(f"the members file {real} cannot be changed: {e.strerror or type(e).__name__}") from None
 
 
-def _change_database(path: str, edit: Callable[[_Object], tuple[Any, bool]], event: str, actor: str, account: str, board: str) -> Any:
+def _change_database(path: str, edit: Callable[[_Object], tuple[Any, bool]], event: str, actor: str, account: str, board: str, prepare: Callable[[Any], None] | None = None) -> Any:
     """`_change` with a registry database: `edit` runs on the members as the registry database holds them, under the lock of its state row, and the database is written first
     (one transaction). Only then are both files rewritten from the database (`registry/exchange.py`): a file that cannot be written is logged by its class and does not fail the change. InviteError
     when the database cannot be read or written (naming its class, never a password or a row)."""
@@ -322,6 +323,8 @@ def _change_database(path: str, edit: Callable[[_Object], tuple[Any, bool]], eve
             before = json.loads(json.dumps(doc))
             answer, changed = edit(doc)
             if changed:
+                if prepare:
+                    prepare(w)      # rows the members write relies on, in the same transaction
                 w.put_members(list(doc.items()))
     except InviteError:
         raise
@@ -492,8 +495,33 @@ def join(member: str, boards: tuple[str, ...], path: str, by: str = "") -> bool:
             raise InviteError(f"the entry of member {member} has no list of boards: change that entry in the file")
         missing = [b for b in boards if b not in have]
         have.extend(missing)
-        return bool(missing), bool(missing)
+        hosted = False
+        if isinstance(value, dict) and isinstance(value.get("unhosted"), list):      # a board joined with its backends is hosted now: the lists show it
+            now = {*boards, *(b.removesuffix("-brain") for b in boards)}
+            left = [b for b in value["unhosted"] if b not in now]
+            hosted = left != value["unhosted"]
+            if left:
+                value["unhosted"] = left
+            else:
+                del value["unhosted"]
+        return bool(missing) or hosted, bool(missing) or hosted
     return _change(path, add, "member_boards", by, member, ",".join(boards))
+
+
+def record(member: str, board: str, path: str, by: str = "") -> None:
+    """Record `board` as the personal board of `member` in the registry database without hosting it: its `boards` row, the one link of the member, and the entry's `unhosted` mark, which keeps it off
+    every list until `board-create` makes the board under that name. One transaction, then the files are rewritten from the database."""
+    if not _regdb.configured():
+        raise InviteError("a board is recorded in the registry database, and this config has none ([registry_database])")
+
+    def add(doc: _Object) -> tuple[None, bool]:
+        value = next((v for k, v in doc.pairs if k == member), None)
+        if not isinstance(value, dict) or not isinstance(value.get("boards"), list):
+            raise InviteError(f"member {member} has no entry with a list of boards in the registry: change that entry first")
+        value["boards"].append(board)
+        value["unhosted"] = [*(value.get("unhosted") or []), board]
+        return None, True
+    _change(path, add, "member_boards", by, member, board, prepare=lambda w: w.add_board(board, "personal"))
 
 
 def _listed_on(value: Any, board: str) -> bool:

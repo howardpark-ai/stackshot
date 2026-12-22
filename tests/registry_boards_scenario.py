@@ -365,6 +365,8 @@ try:
                      f'[board_create]\nboards_dir = "{BOARDS}"\n\n[registry_database]\nhost = "{SOCK}"\nport = {PORT}\npassword_file = "{PWFILE}"\ncache_seconds = 0\n', encoding="utf-8")
         return name, p
     FRONT = instance("the front door", "personal", "main")
+    door = f'\n[frontdoor]\nmembers_file = "{MEMBERS}"\n' + "".join(f'\n[[frontdoor.backends]]\nname = "{n}"\nurl = "http://127.0.0.1:{9000 + i}/mcp"\n' for i, n in enumerate(("main", "team")))
+    FRONT[1].write_text(FRONT[1].read_text(encoding="utf-8") + door, encoding="utf-8")
     WRITERS = [FRONT, instance("a shared board", "shared", "team"), instance("a personal board", "personal", "ada-home")]
     WRITE = """
 import json, sys
@@ -386,6 +388,23 @@ else:
     def front_backfill(*argv):       # the backfill asks the front door's config what kind the home instance is, as at release
         r = subprocess.run([sys.executable, "-m", "stackshot.tools.registry_boards_backfill", *argv], capture_output=True, text=True, timeout=120, env={**ENV, "STACKSHOT_CONFIG": str(FRONT[1]), "PYTHONPATH": STACK})
         return r.returncode, r.stdout, r.stderr
+    def record(*argv):       # as at release: on the front door's machine, under its config
+        r = subprocess.run([sys.executable, "-m", "stackshot.cli", "board-personal", "--record", *argv], capture_output=True, text=True, timeout=120, env={**ENV, "STACKSHOT_CONFIG": str(FRONT[1]), "PYTHONPATH": STACK})
+        return r.returncode, r.stdout + r.stderr
+    SHOWN = """
+import json
+from stackshot.core import behind_door_members as m, config as cfg, frontdoor_config as fc, frontdoor_files as files, personal_boards as pb, board_create as bc
+from stackshot.frontdoor.provider import Door
+s = bc.settings_of(cfg.CFG)
+pairs = files.member_pairs(""" + repr(str(MEMBERS)) + """)
+out = {"listed": [i for i, _n in m.board_ids_of("bea@example.invalid") if not i.endswith("-brain")], "due": [k for k, _a in pb.missing(pairs, pb.kinds_in(""" + repr(str(BOARDS)) + """, cfg.CFG)) if k == "Bea"]}
+door = fc.parse(cfg.CFG)[0]
+out["door"] = Door(door).boards_of("Bea") if door.backends else ["team"]
+print(json.dumps(out))
+"""
+    def shown(config):
+        r = subprocess.run([sys.executable, "-c", SHOWN], capture_output=True, text=True, timeout=120, env={**ENV, "STACKSHOT_CONFIG": str(config), "PYTHONPATH": STACK})
+        return json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 else {"listed": r.stderr[-800:], "door": None, "due": None}
     def held():
         return (kinds_roles(), sql("SELECT name, kind FROM boards ORDER BY name"), sql("SELECT board, address FROM board_addresses ORDER BY board"))
     def members_now():
@@ -400,6 +419,7 @@ else:
         with admin("registry") as c:
             c.execute("INSERT INTO members (name, ord) VALUES ('Ada', 0), ('Bea', 1)")
             ids = {n: i for i, n in c.execute("SELECT id, name FROM members").fetchall()}
+            c.execute("INSERT INTO member_emails (member_id, email, ord) VALUES (%s, 'bea@example.invalid', 0)", (ids["Bea"],))
             for who, boards_ in (("Ada", ["main", "team", "team-brain", "guild", "guild-brain"]), ("Bea", ["team", "team-brain"])):
                 for i, b in enumerate(boards_):
                     c.execute("INSERT INTO member_boards (member_id, board, ord) VALUES (%s, %s, %s)", (ids[who], b, i))
@@ -428,10 +448,15 @@ else:
     for variant in ("registry-only record", "hosted board"):
         as_at_deploy()
         if variant == "registry-only record":
-            second = "bea-record"
-            with admin("registry") as c:
-                c.execute("INSERT INTO boards (name, kind) VALUES (%s, 'personal')", (second,))
-                c.execute("INSERT INTO member_boards (member_id, board, ord) SELECT id, %s, 9 FROM members WHERE name = 'Bea'", (second,))
+            second = "bea"      # the member's name as a slug: board-personal's own naming
+            rows = held()
+            rc, out = record()
+            check("the record is a dry run without --yes", rc == 0 and "personal board bea would be recorded" in out and held() == rows and "@" not in out, (rc, out))
+            rc, out = record("--yes")
+            check("the board is recorded for the one member who lacks a personal board", rc == 0 and "member Bea: personal board bea recorded, not hosted" in out and "member Ada" not in out and "@" not in out, (rc, out))
+            check("its boards row and its one link are written", ("bea", "personal") in held()[1] and ("Bea", "bea", "personal", "owner") in kinds_roles() and held()[2] == rows[2], held())
+            rc, out = record("--yes")
+            check("a second record finds nothing to do", rc == 0 and "no member lacks" in out, (rc, out))
         else:
             second = "bea-home"
             board_config(second, "personal")
@@ -443,6 +468,10 @@ else:
             said = write(config, pairs, {"main": "main-room", "team": "team-room"})
             results.append((said, held()))
         check(f"{variant}: every config's write gives the same rows before the backfill", results[0][0] == "ok" and all(r == results[0] for r in results), results)
+        if variant == "registry-only record":
+            for who, config in WRITERS:
+                seen = shown(config)
+                check(f"the recorded board is on no list under {who}'s config, after every config's write too", seen["listed"] == ["team"] and seen["door"] == ["team"] and seen["due"] == [], seen)
         rc, out, err = front_backfill()
         check(f"{variant}: the dry run is all zeros after those writes", rc == 0 and "unmapped 0, personal boards with other than one user 0, users with other than one personal board 0" in out, (rc, out, err))
         rc, out, err = front_backfill("--apply")
@@ -463,6 +492,15 @@ else:
                 said = write(config, pairs, {"main": "main-room", "team": "team-room"})
                 results.append((said, held()))
             check(f"{variant}, {stage}: every config's write gives the same rows", results[0][0] == "ok" and all(r == results[0] for r in results), results)
+        if variant == "registry-only record":
+            seen = shown(WRITERS[1][1])
+            check("the recorded board stays off the list after the backfill", seen["listed"] == ["team"], seen)
+            board_config("bea", "personal")
+            r = subprocess.run([sys.executable, "-c", "from stackshot.core import invites; print(invites.join('Bea', ('bea', 'bea-brain'), " + repr(str(MEMBERS)) + "))"], capture_output=True, text=True,
+                               timeout=120, env={**ENV, "STACKSHOT_CONFIG": str(FRONT[1]), "PYTHONPATH": STACK})
+            check("board-create's join hosts it later under the same name", r.stdout.strip() == "True" and ("Bea", "bea", "personal", "owner") in kinds_roles(), (r.stdout, r.stderr[-500:], kinds_roles()))
+            seen = shown(WRITERS[1][1])
+            check("and then the list shows it", sorted(seen["listed"]) == ["bea", "team"], seen)
 finally:
     rreader.reset()
     if started:

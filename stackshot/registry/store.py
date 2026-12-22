@@ -209,6 +209,14 @@ class Writer:
     def read(self) -> Registry:
         return read(self.conn)
 
+    def add_board(self, name: str, kind: str) -> None:
+        """A new `boards` row the caller knows the kind of (a board recorded before it is hosted). `RuleRefused` when the registry has the name already, or no boards table yet."""
+        if self.version < BOARDS_SCHEMA:
+            raise RuleRefused("the registry database has no boards table yet: run tools/registry_provision.py --migrate --through 3")
+        if self.conn.execute("SELECT 1 FROM boards WHERE name = %s UNION SELECT 1 FROM member_boards WHERE board = %s", (name, name)).fetchone():
+            raise RuleRefused(f"the registry already has a board {name!r}")
+        self.conn.execute("INSERT INTO boards (name, kind) VALUES (%s, %s)", (name, kind))
+
     def put_members(self, pairs: Pairs) -> None:
         from psycopg.types.json import Jsonb
         c = self.conn
