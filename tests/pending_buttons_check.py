@@ -9,7 +9,8 @@ label on every animation frame from the press until it settles, with a slow repl
   - the check can fail: first it runs the same measurement on a button that does swap its word and grow, and on one that does not, and a press counter on a real and a script click;
   - a failed reply (500) puts the label, the row and the width back and shows the short error (the Closed page's .lerr line, the answer form's .aerr line);
   - a tap on Send that sends nothing (greyed, a repeat within 8 s, a row with no token) shows a short message and leaves a send line naming the reason, at 390 px, light and dark;
-  - a send under way says Sending on the form's line, and a list refresh between a pick and Send keeps the pick.
+  - a send under way says Sending on the form's line, and a list refresh between a pick and Send keeps the pick;
+  - what is typed in the panel while its send is under way stays in the row too, when the row cannot be read again after the send.
 
     tests/run-suite pending_buttons_check     → exit 0 / 1"""
 import json, logging, os, pathlib, re, socket, sys, tempfile, threading, time
@@ -221,6 +222,25 @@ def dead_taps(br, scheme):
     check(f"{scheme}: no script error", errs == [], errs)
     ctx.close()
 
+def unread_row(br):
+    """the question changes while the panel's send is under way, so the pick is kept as a comment and the item still asks; the lists' page then cannot be read, so the row is kept, not drawn again"""
+    item(2, needs=["decision"], ask=ASK, options=OPTS)
+    ctx = br.new_context(viewport={"width": 1280, "height": 800}); ctx.add_cookies([COOKIE]); ctx.set_default_timeout(10000)
+    pg = ctx.new_page(); F = "li#task-a-2 form.hanswer"; P = "#brief form.ianswer"; LATER = "typed while it was sending"
+    pg.goto(BASE + "/"); pg.wait_for_selector(F + ":not([hidden])")
+    pg.click("li#task-a-2 a.ir-link"); pg.click(P + " .acard:has-text('Wait')"); pg.fill(P + " textarea", "first words")
+    H = Hold(pg, "**/items/a2/answer"); pg.click(P + " button.sendbtn"); H.arrived()
+    pg.fill(P + " textarea", LATER)
+    item(2, needs=["decision"], ask=ASK.replace("to ship", "to hold"), options=OPTS)
+    reread = []
+    pg.route(lambda u: u.split("?")[0] == BASE + "/", lambda r: (reread.append(r.request.url), r.abort()))
+    H.release(None); pg.wait_for_selector("li#task-a-2 .bsentline"); frames(pg, 4)
+    kinds = [a.get("kind") for a in rd(2)["metadata"].get("answers") or []]
+    check("unread row: the first pick is kept as a comment, the item still asks, and the lists' page was asked for", kinds == ["comment"] and "decision" in rd(2)["metadata"].get("needs", []) and bool(reread), (kinds, reread))
+    got = pg.input_value(F + " textarea")
+    check("unread row: the row keeps what was typed while the send was under way", got == LATER, got)
+    ctx.close()
+
 def reland():
     for f in (T / "state").glob("landed.json*"): f.unlink()
     for i in (31, 32, 33): _ldsvc.record(f"a{i}", time.time() - 300, "done", "", "")
@@ -328,6 +348,7 @@ try:
         ctx.close()
 
         for scheme in ("light", "dark"): dead_taps(br, scheme)
+        unread_row(br)
         br.close()
 finally:
     srv.should_exit = True; th.join(timeout=10)
