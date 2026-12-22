@@ -216,6 +216,12 @@ def is_member(who: Any) -> bool:
     return person_of(who) is not None
 
 
+def is_member_name(who: Any) -> bool:
+    """Does `who` give a member's name itself, never an alias: the words the write tools refuse as a sender (in any case, white space collapsed)."""
+    t = _clean(who)
+    return bool(t) and any(t == _clean(p.name) for p in naming())
+
+
 def person_of_email(address: Any) -> Person | None:
     """The person a sign-in address belongs to, the address as written (no case folding, as a sign-in has always been checked); None when no person has it."""
     a = str(address or "")

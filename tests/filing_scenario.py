@@ -266,6 +266,17 @@ check("1f the evidence names the pull request and how long ago it ended, to the 
 check("1f pr-ended is a filing category with a fix and needs no decision of the person", "pr-ended" in AC.CHECKS_FILING and AC.FIX["pr-ended"] and not AC.needs_person("pr-ended"), None)
 fs9, _fl = AC.filing_findings(pe_items, pe_anchors, now - 120, env())
 check("1f two minutes earlier the 11-minute merge is 9 minutes old and no finding", BID(80) not in [f["id"] for f in fs9 if f["category"] == "pr-ended"], cats(fs9))
+# the mover's (or a member's) write after the end, the stamp writes.record_mover_write keeps, answers the finding; who last wrote the item does not, and a later end flags again (who is stamped: recycle_scenario 5)
+def ended_ids(its, anch): return [f for f in AC.filing_findings(its, anch, now, env())[0] if f["category"] == "pr-ended"]
+merged_min_ago(807, 30); merged_min_ago(808, 11)
+one = {"projects/alpha": [{"url": pr_url(807), "items": ["a88"]}]}
+two = {"projects/alpha": [{"url": pr_url(807), "items": ["a88"]}, {"url": pr_url(808), "items": ["a88"]}]}
+answered = build(item(88, wrote=now - 5 * 60, state="doing", needs=["home-agent"], next="home-agent: release it"))
+check("1f an item someone wrote after its pull request ended, with no stamp of its mover, stays a finding", len(ended_ids(answered, one)) == 1, ended_ids(answered, one))
+answered["a88"]["mover_wrote_at"] = now - 20 * 60
+check("1f an item its mover wrote after its pull request ended has answered, whoever wrote it last", not ended_ids(answered, one), ended_ids(answered, one))
+later = ended_ids(answered, two)
+check("1f another named pull request that ends after that write is a finding again, and names only it", len(later) == 1 and "acme/widgets#808" in later[0]["detail"] and "#807" not in later[0]["detail"], later)
 _prstate.reset()
 
 # ---- 1f. check-unread: a done check the server could not read for a stretch (the record the minute pass keeps in <state>/checks.json) is a finding to the mover, once per stretch

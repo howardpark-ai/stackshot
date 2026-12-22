@@ -265,6 +265,65 @@ with TestClient(app) as c:
         res = c.post("/client/recycle-due", json=body, headers=h)
         check(f"refused: {name}", res.status_code == 400 and res.json().get("error", "").startswith("Refused") and want in res.json().get("error", ""), res.text)
     check("recycle-due never filed an item", nfiles() == n0, nfiles() - n0)
+    # the audit's pr-ended check: the pull request merged 11 minutes ago; only the mover's or a member's own write answers it
+    from stackshot.audit import audit_checks as _ac, audit_run as _ar
+    from stackshot.anchors import merge_log as _mlog
+    from stackshot.github import pr_state as _prstate
+    _mlog.append({"ts": time.time() - 660, "repo": "example-owner/stackshot", "n": 11, "refs": []}); _prstate.reset()
+    aenv = _ar.Env(roles={}, fallback=lambda p: "home-away", builder=lambda p: "home-away", page_of=lambda p: ("", None), deliver=lambda *a, **k: (True, "ok"), sessions=lambda: None,
+                   pages=lambda run, deadline: {"enabled": False, "mode": "", "counts": {}})
+    def flagged(i):      # the audit's own finding on the stored item, whatever the pass reads to decide it
+        fs, _ = _ac.filing_findings({f"a{i}": rd(i)}, json.loads((T / "store/anchors.json").read_text()), time.time(), aenv)
+        return any(f["category"] == "pr-ended" for f in fs)
+    def unwritten():      # no write stamp on a8: each check below judges its own write alone
+        d = rd(8)
+        for k in ("written_at", "written_by", "mover_wrote_at"): d.pop(k, None)
+        (T / "store/a/8.json").write_text(json.dumps(d))
+    unwritten()
+    check("pr-ended: the merged pull request is a finding before anyone writes", flagged(8), rd(8))
+    d8 = rd(8); d8["metadata"].pop("recycle"); (T / "store/a/8.json").write_text(json.dumps(d8))
+    unwritten()
+    res = c.post("/client/recycle-due", json={"pr": PR}, headers=h)
+    check("pr-ended: the release's recycle-due write is no answer", ("a8", "set") in [(x["item"], x["action"]) for x in res.json().get("items", [])] and flagged(8), (res.text, rd(8).get("mover_wrote_at")))
+    for who, label in (("home-skipped", "another session's write"), ("", "a write with no sender"), ("job alert (a script on a)", "a script's write")):
+        unwritten()
+        _update_svc._update("a8", description="- A thing, " + label, sender=who)
+        check(f"pr-ended: {label} is no answer", flagged(8), (rd(8).get("written_by"), rd(8).get("mover_wrote_at")))
+    unwritten()
+    _update_svc.confirm_item("a8", sender="home-skipped")
+    check("pr-ended: another session's confirm is no answer", flagged(8), rd(8).get("mover_wrote_at"))
+    _update_svc._update("a8", description="- The pull request merged; the release is next", sender="home-here")
+    check("pr-ended: the mover's write answers", not flagged(8), (rd(8).get("written_by"), rd(8).get("mover_wrote_at")))
+    _update_svc._update("a8", description="- The pull request merged; the release is queued", sender="home-skipped")
+    check("pr-ended: a later write by another session leaves the answer standing", not flagged(8), rd(8).get("mover_wrote_at"))
+    unwritten()
+    _update_svc.confirm_item("a8", sender="home-here")
+    check("pr-ended: the mover's confirm answers", not flagged(8), rd(8).get("mover_wrote_at"))
+    unwritten()
+    _update_svc._update("a8", description="- The pull request merged; a member wrote this", sender=_cfg.owner())
+    check("pr-ended: a member's write answers", not flagged(8), rd(8).get("mover_wrote_at"))
+    import dataclasses
+    from stackshot.core import members as _members
+    real_naming, _members.naming = _members.naming, (lambda f=_members.naming: [dataclasses.replace(p, aliases=("Ollie",)) for p in f()])
+    try:
+        unwritten()
+        _update_svc._update("a8", description="- A session wrote under a member's alias", sender="Ollie")
+        check("pr-ended: a write whose sender is a member's alias is no answer (the tools do not refuse an alias)", _members.is_member("Ollie") and flagged(8), rd(8).get("mover_wrote_at"))
+    finally:
+        _members.naming = real_naming
+    from stackshot.anchors import anchors as _anc
+    real_main, _anc.fallback_main = _anc.fallback_main, lambda *a, **k: "home-away"      # the project's -main agent, a session that moves neither item
+    try:
+        unwritten()
+        _update_svc._update("a8", description="- The -main agent wrote on a session's item", sender="home-away")
+        check("pr-ended: the -main agent's write is no answer when a session is the mover", flagged(8), (rd(8)["metadata"].get("mover"), rd(8).get("mover_wrote_at")))
+        d8 = rd(8); d8["metadata"]["mover"] = _cfg.owner(); (T / "store/a/8.json").write_text(json.dumps(d8))
+        _update_svc._update("a8", description="- Another session wrote on the member's item", sender="home-skipped")
+        check("pr-ended: another session's write on a member's item is no answer", flagged(8), (rd(8)["metadata"].get("mover"), rd(8).get("mover_wrote_at")))
+        _update_svc._update("a8", description="- The -main agent wrote what the merge means", sender="home-away")
+        check("pr-ended: the -main agent's write answers when a member is the mover", not flagged(8), (rd(8)["metadata"].get("mover"), rd(8).get("mover_wrote_at")))
+    finally:
+        _anc.fallback_main = real_main
     res = c.post("/client/recycle-due", json={"item": "a1"})
     check("no token, no write", res.status_code == 401, res.text)
 for name, call in (("create", lambda: _wt_create.stackshot_create(subject="[home] y", description="- A thing", project="projects/alpha", owner="home-here")),

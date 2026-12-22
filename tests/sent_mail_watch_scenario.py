@@ -449,6 +449,13 @@ set_item(101, lambda d: d.update(state_updated=clock, status="completed"))
 r_closed = answer_svc._answer("a101", "", "", "done", via="mail", mail={"step": SEND, "since": clock, "note": "x"})
 check("9 guard: the answer path itself, under the lock, refuses a mail tick with text, for another step, in another state, after the state moved and on a closed item, and writes nothing",
       r_ok == "empty" and r_chg == "changed" and r_state == "changed" and r_clock == "changed" and r_closed not in ("done", "donenote") and not rd(101)["metadata"].get("answers"), (r_ok, r_chg, r_state, r_clock, r_closed))
+# The server's own tick from a sent mail is no member's write: the audit's pr-ended stamp stays off; his Done on the board puts it on (writes.record_mover_write)
+reset("on"); item(101)
+r_tick = answer_svc._answer("a101", "", "", "done", via="mail", mail={"step": SEND, "since": rd(101)["state_updated"], "note": "x"})
+check("9 pr-ended: a mail tick closes the send step and answers no finding", r_tick in ("done", "donenote") and not open_steps(101) and not rd(101).get("mover_wrote_at"), (r_tick, rd(101).get("mover_wrote_at")))
+reset("on"); item(101)
+r_click = answer_svc._answer("a101", "", "", "done")
+check("9 pr-ended: his Done on the board does answer it", r_click in ("done", "donenote") and rd(101).get("mover_wrote_at"), (r_click, rd(101).get("mover_wrote_at")))
 # A hanging call stalls nothing
 reset("on"); item(101); spool(row("g1")); block[0] = threading.Event(); verdict[:] = ["YES"]
 t0 = time.monotonic(); out = one(); dt_one = time.monotonic() - t0
