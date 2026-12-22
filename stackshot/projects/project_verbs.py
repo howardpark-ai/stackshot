@@ -1567,9 +1567,12 @@ def _record_agents(store: Path | None, pid: str) -> dict | None:
         return None
 
 
-def _hand(config: str, *args: str) -> str:
-    """An agent-retire to run by hand on the board of `config`, as a shell reads it."""
-    return shlex.join(["project.py", "--board", config, "agent-retire", *args])
+def _hand(config: str, *args: str, on_copy: bool = False) -> str:
+    """A verb to run by hand on the board of `config`, in backticks, as a shell reads it from any folder. `on_copy` (the call names a copy with --store, --brain or --state): the step is named and no command is printed, since a copy option
+    replaces only what it names (and none reaches the pages of a gbrain instance), so a command run from here could write a live page or the live roster."""
+    if on_copy:
+        return f"`{' '.join(a or chr(34) * 2 for a in args)}` (no command is printed on a copy)"
+    return f"`{shlex.join(['project.py', '--board', os.path.abspath(os.path.expanduser(config)), *args])}`"
 
 
 @contextlib.contextmanager
@@ -1590,14 +1593,15 @@ def _move_lock() -> Any:
 
 
 def agent_move(project: str, name: str, to_project: str, *, to_config: str = "", by: str = "", io: Any = None, now: str | None = None, dry: bool = False, pages: dict | None = None,
-               runner: Callable[[str, list[str]], tuple[int, str, str]] | None = None) -> dict:
+               runner: Callable[[str, list[str]], tuple[int, str, str]] | None = None, on_copy: bool = False) -> dict:
     """Move an agent's entry from `project` of this board to `to_project` of the board whose stackshot.toml is `to_config` ("" or this board's own: another project of this board): the same name, front flag, mandate line, role and surface,
     and no entry left on the source. The name is what the chat link, the history and the move lists key on, so none of them changes; only the board the roster answers for it does.
     The target is written first (agent_add, as the target board's own tool runs it, with this board's listing of the name no clash: `moving_from`), then the entry is taken off the source (agent_retire: the keeper mark and the sub-page marks
     follow as a retire moves them; the archive rule is NOT applied: a source left with no agent says so in `lines`). A step on another board runs as that board's `tools/project.py` child (`runner`, default project_cli: a process holds one board's
     config and record lock), which takes that board's record lock around its write; this board's record lock is taken by its own write; `_move_lock` serializes moves off this board. If the source step fails after the target was written, the target's add is
     taken off again (no archive rule) and the refusal says so; if that undo fails too the 502 names both boards and the exact command that finishes it. Both records are read back from their files. A dry run runs every refusal of both steps and writes nothing.
-    Refused: an agent not listed on the source (404), a project that does not exist on either side (404), a name the target already lists (409), a name a third board lists (409), an agent a board field names (front, audit_agent, builder, front_agent: 409, take the field off first),
+    `on_copy` (the CLI was given --store/--brain/--state): a step to finish by hand is named with no command (_hand).
+    Refused: a move to the project the agent is on (409), an agent not listed on the source (404), a project that does not exist on either side (404), a name the target already lists (409), a name a third board lists (409), an agent a board field names (front, audit_agent, builder, front_agent: 409, take the field off first),
     the target's own refusals of agent_add (door, role, surface; 400/409).
     → {project, key, changed, dry, moved, name, front, mandate, role, surface, from: {project, key}, to: {project, key, config}, readback, lines}."""
     name = str(name or "").strip()
@@ -1626,8 +1630,9 @@ def agent_move(project: str, name: str, to_project: str, *, to_config: str = "",
             v = fields.get(k)
             if str((v.get("name") if isinstance(v, dict) else v) or "").casefold() == have.casefold():
                 named.append(k)
-        if named:
-            raise VerbError(409, f"{have} is named by the board's own {', '.join(named)}: take the field off first (`project.py board-set <field> \"\"`), a board field stays with its board")
+        if named:          # front_agent first: the front cannot be taken off while it is stored
+            offs = " then ".join(_hand(own_cfg, 'board-set', k, '', on_copy=on_copy) for k in sorted(named, key=lambda k: k != _bf.FRONT_AGENT))
+            raise VerbError(409, f"{have} is named by the board's own {', '.join(named)}: take the field off first ({offs}), a board field stays with its board")
         cur = ag[have]
         return {"pid": pid, "key": pr.page_key(e) or pid, "name": have, "front": pr.agent_is_front(cur), "mandate": str(cur.get("mandate_line", "")), "role": str(cur.get("role") or ""),
                 "surface": pr.surface_of(cur), "left": len(ag) - 1}
@@ -1652,17 +1657,19 @@ def agent_move(project: str, name: str, to_project: str, *, to_config: str = "",
         try:
             rc, out, err = runner(to_config, args)
         except (subprocess.TimeoutExpired, OSError) as ex:
-            raise VerbError(502, f"the target board did not answer ({type(ex).__name__}: {str(ex)[:120]}): {src['name']} may or may not be listed there now; see `project.py --board {to_config} show {to_project}`") from None
+            raise VerbError(502, f"the target board did not answer ({type(ex).__name__}: {str(ex)[:120]}): {src['name']} may or may not be listed there now; see {_hand(to_config or own_cfg, 'show', to_project)}") from None
         return _cli_answer(f"agent-{verb} on the target board", rc, out, err)
 
     plan = target("add", True)                                   # every refusal of the target's add, before anything is written
+    if local and plan.get("project") == src["pid"]:              # before the next refusal: its command would take the agent off the only project that lists it
+        raise VerbError(409, f"{src['name']} is already on {src['key']}: the source and the target are one project, so there is nothing to move")
     if not plan.get("changed"):
-        raise VerbError(409, f"{src['name']} is already listed on {plan.get('key') or to_project} with this front flag and mandate line: nothing to add there; if an earlier move stopped half way, take it off the source with `project.py agent-retire {src['key']} {src['name']}`")
+        raise VerbError(409, f"{src['name']} is already listed on {plan.get('key') or to_project} with this front flag and mandate line: nothing to add there; if an earlier move stopped half way, take it off the source with {_hand(own_cfg, 'agent-retire', src['key'], src['name'], '--no-archive', on_copy=on_copy)}")
     to_where = {"project": plan.get("project", ""), "key": plan.get("key", ""), "config": to_config or own_cfg}
     retire_plan = agent_retire(project, name, by=by, io=io, now=now, dry=True, pages=pages)       # and of the source's retire
     lines = [f"{src['name']} ({'front' if front else 'background'}{', ' + role if role else ''}{', ' + surface if surface != pr.DEFAULT_SURFACE else ''}): {src['key']} -> {to_where['key'] or to_project}"] + list(retire_plan.get("lines") or [])
     if src["left"] == 0:
-        lines.append(f"{src['key']} has no agent left: it stays as it is (the archive rule is not applied by a move); archive it with `project.py archive {src['key']}` if it is done")
+        lines.append(f"{src['key']} has no agent left: it stays as it is (the archive rule is not applied by a move); archive it with {_hand(own_cfg, 'archive', src['key'], on_copy=on_copy)} if it is done")
     result = {"project": src["pid"], "key": src["key"], "dry": dry, "moved": False, "changed": False, "name": src["name"], "front": front, "mandate": mandate, "role": role, "surface": surface,
               "from": {"project": src["pid"], "key": src["key"]}, "to": to_where, "readback": {}, "lines": lines}
     if dry:
@@ -1689,7 +1696,7 @@ def agent_move(project: str, name: str, to_project: str, *, to_config: str = "",
             except Exception as ux:  # noqa: BLE001
                 uwhy = ux.message if isinstance(ux, VerbError) else f"{type(ux).__name__}: {str(ux)[:200]}"
                 raise VerbError(502, f"{src['name']} is listed on BOTH boards: the target {to_where['key']} was written, the source {src['key']} was not changed ({why}), and taking the target's add off failed ({uwhy}); "
-                                     f"finish by hand: `{_hand(to_config or own_cfg, to_where['key'] or to_project, src['name'], '--no-archive')}` (undo) or `{_hand(own_cfg, src['key'], src['name'])}` (complete the move)") from None
+                                     f"finish by hand: {_hand(to_config or own_cfg, 'agent-retire', to_where['key'] or to_project, src['name'], '--no-archive', on_copy=on_copy)} (undo) or {_hand(own_cfg, 'agent-retire', src['key'], src['name'], '--no-archive', on_copy=on_copy)} (complete the move)") from None
             raise VerbError(failure.status if isinstance(failure, VerbError) else 500, f"{why}; {MOVE_UNDO_WORDS}: nothing changed on either board") from None
     tstore = _boards.store_of_config(to_config) if not local else _cfg.path("paths", "store")
     tag, sag = _record_agents(tstore, to_where["project"]) or {}, _record_agents(_cfg.path("paths", "store"), src["pid"]) or {}
