@@ -8,8 +8,8 @@ that is not archived: its name, that board (as `boards` names it: [behind_frontd
 records, so a row no record gives is deleted; a row of a board whose config was not read is left as it is, and a recorded name that differs only in case from such a row is a refusal.
 
 The dry run also builds each board's roster.json and roles.json twice, in memory, in a process under that board's config: once from the records alone, then with each record's agents cut to
-what the planned rows say. It compares board, project, role, front, keeper and surface of every agent, and prints how many cells differ. Nothing reads the table yet, so this is the proof
-that the rows hold what the records say.
+what the planned rows say. It compares board, project, role, front, keeper and surface of every agent, and prints how many cells differ. This is the proof that the rows hold what the
+records say.
 
 `--apply` refuses, and writes nothing, when: a board name has no `boards` row; a name is on two boards; an agent is on two projects (names are compared without case, as the table's index
 does); a board folder or record is missing or cannot be read; a cell differs; or the database has no `agents` table. Exit: 0 done (dry run, or applied), 1 refused, 2 the database or the config cannot be read.

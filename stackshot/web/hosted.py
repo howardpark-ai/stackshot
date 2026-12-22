@@ -3,8 +3,8 @@ hosted jobs queued (and for how long), the account's concurrent-job limit as "N 
 
 Where the facts come from (read only, GET only; the page's own reader runners._get, so the hourly ledger, the ETag cache and the token are the page's):
   jobs     GET <repo>/actions/runs?status=in_progress and ?status=queued (at most RUNS_MAX runs each), then each run's jobs at the path the runner page's own job lookups use
-           (runs/<id>/jobs?filter=latest&per_page=100), so a run both reads is answered from the ETag cache and a 304 is not counted. A run whose updated_at has not changed keeps its jobs
-           in this module's memory, so a steady CI costs the two list calls per refresh and nothing else. At most READS_MAX job reads per repo per refresh; what is left over is said quietly.
+           (runs/<id>/jobs?filter=latest&per_page=100), so a run both reads is answered from the ETag cache. Every listed run's jobs are asked for on each refresh: a run's updated_at does
+           not move when one of its jobs finishes, so it cannot say the jobs are unchanged (a finished job would stay "running"). Unchanged jobs answer 304, which is not counted.
            A job is hosted when its labels do not name self-hosted (the page's recent-jobs rule: no labels, then the runner's name).
   repo     GET <repo> once per REPO_S: whether it is private and who owns it (the same path the page's owner read uses).
   plan     GET /orgs/<owner> once per SLOW_S: plan.name, which GitHub shows to the organization's owners only; [runners] hosted_plan names the plan when the token cannot read it. GitHub
@@ -29,16 +29,13 @@ FAIL_S = 30.0            # a part whose read failed is tried again after this lo
 REPO_S = 600.0           # the repo (private or not, owner) and the plan are kept this long
 SLOW_S = 600.0           # the month's minutes are kept this long
 RUNS_MAX = 10            # runs of each status looked at per repo
-READS_MAX = 8            # job reads per repo per refresh (a run already in memory costs none)
 WAIT_S = 6.0             # a page with nothing read yet waits this long for the first refresh
 CALL_S = 8.0
-MEMO_MAX = 200
 # GitHub's published limits per plan (docs: "Actions limits", "GitHub Actions billing"): concurrent jobs on standard hosted runners, and the included Linux minutes a month (the included compute is
 # a dollar amount, $12 / $18 / $18 / $300; 2,000 / 3,000 / 3,000 / 50,000 minutes at the standard Linux rate of $0.006 a minute).
 PLANS: dict[str, tuple[int, int]] = {"free": (20, 2000), "pro": (40, 3000), "team": (60, 3000), "enterprise": (500, 50000)}
 _SHARD = re.compile(r"(\d+)\s*(?:of|/)\s*(\d+)", re.I)
 _PARTS: dict[tuple[str, str], dict[str, Any]] = {}        # (part, key) → {at: when last read well, tried: when last asked, val, err}; guarded by _L
-_MEMO: dict[tuple[Any, Any], list[dict[str, Any]]] = {}   # (run id, updated_at) → that run's jobs; guarded by _L
 _L = threading.Lock()
 _TH: dict[str, Any] = {"thread": None}
 
@@ -88,30 +85,11 @@ def _hosted(job: dict[str, Any]) -> bool:
     return "self-hosted" not in labels if labels else (not name or name.startswith("GitHub Actions"))
 
 
-def _jobs_of_run(repo: str, run: dict[str, Any], dl: float, reads: list[int]) -> list[dict[str, Any]] | None:
-    """One run's jobs: from memory when the run's updated_at is the one seen, else one read (None when this refresh's reads are used up)."""
-    mk = (run.get("id"), run.get("updated_at"))
-    with _L:
-        hit = _MEMO.get(mk)
-    if hit is not None:
-        return hit
-    if reads[0] >= READS_MAX:
-        return None
-    reads[0] += 1
-    jd = _r._get(f"{_r._api(repo)}/actions/runs/{run.get('id')}/jobs?filter=latest&per_page=100", min(CALL_S, _r._left(dl)))
-    jobs = [j for j in ((jd.get("jobs") if isinstance(jd, dict) else None) or []) if isinstance(j, dict)]
-    with _L:
-        _MEMO[mk] = jobs
-        while len(_MEMO) > MEMO_MAX:
-            _MEMO.pop(next(iter(_MEMO)))
-    return jobs
-
-
 def _read_jobs(repo: str) -> dict[str, Any]:
     """{running: [...], queued: [...], skipped}: the hosted jobs of the repo's in-progress and queued runs. A job: the run's PR, branch, event, workflow and links as the page's own job
     line has them (runners._job_info), the job's name and shard, `started` (running) or `created` (queued)."""
     dl = _r._mono() + float(_r.conf("build_s"))
-    api, reads, skipped = _r._api(repo), [0], 0
+    api, skipped = _r._api(repo), 0
     seen: set[Any] = set()
     out: dict[str, list[dict[str, Any]]] = {"running": [], "queued": []}
     for status in ("in_progress", "queued"):
@@ -120,13 +98,11 @@ def _read_jobs(repo: str) -> dict[str, Any]:
             if not isinstance(run, dict):
                 continue
             try:
-                jobs = _jobs_of_run(repo, run, dl, reads)
+                jd = _r._get(f"{api}/actions/runs/{run.get('id')}/jobs?filter=latest&per_page=100", min(CALL_S, _r._left(dl)))
             except _r.RunnersError:                    # one run's jobs that did not come leave that run out of this read
-                jobs = None
-            if jobs is None:
                 skipped += 1
                 continue
-            for job in jobs:
+            for job in [j for j in ((jd.get("jobs") if isinstance(jd, dict) else None) or []) if isinstance(j, dict)]:
                 st = job.get("status")
                 if job.get("id") in seen or st not in ("in_progress", "queued") or not _hosted(job):
                     continue
@@ -265,6 +241,5 @@ def reset() -> None:
     """For a test: forget everything read."""
     with _L:
         _PARTS.clear()
-        _MEMO.clear()
         _TH.clear()
         _TH["thread"] = None

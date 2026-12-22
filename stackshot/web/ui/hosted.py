@@ -1,6 +1,7 @@
-"""ui/hosted.py — the GitHub-hosted section of the CI runners page, from the snapshot's `hosted` (hosted.py): per repo a heading with a click-only "?", the running hosted jobs (the
-pull request, the job's own name with its shard, how long it has run), the queued ones (how long each has waited), "N of limit" for the account's concurrent hosted jobs and the month's
-minutes. Every part that was not read says so in one quiet grey line; a part kept from an earlier read says when it is from. Escapes everything it draws."""
+"""ui/hosted.py — the GitHub-hosted row of the CI runners page's machines table, from the snapshot's `hosted` (hosted.py): one row per account, with a click-only "?", "N of limit" for
+the account's concurrent hosted jobs and each repo's minutes this month under the name; the running hosted jobs (the job's own name with its shard, the pull request, how long it
+has run) and the queued ones (how long each has waited) in the cell. Every part that was not read says so in one quiet grey line; a part kept from an earlier read says when it is
+from. Escapes everything it draws."""
 from __future__ import annotations
 
 import html as _html
@@ -30,17 +31,17 @@ def _at(t: float, now: float) -> str:
 
 
 def _job(j: dict[str, Any], row: dict[str, Any], repo: str, now: float, queued: bool) -> str:
-    """One job: its state word, the repo and what the ref is (linked to the pull request, else the run), the job's name (it carries the shard: "web-shard 7 of 8"), and the time."""
+    """One job in a runner's two-line form: the job's own name (it carries the shard: "web-shard 7 of 8") and its state word, then the repo and what the ref is (linked to the pull
+    request, else the run) and the time."""
     full = j.get("full") or (f"{row['owner']}/{repo}" if row.get("owner") else repo)
     name = " · ".join(p for p in (repo, _ref_name(j)) if p)
     href = f"https://github.com/{full}/pull/{int(j['pr'])}" if j.get("pr") else j.get("url") or (f"https://github.com/{full}/tree/{urllib.parse.quote(j['branch'], safe='/')}" if j.get("branch") else "")
     what = f'<a href="{_e(href)}" target="_blank" rel="noopener">{_e(name)}</a>' if href else _e(name)
     since = j.get("created") if queued else j.get("started")
-    tail = [_e(j["job"])] if j.get("job") else []
-    if since:
-        tail.append(_e(_i18n.t("runners.hosted.waiting", dur=_dur(now - since)) if queued else _dur(now - since)))
+    tail = f'<span class="rtail"> · {_e(_i18n.t("runners.hosted.waiting", dur=_dur(now - since)) if queued else _dur(now - since))}</span>' if since else ""
     word = _i18n.t("runners.hosted.queued" if queued else "runners.hosted.running")
-    return f'<li class="rhj {"q" if queued else "r"}"><span class="rst">{_e(word)}</span> {what}{"".join(" · " + t for t in tail)}</li>'
+    return (f'<li class="rn rhj {"queued" if queued else "running"}"><span class="rdot" aria-hidden="true"></span><b class="rname">{_e(j.get("job") or repo)}</b> '
+            f'<span class="rst">{_e(word)}</span> <span class="rjob"><span class="rwhat">{what}</span>{tail}</span></li>')
 
 
 def _limit(row: dict[str, Any]) -> str:
@@ -66,14 +67,14 @@ def _minutes(row: dict[str, Any], now: float) -> str:
 
 
 def _about(row: dict[str, Any]) -> str:
-    """The "?" text: what the section is, then the plan's limit and what happens past the free minutes (free tier and the way past it)."""
+    """The "?" text: what the row is, then the plan's limit and what happens past the free minutes (free tier and the way past it)."""
     lim, plan = (row.get("limit") or {}), row.get("plan") or ""
     mn = row.get("minutes") or {}
     if lim.get("n"):
         tier = _i18n.t("runners.hosted.tier", plan=plan, limit=lim["n"], included=_n(mn.get("included") or _plan_minutes(plan)))
     else:
         tier = _i18n.t("runners.hosted.tier_unread")
-    return _i18n.t("runners.hosted.about") + " " + tier
+    return _i18n.t("runners.hosted.about_row") + " " + tier
 
 
 def _plan_minutes(plan: str) -> int:
@@ -81,30 +82,49 @@ def _plan_minutes(plan: str) -> int:
     return PLANS.get(plan, (0, 0))[1]
 
 
-def hosted_html(snap: dict[str, Any], now: float | None = None) -> str:
-    """One block per repo of snap["hosted"]; nothing when the snapshot has none (the feature off, or the first read not done yet)."""
-    now = _now() if now is None else now
-    out = []
-    for repo, row in (snap.get("hosted") or {}).items():
-        jobs = row.get("jobs")
-        head = f'<h2>{_e(_i18n.t("runners.hosted.heading", repo=repo))}</h2>'
-        tip = _xp.explain("runners-hosted-" + "".join(c if c.isalnum() else "-" for c in repo), _about(row), _i18n.t("runners.hosted.heading", repo=repo), click_only=True)
+def _account(owner: str, rows: dict[str, dict[str, Any]], now: float, many: bool) -> str:
+    """One account's row of the machines' table: the name with its "?", running of the limit and each repo's minutes; then every repo's running jobs, its queued ones, and per repo
+    the quiet lines (nothing running, not read yet, from an earlier read, runs not looked at)."""
+    read = {repo: r for repo, r in rows.items() if r.get("jobs") is not None}
+    first = next(iter(read.values()), next(iter(rows.values())))
+    name = _i18n.t("runners.hosted.machine") + (f" ({owner})" if many and owner else "")
+    key = "runners-hosted" + ("-" + "".join(c if c.isalnum() else "-" for c in owner) if many else "")
+    lines = [_e(_limit(first))] if read else []
+    lines += [_e(f"{repo}: {_minutes(r, now)}") for repo, r in read.items()]
+    lis = []
+    for kind, field, queued in (("running", "started", False), ("queued", "created", True)):
+        jobs = sorted(((j, repo, r) for repo, r in read.items() for j in r["jobs"][kind]), key=lambda x: x[0].get(field) or 1e18)
+        lis += [_job(j, r, repo, now, queued) for j, repo, r in jobs]
+    notes = []
+    for repo, r in rows.items():
+        jobs = r.get("jobs")
         if jobs is None:
-            out.append(_xp.head(head, tip) + f'<p class="sub rhnote" role="status">{_e(_i18n.t("runners.hosted.none_yet"))}</p>')
+            notes.append((repo, _i18n.t("runners.hosted.none_yet")))
             continue
-        lis = [_job(j, row, repo, now, False) for j in jobs["running"]] + [_job(j, row, repo, now, True) for j in jobs["queued"]]
-        body = f'<ul class="rhl">{"".join(lis)}</ul>' if lis else f'<p class="sub rhnote">{_e(_i18n.t("runners.hosted.idle"))}</p>'
-        notes = []
+        if not jobs["running"] and not jobs["queued"]:
+            notes.append((repo, _i18n.t("runners.hosted.idle")))
         if jobs.get("late"):
-            notes.append(_i18n.t("runners.hosted.late", at=_at(jobs["at"], now)))
+            notes.append((repo, _i18n.t("runners.hosted.late", at=_at(jobs["at"], now))))
         if jobs.get("skipped"):
-            notes.append(_i18n.t("runners.hosted.skipped", n=jobs["skipped"]))
-        out.append(_xp.head(head, tip) + f'<p class="rhline">{_e(_limit(row))} · {_e(_minutes(row, now))}</p>' + body
-                   + (f'<p class="sub rhnote" role="status">{_e(" · ".join(notes))}</p>' if notes else ""))
-    return f'<div class="rhosted">{"".join(out)}</div>' if out else ""
+            notes.append((repo, _i18n.t("runners.hosted.skipped", n=jobs["skipped"])))
+    cell = (f'<ul class="rl">{"".join(lis)}</ul>' if lis else "") + "".join(f'<p class="sub rhnote" role="status">{_e(f"{repo}: {note}")}</p>' for repo, note in notes)
+    state = "".join(f"<div>{line}</div>" for line in lines)
+    return (f'<tr class="rhrow"><th scope="row"><div class="mname">{_e(name)} {_xp.explain(key, _about(first), name, click_only=True)}</div>'
+            f'<div class="mstate">{state}</div></th><td>{cell}</td></tr>')
+
+
+def hosted_rows(snap: dict[str, Any], now: float | None = None) -> str:
+    """The table rows of snap["hosted"]: one per account that owns listed repos (the limit of concurrent hosted jobs is the account's, so its repos share a row). "" when the snapshot
+    has none (the feature off, or the first read not done yet). A repo whose owner was never read joins the only account known."""
+    now = _now() if now is None else now
+    hosted = snap.get("hosted") or {}
+    owners = list(dict.fromkeys(r.get("owner") for r in hosted.values() if r.get("owner"))) or [""]
+    groups: dict[str, dict[str, Any]] = {o: {} for o in owners}
+    for repo, row in hosted.items():
+        groups[row.get("owner") or owners[0]][repo] = row
+    return "".join(_account(owner, rows, now, len(owners) > 1) for owner, rows in groups.items() if rows)
 
 
 CSS = """
-.rhline{margin:2px 0 6px;font-size:14px;font-variant-numeric:tabular-nums}.rhl{list-style:none;margin:0 0 10px;padding:0;font-size:14px}.rhl li{padding:2px 0;overflow-wrap:anywhere}
-.rhj.r .rst{color:var(--run)}.rhj.q .rst{color:var(--warn)}.rhl a{color:var(--acc)}.rhnote{margin:2px 0 10px}
+.rhj a{color:var(--acc)}.rn.queued .rdot{background:var(--warn)}.rn.queued .rst{color:var(--warn)}.rhj .rst{text-transform:lowercase}.rhnote{margin:2px 0;overflow-wrap:anywhere}
 """
