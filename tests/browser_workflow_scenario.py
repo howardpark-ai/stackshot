@@ -90,7 +90,7 @@ for j, want in SUITES.items():
 home_steps = [s for s in jobs["home-look"]["steps"] if "tests/run-suite" in str(s.get("run", ""))]
 light_steps = [s for s in jobs["light-checks"]["steps"] if "tests/run-suite" in str(s.get("run", ""))]
 check("a check step of light-checks runs after an earlier one failed (not cancelled), so one failure hides no other, and only when the plan asks for it",
-      all("!cancelled()" in str(s.get("if", "")) and "needs.plan.outputs." in str(s.get("if", "")) for s in light_steps) and len(light_steps) == 15, [s.get("if") for s in light_steps])
+      all("!cancelled()" in str(s.get("if", "")) and "needs.plan.outputs." in str(s.get("if", "")) for s in light_steps) and len(light_steps) == 16, [s.get("if") for s in light_steps])
 check("a check step of home-look likewise", all("!cancelled()" in str(s.get("if", "")) for s in home_steps) and len(home_steps) == 3, [s.get("if") for s in home_steps])
 check("each check keeps its old time budget: 15 minutes a check, 20 for main_user, as step timeouts",
       all(s["timeout-minutes"] == (20 if "main_user_check" in s["run"] else 15) for s in home_steps + light_steps), [(s["run"], s.get("timeout-minutes")) for s in home_steps + light_steps])
