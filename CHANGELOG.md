@@ -6,6 +6,59 @@ Each entry is written by a scheduled release job, in a pull request of its own t
 
 There is no "Unreleased" section: a change is listed once the version that carries it is tagged, so the file lags the tag by about a day.
 
+## v0.1.18 - 2026-12-22
+
+### Features
+
+- feat(waits): keep the wait_reason a bare until was accepted with (#1440)
+- feat(web): serve a board page as a content-only fragment when a shell asks (#1451)
+- feat(web): list the fragment pages for a shell and sign a fragment request out at a board's own address (#1455)
+- feat(tools): board leftover report for the board-boundaries stages 1 and 2 (#1456)
+- feat(web): an Open items page with a tab for each of the home's four lists, and its count feed (#1459)
+- feat(ids): refuse the old single-board id form in item and canvas text (#1462)
+- feat(web): pin the item's id and subject under the header (#1467)
+- feat(tools): shadow check of the board-boundary write rule for the claimed sender (#1468)
+- feat(projects): agent-move verb, CLI and web call (#1470)
+- feat(web): use the width of a PC screen on the board pages (#1473)
+- feat(items): a decision's canvas is a field, drawn on its own line under the question (#1474)
+- feat(runners): show GitHub-hosted jobs, limit and minutes (#1475)
+- feat(web): list the canvas as a box a shell frames, and take the Sessions icon out of the board header (#1476)
+- feat(web): widen the board page frame to 1600 px and keep item prose at a reading measure (#1478)
+- feat(agent-keys): per-agent key store and operator tool (#1480)
+- feat(agent-keys): verify the key header of a call and log a sender mismatch (#1481)
+- feat(agent-keys): stamp the verified agent on item writes and messages (#1482)
+
+### Fixes
+
+- fix(ci): stop counting clean-text as a flake and loosen the relay CPU bound (#1449)
+- fix(web): a fragment never reloads or navigates its host; more pages proved (#1452)
+- fix(fragment): a newer fragment boot replaces an older one (#1453)
+- fix(messaging): a marked message to the back session or a stale front name reaches the front agent (#1454)
+- fix(translate): keep a person's name as written or take it from a names file (#1457)
+- fix(tools): leftover report counts no role cell for an archived project or another board's agent (#1458)
+- fix(translate): keep deliverables as written in the Korean view (#1460)
+- fix(translate): read each phrase in its item's sense, keep event names, accept a Latin name with a particle (#1461)
+- fix(runners): find a busy runner's job in queued runs, keep the last Recent jobs table (#1463)
+- fix(translate): read a decision whole or in English, and name a pick by the item's own option label (#1465)
+- fix(web): a render cookie may read the Open items and Runners pages (#1466)
+- fix(update): no page-owed notice to the keeper for a text-only write on an item it moves (#1469)
+- fix(runners): retry a dropped GitHub call and keep the last good jobs (#1471)
+- fix(message): front agent door sends all but the person, back session and own-question replies to the back session (#1472)
+- fix(canvas): let the old-id sweep revise an old page that has no item link (#1477)
+- fix(ask): notice names a canvas by the canvas parameter (#1479)
+- fix(translate): keep a both label in Korean; draw the own canvas once (#1483)
+- fix(runners): keep the header's update-time chip readable (#1486)
+- fix(connectors): recognize the board server's direct mcp__stackshot__ tools (#1488)
+- fix(brief): accept a Searched: line written in Korean (#1489)
+- fix(front): route every line for the front agent to its back session (#1490)
+- fix(web): a fragment's age sweep leaves the shell's own elements alone (#1492)
+
+### Other
+
+- docs(changelog): v0.1.17 (#1447)
+- test(brief): name the cause when the sent panel is late after a send (#1448)
+- perf(web): an open board page polls cheaply (#1464)
+
 ## v0.1.17 - 2026-12-21
 
 ### Features
