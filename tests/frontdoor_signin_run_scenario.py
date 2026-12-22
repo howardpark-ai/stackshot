@@ -192,7 +192,7 @@ def part_frontdoor_run():
 
 
     ALICE, BOB, CAROL, DAVE = "alice@example.test", "bob@example.test", "carol@example.test", "dave@example.test"
-    MAIN, SIDE = "main", "side"
+    MAIN, SIDE = "main", "barn"
     PROJECT = "projects/alpha"
     SECRET = secrets.token_urlsafe(24)                    # the front door's signing secret, copied for each board
     OTHER_SECRET = secrets.token_urlsafe(24)
@@ -391,9 +391,9 @@ def part_frontdoor_run():
             if kind == "ok":
                 WANT[where][u] = who
         kind, text = door_call(ALICE)
-        check(f"[{label}] door: a caller on two boards who names none is told which", kind == "refused" and "board required: you are on 2 boards (main, side)" in text, (kind, text))
+        check(f"[{label}] door: a caller on two boards who names none is told which", kind == "refused" and "board required: you are on 2 boards (main, barn)" in text, (kind, text))
         u = new_url(); kind, text = door_call(BOB, MAIN, add=u)
-        check(f"[{label}] door: a board that is not the caller's is refused and nothing is written", kind == "refused" and "board 'main' is not one of your boards. You are on: side." in text and u not in recorded(MAIN), (kind, text))
+        check(f"[{label}] door: a board that is not the caller's is refused and nothing is written", kind == "refused" and "board 'main' is not one of your boards. You are on: barn." in text and u not in recorded(MAIN), (kind, text))
         u, kind, text = add_through_door(BOB, SIDE, extra={ident.HEADER: signed(ALICE)})
         check(f"[{label}] door: an identity header the client sends itself is not taken for the caller: the board records the proxy's caller", kind == "ok" and recorded(SIDE).get(u) == BOB, (kind, text, recorded(SIDE).get(u)))
         if kind == "ok":
@@ -409,7 +409,7 @@ def part_frontdoor_run():
         kind, text = board_call(MAIN, ALICE)
         check(f"[{label}] main: a signed member with the board's bearer is served", kind == "ok", (kind, text))
         kind, text = board_call(SIDE, ALICE)
-        check(f"[{label}] side: a signed member with the board's bearer is served", kind == "ok", (kind, text))
+        check(f"[{label}] barn: a signed member with the board's bearer is served", kind == "ok", (kind, text))
         for board, who in ((MAIN, BOB), (SIDE, CAROL), (MAIN, DAVE), (SIDE, DAVE)):
             u = new_url(); kind, text = board_call(board, who, add=u)
             check(f"[{label}] {board}: {who}, signed but not on this board's list, is refused by the tool with the board's sentence and nothing is written",
@@ -475,7 +475,7 @@ def part_frontdoor_run():
                 return "error", f"{type(e).__name__}: {str(e)[:200]}"
         async with client(URL["door"], door_headers(ALICE)) as dc, client(URL[MAIN], board_headers(MAIN, ALICE)) as cm, client(URL[SIDE], board_headers(SIDE, ALICE)) as cs:
             async def probe():
-                return {"door main": await go(dc, board=MAIN), "door side": await go(dc, board=SIDE), "main": await go(cm), "side": await go(cs)}
+                return {"door main": await go(dc, board=MAIN), "door side": await go(dc, board=SIDE), "main": await go(cm), "barn": await go(cs)}
             before = await probe()
             check(f"[{label}] open sessions: alice is served through the door and at each board", all(k == "ok" for k, _ in before.values()), before)
             without_alice(how)
@@ -483,7 +483,7 @@ def part_frontdoor_run():
             check(f"[{label}] open sessions ({how}): alice removed from the members file is refused at the next call on both boards through the door",
                   all(after[k][0] == "refused" and NOT_A_MEMBER in after[k][1] for k in ("door main", "door side")), after)
             check(f"[{label}] open sessions ({how}): ... and at each board itself, with the board's sentence",
-                  all(after[k][0] == "refused" and f"Refused: {ALICE} is not allowed on this board" in after[k][1] for k in ("main", "side")), after)
+                  all(after[k][0] == "refused" and f"Refused: {ALICE} is not allowed on this board" in after[k][1] for k in ("main", "barn")), after)
             kind, text = await _call(URL["door"], door_headers(ALICE), "anchors", {"project": PROJECT, "board": MAIN})
             check(f"[{label}] a new session of alice's through the door is refused while she is removed", kind == "refused" and NOT_A_MEMBER in text, (kind, text))
             kind, text = await _call(URL["door"], door_headers(BOB), "anchors", {"project": PROJECT})
@@ -612,7 +612,7 @@ def part_frontdoor_run():
             if fails:
                 return
             r = subprocess.run([sys.executable, "-m", "stackshot.frontdoor", "--check"], env=door.env, cwd=str(T / "door"), capture_output=True, text=True, timeout=120)
-            check("setup: the front door's own check names both boards", r.returncode == 0 and "board main" in r.stdout and "board side" in r.stdout, (r.returncode, r.stdout[-300:], r.stderr[-300:]))
+            check("setup: the front door's own check names both boards", r.returncode == 0 and "board main" in r.stdout and "board barn" in r.stdout, (r.returncode, r.stdout[-300:], r.stderr[-300:]))
             one_round("start")
             door_down_up("door restart", door); one_round("after the door restart")
             board_down_up("main restart", pm, MAIN); one_round("after the main restart")
@@ -668,7 +668,7 @@ def part_frontdoor_signin_run():
 
 
     ALICE, ALICE_ALT, BOB, BOB_SIDE = "alice@example.invalid", "Alice.Alt@Example.Invalid", "bob@example.invalid", "Bob.Side@Example.Invalid"
-    MAIN, SIDE = "main", "side"
+    MAIN, SIDE = "main", "barn"
     PROJECT = "projects/alpha"
     SECRET = secrets.token_urlsafe(24)                    # the front door's signing secret, copied for each board
     VERIFY = {MAIN: secrets.token_urlsafe(24), SIDE: secrets.token_urlsafe(24)}      # each board's secret for the sign-in service's check
@@ -1224,7 +1224,7 @@ def part_frontdoor_signin_run():
         check("setup: the services run with the `server` extra's packages and not the tests group's (httpx, which only that group names, is not there)", r.returncode != 0 and "No module named 'httpx'" in r.stderr, (r.returncode, r.stderr[-300:]))
         procs = {MAIN: build_board(MAIN, main_port, ALICE_ALT, f"http://127.0.0.1:{ca_port}" if caddy else None), SIDE: build_board(SIDE, side_port, BOB_SIDE, f"http://127.0.0.1:{cb_port}" if caddy else None)}
         URL.update({MAIN: f"http://127.0.0.1:{main_port}/mcp", SIDE: f"http://127.0.0.1:{side_port}/mcp", "door": f"http://127.0.0.1:{door_port}/mcp",
-                    "verify-main": f"http://127.0.0.1:{main_port}/frontdoor/verify", "verify-side": f"http://127.0.0.1:{side_port}/frontdoor/verify"})
+                    "verify-main": f"http://127.0.0.1:{main_port}/frontdoor/verify", "verify-barn": f"http://127.0.0.1:{side_port}/frontdoor/verify"})
         for board, port, bport in ((MAIN, sa_port, main_port), (SIDE, sb_port, side_port)):
             procs["signin-" + board] = build_signin(board, port, bport, server)
             URL["signin-" + board] = f"http://127.0.0.1:{port}/verify"; URL["signin-health-" + board] = f"http://127.0.0.1:{port}/healthz"
@@ -1243,7 +1243,7 @@ def part_frontdoor_signin_run():
             print("note: " + subprocess.run([caddy, "version"], capture_output=True, text=True, timeout=60).stdout.strip(), flush=True)
             env = own_env(root, XDG_CONFIG_HOME=str(root / "home/config"), XDG_DATA_HOME=str(root / "home/data"))
             procs["caddy"] = Proc("caddy", [caddy, "run", "--config", str(root / "Caddyfile"), "--adapter", "caddyfile"], env, root, ca_port, up_path="/caddy-up", up_status=(200, 401))      # 401 too: a block whose lines run out of order asks the check first, and what a caller then gets is checked below
-            URL.update({"caddy-main": f"http://127.0.0.1:{ca_port}/mcp", "caddy-side": f"http://127.0.0.1:{cb_port}/mcp"})
+            URL.update({"caddy-main": f"http://127.0.0.1:{ca_port}/mcp", "caddy-barn": f"http://127.0.0.1:{cb_port}/mcp"})
         PROCS.extend(procs.values())
         try:
             for p in PROCS:

@@ -68,9 +68,9 @@ IFILE = secret_file("identity.key", IDENTITY)
 MEMBERS = T / "members.json"
 KEY_A, KEY_B, KEY_D, KEY_E = "alice@example.invalid", "bob@example.invalid", "dana", "café@example.invalid"
 MEMBER_RECORDS = {
-    KEY_A: {"boards": ["main", "side"], "emails": ["alice@example.invalid", "Alice.Alt@Example.Invalid"]},         # one person, two addresses (one written in mixed case)
+    KEY_A: {"boards": ["main", "barn"], "emails": ["alice@example.invalid", "Alice.Alt@Example.Invalid"]},         # one person, two addresses (one written in mixed case)
     KEY_D: {"boards": ["main"], "aliases": ["DD"], "emails": ["dana.one@example.invalid", "dana.two@example.invalid"]},     # a member named by a plain name
-    KEY_B: ["side"],                                                                                                 # the older list form: the key is the one address
+    KEY_B: ["barn"],                                                                                                 # the older list form: the key is the one address
     KEY_E: {"boards": ["main"], "emails": ["cafe.person@example.invalid"]},                                          # a key that cannot be a header value
 }
 MEMBERS.write_text(json.dumps(MEMBER_RECORDS))
@@ -292,7 +292,7 @@ async def answer_part(board):
             x = await r.get(tok("alice"), scheme=scheme)
             check(f"answer: the scheme word is read without regard to case ({scheme})", x.status_code == 200 and who(x) == KEY_A, (x.status_code, who(x)))
         # a person removed from the members file is passed on as an address (the file is read at each request, the cache or not)
-        MEMBERS.write_text(json.dumps({KEY_B: ["side"]}))
+        MEMBERS.write_text(json.dumps({KEY_B: ["barn"]}))
         x = await r.get(tok("alice"))
         check("answer: the members file is read at each request: a member taken out of it (and cached) is passed on as her address", x.status_code == 200 and who(x) == "alice@example.invalid", (x.status_code, who(x)))
         MEMBERS.write_text(json.dumps({KEY_A: {"boards": ["main"], "emails": ["alice@example.invalid"]}}))
@@ -319,25 +319,25 @@ async def answer_part(board):
         MEMBERS.write_text(json.dumps({old: {"boards": ["main"], "emails": [old, "pat@new.example.invalid"]}}))
         x = await r.get(tok("pat-old"))
         check("membership: ... that refusal is not remembered: with the address among her emails the next request is hers", x.status_code == 200 and who(x) == old, (x.status_code, who(x)))
-        MEMBERS.write_text(json.dumps({"Quinn@Example.Invalid": {"boards": ["main"], "emails": ["quinn@new.example.invalid"]}, "quinn@example.invalid": ["side"]}))
+        MEMBERS.write_text(json.dumps({"Quinn@Example.Invalid": {"boards": ["main"], "emails": ["quinn@new.example.invalid"]}, "quinn@example.invalid": ["barn"]}))
         board.accept(tok("quinn"), "quinn@example.invalid")
         x = await r.get(tok("quinn"))
         check("membership: an address written as a key that is dropped as another key's other case is 403 too (the front door still looks it up)", x.status_code == 403 and who(x) is None, (x.status_code, dict(x.headers)))
         # keys a surrounding space apart are one member to the records (the first entry) and one key to the front door's own reader (the last entry)
         board.accept(tok("twice"), "dana.one@example.invalid")
-        for label, listing in (("an object each", {"dana": {"boards": ["main"], "emails": ["dana.one@example.invalid"]}, "dana ": {"boards": ["side"], "emails": ["other@example.invalid"]}}),
-                               ("the first entry on no board", {"dana": {"boards": [], "emails": ["dana.one@example.invalid"]}, " dana": ["side"]}),
-                               ("a key that is the address", {"dana.one@example.invalid": ["main"], "dana.one@example.invalid ": ["main", "side"]})):
+        for label, listing in (("an object each", {"dana": {"boards": ["main"], "emails": ["dana.one@example.invalid"]}, "dana ": {"boards": ["barn"], "emails": ["other@example.invalid"]}}),
+                               ("the first entry on no board", {"dana": {"boards": [], "emails": ["dana.one@example.invalid"]}, " dana": ["barn"]}),
+                               ("a key that is the address", {"dana.one@example.invalid": ["main"], "dana.one@example.invalid ": ["main", "barn"]})):
             MEMBERS.write_text(json.dumps(listing))
             before = len(LOGS)
             x = await r.get(tok("twice"))
             check(f"membership: a member listed twice with different boards ({label}) is 503 with no identity: the front door would give the other entry's boards",
                   x.status_code == 503 and who(x) is None and "www-authenticate" not in x.headers and any("more than once with different boards" in l for l in LOGS[before:])
                   and not any("dana" in l for l in LOGS[before:]), (x.status_code, who(x), LOGS[before:]))
-        MEMBERS.write_text(json.dumps({"dana": {"boards": ["main", "side"], "emails": ["dana.one@example.invalid"]}, "dana ": ["side", "main"]}))
+        MEMBERS.write_text(json.dumps({"dana": {"boards": ["main", "barn"], "emails": ["dana.one@example.invalid"]}, "dana ": ["barn", "main"]}))
         x = await r.get(tok("twice"))
         check("membership: ... listed twice with the same boards in another order, the member is answered", x.status_code == 200 and who(x) == "dana", (x.status_code, who(x)))
-        MEMBERS.write_text(json.dumps({"Dana Lee": {"boards": ["main"], "emails": ["dana.one@example.invalid"]}, "dana  lee": {"boards": ["side"], "emails": ["other@example.invalid"]}}))
+        MEMBERS.write_text(json.dumps({"Dana Lee": {"boards": ["main"], "emails": ["dana.one@example.invalid"]}, "dana  lee": {"boards": ["barn"], "emails": ["other@example.invalid"]}}))
         x = await r.get(tok("twice"))
         board.accept(tok("twice-other"), "other@example.invalid")
         y = await r.get(tok("twice-other"))

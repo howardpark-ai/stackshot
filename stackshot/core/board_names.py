@@ -37,7 +37,10 @@ SLUG = re.compile(NAME)
 
 # The first path segment of the routes of the board's server (its pages, its client API, its sign-in and OAuth routes, its static files), of the
 # front door and of the edge in front of them, and the words kept for what comes next. Lower-case, as names compare.
-RESERVED = frozenset({
+# The first segments of the sessions manager's pages at the root of the address ([sessions_proxy] chat_at_root; `chat`, `s` and `new` are below). Reserved as names whether the switch is on or off;
+# the address check (web/app.py BoardAddress) counts them as routes only while it is on.
+CHAT_ROOT_PAGES = frozenset({"overview", "machines", "usage", "lane", "jobs", "find", "side", "harness", "board"})
+RESERVED = CHAT_ROOT_PAGES | frozenset({
     # the board's pages and API
     "items", "canvas", "mockup", "client", "files", "search", "closed", "projects", "runners", "audits", "audit", "for-you", "landed", "prefs",
     "routing", "frontdoor", "static", "fonts", "favicon.svg", "manifest.webmanifest", "apple-touch-icon.png", "answer-tokens", "colors", "index.html",
