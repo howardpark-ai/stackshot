@@ -206,7 +206,8 @@ def _kst(t: float) -> str:
 
 
 def vars_html(snap: dict[str, Any]) -> str:
-    """The router's four variables per repo, read live (runners.py vars_live): the value and when it was set, "not set" for one that does not exist, the error class for a read that failed."""
+    """The router's four variables per repo, read live (runners.py vars_live): the value and when it was set, "not set" for one that does not exist, the error class for a read that failed.
+    A phone stacks each repo's cells under its name (_CSS), where `data-var` names each one in place of the column head."""
     live = snap.get("vars") or {}
     if not live:
         return ""
@@ -216,13 +217,14 @@ def vars_html(snap: dict[str, Any]) -> str:
         cells = []
         for n in names:
             a = row.get(n) or {}
+            var = f'data-var="{_e(n)}"'
             if not a.get("ok"):
-                cells.append(f'<td class="rverr">{_e(_i18n.t("runners.vars.error", cls=a.get("error") or "unknown"))}</td>')
+                cells.append(f'<td class="rverr" {var}>{_e(_i18n.t("runners.vars.error", cls=a.get("error") or "unknown"))}</td>')
             elif not a.get("set"):
-                cells.append(f'<td class="rvnone">{_e(_i18n.t("runners.vars.not_set"))}</td>')
+                cells.append(f'<td class="rvnone" {var}>{_e(_i18n.t("runners.vars.not_set"))}</td>')
             else:
                 when = _i18n.t("runners.vars.set_at", at=_kst(a["changed"])) if a.get("changed") else ""
-                cells.append(f'<td><span class="rlab">{_e(a.get("value") or "")}</span><br><span class="sub">{_e(when)}</span></td>')
+                cells.append(f'<td {var}><span class="rlab">{_e(a.get("value") or "")}</span><br><span class="sub">{_e(when)}</span></td>')
         body.append(f'<tr><th scope="row">{_e(repo)}</th>{"".join(cells)}</tr>')
     cols = "".join(f'<th scope="col">{_e(n)}</th>' for n in names)
     return (f'<h2>{_e(_i18n.t("runners.vars.heading"))}</h2>'
@@ -345,7 +347,8 @@ tr.isoff td{opacity:.6}#rn-body[data-stale]{opacity:.55}.rstale,.rstale-js{color
 .rwhy,.rjob,.rnone{color:var(--mut)}.rlost{color:var(--warn);font-weight:600}.rjob a{color:var(--acc)}.rnone{font-style:italic}.rerr{color:var(--p1);font-weight:600}.rasof{margin:2px 0 0}
 #rn-result{margin:8px 0 0;white-space:pre-line;min-height:0}#rn-result.ok{color:var(--ok);font-weight:600}#rn-result.err{color:var(--p1);font-weight:600}
 @media(max-width:600px){.rrec th,.rrec td{padding:5px 6px;font-size:13px}.rcards{grid-template-columns:repeat(3,minmax(0,1fr))}.rtab,.rtab thead,.rtab tbody,.rtab tr,.rtab th,.rtab td{display:block}.rtab thead,.rtab colgroup{display:none}
-.rtab tbody th{border-bottom:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}.mstate{margin:0}.rtab tbody th form.mact{margin:0 0 0 auto}}
+.rtab tbody th{border-bottom:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}.mstate{margin:0}.rtab tbody th form.mact{margin:0 0 0 auto}
+.rvars,.rvars thead,.rvars tbody,.rvars tr,.rvars th,.rvars td{display:block}.rvars thead{display:none}.rvars tr{margin:0 0 8px}.rvars td{border-top:0;overflow-wrap:anywhere}.rvars td::before{content:attr(data-var);display:block;font-size:12px;font-weight:600;color:var(--mut)}}
 """
 _JS = """<script>(function(){var box=document.getElementById('rn-body'),note=document.getElementById('rn-note'),res=document.getElementById('rn-result'),TZ=%s,last=+box.getAttribute('data-ts')||0,busy=false,quick=0,gone=false,shown=null;
 function hm(t){try{return new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:TZ}).format(new Date(t*1000))}catch(e){return new Date(t*1000).toTimeString().slice(0,5)}}
