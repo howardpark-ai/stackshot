@@ -831,7 +831,7 @@ Two real boards (this board and a second in its boards_dir). The second board's 
   4  refusals     an unknown agent (404), a project that does not exist (404, source or target), a target that already lists the name (409), a name a third board lists (409), an agent a board field names (409),
                   a non-form web call (403): each writes nothing
   5  second write the source step fails after the target was written: the target's add is taken back and the error says nothing changed; when the undo fails too the error says the name is on BOTH boards, with the commands
-  6  by hand      every command a move prints runs as printed and writes only what it says; a move on a copy of the store (--store) writes no live record
+  6  by hand      every command a move prints runs as printed and writes only what it says; a move to another board on a copy of the store (--store) writes nothing live and prints no command that would
 
     tests/run-suite agent_views        -> exit 0 / 1"""
     import json, os, re, shutil, sys, pathlib, logging
@@ -1023,8 +1023,8 @@ Two real boards (this board and a second in its boards_dir). The second board's 
         return re.findall(r"`(project\.py [^`]*)`", text)
     def by_hand(cmd):          # as a reader runs it: from another folder, on a box whose default board is neither side
         return subprocess.run([sys.executable, "-m", "stackshot.tools.project", *shlex.split(cmd)[1:]], capture_output=True, text=True, cwd=str(T), timeout=300, env=dict(os.environ, STACKSHOT_CONFIG=THIRDCFG, PYTHONPATH=STACK))
-    def moved_alone(key, agent):          # a project of this board with this one agent on it
-        PID[key] = (MAINSTORE, pv.create(key, "home", io=None)["project"]); pv.agent_add(key, agent, False, "late")
+    def moved_alone(key, agent):          # a project of this board, with a page, with this one agent on it
+        PID[key] = (MAINSTORE, pv.create(key, "home", f"projects/{key}", make_page=True)["project"]); pv.agent_add(key, agent, False, "late")
     SOLO = "home-solo-late"; moved_alone("home-solo", SOLO)
     kept = (RECORD.read_bytes(), DREC.read_bytes(), TREC.read_bytes())
     def restore():
@@ -1070,19 +1070,43 @@ Two real boards (this board and a second in its boards_dir). The second board's 
     check("6: a board field names the agent: the printed commands run as written and take both fields off", st == 409 and len(cmds) == 2 and all(d.returncode == 0 for d in done) and not {"front", "front_agent"} & set(fields), (st, msg, fields, [d.stderr[-200:] for d in done]))
     restore()
 
-    # a move rehearsed on a copy of the store writes no board's live record
-    copy = T / "copy of store"; shutil.copytree(MAINSTORE, copy)
+    # a move rehearsed on a copy of the store writes nothing live: not the move, and no command it prints
+    PAGE, ROSTER = main / "brain/projects/home-solo.md", main / "state/roster.json"
+    check("6: setup: the source project has a page that lists the agent", PAGE.exists() and SOLO in PAGE.read_text(encoding="utf-8"), PAGE)
+    pr._roster_sync_safe()
+    def live():
+        return (*snap(), PAGE.read_bytes(), ROSTER.read_bytes())
     mv = [sys.executable, "-m", "stackshot.tools.project", "--store", "copy of store", "agent-move", SOLO, "--from", "home-solo", "--to", "home-dev", "--to-board", DEVCFG]
-    x = subprocess.run(mv, capture_output=True, text=True, cwd=str(T), timeout=300, env=dict(os.environ, PYTHONPATH=STACK))
-    check("6: --store COPY agent-move to another board without --dry-run is refused and writes neither record, the copy included", x.returncode == 1 and "--dry-run" in x.stderr and snap() == kept and SOLO in (copy / RECORD.name).read_text(encoding="utf-8"), (x.returncode, x.stdout[-300:], x.stderr[-300:]))
-    restore()
-    x = subprocess.run(mv[:5] + ["--dry-run"] + mv[5:], capture_output=True, text=True, cwd=str(T), timeout=300, env=dict(os.environ, PYTHONPATH=STACK))
-    check("6: with --dry-run the same move is planned", x.returncode == 0 and snap() == kept, (x.returncode, x.stderr[-300:]))
-    cmds = printed(x.stdout)
-    y = subprocess.run([sys.executable, "-m", "stackshot.tools.project", *shlex.split(cmds[0])[1:]], capture_output=True, text=True, cwd=STACK, timeout=300, env=dict(os.environ)) if cmds else None
-    copied = json.loads((copy / RECORD.name).read_text(encoding="utf-8"))["projects"][PID["home-solo"][1]].get("status")
-    check("6: the command a rehearsal prints acts on the copy, never on the live record", y is not None and y.returncode == 0 and copied == "archived" and snap() == kept, (cmds, copied, y and y.stderr[-300:]))
-    restore()
+    def rehearse(label, dry, setup=lambda: None):          # on a fresh copy; every command it prints is run as a reader would
+        setup()
+        copy = T / "copy of store"; shutil.rmtree(copy, ignore_errors=True); shutil.copytree(MAINSTORE, copy)
+        before = live()
+        x = subprocess.run(mv[:5] + (["--dry-run"] if dry else []) + mv[5:], capture_output=True, text=True, cwd=str(T), timeout=300, env=dict(os.environ, PYTHONPATH=STACK))
+        cmds = printed(x.stdout + x.stderr)
+        ran_ = [by_hand(c) for c in cmds]
+        check(f"6: {label}: the rehearsal and every command it prints write nothing live", live() == before, (cmds, [y.stderr[-200:] for y in ran_], [a != b for a, b in zip(live(), before)]))
+        return x, cmds, ran_
+    held = (PAGE.read_bytes(), ROSTER.read_bytes())
+    def put_back():
+        restore(); PAGE.write_bytes(held[0]); ROSTER.write_bytes(held[1])
+
+    x, cmds, _ = rehearse("a source left with no agent", True)
+    check("6: with --dry-run the move to another board is planned, and archiving is named with no command", x.returncode == 0 and not cmds and "`archive projects/home-solo`" in x.stdout, (x.returncode, cmds, x.stdout[-500:], x.stderr[-300:]))
+    put_back()
+    x, cmds, _ = rehearse("half way", True, lambda: cli(DEVCFG, "agent-add", "home-dev", SOLO, "--back", "--mandate=late"))
+    check("6: the half-way refusal on a copy names the step with no command", x.returncode == 1 and not cmds and "`agent-retire projects/home-solo " in x.stderr and "--no-archive`" in x.stderr, (x.returncode, cmds, x.stderr[-500:]))
+    put_back()
+    def name_front():
+        cli(str(main / "stackshot.toml"), "board-set", "front", SOLO); pr._roster_sync_safe()
+    x, cmds, _ = rehearse("a board field names the agent", True, name_front)
+    check("6: the board-field refusal on a copy names the step with no command", x.returncode == 1 and not cmds and "`board-set front" in x.stderr, (x.returncode, cmds, x.stderr[-500:]))
+    put_back()
+
+    x, cmds, ran_ = rehearse("without --dry-run", False)
+    copied = (T / "copy of store" / RECORD.name).read_text(encoding="utf-8")
+    check("6: --store COPY agent-move to another board without --dry-run is refused and the copy is unwritten too", x.returncode == 1 and SOLO in copied, (x.returncode, x.stderr[-300:]))
+    check("6: the command that refusal prints runs as written and plans the move", len(cmds) == 1 and ran_[0].returncode == 0 and "dry run: nothing was written" in ran_[0].stdout, (cmds, x.stderr[-500:], [(y.returncode, y.stderr[-300:]) for y in ran_]))
+    put_back()
 
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.stdout.flush(); os._exit(1 if fails else 0)
