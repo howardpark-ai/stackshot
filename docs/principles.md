@@ -56,7 +56,7 @@ Test: client_ko_scenario, korean_reads_scenario, translate_scenario
 
 ## SS-09 An agent belongs to one board
 
-An agent of a shared board belongs to exactly one board. Only the personal board's user agent acts across boards.
+An agent of a shared board belongs to exactly one board and writes only on it; a note for another board goes as a `message` to that board's agents. Only the personal board's user agent acts across boards.
 Why: it is the board-boundary rule the owner set.
 Test: no test yet
 
