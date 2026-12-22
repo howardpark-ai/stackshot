@@ -17,7 +17,6 @@ import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
 from stackshot.registry import connect as _connect
 from stackshot.registry import store as _store
@@ -109,7 +108,7 @@ def own_board() -> str | None:
     name = _cfg.get("behind_frontdoor", "board_name")
     if isinstance(name, str) and name.strip():
         return name.strip()
-    return _boards.MAIN if isinstance(_cfg.get("frontdoor"), dict) else None
+    return "main" if isinstance(_cfg.get("frontdoor"), dict) else None
 
 
 def sync_board(conn, board: str, entries: Callable[[], dict]) -> list[str]:
