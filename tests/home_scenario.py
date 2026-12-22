@@ -709,9 +709,9 @@ check("home answer: the page stays where it was sent from: scrollY saved in sess
       and "role" in _hj and _hj.index("sessionStorage.removeItem(SK)") < _hj.index("window.scrollTo(0,Y)") and h.count("<script>" + _hj + "</script>") == 1, _hj)
 check("home answer: the label prefix for an issue-numbered id is the board's own naming, not a literal in the script", f'<div id="sent-notes" hidden data-hash="{render.shown("g1")[:-1]}" data-notes=' in h and "board#" not in _hj and "data-hash" in _hj)
 _sk = render._SENDKEY_JS
-check("keys: the home page carries the key script once: a delegated keydown on the document, for the answer and comment boxes, Enter sends on a fine pointer with hover, Shift+Enter is a new line, Ctrl or Cmd always sends, a touch screen's Enter is a new line, never during an IME composition, a disabled button is left alone",
+check("keys: the home page carries the key script once: a delegated keydown on the document, for the answer and comment boxes, Enter sends on a fine pointer with hover, Shift+Enter is a new line, Ctrl or Cmd always sends, a touch screen's Enter is a new line, never during an IME composition, a disabled button sends nothing and says why",
       h.count(_sk) == 1 and "document.addEventListener('keydown'" in _sk and "e.ctrlKey||e.metaKey" in _sk and "e.key!=='Enter'" in _sk and "e.isComposing" in _sk and "e.keyCode===229" in _sk and "(pointer: coarse) and (hover: none)" in _sk
-      and "form.ianswer textarea,form.hanswer textarea" in _sk and "if(!b||b.disabled)return" in _sk and "requestSubmit(b)" in _sk and "button[name=act][value=done]" not in _sk and "f.querySelector('button[name=act]')" in _sk
+      and "form.ianswer textarea,form.hanswer textarea" in _sk and "if(!b)return;if(b.disabled){if(window.ssSend)ssSend.off(f,b);return}" in _sk and "requestSubmit(b)" in _sk and "button[name=act][value=done]" not in _sk and "f.querySelector('button[name=act]')" in _sk
       and "placeholder" not in _sk and "SST" not in _sk and "title" not in _sk, _sk)
 _nt = re.search(r'<div id="sent-notes" hidden data-hash="[^"]*" data-notes="([^"]*)">', h)
 _notes = json.loads(_html.unescape(_nt.group(1))) if _nt else {}

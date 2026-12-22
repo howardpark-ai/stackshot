@@ -945,7 +945,7 @@
   "wait.anchor_none": "an anchor (none recorded)",
   "wait.more": "+{n} more",
   "js.answer.nothing_sent": "Nothing sent: {why}",
-  "js.send.empty": "Pick an option or write a note first.",
+  "js.send.empty": "Choose an option or write a note first.",
   "js.send.no_note": "Write a note first.",
   "js.send.uploading": "Your file is still uploading.",
   "js.send.busy": "Still sending. Wait a moment.",
