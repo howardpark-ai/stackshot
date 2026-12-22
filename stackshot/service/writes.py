@@ -172,14 +172,16 @@ def install(steps: Steps) -> None:
 
 def record_mover_write(item: dict[str, Any], before: dict[str, Any] | None, sender: str, author: tuple[str, str] | None) -> None:
     """Stamp `mover_wrote_at` when this write is by someone an audit finding on the item is addressed to: the audit's pr-ended check takes it as the answer (audit/pr_ended.py). `sender` is who the caller
-    said it is, never a writer the server filled in; it counts when it is a member, or the session that moved the item before this write or moves it after (a write that takes the item over), or, on an
-    item a member moves, the project's -main agent (his findings go there: audit_run.recipient). `author` is a member's answer on the board or by mail. A script's label and another session match none.
+    said it is, never a writer the server filled in; it counts when it is a member's name (not an alias: the update and confirm tools refuse the names only, so an alias may be a session's), or the session that moved the item before this write or moves it after (a write that takes the item over), or, on an
+    item a member moves, the project's -main agent (his findings go there: audit_run.recipient). `author` is a member's answer on the board; the server's own tick from a sent mail ("mail") is not one. A script's label and another session match none.
     Unlike `written_by`, a later write by someone else leaves the stamp standing."""
     try:
-        own = author is not None and author[1] in ("board", "mail")
+        own = author is not None and author[1] == "board"
         if not own and sender:
-            own = _members.is_member(sender)
-            if not own:
+            person = _members.person_of(sender)
+            if person:
+                own = " ".join(sender.split()).casefold() == " ".join(person.name.split()).casefold()
+            else:
                 from stackshot.service import handoff as _handoff  # noqa: PLC0415
                 movers = [_model.raw_mover(x) for x in (before, item) if x]
                 own = any(_handoff.ho_same(sender, m) for m in movers)
