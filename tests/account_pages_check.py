@@ -12,6 +12,9 @@ folder, no live store, no network) and served from a loopback server that answer
   - on Runners, draws each running job's name on one line (a ref too long for the phone is cut off, not wrapped);
   - on Runners, at 1280 px draws each machine's runners (our machine's and the GitHub-hosted row's) in two columns, read down the first then the second, and at 390 px in one; no two
     runners overlap and no name is cut at 1280 px (but for the ref of an unknown shape); the GitHub-hosted jobs are a row of the machines' table;
+  - on Runners, with router variables and recent jobs as long as the real ones: the page is no wider than the viewport set here (not `innerWidth`, which mobile emulation may widen with the content), the router
+    variables, recent jobs and machines tables each lie inside it, each repo name of the router variables reads on one line, and each value and set-time lies inside its cell and the viewport, with its variable
+    named by the column head or, where that is hidden, in the cell;
   - as the board's owner sees them, with the panel button alone in the header (no Sessions icon; the theme, language, log-out and notification controls are in the sala app account popup), at 390 px the title keeps room to read: its link is at least 96 px wide, on one line, whole,
     clear of the icon, the panel button keeps its 44 px touch size, and the page does not scroll sideways.
 
@@ -112,9 +115,16 @@ def _hj(name, pr, **k):
     return {"pr": pr, "full": "o/salamander", "branch": "b", "url": "", "job": name, "shard": "", "started": time.time() - 500, **k}
 HOSTED = {"salamander": {"repo": "salamander", "owner": "o", "private": False, "plan": "free", "limit": {"n": 20, "running": 4, "plan": "free"}, "minutes": {"used": 166902, "included": None, "total": None, "late": False, "at": 0, "read": True},
                          "jobs": {"at": 0, "late": False, "skipped": 0, "running": [_hj(f"web-shard ({i})", 1083) for i in range(1, 5)], "queued": [_hj("suites", 1094, created=time.time() - 40)]}}}
+SET = 1797961200.0      # the time each router variable was set: the page says it in Korea time, "set Wed Dec 23rd 02:40 KST"
+def _var(value):
+    return {"ok": True, "set": True, "value": value, "changed": SET}
+VARS = {repo: {"HEAVY_RUNNER": _var("ubuntu-latest"), "LIGHT_RUNNER": _var("ubuntu-latest"), "QUEUE_RUNNER": _var("self-hosted, queue"), "WEB_RUNNER": _var("ubuntu-latest")} for repo in ("stackshot", "salamander")}
+_runners.vars_view = lambda: VARS
+_side = {"jobs": 128, "median": 5400.0, "longest": 93780.0, "started": 120, "waiting": 8, "waiting_longest": 5400.0}
+RECENT = {repo: {"ok": True, "runs": 50, "at": now, "skipped": 0, "local": dict(_side), "hosted": dict(_side)} for repo in VARS}
 _runners.serve = lambda: {"hosted": HOSTED, "ts": time.time(), "runners": [{"name": "r1", "box": "box-a", "repo": "o/r", "state": "idle", "disabled": False, "kind": "", "reason": "", "job": None},
                                                        _busy("r2", f"gh-readonly-queue/main/pr-705-{SHA}"), _busy("r3", LONG_REF), _idle("r4"), _idle("r5"), _idle("r6")], "failed": [], "errors": {},
-                          "switch": {"box-a": {"ok": True, "mode": "on"}}, "route": {}, "recent": {}}
+                          "switch": {"box-a": {"ok": True, "mode": "on"}}, "route": {}, "recent": RECENT}
 
 PAGES = {}
 ACCOUNT = ("/runners", "/audits")      # the pages of the account: no board's counts, chips or search
@@ -179,6 +189,17 @@ AGE = """() => {
 }"""
 JOBS = """() => Array.from(document.querySelectorAll('.rtab tbody tr:not(.rhrow) .rjob')).map(j => { const w = j.querySelector('.rwhat'), t = j.querySelector('.rtail').getBoundingClientRect();
   return {text: w.textContent, h: j.getBoundingClientRect().height, line: parseFloat(getComputedStyle(j.closest('li')).lineHeight), cut: w.scrollWidth > w.clientWidth, right: t.right, tail: t.width, vw: document.documentElement.clientWidth}; })"""
+TABLES = """() => {
+  const box = e => { const r = e.getBoundingClientRect(); return {l: r.left, r: r.right, t: Math.round(r.top)}; };
+  const lines = e => { const range = document.createRange(); range.selectNodeContents(e); return new Set(Array.from(range.getClientRects()).map(r => Math.round(r.top))).size; };
+  const shown = e => !!e && e.getClientRects().length > 0;
+  const vars = document.querySelector('table.rvars'), head = vars && vars.querySelector('thead');
+  return {sw: document.documentElement.scrollWidth,
+    tables: Array.from(document.querySelectorAll('#rn-body table')).map(t => ({cls: t.className, ...box(t)})),
+    headed: shown(head),
+    cols: head ? Array.from(head.querySelectorAll('th')).slice(1).map(e => e.textContent) : [],
+    rows: vars ? Array.from(vars.querySelectorAll('tbody tr')).map(tr => ({repo: tr.querySelector('th').textContent, lines: lines(tr.querySelector('th')), top: box(tr.querySelector('th')).t,
+      cells: Array.from(tr.querySelectorAll('td')).map(td => ({text: td.innerText, label: getComputedStyle(td, '::before').content, over: td.scrollWidth > td.clientWidth + 1, ...box(td)}))})) : []}; }"""
 COLS = """() => Array.from(document.querySelectorAll('.rtab tbody tr')).map(tr => ({hosted: tr.classList.contains('rhrow'),
   items: Array.from(tr.querySelectorAll('.rl > li')).map(li => { const r = li.getBoundingClientRect(), cell = li.closest('td').getBoundingClientRect();
     return {l: Math.round(r.left), t: r.top, b: r.bottom, out: r.right > cell.right + 1,
@@ -242,6 +263,20 @@ try:
                                 check(f"{label}: {who}: two columns, read down the first then the second", len(lefts) == 2 and it[:len(first)] == first and len(first) == (len(it) + 1) // 2, it)
                                 check(f"{label}: {who}: no name cut", not any(i["cut"] for i in it), it)
                             check(f"{label}: {who}: no runner overlaps another or leaves its cell", not any(i["out"] for i in it) and all(a["b"] <= b["t"] + 1 for a, b in zip(it, it[1:]) if a["l"] == b["l"]), it)
+                        tv = pg.evaluate(TABLES)
+                        check(f"{label}: the whole page is no wider than the viewport ({tv['sw']} px in {width})", tv["sw"] <= width, tv["tables"])
+                        check(f"{label}: the router variables, recent jobs and machines tables are drawn", [t["cls"] for t in tv["tables"]] == ["rrec rvars", "rrec", "rtab"], tv["tables"])
+                        for t in tv["tables"]:
+                            check(f"{label}: the table {t['cls']!r} lies inside the viewport", t["l"] >= 0 and t["r"] <= width + 0.5, t)
+                        check(f"{label}: the router variables have a row for each repo", [r["repo"] for r in tv["rows"]] == list(VARS), tv["rows"])
+                        check(f"{label}: each repo name of the router variables reads on one line", bool(tv["rows"]) and all(r["lines"] == 1 for r in tv["rows"]), [(r["repo"], r["lines"]) for r in tv["rows"]])
+                        for r in tv["rows"]:
+                            want = [v["value"] for v in VARS.get(r["repo"], {}).values()]
+                            check(f"{label}: {r['repo']}: every variable's value and set-time are there", len(r["cells"]) == 4 and all(v in c["text"] and "set Wed Dec 23rd 02:40 KST" in " ".join(c["text"].split()) for v, c in zip(want, r["cells"])), r["cells"])
+                            check(f"{label}: {r['repo']}: every value and set-time lies inside its cell and the viewport", all(c["l"] >= 0 and c["r"] <= width + 0.5 and not c["over"] for c in r["cells"]), r["cells"])
+                            check(f"{label}: {r['repo']}: each value's variable is named, by its column head or in its cell", len(tv["cols"]) == 4 and (tv["headed"] or all(n in c["label"] for n, c in zip(tv["cols"], r["cells"]))), (tv["headed"], r["cells"]))
+                            if not phone:
+                                check(f"{label}: {r['repo']}: the variables stay one row of the table", tv["headed"] and all(c["t"] == r["top"] for c in r["cells"]), r)
                         jobs = pg.evaluate(JOBS)
                         check(f"{label}: each running job's name stands on one line, its time inside the window", len(jobs) == 2 and all(j["h"] < 1.5 * j["line"] and j["tail"] > 0 and j["right"] <= j["vw"] for j in jobs), jobs)
                         check(f"{label}: the merge queue job reads short and whole", bool(jobs) and jobs[0]["text"] == "salamander · PR 705 merge queue / tests" and not jobs[0]["cut"], jobs)
