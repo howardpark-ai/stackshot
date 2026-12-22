@@ -35,6 +35,7 @@ from stackshot.web.auth import admin as _admin
 from stackshot.web.routes import app_passthrough as _app_passthrough
 from stackshot.web.routes import app_root_calls as _app_root_calls
 from stackshot.web import app_root_session as _app_root_session
+from stackshot.web.routes import sessions_proxy as _sessions_proxy
 from stackshot.web.auth.signin import _APP_ICON_DIR, _APP_ICONS, _FONT_PATH, _UI_PUBLIC, _ui_guard
 from stackshot.web.ui import item_words as _item_words, under
 from stackshot.web.board_home import _BOARD_GEN_LOCK, _board_home_changed, _board_home_slot, _hold_enter, _hold_leave, use_viewer as _use_viewer, viewer as _viewer
@@ -476,7 +477,8 @@ async def site_file(request: Request):
 
 
 async def _root(request: Request):
-    return _app_root_session.chat_start(request) or await _my_boards.root(request)      # the sala app's cold start goes to its chat page (web/app_root_session.py chat_start); every other request is the root as ever
+    # the sala app's cold start goes to its chat page (web/app_root_session.py chat_start); with [sessions_proxy] chat_at_root an owner's plain visit does too (sessions_proxy.chat_first); every other request is the root as ever
+    return _app_root_session.chat_start(request) or await _sessions_proxy.chat_first(request) or await _my_boards.root(request)
 
 
 def register(mcp, *, contact_label) -> None:

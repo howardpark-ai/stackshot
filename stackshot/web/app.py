@@ -283,7 +283,8 @@ class BoardAddress:
     def _root_segment(first: str) -> bool:
         """True for a first segment that is no board's address: a route of the server (RESERVED), a configured page directory, or a file-like name (a board's name has no dot)."""
         from stackshot.core import board_names as _bn
-        if first in _bn.RESERVED or first in {d.split("/", 1)[0].lower() for d in _cfg.page_dirs()}:
+        reserved = _bn.RESERVED if _routes_sessions_proxy.chat_at_root() else _bn.RESERVED - _bn.CHAT_ROOT_PAGES
+        if first in reserved or first in {d.split("/", 1)[0].lower() for d in _cfg.page_dirs()}:
             return True
         return "." in first and first not in (".", "..")
 
