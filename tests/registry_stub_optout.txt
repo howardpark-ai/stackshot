@@ -22,3 +22,4 @@ front_role               calls the registry chain's own functions
 router_sub_page_agents   calls the registry chain's own functions
 agent_rename             renames an agent across two projects: the project record's names are the subject
 anchor_lookups           the roster fallback reads the record the real registry lays
+front_behind_door        section 8 builds the real registry with record entries laid over it

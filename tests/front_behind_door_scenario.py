@@ -12,9 +12,10 @@ Covers:
   5. A front agent that keeps its own project is not put above itself: a hand-off to it stays unclocked.
   6. The passes that write a mover themselves, past the write door: the hand-over of an item whose mover is gone, the return of a hand-off nobody took to its sender, a reroute by the board health check.
   7. A setting that names the front agent (`[fleet] operator_session`, `[audit] main`), the delivery script's own door, and the router while the back session is gone: what is for the front agent waits for the back session.
+  8. The page registry is built with project-record entries laid over it, and the build ends, the front agent set as a name or as a page key.
 
     tests/run-suite front_behind_door   -> exit 0 / 1"""
-import contextlib, json, logging, os, pathlib, re, sys, threading, time
+import contextlib, io, json, logging, os, pathlib, re, signal, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
@@ -65,11 +66,12 @@ from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, create as _wt_create
 from stackshot.anchors import anchors
 from stackshot.audit import audit_run
-from stackshot.core import config as cfg
+from stackshot.core import config as cfg, filecache
 from stackshot.health import route as health_route, seams as health_seams
 from stackshot.fleet import sessions_registry as sr
 from stackshot.model import model
 from stackshot.projects import pages, project_verbs as pv
+from stackshot.projects import project_registry as _pr
 from stackshot.router import page_debt as router_page_debt, router, router_live
 from stackshot.service import agents, fleet_events, handoff as handoff_svc, item_open, job_alert, job_gap, messaging, page_debt, pane_recovery, telling
 from stackshot.tools import board_report
@@ -334,6 +336,30 @@ held.add(held.key_of(BACK), "person", "a person's words, held for the back sessi
 with retired(BACK): moved = [router_live.rehome_person(router.Context(), {}) for _ in range(2)]
 check("a person's line held for a back session that is gone waits for it: it is neither lost nor given to the front agent of its page", moved == [0, 0] and held.count(BACK) == 1 and not held.count(CHIEF), (moved, held.count(BACK), held.count(CHIEF)))
 held.take(BACK)
+
+# ---- 8. the registry is built with a project-record entry that changes a project's agents: each page's derived keeper is worked out INSIDE the build, so no pick on that path may build the registry again
+class Stuck(BaseException):      # not an Exception: the build's own handlers would swallow one and go on
+    pass
+def stuck(*_a):
+    raise Stuck
+def lay(ents):
+    """Give `projects/void` a builder and `projects/inn` a second agent on their entries, so the build reads those pages' keepers again."""
+    for key, agents in (("projects/void", {BUILD: {"mandate_line": "builds the void"}}), ("projects/inn", {INN: {"role": "front"}, MAIN: {"role": "front"}})):
+        mine = [e for e in ents.values() if _pr.page_key(e) == key]
+        for e in mine or [ents.setdefault("prj_0000000" + str(len(ents) % 10), {"page": key})]:
+            e["agents"] = agents
+_pr.update(lay)
+for label, agent in (("another board's front agent", FAR), ("a front agent a page lists", CHIEF), ("a front agent set as a page key", "projects/inn")):
+    front(agent); filecache.drop(); err, old = io.StringIO(), signal.signal(signal.SIGALRM, stuck)
+    signal.alarm(60)
+    try:
+        with contextlib.redirect_stderr(err): built = anchors.registry()
+    except Stuck:
+        built = {}
+    finally:
+        signal.alarm(0); signal.signal(signal.SIGALRM, old)
+    said = err.getvalue()
+    check(f"{label}: the registry is built with the record's entries laid over it, with no recursion", BUILD in (built.get("projects/void") or {}).get("back_agents", {}) and "RecursionError" not in said and "not laid over" not in said, (sorted((built.get("projects/void") or {}).get("back_agents", {})), said.count("RecursionError"), said[:300]))
 
 settle()
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
