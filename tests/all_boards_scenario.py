@@ -253,6 +253,9 @@ STATE_IDS = ["your-move", "agents-at-work", "queued-release", "waiting-list"]
 SUB = r'<details class="fold sfold hscope" data-fold="home\.([a-z-]+)\.([^"]+)"'
 
 
+DASH = chr(0x2013)
+
+
 def boards_html(page):
     """What the page draws between the header and its script: the four state sections, then the grey sections."""
     m = re.search(r'<div id="boards">(.*?)</div><script>\(function\(\)\{function go', page, re.S)
@@ -281,13 +284,18 @@ def marked(page):
 def states_of(page):
     """[(section id, count, [(board, count)])] for each state section of the page, in order."""
     out = []
-    for m in re.finditer(r'<section id="(your-move|agents-at-work|queued-release|waiting-list)"><details class="fold" data-fold="[^"]*"[^>]*><summary><h2>(.*?) <span class="count">(\d+)</span></h2></summary>(.*?)</details>(?=<span|<div|</section>)', boards_html(page), re.S):
-        out.append((m.group(1), int(m.group(3)), [(b.group(1), int(b.group(2))) for b in re.finditer(r'<summary><h3 class="iscope">(.*?) <span class="count">(\d+)</span></h3></summary>', m.group(4))]))
+    for m in re.finditer(r'<section id="(your-move|agents-at-work|queued-release|waiting-list)"><details class="fold" data-fold="[^"]*"[^>]*><summary><h2>(.*?) <span class="count">(\d+|' + DASH + r')</span></h2></summary>(.*?)</details>(?=<span|<div|</section>)', boards_html(page), re.S):
+        out.append((m.group(1), num(m.group(3)), [(b.group(1), int(b.group(2))) for b in re.finditer(r'<summary><h3 class="iscope">(.*?) <span class="count">(\d+)</span></h3></summary>', m.group(4))]))
     return out
 
 
+def num(s):
+    """A drawn count: the dash of a sum a board with no data leaves unknown reads as the 0 the other boards add up to."""
+    return 0 if s == DASH else int(s)
+
+
 def cards(page):
-    return [int(n) for n in re.findall(r'<a class="hcard[^"]*" href="[^"]*"[^>]*><b>(\d+)</b>', page)]
+    return [num(n) for n in re.findall(r'<a class="hcard[^"]*" href="[^"]*"[^>]*><b>(\d+|' + DASH + r')</b>', page)]
 
 
 def tiles(page):
@@ -359,7 +367,7 @@ try:
             home = req("/index.html", ADA).text
         finally:
             _mbx.needs_board = _was
-        shape = lambda t: re.sub(r'<span class="count">\d+</span>', '<span class="count">N</span>', t)
+        shape = lambda t: re.sub(r'<span class="count">(?:\d+|' + DASH + r')</span>', '<span class="count">N</span>', t)
         head = lambda t, sid: (re.search(rf'<section id="{sid}"><details class="fold" data-fold="{sid}"(?: open)?><summary><h2>.*?</h2></summary>', t, re.S) or [""])[0]
         check("the state headings are the home page's own, byte for byte once the count is taken out (same section id, fold key, open default, h2 and title)", all(head(page, i) and shape(head(page, i)) == shape(head(home, i)) for i in STATE_IDS), [(head(page, i)[:140], head(home, i)[:140]) for i in STATE_IDS[:1]])
         subtag = lambda t: re.sub(r'data-fold="[^"]*"|>[^<>]*? <span class="count">\d+</span>', "", (re.search(r'<details class="fold sfold hscope" data-fold="[^"]*"[^>]*><summary><h3 class="iscope">.*?</h3></summary>', t, re.S) or [""])[0])
