@@ -3,16 +3,16 @@
     uv run --extra server python -m stackshot.tools.registry_agents_backfill            DRY RUN (the default): reads the database and the boards' files, writes nothing
     uv run --extra server python -m stackshot.tools.registry_agents_backfill --apply    inserts, updates and deletes rows of `agents` in one transaction
 
-Run it under the home board's config (the front door's), which reaches every other board under [board_create] boards_dir. A row is an agent that the record of a board lists on a project
+Run it under the front door's config, the one with the [frontdoor] table, which reaches every other board under [board_create] boards_dir; any other config is refused. A row is an agent that the record of a board lists on a project
 that is not archived: its name, that board (as `boards` names it: [behind_frontdoor] board_name, else `main`, and each other board by its folder) and that project's id. The table follows the
-records, so a row no record gives is deleted; a row of a board whose config was not read is left as it is.
+records, so a row no record gives is deleted; a row of a board whose config was not read is left as it is, and a recorded name that differs only in case from such a row is a refusal.
 
 The dry run also builds each board's roster.json and roles.json twice, in memory, in a process under that board's config: once from the records alone, then with each record's agents cut to
 what the planned rows say. It compares board, project, role, front, keeper and surface of every agent, and prints how many cells differ. Nothing reads the table yet, so this is the proof
 that the rows hold what the records say.
 
 `--apply` refuses, and writes nothing, when: a board name has no `boards` row; a name is on two boards; an agent is on two projects (names are compared without case, as the table's index
-does); a board folder or record cannot be read; a cell differs; or the database has no `agents` table. Exit: 0 done (dry run, or applied), 1 refused, 2 the database or the config cannot be read.
+does); a board folder or record is missing or cannot be read; a cell differs; or the database has no `agents` table. Exit: 0 done (dry run, or applied), 1 refused, 2 the database or the config cannot be read.
 The database password is never printed.
 """
 from __future__ import annotations
@@ -60,12 +60,12 @@ class Plan:
 
 
 def record_agents(path: Path) -> list[tuple[str, str]]:
-    """(name, project id) of each agent of a project that is not archived; [] when there is no record file. `Refused` when the file cannot be read or is not valid."""
+    """(name, project id) of each agent of a project that is not archived; `Refused` when the file is missing, cannot be read or is not valid: an empty answer here would delete the board's rows."""
     from stackshot.projects import project_registry as _pr
     try:
         entries = _pr.parse(json.loads(path.read_text(encoding="utf-8")))
     except FileNotFoundError:
-        return []
+        raise Refused(f"a board has no project record ({path})") from None
     except (OSError, ValueError) as e:
         raise Refused(f"{path} cannot be read ({e})") from None
     return [(n, i) for i, e in entries.items() if e.get("status", "active") != "archived" for n in (e.get("agents") or {})]
@@ -73,8 +73,10 @@ def record_agents(path: Path) -> list[tuple[str, str]]:
 
 def sources() -> list[Source]:
     """The home board and every board of [board_create] boards_dir, each with its record's agents."""
-    if str(_cfg.get("board_create", "main_state") or "").strip() and _boards.main_state_board() is not None:
-        raise Refused("this is not the home board's config ([board_create] main_state names another board): run it under the home board's config")
+    another = str(_cfg.get("board_create", "main_state") or "").strip() and _boards.main_state_board() is not None
+    if another or not isinstance(_cfg.get("frontdoor"), dict):
+        # under a board's own config that board reads as the home one, so its rows would move and the rest be deleted
+        raise Refused("this is not the front door's config (it has no [frontdoor] table, or [board_create] main_state names another board): run it under the front door's config")
     listed, skipped = _boards.listing()
     if skipped:
         raise Refused("a board cannot be read: " + "; ".join(f"{n}: {why}" for n, why in skipped))
@@ -106,8 +108,10 @@ def plan(found: list[Source], current: dict[str, Row], boards: set[str]) -> Plan
             p.problems.append(f"a name the table cannot hold once: {said!r}")
     read = {s.board for s in found}
     for name, row in current.items():
-        if row[0] not in read and name.lower() not in held:
+        if row[0] not in read and name not in p.rows:
             p.left.append(name)
+            if name.lower() in held:
+                p.problems.append(f"a name the table cannot hold once: {held[name.lower()][0][0]} is recorded and {name} is a row of board {row[0]!r}, which was not read")
         elif name not in p.rows:
             p.delete.append(name)
     for name, row in p.rows.items():
@@ -154,7 +158,7 @@ def view(rows: dict[str, str] | None) -> dict[str, dict[str, Any]]:
 
 
 def view_of(source: Source, rows: dict[str, str] | None) -> dict[str, dict[str, Any]]:
-    """`view` in a process of its own under the board's config, whose paths are read at import. It runs read-only: a write there is refused."""
+    """`view` in a process of its own under the board's config, whose paths are read at import. It runs with STACKSHOT_READ_ONLY=1, which refuses only a write that calls readonly.guard()."""
     env = {**os.environ, "STACKSHOT_CONFIG": source.config, "STACKSHOT_READ_ONLY": "1", "PYTHONDONTWRITEBYTECODE": "1",
            "PYTHONPATH": os.pathsep.join([str(_paths.ROOT), *filter(None, [os.environ.get("PYTHONPATH")])])}
     done = subprocess.run([sys.executable, "-m", "stackshot.tools.registry_agents_backfill", "--view"], input=json.dumps(rows), capture_output=True,

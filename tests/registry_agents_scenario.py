@@ -52,7 +52,7 @@ def config_text(store, state, kind):
 HOME_STORE = T / "home-store"
 for d in (HOME_STORE, T / "home-state", T / "home"):
     d.mkdir()
-CONFIG.write_text(config_text(HOME_STORE, T / "home-state", "personal"), encoding="utf-8")
+CONFIG.write_text(config_text(HOME_STORE, T / "home-state", "personal") + "\n[frontdoor]\n", encoding="utf-8")
 os.environ["STACKSHOT_CONFIG"] = str(CONFIG)
 os.environ["HOME"] = str(T / "home")
 
@@ -137,7 +137,7 @@ try:
     check("--apply with no agents table is refused", rc == 1 and "no agents table" in err, (rc, err))
 
     # ---------------------------------------------------------------- 0005
-    prov = provision()
+    prov = provision("--through", "5")
     check("--migrate applies 0005 and the schema is 5", prov.returncode == 0 and sql("SELECT schema_version FROM registry_state") == [(5,)], (prov.stdout, prov.stderr[-300:]))
     ins = "INSERT INTO agents (name, board, project) VALUES "
     check("a board `boards` does not hold is refused", isinstance(refused(ins + "('a', 'nowhere', NULL)"), psycopg.errors.ForeignKeyViolation))
@@ -170,6 +170,10 @@ try:
     kept = rows()
 
     # ---------------------------------------------------------------- refusals
+    def restore():
+        record(HOME_STORE, HOME_RECORD); record(dev_store, DEV_RECORD)
+        run("--apply")
+
     def refuses(name, want, changed=None):
         rc, out, err = run("--apply")
         said = out + err
@@ -188,14 +192,26 @@ try:
     (dev_store / "project-record.json").write_text("{", encoding="utf-8")
     refuses("a record that cannot be read", "cannot be read")
     record(dev_store, DEV_RECORD)
+    (dev_store / "project-record.json").unlink()
+    refuses("a missing record", "has no project record")
+    restore()
+    record(HOME_STORE, {**HOME_RECORD, BETA: project({"beta-helper": {}, "Far-Main": {}})})
+    refuses("a name that differs only in case from the row of a board that was not read", "of board 'elsewhere', which was not read")
+    restore()
     os.rename(dev_store, dev_store.with_name("away"))
     refuses("a board that cannot be read", "a board cannot be read")
     os.rename(dev_store.with_name("away"), dev_store)
+    def under(path, *argv):
+        return subprocess.run([sys.executable, "-m", "stackshot.tools.registry_agents_backfill", *argv], capture_output=True, text=True, cwd=STACK,
+                              env={**ENV, "STACKSHOT_CONFIG": str(path)}, timeout=300, stdin=subprocess.DEVNULL)
+
+    done = under(BOARDS / "dev" / "stackshot.toml")
+    check("a dry run under a board's own config, which names no main_state, is refused", done.returncode == 1 and "front door's config" in done.stderr and "delete " not in done.stdout,
+          (done.returncode, done.stdout, done.stderr))
     other = T / "other.toml"
-    other.write_text(config_text(dev_store, BOARDS / "dev" / "state", "shared").replace("[board_create]\n", f'[board_create]\nmain_state = "{T / "home-state"}"\n'), encoding="utf-8")
-    done = subprocess.run([sys.executable, "-m", "stackshot.tools.registry_agents_backfill", "--apply"], capture_output=True, text=True, cwd=STACK,
-                          env={**ENV, "STACKSHOT_CONFIG": str(other)}, timeout=300, stdin=subprocess.DEVNULL)
-    check("a run under another board's config is refused", done.returncode == 1 and "home board's config" in done.stderr and rows() == kept, (done.returncode, done.stderr))
+    other.write_text(config_text(dev_store, BOARDS / "dev" / "state", "shared").replace("[board_create]\n", f'[board_create]\nmain_state = "{T / "home-state"}"\n') + "\n[frontdoor]\n", encoding="utf-8")
+    done = under(other, "--apply")
+    check("a run under a config that names another board's main_state is refused", done.returncode == 1 and "front door's config" in done.stderr and rows() == kept, (done.returncode, done.stderr))
 
     # ---------------------------------------------------------------- what runs today, beside the table
     with as_registry() as c:
@@ -204,6 +220,17 @@ try:
             store.Writer(c, 5).put_addresses({"dev": "dev-room"})
         check("the registry writer works beside the table", rows() == kept and c.execute("SELECT count(*) FROM member_boards").fetchone()[0] == 2)
         check("applying the migrations again changes nothing", rdb.apply_migrations(c) == [])
+
+    # ---------------------------------------------------------------- the documented way back
+    part = (pathlib.Path(STACK) / "docs/front-door/130-the-registry-database.md").read_text(encoding="utf-8")
+    block = part.split("**The agents table.**", 1)[1].split("**Writing.**", 1)[0]
+    back = block.split("```sql\n", 1)[1].split("```", 1)[0] if "```sql\n" in block else "SELECT 1"
+    with as_registry() as c:
+        c.execute(back)
+    check("the documented SQL takes the database back to schema 4", sql("SELECT to_regclass('public.agents') IS NULL, schema_version FROM registry_state") == [(True, 4)]
+          and sql("SELECT count(*) FROM schema_migrations WHERE version = 5") == [(0,)])
+    prov = provision("--through", "5")
+    check("and --migrate applies 0005 again", prov.returncode == 0 and sql("SELECT schema_version FROM registry_state") == [(5,)] and rows() == [], (prov.stdout, prov.stderr[-300:]))
 except SystemExit:
     raise
 except Exception as e:      # noqa: BLE001
