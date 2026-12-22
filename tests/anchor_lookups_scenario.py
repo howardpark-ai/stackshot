@@ -735,6 +735,16 @@ def part_anchor_roster():
     finally:
         RL.configure(**hooks)
 
+    real_retired = A._sr.retired
+    A._sr.retired = lambda n: n == "lab-alpha-new"
+    try:
+        got = (A.builder_of(K), autospawn.lead_of(K))
+        check("16: a lookup with no filter of its own names no retired stored builder", got == ([], ""), got)
+        got = A.background_agent(K)
+        check("16: …and a message for the background agent falls to the next one the roster lists", got == "lab-alpha-old", got)
+    finally:
+        A._sr.retired = real_retired
+
     # ---- 17. one record on disk: the registry the router tests against and the roster it takes targets from
     from stackshot.projects import project_registry as PR
     with open(PR.record_path(), "w", encoding="utf-8") as f:
