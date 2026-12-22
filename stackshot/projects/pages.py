@@ -1070,7 +1070,7 @@ def _touch_mcp_record(payload, inp, name, mixed=False):
     settle = ""
     try:                                                # the pilot (stackshot.toml [pilot]): an agent's board write on a pilot
         from stackshot.anchors import anchors as _anc                          # project is its keeper's to account for — the server charges and tells it — so this pane owes nothing
-        stew = _anc.notice_name(key)
+        stew = _anc.notice_name(key) if reads_local() else ""          # the anchors read the store's own files: the server's, or nothing to go by
         if stew and stew not in (sid, session_name(sid)):
             if not writer_owes(): return 0
             if (_anc.registry().get(key) or {}).get("role") == "agent": return 0   # a sub-page an agent keeps: that agent's, as on the server
