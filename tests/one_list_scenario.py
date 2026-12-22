@@ -221,6 +221,13 @@ try:
     g9 = _model_ids._norm_id(r9.split()[1])
     _update_svc._update(g9, next=f"{ENG}: ship the first part\n{ENG}: ship the third part", work={"text": "new line"}, sender=ENG)
     check("a status sent with a new next goes on the first step as next lists them, not the lowest number", tags(g9) == [("first", "new line")], tags(g9))
+    g10 = stale("[home] a status of another session")
+    _update_svc._update(g10, next=f"{ENG}: ship the first part\n{ENG}: ship the second part\n{ENG}: ship the third part\n{MAIN}: check the parts", mover=MAIN, needs=[ENG], check=f"item_closed {g5}", sender=ENG)
+    _update_svc._update(g10, work={"text": "main line"}, sender=MAIN)
+    _update_svc._update(g10, work={"remove": True, "agent": ENG}, sender=MAIN)
+    check("a remove naming another session clears nothing past that session's first step", tags(g10) == [("third", "old line"), ("the", "main line")], tags(g10))
+    _update_svc._update(g10, work={"remove": True}, sender=ENG)
+    check("a remove leaves another session's status", tags(g10) == [("the", "main line")], tags(g10))
 finally:
     time.time = real_time
 
