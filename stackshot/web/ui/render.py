@@ -161,7 +161,7 @@ from stackshot.anchors.anchors import hub_of as _hub_of   # the page a key belon
 # file names stay: the Cloudflare Access bypass names the icons' exact paths, which a query string keeps and a new name would
 # not. routes/board_pages.py serves a request whose ?v= is the version of the bytes it sends as immutable; any other, as before.
 # The icon and font files, their versions and addresses are the shared ones (render.py): static files at their root addresses, served once for both UIs.
-from stackshot.web.render import ICON_DIR, asset_version, ICON_V, icon_href, FONT_DIR, FONT_FILE, font_href
+from stackshot.web.render import ICON_DIR, asset_version, ICON_V, icon_href, FONT_DIR, FONT_FAMILY, FONT_SLICES, font_href
 
 
 

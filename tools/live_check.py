@@ -49,7 +49,7 @@ STATIC = (                # path, accepted content types (the part before ;)
     ("/icon-512.png", ("image/png",)),
     ("/icon-maskable-512.png", ("image/png",)),
     ("/apple-touch-icon.png", ("image/png",)),
-    ("/fonts/D2Coding-Regular.woff2", ("font/woff2", "application/font-woff2")),
+    ("/fonts/StackshotMono-latin.woff2", ("font/woff2", "application/font-woff2")),
     ("/robots.txt", ("text/plain",)),
 )
 NAV = {"Sec-Fetch-Mode": "navigate", "Accept": "text/html"}

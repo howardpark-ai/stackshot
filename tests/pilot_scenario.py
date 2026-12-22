@@ -498,14 +498,15 @@ console.log(JSON.stringify(out));
           len(_o) == 6 and _o[0] == {"moved": "https://board.example.org/search?q=a+b%26c", "stopped": True}, (_o, _r.stderr[:300]))
     check("search box in a tab and the other cases: left to the browser (a tab, no target, a POST form, another origin, a submit already cancelled)",
           len(_o) == 6 and all(x == {"moved": None, "stopped": False} for x in _o[1:5]) and _o[5] == {"moved": None, "stopped": False}, (_o, _r.stderr[:300]))
-# the code font: D2Coding, served by stackshot itself, ahead of the monospace stack on code (command blocks and inline code), the stack kept as the fallback
-_d2v = hashlib.sha256((pathlib.Path(STACK) / "fonts/D2Coding-Regular.woff2").read_bytes()).hexdigest()[:12]
+# the code font: D2Coding's slices (family Stackshot Mono), served by stackshot itself, ahead of the monospace stack on code (command blocks and inline code), the stack kept as the fallback
+_fv = {n: hashlib.sha256((pathlib.Path(STACK) / "fonts" / n).read_bytes()).hexdigest()[:12] for n in render.FONT_SLICES}
+_faces = "".join(f'@font-face{{font-family:"Stackshot Mono";src:url("/fonts/{n}?v={_fv[n]}") format("woff2");font-weight:400;font-style:normal;font-display:swap;unicode-range:{r}}}' for n, r in render.FONT_SLICES.items())
 for nm, pg in (("board", bd.html()), ("routing page", bd.routing_html("projects/alpha")), ("item page", bd.item_html("a1"))):
-    check(f"{nm}: the D2Coding @font-face, once, from our own /fonts/ (woff2, swap), versioned by the file's bytes",
-          pg.count("@font-face{") == 1 and f'@font-face{{font-family:"D2Coding";src:url("/fonts/D2Coding-Regular.woff2?v={_d2v}") format("woff2");font-weight:400;font-style:normal;font-display:swap}}' in pg, nm)
-    check(f"{nm}: code (so .cmd pre code, .md pre code, inline code) is D2Coding first, then the monospace stack as the fallback",
-          'code{font:13px "D2Coding",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;' in pg and "__D2FACE__" not in pg, nm)
-check("render.font_href: the versioned URL of the committed file", render.font_href() == f"/fonts/D2Coding-Regular.woff2?v={_d2v}" and re.fullmatch(r"[0-9a-f]{12}", _d2v), render.font_href())
+    check(f"{nm}: the @font-face of each slice, once, from our own /fonts/ (woff2, swap), versioned by the file's bytes",
+          bool(_fv) and pg.count("@font-face{") == len(_fv) and _faces in pg, nm)
+    check(f"{nm}: code (so .cmd pre code, .md pre code, inline code) is Stackshot Mono first, then the monospace stack as the fallback",
+          'code{font:13px "Stackshot Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;' in pg and "__D2FACE__" not in pg, nm)
+check("render.font_href: the versioned URL of each committed file", all(render.font_href(n) == f"/fonts/{n}?v={v}" and re.fullmatch(r"[0-9a-f]{12}", v) for n, v in _fv.items()), _fv)
 # a phone (dark scheme): the root itself paints each theme's --bg (the overscroll and gesture-bar area), the page
 # declares both schemes and runs edge to edge with the safe-area insets as padding. The width itself is measured in a
 # browser by tests/phone_width_check.py (a manual check, CONTRIBUTING.md); here the markup and style it relies on.
