@@ -577,7 +577,8 @@ check("minute unit: ReloadPropagatedFrom=stackshot.service in [Unit]: the server
       mu.get("ReloadPropagatedFrom") == ["stackshot.service"] and ms.get("ExecReload") == ["/bin/kill -HUP $MAINPID"], mu)
 rl = after["stackshot-reload.service"]      # rendered once above, same config and environment
 check("the reload service still reloads the server and anchor-hub and names no minute unit (at unit as at inline)",
-      re.findall(r"(?m)^ExecStart=.*systemctl.*", rl) == ["ExecStart=/usr/bin/systemctl --user reload stackshot.service", "ExecStart=-/usr/bin/systemctl --user reload anchor-hub.service"]
+      re.findall(r"(?m)^ExecStart=.*systemctl.*", rl) == ["ExecStart=/usr/bin/systemctl --user reload stackshot.service", "ExecStart=-/usr/bin/systemctl --user reload anchor-hub.service",
+                                                        "ExecStart=-/usr/bin/systemctl --user reload stackshot-board-*.service"]
       and "minute" not in rl and rl == before["stackshot-reload.service"], rl)
 check("minute unit: [Install] WantedBy=default.target", MP.get("Install", {}).get("WantedBy") == ["default.target"], MP.get("Install"))
 tpl = pathlib.Path(STACK, "units", MIN + ".in").read_text(encoding="utf-8")

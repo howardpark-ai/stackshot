@@ -551,7 +551,7 @@ Covers:
     check("no canvas line while there are no canvases", not any("[canvas]" in l for l in bad), text)
     check("one line per piece, none doubled", len(bad) == len(set(bad)) and len(bad) == 14, len(bad))
     check("no audit unit, timer or [audit] enabled is asked of a board: one registry-level unit audits every board (audit/all_boards.py)", not any("unit: audit" in l or "[audit] enabled" in l for l in bad), text)
-    check("the five live probes are skipped by name", len(skips) == 5 and all(s.startswith("SKIP (needs a live board): ") for s in skips), skips)
+    check("the seven live probes are skipped by name", len(skips) == 7 and all(s.startswith("SKIP (needs a live board): ") for s in skips), skips)
     rc, out = run_cli("demo-board")
     check("template board exits 1 by name", rc == 1 and "14 piece(s) missing" in out, out[-300:])
     check("the plain output never holds a token", "tok-demo" not in out)
@@ -562,7 +562,7 @@ Covers:
     bad, skips = run_check()
     check("a hand-completed board has no FAIL line", bad == [], bad)
     rc, out = run_cli(str(CONFIG))
-    check("a hand-completed board exits 0 by path and says what it did not run, never `complete`", rc == 0 and "complete" not in out and "5 probe(s) not run" in out and "run with --live" in out, out[-300:])
+    check("a hand-completed board exits 0 by path and says what it did not run, never `complete`", rc == 0 and "complete" not in out and "7 probe(s) not run" in out and "run with --live" in out, out[-300:])
 
     # ---- 3. one piece undone at a time
     def only(label, undo, want):
