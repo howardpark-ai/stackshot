@@ -783,8 +783,11 @@ def roster_build(ents: dict | None = None, pages: dict | None = None, others: di
 
 def _roster_sync(now: float | None = None) -> bool:
     """Rewrite roster.json atomically when the roster changed or the file is ROLES_EVERY old. A record with no entry and no page writes nothing (a stale file is the reader's cue). → True when written."""
+    from stackshot.projects import projects as _prj
+    from stackshot.registry import agents as _agents
     now = time.time() if now is None else now
     ros = roster_build()
+    _agents.check(_prj.record_path(), lambda f: parse(json.loads(f.read_text(encoding="utf-8"))))      # the registry's agents rows held against the record; not waited for
     if not ros.entries and not ros.projects:
         return False
     body = ros.to_json()

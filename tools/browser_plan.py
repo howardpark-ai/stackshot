@@ -25,6 +25,7 @@ FILTERS = {
     "link_chips": ("stackshot/web/**", "stackshot/model/ref_links.py", "shared/**", "stackshot.example.toml.d/**", "tests/link_chips_check.py") + COMMON,      # the reference-link chips of a decision on the home row, the item page and the side panel, at 390 and 1280 px, light and dark
     "main_user": ("stackshot/web/**", "stackshot/core/**", "stackshot/service/**", "shared/**", "tests/main_user_check.py") + COMMON,
     "pending_buttons": ("stackshot/web/**", "stackshot/service/**", "shared/**", "tests/pending_buttons_check.py") + COMMON,
+    "release_stage": ("stackshot/web/**", "stackshot/core/**", "stackshot/audit/busy_hold.py", "shared/**", "tests/release_stage_check.py") + COMMON,      # a Queued for release row's stage, at 390 and 1280 px, light and dark
 }
 ALL_TRIGGERS = (".github/workflows/browser.yml", ".github/actions/browser-setup/**", "tools/browser_plan.py")   # a change to the workflow itself runs every check
 API_FILE_CAP = 3000      # the pull request files API lists at most this many; a list that long may be cut, so every check runs

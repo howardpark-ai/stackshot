@@ -9,10 +9,12 @@ Covers, at each mount:
   * the counts on the tabs are the home page's own count cards, for the same board, and the rows of a tab are the items of that list;
   * an unknown state, an empty one and none at all draw the default tab: Your move when it holds anything, else In progress;
   * the feed: {mine, active, release, waiting, total} in that order, `total` the number of open items, no-store and `Vary`; signed out the bare 401 (no body, no redirect, no-store, Vary), with and without the header;
+  * an item file is parsed once per write: a second render parses none, a write by another process, one that keeps size and time, and a removal are seen at the next render, and a caller's change to an item is its own;
+  * the item page and the project page are built in a worker thread, off the event loop;
   * a page signed out with the header is the bare 401 at the root; the names `open` and `open-counts.json` are reserved and the old root address of the page moves under the prefix.
 
     tests/run-suite open_items -> exit 0 / 1"""
-import json, logging, os, pathlib, re, subprocess, sys, time
+import asyncio, json, logging, os, pathlib, re, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
@@ -216,6 +218,86 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         check(f"{label} the old root address moves under the prefix, its query kept ({moved.status_code}, {moved.headers.get('location')})", moved.status_code == 302 and moved.headers.get("location") == f"{PRE}/open?state=waiting", dict(moved.headers))
     check(f"{label} the page and the feed are reserved names, not boards", "open" in _bn.RESERVED and "open-counts.json" in _bn.RESERVED)
     check(f"{label} the page moves with the prefix and the feed stays a data file", "open" in _lr.REDIRECTED and "open-counts.json" in _lr.EXEMPT and "/open" in _lr.SHELL_VIEWS)
+
+    # ---- item files parsed once per written file (core/filecache.py read_json_dir), and never a stale or a shared one
+    counted = []
+    real_load = json.load
+
+    def counting(f, *a, **k):
+        if str(getattr(f, "name", "")).startswith(f"{tmp}/store/a/"):
+            counted.append(pathlib.Path(f.name).name)
+        return real_load(f, *a, **k)
+
+    def parses(fn):
+        counted.clear()
+        json.load = counting
+        try:
+            fn()
+        finally:
+            json.load = real_load
+        return sorted(counted)
+
+    def subjects():
+        return {t["id"]: t["subject"] for t in _render.load_dir(f"{tmp}/store/a").values()}
+
+    def other_process_write(i, subject):      # as a writer in another process does it: a temp file beside the item, then a rename
+        path = T / f"store/a/{i}.json"
+        tmpf = path.with_name(f".{i}.tmp")
+        tmpf.write_text(path.read_text().replace(subjects()[str(i)], subject))
+        os.replace(tmpf, path)
+
+    time.sleep(0.3)      # a file written a moment ago is read again on each call
+    req(FEED)
+    again = parses(lambda: req(FEED))
+    check(f"{label} a second render parses no item file ({again})", again == [])
+    first = _render.load_dir(f"{tmp}/store/a")
+    first["1"]["subject"] = "changed by a caller"
+    first["1"]["metadata"]["next"] = "changed by a caller"
+    second = _render.load_dir(f"{tmp}/store/a")
+    check(f"{label} what one caller writes into an item no other caller sees", second["1"]["subject"] == "[work] the first agent job" and second["1"]["metadata"]["next"] == "alpha-build: build it", second["1"])
+    other_process_write(1, "[work] renamed by another process")
+    seen = []
+    one = parses(lambda: seen.append(req(f"{OPEN}?state=active").text))
+    check(f"{label} a replaced file is shown at the next render, and it alone is parsed ({one})", one == ["1.json"] and "renamed by another process" in seen[0], one)
+    time.sleep(0.3)
+    req(FEED)
+    path = T / "store/a/2.json"
+    before = path.stat()
+    path.write_text(path.read_text().replace("the second agent job", "the 2nd agent job!!!"))      # in place, the same size, and the old times put back
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    check(f"{label} a same-size write in place with its old time put back is seen", path.stat().st_size == before.st_size and subjects()["2"] == "[work] the 2nd agent job!!!", subjects()["2"])
+    total = req(FEED).json()["total"]
+    (T / "store/a/3.json").rename(T / "store/a/3.moved")
+    check(f"{label} a removed file leaves the next render", "3" not in subjects() and req(FEED).json()["total"] == total - 1)
+    (T / "store/a/3.moved").rename(T / "store/a/3.json")
+    check(f"{label} and is back with the file", "3" in subjects() and req(FEED).json()["total"] == total)
+
+    # ---- the item and project pages are built off the event loop
+    on_loop = {}
+
+    real_item, real_routing = _render.Board.item_html, _render.Board.routing_html
+
+    def saw(name):
+        try:
+            asyncio.get_running_loop()
+            on_loop[name] = True
+        except RuntimeError:
+            on_loop[name] = False
+
+    def item_html(self, gid, answer=None, contact=None, parts=None, chips=""):      # the route reads this signature to choose what it passes
+        saw("item_html")
+        return real_item(self, gid, answer=answer, contact=contact, parts=parts, chips=chips)
+
+    def routing_html(self, k, chips=""):
+        saw("routing_html")
+        return real_routing(self, k, chips=chips)
+
+    _render.Board.item_html, _render.Board.routing_html = item_html, routing_html
+    (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha"}}}))
+    pages = [req(f"{PRE}/items/a1"), req(f"{PRE}/projects/alpha")]
+    check(f"{label} an item page and a project page answer 200 ({[r.status_code for r in pages]})", [r.status_code for r in pages] == [200, 200])
+    check(f"{label} and both are built in a worker thread ({on_loop})", on_loop == {"item_html": False, "routing_html": False}, on_loop)
+    check(f"{label} an item the store does not hold is still a 404", req(f"{PRE}/items/a999").status_code == 404)
 
 if MODE == "prefix":
     check("the board with no prefix passes the same checks, in its own process", child is not None and child.returncode == 0, (child.returncode, (child.stdout + child.stderr)[-1500:]) if child else None)

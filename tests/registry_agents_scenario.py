@@ -4,6 +4,7 @@ Only a THROWAWAY Postgres cluster: initdb in a scratch folder, a unix socket in 
 Covers: a dry run below 0005 lists the rows and writes nothing, and --apply is refused there; migration 0005 and its checks (a board `boards` does not hold, a name that differs only in case, a padded name, a project that is no id);
 a dry run, --apply and a second dry run with nothing left to do and no changed cell; an archived project's agents get no row; a moved, a renamed and a removed agent are updated, inserted and deleted, a row of a board that was not read is left;
 --apply is refused, with nothing written, for a board with no `boards` row, a name on two boards, an agent on two projects, a record that cannot be read and a run under another board's config; the registry writer works beside the table.
+A publish of the roster reads the table: a difference or a failed read is one line, and the record answers.
 
     tests/run-suite registry_agents       -> exit 0 / 1
 Skipped, with the reason printed, where there are no Postgres server binaries (initdb, pg_ctl) or the suite runs as root (Postgres refuses to run as root)."""
@@ -384,6 +385,40 @@ try:
     harmless("a config that names no board", broken, 1, "names no board")
     broken.write_text(text + '[behind_frontdoor]\nboard_name = "unlisted"\n', encoding="utf-8")
     harmless("a board with no `boards` row", broken, 1, "no row in `boards`")
+
+    # ---------------------------------------------------------------- the publish of the roster reads the table
+    PUBLISH = ("import sys\nfrom stackshot.projects import project_registry as pr\nfrom stackshot.registry import agents\n"
+               "for n in range(int(sys.argv[1])):\n    pr._roster_sync()\n    if agents._reader: agents._reader.join(30)\n")
+
+    def publish(config, passes):
+        """The log lines of `passes` publishes, the access-log lines they added and the agents the published roster lists for the board."""
+        before = len(access_lines(T / "home-state"))
+        done = subprocess.run([sys.executable, "-c", PUBLISH, str(passes)], capture_output=True, text=True, cwd=STACK,
+                              env={**ENV, "STACKSHOT_CONFIG": str(config), "PYTHONPATH": STACK}, timeout=120, stdin=subprocess.DEVNULL)
+        check("the publish passes run", done.returncode == 0, done.stderr[-600:])
+        got = [(r["outcome"], r["reason"]) for r in access_lines(T / "home-state")[before:] if r["event"] == "registry_agents_check"]
+        doc = json.loads((T / "home-state" / "roster.json").read_text(encoding="utf-8"))
+        return said(done.stderr), got, sorted(n for n, a in doc["agents"].items() if a["board"] == doc["board"])
+
+    save(CONFIG, HOME_RECORD)
+    mine = ["alpha-builder", "alpha-main", "beta-helper"]
+    lines, got, listed = publish(CONFIG, 3)
+    check("a table that agrees with the record says nothing", (lines, got, listed) == ([], [], mine), (lines, got, listed))
+    with admin("registry") as c:
+        c.execute("DELETE FROM agents WHERE name = 'beta-helper'")
+        c.execute("INSERT INTO agents (name, board, project) VALUES ('stale-ghost', 'main', %s)", (BETA,))
+    lines, got, listed = publish(CONFIG, 1)
+    check("one pass that finds a difference is not written down yet", (lines, got) == ([], []), (lines, got))
+    lines, got, listed = publish(CONFIG, 3)
+    check("a difference two passes find is one line, and the record answers", len(lines) == 1 and "beta-helper: record main/" in lines[0] and "table no row" in lines[0]
+          and "stale-ghost: record does not list it" in lines[0] and got == [("refused", "differs")] and listed == mine, (lines, got, listed))
+    broken.write_text(text.replace(f'host = "{SOCK}"', f'host = "{T / "no-socket"}"'), encoding="utf-8")
+    lines, got, listed = publish(broken, 3)
+    check("an unreadable table is one line, and the roster is published", len(lines) == 1 and "not read (OperationalError)" in lines[0] and got == [("error", "failed")]
+          and listed == mine and PASSWORD not in lines[0], (lines, got, listed))
+    broken.write_text(text.split("[registry_database]")[0] + "[frontdoor]\n", encoding="utf-8")
+    lines, got, listed = publish(broken, 3)
+    check("with no [registry_database] table nothing is read", (lines, got, listed) == ([], [], mine), (lines, got, listed))
 
     # ---------------------------------------------------------------- the documented way back
     part = (pathlib.Path(STACK) / "docs/front-door/130-the-registry-database.md").read_text(encoding="utf-8")
