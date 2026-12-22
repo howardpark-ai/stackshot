@@ -24,15 +24,19 @@ local port from fixture data (no live store, no network) and measures the five c
   - the item page lines up with home: at 1280, 1010 and 1000 px, the panel pinned and closed, with and without a classic scrollbar, its column (the main box), the cards' two outer edges, the search box and the title
     have home's left and right edges (the item page's body column was wider than home's, so it sat 20 px to the left with the panel pinned and 46 px with it closed).
 
+The "new word" matrix (726 windows) runs in worker processes beside the rest of the check, window i in worker i mod n; each worker is this file again with its own temp store, server and
+port (the fixtures and the panel's saved state are per store). HCARD_WORKERS=<n> sets how many (the default: one per core, less the one the rest of the check keeps busy). No step waits a fixed time: settle() waits for the page.
+
     tests/run-suite hcard_height_check     → exit 0 / 1
     HCARD_HEIGHT_SHOTS=<dir> keeps a screenshot of each state (once per machine, the browser itself: uvx playwright@1.63.0 install chromium)"""
-import json, logging, os, pathlib, re, socket, struct, subprocess, sys, threading, time, zlib
+import ctypes, json, logging, os, pathlib, re, signal, socket, struct, subprocess, sys, threading, time, zlib
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+SHARD = os.environ.get("HCARD_SHARD")          # "k/n" in a matrix worker: it runs window i of the matrix when i % n == k and hands its checks back in HCARD_RESULT
+if SHARD: ctypes.CDLL(None).prctl(1, signal.SIGTERM)          # PR_SET_PDEATHSIG: a worker whose parent is killed gets SIGTERM, on which tests/_scratch.py removes its folder
 import _scratch
 tmp = _scratch.mkdtemp(prefix="hcardchk-"); T = pathlib.Path(tmp)       # removed when the process ends, whatever the end (tests/_scratch.py)
-with socket.socket() as s_:
-    s_.bind(("127.0.0.1", 0)); PORT = s_.getsockname()[1]
+SOCK = socket.socket(); SOCK.bind(("127.0.0.1", 0)); PORT = SOCK.getsockname()[1]          # held and handed to the server: no other worker can take the port in between
 BOARD = f"http://127.0.0.1:{PORT}"
 EMAIL = "mina@example.org"
 toml = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
@@ -76,10 +80,10 @@ import uvicorn
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
 COOKIE = _signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600}))
 srv = uvicorn.Server(uvicorn.Config(server.mcp.http_app(), host="127.0.0.1", port=PORT, log_level="critical", lifespan="on"))
-th = threading.Thread(target=srv.run, daemon=True); th.start()
+th = threading.Thread(target=srv.run, kwargs={"sockets": [SOCK]}, daemon=True); th.start()
 for _ in range(100):
-    try: socket.create_connection(("127.0.0.1", PORT), timeout=0.2).close(); break
-    except OSError: time.sleep(0.1)
+    if srv.started: break
+    time.sleep(0.1)
 else: raise SystemExit("the app did not start")
 
 from stackshot.service import landed as ld
@@ -115,6 +119,61 @@ MEASURE = """() => {
               cut: sp.scrollWidth > sp.clientWidth + 0.5, short: more ? more.getBoundingClientRect().width <= 1 : null,
               inNum: !!a.querySelector('b i'), cw: r.width - 2 * parseFloat(getComputedStyle(a).borderLeftWidth) - 2 * parseFloat(getComputedStyle(a).paddingLeft), badge: bd ? {text: bd.textContent, word: em.width > 1, left: br.left, right: br.right, top: br.top, bottom: br.bottom, cut: br.right > r.right - 1 || br.left < r.left || br.top < r.top || br.bottom > r.bottom || em.width <= 1, color: getComputedStyle(bd).color, border: getComputedStyle(bd).borderTopWidth, lblRight: tn ? lr.getBoundingClientRect().right : null, lblTop: tn ? lr.getBoundingClientRect().top : null, lblBottom: tn ? lr.getBoundingClientRect().bottom : null, numRight: b.right, numTop: b.top, numBottom: b.bottom} : null}; })};
 }"""
+# the word "new" is never dropped, whatever the width: the Closed card, the count "N new" (in the word the page says it with, the catalog's home.new_word; a long invented stand-in too, as a longer translation would be), at eight window widths
+# (360 to 1440 px) in three browser zooms (a window of w px at zoom z has w / z CSS px and z device pixels to the CSS pixel), the panel open and closed, a closed count and a new count of one to four digits: the word is shown (not
+# display:none, not clipped away, nothing covering it), the whole badge is inside the card and clear of the number and the label, and every card is 60 px tall with its label on one line
+from stackshot.web import i18n as ui_i18n
+NEWWORD = """() => {
+  const R = e => e.getBoundingClientRect(), cards = [...document.querySelectorAll('#counts a.hcard')], cl = cards[4], r = R(cl), i = cl.querySelector('i.hnew');
+  const base = {heights: cards.map(a => R(a).height), n: cards.length, vw: document.documentElement.clientWidth, sw: document.documentElement.scrollWidth};
+  if (!i) return {...base, hnew: false};
+  const em = i.querySelector('em'), ci = getComputedStyle(i), ce = getComputedStyle(em), ri = R(i), re = R(em), b = cl.querySelector('b'), rb = R(b), sp = cl.querySelector('span'), tn = [...sp.childNodes].find(x => x.nodeType === 3);
+  const lr = document.createRange(); lr.selectNodeContents(tn); const l = lr.getBoundingClientRect(), hit = el => el === em || el === i || i.contains(el);
+  const hide = [...document.querySelectorAll('#panel, #panel-scrim, #panel-edge')].map(e => [e, e.style.visibility]); hide.forEach(x => x[0].style.visibility = 'hidden');    // an open drawer covers the card: look through it
+  const probe = [[re.left + 1, re.top + re.height / 2], [re.left + re.width / 2, re.top + re.height / 2], [re.right - 1, re.top + re.height / 2]].map(p => hit(document.elementFromPoint(p[0], p[1]))); hide.forEach(x => x[0].style.visibility = x[1]);
+  const meet = (p, q) => p.left < q.right - 0.5 && q.left < p.right - 0.5 && p.top < q.bottom - 0.5 && q.top < p.bottom - 0.5;
+  return {...base, hnew: true, text: i.textContent, word: em.textContent.trim(), display: ci.display, visibility: ci.visibility, opacity: ci.opacity, eDisplay: ce.display, eVisibility: ce.visibility, eClip: ce.clipPath, eW: re.width, eH: re.height,
+          up: ci.position === 'absolute', inside: ri.left >= r.left && ri.right <= r.right - 1 && ri.top >= r.top && ri.bottom <= r.bottom, inView: r.left >= 0 && r.right <= base.vw && Math.max(ri.left, R(sp).left) >= 0 && Math.min(ri.right, R(sp).right) <= base.vw, probe: probe,
+          clearOfNumber: !meet(ri, rb), clearOfLabel: !meet(ri, l), labelLines: Math.round(l.height / 14) , labelCut: sp.scrollWidth > sp.clientWidth + 0.5, numCut: rb.right > r.right - 1 || rb.left < r.left, fs: ci.fontSize, bfs: getComputedStyle(b).fontSize,
+          side: ci.position === 'absolute' ? (ri.left >= rb.right - 0.5 ? 'beside the number' : 'overlaps') : (ri.left >= l.right - 0.5 && Math.abs(ri.top - l.top) <= 3 ? 'on the label line' : 'misplaced')};
+}"""
+ZOOMS = (1.0, 1.1, 1.25); NW_WIDTHS = (360, 480, 520, 560, 600, 640, 768, 960, 1024, 1280, 1440)      # 481 to 600 px is where five cards share the row and a card's content is narrowest
+NW_CASES = ((40, 2), (5, 3), (42, 12), (123, 123), (1234, 1234), (1234, 3), (7, 1234))          # (closed in 14 days, closes not cleared yet): one to four digits each way
+LONG_STANDIN = "fresh and unread"          # an invented English stand-in for a longer word (16 characters, as a longer translation of "new" might be)
+def windows():
+    """Every window of the matrix, once: (word, closed, new, window px, zoom, panel, css px, tag)."""
+    for word, cases in (("new", NW_CASES), (LONG_STANDIN, ((5, 3), (123, 123), (1234, 1234), (1234, 3)))):
+        for n_closed, n_new in cases:
+            for w in NW_WIDTHS:
+                for z in ZOOMS:
+                    for panel in ("open", "closed"):
+                        cssw = round(w / z); yield word, n_closed, n_new, w, z, panel, cssw, f"new word '{word}' {n_closed} closed / {n_new} new, window {w} px at {round(z * 100)}% ({cssw} css px), panel {panel}"
+def matrix(br, k, n):
+    """Runs window i of the matrix when i % n == k and returns each one's measurement by tag."""
+    nw_seen = {}; drawn = None
+    for i, (word, n_closed, n_new, w, z, panel, cssw, tag) in enumerate(windows()):
+        if i % n != k: continue
+        if drawn != (word, n_closed, n_new):
+            drawn = (word, n_closed, n_new)
+            ui_i18n.EN["home.new_word"] = " " + word          # the catalog's word, in this run
+            fixture(n_closed, n_new)
+        _uiprefs.set_panel_open(EMAIL, True)      # each page starts from the stored default (open): a click on the panel button saves the choice for the person, and the next context would start from it
+        ctx = br.new_context(viewport={"width": cssw, "height": 900}, device_scale_factor=z)
+        signed(ctx)
+        pg = ctx.new_page(); pg.goto(BOARD + "/"); settle(pg)
+        if cssw >= 800:
+            if panel == "closed": pg.click("#panel-open"); pg.mouse.move(cssw // 2, 500); settle(pg)
+        elif panel == "open": pg.click("#panel-open"); settle(pg)
+        m = pg.evaluate(NEWWORD); nw_seen[tag] = m
+        want = {"text": m["text"] == f"{n_new} {word}", "word": m["word"] == word, "shown": m["display"] != "none" and m["visibility"] == "visible" and m["opacity"] == "1",
+                "whole inside the card, or cut by the label line's ellipsis": m["labelCut"] or (m["inside"] and all(m["probe"]) and m["eW"] > 1), "inside the screen": m["inView"], "clear of the number": m["clearOfNumber"],
+                "number whole": not m["numCut"], "number 22 px": m["bfs"] == "22px", "badge 12 px": m["fs"] == "12px", "place": m["side"] == "on the label line", "one label line": m["labelLines"] <= 1} if m["hnew"] else {"badge drawn": False}
+        check(f"{tag}: the count is on the label line ({m.get('side')}), the number 22 px, the badge 12 px, whole or cut with an ellipsis", all(want.values()), ([k for k, v in want.items() if not v], m.get("fs"), m.get("bfs"), m.get("probe")))
+        check(f"{tag}: five cards, every one 60 px tall, nothing past the screen", m["n"] == 5 and all(abs(h - 60) < 0.01 for h in m["heights"]) and m["sw"] <= m["vw"], (m["heights"], m["sw"], m["vw"]))
+        if SHOTS and word == "new" and (n_closed, n_new) == (40, 2) and w == 960 and z == 1.1 and panel == "closed":
+            pg.locator("header.top").screenshot(path=str(pathlib.Path(SHOTS) / "closed-card-960-110.png"))
+        ctx.close()
+    return nw_seen
 SHORT_PX = 680     # the column width (the cards' nav) under which the card says "Queued": the same number as the container query in ui/render_brief.py (Board._css)
 def png_px(path, pts):
     """The (r, g, b) of the screenshot's pixels at pts [(x, y)] (an 8-bit PNG as Chromium writes it; no image library on the box)."""
@@ -135,16 +194,29 @@ def png_px(path, pts):
                 pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c); line[x] = (line[x] + (a if pa <= pb and pa <= pc else (b if pb <= pc else c))) & 255
         rows.append(line); prev = line
     return [tuple(rows[y][x * bpp:x * bpp + 3]) for x, y in pts]
-def settle(pg, ms=250): pg.wait_for_timeout(ms)
+# what the page does after load or a click, and a measurement must wait out: web fonts, its fetches (the panel button saves the choice with a POST, which must land before the next page resets it),
+# the panel's CSS transitions and the peek its button's hover starts. The render-stamp long poll (?after=) is meant to stay open, so it is not counted.
+FETCHES = """(() => { const f = window.fetch; window.__fetching = 0; window.fetch = function (u, o) { const p = f.call(this, u, o); if (String(u).includes('after=')) return p; window.__fetching++; return p.finally(() => window.__fetching--); }; })()"""
+SETTLED = """async () => {
+  const frame = () => new Promise(r => requestAnimationFrame(r)), end = performance.now() + 15000;
+  const busy = () => [window.__fetching > 0 && 'a fetch', document.body.classList.contains('panel-peek') && 'the panel peeks',
+    document.getAnimations().some(a => a.playState === 'running' && a.effect.getComputedTiming().endTime !== Infinity) && 'a transition'].filter(Boolean);
+  await document.fonts.ready;
+  for (;;) { await frame(); await frame(); const b = busy(); if (!b.length) return; if (performance.now() > end) throw new Error('the page did not settle: ' + b.join(', ')); }
+}"""
+def settle(pg): pg.evaluate(SETTLED)
+def signed(ctx):
+    ctx.add_cookies([{"name": _signin._UI_COOKIE, "value": COOKIE, "url": BOARD}]); ctx.add_init_script(FETCHES)
 seen = {}
 CASES = (("new", 40, 3), ("many", 123, 12), ("wide", 130, 123), ("none", 7, 0))      # (name, closed in 14 days, closes not cleared yet): the count shown, two digits, three digits, hidden
 from playwright.sync_api import sync_playwright
+workers = []; started = time.monotonic()
 try:
   with sync_playwright() as p:
     try: br = p.chromium.launch(args=["--enable-features=OverlayScrollbar"])       # overlay scrollbars (a phone, a Mac), hidden here: with the flag a scrollbar-gutter reserves nothing, as there (headless Chromium's hidden scrollbars alone still reserve it)
     except Exception as e:
         print("no browser (once per machine: uvx playwright@1.63.0 install chromium):", str(e)[:160]); srv.should_exit = True; sys.exit(2)
-    for case, n_closed, n_new in (() if os.environ.get("HCARD_ONLY_NEWWORD") else CASES):
+    for case, n_closed, n_new in (() if SHARD or os.environ.get("HCARD_ONLY_NEWWORD") else CASES):
         fixture(n_closed, n_new)
         for w in (1280, 800, 390):
             for scheme in ("light", "dark"):
@@ -152,12 +224,12 @@ try:
                     tag = f"{case} {w} {scheme} panel {panel}"
                     _uiprefs.set_panel_open(EMAIL, True)      # each page starts from the stored default (open): a click on the panel button saves the choice for the person, and the next context would start from it
                     ctx = br.new_context(viewport={"width": w, "height": 900}, color_scheme=scheme)
-                    ctx.add_cookies([{"name": _signin._UI_COOKIE, "value": COOKIE, "url": BOARD}])
+                    signed(ctx)
                     pg = ctx.new_page(); pg.goto(BOARD + "/"); settle(pg)
                     if w >= 800:
                         check(f"{tag}: the panel starts pinned", pg.evaluate("document.body.classList.contains('panel-pin')"))
-                        if panel == "closed": pg.click("#panel-open"); pg.mouse.move(w // 2, 500); settle(pg, 500)
-                    elif panel == "open": pg.click("#panel-open"); settle(pg, 400)
+                        if panel == "closed": pg.click("#panel-open"); pg.mouse.move(w // 2, 500); settle(pg)
+                    elif panel == "open": pg.click("#panel-open"); settle(pg)
                     vis = pg.evaluate("getComputedStyle(document.getElementById('panel')).visibility") == "visible"
                     check(f"{tag}: the panel is {panel}", vis == (panel == "open"), vis)
                     m = pg.evaluate(MEASURE); cs = m["cards"]; seen[tag] = m
@@ -180,58 +252,33 @@ try:
                         check(f"{tag}: no badge when no close is new", bd is None, cl)
                     print(f"  {tag}: column {m['navw']} px, card {cl['right'] - cl['left']:.0f} px (content {cl['cw']:.0f}), line {cl['nat']} px, heights {hs}, rows at {sorted({c['top'] for c in cs})}, queued {'Queued' if q['short'] else 'Queued for release'}, closed {cl['num']} ({cl['bfs']}) count {bd and bd['text']} (word {bd and bd['word']})")
                     shot(pg, f"hcards-{case}-{w}-{scheme}-panel-{panel}"); ctx.close()
-    # the word "new" is never dropped, whatever the width: the Closed card, the count "N new" (in the word the page says it with, the catalog's home.new_word; a long invented stand-in too, as a longer translation would be), at eight window widths
-    # (360 to 1440 px) in three browser zooms (a window of w px at zoom z has w / z CSS px and z device pixels to the CSS pixel), the panel open and closed, a closed count and a new count of one to four digits: the word is shown (not
-    # display:none, not clipped away, nothing covering it), the whole badge is inside the card and clear of the number and the label, and every card is 60 px tall with its label on one line
-    from stackshot.web import i18n as ui_i18n
-    NEW_WORD0 = ui_i18n.EN["home.new_word"]
-    NEWWORD = """() => {
-      const R = e => e.getBoundingClientRect(), cards = [...document.querySelectorAll('#counts a.hcard')], cl = cards[4], r = R(cl), i = cl.querySelector('i.hnew');
-      const base = {heights: cards.map(a => R(a).height), n: cards.length, vw: document.documentElement.clientWidth, sw: document.documentElement.scrollWidth};
-      if (!i) return {...base, hnew: false};
-      const em = i.querySelector('em'), ci = getComputedStyle(i), ce = getComputedStyle(em), ri = R(i), re = R(em), b = cl.querySelector('b'), rb = R(b), sp = cl.querySelector('span'), tn = [...sp.childNodes].find(x => x.nodeType === 3);
-      const lr = document.createRange(); lr.selectNodeContents(tn); const l = lr.getBoundingClientRect(), hit = el => el === em || el === i || i.contains(el);
-      const hide = [...document.querySelectorAll('#panel, #panel-scrim, #panel-edge')].map(e => [e, e.style.visibility]); hide.forEach(x => x[0].style.visibility = 'hidden');    // an open drawer covers the card: look through it
-      const probe = [[re.left + 1, re.top + re.height / 2], [re.left + re.width / 2, re.top + re.height / 2], [re.right - 1, re.top + re.height / 2]].map(p => hit(document.elementFromPoint(p[0], p[1]))); hide.forEach(x => x[0].style.visibility = x[1]);
-      const meet = (p, q) => p.left < q.right - 0.5 && q.left < p.right - 0.5 && p.top < q.bottom - 0.5 && q.top < p.bottom - 0.5;
-      return {...base, hnew: true, text: i.textContent, word: em.textContent.trim(), display: ci.display, visibility: ci.visibility, opacity: ci.opacity, eDisplay: ce.display, eVisibility: ce.visibility, eClip: ce.clipPath, eW: re.width, eH: re.height,
-              up: ci.position === 'absolute', inside: ri.left >= r.left && ri.right <= r.right - 1 && ri.top >= r.top && ri.bottom <= r.bottom, inView: r.left >= 0 && r.right <= base.vw && Math.max(ri.left, R(sp).left) >= 0 && Math.min(ri.right, R(sp).right) <= base.vw, probe: probe,
-              clearOfNumber: !meet(ri, rb), clearOfLabel: !meet(ri, l), labelLines: Math.round(l.height / 14) , labelCut: sp.scrollWidth > sp.clientWidth + 0.5, numCut: rb.right > r.right - 1 || rb.left < r.left, fs: ci.fontSize, bfs: getComputedStyle(b).fontSize,
-              side: ci.position === 'absolute' ? (ri.left >= rb.right - 0.5 ? 'beside the number' : 'overlaps') : (ri.left >= l.right - 0.5 && Math.abs(ri.top - l.top) <= 3 ? 'on the label line' : 'misplaced')};
-    }"""
-    ZOOMS = (1.0, 1.1, 1.25); NW_WIDTHS = (360, 480, 520, 560, 600, 640, 768, 960, 1024, 1280, 1440)      # 481 to 600 px is where five cards share the row and a card's content is narrowest
-    NW_CASES = ((40, 2), (5, 3), (42, 12), (123, 123), (1234, 1234), (1234, 3), (7, 1234))          # (closed in 14 days, closes not cleared yet): one to four digits each way
-    LONG_STANDIN = "fresh and unread"          # an invented English stand-in for a longer word (16 characters, as a longer translation of "new" might be)
-    nw_seen = {}
-    for word, cases in (("new", NW_CASES), (LONG_STANDIN, ((5, 3), (123, 123), (1234, 1234), (1234, 3)))):
-        ui_i18n.EN["home.new_word"] = " " + word          # the catalog's word, in this run
-        for n_closed, n_new in cases:
-            fixture(n_closed, n_new)
-            for w in NW_WIDTHS:
-                for z in ZOOMS:
-                    for panel in ("open", "closed"):
-                        cssw = round(w / z); tag = f"new word '{word}' {n_closed} closed / {n_new} new, window {w} px at {round(z * 100)}% ({cssw} css px), panel {panel}"
-                        _uiprefs.set_panel_open(EMAIL, True)      # each page starts from the stored default (open): a click on the panel button saves the choice for the person, and the next context would start from it
-                        ctx = br.new_context(viewport={"width": cssw, "height": 900}, device_scale_factor=z)
-                        ctx.add_cookies([{"name": _signin._UI_COOKIE, "value": COOKIE, "url": BOARD}])
-                        pg = ctx.new_page(); pg.goto(BOARD + "/"); settle(pg, 150)
-                        if cssw >= 800:
-                            if panel == "closed": pg.click("#panel-open"); pg.mouse.move(cssw // 2, 500); settle(pg, 400)
-                        elif panel == "open": pg.click("#panel-open"); settle(pg, 350)
-                        m = pg.evaluate(NEWWORD); nw_seen[tag] = m
-                        want = {"text": m["text"] == f"{n_new} {word}", "word": m["word"] == word, "shown": m["display"] != "none" and m["visibility"] == "visible" and m["opacity"] == "1",
-                                "whole inside the card, or cut by the label line's ellipsis": m["labelCut"] or (m["inside"] and all(m["probe"]) and m["eW"] > 1), "inside the screen": m["inView"], "clear of the number": m["clearOfNumber"],
-                                "number whole": not m["numCut"], "number 22 px": m["bfs"] == "22px", "badge 12 px": m["fs"] == "12px", "place": m["side"] == "on the label line", "one label line": m["labelLines"] <= 1} if m["hnew"] else {"badge drawn": False}
-                        check(f"{tag}: the count is on the label line ({m.get('side')}), the number 22 px, the badge 12 px, whole or cut with an ellipsis", all(want.values()), ([k for k, v in want.items() if not v], m.get("fs"), m.get("bfs"), m.get("probe")))
-                        check(f"{tag}: five cards, every one 60 px tall, nothing past the screen", m["n"] == 5 and all(abs(h - 60) < 0.01 for h in m["heights"]) and m["sw"] <= m["vw"], (m["heights"], m["sw"], m["vw"]))
-                        if SHOTS and word == "new" and (n_closed, n_new) == (40, 2) and w == 960 and z == 1.1 and panel == "closed":
-                            pg.locator("header.top").screenshot(path=str(pathlib.Path(SHOTS) / "closed-card-960-110.png"))
-                        ctx.close()
-    ui_i18n.EN["home.new_word"] = NEW_WORD0
-    n_up = sum(1 for m in nw_seen.values() if m.get("side") == "beside the number"); n_line = sum(1 for m in nw_seen.values() if m.get("side") == "on the label line")
-    check("the matrix never puts the count beside the number: it is on the label line in every window", n_up == 0 and n_line == len(nw_seen), (n_up, n_line))
-    print(f"  new word matrix: {len(nw_seen)} windows, {n_up} with the count beside the number, {n_line} on the label line")
+    if SHARD:
+        k, n = map(int, SHARD.split("/"))
+        nw_seen = matrix(br, k, n); br.close()
+        pathlib.Path(os.environ["HCARD_RESULT"]).write_text(json.dumps({"ran": ran, "fails": fails, "seen": nw_seen}), encoding="utf-8")
+        srv.should_exit = True; sys.exit(1 if fails else 0)
+    n_workers = max(1, int(os.environ.get("HCARD_WORKERS") or (os.cpu_count() or 2) - 1))
+    print(f"  new word matrix: {n_workers} workers on {os.cpu_count()} cores")
+    for k in range(n_workers):
+        workers.append(subprocess.Popen([sys.executable, __file__], env={**os.environ, "HCARD_SHARD": f"{k}/{n_workers}", "HCARD_RESULT": f"{tmp}/matrix-{k}.json"}))
+    def matrix_results():
+        """Waits for the workers, takes their checks into ran and fails, and returns every window's measurement. Any worker that did not end with its result, or a window that did not run exactly once, ends the check with an error."""
+        nw_seen = {}; got = []
+        for k, w in enumerate(workers):
+            rc = w.wait(); f = T / f"matrix-{k}.json"
+            if not f.is_file(): raise SystemExit(f"matrix worker {k} ended with exit {rc} and no result")
+            r = json.loads(f.read_text(encoding="utf-8")); ran.extend(r["ran"]); fails.extend(r["fails"]); nw_seen.update(r["seen"]); got += list(r["seen"])
+            if rc != (1 if r["fails"] else 0): raise SystemExit(f"matrix worker {k} ended with exit {rc}")
+        want = sorted(window[-1] for window in windows())
+        if sorted(got) != want: raise SystemExit(f"the matrix ran {len(got)} windows, {len(set(got))} distinct, not each of the {len(want)} once")
+        return nw_seen
+    def matrix_summary():
+        nw_seen = matrix_results()
+        n_up = sum(1 for m in nw_seen.values() if m.get("side") == "beside the number"); n_line = sum(1 for m in nw_seen.values() if m.get("side") == "on the label line")
+        check("the matrix never puts the count beside the number: it is on the label line in every window", n_up == 0 and n_line == len(nw_seen), (n_up, n_line))
+        print(f"  new word matrix: {len(nw_seen)} windows, {n_up} with the count beside the number, {n_line} on the label line")
     if os.environ.get("HCARD_ONLY_NEWWORD"):      # a quick run of this part alone
+        matrix_summary()
         print(f"{len(ran) - len(fails)}/{len(ran)} checks passed"); srv.should_exit = True; sys.exit(1 if fails else 0)
     # the page the Closed card links to: titled Closed, with New (the badge's count) and Last 14 days (the big number); the old Landed address lands on it
     fixture(40, 3)
@@ -240,15 +287,16 @@ try:
             tag = f"closed page {w} {scheme}"
             _uiprefs.set_panel_open(EMAIL, True)      # each page starts from the stored default (open): a click on the panel button saves the choice for the person, and the next context would start from it
             ctx = br.new_context(viewport={"width": w, "height": 900}, color_scheme=scheme)
-            ctx.add_cookies([{"name": _signin._UI_COOKIE, "value": COOKIE, "url": BOARD}])
+            signed(ctx)
             pg = ctx.new_page(); pg.goto(BOARD + "/"); settle(pg); href = pg.get_attribute("a.hcard:last-child", "href")
-            pg.click("a.hcard:last-child"); settle(pg, 400)
+            with pg.expect_navigation(): pg.click("a.hcard:last-child")
+            settle(pg)
             d = pg.evaluate("""() => ({path: location.pathname, h1: document.querySelector('h1').textContent, title: document.title, heads: [...document.querySelectorAll('h2.lsec')].map(h => h.textContent.replace(/\\s+/g, ' ').trim()),
                                        rows: document.querySelectorAll('#new li.lrow').length, last: document.querySelectorAll('#completed li').length, sw: document.documentElement.scrollWidth, vw: document.documentElement.clientWidth})""")
             check(f"{tag}: the card goes to /closed, titled Closed, with the sections New 3 and Last 14 days 40 (the badge and the big number), no sideways scroll",
                   href == "/closed" and d["path"] == "/closed" and d["h1"] == "Closed" and d["title"].startswith("Closed") and d["heads"] == ["New 3", "Last 14 days 40"] and d["rows"] == 3 and d["last"] == 25 and d["sw"] <= d["vw"], (href, d))
             shot(pg, f"closed-page-{w}-{scheme}")
-            pg.goto(BOARD + "/landed?page=2"); settle(pg, 300)
+            pg.goto(BOARD + "/landed?page=2"); settle(pg)
             check(f"{tag}: the old /landed?page=2 address ends on /closed?page=2", pg.evaluate("location.pathname + location.search") == "/closed?page=2" and pg.evaluate("document.querySelector('h1').textContent") == "Closed", pg.url)
             ctx.close()
     # the same window, panel open and closed: the cards keep the size and the wording they have with the panel pinned (the closed panel's column is capped to the pinned one's, ui/render_brief.py Board._css)
@@ -281,12 +329,12 @@ try:
                 for panel in ("open", "closed"):
                     tag = f"layout {name} {w} px, {sbar}, panel {panel}"
                     _uiprefs.set_panel_open(EMAIL, True)      # each page starts from the stored default (open): a click on the panel button saves the choice for the person, and the next context would start from it
-                    ctx = brx.new_context(viewport={"width": w, "height": 700}); ctx.add_cookies([{"name": _signin._UI_COOKIE, "value": COOKIE, "url": BOARD}])
+                    ctx = brx.new_context(viewport={"width": w, "height": 700}); signed(ctx)
                     pg = ctx.new_page(); pg.goto(BOARD + path); settle(pg)
-                    pg.evaluate("document.body.style.minHeight = '3000px'"); settle(pg, 150)       # taller than the window: a classic scrollbar shows where the browser keeps it
+                    pg.evaluate("document.body.style.minHeight = '3000px'"); settle(pg)       # taller than the window: a classic scrollbar shows where the browser keeps it
                     pinned = pg.evaluate("document.body.classList.contains('panel-pin')")
-                    if w >= 800 and pinned != (panel == "open"): pg.click("#panel-open"); pg.mouse.move(w // 2, 400); settle(pg, 500)
-                    elif w < 800 and panel == "open": pg.click("#panel-open"); settle(pg, 400)
+                    if w >= 800 and pinned != (panel == "open"): pg.click("#panel-open"); pg.mouse.move(w // 2, 400); settle(pg)
+                    elif w < 800 and panel == "open": pg.click("#panel-open"); settle(pg)
                     m = pg.evaluate(LAYOUT); seenL[(sbar, w, name, panel)] = m
                     check(f"{tag}: the browser shows {'a classic scrollbar' if sbar != 'no scrollbar' else 'no scrollbar'} ({m['sb']} px)", (m["sb"] > 0) == (sbar != "no scrollbar"), m["sb"])
                     check(f"{tag}: the title starts 32 px under the header ({'the h1' if name != 'home' else 'the first section'}): the gap is the header's own bottom margin, no rule keys on the element under it", abs(m["gap"] - 32) < 0.6 and m["h1"] == (name != "home") and not m["sheetRules"], (m["gap"], m["h1"], m["sheetRules"]))
@@ -336,11 +384,11 @@ try:
         for panel in ("open", "closed"):
             tag = f"scrolled {name} 1280 px, panel {panel}"
             _uiprefs.set_panel_open(EMAIL, True)      # each page starts from the stored default (open): a click on the panel button saves the choice for the person, and the next context would start from it
-            ctx = br.new_context(viewport={"width": 1280, "height": 700}); ctx.add_cookies([{"name": _signin._UI_COOKIE, "value": COOKIE, "url": BOARD}])
+            ctx = br.new_context(viewport={"width": 1280, "height": 700}); signed(ctx)
             pg = ctx.new_page(); pg.goto(BOARD + path); settle(pg)
-            pg.evaluate("document.querySelector('main').style.minHeight = '3000px'"); settle(pg, 150)       # the main column is taller than the window (the sticky header stays inside it)
-            if pg.evaluate("document.body.classList.contains('panel-pin')") != (panel == "open"): pg.click("#panel-open"); pg.mouse.move(640, 400); settle(pg, 500)
-            top0 = pg.evaluate(SCROLLED); pg.evaluate("window.scrollTo(0, 1000)"); settle(pg, 400); top1 = pg.evaluate(SCROLLED)
+            pg.evaluate("document.querySelector('main').style.minHeight = '3000px'"); settle(pg)       # the main column is taller than the window (the sticky header stays inside it)
+            if pg.evaluate("document.body.classList.contains('panel-pin')") != (panel == "open"): pg.click("#panel-open"); pg.mouse.move(640, 400); settle(pg)
+            top0 = pg.evaluate(SCROLLED); pg.evaluate("window.scrollTo(0, 1000)"); settle(pg); top1 = pg.evaluate(SCROLLED)
             check(f"{tag}: the page scrolled to 1000", top0["y"] == 0 and top1["y"] == 1000, (top0["y"], top1["y"]))
             check(f"{tag}: the panel keeps its place in the window (top {top0['panel']:.0f} px before and after) and is {'shown' if panel == 'open' else 'hidden'}", top1["panel"] == top0["panel"] == 56 and top1["panelVis"] == ("visible" if panel == "open" else "hidden"), (top0["panel"], top1["panel"], top1["panelVis"]))
             check(f"{tag}: the header still sticks (position sticky, top 0 in the window) and its panel button stays at its place", top1["sticky"] == "sticky" and top1["header"] == 0 and top1["pbtnTop"] == top0["pbtnTop"], (top1["sticky"], top1["header"], top0["pbtnTop"], top1["pbtnTop"]))
@@ -367,11 +415,11 @@ try:
                     tag = f"gutter {name} {w} px{' (phone)' if mobile else ''}, panel {panel}, {length} page"
                     _uiprefs.set_panel_open(EMAIL, True)      # each page starts from the stored default (open): a click on the panel button saves the choice for the person, and the next context would start from it
                     ctx = brc.new_context(viewport={"width": w, "height": 5000 if length == "short" else 700}, is_mobile=mobile, has_touch=mobile)
-                    ctx.add_cookies([{"name": _signin._UI_COOKIE, "value": COOKIE, "url": BOARD}])
+                    signed(ctx)
                     pg = ctx.new_page(); pg.goto(BOARD + path); settle(pg)
-                    if length == "long": pg.evaluate("document.body.style.minHeight = '3000px'"); settle(pg, 150)
-                    if w >= 800 and pg.evaluate("document.body.classList.contains('panel-pin')") != (panel == "open"): pg.click("#panel-open"); pg.mouse.move(w // 2, 400); settle(pg, 500)
-                    elif w < 800 and panel == "open": pg.click("#panel-open"); settle(pg, 400)
+                    if length == "long": pg.evaluate("document.body.style.minHeight = '3000px'"); settle(pg)
+                    if w >= 800 and pg.evaluate("document.body.classList.contains('panel-pin')") != (panel == "open"): pg.click("#panel-open"); pg.mouse.move(w // 2, 400); settle(pg)
+                    elif w < 800 and panel == "open": pg.click("#panel-open"); settle(pg)
                     m = pg.evaluate(GUTTER); seenG[(w, name, panel, length)] = m
                     check(f"{tag}: the page {'scrolls' if length == 'long' else 'does not scroll'}", m["scrolls"] == (length == "long"), m["scrolls"])
                     check(f"{tag}: nothing runs past the screen's width", m["sw"] <= m["vw"], (m["sw"], m["vw"]))
@@ -386,7 +434,12 @@ try:
         print(f"  gutter {name} 1280 px, panel open: main {seenG[(1280, name, 'open', 'short')]['main']} short / {seenG[(1280, name, 'open', 'long')]['main']} long")
     brc.close()
     br.close()
+    print(f"  everything but the matrix: {time.monotonic() - started:.0f} s")
+    matrix_summary()
+    print(f"  with the matrix: {time.monotonic() - started:.0f} s")
 finally:
+    for w in workers:
+        if w.poll() is None: w.terminate(); w.wait()
     srv.should_exit = True; th.join(timeout=10)
 
 print(f"\n{len(ran) - len(fails)}/{len(ran)} checks passed")
