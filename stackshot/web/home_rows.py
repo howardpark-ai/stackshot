@@ -197,6 +197,12 @@ def pages_of(n: int) -> int:
 
 
 def _draw(viewer: str, page: int = 1) -> dict[str, Any]:
+    from stackshot.core import members as _members
+    with _members.held():
+        return _lists(viewer, page)
+
+
+def _lists(viewer: str, page: int) -> dict[str, Any]:
     from stackshot.core import store as _store
     from stackshot.web import ui as _ui
     from stackshot.web.ui import render as R

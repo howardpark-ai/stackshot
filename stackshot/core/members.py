@@ -27,11 +27,13 @@ shared directory without a caller changing.
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import copy
 import functools
 import re
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Iterator
 
 
 
@@ -137,9 +139,26 @@ def build(cfg: dict[str, Any] | None = None) -> list[Person]:
 _seen: tuple[tuple[Any, Any, Any, Any, Any], list[Person]] | None = None
 
 
+_held: contextvars.ContextVar[list[Person] | None] = contextvars.ContextVar("stackshot_members_held", default=None)
+
+
+@contextlib.contextmanager
+def held() -> Iterator[None]:
+    """One read of the members for the whole of a page draw: inside it `members()` answers the list as it was on entry, so a draw that asks for every word of every row reads the config and the
+    members file once, not thousands of times, and draws every row against the same list. For read-only work: a change written inside it is not seen until it ends."""
+    token = _held.set(members())
+    try:
+        yield
+    finally:
+        _held.reset(token)
+
+
 def members() -> list[Person]:
-    """The members of the running config, in the order the config lists them; never empty. Rebuilt when one of its inputs differs from the last read."""
+    """The members of the running config, in the order the config lists them; never empty. Rebuilt when one of its inputs differs from the last read (`held` keeps one read for a page draw)."""
     global _seen
+    kept = _held.get()
+    if kept is not None:
+        return kept
     raw = _inputs(None)
     if _seen is None or _seen[0] != raw:
         _seen = (copy.deepcopy(raw), _build(raw))
