@@ -10,6 +10,7 @@ Covers:
   * the tool: admins only (a member who is no admin, a stranger, a machine token on a direct connection are refused); register writes one members entry and keeps the rest
     of the file, its mode and a link to it; the reply carries the link and the mail and asks for a draft; again changes nothing; an entry written by hand is never changed;
     a file that would lose part of itself, grow too large or cannot be read is not written; remove, and what its reply says; two changes at once both land;
+  * the board's brain: given with the board where the board is shared and its brain is listed, never on a personal board, taken back with it, in the access log both ways;
   * the sign-in: an invited address that Google does not report as verified, or a second Google account, is refused by the token check, the sign-in service passes it on,
     and the front door says why with the address; the first verified sign-in records the account; removal refuses the next request with the token already used; the same
     on a direct connection and on the board's own web sign-in (its session too); a member written by hand signs in as before;
@@ -115,6 +116,7 @@ from starlette.testclient import TestClient
 
 from stackshot.web import server
 from stackshot.core import config as _cfg, frontdoor_config as fc, frontdoor_identity as ident, frontdoor_signin_config as sc, invites, members as _members, readonly as _ro
+from stackshot.core import access_log as _access
 from stackshot.frontdoor import app as door_app, provider as fdprov, signin
 from stackshot.service.caller_pass import RateLimit
 from stackshot.web import publish as _web_publish, middleware as _middleware
@@ -276,6 +278,68 @@ def part_file():
         check("file: a change waits for the lock only so long", isinstance(e, invites.InviteError) and "someone else" in str(e) and "late@example.com" not in members(), e)
     finally:
         invites.LOCK_SECONDS = wait; os.close(fd)
+
+
+# ================================================================ 2b. the board's brain
+def part_brain():
+    def settings_of(kind="shared", brains=("main-brain", "side-brain"), **door):
+        cfg = {"auth": {"mode": "google", "base_url": BASE_URL}, "invites": {"admins": ["alice"]},
+               "behind_frontdoor": {"members_file": str(MEMBERS), "board_name": "main", "verify_secret_file": VERIFY, "brains": list(brains)}, **door}
+        if kind:
+            cfg["board"] = {"kind": kind}
+        got, _notes = invites.parse(cfg)
+        assert got.on, _notes
+        return got
+
+    def backend(name, kind, **kw):
+        return fc.Backend(name, kind, "http://127.0.0.1:1/mcp", "http://127.0.0.1:1/healthz", **kw)
+
+    door = fdprov.Door(fc.Settings(present=True, members_file=str(MEMBERS), backends=(backend("main", "board"), backend("side", "board"), backend("main-brain", "brain", board="main"), backend("side-brain", "brain", board="side"))))
+    new = "new@example.com"
+    boards = lambda name=new: members().get(name, {}).get("boards")
+    shared = settings_of()
+
+    for label, s in (("a personal board", settings_of("personal")), ("a board that names no kind", settings_of("")), ("a board whose brain is not listed", settings_of(brains=("side-brain",))),
+                     ("a board with no brain list", settings_of(brains=())),
+                     ("a brain the front door marks personal", settings_of(frontdoor={"identity_header": "x-id", "backends": [{"name": "main-brain", "kind": "brain", "url": "http://127.0.0.1:1/mcp", "personal": True}]}))):
+        reset_members()
+        invites.register(new, "alice", s)
+        check(f"brain: an invite on {label} gives no brain", boards() == ["main"] and door.brains_of(new) == [], (boards(), door.brains_of(new)))
+
+    reset_members()
+    log = _access._file(time.time())
+    seen = len(log.read_text(encoding="utf-8").splitlines()) if log.exists() else 0
+    invites.register(new, "alice", shared)
+    check("brain: an invite gives the board and its brain", boards() == ["main", "main-brain"] and door.brains_of(new) == ["main-brain"], (boards(), door.brains_of(new)))
+    lines = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()[seen:]]
+    check("brain: the access log line names the brain given", any(x["event"] == "invite_created" and "main-brain" in json.dumps(x["changes"]) for x in lines), lines)
+    check("brain: inviting again changes nothing", invites.register(new, "alice", shared) == (False, False))
+    left, _listed = invites.remove(new, shared)
+    check("brain: removal takes the board and its brain, and the entry goes", left == () and new not in members() and door.brains_of(new) == [], (left, members()))
+    invites.register(new, "alice", shared)
+    check("brain: a new invite gives both again", boards() == ["main", "main-brain"], boards())
+
+    reset_members()
+    invites.register(new, "alice", replace(S, board="side"))
+    invites.join(new, ("side-brain",), str(MEMBERS))
+    invites.register(new, "alice", shared)
+    check("brain: a second board adds its own brain", boards() == ["side", "side-brain", "main", "main-brain"], boards())
+    seen = len(log.read_text(encoding="utf-8").splitlines())
+    left, _listed = invites.remove(new, shared)
+    check("brain: removal keeps the other board's brain, and the reply's boards name no brain", boards() == ["side", "side-brain"] and left == ("side",), (boards(), left))
+    lines = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()[seen:]]
+    check("brain: the access log line of a removal names the brain taken", any(x["event"] == "invite_removed" and "main-brain" in json.dumps(x["changes"]) for x in lines), lines)
+
+    reset_members()
+    invites.register(new, "alice", S)
+    check("brain: an invite of a person already on the board gives the brain they lack", invites.register(new, "alice", shared) == (True, False) and boards() == ["main", "main-brain"], boards())
+    invites.remove(new, settings_of("personal"))
+    check("brain: removal takes the brain even where an invite would not give it", new not in members(), members())
+
+    from stackshot.registry import store
+    pairs = [("alice", {"boards": ["team"]}), ("new", {"boards": ["team", "team-brain"]})]
+    said = raised(store.plan_boards, pairs, {"team": "shared", "team-brain": "shared"}, dict, {("alice", "team"): "owner"}, {"team", "team-brain"})
+    check("brain: a registry whose board owner holds no brain still takes a write", said is None, said)
 
 
 # ================================================================ 3. what a registration asks of a sign-in
@@ -809,7 +873,7 @@ def part_walk():
 
 
 try:
-    for part in (part_settings, part_file, part_admit, part_words, part_service, part_chain, part_direct, part_open, part_walk, part_off):
+    for part in (part_settings, part_file, part_brain, part_admit, part_words, part_service, part_chain, part_direct, part_open, part_walk, part_off):
         try:
             part()
         except Exception:      # noqa: BLE001

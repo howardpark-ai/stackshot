@@ -184,7 +184,7 @@ def plan_boards(pairs: Pairs, known: dict[str, str], config: Callable[[], dict[s
             continue
         mine = {n: (out.get((n, stem)) if stem and (n, stem) in out else roles.get((n, b), "member")) for n in who}
         if "owner" not in mine.values():
-            if b in had:
+            if b in had and stem is None:      # a brain's roles are its board's: with no board owner on it, its first user holds the owner row
                 raise RuleRefused(f"shared board {b!r} would be left with members and no owner: make one of them its owner first")
             mine[who[0]] = "owner"
         out.update({(n, b): r for n, r in mine.items()})
