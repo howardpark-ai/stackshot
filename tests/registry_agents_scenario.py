@@ -46,7 +46,8 @@ PWFILE = T / "registry.password"
 fd = os.open(PWFILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600); os.write(fd, (PASSWORD + "\n").encode()); os.close(fd)
 
 def config_text(store, state, kind):
-    return (f'[paths]\nstore = "{store}"\nstate = "{state}"\n\n[board]\nkind = "{kind}"\n\n[board_create]\nboards_dir = "{BOARDS}"\n\n'
+    repo = pathlib.Path(store).parent        # the cross-board move needs the page paths set
+    return (f'[paths]\nstore = "{store}"\nstate = "{state}"\nrepo = "{repo}"\nbrain = "{repo / "pages"}"\nmarkdown = "{repo / "board.md"}"\nrules = "{repo / "RULES.md"}"\nproject_touch = "{repo / "touch"}"\nsecrets = "{repo / "secrets"}"\n\n[board]\nkind = "{kind}"\n\n[board_create]\nboards_dir = "{BOARDS}"\n\n'
             f'[registry_database]\nhost = "{SOCK}"\nport = {PORT}\npassword_file = "{PWFILE}"\ncache_seconds = 0\n')
 
 HOME_STORE = T / "home-store"
@@ -57,7 +58,7 @@ os.environ["STACKSHOT_CONFIG"] = str(CONFIG)
 os.environ["HOME"] = str(T / "home")
 
 from stackshot.registry import db as rdb, store
-from stackshot.tools import registry_agents_backfill as bf
+from stackshot.tools import backfill_step_proof, compare_pair_reads, registry_agents_backfill as bf
 
 def board(name):
     """A board folder with its own config, store and state."""
@@ -109,6 +110,37 @@ def pg_ctl(*args):
     return subprocess.run([f"{PG}/pg_ctl", "-D", str(DATA), "-w", "-t", "60", *args], capture_output=True, text=True, env=ENV, timeout=120)
 OPTS = f"-c listen_addresses= -c unix_socket_directories={SOCK} -c port={PORT} -c fsync=off -c log_statement=none"
 
+# one record save in a process under a board's config, as the server makes it (project_registry.update); "raw" writes the file through write_atomic, as a restore does
+SAVE = """import json, sys, time
+from stackshot.projects import project_registry as pr, projects as prj
+new, how = json.loads(sys.argv[1]), sys.argv[2]
+t = time.monotonic()
+if how == "raw":
+    prj.write_atomic(pr.record_path(), json.dumps({"schema": 1, "projects_schema": 1, "projects": new}))
+elif how == "bare":
+    prj.write_atomic(pr.record_path(), json.dumps({"schema": 1, "ids": {}}))
+else:
+    pr.update(lambda e: (e.clear(), e.update(new)))
+print(time.monotonic() - t)
+"""
+
+def save(config, projects, how="update"):
+    """(exit code, seconds the save took, stderr)."""
+    done = subprocess.run([sys.executable, "-c", SAVE, json.dumps(projects), how], capture_output=True, text=True, cwd=STACK,
+                          env={**ENV, "STACKSHOT_CONFIG": str(config), "PYTHONPATH": STACK}, timeout=120, stdin=subprocess.DEVNULL)
+    return done.returncode, float(done.stdout.split()[-1]) if done.returncode == 0 else -1.0, done.stderr
+
+def said(err):
+    return [x for x in err.splitlines() if "registry agents" in x]
+
+def stored(store_dir):
+    return json.loads((store_dir / "project-record.json").read_text(encoding="utf-8"))["projects"]
+
+def with_agents(base, pid, agents, **more):
+    out = json.loads(json.dumps(base))
+    out[pid] = {**out[pid], "agents": agents, **more}
+    return out
+
 FIRST = [("alpha-builder", "main", ALPHA), ("alpha-main", "main", ALPHA), ("beta-helper", "main", BETA), ("dev-lead", "dev", DEV), ("dev-main", "dev", DEV)]
 
 started = False
@@ -135,6 +167,12 @@ try:
     check("no password is printed", PASSWORD not in out + err)
     rc, out, err = run("--apply")
     check("--apply with no agents table is refused", rc == 1 and "no agents table" in err, (rc, err))
+
+    newer = with_agents(HOME_RECORD, BETA, {"beta-helper": {}, "beta-new": {}})
+    rc, took, err = save(CONFIG, newer)
+    check("at schema 4 a record save writes the record and says nothing about the registry", rc == 0 and "beta-new" in stored(HOME_STORE)[BETA]["agents"] and said(err) == []
+          and sql("SELECT to_regclass('public.agents') IS NULL, schema_version FROM registry_state") == [(True, 4)], (rc, err))
+    record(HOME_STORE, HOME_RECORD)
 
     # ---------------------------------------------------------------- 0005
     prov = provision("--through", "5")
@@ -220,6 +258,132 @@ try:
             store.Writer(c, 5).put_addresses({"dev": "dev-room"})
         check("the registry writer works beside the table", rows() == kept and c.execute("SELECT count(*) FROM member_boards").fetchone()[0] == 2)
         check("applying the migrations again changes nothing", rdb.apply_migrations(c) == [])
+
+    # ---------------------------------------------------------------- each record save keeps its board's rows
+    record(HOME_STORE, HOME_RECORD); record(dev_store, DEV_RECORD)
+    run("--apply")
+    dev_config = T / "dev-save.toml"
+    dev_config.write_text((BOARDS / "dev" / "stackshot.toml").read_text(encoding="utf-8") + '\n[behind_frontdoor]\nboard_name = "dev"\n', encoding="utf-8")
+    others = [r for r in rows() if r[1] != "main"]
+    def main_rows(): return [r for r in rows() if r[1] == "main"]
+    def saved(what, config, projects, want, how="update"):
+        rc, _took, err = save(config, projects, how)
+        check(what, rc == 0 and said(err) == [] and main_rows() == want and [r for r in rows() if r[1] != "main"] == others, (rc, err, rows()))
+
+    base = [r for r in FIRST if r[1] == "main"]
+    added = with_agents(HOME_RECORD, BETA, {"beta-helper": {}, "beta-new": {}})
+    saved("an added agent gets its row, the other boards' rows stay", CONFIG, added, sorted(base + [("beta-new", "main", BETA)]))
+    moved = with_agents(with_agents(added, BETA, {"beta-helper": {}}), ALPHA, {**HOME_RECORD[ALPHA]["agents"], "beta-new": {}})
+    saved("a moved agent's row is changed", CONFIG, moved, sorted(base + [("beta-new", "main", ALPHA)]))
+    saved("a removed agent's row goes", CONFIG, HOME_RECORD, base)
+    saved("an archived project's agents lose their rows", CONFIG, with_agents(HOME_RECORD, BETA, {"beta-helper": {}}, status="archived"), [r for r in base if r[0] != "beta-helper"])
+    saved("a save that writes the file directly is mirrored too", CONFIG, HOME_RECORD, base, how="raw")
+    rc, out, err = run()
+    check("after the saves the backfill has nothing to do", rc == 0 and "insert 0, update 0, delete 0" in out, (rc, out, err))
+
+    mine = main_rows()
+    rc, _took, err = save(dev_config, with_agents(DEV_RECORD, DEV, {"dev-main": {"role": "front"}}))
+    check("another board's save changes its own rows only", rc == 0 and said(err) == [] and main_rows() == mine and ("far-main", "elsewhere", None) in rows()
+          and [r[0] for r in rows() if r[1] == "dev"] == ["dev-main"], (rc, err, rows()))
+    kept = rows()
+
+    rc, _took, err = save(dev_config, with_agents(DEV_RECORD, DEV, {"dev-main": {"role": "front"}, "Alpha-Main": {}, "dev-two": {}}))
+    check("a name another board holds is left as it is and named in one line, the rest are written", rc == 0 and len(said(err)) == 1 and "Alpha-Main" in said(err)[0]
+          and main_rows() == mine and [r[0] for r in rows() if r[1] == "dev"] == ["dev-main", "dev-two"], (rc, err, rows()))
+    twice = with_agents(HOME_RECORD, BETA, {"beta-helper": {}, "alpha-main": {}})
+    rc, _took, err = save(CONFIG, twice)
+    check("an agent on two projects keeps the row it had", rc == 0 and len(said(err)) == 1 and "alpha-main" in said(err)[0] and main_rows() == mine, (rc, err, rows()))
+    record(HOME_STORE, HOME_RECORD); record(dev_store, DEV_RECORD)
+    run("--apply")
+    kept = rows()
+
+    # ---------------------------------------------------------------- a name that leaves one board after another lists it
+    def move(config, *argv):
+        return subprocess.run([sys.executable, "-m", "stackshot.tools.project", "--board", str(config), "--json", "agent-move", *argv], capture_output=True, text=True, cwd=STACK,
+                              env={**ENV, "STACKSHOT_CONFIG": str(config), "PYTHONPATH": STACK}, timeout=300, stdin=subprocess.DEVNULL)
+
+    def row(name):
+        return [r for r in rows() if r[0].lower() == name]
+
+    named = BOARDS / "dev" / "stackshot.toml"
+    plain = named.read_text(encoding="utf-8")
+    for label, board_name in (("a board that sets board_name", '\n[behind_frontdoor]\nboard_name = "dev"\n'), ("a board named by its folder", "")):
+        named.write_text(plain + board_name, encoding="utf-8")
+        record(HOME_STORE, HOME_RECORD); record(dev_store, DEV_RECORD)
+        run("--apply")
+        done = move(CONFIG, "beta-helper", "--from", BETA, "--to", DEV, "--to-board", str(named))
+        check(f"{label}: agent-move to another board leaves one row, on the target", done.returncode == 0 and row("beta-helper") == [("beta-helper", "dev", DEV)], (done.returncode, done.stderr, rows()))
+        done = move(named, "beta-helper", "--from", DEV, "--to", BETA, "--to-board", str(CONFIG))
+        check(f"{label}: and back to the first board", done.returncode == 0 and row("beta-helper") == [("beta-helper", "main", BETA)], (done.returncode, done.stderr, rows()))
+    named.write_text(plain, encoding="utf-8")
+    save(CONFIG, with_agents(HOME_RECORD, BETA, {"beta-helper": {}, "shared-one": {}}))
+    save(named, with_agents(DEV_RECORD, DEV, {**DEV_RECORD[DEV]["agents"], "Shared-One": {}}))
+    check("a name two boards list stays where it was", row("shared-one") == [("shared-one", "main", BETA)], rows())
+    save(CONFIG, with_agents(HOME_RECORD, BETA, {"beta-helper": {}}, status="archived"))
+    check("when the first board's project is archived the row goes to the other board that lists the name", row("shared-one") == [("Shared-One", "dev", DEV)], rows())
+
+    # one naming rule: the backfill and a record save give a board the same name, where it is not its folder's too
+    named.write_text(plain + '\n[behind_frontdoor]\nboard_name = "elsewhere"\n', encoding="utf-8")
+    record(HOME_STORE, HOME_RECORD); record(dev_store, DEV_RECORD)
+    rc, out, err = run("--apply")
+    check("the backfill names a board by its board_name", rc == 0 and row("dev-main") == [("dev-main", "elsewhere", DEV)], (rc, out, err, rows()))
+    named.write_text(plain, encoding="utf-8")
+    record(HOME_STORE, HOME_RECORD); record(dev_store, DEV_RECORD)
+    run("--apply")
+    kept = rows()
+
+    # ---------------------------------------------------------------- a record without its project section, and a scratch config
+    for label, how, projects in (("an empty project section", "raw", {}), ("no project section", "bare", {})):
+        rc, _took, err = save(CONFIG, projects, how)
+        check(f"a record saved with {label} deletes no row and says so in one line", rc == 0 and len(said(err)) == 1 and "no project entries" in said(err)[0] and rows() == kept, (rc, err, rows()))
+        record(HOME_STORE, HOME_RECORD)
+
+    newer = with_agents(HOME_RECORD, BETA, {"beta-helper": {}, "beta-new": {}})
+    live = CONFIG.read_text(encoding="utf-8")
+    scratch = T / "scratch.toml"
+    for label, text in (("backfill_step_proof.throwaway_config", backfill_step_proof.throwaway_config(live, T / "scratch", HOME_STORE)),
+                        ("compare_pair_reads.scratch_config", compare_pair_reads.scratch_config(live, T / "scratch"))):
+        scratch.write_text(text, encoding="utf-8")
+        rc, _took, err = save(scratch, newer)
+        check(f"a save under the config of {label} leaves the live rows alone", rc == 0 and said(err) == [] and rows() == kept, (rc, err, rows()))
+        record(HOME_STORE, HOME_RECORD)
+
+    # ---------------------------------------------------------------- a failed mirror is written down
+    def access_lines(state):
+        return [json.loads(x) for f in sorted((state / "access").glob("*.jsonl")) for x in f.read_text(encoding="utf-8").splitlines()]
+
+    unlisted = T / "unlisted.toml"
+    unlisted.write_text(CONFIG.read_text(encoding="utf-8") + '[behind_frontdoor]\nboard_name = "unlisted"\n', encoding="utf-8")
+    before = len(access_lines(T / "home-state"))
+    save(unlisted, with_agents(HOME_RECORD, BETA, {"beta-helper": {}, "beta-new": {}}))
+    got = [r for r in access_lines(T / "home-state")[before:] if r["event"] == "registry_agents_mirror"]
+    check("a failed mirror leaves a line in the access log", [(r["outcome"], r["board"]) for r in got] == [("error", "unlisted")] and PASSWORD not in json.dumps(got), got)
+    record(HOME_STORE, HOME_RECORD)
+
+    # ---------------------------------------------------------------- a save never depends on the database
+    def harmless(what, config, lines, word=""):
+        rc, took, err = save(config, added)
+        check(f"{what}: the record is saved, the save is bounded, {lines} log line(s)", rc == 0 and 0 <= took < 4.5 and "beta-new" in stored(HOME_STORE)[BETA]["agents"]
+              and len(said(err)) == lines and all(word in x for x in said(err)) and PASSWORD not in err and rows() == kept, (rc, took, err, rows()))
+        record(HOME_STORE, HOME_RECORD)
+
+    broken = T / "broken.toml"
+    text = CONFIG.read_text(encoding="utf-8")
+    broken.write_text(text.replace(f'host = "{SOCK}"', f'host = "{T / "no-socket"}"'), encoding="utf-8")
+    harmless("a database that is unreachable", broken, 1, "failed (OperationalError)")
+    with socket.socket() as stall:          # accepts the connection and never answers
+        stall.bind(("127.0.0.1", 0)); stall.listen(8)
+        broken.write_text(text.replace(f'host = "{SOCK}"', 'host = "127.0.0.1"').replace(f"port = {PORT}", f"port = {stall.getsockname()[1]}"), encoding="utf-8")
+        harmless("a database that never answers", broken, 1, "failed (")
+    with admin("registry") as c, c.transaction():
+        c.execute("SELECT 1 FROM registry_state WHERE id = 1 FOR UPDATE")
+        harmless("a database whose lock is held", CONFIG, 1, "failed (")
+    broken.write_text(text.split("[registry_database]")[0] + "[frontdoor]\n", encoding="utf-8")
+    harmless("no [registry_database] table", broken, 0)
+    broken.write_text(text.replace("[frontdoor]\n", ""), encoding="utf-8")
+    harmless("a config that names no board", broken, 1, "names no board")
+    broken.write_text(text + '[behind_frontdoor]\nboard_name = "unlisted"\n', encoding="utf-8")
+    harmless("a board with no `boards` row", broken, 1, "no row in `boards`")
 
     # ---------------------------------------------------------------- the documented way back
     part = (pathlib.Path(STACK) / "docs/front-door/130-the-registry-database.md").read_text(encoding="utf-8")
