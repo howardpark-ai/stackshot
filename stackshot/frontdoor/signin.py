@@ -21,7 +21,7 @@ For each request the proxy asks `GET /verify`, carrying the original request's h
   * on the board's 401 (no bearer, a token the board does not know, expired or revoked) it answers 401 with the board's own `WWW-Authenticate` text when the board's answer has one,
     so a connector's discovery of the sign-in keeps working: nothing of that text is held here;
   * a token the board refuses (401) is asked, with the same signed header, of each board of `board_verify_urls` in turn (none by default); the first that does not refuse it answers,
-    and when none accepts it and one did not answer, the answer is 503 (`ask`);
+    and when none accepts it and one did not answer, the answer is 503 (`ask`). An agent key only some other board holds writes no refused line on the boards asked before it: one that no board holds writes it on the first;
   * on the board's 403 that says a registration refuses the sign-in (`{"error": "not_admitted", ...}`, core/invites.py) it answers 200 with an identity that is a member of nothing and
     carries the reason and the address (`frontdoor_identity.barred`), so the front door tells the person in words; it is not cached;
   * on anything else it answers 503 with no identity header: any other 403 of the board (a secret that differs, the board's clock), 404 (a board with no sign-in), 5xx, a redirect, a
@@ -60,7 +60,7 @@ from collections import OrderedDict
 from typing import Any
 
 from stackshot.core import access_log as _access, frontdoor_files as _files, frontdoor_identity as _ident, frontdoor_signin_config as _sc, registry_snapshot as _snapshot
-from stackshot.core.behind_door import VERIFY_HEADER, VERIFY_WHO
+from stackshot.core.behind_door import ASKING_OTHERS_HEADER, VERIFY_HEADER, VERIFY_WHO
 
 log = logging.getLogger("stackshot.frontdoor.signin")
 
@@ -210,22 +210,27 @@ class Service:
     async def ask(self, secret: str, token: str) -> tuple[str, str]:
         """`ask_board` of `board_verify_url`; a token that board refuses is asked of each board in `board_verify_urls` in turn, and the first board that does not refuse it answers.
         When none accepts it: a board that did not answer makes the verdict "down" (the refusal may be that board's to give), else an agent key a board accepted and this service did not take ("not-taken"), else the
-        first board's refusal."""
-        first = await self.ask_board(self.s.board_verify_url, secret, token, self.s.board_name)
+        first board's refusal. While there are other boards to ask, an agent key is asked with `ASKING_OTHERS_HEADER`, so a board that only does not hold it writes no refused line; when every board
+        refused it, the first board is asked once more without the header, which writes the line."""
+        others = bool(self.s.more_boards) and token.startswith(_ident.KEY_PREFIX)
+        first = await self.ask_board(self.s.board_verify_url, secret, token, self.s.board_name, others=others)
         if first[0] not in ("refused", "not-taken") or not token:
             return first
         down = None
         for name, url in self.s.more_boards:
-            got = await self.ask_board(url, secret, token, name)
+            got = await self.ask_board(url, secret, token, name, others=others)
             if got[0] == "down":
                 down = down or got
             elif got[0] == "not-taken":
                 first = got if first[0] == "refused" else first
             elif got[0] != "refused":
                 return got
-        return down or first
+        got = down or first
+        if others and got[0] == "refused":      # no board holds the key: asked for the line only, the verdict stands
+            await self.ask_board(self.s.board_verify_url, secret, token, self.s.board_name)
+        return got
 
-    async def ask_board(self, url: str, secret: str, token: str, board: str = "") -> tuple[str, str]:
+    async def ask_board(self, url: str, secret: str, token: str, board: str = "", *, others: bool = False) -> tuple[str, str]:
         """Ask the board at `url` who `token` is for ("" for a request that carries none): ("ok", the address in lower case), ("machine", the address: the token is the board's own machine
         token and `accept_portal_token` is not on), ("barred", the identity that says a registration refuses this sign-in: `frontdoor_identity.barred`), ("refused", the board's
         WWW-Authenticate text, "" if none), ("agent", the identity of the agent `frontdoor_identity.agent` makes: the board's own agent key, which is no address and no member's) or ("down", why: a word for the log).
@@ -233,6 +238,8 @@ class Service:
         headers = {"accept": "application/json", VERIFY_HEADER: _ident.sign(secret.encode("utf-8"), VERIFY_WHO)}
         if token:
             headers["authorization"] = "Bearer " + token
+        if others:
+            headers[ASKING_OTHERS_HEADER] = "1"
         try:
             status, www, body = await asyncio.wait_for(self._get(url, headers), self.s.timeout_seconds)      # one deadline for the connection, the request and the whole (bounded) answer
         except asyncio.TimeoutError:

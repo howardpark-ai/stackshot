@@ -32,7 +32,7 @@ window a signed identity has). A signed-in agent is never a member and never the
 The writer of its call comes from the signed-in identity in one place, `sign`: an argument that names a writer (`tool_access.ARGS`: `sender`, create's and update's `owner` and `owner_name`, the `agent` of update's `work`)
 must name this agent or the call is refused, and the tool gets the agent's name as `sender` whatever was typed, so what it records and who it holds the write to is that agent, never the item's mover. Arguments that
 name who gets a step, an item or a message stay free. Every write of it is stamped with the agent as its verified writer (`VERIFIED`, stage four).
-Every sign-in writes one `agent_key_signin` line and every refusal one `agent_key_refused` line (access_log.event, none held back: each request is one line), with event, the agent (`?` when the key proves nobody), the board
+Every sign-in writes one `agent_key_signin` line and every refusal one `agent_key_refused` line (access_log.event, none held back: each request is one line; `sign_in(others=True)` is the one exception, for a `key-unknown` or `mode-off` answer), with event, the agent (`?` when the key proves nobody), the board
 and the reason: `mode-off`, `malformed` (it holds a key's prefix and is not exactly a key: another shape, or a space or a quote around it), `key-unknown` (no such key; a revoked or replaced key is this too, as the store keeps only hashes, and so is
 the key of a session whose name another session has now), `wrong-board` (the key's entry names another board than this one, or a call named another board: the front door logs that), `board-name` (this board's name cannot be written in an agent identity), `sender-differs` (a write names another writer), `check-failed` (the check itself raised). No line holds a key, a part of
 one or a hash.
@@ -221,11 +221,14 @@ def _refused(reason: str, agent: str = "?", board: str = "") -> None:
     _access.event(REFUSED_EVENT, "refused", actor=agent, board=board, reason=reason)
 
 
-def sign_in(token: Any) -> SignedIn | None:
-    """The agent a bearer key signs in on this board, or None; one access-log line either way. Never raises. Modes `observe` and `enforce` sign an agent in; with `off` the store is not read."""
+def sign_in(token: Any, *, others: bool = False) -> SignedIn | None:
+    """The agent a bearer key signs in on this board, or None; one access-log line either way. Never raises. Modes `observe` and `enforce` sign an agent in; with `off` the store is not read.
+    `others` is the sign-in service saying it has other boards to ask: the two answers that only mean "not a key of this board" (`key-unknown`, `mode-off`) then write no line, and the service asks again
+    without it when no board takes the key."""
     try:
         if mode() == OFF:
-            _refused(MODE_OFF)
+            if not others:
+                _refused(MODE_OFF)
             return None
         if not isinstance(token, str) or not KEY_SHAPE.fullmatch(token):
             _refused(MALFORMED)
@@ -233,7 +236,8 @@ def sign_in(token: Any) -> SignedIn | None:
         entry = _store.entry_for_key(token)
         sid = _store.stamp(entry)
         if entry is None or not sid:
-            _refused(KEY_UNKNOWN)
+            if not others:
+                _refused(KEY_UNKNOWN)
             return None
         agent, board, home = str(entry.get("agent") or ""), _store.board_name().casefold(), str(entry.get("board") or "")
         if home.casefold() != board:
