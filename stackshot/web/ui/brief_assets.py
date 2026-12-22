@@ -26,8 +26,8 @@ HEAD = ("<script>(function(){var W=window.ssBW={key:'@KEY@',min:@MIN@,top:@TOP@,
         "W.apply(W.read())})();</script>").replace("@KEY@", WIDTH_KEY).replace("@MIN@", str(MIN_W)).replace("@TOP@", str(TOP_W)).replace("@DEF@", str(DEFAULT_W)).replace("@KEEP@", str(KEEP_BOARD))
 
 
-def panel_html(own_board: str | None = None) -> str:
-    """The home page's panel, empty and hidden, drawn once outside the blocks the live refresh swaps; its bar's words are in the page's language."""
+def panel_html(own_board: str | None = None, article: str = "") -> str:
+    """The home page's panel, empty and hidden, drawn once outside the blocks the live refresh swaps; its bar's words are in the page's language. With `article` (an item's link, routes/my_boards.py item_first) it is shown, holding that item, which the script adopts instead of reading it."""
     from stackshot.web.ui.render_chrome import _TOTOP_ICON
     totop = _html.escape(_t("chrome.totop"))
     def btn(act: str, key: str, glyph: str, hint: str = "") -> str:
@@ -38,14 +38,14 @@ def panel_html(own_board: str | None = None) -> str:
     own = f' data-own="{_html.escape(name, quote=True)}"' if name else ""      # this board's name in the `/` shell: a row of this page's own board links `/?item=<this name>/<id>`, and keyOf reads that as the bare id (a row of another board is marked `data-bd`)
     grip = (f'<div id="brief-resize" role="separator" aria-orientation="vertical" tabindex="0" aria-label="{_html.escape(_t("brief.resize"))}" '
             f'aria-valuemin="{MIN_W}" aria-valuemax="{TOP_W}" aria-valuenow="{DEFAULT_W}"></div>')      # on a wide screen only (the CSS hides it below 800 px)
-    return ('<div id="brief-scrim" hidden></div><aside id="brief" role="dialog" aria-labelledby="brief-title" tabindex="-1"' + own + ' hidden>' + grip +
+    return ('<div id="brief-scrim" hidden></div><aside id="brief" role="dialog" aria-labelledby="brief-title" tabindex="-1"' + own + ('' if article else ' hidden') + '>' + grip +
             '<div class="brief-top"><span class="bgrab" aria-hidden="true"></span><div class="brief-bar">'
             + btn("prev", "brief.prev", "&#8249;", " (k)") + btn("next", "brief.next", "&#8250;", " (j)")
             + f'<a class="b" data-bact="full">{_html.escape(_t("brief.full"))}</a>'
             + btn("close", "brief.close", "&#215;", " (Esc)")
             + '</div></div>'
             + f'<button type="button" class="fab" id="brief-totop" data-bact="top" aria-label="{totop}" title="{totop}">{_TOTOP_ICON}</button>'
-            + '<div id="brief-main"></div></aside><div id="brief-toast" role="status" hidden></div>')
+            + f'<div id="brief-main">{article}</div></aside><div id="brief-toast" role="status" hidden></div>')
 
 
 CSS = """
@@ -308,8 +308,10 @@ var data=new URLSearchParams(new FormData(f));if(b&&b.name)data.append(b.name,b.
 var p=chosen(f),snap={c:p?p.value:'',l:p?label(p):'',t:noteOf(f),rec:(art.getAttribute('data-recorded')||'').split(' '),quiet:(art.getAttribute('data-keep')||'').split(' ')};
 var d=entry(k);if(d.f&&d.f!==family(f))stash(d);d.t=snap.t;d.c=snap.c;d.l=p?label(p):'';d.r=refOf(f);d.f=d.c||d.t?family(f):'';d.s=Date.now();delete d.e;
 SENDING[k]={v:b?b.value:''};cur.n++;save();notes();lockAll();rowNote(k);
-post(f.getAttribute('action'),data,function(code){answered(k,code,snap)},function(why){delete SENDING[k];guard();lockAll();failure(k,why);if(cur&&cur.k===k)check()},
-function(code){if(SENDING[k])return;SENDING[k]={v:''};if(toast&&toast.getAttribute('data-k')===k)toast.hidden=true;if(cur&&cur.k===k)cur.n++;lockAll();answered(k,code,snap)})}      // the save came back after the give-up: shown as one in time is
+post(f.getAttribute('action'),data,function(code){sent();answered(k,code,snap)},function(why){delete SENDING[k];guard();lockAll();failure(k,why);if(cur&&cur.k===k)check()},
+function(code){if(SENDING[k])return;SENDING[k]={v:''};if(toast&&toast.getAttribute('data-k')===k)toast.hidden=true;if(cur&&cur.k===k)cur.n++;lockAll();sent();answered(k,code,snap)})}      // the save came back after the give-up: shown as one in time is
+// a list read begun before a save is not drawn (web/landing_live.py)
+function sent(){document.dispatchEvent(new Event('stackshot:sent'))}
 // the board replied with a code: a code that recorded something ends the draft (what he typed meanwhile stays), any other keeps all of it. Then the item is read again.
 function answered(k,code,snap){var rec=snap.rec.indexOf(code)>=0,d=entry(k);delete d.s;
 if(rec){if(d.t===snap.t)d.t='';if(d.c===snap.c)d.c='';delete d.e;delete d.x;if(!d.c&&!d.t)d.f=''}
@@ -345,8 +347,8 @@ var x=document.importNode(n,true);cur_.parentNode.replaceChild(x,cur_);sentLine(
 // ---- the brief itself
 function show(){if(P)P.focus({preventScroll:true});else window.scrollTo(0,0)}
 function nextButton(s){if(P&&!$('.bnext',s))s.appendChild(btn('b bnext',SST('js.brief.next')))}
-function render(a,keep){var k=cur.k,b=$('.bbody',V),y=keep&&b?b.scrollTop:0,had=!!P&&P.contains(document.activeElement),n=document.importNode(a,true);under(n,k);fitIn(n);
-[].slice.call(V.children).forEach(function(c){if(!c.classList.contains('bback'))c.remove()});V.appendChild(n);cur.fp=n.getAttribute('data-fp')||'';
+function render(a,keep){var k=cur.k,b=$('.bbody',V),y=keep&&b?b.scrollTop:0,had=!!P&&P.contains(document.activeElement),n=a.parentNode===V?a:document.importNode(a,true);under(n,k);fitIn(n);
+[].slice.call(V.children).forEach(function(c){if(c!==n&&!c.classList.contains('bback'))c.remove()});V.appendChild(n);cur.fp=n.getAttribute('data-fp')||'';
 var f=form(n);if(cur.sent&&cur.fp!==cur.sentFp&&drawn(f))cur.sent=null;      // the item asks again: the last answer's notice goes
 put(k,f,true);if(f)sync(f);
 if(cur.sent){n.classList.add('justsent');var s=$('.bsent',n),into=$('.bbody',n);if(!s){s=cur.sent.cloneNode(true);into.insertBefore(s,into.firstChild)}nextButton(s)}
@@ -442,18 +444,20 @@ var n=++me.n;load(page(me.k)+'/brief').then(function(a){if(cur===me&&me.n===n)re
 function failed(me){V.innerHTML='';var w=el('div','bfail'),h=el('p','',SST('js.brief.fail_load'));h.id='brief-title';h.setAttribute('role','alert');w.appendChild(h);
 w.appendChild(btn('b main bretry',SST('js.brief.retry'),function(){if(cur===me)fill(me)}));w.appendChild(link(me.k,'b',SST('js.brief.open_page')));V.appendChild(w)}
 function open(k,how){var me=cur={k:k,fp:'',sent:null,sentFp:'',seen:0,n:0};
-if(P.hidden){homeY=window.scrollY;last=document.activeElement;P.hidden=false;body.classList.add('brief-open')}
+if(!body.classList.contains('brief-open')){homeY=window.scrollY;last=document.activeElement;P.hidden=false;body.classList.add('brief-open')}
 lay();mark();grip();$('[data-bact=full]',P).setAttribute('href',page(k)+'/brief');
 if(toast.getAttribute('data-k')===k)toast.hidden=true;
 if(how==='click'||how==='step')address(k);
 if(how==='click'&&!MQ.matches){var li=rowFor(k);if(li)li.scrollIntoView({block:'nearest'})}
-fill(me)}
+var sent=how==='load'&&$('article.bitem',V);if(sent&&sent.getAttribute('data-key')===k){P.focus({preventScroll:true});render(sent)}else fill(me)}
 function closeUI(){if(!cur)return;var k=cur.k;cur=null;P.hidden=true;P.style.transform='';V.innerHTML='';document.dispatchEvent(new Event('stackshot:redrawn'));body.classList.remove('brief-open');lay();mark();
 if(MQ.matches)window.scrollTo(0,homeY);var li=rowFor(k),a=li&&$('a.ir-link',li),t=a&&a.getClientRects().length?a:last;if(t&&t.focus)t.focus({preventScroll:true})}
 function close(){if(!cur)return;var p=param();closeUI();if(!p)return;if(history.state&&history.state.brief)history.back();else history.replaceState(null,'',where(''))}
 function step(d){if(!cur)return;var l=rows().map(keyOf),n=l.length,i=l.indexOf(cur.k);if(!n)return;var k=i<0?l[d>0?0:n-1]:l[(i+d+n)%n];if(k!==cur.k)open(k,'step')}
 // the next of his turn not answered here, the ones in a folded part of the list included
-function nextOpen(){var l=all('#your-move li.irow.hrow').map(keyOf).filter(Boolean),i=l.indexOf(cur.k),k=l.slice(i+1).concat(l.slice(0,i+1)).filter(function(x){return x!==cur.k&&!ANSWERED[x]})[0];
+function nextOpen(){if(!cur)return;var W=$('#boards[data-pending]');      // the lists have not arrived (an item's link): go on when they do, never say all is done
+if(W){say($($('.bload',W).hidden?'[role=alert]':'.bload',W).textContent);document.addEventListener('stackshot:swapped',nextOpen,{once:true});return}
+var l=all('#your-move li.irow.hrow').map(keyOf).filter(Boolean),i=l.indexOf(cur.k),k=l.slice(i+1).concat(l.slice(0,i+1)).filter(function(x){return x!==cur.k&&!ANSWERED[x]})[0];
 if(k)open(k,'step');else{close();say(SST('js.brief.all_done'))}}
 // the rows the page has now: each gets its draft once, and says what is held for it (while the item is open, its draft is the panel's to set aside, not a new row's)
 function restore(){all('li.irow.hrow').forEach(function(li){var k=keyOf(li),r=rowForm(li);if(!k)return;if(r&&!r._ss){r._ss=1;if(D[k]&&!li.classList.contains('sent'))put(k,r,!(cur&&cur.k===k&&boxForm()))}rowNote(k)})}

@@ -286,6 +286,12 @@ def closed_body(reads: list[_ab.Read], own_of: Callable[[str], bool], closed_of:
     return f'<h1 class="sr">{_e(heading or _t("boards.closed.title"))}</h1><div id="boards">' + notice(reads) + new_sec + done_sec + off + "</div>"
 
 
+def pending_body(heading: str = "") -> str:
+    """The main content while the lists have not arrived (an item's link, routes/my_boards.py item_first): no section and no count, so nothing reads as empty. landing_live.py replaces it, or shows its second part (the lists did not load)."""
+    return (f'<h1 class="sr">{_e(heading or _t("boards.title"))}</h1><div id="boards" data-pending><p class="bload" role="status">{_e(_t("boards.lists.loading"))}</p>'
+            f'<div hidden><div class="bfail"><p role="alert">{_e(_t("boards.lists.failed"))}</p><button type="button" class="b" data-lists-retry>{_e(_t("boards.lists.retry"))}</button></div></div></div>' + JS)
+
+
 def body(reads: list[_ab.Read], own_of: Callable[[str], bool], heading: str = "") -> str:
     """The page's main content under the header, for the `reads` (all_boards.read_all) of the page's scope, every board of the person's or the one or few it names: the four state sections, then the boards that did not
     answer. `own_of(name)` whether this server serves the board, `heading` the page's one h1 (the list's title unless the page is scoped)."""
