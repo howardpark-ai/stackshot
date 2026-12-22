@@ -357,6 +357,109 @@ try:
     check("the database refuses another user as the only holder of a personal board's brain access", getattr(getattr(e, "diag", None), "constraint_name", None) == "member_boards_personal_brain_user", e)
     e = refused([f"INSERT INTO boards VALUES ('bea-second', 'personal')", f"INSERT INTO member_boards (member_id, board, ord, kind, role) VALUES ({ids['Bea']}, 'bea-second', 10, 'personal', 'owner')"])
     check("a real second personal board is still refused", e is not None, e)
+
+    # ---------------------------------------------------------------- deploy, then writes under every board's config, then the backfill: the database is at schema 3 and nothing has filled it yet
+    def instance(name, kind, behind):
+        p = T / f"{behind}.toml"
+        p.write_text(f'[paths]\nstate = "{T / ("state-" + behind)}"\n\n[board]\nkind = "{kind}"\n\n[behind_frontdoor]\nboard_name = "{behind}"\nmembers_file = "{MEMBERS}"\n\n'
+                     f'[board_create]\nboards_dir = "{BOARDS}"\n\n[registry_database]\nhost = "{SOCK}"\nport = {PORT}\npassword_file = "{PWFILE}"\ncache_seconds = 0\n', encoding="utf-8")
+        return name, p
+    FRONT = instance("the front door", "personal", "main")
+    WRITERS = [FRONT, instance("a shared board", "shared", "team"), instance("a personal board", "personal", "ada-home")]
+    WRITE = """
+import json, sys
+from stackshot.registry import store
+op = json.loads(sys.argv[1])
+try:
+    with store.writing() as w:
+        if op.get("members") is not None: w.put_members([tuple(p) for p in op["members"]])
+        if op.get("addresses") is not None: w.put_addresses(op["addresses"])
+except store.RuleRefused as e:
+    print("refused: " + str(e))
+else:
+    print("ok")
+"""
+    def write(config, members=None, addresses=None):
+        r = subprocess.run([sys.executable, "-c", WRITE, json.dumps({"members": members, "addresses": addresses})], capture_output=True, text=True, timeout=120,
+                           env={**ENV, "STACKSHOT_CONFIG": str(config), "PYTHONPATH": STACK})
+        return r.stdout.strip() or "crashed: " + r.stderr[-500:]
+    def held():
+        return (kinds_roles(), sql("SELECT name, kind FROM boards ORDER BY name"), sql("SELECT board, address FROM board_addresses ORDER BY board"))
+    def members_now():
+        with admin("registry") as c:
+            return [[n, e] for n, e in store.read(c).members]
+    def with_boards(pairs, who, add=(), drop=()):
+        return [[n, {**e, "boards": [b for b in e["boards"] if not (n == who and b in drop)] + (list(add) if n == who else [])}] for n, e in pairs]
+    def as_at_deploy():
+        with admin() as c:
+            c.execute("DROP DATABASE registry WITH (FORCE)")
+        check("a database for the deploy sequence, at schema 2", provision("--through", "2").returncode == 0)
+        with admin("registry") as c:
+            c.execute("INSERT INTO members (name, ord) VALUES ('Ada', 0), ('Bea', 1)")
+            ids = {n: i for i, n in c.execute("SELECT id, name FROM members").fetchall()}
+            for who, boards_ in (("Ada", ["main", "team", "team-brain", "guild", "guild-brain"]), ("Bea", ["team", "team-brain"])):
+                for i, b in enumerate(boards_):
+                    c.execute("INSERT INTO member_boards (member_id, board, ord) VALUES (%s, %s, %s)", (ids[who], b, i))
+            c.execute("INSERT INTO board_addresses (board, address) VALUES ('main', 'main-room')")
+            c.execute("UPDATE registry_state SET loaded = true")
+        check("0003 applies and nothing is backfilled", provision("--through", "3").returncode == 0 and version() == 3 and sql("SELECT count(*) FROM boards")[0][0] == 0)
+
+    MEMBERS.write_text(json.dumps({"Ada": {"boards": ["main"]}, "Bea": {"boards": ["team"]}}), encoding="utf-8")
+    shutil.rmtree(BOARDS); BOARDS.mkdir()
+    for n, k in (("team", "shared"), ("guild", "shared"), ("ada-home", "personal")):
+        board_config(n, k)
+
+    as_at_deploy()
+    start, start_members = held(), members_now()
+    for who, config in WRITERS:
+        said = write(config, start_members, {"main": "main-room", "team": "team-room"})
+        check(f"before the backfill a write under {who}'s config records no kind, no role and no board row", said == "ok" and held()[:2] == start[:2], (said, held()))
+        write(config, addresses={"main": "main-room"})
+    for who, config in WRITERS:
+        for label, pairs in (("the first user is removed", [p for p in start_members if p[0] != "Ada"]), ("a shared board is taken from the first user", with_boards(start_members, "Ada", drop=("team", "team-brain"))),
+                             ("a second member is added to main", with_boards(start_members, "Bea", add=("main",)))):
+            said = write(config, pairs)
+            check(f"before the backfill {label} under {who}'s config", said == "ok", said)
+            check(f"and the members are put back ({who})", write(config, start_members) == "ok" and held() == start, held())
+
+    for variant in ("registry-only record", "hosted board"):
+        as_at_deploy()
+        if variant == "registry-only record":
+            second = "bea-record"
+            with admin("registry") as c:
+                c.execute("INSERT INTO boards (name, kind) VALUES (%s, 'personal')", (second,))
+                c.execute("INSERT INTO member_boards (member_id, board, ord) SELECT id, %s, 9 FROM members WHERE name = 'Bea'", (second,))
+        else:
+            second = "bea-home"
+            board_config(second, "personal")
+            said = write(WRITERS[1][1], with_boards(members_now(), "Bea", add=(second,)))
+            check("the second user joins a hosted personal board before the backfill", said == "ok", said)
+        pairs = members_now()
+        results = []
+        for who, config in WRITERS:
+            said = write(config, pairs, {"main": "main-room", "team": "team-room"})
+            results.append((said, held()))
+        check(f"{variant}: every config's write gives the same rows before the backfill", results[0][0] == "ok" and all(r == results[0] for r in results), results)
+        rc, out, err = run_backfill()
+        check(f"{variant}: the dry run is all zeros after those writes", rc == 0 and "unmapped 0, personal boards with other than one user 0, users with other than one personal board 0" in out, (rc, out, err))
+        rc, out, err = run_backfill("--apply")
+        check(f"{variant}: the backfill applies", rc == 0, (rc, out, err))
+        want = {("Ada", "main", "personal", "owner"), ("Ada", "team", "shared", "owner"), ("Bea", "team", "shared", "member"), ("Bea", second, "personal", "owner")}
+        check(f"{variant}: kinds and roles are the ones expected", want <= set(kinds_roles()), kinds_roles())
+        for stage in ("schema 3", "schema 4"):
+            if stage == "schema 4":
+                check(f"{variant}: 0004 applies", provision().returncode == 0 and version() == 4)
+            before = held()
+            for label, changed in (("a second member on main", with_boards(pairs, "Bea", add=("main",))), ("a board no config and no row says the kind of", with_boards(pairs, "Bea", add=("nowhere",)))):
+                said = [write(config, changed) for _who, config in WRITERS]
+                check(f"{variant}, {stage}: {label} is refused the same way under every config", said[0].startswith("refused: ") and len(set(said)) == 1 and held() == before, said)
+            said = [write(config, addresses={"main": "main-room", "nowhere": "nowhere-room"}) for _who, config in WRITERS]
+            check(f"{variant}, {stage}: an address for such a board is refused too", said[0].startswith("refused: ") and len(set(said)) == 1 and held() == before, said)
+            results = []
+            for who, config in WRITERS:
+                said = write(config, pairs, {"main": "main-room", "team": "team-room"})
+                results.append((said, held()))
+            check(f"{variant}, {stage}: every config's write gives the same rows", results[0][0] == "ok" and all(r == results[0] for r in results), results)
 finally:
     rreader.reset()
     if started:
