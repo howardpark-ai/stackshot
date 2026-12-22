@@ -325,15 +325,15 @@ if(rec){ANSWERED[k]=1;rowSent(k,SST('js.brief.sent'));if(cur&&cur.k===k)unread(k
 else failure(k,SST('js.answer.nothing_sent',{why:noticeOf(code,1)}));
 window.dispatchEvent(new Event('focus'))})}
 function yours(s,words){if(!words||$('.bsaid',s))return;var p=el('p','bnow bsaid',SST('js.brief.you_said',{what:words.length>300?words.slice(0,300)+'…':words}));s.insertBefore(p,s.children[1]||null)}
-function rowReset(k){var f=rowForm(rowFor(k));if(f){f.reset();f._sent=0;sync(f);if(D[k])put(k,f,false)}}
+function rowReset(k){var f=rowForm(rowFor(k));if(f){f.reset();f._sent=0;sync(f);if(D[k])put(k,f,false)}}      // f._sent: the submit guard of the page's own script, cleared so a second send is not held back
 function rowSent(k,said){rowDim(rowFor(k),said)}
 function sentLine(li,said,t){var p=$('.bsentline',li),k=keyOf(li),f=rowForm(li);if(k)LINE[k]={s:said,t:t||Date.now(),r:f?refOf(f):(LINE[k]&&LINE[k].r)||''};if(p)p.textContent=said;else li.appendChild(el('p','isent ok bsentline',said))}      // one Sent line on a row, saying the newest send; LINE keeps it (and the question the row asked) for the lists' refresh, which draws the row anew
 function lineBack(){Object.keys(LINE).forEach(function(k){var li=rowFor(k),f=rowForm(li),l=LINE[k];if(Date.now()-l.t>LINEKEEP){delete LINE[k];return}if(!li||$('.bsentline',li))return;if(f&&l.r&&refOf(f)!==l.r){delete LINE[k];return}if(!f)li.classList.add('sent');sentLine(li,l.s,l.t)})}      // a row the refresh drew from the board keeps its Sent line, so the answer is not told for a moment and then gone; a row that asks another question now is clean, and a line is kept for two minutes only (an identical ask has the same ref, so a long-kept line could be put on a new ask)
 function rowDim(li,said){if(!li)return;li.classList.add('sent');var f=rowForm(li);if(f){f.reset();f.hidden=true;f.removeAttribute('data-gid')}
 sentLine(li,said)}
 // the item still asks after the send (a pick with a note on a question that changed, which is kept as a comment while the ask stands): the row is read again from the page itself and put back in its place, so its form
-// takes the next send; the page's address, scroll and panel are not touched. A page that cannot be read, or a row it no longer has, leaves the row as it was, form kept and reset, with the Sent line.
-function rowAgain(k,said){var li=rowFor(k),id=li&&li.id;if(!li)return;var keep=function(){var l=rowFor(k);if(!l)return;var f=rowForm(l);if(f){f.reset();f._sent=0;sync(f)}sentLine(l,said)};      // f._sent: the submit guard of the page's own script, cleared so a second send is not held back
+// takes the next send; the page's address, scroll and panel are not touched. A page that cannot be read leaves the row as it was: its form reset, with what was typed while the send was under way (the draft) put back, and the Sent line.
+function rowAgain(k,said){var li=rowFor(k),id=li&&li.id;if(!li)return;var keep=function(){var l=rowFor(k);if(!l)return;rowReset(k);sentLine(l,said)};
 if(!id||!window.fetch){keep();return}
 fetch(location.pathname+location.search,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'text/html'}}).then(function(r){if(!r.ok||r.redirected)throw 0;return r.text()}).then(function(t){
 var doc=new DOMParser().parseFromString(t,'text/html'),n=[].filter.call(doc.querySelectorAll('li[id]'),function(x){return x.id===id})[0],cur_=rowFor(k);
