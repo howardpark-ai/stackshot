@@ -239,5 +239,48 @@ check("another commit than the checked-out one: the hook says the lint was not r
 rc, out = push("0" * 40)
 check("a delete runs no lint", rc == 0 and "prepush" not in out, (rc, out))
 
+# ---- the pre-push hook: a generated file (the single-writer check, on the pushed commit)
+REF = "refs/heads/fix/x"
+def refused(rc, out):
+    return rc == 1 and "stackshot.example.toml: edited" in out and "python3 tools/example_toml_parts.py    # writes" in out
+def trees():
+    return (git("worktree", "list").count("\n"), sorted(p.name for p in T.glob("pre-push*")))
+branch("fix/hookhand"); write("stackshot.example.toml", "# edited by hand\n"); hand = commit()
+before = trees()
+rc, out = push(hand)
+check("the hook refuses a hand-edited generated file, naming the file and the command that writes it", refused(rc, out), (rc, out))
+write("stackshot.example.toml", "# an example\n")
+rc, out = push(hand)
+check("an uncommitted fix does not hide the hand edit that is pushed", refused(rc, out), (rc, out))
+git("checkout", "-q", "-f", "main")
+rc, out = push(hand)
+check("a pushed commit that is not checked out is judged too", refused(rc, out), (rc, out))
+for ref in ("refs/heads/main", "refs/tags/v1"):
+    rc, out = push(hand, ref)
+    check(f"{ref} is not judged", rc == 0 and "single_writer" not in out, (rc, out))
+check("the hook leaves no worktree and no scratch folder behind", trees() == before, (before, trees()))
+git("update-ref", "-d", "refs/remotes/origin/main")
+rc, out = push(hand)
+check("no origin/main: the check cannot judge, so it does not stop the push", rc == 0 and "git merge-base failed" in out, (rc, out))
+
+# main moves on after the branch point; the command the refusal names still puts the file right
+git("update-ref", "refs/remotes/origin/main", base)
+git("checkout", "-q", "-B", "moved", "main"); write("stackshot.example.toml.d/000-header.toml", "# main moved\n"); write("stackshot.example.toml", "# main moved\n")
+git("update-ref", "refs/remotes/origin/main", commit("Move main on"))
+git("checkout", "-q", "fix/hookhand")
+subprocess.run([sys.executable, "tools/example_toml_parts.py"], cwd=R, env=ENV, check=True, timeout=60)
+rc, out = push(commit("Regenerate the example"))
+check("after the named command the push goes through, although main's copy has moved on", rc == 0, (rc, out))
+git("update-ref", "refs/remotes/origin/main", base)
+
+# a real push from a linked worktree, where git hands the hook its GIT_DIR
+git("init", "-q", "--bare", str(T / "remote.git")); git("remote", "add", "bare", str(T / "remote.git"))
+git("config", "core.hooksPath", str(R / ".githooks"))
+W = T / "linked"; git("worktree", "add", "-q", "-b", "fix/linked", str(W), hand)
+r = subprocess.run(["git", "push", "bare", "fix/linked"], cwd=W, env=ENV, capture_output=True, text=True, timeout=120)
+check("a real push from a linked worktree is refused", r.returncode != 0 and "stackshot.example.toml: edited" in r.stderr, (r.returncode, r.stderr))
+git("worktree", "remove", "--force", str(W))
+check("and leaves no worktree behind", trees() == before, (before, trees()))
+
 if fails: print(f"{len(fails)} of {len(ran)} checks failed"); sys.exit(1)
 print(f"ok: prepush, {len(ran)} checks"); sys.exit(0)

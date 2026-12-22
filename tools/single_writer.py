@@ -42,7 +42,8 @@ def read_list(text: str) -> list[str]:
 def git(repo: Path, *args: str) -> str:
     r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, timeout=120)
     if r.returncode != 0:
-        raise SystemExit(f"single_writer: git {args[0]} failed: {(r.stderr or r.stdout).strip()[:300]}")
+        print(f"single_writer: git {args[0]} failed: {(r.stderr or r.stdout).strip()[:300]}", file=sys.stderr)
+        raise SystemExit(2)    # could not judge: not a refusal
     return r.stdout
 
 

@@ -16,10 +16,21 @@
 # Nothing happens when there is no such hook.
 # When a pushed commit is the checked-out one it also runs `tools/prepush --hook` (the retired-terms lint, a few seconds, no
 # test suite): that lint reads the files here, so for any other pushed commit it is not run, and the hook says so.
+# For each pushed branch but main it also runs tools/single_writer.py (CI's single-writer job: a generated file edited by
+# hand) against origin/main, in a temporary worktree of the pushed commit, so it judges what is pushed, not the files here.
+# Only its refusal (exit 1) stops the push; when it cannot judge, CI is left to.
 set -u
 # Standard input is read by two consumers, so it is kept in a file first.
 refs=$(mktemp "${TMPDIR:-/tmp}/pre-push.XXXXXX") || exit 1
-trap 'rm -f "$refs"' EXIT
+scratch=
+cleanup() {
+    rm -f "$refs"
+    [ -n "$scratch" ] || return 0
+    git worktree remove --force "$scratch/tree" >/dev/null 2>&1
+    rmdir "$scratch" 2>/dev/null
+    scratch=
+}
+trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 cat >"$refs"
 status=0
@@ -41,6 +52,16 @@ else
         done
     done
 fi
+# Exit 1: the single-writer check refused commit $1. A subshell, so that git's GIT_DIR and the like do not follow into the worktree.
+single_writer() (
+    unset $(git rev-parse --local-env-vars)
+    git -c core.hooksPath=/dev/null worktree add -q --detach "$scratch/tree" "$1" >/dev/null || exit 2
+    [ -f "$scratch/tree/tools/single_writer.py" ] || exit 0
+    out=$(python3 "$scratch/tree/tools/single_writer.py" --base refs/remotes/origin/main --head "$1" --repo "$scratch/tree" 2>&1)
+    rc=$?
+    [ "$rc" -eq 0 ] || printf '%s\n' "$out" >&2
+    exit "$rc"
+)
 head=$(git rev-parse -q --verify HEAD)
 here= elsewhere=
 while read -r local_ref local_sha remote_ref remote_sha; do
@@ -55,6 +76,14 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     else
         python3 "$root/tools/clean_text.py" --branch "$name" --new-commits "$local_sha" </dev/null >&2 || status=1
     fi
+    case $remote_ref in refs/heads/main) continue ;; refs/heads/*) ;; *) continue ;; esac   # branches a PR can be opened from
+    scratch=$(mktemp -d "${TMPDIR:-/tmp}/pre-push-tree.XXXXXX") || continue
+    single_writer "$local_sha" </dev/null
+    if [ $? -eq 1 ]; then
+        status=1
+        echo "pre-push: the push of $name was refused: run the generator named above in a checkout of that branch, then commit." >&2
+    fi
+    git worktree remove --force "$scratch/tree" >/dev/null 2>&1; rmdir "$scratch" 2>/dev/null; scratch=
 done <"$refs"
 [ "$status" -eq 0 ] || echo "pre-push: the push was refused; fix the text named above (git rebase -r or git commit --amend), or rename the branch." >&2
 if [ -f "$root/tools/prepush" ]; then
