@@ -207,11 +207,11 @@ _EDIRTY = {"v": False}   # an ETag or a variable changed since the last save_sta
 HELD_WORDS = "GitHub reads are held by the hourly cap"      # how _get's refusal starts: what tells a hold from a failure
 
 
-_REFUSED = threading.local()       # .n: the reads the cap has refused this thread; a result made while it went up is a held one, and is not kept
+_REFUSED = 0       # the reads the cap has refused in this process; a result made while it went up (by any thread: the cap is one for all of them) counts as held
 
 
 def refusals() -> int:
-    return getattr(_REFUSED, "n", 0)
+    return _REFUSED
 
 
 def _open(req: urllib.request.Request, timeout: float) -> Any:
@@ -278,7 +278,8 @@ def _get(path: str, timeout: float = 8) -> Any:
     who = _gb.current() or "runners"                   # hosted.py tags its own reads
     held = _gb.wait(_gb.READ, _gh.read_budget())              # the host's one hourly ledger of GitHub calls (ghbudget.py); the page shows the hold as an error and tries again on its next build
     if held > 0:
-        _REFUSED.n = refusals() + 1
+        global _REFUSED
+        _REFUSED += 1
         raise RunnersError(f"{HELD_WORDS} ({_gh.read_budget()}); they resume in {_gb.held_words(held)}")
     try:
         with _open_retry(req, timeout) as r:
