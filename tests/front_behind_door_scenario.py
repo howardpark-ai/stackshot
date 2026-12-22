@@ -104,7 +104,7 @@ def front(agent, back=BACK):
 def rd(g): return json.loads(next((T / "store").glob(f"?/{re.findall(r'[0-9]+', str(g))[-1]}.json")).read_text())
 def who(g, key): return sr._session_label(str(rd(g)["metadata"].get(key) or ""))
 def same(a, b): return anchors.same_session(a, b)
-def listed(project): return anchors.registry()[anchors.pilot_root(project)].get("agents") or {}      # on a page that lists the front agent itself the router's ruling names it, and its delivery is what the door moves (tests/front_door_routed_scenario.py)
+def listed(project): return anchors.registry()[anchors.pilot_root(project)].get("agents") or {}      # on a page that lists the front agent itself the router's ruling names it, and its delivery is what the door moves (tests/front_agent_door_scenario.py)
 
 SEQ = iter(range(1, 1000))
 cfg.CFG["job_gap"] = {**(cfg.CFG.get("job_gap") or {}), "repos": {f"acme/{k[9:]}": k for k in KEYS}}

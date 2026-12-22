@@ -1,4 +1,4 @@
-"""tests/_twoboards.py: two boards on two stores for the scenarios of the personal-source consent (tests/consent_twin_scenario.py, tests/consent_two_board_scenario.py) — made-up data, temp folders.
+"""tests/_twoboards.py: two boards on two stores for the scenarios of the personal-source consent (tests/consent_crossing_scenario.py) — made-up data, temp folders.
 
 The SHARED board runs as a child process of the scenario (this file run as `_twoboards.py --shared <dir> <port> <token file> [<items>]`: a real uvicorn server on a local port, a real store whose items are
 in consent state A for member-a, a machine token for the fleet name box-a, where member-a's sessions run, and one for box-far, where none does). The PERSONAL board is the scenario's own process: `build("personal", ...)`

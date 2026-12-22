@@ -87,7 +87,7 @@ def turn_sender_cap_per_hour() -> int:
 
 def install_door() -> None:
     """Hand the page and board verbs (projects/project_verbs.py, which may not import service/) the door's refusal text. Every process that can reach them calls this once where it starts: the server through service/projects.py,
-    the command line through tools/project.py and tools/roles_migrate.py. Without it those verbs refuse the front agent nothing (tests/front_door_pages_scenario.py lists the entry points)."""
+    the command line through tools/project.py and tools/roles_migrate.py. Without it those verbs refuse the front agent nothing (tests/front_agent_door_scenario.py lists the entry points)."""
     from stackshot.projects import project_verbs as _pv
     _pv.DOOR_REFUSAL = door_refusal
 
