@@ -178,6 +178,7 @@ def _start_ok(t: Start) -> bool:
     return t.tag != "form" or "action" in at
 
 _lock = threading.Lock()
+_gen = 0      # moved by clear(): a draw begun before it is not kept
 _kept: dict[tuple[str, str, int], tuple[float, dict[str, Any]]] = {}      # (language, viewer, page) -> (when, rows)
 
 
@@ -223,8 +224,11 @@ def read(viewer: str, page: int = 1) -> dict[str, Any]:
         have = _kept.get(key)
         if have and now - have[0] < CACHE_SECONDS:
             return have[1]
+        gen = _gen
     got = _draw(viewer, page)
     with _lock:
+        if gen != _gen:
+            return got
         _kept[key] = (time.monotonic(), got)
         while len(_kept) > CACHE_MAX:
             _kept.pop(min(_kept, key=lambda k: _kept[k][0]))
@@ -232,7 +236,9 @@ def read(viewer: str, page: int = 1) -> dict[str, Any]:
 
 
 def clear() -> None:
+    global _gen
     with _lock:
+        _gen += 1
         _kept.clear()
 
 
