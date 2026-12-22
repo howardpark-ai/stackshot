@@ -165,11 +165,11 @@ def sweep(label, req):
         if endp.path in ACCOUNT | ALL_BOARDS and last.status_code == 200:
             body = last.text.replace("&amp;", "&")
             check(f"[{label}] {path}: the page links no board's own views (`/projects?board=`) and holds no board's search box", not re.search(r"/projects\?board=|action=\"[^\"]*/search\"", body),
-                  re.findall(r"[^\"']*(?:/projects\?board=|/search\")[^\"']*", body)[:5])
+                  re.findall(r"[^\"']{0,120}(?:/projects\?board=|/search\")[^\"']{0,120}", body)[:5])
         if endp.path in ACCOUNT and last.status_code == 200:
             body = API.sub("", last.text.replace("&amp;", "&")).lower()      # the page's own script endpoints (/prefs, /colors, /audit, /runners) are the server's, not a board's page
             check(f"[{label}] {path}: the account page's text never holds the board's name", NAME not in body, [body[m.start() - 60:m.end() + 30] for m in re.finditer(NAME, body)][:5])
-            check(f"[{label}] {path}: the account page links no `?board=`", not re.search(r"[?&]board=", body), re.findall(r"[^\"']*[?&]board=[^\"']*", body)[:5])
+            check(f"[{label}] {path}: the account page links no `?board=`", not re.search(r"[?&]board=", body), re.findall(r"[^\"']{0,120}[?&]board=[^\"']{0,120}", body)[:5])
 
 
 def shell_names(req):

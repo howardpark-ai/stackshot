@@ -21,7 +21,7 @@ import re
 import sys
 import time
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from stackshot.core import board_fields as _bf
@@ -81,6 +81,18 @@ def _read(folder: Path) -> Board:
     pull = folder / "puller" / "stackshot.toml"
     return Board(folder.name, str(conf), store, state, str(pull if pull.is_file() else conf),
                  _cfg.board_kind(doc))      # the same rule as the main board's: a personal board with more than one member is shared
+
+
+def home_beside() -> Board | None:
+    """The home instance as another board's process reads it: the config beside the boards folder, when it has a [frontdoor] table and its store is not this process's. None otherwise."""
+    folder = boards_dir().parent
+    try:
+        if not isinstance(_cfg.read(folder / "stackshot.toml").get("frontdoor"), dict):
+            return None
+        b = _read(folder)
+    except (OSError, ValueError):
+        return None
+    return None if os.path.realpath(b.store) == os.path.realpath(main_board().store) else replace(b, name=MAIN)
 
 
 def _client_only(folder: Path) -> Board | None:

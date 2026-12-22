@@ -537,7 +537,7 @@ reset6()
 def tells(): return [x for x in sent if x[0] == "tell_woken" and "Idle over an hour" not in x[1][2]]      # the lead's alarm only: the mover's own tell (audit_hourly_scenario 28) is a separate message
 def pass_at(k, *ids, mover="home-peer", agents=None):
     """The hourly pass k * 50 minutes after now0 on items `ids` that exist already. The snapshot is fresh at that time and names `agents` (default: somebody else only), so the mover is "not in the agent-state snapshot": the per-agent cause
-    of an unread line. A snapshot that is missing or old is the whole feed being quiet, which tells the builder once and is no fault of an item (tests/stale_feed_scenario.py)."""
+    of an unread line. A snapshot that is missing or old is the whole feed being quiet, which tells the builder once and is no fault of an item (tests/stale_passes_scenario.py)."""
     snap_file(FILE, {"somebody-else": ag()} if agents is None else agents, written=now0 + k * 50 * MIN)
     return audit_ticks_svc._hourly_tick(now=now0 + k * 50 * MIN)
 def setup7(*ids, mover="home-peer"):

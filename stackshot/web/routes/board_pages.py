@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 
@@ -110,10 +111,12 @@ def _answer_box(request: Request, email: str | None, gid: str) -> dict[str, Any]
             "sent": str(request.query_params.get("sent") or ""), "member": _viewer()} if email else None
 
 
-def _item_page(request: Request, gid: str):
+async def _item_page(request: Request, gid: str):
     """An item's own page at /items/<gid>: its fields, scoped anchors and its history from the store's
     git, rendered on request so it is always current. Behind the board's sign-in; an id the store does not hold is 404.
-    for a signed-in viewer (_ui_email) the page carries the answer box, with the form's token for this item."""
+    for a signed-in viewer (_ui_email) the page carries the answer box, with the form's token for this item.
+    The page is built in a worker thread, off the event loop, as the brief (routes/brief.py, the same Board.item_html) is: the Board is this request's own, what it keeps for every request sits behind a lock or is
+    replaced whole, and the language and item words are context variables, which the thread is given a copy of."""
     g = _ui_guard(request)
     if g is not None:
         return g
@@ -122,22 +125,26 @@ def _item_page(request: Request, gid: str):
     email = _signin._ui_email(request)
     rmod = _ui_mods()[0]
     box = _answer_box(request, email, gid)
-    try:
+    chips = _my_boards.admin_chips(request)      # the `/` shell's header (account title and chips), '' where there is no shell
+
+    def draw() -> str:
         board = rmod.Board(str(_store.STORE))
-        kw: dict[str, Any] = {"chips": _my_boards.admin_chips(request)}      # the `/` shell's header (account title and chips), '' where there is no shell
+        kw: dict[str, Any] = {"chips": chips}
         if "contact" in inspect.signature(board.item_html).parameters:     # chosen by the renderer, not the URL prefix: the one that draws the side column's first row takes the derived contact (an open item's live one)
             try:
                 kw["contact"] = _contact_label(_load(gid))
             except Exception:  # noqa: BLE001  — an extra; the row then reads the stored contact
                 pass
-        with _item_words.reading(request.cookies):
-            page = board.item_html(gid, answer=box, **kw)
+        return board.item_html(gid, answer=box, **kw)
+    try:
+        with _item_words.reading(request.cookies):      # the thread the page is drawn in takes the context along
+            page = await run_in_threadpool(draw)
         return HTMLResponse(page, headers={"Cache-Control": "no-store"})
     except KeyError:
         return PlainTextResponse("no such item", status_code=404)
 
 
-def _details_page(request: Request, key: str):
+async def _details_page(request: Request, key: str):
     """The details page of one board row (a top-level project and its sub-pages: sessions, anchors, the routing log),
     rendered on request: the hub appends between publishes, so this page is always current. Behind the board's sign-in."""
     g = _ui_guard(request)
@@ -146,7 +153,8 @@ def _details_page(request: Request, key: str):
     if (shell := _my_boards.view_redirect(request, "/" + key)) is not None:      # `/<board>/<page key>` is `/<page key>?board=<board>` in the `/` shell
         return shell
     try:
-        page = _ui_mods()[0].Board(str(_store.STORE)).routing_html(key, chips=_my_boards.admin_chips(request))
+        rmod, chips = _ui_mods()[0], _my_boards.admin_chips(request)
+        page = await run_in_threadpool(lambda: rmod.Board(str(_store.STORE)).routing_html(key, chips=chips))
     except KeyError:
         return PlainTextResponse("no such project", status_code=404)
     if _my_boards.enabled() and _legacy.names_boards(request.url.query):      # in the shell (`/<page key>?board=<name>`): its items open in the shell too
@@ -178,7 +186,7 @@ def _icon_file(request: Request, p: Path, media_type: str) -> FileResponse:
     return FileResponse(str(p), media_type=media_type, headers=_IMMUTABLE if v and v == _rmod.asset_version(p) else None)
 
 
-def _page_at(request: Request, name: str):
+async def _page_at(request: Request, name: str):
     """The page a path names (`name` is the path with the first slash off): an item's page at items/<gid>, a project's details page at <page key>; None when the
     path names neither. The redirects (items/<gid>.html, items/<gid>/ and an id's old form to its address now, <key>.html and <key>/ to <key>) go to the page."""
     m = _ITEM_PATH.fullmatch(name)
@@ -191,12 +199,12 @@ def _page_at(request: Request, name: str):
                                           # a temporary one at board-tmp-<machine>-<n> (/items/l<n> redirects there)
         if m.group(2) or at != raw:
             return RedirectResponse(_my_boards.item_page_at(request, at), status_code=301)
-        return _item_page(request, gid)
+        return await _item_page(request, gid)
     key = _details_key(name)
     if key:                               # /<page key>: the project's details page; /<key>.html and /<key>/ → 301 to /<key>
         if name != key:
             return RedirectResponse(_my_boards.page_at(request, key), status_code=301)
-        return _details_page(request, key)
+        return await _details_page(request, key)
     return None
 
 
@@ -436,7 +444,7 @@ async def site_file(request: Request):
         return PlainTextResponse(_healthz_body())
     if name == "healthz.json":
         return JSONResponse(_healthz_json(), headers={"Cache-Control": "no-store"})
-    r = _page_at(request, name)
+    r = await _page_at(request, name)
     if r is not None:
         return r
     if name not in _UI_PUBLIC:
@@ -477,7 +485,7 @@ async def site_file(request: Request):
 
 
 async def _root(request: Request):
-    # the sala app's cold start goes to its chat page (web/app_root_session.py chat_start); with [sessions_proxy] chat_at_root an owner's plain visit does too (sessions_proxy.chat_first); every other request is the root as ever
+    # the sala app's cold start goes to its chat page (web/app_root_session.py chat_start); with [sessions_proxy] chat_at_root an owner's browser is sent off the board home too (sessions_proxy.chat_first); every other request is the root as ever
     return _app_root_session.chat_start(request) or await _sessions_proxy.chat_first(request) or await _my_boards.root(request)
 
 

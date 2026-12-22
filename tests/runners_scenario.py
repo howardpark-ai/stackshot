@@ -453,20 +453,15 @@ try:
 finally:
     RUNNERS.clear(); RUNNERS.update(SAVED_RUNNERS); R.reset(); CALLS.clear()
 
-# ---- 7c. the Runners column lists one runner per line, top to bottom (ui/runners.py): .rl is a single column track
+# ---- 7c. the Runners column (ui/runners.py .rl) lists its runners in up to two columns, read down the first then the second (CSS columns, so a narrow window keeps one; tests/account_pages_check.py draws both)
 def rl_rule(css):
     m = re.search(r"(?m)^\.rl\{([^}]*)\}", css); return m.group(1) if m else ""
-def rl_columns(css):                                 # the .rl rule's grid-template-columns, or None when it has none
-    m = re.search(r"grid-template-columns:([^;}]+)", rl_rule(css)); return m.group(1).strip() if m else None
 SIX = {"ts": T0, "errors": {}, "runners": [{"box": "box-a", "repo": "salamander", "state": st, "name": f"box-a-salamander-{i}", "kind": "", "reason": "", "job": None}
                                           for i, st in enumerate(("idle", "running", "idle", "offline", "idle", "running"))]}
 for label, mod in (("ui/runners.py", R2),):
-    rule, cols = rl_rule(mod._CSS), rl_columns(mod._CSS)
-    check(f"{label}: the runner list (.rl) is one column: a single grid track and no auto-fill or repeat()", rule and cols is not None and "repeat(" not in cols and "auto-fill" not in cols
-          and "auto-fit" not in cols and len(cols.split()) == 1, (rule, cols))
-    check(f"{label}: the runner list's gap leaves no column gap (one runner per line)", re.search(r"gap:\s*\S+\s+0(?:px)?\s*(?:;|$)", rule) is not None, rule)
-    check(f"{label}: no later rule (the phone layout included) puts the runner list back into columns",
-          [m.group(0) for m in re.finditer(r"\.rl\b[^{]*\{[^}]*grid-template-columns[^}]*\}", mod._CSS)] == [f".rl{{{rule}}}"], re.findall(r"\.rl\b[^{]*\{[^}]*\}", mod._CSS))
+    rule = rl_rule(mod._CSS)
+    check(f"{label}: the runner list (.rl) is at most two columns of a least width, never a row-by-row grid", re.search(r"(?:^|;)columns:2 \d+px(?:;|$)", rule) is not None and "grid" not in rule, rule)
+    check(f"{label}: a runner is never split between the two columns", "break-inside:avoid" in mod._CSS, None)
     h = mod.table_html(SIX, T0)
     lists = re.findall(r'<ul class="rl">(.*?)</ul>', h, re.S)
     check(f"{label}: a machine with six runners draws them as one list of six, in order", len(lists) == 1 and re.findall(r"<b class=\"rname\">([^<]+)</b>", lists[0]) == [f"box-a-salamander-{i}" for i in range(6)],

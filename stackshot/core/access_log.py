@@ -5,7 +5,7 @@ appended as JSON to `<paths.state>/access/YYYY-MM.jsonl` (one file per UTC month
 
     {"ts":"2027-01-02T01:02:03Z","event":"signin","outcome":"ok","actor":"a@example.com","account":"a@example.com","board":"main","reason":"","changes":[]}
 
-`event` says what happened (signin, signout, session_renew, invite_created, invite_accepted, invite_refused, invite_removed, member_boards, board_created, call, move_start, move_end, said_unverified), `outcome` is ok, refused or error, `reason` is a
+`event` says what happened (signin, signout, session_renew, invite_created, invite_accepted, invite_refused, invite_removed, member_boards, board_created, call, move_start, move_end, said_unverified, registry_agents_mirror, registry_agents_check), `outcome` is ok, refused or error, `reason` is a
 short key (not_member, bad_state, other_account, ...), `account` is the Google address the event is about (written in full: it stays on this machine), `actor` is who did it. `changes` lists what a
 members-file write changed: {"member", "field", "before", "after"}, for the fields boards, emails, aliases and the `invited` details; a field of any other name is named, its value is not. A Google
 account id is never written, only `sub:` and the first 8 hex digits of its hash.

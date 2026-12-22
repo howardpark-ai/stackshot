@@ -589,6 +589,15 @@ check("group of two: main's run for the merge is read after the deploy and recor
 check("group of two, started by the release queue: both PRs leave the queue file and the lead's mark goes (nothing else waits), nothing is started", s["queue"] == [] and s["started_marks"] == [] and s["started"] == [], (s["queue"], s["started_marks"], s["started"]))
 s = grp("on-group-queue", files=QF(["23", "25", "35"], started=["23"]))
 check("group started by the release queue with a third PR waiting: both PRs of the group leave the queue, the third starts alone (the count is one) after the deploy", s["rc"] == 0 and s["queue"] == ["35"] and s["started"] == ["35"] and s["started_marks"] == ["35"], (s["queue"], s["started"], s["started_marks"], s["qlog"]))
+BLIND = {"box/tools/board_health.py": 'print("FAIL stackshot-board-two.service: NameError: the config module broke"); raise SystemExit(1)\n'}   # a board that cannot be checked, whenever it is asked
+s = grp("on-group-blind", files={**QF(["23", "25", "35"], started=["23"]), **BLIND})
+check("group with a board that cannot be checked: the queue is paused before the group hands it on, so the third PR does not start; no report is green; not recorded as last-good",
+      s["deploys"] == [M2] and s["started"] == [] and s["queue"] == ["35"] and "the config module broke" in s["paused"] and s["msgs"] and not [m for m in s["msgs"] if "| --release | green |" in m] and s["lastgood"] != M2,
+      (s["deploys"], s["started"], s["queue"], s["paused"], s["lastgood"], s["msgs"], glog(s)[-900:]))
+s = grp("on-group-live-blind", heads=M2, live=M2, files={**QS, **BLIND})
+check("group already live with a board that cannot be checked: nothing deploys, the queue is paused, no report is green, not recorded as last-good",
+      s["deploys"] == [] and "already live" in glog(s) and "the config module broke" in s["paused"] and s["msgs"] and not [m for m in s["msgs"] if "| --release | green |" in m] and s["lastgood"] != M2,
+      (s["deploys"], s["paused"], s["lastgood"], s["msgs"], glog(s)[-900:]))
 s = grp("on-group-byhand", files={})
 check("a group release run by hand (nothing marked started): the same deploy, it touches nothing in the release queue", s["rc"] == 0 and s["deploys"] == [M2] and not s["started"] and not s["queue"], (s["rc"], s["queue"], s["started"]))
 s = grp("on-group-three", prs=("23", "25", "35"), tip=M3)

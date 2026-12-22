@@ -53,6 +53,7 @@ from pathlib import Path
 from stackshot.core import config as _cfg
 from stackshot.core import front_pick as _fp      # which front agent is THE front agent
 from stackshot.core import filecache as _fc      # what is worked out from files is dropped when this module writes one
+from stackshot.registry import agents as _ra
 from stackshot.projects import project_registry as _pr      # the project entries of the record: the registry reads them first, the page lines are the fallback
 from stackshot.projects import keeper as _kp      # the keeper as a mark on one agent (readers only: nothing here writes a mark)
 from stackshot.model import item_project as _iproj      # an item's project by its permanent id: the page key read through the id
@@ -129,6 +130,8 @@ def write_atomic(path, text: str) -> None:
     finally:
         try: os.unlink(tmp)
         except FileNotFoundError: pass
+    if path == record_path():      # every save of the project record comes through here: the registry's agents rows follow it (registry/agents.py; never raises, bounded)
+        _ra.mirror(path, lambda f: _pr.parse(json.loads(f.read_text(encoding="utf-8"))))
 
 
 _HELD = threading.local()
