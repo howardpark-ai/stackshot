@@ -644,6 +644,29 @@ def _personal_names(s, chosen: list[str]):
     return ba.Roster(tuple(boards) + tuple(chosen), other | {bc.brain_backend_name(n) for n in chosen}, declared, file)
 
 
+def _record_personal(s, pairs, due: list[tuple[str, str]], yes: bool) -> int:
+    """`board-personal --record`: for each due member, the board's name as `board-personal` would choose it, recorded in the registry and hosted nowhere (core/invites.py `record`). Prints no sign-in address."""
+    from stackshot.core import board_addresses as ba
+    from stackshot.core import board_create as bc
+    from stackshot.core import frontdoor_files as files
+    from stackshot.core import invites
+    chosen: list[str] = []
+    for member, _address in due:
+        shown = "(an address)" if "@" in member else member
+        try:
+            name = bc.check_name(ba.default_for(member, _personal_names(s, chosen)))
+            chosen.append(name)
+            if yes:
+                invites.record(member, name, s.members_file)
+        except (ba.AddressError, bc.CreateError, files.FileError, invites.InviteError) as e:
+            say(f"board-personal: {shown}: {e}")
+            return 1
+        say(f"member {shown}: personal board {name} " + ("recorded, not hosted" if yes else "would be recorded, not hosted"))
+    if not yes:
+        say("dry run: nothing was written. Run again with --yes to record.")
+    return 0
+
+
 def cmd_board_personal(a: argparse.Namespace) -> int:
     """`stackshot board-personal [--yes] [--brain-url URL]`: a personal board for each member of the members file who is due one and holds none (core/personal_boards.py), made by board-create's own plan and apply."""
     from stackshot.core import board_addresses as ba
@@ -659,7 +682,7 @@ def cmd_board_personal(a: argparse.Namespace) -> int:
     owner_cfg = load_config(cfg)
     s = bc.settings_of(owner_cfg)
     mine = pb.settings_of(owner_cfg)
-    if not mine.port_base:
+    if not mine.port_base and not a.record:
         say(t("personal.refuse.port_base"))
         return 2
     if mine.accounts not in pb.ACCOUNTS:
@@ -679,6 +702,8 @@ def cmd_board_personal(a: argparse.Namespace) -> int:
         say(t("personal.none", accounts=mine.accounts))
         return 0
     say(t("personal.head", count=len(due), accounts=mine.accounts))
+    if a.record:
+        return _record_personal(s, pairs, due, a.yes)
     base = Path(os.path.expanduser(s.boards_dir))
     server = bc.PsqlServer(s.server) if s.server.usable() else None
     minter = bc.GbrainMinter(s.gbrain_program) if shutil.which(s.gbrain_program) else None
@@ -1518,6 +1543,7 @@ def setup_main(argv: list[str]) -> int:
                                     "[board_create] personal_accounts = registered counts every registered address, even before its first sign-in. Without --brain-url each board gets a brain of its own, as board-create makes it.")
     bp.add_argument("--brain-url", metavar="URL", help="attach every board to a brain that already runs, at this http or https address of its MCP endpoint (as board-create --brain-url)")
     bp.add_argument("--yes", action="store_true", help="make what the plans mark new (without it the command only prints them)")
+    bp.add_argument("--record", action="store_true", help="only record each board in the registry database, hosted nowhere and on no list; board-create makes it later under the same name")
     bp.set_defaults(fn=cmd_board_personal)
 
     br = sub.add_parser("board-rename", help="change the name of a board (the one name: its web address, its label, the `board` argument)",

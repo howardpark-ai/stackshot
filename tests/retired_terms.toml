@@ -28,6 +28,9 @@ allow = [
     # Code: the default itself, `_cfg.get("instance", "owner") or "the owner"` and its comparison. `=` makes the entry match the whole string literal only,
     # so the same two words inside a sentence are still a hit.
     "=the owner",
+    # The registry's board roles (stage 8: member_boards.role is "owner" or "member"): the owner of a board is a registry role, not an item's keeper. store.py's refusals say it.
+    "members and no owner: make one of them its owner first",
+    "has to be its owner",
     "board's owner",
     # The tools' text and the prompts, where "the owner" is Oliver. Each entry is the phrase as it stands, so a new sentence that says "the owner"
     # for an item's keeper or mover is a hit. Possessives first:

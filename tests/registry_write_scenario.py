@@ -52,6 +52,9 @@ fd = os.open(PWFILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600); os.write(fd, 
 CONFIG.write_text(f'[paths]\nstate = "{STATE}"\n\n[registry_database]\nhost = "{SOCK}"\nport = {PORT}\npassword_file = "{PWFILE}"\n', encoding="utf-8")
 os.environ["STACKSHOT_CONFIG"] = str(CONFIG)
 os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()
+for _name in ("stackshot-dev", "scratch-board", "trial", "trial-brain", "side"):      # each board's own config says its kind: an import records none it cannot read
+    (T / "home/.config/stackshot/boards" / _name).mkdir(parents=True)
+    (T / "home/.config/stackshot/boards" / _name / "stackshot.toml").write_text('[board]\nkind = "shared"\n', encoding="utf-8")
 
 from stackshot import cli
 from stackshot.core import board_addresses as ba, config as cfgmod, frontdoor_files as ffiles, invites as inv, registry_snapshot as snap
