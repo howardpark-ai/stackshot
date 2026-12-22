@@ -269,8 +269,8 @@ title = "Extra room"
         site = re.search(r'<(?:p|h1) class="site"><a href="[^"]*">(?:<img[^>]*>)?(.*?)</a></(?:p|h1)>', reqo("GET", "/index.html", ADA).text)      # the board's own page names the instance; the landing page names its scope (`all`, which the chips say too)
         check("a member of this board sees every header and panel marker (so the next checks are not vacuous)", all(m in mem for m in MARKERS) and site is not None and site.group(1), [m for m in MARKERS if m not in mem])
         site_title = site.group(1) if site else "\0"
-        counts = re.findall(r'<a class="hcard[^"]*"[^>]*><b>(\d+)</b>', mem)
-        check("the member's header carries the count cards", len(counts) >= 4, counts)
+        counts = re.findall(r'<a class="hcard[^"]*"[^>]*><b>(\d+|' + chr(0x2013) + r')</b>', mem)      # the dash is all_boards_view.UNKNOWN: no board but this one answers here
+        check("the member's header carries the count cards, and no sum that leaves a board out reads 0", len(counts) >= 4 and "0" not in counts, counts)
         for who, why in ((FAY, "a member of two other boards"), (GUS, "a member of a brain only")):
             r = req("GET", "/", who)
             own = [m for m in MARKERS if m not in ('class="hcards"', 'class="hcard', 'id="counts"')]      # the count cards and the chips are the person's own boards', not this board's header
