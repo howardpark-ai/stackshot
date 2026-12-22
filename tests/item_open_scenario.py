@@ -151,7 +151,7 @@ close(o5["item"])
 
 # ---- 4. the mover must be a background agent the page lists
 n3 = len(items())
-for who, why in (("home-sparrow-main", "a front agent"), ("home-sparrow-docs", "a front agent"), ("Oliver", "the owner"), ("heron-engineer", "another project's background agent"), ("no-such-agent", "a made-up name"),
+for who, why in (("home-sparrow-main", "a front agent"), ("home-sparrow-docs", "a front agent"), ("Oliver", "the owner"), ("heron-engineer", "another project's background agent"), ("no-such-agent", "a made-up name"), ("release", "the name release.sh used to send when none was configured"),
                  ("HOME-SPARROW-BUILDER", "the right name in other capitals"), ("home-sparrow", "a prefix of a name")):
     st, e = io_(mover=who, step=f"{who}: deep-scan")
     check(f"mover {who!r} ({why}): 400 naming the listed background agents, nothing filed", st == 400 and "not a background agent" in e["error"] and "home-sparrow-builder" in e["error"] and "home-sparrow-notes" in e["error"] and len(items()) == n3, (st, e))
