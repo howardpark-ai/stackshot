@@ -51,10 +51,10 @@ def answer(path):
 class Resp(io.BytesIO):
     def __init__(self, body, tag): super().__init__(body); self.headers = {"ETag": tag}; self.status = 200
 def fake_open(req, timeout):
-    path = req.full_url.split("api.github.com", 1)[1]; seen = dict(req.header_items()).get("If-none-match"); tag = '"%d"' % (sum(map(ord, path)))
+    path = req.full_url.split("api.github.com", 1)[1]; seen = dict(req.header_items()).get("If-none-match"); body = json.dumps(answer(path)); tag = '"%d"' % sum(map(ord, path + body))
     NET.append((path, seen))
     if seen == tag: raise urllib.error.HTTPError(req.full_url, 304, "Not Modified", {}, io.BytesIO(b""))
-    return Resp(json.dumps(answer(path)).encode(), tag)
+    return Resp(body.encode(), tag)
 R._open = fake_open
 R._cfg.CFG["runners"].update(route_var="HEAVY_RUNNER", owner="example-owner")
 R.PERSIST = True; H.LIVE = True; R.AUTOSTART = True
@@ -99,6 +99,51 @@ R.reset(); H.reset(); R._ETAGS.clear(); R._serve_run(); quiet()
 H.refresh(); quiet()
 by = GB.by_caller()["reads"]
 check("the ledger tags the runners page's and the hosted section's reads; none is 'other'", by.get("runners", 0) > 0 and by.get("hosted", 0) > 0 and "other" not in by, by)
+
+# ---- 5. a held read is not kept past the moment reads are allowed again: the next scheduled pass replaces it
+def settle():
+    R.tick(); quiet()
+def spend():
+    R._cfg.CFG["github"]["read_budget"] = 1; GB.note(GB.READ)
+def free():
+    R._cfg.CFG["github"]["read_budget"] = 100000
+def held_now():
+    snap = R.serve_live()
+    return snap, "held" in snap["errors"]
+CLOCK[0] = T0 + 1000; free(); R.reset(); H.reset(); R._ETAGS.clear(); settle()
+CLOCK[0] += 700; spend(); R.mark_dirty(); settle()
+snap, held = held_now()
+check("a spent cap: the page says the reads are held", held, snap["errors"])
+router = answer
+def answer(path):
+    return {"value": '["ubuntu-latest"]', "updated_at": iso(CLOCK[0])} if "/actions/variables/" in path else router(path)
+CLOCK[0] += 5; free(); settle()
+snap, held = held_now()
+check("reads allowed again: the next pass draws a fresh build, not the held one", not held and snap["ts"] == CLOCK[0] and all(a["ok"] for a in snap["route"].values()), (snap["errors"], snap["ts"], CLOCK[0]))
+check("reads allowed again: the next pass reads the router variables the hold refused", snap["vars"]["stackshot"]["HEAVY_RUNNER"]["value"] == "ubuntu-latest", snap.get("vars"))
+check("reads allowed again: the GitHub-hosted row is read again, nothing late or missing",
+      all(r["jobs"] and not r["jobs"]["late"] for r in snap["hosted"].values()), snap.get("hosted"))
+
+# ---- 6. a standby copy follows the saved variables, and reads that file only when it changed
+from stackshot.core import readonly as RO
+saved = T / "state" / R.ETAG_FILE
+def publish(value):
+    d = json.loads(saved.read_text()); d["vars"]["stackshot"][1]["HEAVY_RUNNER"]["value"] = value
+    saved.with_suffix(".new").write_text(json.dumps(d)); os.replace(saved.with_suffix(".new"), saved)
+READS = []; read_text = pathlib.Path.read_text
+def counting(self, *a, **k):
+    if self.name == R.ETAG_FILE: READS.append(1)
+    return read_text(self, *a, **k)
+RO._reload_for_test(True)
+try:
+    R.reset(); publish("first"); a = R.serve_live()["vars"]["stackshot"]["HEAVY_RUNNER"]["value"]
+    publish("second, longer"); b = R.serve_live()["vars"]["stackshot"]["HEAVY_RUNNER"]["value"]
+    check("a standby copy takes the newly saved variables", (a, b) == ("first", "second, longer"), (a, b))
+    pathlib.Path.read_text = counting
+    for _ in range(10): R.serve_live()
+    check("a standby copy does not read the unchanged file again", READS == [], len(READS))
+finally:
+    pathlib.Path.read_text = read_text; RO._reload_for_test(False)
 
 print(f"\n{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

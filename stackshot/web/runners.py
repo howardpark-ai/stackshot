@@ -207,6 +207,17 @@ _EDIRTY = {"v": False}   # an ETag or a variable changed since the last save_sta
 HELD_WORDS = "GitHub reads are held by the hourly cap"      # how _get's refusal starts: what tells a hold from a failure
 
 
+_REFUSED = threading.local()       # .n: the reads the cap has refused this thread; a result made while it went up is a held one, and is not kept
+
+
+def refusals() -> int:
+    return getattr(_REFUSED, "n", 0)
+
+
+def reads_allowed() -> bool:
+    return _gb.wait(_gb.READ, _gh.read_budget()) <= 0
+
+
 def _open(req: urllib.request.Request, timeout: float) -> Any:
     return _OPENER.open(req, timeout=timeout)
 
@@ -271,6 +282,7 @@ def _get(path: str, timeout: float = 8) -> Any:
     who = _gb.current() or "runners"                   # hosted.py tags its own reads
     held = _gb.wait(_gb.READ, _gh.read_budget())              # the host's one hourly ledger of GitHub calls (ghbudget.py); the page shows the hold as an error and tries again on its next build
     if held > 0:
+        _REFUSED.n = refusals() + 1
         raise RunnersError(f"{HELD_WORDS} ({_gh.read_budget()}); they resume in {_gb.held_words(held)}")
     try:
         with _open_retry(req, timeout) as r:
@@ -315,6 +327,7 @@ def _owner_of(repo: str, dl: float) -> tuple[str, str]:
         if hit:
             return hit[1], hit[2]
         raise RunnersError(bad[1])
+    n0 = refusals()
     try:
         d = _get(key, min(float(conf("call_s")), _left(dl)))
         o = d.get("owner") if isinstance(d, dict) else None
@@ -322,8 +335,9 @@ def _owner_of(repo: str, dl: float) -> tuple[str, str]:
         if not _LOGIN.fullmatch(login):
             raise RunnersError(f"GitHub's answer for {repo} named no usable account")
     except RunnersError as e:
-        with _LOCK:
-            _OWNER_FAIL[key] = (_now(), str(e))
+        if refusals() == n0:                             # a held read is asked again as soon as the cap allows
+            with _LOCK:
+                _OWNER_FAIL[key] = (_now(), str(e))
         if hit:
             return hit[1], hit[2]
         raise
@@ -819,6 +833,7 @@ def reset() -> None:
         _OWNER_FAIL.clear()
         _SIDE.clear()
         _VARS.clear()
+        _FOLLOWED["stamp"] = None
         _WAKE.clear()
         _VTH["thread"] = None
         _SERVE["thread"] = None
@@ -868,9 +883,11 @@ def _side(kind: str, repo: str, read: Any) -> Any:
         hit = _SIDE.get((kind, repo))
     if hit and _now() - hit[0] < float(conf("recent_cache_s")):
         return hit[1]
+    n0 = refusals()
     out = read()
-    with _LOCK:
-        _SIDE[(kind, repo)] = (_now(), out)
+    if refusals() == n0:                                # a held answer is not kept: the next build reads it again
+        with _LOCK:
+            _SIDE[(kind, repo)] = (_now(), out)
     return out
 
 
@@ -947,8 +964,11 @@ def vars_live() -> dict[str, dict[str, Any]]:
                 row = {v: got[jobs.index((r, v))] for v in ROUTER_VARS}
                 row = {v: old[v] if not a["ok"] and old.get(v, {}).get("ok") else a for v, a in row.items()}
                 if not any(a.get("held") for a in row.values()):      # a hold with nothing good to keep stores nothing: the repo is read when the hold ends
-                    _VARS[r] = (at, row)
-                    _EDIRTY["v"] = True
+                    held = any(got[jobs.index((r, v))].get("held") for v in ROUTER_VARS)
+                    new = (0.0 if held else at, row)                  # held, with the older values standing in: still due
+                    if _VARS.get(r) != new:
+                        _VARS[r] = new
+                        _EDIRTY["v"] = True
         return {r: _VARS[r][1] for r in repos if r in _VARS}
 
 
@@ -1224,6 +1244,7 @@ def snapshot(force: bool = False) -> dict[str, Any]:
         with _LOCK:
             return _CACHE.get("snap") or _unread("the runners could not be read yet", True)
     snap: dict[str, Any] = _unread("the runners could not be read")
+    n0 = refusals()
     try:
         snap = _build(c)
     except Exception as e:  # noqa: BLE001  — a failure past the per-repo guards: say so, keep the page up
@@ -1231,12 +1252,15 @@ def snapshot(force: bool = False) -> dict[str, Any]:
     finally:
         built = snap
         snap = _keep_last(c, snap)                      # a rebuild that read nothing does not replace the last good runners
+        fresh = snap is built
+        if refusals() != n0:
+            snap = {**snap, "refused": True}            # due again as soon as the cap allows (refresh_if_due)
         with _LOCK:
             _CACHE["snap"] = {**snap, "dirty": True} if _DIRTY["gen"] != gen0 else snap       # a press during the build: the next serve() rebuilds again
             if _CACHE.get("building") is mine:          # not a newer build's mark, when this one was given up on
                 _CACHE.pop("building", None)
         mine["ev"].set()
-    if snap is built:
+    if fresh:
         _save(snap)
     return snap
 
@@ -1248,7 +1272,7 @@ def _keep_last(prev: dict[str, Any] | None, snap: dict[str, Any]) -> dict[str, A
     if not prev or not prev.get("runners") or not (held or (not snap.get("runners") and (snap.get("failed") or (snap.get("errors") or {}).get("all")))):
         return snap
     say = "; ".join(str(v) for v in (snap.get("errors") or {}).values()) or "the runners could not be read"
-    return {**{k: v for k, v in prev.items() if k != "dirty"}, "errors": {"all": f"{say} (showing the runners read {_dur(_now() - prev['ts'])} ago)"},
+    return {**{k: v for k, v in prev.items() if k not in ("dirty", "refused")}, "errors": {"all": f"{say} (showing the runners read {_dur(_now() - prev['ts'])} ago)"},
             "checked": _now(), "stale": False}
 
 
@@ -1312,11 +1336,22 @@ def save_state() -> None:
     _write(p, {"version": 1, "etags": tags, "vars": {r: [at, row] for r, (at, row) in list(_VARS.items())}})
 
 
-def _restore_state() -> None:
+_FOLLOWED: dict[str, Any] = {"stamp": None}     # the ETag file a standby copy last took
+
+
+def _restore_state(newer: bool = False) -> None:
+    """The saved ETags and variables. At a start, what this process already has stands; with `newer` (a standby copy) the file's answers replace it,
+    and the file is read only when it changed."""
     p = _file(ETAG_FILE)
     if p is None:
         return
     try:
+        if newer:
+            st = p.stat()
+            stamp = (str(p), st.st_ino, st.st_mtime_ns, st.st_size)
+            if stamp == _FOLLOWED["stamp"]:
+                return
+            _FOLLOWED["stamp"] = stamp
         d = json.loads(p.read_text(encoding="utf-8"))
         tags = {str(k): (str(v[0]), v[1]) for k, v in d["etags"].items()}
         kept = {str(r): (float(v[0]), {str(n): dict(a) for n, a in v[1].items()}) for r, v in d["vars"].items()}
@@ -1324,9 +1359,15 @@ def _restore_state() -> None:
         return
     with _ELOCK:
         for k, v in tags.items():
-            _ETAGS.setdefault(k, v)
+            if newer:
+                _ETAGS[k] = v
+            else:
+                _ETAGS.setdefault(k, v)
     for r, v in kept.items():
-        _VARS.setdefault(r, v)
+        if newer:
+            _VARS[r] = v
+        else:
+            _VARS.setdefault(r, v)
 
 
 def _valid(d: Any) -> bool:
@@ -1344,11 +1385,11 @@ def _valid(d: Any) -> bool:
 
 def restore(newer: bool = False) -> bool:
     """Server start: take the saved ETags, variables and snapshot back, when there is a usable one and none is cached yet. `newer` (a standby copy, which reads
-    nothing from GitHub itself) also takes a saved snapshot newer than the cached one. True when a snapshot was taken."""
+    nothing from GitHub itself) also takes saved variables and a saved snapshot newer than the cached ones. True when a snapshot was taken."""
     p = _file()
     if p is None or not enabled():
         return False
-    _restore_state()
+    _restore_state(newer)
     try:
         d = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -1398,10 +1439,10 @@ def _building_locked() -> bool:
 
 
 def refresh_if_due() -> None:
-    """Start one rebuild in a thread when the snapshot is older than cache_s (or a change of ours marked it out of date) and none runs."""
+    """Start one rebuild in a thread when none runs and the snapshot is older than cache_s, a change of ours marked it out of date, or the cap refused some of it and now allows reads."""
     with _LOCK:
         c = _CACHE.get("snap")
-        due = c is None or bool(c.get("dirty")) or _now() - _at(c) >= float(conf("cache_s"))
+        due = c is None or bool(c.get("dirty")) or _now() - _at(c) >= float(conf("cache_s")) or bool(c.get("refused") and reads_allowed())
         if due and not _building_locked():
             th = threading.Thread(target=_serve_run, name="runners-serve", daemon=True)
             _SERVE["thread"], _SERVE["since"] = th, _mono()

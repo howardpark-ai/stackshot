@@ -59,16 +59,18 @@ def _twice(read: Any) -> Any:
 
 
 def _part(kind: str, key: str, ttl: float, read: Any) -> dict[str, Any]:
-    """The part's state, read again when it is older than `ttl` (a failed one after FAIL_S). A failed read keeps `val` and `at` of the last good one and sets `err`."""
+    """The part's state, read again when it is older than `ttl` (a failed one after FAIL_S, one the cap held at once). A failed read keeps `val` and `at` of the last good one and sets `err`."""
     with _L:
         st = _PARTS.get((kind, key))
     now = _now()
-    if st and now - st["tried"] < (FAIL_S if st["err"] else ttl):
+    if st and not st.get("held") and now - st["tried"] < (FAIL_S if st["err"] else ttl):
         return st
+    n0 = _r.refusals()
     try:
         new = {"at": now, "tried": now, "val": _twice(read), "err": ""}
     except Exception as e:  # noqa: BLE001  — a part that fails keeps its last good answer
         new = {"at": (st or {}).get("at", 0.0), "tried": now, "val": (st or {}).get("val"), "err": _r._say(e), "code": getattr(e, "code", None)}
+    new["held"] = _r.refusals() != n0
     with _L:
         _PARTS[(kind, key)] = new
     return new
@@ -221,11 +223,12 @@ def _go() -> None:
 
 
 def tick() -> None:
-    """When the last refresh is older than CACHE_S, one starts in a thread of its own (one at a time). The schedule calls this; a page view never does."""
+    """When the last refresh is older than CACHE_S, or the cap held a part of it and now allows reads, one starts in a thread of its own (one at a time). The schedule calls this; a page view never does."""
     with _L:
         have = _TH.get("view")
         th = _TH["thread"]
-        if (have is None or _now() - have[0] >= CACHE_S) and (th is None or not th.is_alive()):
+        held = any(st.get("held") for st in _PARTS.values())
+        if (have is None or _now() - have[0] >= CACHE_S or (held and _r.reads_allowed())) and (th is None or not th.is_alive()):
             th = _TH["thread"] = threading.Thread(target=_go, name="runners-hosted", daemon=True)
             try:
                 th.start()
