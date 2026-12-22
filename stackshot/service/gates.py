@@ -2448,7 +2448,7 @@ def registry_hit(name: str, value: str) -> tuple[str | None, dict[str, Any]]:
 def other_board_refusal(value: str) -> str:
     """The refusal of a project that lives on another board (`other_board_hit`), or "" when the call may go on."""
     hit = other_board_hit(value)
-    return f'Refused: project {hit[1]} is on board {hit[0]}: pass board="{hit[0]}"' if hit else ""
+    return f'Refused: project {hit[1]} is on board {hit[0]}: pass board="{hit[0]}" if that is your own board (an agent writes only on its own board); for another board\'s work send a `message` (board="{hit[0]}", to="{hit[1]}")' if hit else ""
 
 
 def other_board_hit(value: str) -> tuple[str, str] | None:
