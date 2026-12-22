@@ -61,9 +61,11 @@
 #                                 over ssh with [release] deploy_ssh), before each deploy and, under the deploy lock, after it (RELEASE_BOARD_WAIT s, default 90; the units seen before and the ones deploy.sh says it
 #                                 restarted are asked for by name, so the list cannot shrink to nothing). A board that answered before and does not now is a failed deploy: it is rolled back to the last-good commit and
 #                                 deploys pause (THE DEPLOY PAUSE), and the commit never becomes last-good; deploy.sh's own board check failing does the same. A board that did not answer before the deploy either rolls
-#                                 nothing back (a rollback cannot help it, and every release would roll back again): deploy.sh is told (DEPLOY_BOARDS_DOWN_BEFORE), the release queue is paused and reported as a HARD
-#                                 live check. Boards that were not checked, before or after (they could not be listed, the check did not run to its end, ssh or a time limit), are reported the same way, never a pass, and the
-#                                 commit is not recorded as last-good; with the state before unknown nothing is rolled back for a board either. A commit known to hang a board (NEVER_ROLLBACK) is never a rollback target: the rollback is refused and
+#                                 nothing back (a rollback cannot help it, and every release would roll back again): deploy.sh is told (DEPLOY_BOARDS_DOWN_BEFORE). NO RELEASE VOUCHES FOR A BOARD IT COULD NOT
+#                                 SEE PASS: when a board does not pass (down before, a config or port that cannot be read, not listed, the check did not run to its end, ssh or a time limit), the release queue is
+#                                 paused under the deploy lock and before the queue is handed on, a HARD live check says why, no report of the release is green, and the commit is not recorded as last-good.
+#                                 A release that finds its merge already live deploys nothing and asks the boards the same. With the state before unknown nothing is rolled back for a board either. A commit
+#                                 known to hang a board (NEVER_ROLLBACK) is never a rollback target: the rollback is refused and
 #                                 the report says so. RELEASE_BOARD_CHECK=off switches it off.
 #                                 THE LIVE GUARD: after the live check, for each released PR that is a fast-lane change (copy, colors, docs), tools/live_guard.py reads the signed-in pages with the render cookie (docs/render-cookie.md) for the changed copy or color and, when it is not there, opens a revert pull request
 #                                 (`Release: auto`; it never merges it; one per merge, never a revert of a revert). Of the copy, only keys in the page scripts' table can be judged; the rest is logged as not checked. A check that cannot run opens nothing. Every result is a `live guard:` log line; an opened revert, a failure with none, a check that could not run, a timeout and a crash are reported too. RELEASE_LIVE_GUARD=off switches it off (CONTRIBUTING.md, "The fast lane").
@@ -1077,7 +1079,7 @@ else:
 FOLLOW_SKIPPED_RC=75
 NEVER_ROLLBACK="648e390298321c8edc2b5a1bf762be32ed80288c ${RELEASE_NEVER_ROLLBACK:-}"   # commits known to hang a board at start: never a rollback target (THE BOARD CHECK)
 BOARD_WAIT_RELEASE="${RELEASE_BOARD_WAIT:-90}"   # seconds the check after a deploy waits for the boards
-BOARDS_SEEN=""; BOARDS_DOWN_BEFORE=""; BOARDS_BAD=""; BOARDS_OUT=""; BOARDS_UNKNOWN=""; BOARDS_UNCHECKED=""
+BOARDS_SEEN=""; BOARDS_DOWN_BEFORE=""; BOARDS_BAD=""; BOARDS_OUT=""; BOARDS_UNKNOWN=""
 never_rollback() {   # $1 = a commit, full or short: 0 when it is one of NEVER_ROLLBACK
     local n; [ -n "$1" ] || return 1
     for n in $NEVER_ROLLBACK; do [[ "$n" != "$1"* ]] || return 0; done
@@ -1095,11 +1097,14 @@ board_health() {   # $1 = seconds to wait, then units to ask for by name: tools/
 board_units_in() {   # stdin = board_health's output, $1 = ok|FAIL (a regex): the units on those lines, on one line
     sed -nE "s/^($1) (stackshot-board-[A-Za-z0-9_.@-]+\.service)(:.*)?$/\2/p" | paste -sd' ' -
 }
+board_fails() {   # stdin = board_health's output: each board that did not pass, with why, on one line
+    sed -n 's/^FAIL \(stackshot-board-\)/\1/p' | paste -sd';' -
+}
 boards_before() {   # before the deploy: which boards there are, and which of them do not answer already (those are not the deploy's doing, so they never roll it back)
     trace "fn boards_before"
     local out rc=0
     out="$(board_health 15)" || rc=$?
-    BOARDS_SEEN="$(board_units_in 'ok|FAIL' <<<"$out")"; BOARDS_DOWN_BEFORE="$(board_units_in FAIL <<<"$out")"; BOARDS_BAD=""; BOARDS_UNKNOWN=""; BOARDS_UNCHECKED=""
+    BOARDS_SEEN="$(board_units_in 'ok|FAIL' <<<"$out")"; BOARDS_DOWN_BEFORE="$(board_units_in FAIL <<<"$out")"; BOARDS_BAD=""; BOARDS_UNKNOWN=""
     [ $rc -ne 1 ] || [ -n "$BOARDS_DOWN_BEFORE" ] || rc=2   # exit 1 with no FAIL line: the tool did not run to its end (a crash, a `cd` that failed over ssh), so nothing is known
     case $rc in
         0|3) ;;
@@ -1107,7 +1112,7 @@ boards_before() {   # before the deploy: which boards there are, and which of th
         *) BOARDS_UNKNOWN="$(tail -1 <<<"$out")"; BOARDS_UNKNOWN="${BOARDS_UNKNOWN:-exit status $rc}"; say "WARNING: the boards were not checked before the deploy: $BOARDS_UNKNOWN" ;;
     esac
 }
-boards_after() {   # $1 = deploy_run's output. 1 when a board that answered before (or was not seen) does not answer now; BOARDS_OUT = the words. BOARDS_BAD = what the release must still say loudly: a board down before, or boards not checked (before or after: BOARDS_UNCHECKED, so the commit is not recorded as last-good)
+boards_after() {   # $1 = deploy_run's output. 1 when a board that answered before (or was not seen) does not answer now; BOARDS_OUT = the words. BOARDS_BAD = why this release cannot vouch for every board (one down before, or boards not checked, before or after): paused, reported, never green, never last-good
     trace "fn boards_after"
     local out rc=0 u fresh="" still="" restarted fails
     BOARDS_OUT=""; restarted="$(sed -n 's/^  restarted \(stackshot-board-[^ ]*\.service\)$/\1/p' <<<"$1" | paste -sd' ' -)"
@@ -1118,20 +1123,30 @@ boards_after() {   # $1 = deploy_run's output. 1 when a board that answered befo
         3) return 0 ;;
         0) say "boards: $(tail -1 <<<"$out")" ;;
         1) echo "$out" ;;
-        *) BOARDS_UNCHECKED=1; BOARDS_BAD="the boards were not checked after the deploy ($(tail -1 <<<"$out"))"; say "WARNING: $BOARDS_BAD"; return 0 ;;
+        *) BOARDS_BAD="the boards were not checked after the deploy ($(tail -1 <<<"$out"))"; say "WARNING: $BOARDS_BAD"; return 0 ;;
     esac
     if [ -n "$BOARDS_UNKNOWN" ]; then   # what was down before is not known, so no board can be laid to this deploy: nothing rolls back, and it is not a pass either
-        BOARDS_UNCHECKED=1; BOARDS_BAD="the boards were not checked before the deploy ($BOARDS_UNKNOWN); after it, ${fails:+not answering: $fails}"
+        BOARDS_BAD="the boards were not checked before the deploy ($BOARDS_UNKNOWN); after it, ${fails:+not answering: $(board_fails <<<"$out")}"
         [ -n "$fails" ] || BOARDS_BAD="${BOARDS_BAD}every board listed answers"
         say "WARNING: $BOARDS_BAD; nothing is rolled back for it"; return 0
     fi
     for u in $fails; do
         case " $BOARDS_DOWN_BEFORE " in *" $u "*) still="$still $u" ;; *) fresh="$fresh $u" ;; esac
     done
-    [ -z "$still" ] || { BOARDS_BAD="not answering, as before the deploy:$still"; say "WARNING: boards $BOARDS_BAD; the deploy did not cause it, so nothing is rolled back for it"; }
+    [ -z "$still" ] || { BOARDS_BAD="not answering, as before the deploy: $(board_fails <<<"$out")"; say "WARNING: boards $BOARDS_BAD; the deploy did not cause it, so nothing is rolled back for it"; }
     [ -n "$fresh" ] || return 0
     BOARDS_OUT="a board does not answer after the deploy:$fresh"
     return 1
+}
+boards_live() {   # 4a: nothing is deployed here, and the live commit's boards are asked all the same: the release that put it there may not have been able to
+    trace "fn boards_live"
+    local out rc=0 why
+    BOARDS_BAD=""
+    out="$(board_health 15)" || rc=$?
+    case $rc in 0|3) return 0 ;; esac
+    why="$(board_fails <<<"$out")"
+    BOARDS_BAD="the boards of the live commit do not all pass: ${why:-not checked, $(tail -1 <<<"$out")}"
+    say "WARNING: $BOARDS_BAD"
 }
 deploy_run() {
     trace "fn deploy_run"
@@ -1225,13 +1240,13 @@ record_pass_live() {   # $1 = a commit deployed at the merge whose main run pass
     exec 9>>"$LOCK_FILE" || { exec 9>&-; return 2; }
     flock -w "$LOCK_WAIT" 9 || { exec 9>&-; return 2; }
     if ! git merge-base --is-ancestor "$1" HEAD; then rc=1
-    elif [ -n "$BOARDS_UNCHECKED" ]; then say "${1:0:7} is not recorded as the last good commit: the boards were not checked"
+    elif [ -n "$BOARDS_BAD" ]; then say "${1:0:7} is not recorded as the last good commit: not every board passed its check"
     else record_good "$1" || true; fi
     exec 9>&-; return $rc
 }
 record_deployed() {   # after a deploy that succeeded, under the deploy lock: the commit main_green pre passed has now run, so it can be a way back
     trace "fn record_deployed"
-    if [ -n "$BOARDS_UNCHECKED" ]; then say "not recorded as the last good commit: the boards were not checked"; return 0; fi
+    if [ -n "$BOARDS_BAD" ]; then say "not recorded as the last good commit: not every board passed its check"; return 0; fi
     [ -z "${mg_passed:-}" ] || record_good "$mg_passed"
 }
 mg_stop() {   # $1 = fail|unknown, $2 = why. Before the deploy it fails the release; after the deploy at the merge it returns 1 for the caller to decide
@@ -2381,18 +2396,26 @@ live_check_act() {   # $1 = exit code, $2 = output, $3 = label (PR #N), $4 = che
             tell "[release] $label: WARNING the live check of $url did not run to a result ($why); the site was not checked after the deploy; no pause, no item · log $lg" ;;
     esac
 }
-boards_report() {   # $1 = label, $2 = the deployed commit, $3 = the log: BOARDS_BAD, said as a HARD live check is: the queue paused, one item, the report
-    trace "fn boards_report"
-    local words="boards after $1 at ${2:0:7}: $BOARDS_BAD" lc_paused=1 pnote="The release queue is paused (queue.paused); ./release.sh queue --resume once the board is dealt with"
+boards_pause() {   # $1 = label, $2 = the deployed commit. BOARDS_BAD pauses the queue, under the deploy lock: a release that waits for the lock finds the pause, and it is on disk before the queue is handed on
+    trace "fn boards_pause"
+    [ -n "$BOARDS_BAD" ] || return 0
+    local words="boards after $1 at ${2:0:7}: $BOARDS_BAD"
+    lc_paused=1
     say "live_check: HARD ($words)"
-    q_locked lc_pause_file "live check HARD, $words, $(date -u +%FT%TZ); nothing was rolled back; once the board is dealt with: ./release.sh queue --resume" || { lc_paused=0; pnote="The release queue is NOT paused: the pause could not be written"; }
+    q_locked lc_pause_file "live check HARD, $words, $(date -u +%FT%TZ); nothing was rolled back; once the board is dealt with: ./release.sh queue --resume" || lc_paused=0
+}
+boards_report() {   # $1 = label, $2 = the deployed commit, $3 = the log: after boards_pause, the lock let go, said as a HARD live check is: one item, the report
+    trace "fn boards_report"
+    [ -n "$BOARDS_BAD" ] || return 0
+    local pnote="The release queue is paused (queue.paused); ./release.sh queue --resume once the board is dealt with"
+    [ "$lc_paused" = 1 ] || pnote="The release queue is NOT paused: the pause could not be written"
     live_check_item hard "$1" "$2" "the boards" "FAIL HARD boards: $BOARDS_BAD"
     tell "[release] $1: the live check of the boards FAILED HARD at ${2:0:7}: $BOARDS_BAD. $pnote. Nothing was rolled back$lc_item_note · log $3"
 }
 live_check_after() {   # $1 = label (PR #N), $2 = the commit the release deployed (or found live), $3 = the log, $4 = the commit to go back to by hand (may be empty). Never fails the release
     trace "fn live_check_after"
     lc_passed=0; lc_sha=""   # set by live_check_act on a PASS only: live_line tells the server of a check that passed, never of one that did not run, was skipped or failed
-    if [ -n "${BOARDS_BAD:-}" ]; then boards_report "$1" "$2" "$3"; return 0; fi   # a board that does not answer: no PASS, whatever the public site says
+    [ -z "${BOARDS_BAD:-}" ] || return 0   # a board that did not pass: paused and reported already (boards_pause, boards_report), and no PASS, whatever the public site says
     [ "${RELEASE_LIVE_CHECK:-on}" = off ] && return 0   # switched off by the operator (the release tests, whose stubs know no public site): no check, no line, no report
     local label="$1" dep="$2" lg="$3" back="${4:-}" url raw auth uiopen head out rc host; local -a args=()
     raw="$(python3 stackshot/core/config.py get instance.board_url 2>/dev/null | tail -1)"; url="$(lc_origin "$raw")"   # the host root only: see lc_origin
@@ -2957,7 +2980,7 @@ print(("paused: " + str(p.get("reason", ""))) if p else ("blocked: " + str(b.get
         take_lock "merged, not live (./deploy.sh by hand once it is free)"
     fi
     out=""; rc=0
-    if [ $live_now = 1 ]; then exec 9>&-; sha="$(git rev-parse --short HEAD)"; restarted=nothing
+    if [ $live_now = 1 ]; then boards_live; boards_pause "$live_pr" "$verified"; exec 9>&-; sha="$(git rev-parse --short HEAD)"; restarted=nothing
     else
         local before; before="$(git rev-parse HEAD)"
         boards_before
@@ -2967,12 +2990,13 @@ print(("paused: " + str(p.get("reason", ""))) if p else ("blocked: " + str(b.get
         rb_note=""
         if [ $rc -ne 0 ] && grep -q "^a board does not answer after the deploy\|a board's health check failed after the deploy" <<<"$out"; then deploy_fail_rollback "$before" "${good:-}" "$rc"; fi
         [ $rc -eq 0 ] || q_pause_now "deploy"   # a failed deploy (or one this checkout could not follow, deploy_ssh) pauses the queue before the lock is let go (a group's pause; a single release calls dp_write "deploy" and pauses deploys only)
-        [ $rc -ne 0 ] || record_deployed
+        [ $rc -ne 0 ] || { record_deployed; boards_pause "$live_pr" "$verified"; }
         exec 9>&-
         [ -z "$DEPLOY_SSH" ] || [ $rc -ne $FOLLOW_SKIPPED_RC ] || { pending_clear; fail "deploy" "$(follow_why "$verified" "$out")"; }
         [ $rc -eq 0 ] || { pending_clear; fail "deploy" "$(echo "$out" | tail -1) (main is merged at $sha; the checkout is at $(git rev-parse --short HEAD)): merged, not live$rb_note"; }
         restarted="$(echo "$out" | sed -n 's/^  restarted //p' | tr '\n' ' ')"; restarted="${restarted:-nothing}"
     fi
+    boards_report "$live_pr" "$verified" "$glog"
     if [ $live_now = 1 ]; then say "done: $sha, already live, restarted nothing"; else say "done: $sha, restarted $restarted"; fi
     [ $live_now = 1 ] || suitemap_warm_start "$verified"   # what was deployed is main's tip: its picker index is built where picks are made, detached, never waited for
     for m in "${merged_prs[@]}"; do plog "$m" "done: $sha, $([ $live_now = 1 ] && echo "already live, ")restarted $restarted"; done   # the line a waiter and the board hooks look for, in each PR's own log
@@ -3013,10 +3037,11 @@ print(("paused: " + str(p.get("reason", ""))) if p else ("blocked: " + str(b.get
     case "$rc_note" in *"recycle NOT marked"*|*"notice NOT sent"*) green_ok=0 ;; esac
     [ $pk_files_ok = 1 ] || green_ok=0
     [ -z "$audit_note" ] || green_ok=0
+    [ -z "$BOARDS_BAD" ] || green_ok=0
     for m in "${merged_prs[@]}"; do   # one report per PR, each green on its own (--release green --pr), so every PR's items settle
         title="$(gh pr view "$m" --repo "$REPO" --json title 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("title") or "")' 2>/dev/null)"
         local -a green=(); [ $green_ok = 1 ] && green=(--release green --pr "https://github.com/$REPO/pull/$m")
-        tell "[release] PR #$m $([ $live_now = 1 ] && echo "merged and already live" || echo "merged and deployed") — ${title:-PR #$m} — main at $sha, restarted: $restarted, healthz ok; merged by the merge queue in one group with $(mn)$pre_note$fast_note$audit_note$pk_note$rc_note · log $LOGDIR/pr-$m.log" "${green[@]}"
+        tell "[release] PR #$m $([ $live_now = 1 ] && echo "merged and already live" || echo "merged and deployed") — ${title:-PR #$m} — main at $sha, restarted: $restarted, healthz ok${BOARDS_BAD:+ for the main server only, NOT a healthy deploy: $BOARDS_BAD}; merged by the merge queue in one group with $(mn)$pre_note$fast_note$audit_note$pk_note$rc_note · log $LOGDIR/pr-$m.log" "${green[@]}"
     done
     qg_handoff deployed   # deployed: the group's PRs leave the queue file (those the queue could not merge stay, first) and the next waiting ones start
     if [ $fast = 0 ]; then for m in "${merged_prs[@]}"; do released "$m" "$M"; done; live_check_after "$live_pr" "$M" "$glog" "${good:-}"; for k in "${!merged_prs[@]}"; do live_line "${merged_prs[$k]}" "$M"; live_guard_after "${merged_prs[$k]}" "${shas[$k]}" "$glog"; done; return $gfailed; fi   # deployed only after main's tests passed on the merge: it is live now
@@ -3316,7 +3341,7 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
         cur="$(git rev-parse HEAD)"   # the live commit now: another release may have deployed while this one waited for main's tests, and a failed deploy goes back to this one
     fi
     local out="" rc=0
-    if [ $live_now = 1 ]; then exec 9>&-; sha="$(git rev-parse --short HEAD)"
+    if [ $live_now = 1 ]; then boards_live; boards_pause "PR #$pr" "$verified"; exec 9>&-; sha="$(git rev-parse --short HEAD)"
     else
         local hlog=""; [ -z "$PAUSE_HOLDS" ] || hlog="$(head_log)"   # as it stands before the deploy (deploy_fail_rollback)
         boards_before
@@ -3328,12 +3353,13 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
         elif [ -z "$PAUSE_HOLDS" ] && [ -f "$DEPLOY_PAUSED" ]; then   # a deploy of a commit whose run on main passed went through: the deploy pause is over
             q_log "deploys resumed by itself: the deploy of ${verified:0:7} (main's run passed) succeeded (was: $(head -1 "$DEPLOY_PAUSED"))"; say "the deploy pause is cleared: this deploy of a green commit succeeded (was: $(head -1 "$DEPLOY_PAUSED"))"; rm -f "$DEPLOY_PAUSED"
         fi
-        [ $rc -ne 0 ] || record_deployed
+        [ $rc -ne 0 ] || { record_deployed; boards_pause "PR #$pr" "$verified"; }
         exec 9>&-     # the lock is released here: the failure report, the recycle step and the message below start children that must not inherit it
     fi
     [ -z "$DEPLOY_SSH" ] || [ $rc -ne $FOLLOW_SKIPPED_RC ] || { pending_clear; q_fail=deploy; fail "deploy" "$(follow_why "$verified" "$out" deploy)"; }
     [ $rc -eq 0 ] || { pending_clear; q_fail=deploy; fail "deploy" "$(echo "$out" | tail -1) (main is merged at ${mergeoid:0:7}; the checkout is at $(git rev-parse --short HEAD))$rb_note"; }   # reported red here: nothing left to verify
     restarted="$(echo "$out" | sed -n 's/^  restarted //p' | tr '\n' ' ')"; restarted="${restarted:-nothing}"
+    boards_report "PR #$pr" "$verified" "$log"
     if [ $live_now = 1 ]; then say "done: $sha, already live, restarted nothing"; else say "done: $sha, restarted $restarted"; fi
     [ $live_now = 1 ] || suitemap_warm_start "$verified"   # what was deployed is main's tip: its picker index is built where picks are made, detached, never waited for
     local changed=nothing; [ $live_now = 1 ] || changed="$(echo "$out" | sed -n 's/^changed: //p' | tail -1)"   # the deploy's own last `changed:` line; a release that ran no deploy changed nothing
@@ -3387,8 +3413,9 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
     [ -z "$AFTER_NOTE" ] || green=()                                          # nor is an after_cmd that was not started
     [ -z "${mg_untested:-}" ] || green=()                                     # nor is a deploy of a commit no test ran on
     [ "$retried" = 0 ] || green=()                                            # nor is a merge that took a second merge group: someone looks at what failed the first
+    [ -z "$BOARDS_BAD" ] || green=()                                          # nor is a deploy whose boards did not all pass their check
     local what="merged and deployed"; [ $live_now = 0 ] || what="merged and already live"
-    local health=", healthz ok"; [ -z "$OTHER" ] || health=""   # the engine's own deploy.sh waits for /healthz; for another repository this script checks no health after the deploy ([deploy] check_cmd runs before the merge)
+    local health=", healthz ok${BOARDS_BAD:+ for the main server only, NOT a healthy deploy: $BOARDS_BAD}"; [ -z "$OTHER" ] || health=""   # the engine's own deploy.sh waits for /healthz; for another repository this script checks no health after the deploy ([deploy] check_cmd runs before the merge)
     if [ "$QUIET_UNCHANGED" = true ] && [ "$changed" = nothing ] && [ -z "$audit_note$AFTER_NOTE" ]; then say "no message: the deploy changed nothing"   # [report] quiet_unchanged; a failure is reported whatever the deploy said
     else tell "[release] PR #$pr $what — $title — main at $sha, restarted: $([ $live_now = 1 ] && echo nothing || echo "$restarted")$health$merge_note$fast_note$audit_note$pk_note$rc_note$AFTER_NOTE · log $log" "${green[@]}"; fi
     q_handoff deployed  # deployed: from here this release only waits on main's run (4c) or is done (4d), so the next waiting PRs start now
