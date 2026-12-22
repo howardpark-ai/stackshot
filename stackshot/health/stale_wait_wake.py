@@ -2,7 +2,7 @@
 
   check(moment, now)   [gid]: the items woken by this check
   check_later(moment)  the same check on a background thread; returns at once
-  finish()             the server is stopping: wait, up to STOP_WAIT seconds, for that thread and for the notices sent off
+  finish(seconds)      the process is stopping: wait, up to `seconds` (STOP_WAIT), for that thread and for the notices sent off
 
 The board health pass looks at the parked items every 30 minutes (`parked.flagged`, health/parked.py) and only lists what it finds. This check runs the same function, with no second copy of its rules, at three more moments, so
 an item whose awaited item has just closed or been answered does not sit until the next pass: the server's start (service start-up work, web/server.py `_late_passes`; a pane restart is the fleet's own event and is not seen
@@ -10,8 +10,8 @@ here), right after an owner's answer is recorded (service/answer.py `_answer`), 
 The check reads the whole store, so a request never waits for it: the answer and the release ask through `check_later`. One background check runs at a time, and whatever is asked while it runs is answered by one more run after it.
 A check that never returns therefore blocks every later background check until a restart.
 
-The mark is written before the send, so a server stop waits (`finish`, run by web/stopping.py BEFORE_STOP) for the running background check and for the notices being sent. From the stop on nothing new is started, and a
-queued run is dropped: it has marked nothing, so the next start's check tells them. Past STOP_WAIT the stop goes on, and an item already marked whose notice has not gone out gets none. The start's own check is not waited
+The mark is written before the send, so a stop waits (`finish`, run by web/stopping.py BEFORE_STOP in the server and by web/minute.py in the minute runner) for the running background check and for the notices being sent. From the stop on nothing new is started, and a
+queued run is dropped: it has marked nothing, so the server's next check tells them. Past the limit the stop goes on, and an item already marked whose notice has not gone out gets none. The start's own check is not waited
 for (its notices already being sent are).
 
 An item it still finds held, with a session as mover, is told once through the health pass's own wake route (`seams.tell`, kind exempt, the notice shape of `run._message`). The mark of what was told is
@@ -38,7 +38,7 @@ STOP_WAIT = 30.0            # seconds a server stop waits, under systemd's defau
 _ASK_LOCK = threading.Lock()
 _asked: list[str] = []      # the moments asked for and not yet looked at
 _worker: threading.Thread | None = None      # the background thread draining `_asked`
-_closing = False            # the server is stopping: no check is started
+_closing = False            # the process is stopping: no check is started
 
 
 def check_later(moment: str) -> None:
@@ -76,18 +76,19 @@ def _drain() -> None:
                 _worker = None
 
 
-def finish() -> None:
-    """The server is stopping: start no more checks, and wait up to STOP_WAIT seconds for the running one and for the notices sent off. Never raises."""
+def finish(seconds: float | None = None) -> None:
+    """The process is stopping: start no more checks, and wait up to `seconds` (STOP_WAIT) for the running one and for the notices sent off. Never raises."""
     global _closing
     with _ASK_LOCK:
         _closing = True
         worker = _worker
-    end = time.monotonic() + STOP_WAIT
+    seconds = STOP_WAIT if seconds is None else seconds
+    end = time.monotonic() + seconds
     if worker is not None:
-        worker.join(STOP_WAIT)
+        worker.join(seconds)
     unsent = _seams.join_unwaited(max(0.0, end - time.monotonic()))
     if unsent or (worker is not None and worker.is_alive()):
-        print(f"health: stale-wait check: not finished {STOP_WAIT:g} s after the stop ({unsent} notice(s) still being sent): an item already marked may get no notice", file=sys.stderr, flush=True)
+        print(f"health: stale-wait check: not finished {seconds:g} s after the stop ({unsent} notice(s) still being sent): an item already marked may get no notice", file=sys.stderr, flush=True)
 
 
 def check(moment: str, now: float | None = None) -> list[str]:
