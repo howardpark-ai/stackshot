@@ -7,7 +7,8 @@
 
 Every check is an existing tool or suite run as a command; none of their logic is here. Quick checks: the branch name, commit
 messages and PR text (tools/clean_text.py); retired wording (tools/retired_terms.py); tool code changed without the tool-text
-snapshot or the PR body's line (tools/tool_text.py touched); the suite pick (tests/suitemap.py select). The output ends with what
+snapshot or the PR body's line (tools/tool_text.py touched); a generated file edited by hand (tools/single_writer.py, CI's
+single-writer job); the suite pick (tests/suitemap.py select). The output ends with what
 ran and what is left to you. A --title with no Conventional prefix also prints one `warn title:` line (tools/title_check.py); it is
 advice, not a check, and does not change the exit code. Exit 0: every check that ran passed. Exit 1: one failed or could not run. Exit 2: wrong usage.
 
@@ -204,6 +205,7 @@ def main(argv=None):
     report.script(*lint)
     report.script("tool text", "tools/tool_text.py", "touched", "--base", base, "--head", "HEAD", "--repo", ROOT,
                 *(["--body-file", body] if body else []))
+    report.script("single writer", "tools/single_writer.py", "--base", base, "--head", "HEAD", "--repo", ROOT)
     if a.title is not None:
         advise_title(a.title)
     picked = pick_suites(report, base)
