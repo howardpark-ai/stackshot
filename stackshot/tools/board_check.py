@@ -8,7 +8,7 @@ afterwards; this reads the board's own config (never a live board's, never writi
 Two kinds of probe. The files and the config are read always: a unit check is "installed and pointing at this config" (a unit file, or a drop-in, that names this config), never "running".
 The probes that need the running board (its route through the front door, the heartbeat of its machines, the all-boards read, the main instance's brain read, `systemctl --user
 is-enabled` of its minute unit, and, when the main config has the sala app's or the sessions relay's table, whether this board takes the app's
-answers and keeps /sessions/ for the instance owner) run with `--live` and are printed `SKIP (needs a live board)` without it, so CI (no board) is told what it did not prove.
+answers and keeps /sessions/ for the main board's admin) run with `--live` and are printed `SKIP (needs a live board)` without it, so CI (no board) is told what it did not prove.
 The exit status is 1 when any piece fails, else 0; a skipped probe never fails. Nothing here raises: a file that cannot be read is a FAIL line (or a SKIP line for a probe).
 The audit is not checked here: one registry-level unit audits every board (audit/all_boards.py), so a board has none of its own to lack.
 """
@@ -38,7 +38,7 @@ MAIN_CONFIG = "~/.config/stackshot/stackshot.toml"   # the main instance's confi
 SKIP = "SKIP (needs a live board)"
 SKIP_HERE = "SKIP (cannot run here)"
 PROBES = ("route /client/* through the front door", "heartbeat sessions", "all-boards view read", "main instance's brain read", "units enabled (systemctl --user is-enabled)",
-          "app answers from each configured origin, and /sessions/ for the instance owner alone", "the running board serves the instance's app tables")
+          "app answers from each configured origin, and /sessions/ for the main board's admin alone", "the running board serves the instance's app tables")
 # what the board's config must NOT still say: the template's own value of each (read from the shipped template, so a change to the template follows), nor leave empty
 TEMPLATE_VALUES = (("audit", "agent"), ("audit", "builder"), ("audit", "project"), ("anchor_hub", "hook_url"), ("router", "command"))
 BOARD_STORED = {("audit", "agent"): _bf.AUDIT_AGENT, ("audit", "builder"): _bf.BUILDER}      # an agent the board's record may name instead of the settings (core/board_fields.py): an empty setting is then no gap
@@ -406,9 +406,9 @@ def app_problems(config: Path, main: dict[str, Any], main_config: Path, app: Cal
         skips.append(f"{SKIP_HERE}: {PROBES[5]}: {got['skip']}")
     else:
         for origin in got.get("refused") or []:
-            out.append(("app answers", f"an answer the app posts from {origin} is refused as not from the board's own page", fix + "; the instance owner must be an admin of this board"))
+            out.append(("app answers", f"an answer the app posts from {origin} is refused as not from the board's own page", fix + "; the main board's admin must be an admin of this board"))
         if got.get("let_in"):
-            out.append(("/sessions/", f"{got['let_in']} sign-in addresses that are not the instance owner's would pass the sessions relay's owner check", fix))
+            out.append(("/sessions/", f"{got['let_in']} sign-in addresses that are not the main board's admin's would pass the sessions relay's check", fix))
     try:
         port = int(_get(_config.load(config), "server", "port") or 0)
     except (OSError, ValueError, TypeError):
@@ -426,7 +426,7 @@ def app_problems(config: Path, main: dict[str, Any], main_config: Path, app: Cal
         if status == 404:
             out.append((path, f"the running board answers 404, so it does not serve {table}", fix))
         elif status < 400:
-            out.append((path, f"the running board answers {status} to a request with no sign-in", "take the board's server down and report it: this path is for the instance owner alone"))
+            out.append((path, f"the running board answers {status} to a request with no sign-in", "take the board's server down and report it: this path is for the main board's admin alone"))
     return out, skips
 
 
