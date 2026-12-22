@@ -16,6 +16,9 @@ it with the rule named. Covers:
                  line for a write whose key proves nobody (`key-unknown`) or another agent than its sender (`sender-differs`); no line for a match, a read or a call with no key; nothing is ever refused for a
                  key, no key text reaches the line, a fault of the check lets the call through
 
+ 11  notes       a `message` by an agent of another board is how a note reaches this board: never refused, by `check` or the middleware, and logged as `observed`; its `create`, `update`,
+                 `complete` and `route` are judged as before, and so is a `message` by a sender the roster lists nowhere
+
   10  stamp      stage four: a write made with a key the store knows records the verified agent as `written_by_verified` on the item (`writes.record_writer`) and as `verified` on the message-log row (`messaging._id_fields`);
                  a write with no key clears the item's field and adds none to the row; mode off records nothing
 
@@ -283,6 +286,30 @@ try: asyncio.run(_mw._AgentKeys().on_call_tool(types.SimpleNamespace(message=typ
 finally: _mw.get_http_headers = _real_headers
 check("stamp, off: a key on the call changes no item and no message row", seen_off and seen_off[0][0] == "" and "written_by_verified" not in seen_off[0][1] and "verified" not in seen_off[0][2], seen_off)
 check("stamp: the docs name both fields", all(w in (pathlib.Path(STACK) / "docs/configuration-integrations.md").read_text(encoding="utf-8") for w in ("written_by_verified", "messages.jsonl")))
+
+# 11 notes  a message is how a note reaches another board's agents, so the check does not judge it as a write on this board
+ak._cache = (10 ** 12, WORLD); ak.time.monotonic = lambda: 10 ** 12 + 1
+try:
+    for m in (ak.OBSERVE, ak.ENFORCE):
+        set_mode(m); before = len(lines())
+        e, _ = run_check("message", {"sender": "other-bot", "to": "team-back", "text": SECRET})
+        got = [(r["outcome"], r["tool"], r["board"], r["actor"], r["reason"]) for r in lines()[before:]]
+        check(f"{m}: a message by an agent of another board is not refused", e == "", e)
+        check(f"{m}: it is logged once, as observed", got == [("observed", "message", "main", "other-bot", "cross-board-message")], got)
+        check(f"{m}: middleware: the message goes on to the tool", asyncio.run(drive("message", {"sender": "other-bot", "to": "team-back", "text": "x"})) == ("ok", "result", [1]))
+        for tool in ("create", "update", "complete", "route"):
+            before = len(lines())
+            e, _ = run_check(tool, {"sender": "other-bot"})
+            got = [(r["outcome"], r["reason"]) for r in lines()[before:]]
+            want = ("belongs to another board" in e and got == []) if m == ak.ENFORCE else (e == "" and got == [("refused", ak.OTHER_BOARD)])
+            check(f"{m}: {tool} by an agent of another board is judged as before", want, (e, got))
+        before = len(lines())
+        e, _ = run_check("message", {"sender": "nobody-here", "to": "team-back"})
+        got = [(r["outcome"], r["reason"]) for r in lines()[before:]]
+        want = ("not a registered agent" in e and got == []) if m == ak.ENFORCE else (e == "" and got == [("refused", ak.UNKNOWN_SENDER)])
+        check(f"{m}: a message by a sender the roster lists nowhere is judged as before", want, (e, got))
+finally:
+    ak.time.monotonic = _orig_mono
 
 print(("ok" if not fails else "FAILED") + f": agent keys shadow scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush()
 os._exit(1 if fails else 0)

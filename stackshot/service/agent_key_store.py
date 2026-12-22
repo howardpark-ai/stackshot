@@ -6,11 +6,12 @@ File `<paths.state>/agent-keys.json`, mode 0600, written whole to a temporary fi
 
     {"schema": 1, "keys": {"<name>": {"agent": "<name>", "board": "<board>", "created": <epoch seconds>, "machine": "<host>", "session": "<permanent id>", "others": {"<permanent id>": <bool>}, "sha256": "<hex of sha256(key)>", "stopped": <epoch seconds>}}}
 
-`session` is the session that goes by the name when the key is issued, by the sessions registry (the latest made, where several live ones share it); it is left out when the registry holds no live session of that name yet. A key with
-no `session` goes by the name alone. `others` is every other session the registry then showed with that name, now or before, and whether it was then a live session under it. A name can be given up and taken by another session:
-once the name looks up to another session, or a session that is not in `others` has the name, or one in `others` that was not live under it at issue is now, the key belongs to nobody, so the session that had it never signs in as
-the one that has it now. An entry with no `others` (issued before it was kept) is judged by the name lookup alone. The first lookup that sees a takeover writes `stopped` into the entry, and a stopped key never works again,
-whatever later happens to the name. A new `issue` is the way back.
+`session` is the session the key was issued to: the id the launcher sends with the issue, else the session that goes by the name then, by the sessions registry (the latest made, where several live ones share it), and left out when
+the registry holds no live session of that name. A key with no `session` goes by the name alone. `others` is every other session the registry then showed with that name, now or before, and whether it was then a live session under it.
+The registry is published behind the launcher, so a key is judged only once the registry holds its session: a sent id it does not hold yet is a new session. From then on, a name can be given up and taken by another
+session: once the name looks up to another session, or a session that is not in `others` (and was not retired before the issue) has the name, or one in `others` that was not live under it at issue is now, the key
+belongs to nobody, so the session that had it never signs in as the one that has it now. An entry with no `others` (issued before it was kept) is judged by the name lookup alone. The first lookup that sees a
+takeover writes `stopped` into the entry, and a stopped key never works again, whatever later happens to the name. A new `issue` is the way back.
 
 A key is `PREFIX` plus `secrets.token_urlsafe(32)` (256 random bits), so a plain sha256 is enough and the prefix lets a scan find a leaked key. The key text exists in the caller of `issue` and nowhere else: not in this
 file, not in a log, not in an error text. A second `issue` for the same agent replaces the first (the old key stops working at once); `revoke` removes the entry. Keys never expire by time.
@@ -41,6 +42,7 @@ SCHEMA = 1
 PREFIX = "ssk_"               # a key starts with this: a leaked one is found by a scan for it
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,60}")     # the shape of a session name (an agent's written name)
 _LOCK = threading.Lock()
+_SESSION = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")      # a permanent session id
 
 
 class StoreError(Exception):
@@ -156,13 +158,21 @@ def _check_name(agent: Any) -> str:
 def _taken(entry: dict[str, Any]) -> bool:
     """Whether another session has taken the name since the key was issued to its own. A registry that shows none is no."""
     sid, others = entry.get("session"), entry.get("others")
-    if not sid:
+    if not sid or not _sr.is_perm_id(sid):      # not published yet: a new session, not a gone one
         return False
     if _sr.resolve(entry["agent"]) not in (None, sid):
         return True
     if not isinstance(others, dict):
         return False
-    return any(i != sid and (i not in others or (holds and not others[i])) for i, holds in _sr.carriers(entry["agent"]).items())
+    for i, holds in _sr.carriers(entry["agent"]).items():
+        if i == sid:
+            continue
+        if i not in others:      # one retired before the key was issued, and only published since, cannot have taken the name after it
+            if not _sr.retired_before(i, entry.get("created")):
+                return True
+        elif holds and not others[i]:
+            return True
+    return False
 
 
 def _stopped(entry: dict[str, Any]) -> bool:
@@ -183,12 +193,13 @@ def _stopped(entry: dict[str, Any]) -> bool:
     return True
 
 
-def issue(agent: str, *, board: str | None = None, machine: str | None = None) -> str:
-    """A new key for `agent`, returned once; only its hash is stored. Any earlier key of the agent stops working. Raises StoreError."""
+def issue(agent: str, *, board: str | None = None, machine: str | None = None, session: str | None = None) -> str:
+    """A new key for `agent`, returned once; only its hash is stored. Any earlier key of the agent stops working. `session` is the permanent id of the session it is for; a text that is none is ignored. Raises StoreError."""
     name = _check_name(agent)
     key = PREFIX + secrets.token_urlsafe(32)
     entry = {"agent": name, "board": board or board_name(), "created": round(time.time(), 3), "machine": machine or socket.gethostname(), "sha256": hash_key(key)}
-    if sid := _sr.newest_live(name):
+    sent = (session or "").strip().lower()
+    if sid := sent if _SESSION.fullmatch(sent) else _sr.newest_live(name):
         entry["session"] = sid
         entry["others"] = {i: holds for i, holds in _sr.carriers(name).items() if i != sid}
     with _Locked():

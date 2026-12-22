@@ -23,7 +23,7 @@ core/frontdoor_identity.py): on the board's own `/mcp` (direct) and through the 
 Sections 3 to 10b run twice, with `[agent_keys] mode` observe and then enforce: every restriction on a signed-in agent holds in both.
 
     tests/run-suite agent_key_signin         -> exit 0 / 1"""
-import asyncio, dataclasses, hashlib, itertools, json, logging, os, pathlib, re, sys, time, types
+import asyncio, contextlib, dataclasses, hashlib, io, itertools, json, logging, os, pathlib, re, sys, time, types, unittest.mock
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -48,6 +48,7 @@ from fastmcp.exceptions import ToolError
 import fastmcp.server.dependencies as _dep
 from stackshot.core import config as _cfg, access_log as _access, frontdoor_identity as ident, behind_door as _bd
 from stackshot.service import agent_keys as ak, agent_key_store as ks
+from stackshot.tools import agent_keys as agent_keys_tool
 from stackshot.web.auth import oauth as _oauth
 from stackshot.web.routes import door_verify as dv
 from stackshot.web.tools import invite as _invite
@@ -429,7 +430,10 @@ for MODE in ("observe", "enforce"):
                     as_path(path, True)
                     ak.load_world = world(**{"home-front": "second"})
                     e = run_tool(name, args)
-                    check(f"{path}: {name}, {label}: refused for an agent of another board", "belongs to another board" in e and not got, (e, got))
+                    if name == "message":
+                        check(f"{path}: {name}, {label}: an agent of another board sends it, as the agent", e == "probe" and got == [({**args, "sender": "home-front"}, "home-front")], (e, got))
+                    else:
+                        check(f"{path}: {name}, {label}: refused for an agent of another board", "belongs to another board" in e and not got, (e, got))
                     ak.load_world = world(**{"home-front": "main"})
                     e = run_tool(name, args)
                     want = {**args, "sender": "home-front"} if name in TAKES else args
@@ -527,6 +531,14 @@ for MODE in ("observe", "enforce"):
 _oauth._door_settings.settings = real_set
 
 # ---- 14 renamed: the key is the session's it was issued to, not the name's
+def sent(agent, session):
+    """A key issued by the operator tool with the session id the launcher puts in the environment."""
+    out = io.StringIO()
+    with unittest.mock.patch.dict(os.environ, {"STACKSHOT_KEY_SESSION": session}), contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+        agent_keys_tool.main(["issue", agent])
+    return out.getvalue().strip()
+
+
 try:
     for MODE in ("observe", "enforce"):
         set_mode(MODE)
@@ -545,11 +557,22 @@ try:
         fleet(second=("team-bot",)); check("and still does once it is known", ak.sign_in(early) is not None)
         fleet(("team-bot-2", "team-bot")); by_alias = ks.issue("team-bot")
         check("a key issued for an old name of a session is not tied to that session", "session" not in ks.entry_for_key(by_alias))
+        fleet(("team-bot",)); ahead = sent("team-bot", SECOND)      # the launcher's new session is not published yet: the registry still shows the earlier one
+        check("the key notes the session the launcher sends", ks.entry_for_key(ahead) is not None and ks.entry_for_key(ahead).get("session") == SECOND, (ks._load().get("team-bot") or {}).get("session"))
+        check("and signs in before the registry shows that session", ak.sign_in(ahead) is not None)
+        fleet(("team-bot-2", "team-bot"), ("team-bot",))
+        check("and after it does", ak.sign_in(ahead) is not None)
+        fleet(); first = sent("team-bot", FIRST.upper())
+        fleet(("team-bot-2", "team-bot"), ("team-bot",))
+        check("a key issued with a session id while the registry held none is dead once another session has the name", ak.sign_in(first) is None)
+        fleet(("team-bot",)); junk = sent("team-bot", "not-a-session-id")
+        check("a sent text that is no session id is ignored", ks.entry_for_key(junk).get("session") == FIRST)
         ks.revoke("team-bot")
     # a key that stopped stays stopped, whatever later happens to the name
     THIRD = "00000000-0000-4000-8000-00000000000c"
-    def rows(*spec, retired=()):      # (permanent id, current name, *old names), in the order the sessions were made
-        out = {i: {"id": i, "name": n, "aliases": list(old), "state": "retired" if i in retired else "live", "created": f"2026-01-0{k}T00:00:00Z"} for k, (i, n, *old) in enumerate(spec, 1)}
+    def rows(*spec, retired=(), at=None):      # (permanent id, current name, *old names), in the order the sessions were made; `at`: when the retired ones were
+        out = {i: {"id": i, "name": n, "aliases": list(old), "state": "retired" if i in retired else "live", "created": f"2026-01-0{k}T00:00:00Z", **({"retired_at": at} if at and i in retired else {})}
+               for k, (i, n, *old) in enumerate(spec, 1)}
         REG.write_text(json.dumps({"schema": 1, "machine": "a", "sessions": out}), encoding="utf-8"); _sr.reset()
     def fresh():
         ks.revoke("team-bot"); rows((FIRST, "team-bot")); k = ks.issue("team-bot"); return k, ks.stamp(ks.entry_for_key(k))
@@ -607,6 +630,27 @@ try:
         check("and once another session has the name it is refused", dead(key, sid))
         rows((SECOND, "team-bot"))
         check("and stays refused", dead(key, sid))
+        # a key issued ahead of the registry: not judged until the registry holds its session, then by the same rule
+        def ahead_of():
+            ks.revoke("team-bot"); rows((FIRST, "team-bot")); k = ks.issue("team-bot", session=SECOND); return k, ks.stamp(ks.entry_for_key(k))
+        key, sid = ahead_of()
+        check("ahead of the registry, beside the earlier holder: the key works", live(key, sid))
+        rows((FIRST, "team-bot"), (SECOND, "team-bot"), retired=(FIRST,))
+        check("and once its session is published: the key works", live(key, sid))
+        key, sid = ahead_of(); rows((FIRST, "team-bot"), (THIRD, "team-bot"))
+        check("another session takes the name before the key's session is published: the key still works", live(key, sid))
+        rows((FIRST, "team-bot"), (THIRD, "other-2", "team-bot"), (SECOND, "team-bot"), retired=(FIRST,))
+        check("once published, the takeover is seen: refused", dead(key, sid))
+        rows((SECOND, "team-bot"))
+        check("and stays refused", dead(key, sid))
+        rows((FIRST, "team-bot"))
+        check("and stays refused when the registry no longer holds its session", dead(key, sid))
+        ks.revoke("team-bot"); rows(); key = ks.issue("team-bot", session=SECOND); sid = ks.stamp(ks.entry_for_key(key))
+        rows((FIRST, "team-bot"), (SECOND, "team-bot"), retired=(FIRST,), at="2026-01-01T00:00:00Z")
+        check("an earlier holder, retired before the issue and published late, stops nothing", live(key, sid))
+        ks.revoke("team-bot"); rows(); key = ks.issue("team-bot", session=SECOND); sid = ks.stamp(ks.entry_for_key(key))
+        rows((THIRD, "team-bot"), (SECOND, "team-bot"), retired=(THIRD,), at="2099-01-01T00:00:00Z")
+        check("a session that had the name and was retired after the issue: refused", dead(key, sid))
         ks.revoke("team-bot")
     # no state of three sessions is let through that the name lookup alone would refuse, and an entry with no list of others is judged by that lookup alone
     looks = [None] + [(n, al, state) for n, al in (("team-bot", []), ("x", ["team-bot"]), ("x", [])) for state in ("live", "retired")]
@@ -614,7 +658,7 @@ try:
     for combo in itertools.product(looks, repeat=3):
         out = {i: {"id": i, "name": c[0], "aliases": c[1], "state": c[2]} for i, c in zip(ids, combo) if c}
         REG.write_text(json.dumps({"schema": 1, "machine": "a", "sessions": out}), encoding="utf-8"); _sr.reset()
-        lookup = _sr.resolve("team-bot") not in (None, SECOND)
+        lookup = _sr.is_perm_id(SECOND) and _sr.resolve("team-bot") not in (None, SECOND)      # judged once the registry holds the key's session
         old = {"agent": "team-bot", "session": SECOND, "sha256": ""}
         if ks._taken(old) != lookup: differs.append(combo)
         if lookup and not all(ks._taken({**old, "others": {i: v for i in (FIRST, THIRD)}}) for v in (True, False)): weaker.append(combo)

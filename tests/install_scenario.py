@@ -35,7 +35,7 @@ name, short name or a loopback address) installs; a config naming no server host
 --force-host installs anyway; render and puller are not checked; a host word whose lookup does not resolve is refused and the line says so; a check whose config read fails refuses nothing.
 
     tests/run-suite install        → exit 0 / 1"""
-import os, re, shutil, subprocess, sys, pathlib, tempfile
+import os, re, shlex, shutil, subprocess, sys, pathlib, tempfile
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="installtest-"); T = pathlib.Path(tmp)
@@ -155,9 +155,24 @@ check("the server and the receivers' unit set their own PATH, ~/.local/bin first
 S_ = re.escape(STACK)
 for unit, rx in (("stackshot.service", r"ExecStart=\S+ run --project " + S_ + r" --locked --extra server stackshot server"),
                  ("anchor-hub.service", r"ExecStart=\S+ run --project " + S_ + r" --locked --extra anchor-hub stackshot anchor-hub"),
-                 ("stackshot-puller.service", r"ExecStart=/usr/bin/python3 " + S_ + r"/stackshot/fleet/puller\.py")):
-    check(f"{unit} starts the package's program (the locked project environment for the two with an extra, the bare python3 for the puller)",
+                 ("stackshot-puller.service", r"ExecStart=/bin/sh " + S_ + r"/units/server-python\.sh \S+ " + S_ + r" " + S_ + r"/stackshot/fleet/puller\.py")):
+    check(f"{unit} starts the package's program (in the locked project environment; the puller through units/server-python.sh)",
           len(re.findall(r"(?m)^" + rx + "$", U.get(unit, ""))) == 1, re.findall(r"(?m)^ExecStart=.*", U.get(unit, "")))
+# the puller's line, run as systemd runs it, with stand-ins for uv and for the program: the project's python when uv can run it with the database driver,
+# else the system's python3, so a box with no uv or a broken environment still has its puller
+(T / "uv-ok").write_text('#!/bin/sh\n[ "$1" = run ] || exit 9\nwhile [ "$1" != python ]; do shift; done; shift\n[ "$1" = -c ] && exit 0\necho project-python "$@"\n'); (T / "uv-ok").chmod(0o755)
+(T / "uv-broken").write_text('#!/bin/sh\necho "error: the lockfile needs to be updated" >&2; exit 2\n'); (T / "uv-broken").chmod(0o755)
+(T / "program.py").write_text("import sys; print('system-python', sys.executable)\n")
+pl = shlex.split(next(iter(re.findall(r"(?m)^ExecStart=(.*)$", U.get("stackshot-puller.service", ""))), ""))
+def puller_line(uv):
+    if len(pl) < 3: return (None, "", "no line")
+    r = subprocess.run([*pl[:2], str(uv), pl[3], str(T / "program.py")] if len(pl) == 5 else [*pl[:-1], str(T / "program.py")], capture_output=True, text=True, timeout=60)
+    return (r.returncode, r.stdout.strip(), r.stderr.strip())
+got = puller_line(T / "uv-ok")
+check("the puller's line: runs in the project's environment when uv can run it with the database driver", got[:2] == (0, f"project-python {T}/program.py"), got)
+for what, uv in (("uv cannot run the project", T / "uv-broken"), ("there is no uv", T / "uv-absent")):
+    got = puller_line(uv)
+    check(f"the puller's line: still starts, under the system's python3, when {what}", got[:2] == (0, "system-python /usr/bin/python3") and "system python3" in got[2], got)
 check("no unit starts a root script or a uv --script: every Exec line names the package", not re.search(r"(?m)^Exec\w*=.*(--script|" + S_ + r"/[\w-]+\.py)", uout),
       re.findall(r"(?m)^Exec\w*=.*(?:--script|" + S_ + r"/[\w-]+\.py).*", uout))
 check("the server units keep the header the user-scope rendering always had (an upgrade reports them unchanged)",

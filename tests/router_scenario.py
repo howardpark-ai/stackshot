@@ -712,6 +712,11 @@ def _fo_case():
     cx._back = cx._surface = None
     scope = _prj.derive_scope("projects/fo-bg", cx.reg["projects/fo-bg"], cx.reg)
     saved = dict(_cfg.CFG.get("router") or {}), dict(_cfg.CFG.get("front") or {})
+    from stackshot.core import roster as R
+    from stackshot.projects import roster_read as RD
+    real_load = RD.load_roster          # the roster lists the fixture page's front agent: a front agent is the roster's, never the page's alone
+    RD.load_roster = lambda: R.build_roster("lab-home", {"prj_%08x" % 0x2c000031: {"name": "fo-front", "page": "projects/fo-front", "agents": {"work-fo2-main": {"role": "front", "front": True, "mandate_line": "the contact"}}}},
+                                            {"projects/fo-front": {"agents": {}, "back_agents": {}}}, {})
     try:
         _cfg.CFG["router"] = {**saved[0], f"general_{scope}": "projects/fo-general"}; _cfg.CFG["front"] = {"agent": "work-gamma-main"}
         n = {"id": "fo", "ts": 1.0, "kind": "message", "to": "x", "label": "message", "who": "work-fo-eng", "text": "[for Oliver] needs: decision on the filing"}
@@ -720,6 +725,7 @@ def _fo_case():
         return bg, fr, gen
     finally:
         _cfg.CFG["router"], _cfg.CFG["front"] = saved
+        RD.load_roster = real_load
 _fo_bg, _fo_fr, _fo_gen = _fo_case()
 check("for-owner contact: a page with only a background agent resolves to the configured front, marked for the owner", _fo_bg == ("work-gamma-main", True), _fo_bg)
 check("for-owner contact: the fallback general agent is never the answer (it is what the page's stand-in front is)", _fo_gen[1] == "work-fog-main" and _fo_gen[0] != _fo_gen[1], _fo_gen)

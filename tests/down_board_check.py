@@ -1,0 +1,195 @@
+"""The page at `/` while a board cannot be reached (a browser; run by .github/workflows/browser.yml, not in the suite loop). web/all_boards.py reads the boards, web/all_boards_view.py draws them, and the
+page's own update script (web/landing_live.py) swaps the new draw in; this check takes one board away and brings it back under that script. The reads are the real `read_all`: only the other board's
+HTTP call is replaced, by rows this board's renderer drew from made-up items (a temporary folder, no live store, no network), or by a refused connection while the board is "down". At 390 and 1280 px:
+
+  - a board that goes down after a good load keeps its counts and rows, a notice names it, and the notice goes when it answers again;
+  - a board that is down from the first load shows a dash, never 0, on the cards and the headings (of `/` and of `/closed`), a notice names it, and its numbers appear when it answers;
+  - with another board that does answer, no card or heading reads 0 while one board is unknown;
+  - in each state the page does not scroll sideways and the notice, the cards and the sections lie inside the window.
+
+    tests/run-suite down_board_check     -> exit 0 / 1
+    (the browser, once per machine: uvx playwright@1.63.0 install chromium)"""
+import asyncio, json, logging, os, pathlib, re, subprocess, sys, threading, time, types
+import http.server
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+import _scratch, _look_assets
+tmp = _scratch.mkdtemp(prefix="downboardchk-"); T = pathlib.Path(tmp)
+toml = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
+toml, _n = re.subn(r'(?m)^session_links = "[^"]*"', 'session_links = ""', toml); assert _n == 1
+for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
+    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+toml, _n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]', toml); assert _n == 1
+(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+(T / "RULES.md").write_text("# rules\n", encoding="utf-8")
+os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+for d in ("store/a", "fleet/a", "state/site", "secrets", "touch", "brain/projects"): (T / d).mkdir(parents=True)
+now = time.time()
+
+
+def item(i, subject, age, **meta):
+    meta = {"owner": "alpha-build", "project": "projects/alpha", **meta}
+    (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": subject, "description": "- A fixture item.", "status": "open", "updated": now - age, "state_updated": now - age,
+                                                    "confirmed": now - age, "metadata": meta}))
+
+
+item(1, "[work] agent job", 3 * 3600, mover="alpha-build", next="alpha-build: build it")
+item(2, "[work] decision", 6 * 86400, needs=["decision"], ask="Decide: ship it? · Recommend: yes · Stakes: low · By: Mon", next="ada: decide")
+item(3, "[work] blocked", 2 * 86400, after=["a1"], next="alpha-build: continue once a1 is done")
+(T / "store/next-id").write_text("100"); (T / "store/anchors.json").write_text("{}")
+git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
+git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
+sys.path.insert(0, STACK); logging.disable(logging.WARNING)
+from stackshot.web import all_boards as _ab, home_rows as _rows
+from stackshot.web.routes import my_boards as _mb, my_boards_links as _mbl
+
+WHO = "ada@example.invalid"
+BOARDS = (("main", "main"), ("side", "side"))
+DOWN = set()      # the boards that refuse a connection
+REFUSE = set()    # the boards that answer that the person may not read them
+ROWS = _rows.read("")
+
+
+async def over_http(settings, backend, member, page=1, lang="en"):
+    if backend.name in DOWN:
+        raise ConnectionRefusedError
+    if backend.name in REFUSE:
+        return _ab.Read(backend.name, "", _ab.REFUSED)
+    return _ab.Read(backend.name, "", _ab.OK, json.loads(json.dumps(ROWS)))
+
+
+# this server is the board "main"; "side" is asked over HTTP (the call above)
+_ab._members = types.SimpleNamespace(board_ids_of=lambda address: BOARDS, member_key_of=lambda address: "ada")
+_ab._door = types.SimpleNamespace(settings=lambda: types.SimpleNamespace(board="main"))
+_ab._fc = types.SimpleNamespace(parse=lambda: (types.SimpleNamespace(backends=[types.SimpleNamespace(name="side", kind="board")], identity_secret_file="x"),))
+_ab._over_http = over_http
+_ab.CACHE_SECONDS = 0      # each request reads again
+_mb._own = lambda name: name == "main"
+_mb.enabled = _mbl.enabled = lambda: True
+
+
+def draw(path, query):
+    scope = tuple(n for v in re.findall(r"(?:^|&)board=([^&]*)", query) for n in v.split(",") if n)
+    reads = asyncio.run(_ab.read_all(WHO, frozenset(scope) if scope else None))
+    return _mb.with_account(_mb.page(BOARDS, member=True, reads=reads, scope=scope, closed=(path == "/closed")), WHO)
+
+
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+
+    def _send(self, code, body, ctype):
+        self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+
+    def do_GET(self):
+        path, _, query = self.path.partition("?")
+        icon = _look_assets.asset(self.path)
+        if icon is not None:
+            return self._send(200, icon[1], icon[0])
+        if path.endswith("/answer-tokens"):
+            return self._send(200, b"{}", "application/json")
+        if path in ("/", "/closed"):
+            return self._send(200, draw(path, query).encode("utf-8"), "text/html; charset=utf-8")
+        self._send(404, b"", "text/plain")
+
+
+fails = []; ran = []
+
+
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:600]}" if got is not None else ""), flush=True)
+
+
+STATE = r"""() => { const shown = e => !!e && e.getClientRects().length > 0; const vw = document.documentElement.clientWidth;
+  const boxes = [...document.querySelectorAll('nav.hcards a.hcard, #boards > *')].filter(shown);
+  return {cards: [...document.querySelectorAll('nav.hcards a.hcard b')].map(b => b.textContent.trim()),
+    heads: [...document.querySelectorAll('#boards > section > details.fold > summary > h2 .count, #boards h2.lsec .count')].map(c => c.textContent.trim()),
+    rows: [...document.querySelectorAll('#boards li.irow')].map(li => (li.querySelector('.ir-id') || {}).textContent),
+    notice: [...document.querySelectorAll('#boards .conn.down')].filter(shown).map(e => e.innerText.trim()).join(' | '),
+    wide: document.documentElement.scrollWidth - vw, outside: boxes.filter(e => { const r = e.getBoundingClientRect(); return r.left < -0.5 || r.right > vw + 0.5 }).map(e => e.id || e.className),
+    mark: document.querySelector('meta[name="stackshot-landing"]').content}; }"""
+
+
+def fits(tag, s):
+    check(f"{tag}: no sideways scroll, and the notice, cards and sections lie inside the window", s["wide"] <= 0 and not s["outside"], (s["wide"], s["outside"]))
+
+
+def update(pg, down):
+    """Take `down` away and let the page's own script fetch and swap, as it does when the window gets the focus again (it drops a second ask inside 2 s)."""
+    mark = pg.evaluate(STATE)["mark"]
+    DOWN.clear(); DOWN.update(down)
+    pg.wait_for_timeout(2100)
+    pg.evaluate("() => window.dispatchEvent(new Event('focus'))")
+    try: pg.wait_for_function("m => document.querySelector('meta[name=\"stackshot-landing\"]').content !== m", arg=mark, timeout=8000)
+    except Exception: pass      # no change drawn: the checks that follow say what is missing
+    return pg.evaluate(STATE)
+
+
+def fresh(ctx, url, down):
+    _ab.clear(); DOWN.clear(); DOWN.update(down); REFUSE.clear()
+    pg = ctx.new_page(); errs = []
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+    pg.goto(url); pg.wait_for_timeout(300)
+    return pg, errs
+
+
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+URL = f"http://127.0.0.1:{srv.server_address[1]}"
+
+from playwright.sync_api import sync_playwright
+try:
+    with sync_playwright() as p:
+        br = p.chromium.launch()
+        for width in (390, 1280):
+            ctx = br.new_context(viewport={"width": width, "height": 800})
+
+            tag = f"{width} px, down after a good load"
+            pg, errs = fresh(ctx, URL + "/?board=side", ())
+            good = pg.evaluate(STATE)
+            check(f"{tag}: the good load has counts, rows and no notice", good["rows"] and good["cards"][:2] != ["0", "0"] and not good["notice"], good)
+            s = update(pg, {"side"})
+            check(f"{tag}: the cards and headings keep the last counts", s["cards"] == good["cards"] and s["heads"] == good["heads"], (good["cards"], s["cards"], s["heads"]))
+            check(f"{tag}: the list keeps its last rows", s["rows"] == good["rows"], (good["rows"], s["rows"]))
+            check(f"{tag}: a visible notice names the board", "side" in s["notice"], s["notice"])
+            fits(tag, s)
+            pg.reload(); r = pg.evaluate(STATE)
+            check(f"{tag}: a reload keeps them too", r["cards"] == good["cards"] and r["rows"] == good["rows"] and "side" in r["notice"], r)
+            s = update(pg, ())
+            check(f"{tag}: the board answers again and the notice goes", not s["notice"] and s["cards"] == good["cards"] and s["rows"] == good["rows"], s)
+            REFUSE.add("side"); pg.reload(); r = pg.evaluate(STATE); REFUSE.clear()
+            check(f"{tag}: a board that then refuses the read keeps nothing on the page", not r["rows"], r)
+            DOWN.add("side"); pg.reload(); r = pg.evaluate(STATE); DOWN.clear()
+            check(f"{tag}: ... and nothing comes back when it goes down after that", not r["rows"] and "0" not in r["cards"], r)
+            check(f"{tag}: no script error", not errs, errs); pg.close()
+
+            tag = f"{width} px, down from the first load"
+            pg, errs = fresh(ctx, URL + "/?board=side", {"side"})
+            s = pg.evaluate(STATE)
+            dash = chr(0x2013)
+            check(f"{tag}: every card shows a dash, no number", s["cards"] == [dash] * 5, s["cards"])
+            check(f"{tag}: every heading shows a dash", s["heads"] == [dash] * 4, s["heads"])
+            check(f"{tag}: a visible notice names the board", "side" in s["notice"], s["notice"])
+            fits(tag, s)
+            s = update(pg, ())
+            check(f"{tag}: the numbers and rows appear when the board answers", not s["notice"] and s["rows"] == good["rows"] and s["cards"] == good["cards"], s)
+            check(f"{tag}: no script error", not errs, errs); pg.close()
+
+            tag = f"{width} px, one of two boards down from the first load"
+            pg, errs = fresh(ctx, URL + "/", {"side"})
+            s = pg.evaluate(STATE)
+            check(f"{tag}: the answering board's rows are shown and no card or heading reads 0", s["rows"] and "0" not in s["cards"] + s["heads"] and "side" in s["notice"], s)
+            fits(tag, s); pg.close()
+
+            tag = f"{width} px, the Closed page, down from the first load"
+            pg, errs = fresh(ctx, URL + "/closed?board=side", {"side"})
+            s = pg.evaluate(STATE)
+            check(f"{tag}: no count reads 0 and a notice names the board", s["heads"] == [chr(0x2013)] * 2 and "0" not in s["cards"] and "side" in s["notice"], s)
+            fits(tag, s); pg.close()
+            ctx.close()
+        br.close()
+finally:
+    srv.shutdown()
+
+print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+sys.exit(1 if fails else 0)

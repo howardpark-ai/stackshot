@@ -32,6 +32,7 @@ The helpers at the end tell a session's name for a reference (`_session_label`),
 Stdlib only; config.py, fleet.py and liveness.py (and clients.py for the directory) are its imports, the same as anchors.py."""
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import re
@@ -280,6 +281,16 @@ def newest_live(name: Any) -> str:
     """The permanent id of the live session whose current name is `name`, the latest made where several share it; "" when there is none."""
     live = [i for i, holds in carriers(name).items() if holds]
     return max(live, key=lambda i: (_text(load().rows[i].get("created")), i), default="")
+
+
+def retired_before(pid: str, when: Any) -> bool:
+    """Whether the registry says the session `pid` was retired before the epoch second `when`; False on any doubt (no row, a live one, a time that does not read)."""
+    row = load().rows.get(pid) or {}
+    try:
+        at = datetime.datetime.fromisoformat(_text(row.get("retired_at")).replace("Z", "+00:00"))
+        return row.get("state") == "retired" and at.tzinfo is not None and at.timestamp() < float(when)
+    except (ValueError, TypeError, OverflowError):
+        return False
 
 
 def retired(x: Any) -> bool:

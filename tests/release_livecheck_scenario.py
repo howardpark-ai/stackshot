@@ -26,7 +26,8 @@ def check(name, cond, got=None):
 ROOT = pathlib.Path(_scratch.mkdtemp(prefix="releasetest-livecheck-"))
 SRC = (STACK / "release.sh").read_text()
 BLOCK = re.search(r"^# --- the live check after a release \(begin.*?^# --- the live check after a release \(end\) ---$", SRC, re.S | re.M).group(0)
-FUNCS = "\n".join(re.search(pat, SRC, re.S | re.M).group(0) for pat in (r"^q_log\(\) \{[^\n]*$", r"^q_locked\(\) \{.*?^\}$", r"^read_good\(\) \{.*?^\}$"))
+FUNCS = "\n".join(re.search(pat, SRC, re.S | re.M).group(0) for pat in (r"^q_log\(\) \{[^\n]*$", r"^q_locked\(\) \{.*?^\}$", r"^read_good\(\) \{.*?^\}$",
+                                                                     r"^NEVER_ROLLBACK=[^\n]*$", r"^never_rollback\(\) \{.*?^\}$", r"^no_rollback_words\(\) \{[^\n]*$"))
 GIT = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
 ENV = {k: v for k, v in os.environ.items() if not k.startswith(("COVERAGE_", "RELEASE_", "STACKSHOT_"))}
 
@@ -168,6 +169,10 @@ check("a record that is the deployed commit is not named as the way back", "DEPL
 (d / "last-good").write_text(git(d, "rev-parse", "HEAD~1") + "\n")
 act(d, 1, HARD_OUT)
 check("a record that is an earlier commit is named", f"DEPLOY_TO={git(d, 'rev-parse', 'HEAD~1')} " in lines(rd(d, "tell.log"))[-1], rd(d, "tell.log"))
+hangs = git(d, "rev-parse", "HEAD~1")
+act(d, 1, HARD_OUT, RELEASE_NEVER_ROLLBACK=hangs)
+t = lines(rd(d, "tell.log"))[-1]
+check("a commit never to roll back to gets no by-hand command: the report says so and why", "DEPLOY_ROLLBACK=1" not in t and f"no rollback command for {hangs[:7]}: it is known to hang a board" in t, t)
 
 d = world("hard-held")
 (d / PAUSE).write_text("PR #3 failed at main's tests after its merge, 2026-12-05T00:00:00Z\n")

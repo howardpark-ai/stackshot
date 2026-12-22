@@ -175,6 +175,28 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
             out = req(other, None, HDR)
             check(f"{label} {other}: signed out with the header, the same bare 401 ({out.status_code})", bare(out), dict(out.headers))
 
+    # ---- no fragment keeps the panel button in the person's language either (the shell has its own), while the full page keeps it in that language
+    from stackshot.web import uiprefs as _uiprefs
+    (T / "locale").mkdir()
+    (T / "locale/ko.json").write_text(json.dumps({"panel.button": "Panel (ko)", "panel.hide": "Hide (ko)", "panel.show": "Show (ko)"}))      # a second language with made-up words
+    ui = _cfg.CFG.setdefault("ui", {})
+    had = ui.get("locale_dir")
+    ui["locale_dir"] = str(T / "locale")
+    try:
+        for lang, word in (("ko", "Panel (ko)"), ("en", "Summary panel")):
+            _uiprefs.set_lang(ADA, lang)
+            for p in pages:
+                path = PRE + fill(p["fragment_url"])
+                full, frag = req(path, ADA), req(path, ADA, HDR)
+                check(f"{label} {p['route']} in {lang}: the full page has the panel button, labelled in that language", 'id="panel-open"' in full.text and f'aria-label="{word}"' in full.text, (full.status_code, re.findall(r'<button[^>]*id="panel-open"[^>]*>', full.text)))
+                left = [m for m in ('id="panel-open"', 'id="panel"', 'id="reload"', 'id="totop"') if m in frag.text]
+                check(f"{label} {p['route']} in {lang}: the fragment is in that language, with none of the panel, its button or the floating buttons", f'data-lang="{lang}"' in frag.text and not left, (re.findall(r'data-lang="[^"]*"', frag.text), left))
+    finally:
+        if had is None:
+            ui.pop("locale_dir", None)
+        else:
+            ui["locale_dir"] = had
+
     # ---- one registry: the list is drawn from PAGES and from nothing else
     keep = _frag.PAGES
     try:

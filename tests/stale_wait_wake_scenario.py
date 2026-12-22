@@ -12,6 +12,7 @@ panes and the notices replaced by recordings, no network, no message really sent
   7  the half-hour pass still lists and sends nothing, and keeps the mark the server wrote
   8  an answer and a release return while the check is still running; what is asked meanwhile gets one more run; a check reads the board's name a fixed number of times, however many items the store holds
   9  a real server, in a process of its own, stopped by SIGTERM or SIGINT while a background check is between its mark and its sends: the notices are sent before the process ends, for a limited time
+ 10  the minute runner's own process (web/minute.py `main`), stopped the same way while a check asked from a tick is between its mark and its sends: the notices are sent before it ends, inside the unit's stop timeout
 """
 import io, json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
@@ -213,10 +214,10 @@ def stub_release(closes):
         if not dry: [close(i) for i in closes]
         return {"pr": pr, "sha": sha, "items": []}
     relsvc.released = released
-def stop_child(out, port, hang):
-    """Section 9's server: the real serve loop with a background check on it. The sends are the real `seams.tell`, each sending thread slow (it writes the item to `out` when done; with `hang`, never in time)."""
+def stop_child(who, out, port, hang):
+    """Sections 9 and 10's process, `who` the real serve loop or the real minute runner, with a background check on it. The sends are the real `seams.tell`, each sending thread slow (it writes the item to `out` when done; with `hang`, never in time)."""
     import anyio, signal, threading
-    from stackshot.web import stopping
+    from stackshot.web import minute, stopping
     signal.signal(signal.SIGINT, signal.default_int_handler)      # a suite run in the background inherits SIGINT ignored; a server does not
     SEAMS.tell = REAL_TELL
     def slow_send(gid, *a, **k):
@@ -235,11 +236,21 @@ def stop_child(out, port, hang):
     if hang: SW.STOP_WAIT = 3.0
     reset(); put(2, status="completed", prog=2, state="doing")
     for i in (1, 3): park(i, wait_kind="item", after=["g2"], until="")
+    if who == "minute":
+        from stackshot.core import runner as core_runner
+        from stackshot.service import runner as svc_runner
+        minute.wait_ready = lambda *a, **k: True                   # no server here to answer /healthz
+        if hang: minute.LATE_WAIT = 3.0
+        asked = []
+        def ask():                                                 # on the runner's thread, as the tick that records an answer is
+            if not asked: asked.append(1); SW.check_later("probe")
+        svc_runner.RUNNER[:] = [core_runner.Runner([core_runner.Tick("probe", ask, "answers", "event")])]
+        sys.exit(minute.main([]))
     _cfg.CFG["server"].update(host="127.0.0.1", port=port)
     stopping.AFTER_START.append(lambda: SW.check_later("probe"))
     anyio.run(server._serve)
 if sys.argv[1:2] == ["--stop-child"]:
-    stop_child(sys.argv[2], int(sys.argv[3]), sys.argv[4] == "hang"); sys.exit(0)
+    stop_child(sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5] == "hang"); sys.exit(0)
 
 check("0 the stale-wait check exists", SW is not None and hasattr(SW, "check"))
 
@@ -365,13 +376,13 @@ check("8 a bigger store does not make a check read the board's name more often",
 
 # ================================================================ 9. a stop of the server
 import signal, socket, subprocess
-def stopped(sig, hang=False):
-    """Start section 9's server, send `sig` once the check has written its mark → (the items marked, the items sent, the exit code, seconds from the signal to the end, the server's stderr)."""
+def stopped(sig, hang=False, who="server"):
+    """Start the server (or the minute runner), send `sig` once the check has written its mark → (the items marked, the items sent, the exit code, seconds from the signal to the end, the server's stderr)."""
     with socket.socket() as so:
         so.bind(("127.0.0.1", 0)); port = so.getsockname()[1]
-    out, errf = T / f"sent-{sig.name}-{int(hang)}", T / f"err-{sig.name}-{int(hang)}"
+    out, errf = T / f"sent-{who}-{sig.name}-{int(hang)}", T / f"err-{who}-{sig.name}-{int(hang)}"
     with open(errf, "w") as err:
-        p = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--stop-child", str(out), str(port), "hang" if hang else "send"], stdout=subprocess.PIPE, stderr=err, text=True)
+        p = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--stop-child", who, str(out), str(port), "hang" if hang else "send"], stdout=subprocess.PIPE, stderr=err, text=True)
         guard = threading.Timer(90, p.kill); guard.start()
         try:
             mark = next((line.split()[1:] for line in p.stdout if line.startswith("marked")), [])
@@ -394,5 +405,17 @@ if SW and hasattr(SW, "finish"):
     SW._closing = False
     run_start()
     check("9 and the next start does", told() == [("g1", "builder-a")], SENT)
+
+# ================================================================ 10. a stop of the minute runner
+from stackshot.web import minute as MIN_RUN
+for sig in (signal.SIGTERM, signal.SIGINT):
+    mark, sent, code, took, errs = stopped(sig, who="minute")
+    check(f"10 {sig.name} between the mark and the sends: every marked item's notice is sent before the minute runner ends", mark == ["g1", "g3"] and sent == mark, (mark, sent, code, took, errs))
+    check(f"10 {sig.name} ends the minute runner with exit 0", code == 0, (code, errs))
+mark, sent, code, took, errs = stopped(signal.SIGTERM, hang=True, who="minute")
+check("10 a send that does not end holds the stop only up to the limit, and the log says a notice may be lost", mark == ["g1", "g3"] and not sent and code == 0 and 2.5 <= took < 30 and "may get no notice" in errs, (mark, sent, code, took, errs))
+unit = pathlib.Path(STACK, "units/stackshot-minute.service.in").read_text()
+limit = int(re.search(r"(?m)^TimeoutStopSec=(\d+)", unit).group(1))
+check("10 the round's wait and the check's wait together stay under the unit's stop timeout", MIN_RUN.STOP_WAIT + getattr(MIN_RUN, "LATE_WAIT", 1e9) < limit, limit)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed"); sys.exit(1 if fails else 0)

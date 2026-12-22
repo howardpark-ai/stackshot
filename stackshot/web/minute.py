@@ -16,7 +16,7 @@ What it does, in order:
   6. builds the runner (`service/runner.make`, the same one the server builds) and starts its thread, saying first that this process serves the instance (`publish.serving`: its ticks publish as the server's do), and
      reloads the config on SIGHUP as the server's reload does for what the runner reads (the config, the stall pause)
   7. on SIGTERM or SIGINT asks the runner to stop and waits up to `--stop-wait` seconds for the round that is running (a tick is never cut off before that); a tick that is still running after it is abandoned, which is safe
-     (every tick is meant to be run again), the lock is released and the process exits 0
+     (every tick is meant to be run again). Then it waits up to LATE_WAIT seconds for a background stale-wait check a tick asked for and for its notices (health/stale_wait_wake.py `finish`), releases the lock and exits 0
 
 It starts no other thread of the server: not the router, the search index, the GitHub mirror, the publish loop or the runner's watchdog (the server's watchdog reads the status file this process writes).
 
@@ -47,6 +47,7 @@ READY_POLL = 2.0              # seconds between two looks at /healthz while the 
 READY_TIMEOUT = 3.0           # one look: the server's socket may accept and not answer until its start-time passes have ended
 READY_SAY = 30.0              # seconds between two "waiting" lines
 STOP_WAIT = 30.0              # seconds a stop signal waits for the round that is running before it abandons the tick
+LATE_WAIT = 10.0              # seconds it then waits for the stale-wait check and its notices: with STOP_WAIT, under the unit's TimeoutStopSec=45
 LOOP_POLL = 0.5               # the main loop looks at the stop and reload flags this often
 PRODUCTION_CHECKOUT = "~/stackshot"     # as web/server.py: a run from any other checkout needs STACKSHOT_CONFIG
 
@@ -151,6 +152,8 @@ def run(stop: threading.Event, hup: threading.Event, ready_poll: float = READY_P
         _say("stackshot minute: stopped")
     else:
         _say(f"stackshot minute: a tick was still running after {stop_wait:g} s and is abandoned (every tick is run again by the next runner)")
+    from stackshot.health import stale_wait_wake as _stale_wake  # noqa: PLC0415  — health/ sits outside the layers
+    _stale_wake.finish(LATE_WAIT)      # its threads are daemons here (the runner's is): without the wait the process ends between a mark and its send
     return EXIT_STOPPED
 
 

@@ -616,11 +616,11 @@ def part_terminal_prompt():
 
     # ---- 6b. a project the session's key, its project and the fallback all name is asked once, front agent or none
     from stackshot.projects import roster_read as _rd
-    reads, real_fwf, real_row, real_fb = [], _rd.front_with_fallback, terminal_prompt_svc._sr.row, terminal_prompt_svc._terminal_fallback
+    reads, real_fwf, real_row, real_fb = [], _rd.front_of, terminal_prompt_svc._sr.row, terminal_prompt_svc._terminal_fallback
     def _counted(key, fallback, reader, **kw): reads.append((reader, key)); return real_fwf(key, fallback, reader, **kw)
-    _rd.front_with_fallback = _counted; terminal_prompt_svc._sr.row = lambda s: {"project_key": "projects/gamma", "project": "projects/gamma"}; terminal_prompt_svc._terminal_fallback = lambda: "projects/gamma"
+    _rd.front_of = _counted; terminal_prompt_svc._sr.row = lambda s: {"project_key": "projects/gamma", "project": "projects/gamma"}; terminal_prompt_svc._terminal_fallback = lambda: "projects/gamma"
     try: cands = terminal_prompt_svc._terminal_projects("home-twice-pane")
-    finally: _rd.front_with_fallback, terminal_prompt_svc._sr.row, terminal_prompt_svc._terminal_fallback = real_fwf, real_row, real_fb
+    finally: _rd.front_of, terminal_prompt_svc._sr.row, terminal_prompt_svc._terminal_fallback = real_fwf, real_row, real_fb
     check("a project reached by the session's key, its project and the fallback, with no front agent, is asked once", cands == [] and reads == [("terminal_prompt", "projects/gamma")], (cands, reads))
 
     # ---- 7. what a pane writes: alarming words, a long line, characters
@@ -1304,18 +1304,18 @@ def part_job_alert_grace():
         ok("slow.service", "2026-12-02T00:15:00Z")
         # ---- 2b. the roster is asked once for a call's project, on the pending path (past its grace) and with a grace of zero
         from stackshot.projects import roster_read as _rd
-        reads, real_fwf = [], _rd.front_with_fallback
+        reads, real_fwf = [], _rd.front_of
         def _counted(key, fallback, reader, **kw):
             if reader == "job_alert": reads.append((reader, key))      # the open also reaches the anchor lookups, which ask under their own names
             return real_fwf(key, fallback, reader, **kw)
-        _rd.front_with_fallback = _counted
+        _rd.front_of = _counted
         try:
             failed("flaky.service", "2026-12-05T00:00:00Z", host="host-c"); first = list(reads); del reads[:]
             st, o = failed("flaky.service", "2026-12-05T00:12:00Z", host="host-c"); past = list(reads); del reads[:]
             ok("flaky.service", "2026-12-05T01:00:00Z", host="host-c"); del reads[:]
             st0, o0 = failed("oneshot.service", "2026-12-05T00:00:00Z", host="host-c"); zero = list(reads); del reads[:]
             ok("oneshot.service", "2026-12-05T01:00:00Z", host="host-c")
-        finally: _rd.front_with_fallback = real_fwf
+        finally: _rd.front_of = real_fwf
         check("the first failure of a unit with a grace only notes it: the project is asked once", first == [("job_alert", "projects/alpha")], first)
         check("…the failure past its grace opens the item and asks the roster for the project ONCE (not again in the open)", st == 200 and o.get("action") == "opened" and past == [("job_alert", "projects/alpha")], (st, o, past))
         check("…a unit with a grace of zero opens at once and asks once", st0 == 200 and o0.get("action") == "opened" and zero == [("job_alert", "projects/alpha")], (st0, o0, zero))

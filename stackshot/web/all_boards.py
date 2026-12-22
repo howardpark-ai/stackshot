@@ -13,7 +13,8 @@ no other: a board the person is not on is never asked and never named. Each is t
 The board this server serves is read in-process. Every other board is read as the front door reads for a caller: `GET /frontdoor/home-rows` (routes/door_home.py) with the front door's credential for that
 board and the member's signed identity, built by the one function that builds a front door call's headers (`frontdoor.backend.Backends.http_headers`). The board checks both and the membership, so a read for
 the person shows nothing of a board whose file does not list them, whatever this server holds. All boards are read at once; a failure of one is its state and never the others'. An answer, a failure
-included, is kept CACHE_SECONDS per (member, board) so a page load does not ask again at once. Nothing printed or logged holds a header, a token, a url or a secret: a failure is logged by the board's id and
+included, is kept CACHE_SECONDS per (member, board) so a page load does not ask again at once. A board that cannot be reached (slow, closed, error) comes back with the `data` of its last good read for this person,
+page and language, when this process holds one; a refusal (refused, away) drops it. Nothing printed or logged holds a header, a token, a url or a secret: a failure is logged by the board's id and
 the exception's class."""
 from __future__ import annotations
 
@@ -38,6 +39,7 @@ CACHE_SECONDS = 5.0
 CACHE_MAX = 256
 PATH = "/frontdoor/home-rows"      # routes/door_home.py PATH (not imported: that module needs the server)
 OK, SLOW, CLOSED, REFUSED, AWAY, ERROR = "ok", "slow", "closed", "refused", "away", "error"
+UNREACHABLE = (SLOW, CLOSED, ERROR)
 
 _cache: dict[tuple[str, str, int, str], tuple[float, "Read"]] = {}      # (member, board, page, language): the rows hold the words of the draw, so a read in one language is never served to a viewer of another
 
@@ -54,8 +56,28 @@ class Read:
         return self.state == OK and self.data is not None
 
 
+_last: dict[tuple[str, str, int, str], dict[str, Any]] = {}      # (address, board, page, language): the data of the last good read
+
+
 def clear() -> None:
     _cache.clear()
+    _last.clear()
+
+
+def _with_last(address: str, got: Read, page: int, lang: str) -> Read:
+    """`got` as the page draws it: a good read is remembered, an unreachable board carries the remembered data, a board that will not be read loses it."""
+    key = (address, got.id, page, lang)
+    if got.ok:
+        _last.pop(key, None)      # re-inserted last, so the oldest is the first to go
+        _last[key] = got.data
+        while len(_last) > CACHE_MAX:
+            _last.pop(next(iter(_last)))
+    elif got.state in UNREACHABLE:
+        return Read(got.id, got.name, got.state, _last.get(key))
+    else:
+        for k in [k for k in _last if k[:2] == key[:2]]:
+            del _last[k]
+    return got
 
 
 async def _over_http(settings: Any, backend: Any, member: str, page: int = 1, lang: str = "en") -> Read:
@@ -119,7 +141,7 @@ async def read_all(address: str, only: frozenset[str] | None = None, page: int =
         have = _cache.get(key)
         if have and now - have[0] < CACHE_SECONDS:
             return Read(bid, name, have[1].state, have[1].data)
-        got = await _one(bid, name, address, member, own, page, lang)
+        got = _with_last(address, await _one(bid, name, address, member, own, page, lang), page, lang)
         _cache[key] = (time.monotonic(), got)
         while len(_cache) > CACHE_MAX:
             _cache.pop(min(_cache, key=lambda k: _cache[k][0]))
@@ -129,7 +151,7 @@ async def read_all(address: str, only: frozenset[str] | None = None, page: int =
 
 
 def totals(reads: list[Read]) -> dict[str, int]:
-    """{list: sum of the counts of the boards that answered}: each board's own count added, never a count made from rows, and nothing from a board that did not answer."""
-    out = {k: sum(r.data["counts"][k] for r in reads if r.ok) for k in _rows.LISTS + (_rows.CLOSED,)}
-    out["new"] = sum(r.data["new"] for r in reads if r.ok)
+    """{list: sum of the counts of the boards there is data for}: each board's own count added, never a count made from rows, and nothing from a board with no data."""
+    out = {k: sum(r.data["counts"][k] for r in reads if r.data is not None) for k in _rows.LISTS + (_rows.CLOSED,)}
+    out["new"] = sum(r.data["new"] for r in reads if r.data is not None)
     return out

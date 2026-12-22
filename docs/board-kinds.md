@@ -13,7 +13,7 @@ A personal board is one person's own, and it may read that person's own accounts
 
 - It has two or more members.
 - It has one brain that all its members share.
-- Its agents belong to it alone: an agent is listed on exactly one board, and the `sessions` tool on a shared board lists only that board's agents.
+- Its agents belong to it alone: an agent is listed on exactly one board, and the `sessions` tool on a shared board lists only that board's agents. An agent writes only on its own board, and a note for another board goes as a `message` to that board's agents.
 - It never reads anyone's own accounts, for any member or any agent.
 - A member's verdict can cross to it through a twin item: the member's personal board watches the member's own source, and only the verdict goes to the shared item, never the source's text.
 

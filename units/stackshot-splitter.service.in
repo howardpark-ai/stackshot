@@ -15,8 +15,9 @@ Type=notify
 WorkingDirectory=@CHECKOUT@
 Environment=STACKSHOT_CONFIG=@CONFIG@
 # before every start, a reboot included: the values below are still what the config says, [server] port does not give the board this port, and the
-# Caddy is new enough. Anything else: it does not start. Standard library only, so the system's python3 runs it.
-ExecStartPre=/usr/bin/python3 -m stackshot.frontdoor.splitter check --listen @LISTEN_PORT@ --board @BOARD_ADDR@ --door @DOOR_ADDR@ --signin @SIGNIN_ADDR@ --header @IDENTITY_HEADER@ --caddy @CADDY@
+# Caddy is new enough. Anything else: it does not start. It reads the boards' names from the registry, so it runs with the database's driver
+# (units/server-python.sh: the system's python3 when uv cannot run the project; the check itself is standard library only).
+ExecStartPre=/bin/sh @CHECKOUT@/units/server-python.sh @UV@ @CHECKOUT@ -m stackshot.frontdoor.splitter check --listen @LISTEN_PORT@ --board @BOARD_ADDR@ --door @DOOR_ADDR@ --signin @SIGNIN_ADDR@ --header @IDENTITY_HEADER@ --caddy @CADDY@
 ExecStart=@CADDY@ run --config "@CADDYFILE@" --adapter caddyfile
 # the admin API is off, so there is no reload: a change of the Caddyfile needs a restart
 TimeoutStopSec=5s

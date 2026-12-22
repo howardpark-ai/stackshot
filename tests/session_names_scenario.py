@@ -194,7 +194,6 @@ ALLOWED_TODAY = {
     ("stackshot/web/routes/door_home.py", "member_of", "R1"): (1, "safe: `p.name` is a member's key, not a session's", "none needed"),
     ("stackshot/web/tools/invite.py", "_admin", "R1"): (1, "safe: `p.name` is a member's key, not a session's", "none needed"),
     ("stackshot/web/tools/sessions.py", "_sessions_listing", "R1"): (1, "display only: `owners` was widened through `registry.names_of` for permanent-id owners only; an owner stored as an old name is not widened, so such a not-running row could be left out of the listing", "widen every owner through `registry.resolve` and `names_of`, whatever spelling it was stored in"),
-    ("stackshot/anchors/anchors.py", "_session_roles_body", "R3"): (1, "fix pending: the project page's agents map is read by the listed entry's name", "the page's agents are keyed and read by permanent id"),
     ("stackshot/projects/project_verbs.py", "agent_added", "R3"): (1, "safe: the 200 reply carries the one agent just listed, keyed by its name for the caller to read back", "none needed"),
     ("stackshot/projects/project_verbs.py", "mandate_answer", "R3"): (1, "safe: the 200 reply carries the one agent just updated, keyed by its name for the caller to read back", "none needed"),
     ("stackshot/web/render.py", "Board.__init__", "R3"): (2, "fix pending: one entry is a package name to its owner (safe), the other keeps a machine's session rows as name to url for the board's links", "the url map is keyed by permanent id"),
