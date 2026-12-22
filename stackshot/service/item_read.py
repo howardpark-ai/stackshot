@@ -104,7 +104,7 @@ _ROSTER_ONLY = ("question", "job_alert", "item_open", "terminal_prompt")      # 
 
 def _front_agents(project: str, reader: str) -> list[str]:
     """The front agents that keep an item the server files on `project`, as the board roster of the project's own board lists them (projects/roster_read.py: a surface agent is not one). A sub-page, or a page
-    with a `hub:` line, asks the roster for its own key first, then its hub's. A reader of _ROSTER_ONLY gets [] where the roster lists none, except for a retired project, which the roster does not list, and a
+    with a `hub:` line, asks the roster for its own key first, then its hub's (a reader of _ROSTER_ONLY then asks the rest of anchors.front_then too). A reader of _ROSTER_ONLY gets [] where the roster lists none, except for a retired project, which the roster does not list, and a
     project whose agents another board's record lists (anchors.laid_from_other_board): the page lists (`_hub_sessions`) answer for those. Any other reader also gets the page lists where the roster does not answer (a project it lists no front agent for, a project it places on another board, a
     roster that cannot be read), with one `roster fallback: <reader> <key>` line."""
     key = str(project or "").strip("/")
@@ -116,7 +116,7 @@ def _front_agents(project: str, reader: str) -> list[str]:
         return _roster_read.front_with_fallback(key, pages, reader, sessions_only=True, then=hub)
     if _kp.retired(key, reg):
         return pages()
-    return _roster_read.front_of(key, pages, reader, then=hub, other_board=_anc.laid_from_other_board(key, reg))
+    return _roster_read.front_of(key, pages, reader, then=_anc.front_then(key, reg), other_board=_anc.laid_from_other_board(key, reg))
 
 
 def _front_keepers(project: str, reader: str = "front_keepers") -> list[str]:

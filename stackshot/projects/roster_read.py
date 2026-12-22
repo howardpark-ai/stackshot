@@ -54,9 +54,9 @@ def load_roster() -> Any:
     return project_registry.roster_build()
 
 
-def front_of(project_key: str, dry_pages: Callable[[], list[str]], reader: str, *, load: Callable[[], Any] | None = None, emit: Callable[[str], None] | None = None, then: str = "", other_board: bool = False) -> list[str]:
+def front_of(project_key: str, dry_pages: Callable[[], list[str]], reader: str, *, load: Callable[[], Any] | None = None, emit: Callable[[str], None] | None = None, then: str | list[str] = "", other_board: bool = False) -> list[str]:
     """The sorted front sessions of `project_key` from the roster alone (a surface agent, a Slack one, is left out): [] when it lists none or places the project on another board, and [] with one
-    `roster unread: <reader> <project key>: <exception class>` line when the roster cannot be read. `then`: as in front_with_fallback. Inside `dry_run()`, and with `other_board` (the project's agents are
+    `roster unread: <reader> <project key>: <exception class>` line when the roster cannot be read. `then`: as in front_with_fallback, or several keys asked in order. Inside `dry_run()`, and with `other_board` (the project's agents are
     laid over from another board's record, anchors.laid_from_other_board), an empty answer is `dry_pages()`'s instead."""
     try:
         ros = (load or load_roster)()
@@ -106,7 +106,7 @@ def _say(line: str, emit: Callable[[str], None] | None) -> None:
         pass
 
 
-def _fronts(ros: Any, project_key: str, then: str, sessions_only: bool) -> list[str]:
+def _fronts(ros: Any, project_key: str, then: str | list[str], sessions_only: bool) -> list[str]:
     for k in _keys(ros, project_key, then):
         got = list(ros.front_of_project(k))
         got = [n for n in got if not _surface(ros, n)] if sessions_only else got
@@ -115,11 +115,10 @@ def _fronts(ros: Any, project_key: str, then: str, sessions_only: bool) -> list[
     return []
 
 
-def _keys(ros: Any, project_key: str, then: str) -> list[str]:
-    """The keys to ask the roster, in order: `project_key`, then `then` (a hub) when it is another key the roster places on this roster's board."""
-    if not then or then == project_key or ros.board_of_project(then) not in (None, ros.board):
-        return [project_key]
-    return [project_key, then]
+def _keys(ros: Any, project_key: str, then: str | list[str]) -> list[str]:
+    """The keys to ask the roster, in order: `project_key`, then each key of `then` (a hub, or several keys) that is another key the roster places on this roster's board."""
+    more = [then] if isinstance(then, str) else then
+    return list(dict.fromkeys([project_key, *(k for k in more if k and ros.board_of_project(k) in (None, ros.board))]))
 
 
 def _surface(ros: Any, name: str) -> bool:

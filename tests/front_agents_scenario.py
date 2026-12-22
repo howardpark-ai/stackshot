@@ -180,6 +180,9 @@ def part_front_roster():
     page("projects/zeta.md", "type: project\ntitle: Zeta\ndisplay-name: lab-zeta\nagents:\n  lab-zeta-docs: keeps the docs\n  lab-zeta-aaa: talks to the member\nstatus: active")       # the page lists docs before aaa (by name, aaa is first)
     page("projects/eta.md", "type: project\ntitle: Eta\ndisplay-name: lab-eta\nagents:\n  lab-eta-docs: keeps the docs\n  lab-eta-main: talks to the member\n  lab-eta-aaa: keeps the notes\nstatus: active")
     page("projects/gamma.md","type: project\ntitle: Gamma\ndisplay-name: lab-gamma\nstatus: active")
+    page("projects/kappa.md", "type: project\ntitle: Kappa\ndisplay-name: lab-kappa\nhub: projects/theta\nagents:\n  lab-kappa-main: talks to the member\nstatus: active")      # a top-level project that is part of another
+    page("projects/kappa/sub.md", "type: project\ntitle: Kappa sub")
+    page("projects/theta.md", "type: project\ntitle: Theta\ndisplay-name: lab-theta\nstatus: active")                                                                        # its hub, which lists no agent
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
     fails = []; ran = []
     def check(name, cond, got=None):
@@ -189,6 +192,7 @@ def part_front_roster():
     from stackshot.projects import pages as p
     p.cmd_registry(quiet=True)
     from stackshot.web import server  # noqa: F401  — installs the item readers' hooks
+    from stackshot.anchors import anchors as A
     from stackshot.core import roster as R
     from stackshot.projects import roster_read as RD
     from stackshot.service import item_read as IR
@@ -204,7 +208,7 @@ def part_front_roster():
     DELTA, ALPHA = ("prj_%08x" % n for n in (0x2b000001, 0x2b000002))
     def ag(front, surface=None): return {**({"role": "front"} if front else {}), "mandate_line": "x", **({"surface": surface} if surface else {})}
     def roster(record, board="lab-home", others=None):
-        pages = {k: {"agents": {}, "back_agents": {}} for k in ("projects/alpha", "projects/delta", "projects/gamma", "projects/alpha/sub", "projects/zeta", "projects/eta")}
+        pages = {k: {"agents": {}, "back_agents": {}} for k in ("projects/alpha", "projects/delta", "projects/gamma", "projects/alpha/sub", "projects/zeta", "projects/eta", "projects/kappa", "projects/kappa/sub", "projects/theta")}
         return R.build_roster(board, record, pages, others or {})
     REC_DELTA = {DELTA: {"name": "lab-delta", "page": "projects/delta", "agents": {"lab-delta-main": ag(True), "lab-delta-docs": ag(False)}}}
     REC_SURFACE = {DELTA: {"name": "lab-delta", "page": "projects/delta", "agents": {"lab-alpha-chat": ag(True, "slack")}}}
@@ -261,6 +265,18 @@ def part_front_roster():
     got = IR._front_keepers("projects/alpha/sub", "lab-reader")
     check("5: neither the page nor its hub has a roster answer: the page lists answer (its own, its top-level page's and its hub's front agents)", got == ["lab-alpha-main", "lab-alpha-docs"], got)
     check("5: …with the line naming the page and no `: hub`", take() == ["roster fallback: lab-reader projects/alpha/sub"])
+
+    # a sub-page of a project with a `hub:` line: the hub is asked, then the project itself
+    KAPPA, THETA = ("prj_%08x" % n for n in (0x2b000003, 0x2b000004))
+    REC_KAPPA = {KAPPA: {"name": "lab-kappa", "page": "projects/kappa", "agents": {"lab-kappa-main": ag(True)}}}
+    with_roster(roster(REC_KAPPA)); take()
+    got = IR._front_agents("projects/kappa/sub", "question")
+    check("5: the hub lists none: the sub-page answers its project's front agent", got == ["lab-kappa-main"], got)
+    check("5: …and so do the lookups that read anchors.roster_fronts", A.has_front("projects/kappa/sub") and A.fallback_main("projects/kappa/sub") == "lab-kappa-main", A.fallback_main("projects/kappa/sub"))
+    check("5: …with no line", take() == [])
+    with_roster(roster({**REC_KAPPA, THETA: {"name": "lab-theta", "page": "projects/theta", "agents": {"lab-delta-main": ag(True)}}})); take()
+    got = IR._front_agents("projects/kappa/sub", "question")
+    check("5: a hub that lists one is asked before the project", got == ["lab-delta-main"], got)
 
     # ---- 6. a roster that cannot be read
     def boom(): raise RuntimeError("no roster")

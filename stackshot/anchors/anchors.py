@@ -1033,9 +1033,14 @@ def laid_from_other_board(project: str, reg: dict[str, dict[str, Any]]) -> bool:
     return any((reg.get(p) or {}).get(LAID) for p in front_pages(project, reg))
 
 
+def front_then(key: str, reg: dict[str, dict[str, Any]]) -> list[str]:
+    """The keys the roster is asked for after `key`'s own (roster_read.front_of's `then`): its hub's, then the rest of front_pages, so a project with a `hub:` line still answers for its sub-pages where the hub lists none."""
+    return [hub_of(key, reg), *front_pages(key, reg)]
+
+
 def roster_fronts(project: str, reg: dict[str, dict[str, Any]], pages: Callable[[], list[str]], reader: str, without: str = "", or_pages: bool = False) -> list[str]:
     """The front agents of `project` the roster lists, sessions only and `without` (an agent leaving the map) taken out; [] where it lists none (roster_read.front_of). A page that reads through another
-    (front_pages: a sub-page or a `hub:` line) asks for its own key first, then its hub's. `pages()`, the page lists' answer, stands for no project key, for a retired project, which the roster does not
+    (front_pages: a sub-page or a `hub:` line) asks for its own key first, then its hub's, then its top-level page's and that page's hub (front_then; with `or_pages`, the hub's only, as the page lists then cover the rest). `pages()`, the page lists' answer, stands for no project key, for a retired project, which the roster does not
     list, and, where the roster does not answer, for a project whose agents are another board's (laid_from_other_board). `or_pages` (the reader not moved off the page lists yet, router_live.agents_serving): `pages()` also where the roster lists none, with the `roster fallback:` line."""
     key = str(project or "").strip().strip("/")
     if not key:
@@ -1048,7 +1053,7 @@ def roster_fronts(project: str, reg: dict[str, dict[str, Any]], pages: Callable[
         return _dc.replace(ros, entries={n: e for n, e in ros.entries.items() if n.casefold() != gone}) if gone else ros
     if or_pages:
         return _roster_read.front_with_fallback(key, pages, reader, load=load, sessions_only=True, then=hub)
-    return _roster_read.front_of(key, pages, reader, load=load, then=hub, other_board=laid_from_other_board(key, reg))
+    return _roster_read.front_of(key, pages, reader, load=load, then=front_then(key, reg), other_board=laid_from_other_board(key, reg))
 
 
 def _front_main(project: str, reg: dict[str, dict[str, Any]] | None, reader: str, roots: list[str] | None = None, without: str = "") -> str:
