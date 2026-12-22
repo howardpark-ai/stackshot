@@ -104,6 +104,8 @@ async def item_answer(request: Request):
         _sendlog.note(request, error="the attached files were refused")      # the sentence may name a file
         return PlainTextResponse(str(e), status_code=e.status, headers={"Cache-Control": "no-store"})
     _sendlog.note(request, code=code)
+    from stackshot.web import all_boards as _ab      # at the call, as my_boards below
+    _ab.drop()      # the lists are read anew: no rows from before this answer are served
     back, scope = _answer_back_scoped(f("back"))
     if back:      # from the home page's row: back to the page the form was on, with the item named for its notice
         path, frag = back

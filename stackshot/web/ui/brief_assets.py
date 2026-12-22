@@ -338,7 +338,7 @@ sentLine(li,said)}
 // takes the next send; the page's address, scroll and panel are not touched. A page that cannot be read leaves the row as it was: its form reset, with what was typed while the send was under way (the draft) put back, and the Sent line.
 function rowAgain(k,said){var li=rowFor(k),id=li&&li.id;if(!li)return;var keep=function(){var l=rowFor(k);if(!l)return;rowReset(k);sentLine(l,said)};
 if(!id||!window.fetch){keep();return}
-fetch(location.pathname+location.search,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'text/html'}}).then(function(r){if(!r.ok||r.redirected)throw 0;return r.text()}).then(function(t){
+fetch(location.pathname+location.search,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'text/html','X-Stackshot-Fresh':'1'}}).then(function(r){if(!r.ok||r.redirected)throw 0;return r.text()}).then(function(t){
 var doc=new DOMParser().parseFromString(t,'text/html'),n=[].filter.call(doc.querySelectorAll('li[id]'),function(x){return x.id===id})[0],cur_=rowFor(k);
 if(!cur_)return;if(!n||!$('form.hanswer',n)){rowDim(cur_,said);ANSWERED[k]=1;return}
 var x=document.importNode(n,true);cur_.parentNode.replaceChild(x,cur_);sentLine(x,said);document.dispatchEvent(new Event('stackshot:swapped'))}).catch(keep)}
