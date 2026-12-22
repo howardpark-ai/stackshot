@@ -2563,6 +2563,13 @@ try:
     check("anchor-hub CI: a new head still running on a seeded pull request reports nothing and keeps no pending marker", ci_texts(AN2) == [] and "pending" not in hub.gh_state["ci"][AN2] and hub.gh_state["ci"][AN2]["key"][0] == "c" * 40, (ci_texts(AN2), hub.gh_state["ci"][AN2]))
     GHD[f"{RP}/commits/{'d' * 40}/check-runs?per_page=100"] = runs_(("suites", "success"), ("lint", "success")); one_pass(); del_ = list(cievs)
     check("anchor-hub CI: …and when it finishes green after the failed head before it, it is one 'passing again' (the key of the failed head decides, the marker never did)", [(e.etype, e.text, e.record_only) for e in del_ if e.anchor == AN2] == [("ci_passed", "passing again on ddddddd (2 checks)", False)], [(e.etype, e.text) for e in del_])
+    # a check run again in a new check suite leaves the old row listed: the newest of each check decides what failed
+    def again(i, suite, conclusion): return {"id": i, "name": "clean-text", "status": "completed", "conclusion": conclusion, "check_suite": {"id": suite}, "app": {"id": 15368, "slug": "github-actions"}}
+    del cievs[:]; GHD[f"{RP}/pulls/27"] = {**GHD[f"{RP}/pulls/27"], "head": {"sha": "9" * 40, "ref": "x/y"}}
+    GHD[f"{RP}/commits/{'9' * 40}/check-runs?per_page=100"] = {"check_runs": [again(1, 1, "failure"), again(2, 2, "success")]}
+    GHD[f"{RP}/actions/runs?head_sha={'9' * 40}&per_page=100"] = {"workflow_runs": [{"check_suite_id": s_, "workflow_id": 9, "event": "pull_request"} for s_ in (1, 2)]}
+    one_pass()
+    check("anchor-hub CI: a failed run that a newer run of the same check replaced is not named as failed", ci_texts(AN2) == [("ci_passed", "passing on 9999999 (1 checks)")], ci_texts(AN2))
     # CI still running when the pull request is first looked at: nothing is seeded, the first finished result is reported once; CI finished at first sight seeds silently
     AN3 = "github:example-owner/stackshot#28"
     GHD[f"{RP}/issues/28"] = {**GHD[f"{RP}/issues/26"], "html_url": "https://github.com/example-owner/stackshot/pull/28"}

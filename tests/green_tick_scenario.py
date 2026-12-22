@@ -87,7 +87,7 @@ def waits_after(i, dep):
 
 class Hub:
     """GitHub as the pass sees it: the open list, the detail of each pull request, a down switch."""
-    def __init__(self): self.prs = {}; self.down = False; self.reads = []; self.queue = []; self.queue_by = {}; self.queue_mode = "ok"; self.gql = []; self.runs = {}; self.comments = {}; self.comments_down = False
+    def __init__(self): self.prs = {}; self.down = False; self.reads = []; self.queue = []; self.queue_by = {}; self.queue_mode = "ok"; self.gql = []; self.runs = {}; self.wf = {}; self.wf_mode = "ok"; self.comments = {}; self.comments_down = False
     def pr(self, n, ref, sha="s1", state="clean", draft=False, auto=None, merged=False, tail="", mergeable=None, base="main"):
         self.prs[n] = {"number": n, "body": f"Why\n\nSee board#{ref}.{tail}", "head": {"sha": sha}, "draft": draft, "state": "closed" if merged else "open", "merged": merged, "mergeable_state": state, "auto_merge": auto, "mergeable": mergeable, "base": {"ref": base}}
     repo_id = 0
@@ -107,7 +107,12 @@ class Hub:
             if self.queue_mode == "garbage": return {"data": "x"}
             v_ = body["variables"]; q_ = self.queue_by.get(v_["branch"], self.queue if v_["branch"] == "main" else []); off_ = int(v_.get("after") or 0)      # the queue of the asked branch, 100 entries a page, the cursor is the offset
             return {"data": {"repository": {"mergeQueue": {"entries": {"pageInfo": {"hasNextPage": off_ + 100 < len(q_), "endCursor": str(off_ + 100)}, "nodes": [{"pullRequest": {"number": n}} for n in q_[off_:off_ + 100]]}}}}}
-        if path.endswith("/check-runs"): return {"check_runs": [{"name": "suite", "conclusion": c} for c in self.runs.get(path.split("/")[-2], [])]}
+        if path.endswith("/check-runs"): return {"check_runs": [c if isinstance(c, dict) else {"name": "suite", "conclusion": c} for c in self.runs.get(path.split("/")[-2], [])]}
+        if path.endswith("/actions/runs"):
+            from stackshot.github import ghsync as G
+            if self.wf_mode == "down": raise G.GitHubDown(503, "down")
+            if self.wf_mode == "refused": raise G.GitHubError(403, "Resource not accessible by integration")
+            return {"workflow_runs": self.wf.get(params["head_sha"], [])}
         if path.endswith("/comments"):
             if self.comments_down:
                 from stackshot.github import ghsync as G
@@ -347,6 +352,28 @@ try:
     put(303); HUB.pr(63, 303, state="blocked", sha="s63"); HUB.runs["s63"] = ["success", None]
     tick(T2 + 600 * MIN); tick(T2 + 640 * MIN); tick(T2 + 700 * MIN)
     check("a blocked pull request with no failed check (pending, or waiting for a review) is not told: out of scope", not skip_msgs(63) and not history(303), (skip_msgs(63), history(303)))
+    # a check run again in a new check suite (an edited PR body) leaves the old row listed: only the newest of each check decides
+    def row(i, suite, conclusion, name="clean-text"):
+        return {"id": i, "name": name, "conclusion": conclusion, "check_suite": {"id": suite}, "app": {"id": 15368, "slug": "github-actions"}}
+    def flow(suite, workflow, event="pull_request"): return {"check_suite_id": suite, "workflow_id": workflow, "event": event}
+    def blocked(item, n, at, rows, flows, mode="ok"):
+        put(item); HUB.pr(n, item, state="blocked", sha=f"s{n}"); HUB.runs[f"s{n}"] = rows; HUB.wf[f"s{n}"] = flows; HUB.wf_mode = mode
+        tick(T2 + at * MIN); tick(T2 + (at + 31) * MIN); HUB.wf_mode = "ok"
+        return skip_msgs(n)
+    got = blocked(311, 71, 710, [row(11, 1, "cancelled"), row(12, 2, "success")], [flow(1, 9), flow(2, 9)])
+    check("superseded: a canceled run that a newer run of the same check replaced is no failed check", not got and not history(311), got)
+    got = blocked(312, 72, 711, [row(11, 1, "success"), row(12, 2, "failure")], [flow(1, 9), flow(2, 9)])
+    check("superseded: the newest run of a check failing is told", len(got) == 1, got)
+    got = blocked(313, 73, 712, [row(11, 1, "failure"), row(12, 2, "success")], [flow(1, 9), flow(2, 10)])
+    check("superseded: two workflows that share a job name are two checks", len(got) == 1, got)
+    got = blocked(314, 74, 713, [row(11, 1, "failure"), row(12, 2, "success")], [flow(1, 9, "push"), flow(2, 9)])
+    check("superseded: two events of one workflow are two checks", len(got) == 1, got)
+    got = blocked(315, 75, 714, [row(11, 1, "failure"), row(12, 2, "success")], [flow(2, 9)])
+    check("superseded: a run whose workflow is not listed is not replaced by a guess", len(got) == 1, got)
+    got = blocked(316, 76, 715, [row(11, 1, "failure"), row(12, 2, "success")], [], mode="refused")
+    check("superseded: workflow runs refused: the failed row still counts", len(got) == 1, got)
+    got = blocked(317, 77, 716, [row(11, 1, "cancelled"), row(12, 2, "success")], [flow(1, 9), flow(2, 9)], mode="down")
+    check("superseded: workflow runs unreadable for now: nothing is told yet", not got, got)
     put(304); HUB.pr(64, 304, draft=True, state="draft")
     tick(T2 + 800 * MIN); tick(T2 + 820 * MIN); b4_ = len(skip_msgs(64)); tick(T2 + 831 * MIN); tick(T2 + 900 * MIN)
     check("a draft pull request is told after 30 minutes and not before, once", b4_ == 0 and len(skip_msgs(64)) == 1 and "it is a draft" in skip_msgs(64)[0][1], (b4_, skip_msgs(64)))
