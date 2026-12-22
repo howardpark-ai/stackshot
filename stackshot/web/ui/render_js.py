@@ -214,21 +214,25 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&drag){e.pre
 # page's in-place swap needs no re-binding. The moment Send is pressed: the form is aria-busy (a second press does nothing), its buttons are off, the pressed one is aria-busy (a fill and a cursor, never a ring or a new label, so its width holds)
 # and keeps its label, and the card around the form (the home row, else the form) carries data-sending, which dims it. The .aerr line says Sending until the reply. The POST asks for JSON ({sent}, and for a home row {to}, the page the redirect would open);
 # on success the page opens there, on any failure the card, the label and the typed text come back as they were and the .aerr line says why.
+# No reply at all (no network, 29 s, a 5xx, a reply cut off) may follow a recorded answer: the line says that it may or may not have been recorded, never that nothing was sent (a second send is safe: web/send_once.py).
 _ANSWER_JS = r"""<script>(function(){if(!window.fetch||!window.URLSearchParams)return;
 function pageScope(k){var q=new URLSearchParams(location.search),v=(q.has('sent')&&!/^\/projects\//.test(location.pathname)?q.getAll('scope'):q.getAll('board')).join(',');return /^[a-z0-9,-]+$/.test(v)?k+v:''}
 function btns(F,on){[].forEach.call(F.querySelectorAll('button'),function(b){b.disabled=!on})}
+var LEFT=false;if(window.addEventListener){window.addEventListener('pagehide',function(){LEFT=true});window.addEventListener('pageshow',function(){LEFT=false})}      // a send cut off by leaving the page keeps the brief's "was under way" marker
 document.addEventListener('submit',function(ev){var F=ev.target,s=ev.submitter;if(!F||!F.matches||!F.matches('form.ianswer,form.hanswer')||ev.defaultPrevented||s===undefined)return;ev.preventDefault();if(F.hasAttribute('aria-busy'))return;
 var E=F.querySelector('.aerr'),S=s,L=s?s.innerHTML:'',C=F.closest('[id^="task-"]')||F,d=new FormData(F);if(s&&s.name)d.append(s.name,s.value);if(F._ids){var fi=F._ids();if(fi)d.append('files',fi)}
 btns(F,false);F.setAttribute('aria-busy','true');C.setAttribute('data-sending','');if(s){s.setAttribute('aria-busy','true')}if(E){E.textContent=SST('js.send.sending');E.hidden=false}      // the button keeps its label and width: the words are on the message line
-function replied(ok){try{F.dispatchEvent(new CustomEvent('stackshot:replied',{bubbles:true,detail:{ok:!!ok}}))}catch(e){}}      // the server answered this send: the brief's script drops its in-flight marker for the row (ui/brief_assets.py)
-function fail(t,ans){if(ans)replied();btns(F,true);F.removeAttribute('aria-busy');C.removeAttribute('data-sending');F._sent=0;if(S){S.removeAttribute('aria-busy');S.innerHTML=L}if(E){E.textContent=SST('js.answer.nothing_sent',{why:t});E.hidden=false}if(window.ssCards)ssCards.sync(F)}
-fetch(F.action,{method:'POST',body:new URLSearchParams(d),credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){
-return r.text().then(function(t){var j=null;try{j=JSON.parse(t)}catch(e){}
+function replied(ok,left){try{var t=F;if(t.isConnected===false)t=document.querySelector('form.hanswer[action="'+F.getAttribute('action')+'"]')||t;t.dispatchEvent(new CustomEvent('stackshot:replied',{bubbles:true,detail:{ok:!!ok,left:!!left}}))}catch(e){}}      // this send is over, answered or not: the brief's script drops its in-flight marker for the row (ui/brief_assets.py); a row drawn again while it was under way hears it on its new form
+function fail(t,lost){replied(0,lost&&LEFT);btns(F,true);F.removeAttribute('aria-busy');C.removeAttribute('data-sending');F._sent=0;if(S){S.removeAttribute('aria-busy');S.innerHTML=L}if(E){E.textContent=lost?SST('js.brief.unsure'):SST('js.answer.nothing_sent',{why:t});E.hidden=false}if(window.ssCards)ssCards.sync(F)}
+var c=window.AbortController?new AbortController():null,tm=c&&setTimeout(function(){c.abort()},29000);function got(){if(tm)clearTimeout(tm)}      // a second before the brief's own limit (ui/brief_assets.py LIMIT), so one of the two speaks
+fetch(F.action,{method:'POST',body:new URLSearchParams(d),credentials:'same-origin',headers:{'Accept':'application/json'},signal:c?c.signal:undefined}).then(function(r){
+return r.text().then(function(t){got();var j=null;try{j=JSON.parse(t)}catch(e){}
 if(r.ok&&j&&typeof j.sent==='string'){if(E)E.hidden=true;if(F.matches('form.hanswer')&&window.ssBrief&&ssBrief.row){if(F._att)F._att.clear();replied(1);F.removeAttribute('aria-busy');C.removeAttribute('data-sending');if(S){S.removeAttribute('aria-busy');S.innerHTML=L}if(ssBrief.row(F,j.sent))return}      // a row of a page that has the brief's script is marked sent where it stands: the address, the scroll and the open panel stay as they are
 var bb=F.getAttribute('data-board'),m2=/\/items\/([^\/]+)\/answer$/.exec(F.getAttribute('action')||''),to=bb&&m2?location.pathname+'?sent='+encodeURIComponent(j.sent)+'&item='+encodeURIComponent(m2[1])+'&board='+encodeURIComponent(bb)+pageScope('&scope='):typeof j.to==='string'?j.to:F.getAttribute('action').replace(/\/answer$/,'')+'?sent='+encodeURIComponent(j.sent);if(/^\/(?!\/)/.test(to)){replied(1);location.replace(to);return}}
-t=String(t||'').replace(/\s+/g,' ').trim();if(!r.ok&&t&&t.length<400&&!/^</.test(t))return fail(t,1);
-fail(SST('js.answer.bad_reply',{what:r.ok?SST('js.answer.unexpected_page'):r.status}),1)})
-},function(){fail(SST('js.answer.no_answer'))})})})();</script>"""
+if(r.status>=500)return fail('',1);
+t=String(t||'').replace(/\s+/g,' ').trim();if(!r.ok&&t&&t.length<400&&!/^</.test(t))return fail(t);
+fail(SST('js.answer.bad_reply',{what:r.ok?SST('js.answer.unexpected_page'):r.status}))})
+}).catch(function(){got();fail('',1)})})})();</script>"""
 _CARDS_JS = SEND_JS + r"""<script>(function(){
 function pick(f){return f.querySelector('input[name=choice]:checked')}
 function step(f){var t=f.querySelector('textarea'),ok=(!!t&&t.value.trim()!=='')||f._nf>0;[].forEach.call(f.querySelectorAll('button[data-needs-text]:not([data-spent])'),function(b){b.disabled=!ok||!!f._up;if(b.hasAttribute('data-hint')){if(ok)b.removeAttribute('title');else b.title=b.getAttribute('data-hint')}});

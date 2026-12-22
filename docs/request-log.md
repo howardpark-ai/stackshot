@@ -51,6 +51,8 @@ A send line never holds the words typed, a file's name, a token or a cookie.
 
 **For another site.** A site that shows the [answer frame](answer-frame.md) adds `surface=<name>` to the frame's address. A sender that posts to the answer route itself sets the header `X-Send-Surface: <name>`. A name is `[a-z][a-z0-9-]{0,31}`; anything else is logged as `unknown`, and the send goes through the same either way.
 
+A page's send also carries `X-Send-Once`, one id for the thing sent, kept until a reply comes: the same words sent again under it (a reply that was lost) get the first code and are recorded once, until the server restarts.
+
 The page's report is `POST /items/{key}/send-report`, behind the same sign-in and origin check as an answer, 1 KB at most. A report that cannot be delivered is kept in the browser (10 at most), tried again when a page loads or the network returns, and dropped after 5 tries.
 
 ## What is never written

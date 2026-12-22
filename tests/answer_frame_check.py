@@ -311,7 +311,7 @@ def run(br):
     ctx.route("**/items/a3/answer", lambda route: route.abort())
     press(pg); inner(pg).wait_for_selector("#afmsg .isent.warn", timeout=8000); pg.wait_for_timeout(500)
     t = body_text(pg)
-    check("a failed send: open again, said in words, the pick and the note kept, nothing recorded", msgs(pg)[-1]["state"] == "open" and i18n.EN["js.answer.nothing_sent"].split("{")[0].strip() in t
+    check("a failed send: open again, said in words, the pick and the note kept, nothing recorded", msgs(pg)[-1]["state"] == "open" and i18n.EN["js.brief.unsure"] in t and i18n.EN["js.answer.nothing_sent"].split("{")[0].strip() not in t
           and look(pg)["pick"] and look(pg)["note"] == "held through a failure" and look(pg)["send"] and answers(3) == [], (t, look(pg), answers(3)))
     fits("a failed send", pg); shot(pg, "06-failed-send")
     ctx.unroute("**/items/a3/answer")

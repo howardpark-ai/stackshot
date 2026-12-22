@@ -284,7 +284,7 @@ all('button[name=act]',f).forEach(function(b){b.disabled=true;if(!b.hasAttribute
 if(b.value===v){b._label=b.innerHTML;b.setAttribute('aria-busy','true')}});var E=$('.aerr',f);if(E){E.textContent=SST('js.send.sending');E.hidden=false}}
 function unlock(f){if(!f.hasAttribute('data-lock'))return;f.removeAttribute('data-lock');f.removeAttribute('aria-busy');var tk=$('input[name=token]',f);
 all('button[name=act]',f).forEach(function(b){if(b.getAttribute('data-spent')==='lock'){b.removeAttribute('data-spent');b.disabled=!(tk&&tk.value)}
-if(b._label!==undefined){b.innerHTML=b._label;delete b._label;b.removeAttribute('aria-busy')}});var E=$('.aerr',f);if(E&&E.textContent===SST('js.send.sending')){E.textContent='';E.hidden=true}sync(f)}
+if(b._label!==undefined){b.innerHTML=b._label;delete b._label;b.removeAttribute('aria-busy')}});var E=$('.aerr',f);if(E&&(E.textContent===SST('js.send.sending')||E.textContent===SST('js.send.busy'))){E.textContent='';E.hidden=true}sync(f)}
 function lockAll(){var l=[],f=boxForm();if(f)l.push([cur.k,f]);all('li.irow.hrow').forEach(function(li){var r=rowForm(li),k=keyOf(li);if(r&&k)l.push([k,r])});
 l.forEach(function(p){var s=SENDING[p[0]];if(s)lock(p[1],s.v);else unlock(p[1])})}
 // the draft changed by something other than typing: say it everywhere the item shows
@@ -464,9 +464,9 @@ var p=chosen(f),d=entry(k);if(d.f&&d.f!==family(f))stash(d);d.t=noteOf(f);d.c=p?
 var s=SENDING[k]={v:e.submitter?e.submitter.value:'',row:true};save();
 setTimeout(lockAll,0);      // after the form's data is taken: a button shut now would not be sent
 setTimeout(function(){if(SENDING[k]!==s)return;delete SENDING[k];lockAll();failure(k,SST('js.brief.unsure'))},LIMIT)},true);
-// the server answered a row's send (ui/render.py _ANSWER_JS says so before it opens the reply's page, and on a refusal): that send is no longer in flight, so it can never be "under way when the page was left"
+// a row's send is over (ui/render.py _ANSWER_JS says so before it opens the reply's page, on a refusal and when no reply came): it is no longer in flight. Unless the page was left, it can never be "under way when the page was left"
 document.addEventListener('stackshot:replied',function(e){var f=e.target,k=f&&f.closest?keyOf(f.closest('li.irow.hrow')):'';if(!k)return;
-if(SENDING[k]&&SENDING[k].row)delete SENDING[k];if(D[k])delete D[k].s;save();if(!(e.detail&&e.detail.ok))lockAll()});
+if(SENDING[k]&&SENDING[k].row)delete SENDING[k];if(D[k]&&!(e.detail&&e.detail.left))delete D[k].s;save();if(!(e.detail&&e.detail.ok))lockAll()});
 // the panel opens from a row's title link alone: a click on the title (not one with a modifier key, which keeps the link's own new tab) opens it; a click anywhere else on the row does nothing of its own
 document.addEventListener('click',function(e){if(e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;var a=e.target.closest&&e.target.closest('a.ir-link'),li=a&&a.closest(ROW);
 var k=li&&keyOf(li);if(!k)return;e.preventDefault();open(k,cur?'step':'click')});

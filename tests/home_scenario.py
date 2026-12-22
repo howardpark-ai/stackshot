@@ -670,7 +670,7 @@ check("send pending: a busy button draws no ring (nothing that takes layout), an
 if shutil.which("node"):
     _send_js = r"""
 const src = require('fs').readFileSync(0, 'utf8').replace(/^<script>/, '').replace(/<\/script>$/, ''); const out = []; let handler = null, resolve, reject, calls = [], replaced = null;
-const SSD = {'js.answer.nothing_sent': 'Nothing sent: {why}', 'js.answer.bad_reply': 'bad {what}', 'js.answer.no_answer': 'no answer', 'js.answer.unexpected_page': 'page'};
+const SSD = {'js.answer.nothing_sent': 'Nothing sent: {why}', 'js.answer.bad_reply': 'bad {what}', 'js.brief.unsure': 'unsure', 'js.answer.unexpected_page': 'page'};
 const attrs = el => el.attrs;
 function el(extra) { const e = Object.assign({attrs: {}, hidden: false, disabled: false, textContent: '', innerHTML: ''}, extra);
   e.setAttribute = (k, v) => { e.attrs[k] = v }; e.removeAttribute = k => { delete e.attrs[k] }; e.hasAttribute = k => k in e.attrs; return e; }
@@ -687,11 +687,13 @@ const tick = () => new Promise(r => setImmediate(r));
 (async () => {
 press(); out.push([btn.textContent, btn.attrs['aria-busy'], form.attrs['aria-busy'], 'data-sending' in card.attrs, btn.disabled, other.disabled]);
 press(); out.push(calls.length);
-resolve({ok: false, status: 500, text: () => Promise.resolve('the board is busy')}); await tick(); await tick();
+resolve({ok: false, status: 409, text: () => Promise.resolve('the board is busy')}); await tick(); await tick();
 out.push([btn.innerHTML, btn.attrs['aria-busy'], form.attrs['aria-busy'], 'data-sending' in card.attrs, btn.disabled, err.hidden, err.textContent]);
 press(); out.push(calls.length);
 resolve({ok: true, status: 200, text: () => Promise.resolve('{"sent":"decision","to":"/?sent=decision&item=g1"}')}); await tick(); await tick();
 out.push([replaced, 'data-sending' in card.attrs]);
+delete form.attrs['aria-busy']; press(); resolve({ok: false, status: 502, text: () => Promise.resolve('bad gateway')}); await tick(); await tick(); out.push(err.textContent);
+press(); reject(new Error('offline')); await tick(); await tick(); out.push(err.textContent);
 console.log(JSON.stringify(out));
 })();
 """
@@ -701,7 +703,8 @@ console.log(JSON.stringify(out));
           _so[:2] == [["", "true", "true", True, True, True], 1], (_so, _sr.stderr[:300]))
     check("send pending: a refusal puts the card, the button and its label back as they were, shows the server's words in the error line, and lets the next press send again",
           len(_so) >= 4 and _so[2] == ["<svg/>", None, None, False, False, False, "Nothing sent: the board is busy"] and _so[3] == 2, (_so, _sr.stderr[:300]))
-    check("send pending: an answer opens the page the server names (to) and leaves the card dimmed until it does", len(_so) == 5 and _so[4] == ["/?sent=decision&item=g1", True], (_so, _sr.stderr[:300]))
+    check("send pending: an answer opens the page the server names (to) and leaves the card dimmed until it does", len(_so) == 7 and _so[4] == ["/?sent=decision&item=g1", True], (_so, _sr.stderr[:300]))
+    check("send pending: a 502 and a send that never got through say it may or may not have been recorded, never that nothing was sent", _so[5:] == ["unsure", "unsure"], (_so, _sr.stderr[:300]))
 check("send pending: the home page's answer forms carry no copy of the script", "form.hanswer'))return" in _hj and _aj not in _hj)
 check("home answer: the page stays where it was sent from: scrollY saved in sessionStorage as the form is sent, restored once on the page the ?sent= answer lands on, only when fresh (under 15 s), the same path and without a hash, the notice's height added, the notice kept in view",
       "sessionStorage.setItem(SK,JSON.stringify({y:Math.round(window.scrollY||0),t:Date.now(),p:location.pathname}))" in _hj and "sessionStorage.removeItem(SK)" in _hj and "window.scrollTo(0,Y)" in _hj

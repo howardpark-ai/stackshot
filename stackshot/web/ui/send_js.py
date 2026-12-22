@@ -12,7 +12,7 @@ A press that sends nothing by design is also said on the form's message line (`.
 and a row whose send token could not be read (`ssSend.report`). A greyed Send takes no press of its own (ui/render_css.py lets it fall through), so the tap is read off the form by where it landed."""
 
 SEND_JS = r"""<script>(function(){if(!window.fetch||!window.Promise||!window.URLSearchParams||!window.Headers||!window.URL)return;
-var raw=window.fetch,RX=/\/items\/[^\/?#]+\/answer$/,STORE='ss-send-reports',LIMIT=60000,TRIES=5,FROM={},now=null;
+var raw=window.fetch,RX=/\/items\/[^\/?#]+\/answer$/,STORE='ss-send-reports',LIMIT=60000,TRIES=5,FROM={},ONCE='ss-send-once',mem={},now=null;
 function path(u){try{return new URL(String(u),location.href).pathname}catch(e){return ''}}
 function framedBy(){try{var v=new URLSearchParams(location.search).get('surface')||'';return /^[a-z][a-z0-9-]{0,31}$/.test(v)?v:'answer-frame'}catch(e){return 'answer-frame'}}      // a site that frames the answer block may name its own screen
 function surface(f,d){function at(s){return !!(f.closest&&f.closest(s))}
@@ -21,6 +21,12 @@ return f._cvPick&&d&&d.get('choice')===f._cvPick?s+'-canvas':s}      // the opti
 function app(){try{return (window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||(window.navigator&&navigator.standalone===true)?'standalone':'browser'}catch(e){return 'browser'}}
 function facts(d){function g(k){try{return String(d.get(k)||'')}catch(e){return ''}}return {act:g('act'),picked:g('choice')?'1':'',noted:g('text').trim()||g('files')?'1':''}}      // which fields were filled, never what was in them
 function attempt(url,from,data){var a=facts(data);a.url=String(url);a.surface=from;a.app=app();a.attempt=Math.random().toString(36).slice(2,10);return a}
+// one id per thing sent: a send that got no reply keeps its id, so sending the same again is known to the server, which records it once (web/send_once.py). A real reply ends the id
+function marks(){try{return JSON.parse(sessionStorage.getItem(ONCE))||{}}catch(e){return mem}}
+function mark(m){mem=m;try{sessionStorage.setItem(ONCE,JSON.stringify(m))}catch(e){}}
+function idOf(url,body){if(!(body instanceof URLSearchParams))return null;var s=JSON.stringify(['choice','text','act','ref','files'].map(function(k){return body.getAll(k)})),h=5381,i;for(i=0;i<s.length;i++)h=(h*33^s.charCodeAt(i))>>>0;
+var k=path(url)+' '+h+' '+s.length,m=marks(),now=Date.now();Object.keys(m).forEach(function(x){if(now-m[x][1]>3600000)delete m[x]});if(!m[k])m[k]=[Math.random().toString(36).slice(2,12)+Math.random().toString(36).slice(2,12),now];mark(m);return {key:k,id:m[k][0]}}
+function forget(k){var m=marks();delete m[k];mark(m)}
 function kept(){try{return JSON.parse(localStorage.getItem(STORE))||[]}catch(e){return []}}
 function keep(l){try{if(l.length)localStorage.setItem(STORE,JSON.stringify(l.slice(-10)));else localStorage.removeItem(STORE)}catch(e){}}
 function deliver(q){var b=new URLSearchParams(q.d);b.set('ago',String(Math.max(0,Math.round((Date.now()-q.t)/1000))));
@@ -35,11 +41,11 @@ p.then(function(r){if(r.headers.get('X-Send-Logged'))return end('');if(!r.ok)ret
 r.clone().text().then(function(x){var ok=false;try{ok=typeof JSON.parse(x).sent==='string'}catch(e){}end(ok?'':'bad-reply',r.status)},function(){end('bad-reply',r.status)})},
 function(e){end(e&&e.name==='AbortError'?'timeout':'network')})}
 window.fetch=function(u,o){if(!o||o.method!=='POST'||!RX.test(path(u)))return raw.apply(window,arguments);
-var a=null,opts=o;
-try{a=attempt(u,FROM[path(u)]||'unknown',o.body);var h=new Headers(o.headers||{});h.set('X-Send-Surface',a.surface);h.set('X-Send-App',a.app);h.set('X-Send-Attempt',a.attempt);
+var a=null,opts=o,one=null;
+try{a=attempt(u,FROM[path(u)]||'unknown',o.body);var h=new Headers(o.headers||{});h.set('X-Send-Surface',a.surface);h.set('X-Send-App',a.app);h.set('X-Send-Attempt',a.attempt);one=idOf(u,o.body);if(one)h.set('X-Send-Once',one.id);
 opts=Object.assign({},o,{headers:h})}catch(e){}      // a send is never lost to its own label
 if(now)now.sent=true;
-var p=raw.call(window,u,opts);if(a)watch(a,p);return p};
+var p=raw.call(window,u,opts);if(one)p.then(function(r){if(r.status<500&&(!r.ok||/json/.test(r.headers.get('content-type')||'')))forget(one.key)},function(){});if(a)watch(a,p);return p};
 // a press: its surface is noted for the send that follows. A press the page took over (preventDefault) that sends nothing, or throws, is reported, unless the page means to swallow it:
 // a send under way, files still uploading (ui/attach.py), a second press on a row within 8 s (ui/render_js.py _HOME_JS). Read here, before those handlers run
 window.addEventListener('submit',function(e){var f=e.target,to=f&&f.getAttribute&&f.getAttribute('action');if(!to||!RX.test(path(to)))return;

@@ -955,7 +955,6 @@
   "js.send.no_token": "Can't send from here now. Reload the page.",
   "js.answer.unexpected_page": "with an unexpected page",
   "js.answer.bad_reply": "the board answered {what}. Your text is still in the box; reload the page to sign in again if it asks.",
-  "js.answer.no_answer": "the board did not answer. Your text is still in the box; check the connection and send again.",
   "brief.prev": "Previous item",
   "brief.next": "Next item",
   "brief.full": "Full screen",
