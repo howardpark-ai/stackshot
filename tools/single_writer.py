@@ -11,13 +11,16 @@ For the change from the fork point of --base and --head to --head, in the checko
     - a listed file added or modified passes when its generator's check passes (the file is what the generator writes), and fails otherwise: a hand edit;
     - a listed file deleted, or renamed away, fails (the generator is its only writer, and a PR does not remove the file);
     - a listed file the PR does not touch is not looked at, and neither is any unlisted file.
-Exit 0 passes, 1 fails (the output names the file and the command that refreshes it), 2 is a configuration error (a listed path with no generator, or an unreadable
-repository). A repository with no list file, or an empty list, passes."""
+Exit 0 passes, 1 fails (the output names the file and the command that refreshes it), 2 cannot judge or is misconfigured: a listed path with no generator, an
+unreadable repository, a generator check that could not run (it timed out, was killed, or exited with a code other than 0 and 1), or a crash here. A file found
+wrong beside one that could not be judged exits 1. CI fails on any code but 0; the pre-push hook stops a push on 1 only. A repository with no list file, or an empty
+list, passes."""
 from __future__ import annotations
 
 import argparse
 import subprocess
 import sys
+import traceback
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -62,14 +65,14 @@ def changes(repo: Path, base: str, head: str) -> list[tuple[str, str, str]]:
 
 
 def judge(entries: list[tuple[str, str, str]], listed: list[str], verify) -> list[str]:
-    """The failures: one line each. verify(path) is True when the file is what its generator writes."""
+    """The failures: one line each. verify(path) is False when the file is not what its generator writes; True, or None (could not tell), adds none."""
     bad, seen = [], set()
     for st, old, new in entries:
         if old in listed and (st == "D" or (st == "R" and new != old)):
             bad.append(f"{old}: {'deleted' if st == 'D' else 'renamed to ' + new}; its generator is its only writer and the file stays")
         if new in listed and st != "D" and new not in seen:
             seen.add(new)
-            if not verify(new):
+            if verify(new) is False:
                 bad.append(f"{new}: edited, and it is not what its generator writes (a hand edit, or a source changed without regenerating it)")
     return bad
 
@@ -92,15 +95,28 @@ def main(argv: list[str] | None = None) -> int:
         print("single_writer: no file is listed: nothing to check.")
         return 0
 
-    def verify(path: str) -> bool:
+    unjudged: list[str] = []
+
+    def verify(path: str) -> bool | None:
         cmd, _ = GENERATORS[path]
-        r = subprocess.run(cmd, cwd=a.repo, capture_output=True, text=True, timeout=900)
+        try:
+            r = subprocess.run(cmd, cwd=a.repo, capture_output=True, text=True, timeout=900)
+        except (OSError, subprocess.SubprocessError) as e:
+            unjudged.append(f"{path}: could not judge it: {e}")
+            return None
         if r.returncode != 0:
             print(f"--- {' '.join(cmd)} (exit {r.returncode}) ---\n{(r.stdout + r.stderr).strip()[-1500:]}\n---")
-        return r.returncode == 0
+        if r.returncode in (0, 1):
+            return r.returncode == 0
+        unjudged.append(f"{path}: could not judge it: `{' '.join(cmd)}` exited {r.returncode}")
+        return None
 
     bad = judge(changes(a.repo, a.base, a.head), listed, verify)
+    for u in unjudged:
+        print(f"single_writer: {u}")
     if not bad:
+        if unjudged:
+            return 2
         print(f"single_writer: ok ({len(listed)} file(s) listed; none edited by hand).")
         return 0
     print("single_writer: a file written by one step was changed by something else.\n")
@@ -112,4 +128,8 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception:    # a crash is no verdict; Python's own exit 1 would read as a refusal
+        traceback.print_exc()
+        sys.exit(2)

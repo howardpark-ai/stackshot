@@ -18,7 +18,8 @@
 # test suite): that lint reads the files here, so for any other pushed commit it is not run, and the hook says so.
 # For each pushed branch but main it also runs tools/single_writer.py (CI's single-writer job: a generated file edited by
 # hand) against origin/main, in a temporary worktree of the pushed commit, so it judges what is pushed, not the files here.
-# Only its refusal (exit 1) stops the push; when it cannot judge, CI is left to.
+# Only its refusal (exit 1) stops the push; when it cannot judge (no origin/main, or a generator's check that cannot run),
+# CI is left to.
 set -u
 # Standard input is read by two consumers, so it is kept in a file first.
 refs=$(mktemp "${TMPDIR:-/tmp}/pre-push.XXXXXX") || exit 1
@@ -63,7 +64,7 @@ single_writer() (
     exit "$rc"
 )
 head=$(git rev-parse -q --verify HEAD)
-here= elsewhere=
+here= elsewhere= generated=
 while read -r local_ref local_sha remote_ref remote_sha; do
     [ -n "${local_sha:-}" ] || continue
     case $local_sha in *[!0]*) ;; *) continue ;; esac            # all zeros: a delete
@@ -77,15 +78,19 @@ while read -r local_ref local_sha remote_ref remote_sha; do
         python3 "$root/tools/clean_text.py" --branch "$name" --new-commits "$local_sha" </dev/null >&2 || status=1
     fi
     case $remote_ref in refs/heads/main) continue ;; refs/heads/*) ;; *) continue ;; esac   # branches a PR can be opened from
+    # Asked here, not left to the script: a pushed commit older than this hook has one that exits 1 when git fails.
+    git rev-parse -q --verify refs/remotes/origin/main >/dev/null ||
+        { echo "single_writer: no origin/main here, so the generated files of $name were not checked (CI checks them)" >&2; continue; }
     scratch=$(mktemp -d "${TMPDIR:-/tmp}/pre-push-tree.XXXXXX") || continue
     single_writer "$local_sha" </dev/null
     if [ $? -eq 1 ]; then
-        status=1
+        generated=1
         echo "pre-push: the push of $name was refused: run the generator named above in a checkout of that branch, then commit." >&2
     fi
     git worktree remove --force "$scratch/tree" >/dev/null 2>&1; rmdir "$scratch" 2>/dev/null; scratch=
 done <"$refs"
 [ "$status" -eq 0 ] || echo "pre-push: the push was refused; fix the text named above (git rebase -r or git commit --amend), or rename the branch." >&2
+[ -z "$generated" ] || status=1   # after the line above: its advice does not fit a generated file
 if [ -f "$root/tools/prepush" ]; then
     if [ -n "$here" ]; then
         python3 "$root/tools/prepush" --hook </dev/null >&2 ||

@@ -238,6 +238,9 @@ rc, out = push(good)
 check("another commit than the checked-out one: the hook says the lint was not run", rc == 0 and "lint was not run" in out and "retired terms" not in out.replace("retired-terms", ""), (rc, out))
 rc, out = push("0" * 40)
 check("a delete runs no lint", rc == 0 and "prepush" not in out, (rc, out))
+branch("fix/words"); words = commit("Fix the zeppelin row")
+rc, out = push(words)
+check("a refused commit message keeps the advice about the text", rc == 1 and "fix the text named above" in out, (rc, out))
 
 # ---- the pre-push hook: a generated file (the single-writer check, on the pushed commit)
 REF = "refs/heads/fix/x"
@@ -249,6 +252,7 @@ branch("fix/hookhand"); write("stackshot.example.toml", "# edited by hand\n"); h
 before = trees()
 rc, out = push(hand)
 check("the hook refuses a hand-edited generated file, naming the file and the command that writes it", refused(rc, out), (rc, out))
+check("that refusal carries no advice about commit text or the branch name", "fix the text named above" not in out, out)
 write("stackshot.example.toml", "# an example\n")
 rc, out = push(hand)
 check("an uncommitted fix does not hide the hand edit that is pushed", refused(rc, out), (rc, out))
@@ -261,7 +265,18 @@ for ref in ("refs/heads/main", "refs/tags/v1"):
 check("the hook leaves no worktree and no scratch folder behind", trees() == before, (before, trees()))
 git("update-ref", "-d", "refs/remotes/origin/main")
 rc, out = push(hand)
-check("no origin/main: the check cannot judge, so it does not stop the push", rc == 0 and "git merge-base failed" in out, (rc, out))
+check("no origin/main: the check cannot judge, so it does not stop the push", rc == 0 and "no origin/main" in out, (rc, out))
+# a commit older than the hook carries a checker that exits 1 when git fails: with no origin/main it is not run at all
+branch("fix/older"); write("tools/single_writer.py", "raise SystemExit(1)\n"); older = commit()
+rc, out = push(older)
+check("no origin/main: a pushed commit with an older checker is not blocked", rc == 0, (rc, out))
+git("update-ref", "refs/remotes/origin/main", base)
+# a generator check that cannot run does not stop the push
+branch("fix/nocheck"); write(".github/single-writer-files", "tests/tool_text.snapshot.json\n")
+write("tools/tool_text.py", "raise SystemExit(2)\n"); write("tests/tool_text.snapshot.json", '{"new": 1}\n'); nocheck = commit()
+rc, out = push(nocheck)
+check("a generator check that cannot run does not stop the push, and says so", rc == 0 and "could not judge" in out, (rc, out))
+git("checkout", "-q", "-f", "fix/hookhand")
 
 # main moves on after the branch point; the command the refusal names still puts the file right
 git("update-ref", "refs/remotes/origin/main", base)
