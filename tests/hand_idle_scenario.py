@@ -24,6 +24,7 @@ Every rule is a probe that returns whether the rule held on a fixture, run twice
 import io, json, os, re, sys, pathlib, time, logging, threading
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="handidle-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -56,6 +57,7 @@ ZETA = {"zeta-main": "the front", "zeta-one": "builds the code", "zeta-two": "bu
 pages = {"projects/zeta": ("zeta-main", ZETA), "projects/epsilon": ("home-stew", EPS), "projects/alpha": ("home-stew", ALPHA), "projects/beta": ("beta-main", BETA), "projects/gamma": ("gamma-main", GAMMA), "projects/delta": ("delta-main", DELTA)}
 (T / "store/projects.json").write_text(json.dumps({"pages": {k: {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": s, "status": "active", "board": [], "board_open": 0,
                                                                   "agents": ag, "back_agents": {n: m for n, m in ag.items() if not n.endswith("-main")}} for k, (s, ag) in pages.items()}}))
+_stored_roles.backfill((T / "store/projects.json").parent)
 for k, (s, ag) in pages.items():
     back = "".join(f"    {n}: {m}\n" for n, m in ag.items() if not n.endswith("-main")); front = "".join(f"  {n}: {m}\n" for n, m in ag.items() if n.endswith("-main"))
     (T / f"brain/{k}.md").parent.mkdir(parents=True, exist_ok=True)

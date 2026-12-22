@@ -211,8 +211,7 @@ def pilot_charge(project: str, writer: str) -> tuple[str, str]:
 # no agent of its own its hub's, else the scope's general -main agent), and a notice that would have gone to a session the project's mark does not name
 # is held for the router (router_live.holds). Text a session or the owner reads says keeper, builder or router.
 def stand_in_keeper(project: str, reg: dict[str, Any] | None = None) -> str:
-    """The keeper of a project: its builder (a background agent whose mandate says build, maintain,
-    merge or engineer), else its -main agent; for a page with no user-facing agent of its own, its hub's -main agent, else the general
+    """The keeper of a project: its builder (router_live.builder: the one the roster stores), else its -main agent; for a page with no user-facing agent of its own, its hub's -main agent, else the general
     -main agent of its scope (router_live.stand_in, anchors.general_main). "" for a key that names no page."""
     return _router_live.stand_in(project, reg)
 

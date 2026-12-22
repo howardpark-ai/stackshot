@@ -1019,7 +1019,8 @@ def main_of(e: dict[str, Any]) -> str:
 
 # ---------- the front, lead and builder of a project, from the board roster ----------
 # A lookup that reads the live registry (its `reg` is None) asks the roster first (core/roster.py, built from this board's own record; a project the roster places on another board is not answered
-# from it). A front lookup answers from the roster alone (roster_fronts, with its exceptions); for the builder and the lead the mandate wording answers where the roster does not, and such a use writes a `roster fallback: <reader> <key>` line, at most once an hour each (projects/roster_read.py).
+# from it). A front lookup answers from the roster alone (roster_fronts, with its exceptions), and so do the builder and the lead (_role_holder), whichever board holds the hub they read through. A retired project is on no board of the roster: its
+# answer is the page's and, for the builder and the lead, the mandate wording's.
 # A caller that hands in its own registry gets that registry's answer: the roster is not asked. The live registry (registry(), a LiveRegistry) is no caller's own: a front lookup handed it asks the roster
 # as one handed None does (_front_main).
 def _roster() -> Any:
@@ -1070,18 +1071,51 @@ def _front_main(project: str, reg: dict[str, dict[str, Any]] | None, reader: str
     return _fp.pick_front(sorted(names), listed)
 
 
+def _held_here(key: str, hub: str) -> bool:
+    """Does this board hold the project of `key`: the key or its hub is listed with this board, or the key is listed with none. A lookup names no agent for another board's project: no item, anchor or
+    message of it is this board's. True when the roster cannot be read, which the read that follows reports."""
+    try:
+        ros = _roster()
+        return ros.board_of_project(key) in (None, ros.board) or bool(hub) and ros.board_of_project(hub) == ros.board
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def _role_holder(project: str, role: str, worded: Callable[[], list[str]], reader: str, gone: Callable[[str], bool] | None = None) -> list[str]:
-    """[the roster's lead or builder of `project`], else `worded()` (the mandate wording's answer, read through the hub). A page that reads through a hub asks the roster for its own key, then its hub's; the wording answers only when both are empty,
-    and a stored holder is passed over when it is `gone`, or is a front agent of some project, as background_ranked passes one over: a front agent gets no hand-off notice."""
+    """[the roster's lead or builder of `project`], [] where it stores none. A page that reads through a hub asks the roster for its own key, then its hub's,
+    and a stored holder is passed over when it is `gone`, or is a front agent of some project, as background_ranked passes one over: a front agent gets no hand-off notice.
+    `worded()`, the mandate wording's answer, stands only for no project key and for a retired project, which the roster does not list."""
     key = str(project or "").strip().strip("/")
     if not key:
         return worded()
-    if _kp.retired(key, registry()):           # as roster_fronts: a retired project is on no board of the roster, so the wording answers with no fallback line
+    if _kp.retired(key, registry()):           # as roster_fronts: a retired project is on no board of the roster
         return worded()
-    hub = hub_of(key)                          # a page that reads through a hub asks the roster for its own key, then the hub's
+    hub = hub_of(key)
+    if not _held_here(key, hub):
+        return []
     def usable(n: str) -> bool:
         return not (gone and gone(n)) and (session_roles().get(n) or {}).get("role") != "front"
-    return _roster_read.role_with_fallback(key, role, worded, reader, usable=usable, load=_roster, then=hub if hub != key else "")
+    return _roster_read.role_of(key, role, reader, usable=usable, load=_roster, then=hub if hub != key else "")
+
+
+def _roster_background(project: str, reader: str, gone: Callable[[str], bool] | None = None) -> list[str]:
+    """The background agents the roster lists on the pages whose hub is the project's hub: a keeper first, then by name; a surface agent, one `gone` and a front agent of any project are left out. [] when the roster cannot be read."""
+    key = str(project or "").strip().strip("/")
+    try:
+        ros, reg = _roster(), registry()
+        hub = hub_of(key, reg)
+        if not _held_here(key, hub):
+            return []
+        front = {n for n, r in session_roles().items() if r.get("role") == "front"}
+        hits = []
+        for n, e in ros.entries.items():
+            mine = [m for m in e.projects if not m.front and hub_of(m.project, reg) == hub] if key else []
+            if mine and e.kind != "surface" and not e.front and n not in front and not (gone and gone(n)):
+                hits.append((not any("keeper" in m.roles for m in mine), n))
+        return [n for _keeper, n in sorted(hits)]
+    except Exception as exc:  # noqa: BLE001
+        _roster_read.emit(f"roster unread: {reader} {key}: {type(exc).__name__}")
+        return []
 
 
 # The words of a mandate that make a background agent a builder (router._BUILDER is this pattern).
@@ -1131,17 +1165,17 @@ def own_listed(project: str, names: list[str]) -> tuple[list[str], str]:
 
 
 def background_agent(project: str, reg: dict[str, dict[str, Any]] | None = None) -> str:
-    """The one background agent a message that is no need of the person goes to: the builder the roster stores (`reg` None, as the message tool and the router's front gate ask), else the first of
-    background_ranked (the builder by mandate wording, else the first agent that maintains or merges, else the first by name), read through the project's hub, so a component page with no background agent of its
-    own has its hub's. "" when the project has none. A caller that passes a registry gets the ranking alone."""
+    """The one background agent a message that is no need of the person goes to: the builder the roster stores (`reg` None, as the message tool and the router's front gate ask), else the first background agent the
+    roster lists on the project's hub (stored_background), so a component page with no background agent of its own has its hub's. "" when the project has none. A caller that passes a registry gets the mandate
+    wording's ranking (background_ranked) alone."""
     def worded() -> list[str]:
         return [n for _c, _i, n in background_ranked(project, reg)[:1]]
-    got = _role_holder(project, "builder", worded, "background_agent") if reg is None else worded()
+    got = stored_background(project, worded, "background_agent") if reg is None else worded()
     return got[0] if got else ""
 
 
 def builder_of(project: str, reg: dict[str, dict[str, Any]] | None = None) -> list[str]:
-    """The project's BUILDER: the one the roster stores (`reg` None), else the first background agent of background_ranked of class 0 or 1. A list of one, or none."""
+    """The project's BUILDER: the one the roster stores (`reg` None); for a registry passed in, the first background agent of background_ranked of class 0 or 1. A list of one, or none."""
     def worded() -> list[str]:
         ranked = background_ranked(project, reg)
         return [ranked[0][2]] if ranked and ranked[0][0] < 2 else []
@@ -1168,21 +1202,23 @@ def own_background(project: str, reg: dict[str, dict[str, Any]]) -> list[str]:
 
 
 def stored_builder(project: str, worded: Callable[[], list[str]], reader: str, gone: Callable[[str], bool] | None = None) -> list[str]:
-    """[the builder the roster stores for `project`], else `worded()`: builder_of's roster half, for a lookup whose own wording answer differs (router_live.builder reads one page, not the hub-wide ranking).
-    A stored builder that is `gone` is passed over."""
+    """[the builder the roster stores for `project`], [] where it stores none or the one it stores is `gone` (_role_holder, which `worded` is for)."""
     return _role_holder(project, "builder", worded, reader, gone=gone)
 
 
 def stored_lead(project: str, worded: Callable[[], list[str]], reader: str, gone: Callable[[str], bool] | None = None) -> list[str]:
-    """[the lead the roster stores for `project` (Roster.lead_of)], else `worded()`: as stored_builder, for the router's lead step."""
+    """[the lead the roster stores for `project` (Roster.lead_of)], as stored_builder."""
     return _role_holder(project, "lead", worded, reader, gone=gone)
 
 
+def stored_background(project: str, worded: Callable[[], list[str]], reader: str, gone: Callable[[str], bool] | None = None) -> list[str]:
+    """[the background agent of `project` that stands for it]: the stored builder (stored_builder), else the first of the background agents the roster lists on its hub (_roster_background). A list of one, or none."""
+    return stored_builder(project, worded, reader, gone=gone) or _roster_background(project, reader, gone)[:1]
+
+
 def front_only(project: str, reg: dict[str, dict[str, Any]] | None = None) -> bool:
-    """Is the project front-only: it has no builder (builder_of: none stored in the roster, and no background agent of its hub whose mandate says build, maintain, merge or engineer)? The one test of "has this project a builder", the
-    hand-off machinery's too (service/handoff.handoff_builder). A project whose background agents all have other mandates, an unknown or empty key and a page with no `agents:` map anywhere are front-only
-    (nothing there could build); a sub-page reads the background agents of its hub, so one with a map of its own under a hub that has a builder is not. An agent only the project record holds (its page line
-    still owed) is no builder by wording, but is one where the roster stores it as the builder. `reg` None asks the roster first; a registry passed in is judged by wording alone."""
+    """Is the project front-only: it has no builder (builder_of: none stored in the roster for its own key or its hub's)? The one test of "has this project a builder", the
+    hand-off machinery's too (service/handoff.handoff_builder). An unknown or empty key is front-only. A registry passed in is judged by mandate wording alone."""
     return not builder_of(project, reg)
 
 
@@ -1292,8 +1328,8 @@ def own_main(project: str, reg: dict[str, dict[str, Any]] | None = None, roots: 
 
 
 def background_lead(project: str, reg: dict[str, dict[str, Any]] | None = None, roots: list[str] | None = None, retired: Any = None) -> str:
-    """The lead of a project that has a background agent and no front agent (has_front is False): the agent its page marks as its keeper, else the lead the roster stores (`reg` None; Roster.lead_of), else its
-    background agent by mandate wording (background_ranked: the builder first), skipping a retired one (`retired(name)`, default: session_roles marks it retired), so a project whose lead is gone falls to the next
+    """The lead of a project that has a background agent and no front agent (has_front is False): the agent its page marks as its keeper, else the lead the roster stores (`reg` None; Roster.lead_of), else the first
+    background agent the roster lists on its hub (_roster_background; for a registry passed in, background_ranked's first), skipping a retired one (`retired(name)`, default: session_roles marks it retired), so a project whose lead is gone falls to the next
     background agent, and with none left to fallback_main's pick. "" for a project with a front, and for one with no background agent. The lead takes the chores that ask nothing of the owner; a message marked
     `[for <owner>]` never goes to it (a front agent takes those)."""
     live = reg is None
@@ -1313,7 +1349,7 @@ def background_lead(project: str, reg: dict[str, dict[str, Any]] | None = None, 
         return mark
     def worded() -> list[str]:
         return [n for _c, _i, n in background_ranked(project, given) if not retired(n)][:1]
-    got = _role_holder(project, "lead", worded, "background_lead", gone=retired) if live else worded()
+    got = (stored_lead(project, worded, "background_lead", gone=retired) or _roster_background(project, "background_lead", retired)[:1]) if live else worded()
     return got[0] if got else ""
 
 

@@ -75,7 +75,7 @@ def _project_agent(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
 
 def _project_agent_locked(machine: str, body: dict[str, Any], pages: dict | None = None) -> tuple[int, dict[str, Any]]:
     """`client.py post project-agent <project> <name> --role R (--front|--back) [--surface S] --mandate "…"`: list an agent in a
-    project's record. `surface` is "sala" (the default) or "slack": a Slack agent is a front agent that answers his Slack app messages (role `slack` stands for it), never the keeper, a background agent or -main (400). Allowed to the project's keeper and to its front agents, as the record lists them (an agent a leftover pending
+    project's record. A background agent listed on a project with no builder is stored as its builder. `surface` is "sala" (the default) or "slack": a Slack agent is a front agent that answers his Slack app messages (role `slack` stands for it), never the keeper, a background agent or -main (400). Allowed to the project's keeper and to its front agents, as the record lists them (an agent a leftover pending
     entry holds, its page line still owed, does not count). `sender` must be the asking session's id, a transcript id (what
     $CLAUDE_CODE_SESSION_ID holds) or a cse_ id, never a bare name: a name anyone can type; an id has to resolve through the fleet's
     heartbeat to a name that is the keeper or a listed front agent (a cloud session whose own cse_ id is the keeper or the listed name
@@ -143,7 +143,7 @@ def _project_agent_locked(machine: str, body: dict[str, Any], pages: dict | None
     bad = _verbs.pending_refusal(pend, sender, name, where, front, role, mandate)
     if bad: return bad
     try:
-        res = _verbs.agent_add(rec["id"], name, front, mandate, surface=surface, by=sender, io=_page_io(), mirror_now=False, pages=pages if pages is not None else {})       # the record first; the page's mirror follows, outside the lock
+        res = _verbs.agent_add(rec["id"], name, front, mandate, surface=surface, by=sender, io=_page_io(), mirror_now=False, pages=pages if pages is not None else {}, default_builder=True)       # the record first; the page's mirror follows, outside the lock
     except _verbs.VerbError as e:
         return e.status, {"error": e.message}
     except ValueError as e:

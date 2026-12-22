@@ -290,6 +290,11 @@ def part_project_verbs():
     check("no entry yet: the first verb makes the entry from the page lines (migrated), folds the pending agent after the page's, clears the table, and mirrors", list(agents(EPS)) == ["home-eps-main", "home-eps-pend", "home-eps-eng"]
           and ents()[EPS]["made"]["how"] == "migrated" and EPS not in recfile()["pending_agents"] and res["mirror"]["state"] == "written", (agents(EPS), res["mirror"]))
 
+    listed = lambda name, front: pv.agent_add("projects/eps", name, front, "m " + name, io=IO, default_builder=True) and agents_role(name)
+    agents_role = lambda name: ents()[EPS]["agents"][name].get("role")
+    check("default builder: a front agent is stored as front, a background agent on a project with no builder as builder, the next one with no role",
+          (listed("home-eps-desk", True), listed("home-eps-first", False), listed("home-eps-next", False)) == ("front", "builder", None), ents()[EPS]["agents"])
+
     # ---- 6. rename
     prj.add_pending(Z, "home-zeta-old2", {"front": True, "role": "old2", "mandate_line": "pending under the old name"}, by="home-zeta-main")
     res = pv.rename(Z, "home-zeta2", by="home-sparrow", io=IO)

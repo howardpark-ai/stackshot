@@ -9,6 +9,7 @@ another project as the new session).
 import contextlib, hashlib, io, json, logging, os, pathlib, re, subprocess, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="onefront-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's fleet store
@@ -128,6 +129,7 @@ def mk(**kw):
                                           "sender": SOLOB, "mover": SOLOB, "next": f"{SOLOB}: build it", **kw})
 def failed(unit="golf-mow.service"): return job_alert._jobalert_failed_post("a", {"unit": unit, "host": "testbox", "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "project": "projects/golf"})
 cfg.CFG.setdefault("job_alert", {})["intervals"] = {"golf-mow.service": "once", "golf-water.service": "once"}      # a one-shot unit's item opens at once (the grace period has its own suite: script_post_kinds)
+_stored_roles.write(T / "store", {"projects/golf": {SOLOB: "builder"}})
 q0, o0, j0 = ask(0), opened("zero"), failed()
 check("with no configured front such a project files a question under the project's lead (never a stand-in front agent), who is its owner and the next mover", q0[0] == 200 and anchors.sole_front() == "" and anchors.fallback_main("projects/golf") == ""
       and who(q0[1]["item"], "owner") == SOLO and who(q0[1]["item"], "then") == SOLO, q0)

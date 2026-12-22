@@ -13,6 +13,7 @@ import json, os, re, sys, time, pathlib, logging, datetime as dt
 BID_A = 9156
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="noticetest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -41,6 +42,7 @@ page = lambda name, sess, **kw: {"title": name, "name": name, "org": "home", "ta
                            back_agents={"work-osprey-x": "builds, merges and releases the code", "work-osprey-docs": "keeps the pages and the documents"}),
     "projects/gamma": page("Gamma", "work-gamma", agents={"work-gamma-main": "the contact"}),
     "projects/example-general": page("General", "home-commons", agents={"home-commons-main": "Oliver's general contact"})}}))
+_stored_roles.backfill((T / "store/projects.json").parent)
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n# Alpha\n\n## Current state\n\nALPHA-STATE-MARK.\n\n<!-- timeline -->\n- 2026-10-01 | old\n")
 (T / "store/a/2.json").write_text(json.dumps({"id": "2", "subject": "[home] item 2", "description": "A thing. It lives here. Done when done.", "status": "open", "metadata": {"owner": X, "project": "projects/alpha"}}))
 (T / "store/next-id").write_text("10")
