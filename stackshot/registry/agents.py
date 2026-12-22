@@ -1,15 +1,19 @@
-"""agents.py: the rows of the registry's `agents` table (migration 0005): the one rule that derives them from a project record, and the two writers of them.
+"""agents.py: the rows of the registry's `agents` table (migration 0005): the one rule that derives them from a project record, the two writers of them and the roster's reader.
 
     agents_of(entries)     (name, project id) of each agent of a project that is not archived
     plan(found, current, boards)
                            the change from the table's rows to what the records of `found` give; write(conn, plan) makes it in the caller's transaction
     name_of(b)             the name `boards` has for a board, for both writers
     mirror(record, read)   what a board's record save does (projects/projects.py write_atomic): that board's rows are made what its record gives, in one transaction
+    check(record, read)    what a publish of the roster does (projects/project_registry.py _roster_sync): that board's rows are read and held against its record
 
 The backfill (tools/registry_agents_backfill.py) takes every board at once and refuses as a whole on any conflict. The mirror takes one board and never touches a row another board holds: a name another
 board holds, or one the record lists on two projects, is left as the table has it. A record with no project entries changes nothing. A name that leaves this board's record goes to the one other board whose record lists it (that board's own save left it
 alone while this one held the row). It never raises and never holds the save longer than WAIT_SECONDS. A name left as it is, and a failure, is one log line and one `registry_agents_mirror` line in the
 access log (core/access_log.py), and `python -m stackshot.tools.registry_agents_backfill --apply` repairs the table.
+
+The reader publishes nothing of its own: the roster and roles files are built from the record, which answers wherever the table differs, since a store copied or pulled without a save leaves the
+table behind. It runs beside the publish (never waited for), and a difference or a failed read that two passes in a row find the same is one log line and one `registry_agents_check` line.
 """
 from __future__ import annotations
 
@@ -189,10 +193,10 @@ def sync_board(conn, board: str, record: Path, read: Callable[[Path], dict]) -> 
         return undone
 
 
-def _report(outcome: str, board: str, reason: str, why: str, line: str) -> None:
+def _report(outcome: str, board: str, reason: str, why: str, line: str, event: str = "registry_agents_mirror") -> None:
     """One log line and one access-log line: a record save of another process drops its stderr, the access log stays."""
     log.error("%s", line)
-    _access.event("registry_agents_mirror", outcome, board=board, reason=reason, detail={"why": why})
+    _access.event(event, outcome, board=board, reason=reason, detail={"why": why})
 
 
 def mirror(record: Path, read: Callable[[Path], dict]) -> None:
@@ -225,3 +229,52 @@ def _run(s: _connect.Settings, board: str, record: Path, read: Callable[[Path], 
             _report("refused", board, "left", "; ".join(undone), f"registry agents of board {board!r}: {'; '.join(undone)}")
     except Exception as e:      # noqa: BLE001  (the class only: a driver's text can hold the connection string)
         _report("error", board, "failed", _store.why(e), f"registry agents mirror of board {board!r} failed ({_store.why(e)}): {REPAIR}")
+
+
+def differences(rows: dict[str, Row], board: str, entries: dict) -> list[str]:
+    """One phrase for each agent whose board or project in the table (`rows`) is not what `board`'s record (`entries`) gives; [] when they agree."""
+    said = lambda row: "no row" if row is None else f"{row[0]}/{row[1]}"
+    recorded = {n: (board, i) for n, i in agents_of(entries)}
+    held = {n for n, (b, _i) in rows.items() if b == board}
+    return [f"{n}: record {said(recorded.get(n)) if n in recorded else 'does not list it'}, table {said(rows.get(n))}"
+            for n in sorted(held | set(recorded)) if recorded.get(n) != rows.get(n)]
+
+
+_reader: threading.Thread | None = None
+_found: tuple[tuple[str, ...], bool] = ((), False)      # what the last read found, and whether it is written down
+
+
+def check(record: Path, read: Callable[[Path], dict]) -> threading.Thread | None:
+    """What a publish of the roster calls (see the head). Returns the thread that reads; None without a usable [registry_database], under a config that names no board, or while the last read still runs."""
+    global _reader
+    try:
+        s = _connect.settings()
+        board = own_board() if s else None
+        if not board or (_reader is not None and _reader.is_alive()):
+            return None
+        s = dataclasses.replace(s, timeout=min(s.timeout, DATABASE_SECONDS))
+        _reader = threading.Thread(target=_compare, args=(s, board, record, read), name="registry-agents-check", daemon=True)
+        _reader.start()
+        return _reader
+    except Exception as e:      # noqa: BLE001  (nothing here may stop a publish)
+        log.error("registry agents were not checked (%s)", type(e).__name__)
+        return None
+
+
+def _compare(s: _connect.Settings, board: str, record: Path, read: Callable[[Path], dict]) -> None:
+    global _found
+    outcome, reason = "refused", "differs"
+    try:
+        with _connect.connect(s) as conn:
+            if not has_table(conn):
+                return
+            rows = rows_of(conn)
+        found = differences(rows, board, read(record))
+    except Exception as e:      # noqa: BLE001  (the class only, as in `_run`)
+        outcome, reason, found = "error", "failed", [f"not read ({_store.why(e)})"]
+    last, written = _found
+    again = tuple(found) == last
+    if found and again and not written:      # once a second pass agrees: a save that is between its record and its rows is no difference
+        why = "; ".join(found)
+        _report(outcome, board, reason, why, f"registry agents of board {board!r}: {why}", event="registry_agents_check")
+    _found = (tuple(found), bool(found) and again)
