@@ -3,7 +3,8 @@ renderers write the home page and the Open items page's release tab into a tempo
 At 390 px (touch) and 1280 px, light and dark, it checks that:
 
   - each queued row says its release's stage and the time in that stage, and keeps saying it as the page's own script moves the time on;
-  - that label and the row's title lie whole inside the card, the title keeps room to read, the page does not scroll sideways, and there is no script error.
+  - that label and the row's title lie whole inside the card, the page does not scroll sideways, and there is no script error;
+  - at 390 px the title has the row's whole width and the label sits on its own line under it; at 1280 px the label stays beside the title.
 
     tests/run-suite release_stage_check     -> exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
@@ -70,11 +71,11 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""), flush=True)
 
 
-# each release row: its item, the label, and whether the label and the title lie inside the card
+# each release row: its item, the label, whether the label and the title lie inside the card, the title's share of the title line, and where the label sits
 ROWS = r"""() => [...document.querySelectorAll('li.irow[data-st="queued-release"], li.irow[data-st="release"]')].filter(li => li.checkVisibility()).map(li => {
   const c = li.getBoundingClientRect(), a = li.querySelector('.ir-age'), t = li.querySelector('.ir-title'), ar = a.getBoundingClientRect(), tr = t.getBoundingClientRect();
   const within = r => r.left >= c.left - 0.5 && r.right <= c.right + 0.5 && r.left >= 0 && r.right <= innerWidth + 0.5;
-  return {id: li.querySelector('.ir-id').textContent, label: a.textContent, inside: within(ar) && within(tr), title: tr.width, apart: tr.right <= ar.left + 0.5, sw: document.documentElement.scrollWidth, vw: innerWidth};
+  return {id: li.querySelector('.ir-id').textContent, label: a.textContent, inside: within(ar) && within(tr), title: tr.width, line: li.querySelector('.ir-top').getBoundingClientRect().width, under: ar.top >= tr.bottom - 0.5, beside: tr.right <= ar.left + 0.5 && ar.top < tr.bottom, sw: document.documentElement.scrollWidth, vw: innerWidth};
 })"""
 WANT_NOW = {f"a{pr}": v[1] for pr, v in RELEASES.items()}
 WANT_LATER = {f"a{pr}": v[2] for pr, v in RELEASES.items()}
@@ -93,8 +94,10 @@ with sync_playwright() as p:
                 pg.clock.install(time=datetime.datetime.fromtimestamp(now, datetime.timezone.utc)); pg.goto(path.as_uri()); pg.clock.run_for(1000)
                 rows = pg.evaluate(ROWS)
                 check(f"{tag}: each queued row says its stage and the time in it", {r["id"]: r["label"] for r in rows} == WANT_NOW, rows)
-                check(f"{tag}: label and title lie inside the card, apart, the title with room, no sideways scroll",
-                      len(rows) == len(RELEASES) and all(r["inside"] and r["apart"] and r["title"] >= 110 and r["sw"] <= r["vw"] for r in rows), rows)
+                check(f"{tag}: label and title lie inside the card, no sideways scroll",
+                      len(rows) == len(RELEASES) and all(r["inside"] and r["sw"] <= r["vw"] for r in rows), rows)
+                if touch: check(f"{tag}: the title has the row's whole width, the label on its own line under it", bool(rows) and all(r["under"] and r["title"] >= r["line"] - 1 for r in rows), rows)
+                else: check(f"{tag}: the label stays beside the title, the title with room", bool(rows) and all(r["beside"] and r["title"] >= 110 for r in rows), rows)
                 if SHOTS: os.makedirs(SHOTS, exist_ok=True); pg.screenshot(path=os.path.join(SHOTS, f"{name}-{width}-{scheme}.png"), full_page=True)
                 pg.clock.run_for(60000)
                 rows = pg.evaluate(ROWS)
