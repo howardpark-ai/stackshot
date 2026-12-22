@@ -31,17 +31,20 @@ toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); 
 (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x", "cli"): (T / d).mkdir(parents=True)
-NAMES = ("home-front", "team-back", "home-peer", "home-peer2", "home-peer3", "home-peer4", "home-peer5", "home-stew", "home-other-front", "home-desk")
+NAMES = ("home-front", "team-back", "home-peer", "home-peer2", "home-peer3", "home-peer4", "home-peer5", "home-stew", "home-other-front", "home-desk", "team-desk")
 U = {n: f"00000000-0000-4000-8000-0000000000{i:02d}" for i, n in enumerate(NAMES, 1)}
 ZONE_OFFSET = 4 * 3600                                                                  # the instance zone is Asia/Dubai: UTC+4, no daylight saving
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0", "online": {"ok": True, "since": "2026-01-01T00:00:00Z"}}))
 (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a"} for n, u in U.items()}))
+DESK = "builds and releases the desk tools"
 ALPHA = {"home-front": "the front", "team-back": "builds, merges and releases the code"}
 (T / "store/projects.json").write_text(json.dumps({"pages": {
     "projects/alpha": {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": "home-stew", "status": "active", "board": [], "board_open": 0, "agents": ALPHA, "back_agents": {"team-back": ALPHA["team-back"]}},
-    "projects/ops-desk": {"title": "desk", "name": "desk", "org": "home", "tags": [], "type": "project", "session": "home-desk", "status": "active", "board": [], "board_open": 0, "agents": {"home-desk": "the desk"}, "back_agents": {}}}}))
+    "projects/ops-desk": {"title": "desk", "name": "desk", "org": "home", "tags": [], "type": "project", "session": "home-desk", "status": "active", "board": [], "board_open": 0, "agents": {"home-desk": "the desk"}, "back_agents": {}},
+    "projects/build-desk": {"title": "bd", "name": "bd", "org": "home", "tags": [], "type": "project", "session": "home-desk", "status": "active", "board": [], "board_open": 0, "agents": {"home-desk": "the desk", "team-desk": DESK}, "back_agents": {"team-desk": DESK}}}}))
 (T / "brain/projects/alpha.md").write_text("---\ntitle: alpha\ndisplay-name: home-stew\nagents:\n  home-front: the front\n  background:\n    team-back: builds, merges and releases the code\n---\n\n# alpha\n\n## Current state\n\nSTATE: open.\n\n<!-- timeline -->\n")
 (T / "brain/projects/ops-desk.md").write_text("---\ntitle: desk\ndisplay-name: home-desk\nagents:\n  home-desk: the desk\n---\n\n# desk\n\n## Current state\n\nSTATE: open.\n\n<!-- timeline -->\n")
+(T / "brain/projects/build-desk.md").write_text(f"---\ntitle: bd\ndisplay-name: home-desk\nagents:\n  home-desk: the desk\n  background:\n    team-desk: {DESK}\n---\n\n# bd\n\n## Current state\n\nSTATE: open.\n\n<!-- timeline -->\n")
 (T / "store/next-id").write_text("97"); (T / "store/anchors.json").write_text("{}")
 fails = []; ran = []
 def check(name, cond, got=None):
@@ -101,7 +104,7 @@ def code(c): (T / "sala.code").write_text(str(c))
 def calls(): return (T / "sala.log").read_text().splitlines() if (T / "sala.log").exists() else []
 def logged(): return [json.loads(x) for x in (T / "state/autospawn.log").read_text().splitlines()] if (T / "state/autospawn.log").exists() else []
 def events(): return [l["event"] for l in logged()]
-def desk_told(): return [t for t in TOLD if t[1] == U["home-desk"]]
+def desk_told(): return [t for t in TOLD if t[1] == U["team-desk"]]
 
 OTHER = T / "boards/other"; (OTHER / "store/b").mkdir(parents=True); (OTHER / "state").mkdir()
 (OTHER / "stackshot.toml").write_text(f'[paths]\nstore = "{OTHER}/store"\nstate = "{OTHER}/state"\n')
@@ -124,7 +127,7 @@ def board(n_items=7, idle=(1,), prio="p1", started=None):
         waits = {} if i in idle else {"needs": ["decision"], "ask": ASK, "next": f"{OWN}: decide"}
         item(i, mover=LEAD, up=T0 - 7200, priority=prio if i == 1 else "p2", started=started is None or i in started, **waits)
         progress_at(i, T0 - 90 * MIN)
-def on(**kw): _cfg.CFG["autospawn"] = {"enabled": True, "escalate_project": "projects/ops-desk", **kw}
+def on(**kw): _cfg.CFG["autospawn"] = {"enabled": True, "escalate_project": "projects/build-desk", **kw}
 def tick(at): return auto_svc.autospawn_tick(T0 + at * MIN)
 
 # ================================================================ 1. the pure rules
@@ -226,7 +229,7 @@ check("4b off: the status says so and lists nothing", auto_svc.status() == {"ena
 board(8, idle=(1, 2)); on(per_project=1); code(0)
 tick(0); out = tick(61)
 check("5 two idle items of one project: the first is asked for, the second is over the per-project cap: ONE request", out == ["a1"] and len(calls()) == 1 and f"--item {BD}#1 " in calls()[0] + " ", (out, calls()))
-check("5 …and projects/ops-desk gets ONE message naming the item and the cap, none to the lead", len(desk_told()) == 1 and "a2" in desk_told()[0][2] and "cap 1 per project" in desk_told()[0][2] and not told(LEAD), TOLD)
+check("5 …and the lead of projects/build-desk gets ONE message naming the item and the cap, none to its front agent or to the lead of the item's project", len(desk_told()) == 1 and "a2" in desk_told()[0][2] and "cap 1 per project" in desk_told()[0][2] and not told(LEAD) and not told("home-desk"), TOLD)
 check("5 …and the log says cap_reached", events() == ["spawn", "cap_reached"] and logged()[1]["item"] == "a2", logged())
 tick(70); tick(120)
 check("5 the message is not repeated while the cap holds", len(desk_told()) == 1 and len(calls()) == 1 and len(logged()) == 2, (TOLD, calls()))
@@ -242,9 +245,12 @@ check("5 the default per-project cap is 3: three of four idle items are asked fo
 board(7, idle=(1, 2, 3, 4)); on(per_pass=9, per_project=9, total=2); code(0); tick(0); out = tick(61)
 check("5 the total cap: two requests with total 2", out == ["a1", "a2"] and len(calls()) == 2 and any("cap 2 in total" in t[2] for t in desk_told()), (out, TOLD))
 
-# with no escalation project nobody is told, and the log still has the refusal
+# with no escalation project the lead of the item's own project is told: a background agent, never a front one
 board(idle=(1, 2)); on(per_project=1, escalate_project=""); code(0); tick(0); tick(61)
-check("5 with no [autospawn] escalate_project set a refusal tells nobody and is in the log", not TOLD and events() == ["spawn", "escalation_unsent", "cap_reached"], (TOLD, events()))
+check("5 with no [autospawn] escalate_project set the lead of the item's project gets ONE message, its front agent none", [t[1] for t in TOLD] == [U[LEAD]] and "a2" in TOLD[0][2] and events() == ["spawn", "cap_reached"], (TOLD, events()))
+# a project with a front agent and no lead: nobody is told, the front agent least of all
+board(idle=(1, 2)); on(per_project=1, escalate_project="projects/ops-desk"); code(0); tick(0); tick(61)
+check("5 a project with a front agent and no lead: the front agent is not told, the log says the message is unsent", not TOLD and events() == ["spawn", "escalation_unsent", "cap_reached"], (TOLD, events()))
 def said(i): return json.loads((T / "state/autospawn.json").read_text())["items"][f"a{i}"].get("told", False)
 check("5 …the message that was not sent is not marked told, and its log line names the item", not said(2) and [l["item"] for l in logged() if l["event"] == "escalation_unsent"] == ["a2"], logged())
 on(per_project=1); tick(70)
@@ -264,7 +270,7 @@ check("5 a send that fails is not marked told and leaves a log line", not said(2
 tick(122)
 check("5 …and is sent an hour on", len(desk_told()) == 1 and said(2), TOLD)
 
-board(); on(escalate_project=""); code(13); tick(0); tick(61)
+board(); on(escalate_project="projects/ops-desk"); code(13); tick(0); tick(61)
 check("5 a sala refusal with nobody to tell is not marked told either", not said(1) and events() == ["refused", "escalation_unsent"], (said(1), events()))
 on(); tick(122)
 check("5 …and the hourly retry sends it once", len(desk_told()) == 1 and said(1), (TOLD, events()))
