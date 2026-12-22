@@ -400,7 +400,7 @@ To look by hand without writing anything: `python3 tools/live_guard.py --pr N --
 ## Where CI runs: hosted runners, and our own
 
 CI runs on GitHub's hosted runners (`ubuntu-latest`) unless a maintainer routes it elsewhere. The `measure` shards (the full run's six shards, the longest jobs) run on the runner the repository variable `HEAVY_RUNNER` names, and the light jobs (`shards`, `tool-text`, `single-writer`) on the one `LIGHT_RUNNER` names; a pull request from a fork always gets `ubuntu-latest`.
-A merge-queue entry (event `merge_group`) runs `changes`, `fast-check`, `shards`, `measure` and `suites` on the variable `QUEUE_RUNNER`: our reserved queue runners while 2 or more of them are free, else hosted. (`tool-text` and `single-writer` run on pull requests only.)
+A merge-queue entry (event `merge_group`) runs `changes`, `fast-check`, `shards`, `measure` and `suites` on the variable `QUEUE_RUNNER`: our self-hosted queue runners while 2 or more of them are online, busy or idle, else hosted. When all are busy, these jobs wait for one. (`tool-text` and `single-writer` run on pull requests only.)
 Each variable holds a JSON list of labels, for example `["self-hosted","heavy"]` (`HEAVY_RUNNER`) while a self-hosted runner labelled `heavy` is online, `["ubuntu-latest"]` otherwise. A timer outside this repository keeps it so; unset or empty it means hosted, so a repository without it (a fork, a mirror) needs no variable.
 On every other event `suites` (the merge queue's required check), `changes` and `fast-check` stay on `ubuntu-latest`, as do `proof` and every job not named above. `browser.yml`, `clean-text.yml` and `quarantine-expiry.yml` run hosted as before.
 
