@@ -10,7 +10,9 @@ label on every animation frame from the press until it settles, with a slow repl
   - a failed reply (500) puts the label, the row and the width back and shows the short error (the Closed page's .lerr line, the answer form's .aerr line);
   - a tap on Send that sends nothing (greyed, a repeat within 8 s, a row with no token) shows a short message and leaves a send line naming the reason, at 390 px, light and dark;
   - a send under way says Sending on the form's line, and a list refresh between a pick and Send keeps the pick;
-  - what is typed in the panel while its send is under way stays in the row too, when the row cannot be read again after the send.
+  - what is typed in the panel while its send is under way stays in the row too, when the row cannot be read again after the send;
+  - a send that gets no reply says it may or may not have been recorded and releases the row at once; a second tap sends again, and an answer the server had already recorded is not recorded twice;
+  - the Still sending line goes when the send ends.
 
     tests/run-suite pending_buttons_check     → exit 0 / 1"""
 import json, logging, os, pathlib, re, socket, sys, tempfile, threading, time
@@ -48,7 +50,7 @@ def item(i, **meta):
     (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item a{i}", "description": "A thing. It lives here. Done when it works.",
                                                      "status": "open", "updated": now - 3600, "state_updated": now - 3600, "confirmed": now - 3600,
                                                      "metadata": {"owner": OWNER, "project": "projects/alpha", "next": "the next step", **meta}}))
-for i in (1, 2, 3, 4, 5): item(i, needs=["decision"], ask=ASK, options=OPTS)
+for i in (1, 2, 3, 4, 5, 6, 7, 8): item(i, needs=["decision"], ask=ASK, options=OPTS)
 for i in (31, 32, 33):
     (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] A finished piece of work number {i}", "description": "- done", "status": "completed", "updated": now - 600, "state_updated": now - 600, "confirmed": now - 600,
                                                      "metadata": {"owner": OWNER, "project": "projects/alpha", "outcome": "done", "reason": f"piece {i} shipped"}}))
@@ -243,6 +245,59 @@ def unread_row(br):
     check("unread row: the row keeps what was typed while the send was under way", got == LATER, got)
     ctx.close()
 
+def until(pg, js, arg=None):
+    try: pg.wait_for_function(js, arg=arg, timeout=5000); return True
+    except Exception: return False  # noqa: BLE001  (the check says what was missing)
+
+def lost_reply(br):
+    """the reply to a row's send never comes: offline before the server, after the server recorded it, and a proxy's 502"""
+    ctx = br.new_context(viewport={"width": 390, "height": 844}, has_touch=True); ctx.add_cookies([COOKIE]); ctx.set_default_timeout(10000)
+    pg = ctx.new_page(); errs, calls = [], []; pg.on("pageerror", lambda e: errs.append(str(e)))
+    for f in (T / "state/requests").glob("requests-*.jsonl"): f.unlink()
+    unsure = i18n.EN["js.brief.unsure"]
+    SENT = "n => !!document.querySelector('li#task-a-' + n + ' .bsentline')"
+    def answers(n): return rd(n)["metadata"].get("answers") or []
+    def fill(n):
+        F = f"li#task-a-{n} form.hanswer"; pg.wait_for_selector(F + ":not([hidden])")
+        pg.click(F + " .acard:has-text('Wait')"); pg.fill(F + " textarea", "once only"); pg.evaluate("document.activeElement.blur()")
+        return F, F + " button.sendbtn"
+    pg.goto(BASE + "/"); F, SEND = fill(6)
+    pg.route("**/items/a6/answer", lambda r: (calls.append(1), r.abort()))
+    tap(pg, SEND)
+    check("offline: the row says the send may or may not have been recorded", told(pg, F, unsure), pg.locator(F + " .aerr").first.text_content())
+    check("offline: … and is logged", logged(pg, 6, "network"), lines(6))
+    shot(pg, "offline")
+    pg.unroute("**/items/a6/answer"); tap(pg, SEND)
+    check("offline, then tap again: the second tap sends, once", until(pg, SENT, 6) and len(answers(6)) == 1 and len(calls) == 1, (answers(6), calls))
+    F, SEND = fill(7)
+    pg.route("**/items/a7/answer", lambda r: (r.fetch(), r.abort()))
+    tap(pg, SEND)
+    check("reply lost after the server recorded it: the row does not claim nothing was sent", told(pg, F, unsure), pg.locator(F + " .aerr").first.text_content())
+    check("reply lost: the server holds the one answer", len(answers(7)) == 1, answers(7))
+    pg.unroute("**/items/a7/answer"); tap(pg, SEND)
+    ok = until(pg, SENT, 7)
+    check("reply lost, then tap again: the row reads Sent and the answer is recorded once", ok and len(answers(7)) == 1, (ok, answers(7)))
+    F, SEND = fill(8)
+    pg.route("**/items/a8/answer", lambda r: r.fulfill(status=502, content_type="text/plain", body="bad gateway"))
+    tap(pg, SEND)
+    check("a 502 does not claim nothing was sent", told(pg, F, unsure), pg.locator(F + " .aerr").first.text_content())
+    check("lost reply: no script error", errs == [], errs)
+    ctx.close()
+
+def busy_line(br):
+    """a tap on the panel's shut Send writes Still sending; the send then fails, and the line must not outlive it"""
+    ctx = br.new_context(viewport={"width": 390, "height": 844}, has_touch=True); ctx.add_cookies([COOKIE]); ctx.set_default_timeout(10000)
+    pg = ctx.new_page(); P = "#brief form.ianswer"
+    pg.goto(BASE + "/"); pg.wait_for_selector("li#task-a-8 form.hanswer:not([hidden])")
+    pg.click("li#task-a-8 a.ir-link"); pg.click(P + " .acard:has-text('Wait')")
+    H = Hold(pg, "**/items/a8/answer"); pg.click(P + " button.sendbtn"); H.arrived()
+    tap(pg, P + " button.sendbtn")
+    check("panel: a tap while the send is under way says so", told(pg, P, "Still sending. Wait a moment."))
+    H.release(None, fail=True); H.done()
+    gone = until(pg, "f => { const b = document.querySelector(f + ' button.sendbtn'), e = document.querySelector(f + ' .aerr'); return !!b && !b.disabled && (!e || e.hidden || e.textContent !== 'Still sending. Wait a moment.') }", P)
+    check("panel: the Still sending line goes when the send ends", gone, pg.evaluate("f => document.querySelector(f + ' .aerr')?.textContent", P))
+    ctx.close()
+
 def reland():
     for f in (T / "state").glob("landed.json*"): f.unlink()
     for i in (31, 32, 33): _ldsvc.record(f"a{i}", time.time() - 300, "done", "", "")
@@ -351,6 +406,8 @@ try:
 
         for scheme in ("light", "dark"): dead_taps(br, scheme)
         unread_row(br)
+        lost_reply(br)
+        busy_line(br)
         br.close()
 finally:
     srv.should_exit = True; th.join(timeout=10)
