@@ -1121,7 +1121,7 @@ STUB_CONFIG = ('import os, sys\n'      # what deploy.sh asks config.py: the port
                'def state(*parts):\n    c = os.environ.get("STACKSHOT_CONFIG")\n    if c and not Path(c).is_file(): raise RuntimeError("the config cannot be read")      # a config that is named but missing: no state, as the real one\n    return Path(os.environ["RT_STATE"], *parts)\n'
                'if sys.argv[1:] == ["get", "server.port"]:\n'      # a board's own config (STACKSHOT_CONFIG names a file with a `port = N` line) answers its port, one without it none, a "broken" one stops the read; the main one answers "1"
                '    f = os.environ.get("STACKSHOT_CONFIG", "")\n    t = Path(f).read_text() if f and Path(f).is_file() else "port = 1"\n'
-               '    if "broken" in t: raise NameError("the config module broke")\n'
+               '    if t.strip() == "broken": raise NameError("the config module broke")\n'
                '    print(t.split("port =")[1].split()[0] if "port =" in t else "")\n')
 STUB_SCOPE = 'server_ctl() { echo "server_ctl $*" >> "${RT_LOG:-/dev/null}"; }\nxdg_repair() { :; }\nstandby() { [ "${RT_STANDBY:-}" = 1 ]; }\n'      # units/scope.sh without systemd: the server's control logs, and a standby is RT_STANDBY=1
 def stub_tree(b, template):

@@ -5,6 +5,7 @@ a stub config.py and a local HTTP server.
 
     tests/run-suite release_boards        -> exit 0 / 1"""
 import http.server, threading
+import _scratch
 from _release_harness import *
 
 UNIT = "stackshot-board-two.service"
