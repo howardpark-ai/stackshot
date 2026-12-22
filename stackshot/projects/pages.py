@@ -131,6 +131,13 @@ def reads_local(base=None):
     v = _cfg.server_box()
     return os.path.isdir(base or BRAIN) if v is None else v
 
+def copy_elsewhere(key):
+    """True for a second brain's page on a machine that is taken for the server box only because it holds the pages checkout ([server] box unset) and
+    has no folder of that brain's copy (one settings file can serve two machines, and the path is the other one's): the server is asked about such a
+    page. `box = true` says this machine reads its own copies, so a missing one there is an outage and the page is skipped."""
+    b = _brains.for_key(key)
+    return not b.default and _cfg.server_box() is None and reads_local() and not b.path.is_dir()
+
 def _api(what, key="", timeout=6.0, **extra):
     """One read of the server's client API with this machine's token (client.py); None when it cannot be had. Short timeout:
     a hook must not wait on the network. A server that cannot be reached at all is remembered in UNREACHABLE.
@@ -466,6 +473,16 @@ def git_ts(path, base=None):
         return int(out) if out else None
     except Exception: return None
 
+def _server_ts(key, since=None):
+    """The server's answer for a page's freshness (epoch), None when it has none or cannot be reached."""
+    body = _api("page-ts", key, **({"since": str(int(since))} if since else {}))
+    if body:
+        try:
+            t = json.loads(body).get("ts")
+            if t: return int(t)
+        except Exception: pass
+    return None
+
 def page_ts(key, since=None):
     """The page's freshness (epoch): on the server box the later of the file's last commit and its write time; elsewhere the
     server's answer (it knows both), else the registry's `updated`; None when nothing can say (the server away: UNREACHABLE).
@@ -475,12 +492,8 @@ def page_ts(key, since=None):
     if reads_local(base) and os.path.exists(local):
         t = git_ts(key + ".md", base)      # the coordinator commits a put some seconds to minutes later; the file is written at once
         return max(t or 0, int(os.path.getmtime(local)))   # same rule as the stackshot server's ledger
-    body = _api("page-ts", key, **({"since": str(int(since))} if since else {}))
-    if body:
-        try:
-            t = json.loads(body).get("ts")
-            if t: return int(t)
-        except Exception: pass
+    t = _server_ts(key, since)
+    if t: return t
     reg = load_registry() or {}
     if key in reg and reg[key].get("updated"):
         return int(reg[key]["updated"])
@@ -491,8 +504,12 @@ def exists(key):
     if reads_local() and os.path.isdir(BRAIN):
         b = _brains.for_key(key)
         if b.default: return os.path.exists(os.path.join(BRAIN, key + ".md"))
-        if _brains.problem(b): return None
-        return os.path.exists(os.path.join(str(b.path), key + ".md"))
+        if not copy_elsewhere(key):
+            if _brains.problem(b): return None
+            return os.path.exists(os.path.join(str(b.path), key + ".md"))
+    if copy_elsewhere(key):     # this machine's own registry file says nothing sure about it: the server's does
+        try: return key in json.loads(_api("registry"))["pages"]
+        except Exception: return None
     reg = load_registry()
     if reg is None: return None
     return key in reg
@@ -1294,8 +1311,9 @@ def ct_changed_since(key, ts):
     """True when the page's compiled truth differs from its version at ts - [page_rule] slack_seconds; a page with no version by then counts
     any put. Without the pages checkout (another machine) fall back to the timestamp rule. A read of the checkout that fails or takes too long
     cannot tell, and an answer that cannot be had is False: the debt stays (a reader that treated it as a change would settle on a broken read)."""
-    if not reads_local(_base(key)):
-        since = int(ts) - _slack(); pt = page_ts(key, since); return pt is not None and pt >= since
+    away = copy_elsewhere(key)
+    if away or not reads_local(_base(key)):
+        since = int(ts) - _slack(); pt = (_server_ts if away else page_ts)(key, since); return pt is not None and pt >= since
     now = ct_now(key)
     if now is None: return False
     try: before = ct_at(key, int(ts) - _slack())
@@ -1376,7 +1394,9 @@ def excerpts(keys, total):
     for i, k in enumerate(keys):
         left = total - used
         if left >= 800:                                 # an even share of what is left, never under CAP: one page alone gets it all
-            cs = current_state(k, min(left, max(CAP, left // (len(keys) - i)))); used += len(cs.encode("utf-8")); shown.append(f"### {k}\n{cs}")
+            if copy_elsewhere(k): cs = f"(no copy of this page on this machine: read it with get_page in brain {_brains.for_key(k).name}; {page_link(k)})"
+            else: cs = current_state(k, min(left, max(CAP, left // (len(keys) - i))))
+            used += len(cs.encode("utf-8")); shown.append(f"### {k}\n{cs}")
         else: rest.append(f"{k} ({page_link(k)})")
     return "\n\n".join(shown) + (("\n\nAlso yours: " + "; ".join(rest)) if rest else "")
 
@@ -1600,12 +1620,17 @@ def stale_touches(sid, strict=False, skipped=None):
     for key, v in list(tc.items()):
         if key.startswith(NO_PROJECT):
             out.append((key, v)); continue
-        if reads_local():        # the server box: a second brain whose copy is missing or stale is not checked (fail open, never blocks)
+        away = copy_elsewhere(key)
+        if reads_local() and not away:        # the server box: a second brain whose copy is missing or stale is not checked (fail open, never blocks)
             nb = _brains.skip(key, "the page gate accepts its pages unchecked until it reads again")
             if nb:
                 if skipped is not None: skipped[key] = nb
                 continue
-        pt = page_ts(key, int(v.get("ts", 0)) - _slack())
+        pt = (_server_ts if away else page_ts)(key, int(v.get("ts", 0)) - _slack())
+        if pt is None and away:      # no copy here and no time from the server: not checked (fail open, never blocks)
+            nb = _brains.skip(key, "the server gave no time for its page, so the page gate accepts it unchecked")
+            if skipped is not None: skipped[key] = nb
+            continue
         if pt is None and UNREACHABLE and not reads_local():
             UNKNOWN.append(key); continue        # the server cannot be reached from this machine: neither stale nor settled, checked again next time
         if pt is not None and pt >= int(v.get("ts", 0)) - _slack() and (not touch_strict(v, strict) or ct_changed_since(key, int(v.get("ts", 0)))):
