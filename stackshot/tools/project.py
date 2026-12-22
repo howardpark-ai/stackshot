@@ -1,6 +1,6 @@
 """tools/project.py — the verbs that write a project's identity (project_verbs.py): the record first, then the page's mirror lines.
 
-    tools/project.py --board NAME|CONFIG ...                                              any verb on another board's record: NAME is a folder of ~/.config/stackshot/boards, CONFIG the path of its stackshot.toml (the same as STACKSHOT_CONFIG; move_item.py's --from-board names a board the same way). A write verb on an ARCHIVED record, or on a key no record holds, is refused with the board it read and the other board whose record holds the key
+    tools/project.py --board NAME|CONFIG ...                                              any verb on another board's record: NAME is a folder of ~/.config/stackshot/boards, CONFIG the path of its stackshot.toml (the same as STACKSHOT_CONFIG; move_item.py's --from-board names a board the same way). A write verb on an ARCHIVED record, or on a key no record holds, is refused with the board it read and the other board whose record holds the key; a sub-page's key is checked against the project the verb would write
 
     tools/project.py create NAME --scope S [--page KEY|LINK] [--make-page] [--title T]    a new project; with no --page it has no page and none is made
     tools/project.py adopt PAGE [--name N] [--scope S]                                    a project from a page that never had one: reads the page once, writes the entry (how: adopted); the page is a pointer after
@@ -37,7 +37,7 @@ it refuses (404) an agent the record does not list and (409) a retired project; 
 `restore --undo FILE --apply` command that takes the change back.
 `page-keeper` does the same for sub-pages: a sub-page has no entry of its own, so its mark (`page_keepers`, docs/projects.md) is written on the entry of the project above it, for every page named, in one atomic change of the
 record. It refuses (400) a project's own page (`keeper` moves that mark), a page that has a `keeper:` line of its own, and an agent that is not a sala session; (404) a key that is no page under a project and an agent no
-project lists; (409) a retired project. The new record is read back before it is written: a mark the registry would not read (the page of the entry that holds it is not in the registry, say) refuses the whole call (400),
+project lists; (409) a retired project (archived on this board's record; when another board's record holds it live, the refusal names that board: run it there with --board). The new record is read back before it is written: a mark the registry would not read (the page of the entry that holds it is not in the registry, say) refuses the whole call (400),
 naming the page and what the registry answers instead. A page that already has the mark asked for changes nothing, and a call that changes nothing writes no file. Nothing is written when any key is refused. `--agent` takes a name; an empty one
 is refused (exit 2): `--hand-back` is the way to hand pages back.
 
@@ -160,6 +160,7 @@ def _copy_runner(args: list[str]) -> tuple[int, str]:
 
 
 WRITE_VERBS = ("agent-add", "agent-retire", "agent-move", "agent-role", "keeper", "page-keeper", "rename", "adopt", "move-page")
+OWNER_VERBS = ("agent-add", "agent-retire", "agent-move", "agent-role", "rename")     # given a sub-page's key, they write the top-level project that owns it
 
 
 def _board_config(board: str) -> str:
@@ -196,19 +197,35 @@ def _keys_of(a: argparse.Namespace) -> list[str]:
     return [str(getattr(a, "page" if a.cmd == "adopt" else "project", "") or "")]
 
 
+def _written(cmd: str, key: str) -> dict | None:
+    """The record of the project the write verb `cmd` changes when it is given `key`, None when none can be told. A sub-page's key has a registry row of its own, but the verb writes the
+    project above it: page-keeper the nearest one, the agent verbs and rename the top-level one."""
+    from stackshot.projects import project_verbs as pv
+    try:
+        rec = pv.one(key)
+        if rec and rec.get("retired"):
+            return rec
+        if cmd == "page-keeper":
+            return pv.one(pv.page_holder(key))
+        if cmd in OWNER_VERBS:
+            return pv.one(pv.pid_of(key))
+        return rec
+    except Exception:          # a key the verb refuses for itself: its own refusal says why
+        return None
+
+
 def archived_refusal(a: argparse.Namespace) -> str:
-    """The refusal text when a write verb names a project whose record here is ARCHIVED, else "". Reads only."""
+    """The refusal text when a write verb would change a project whose record here is ARCHIVED, else "". Reads only."""
     if a.cmd not in WRITE_VERBS:
         return ""
-    from stackshot.projects import project_verbs as pv
     for k in _keys_of(a):
-        try:
-            rec = pv.one(k) if k else None
-        except Exception:
-            rec = None
+        rec = _written(a.cmd, k) if k else None
         if rec and rec.get("retired"):
-            return (f"{k} is an ARCHIVED project on {_board_word()}, record {rec.get('id') or '?'}; nothing was written. "
-                    f"An archived project takes no change: reopen it, or name the board whose record is live.{_elsewhere(k)}")
+            top = str(rec.get("key") or "")
+            named = f"{k} belongs to {top}," if top and top != k.strip().strip("/").removesuffix(".md") and "/" in k else f"{k} is"
+            held = _elsewhere(top or k)
+            why = f"This board's record of it takes no change.{held}" if held else "An archived project takes no change: reopen it, or name the board whose record is live."
+            return f"{named} an ARCHIVED project on {_board_word()}, record {rec.get('id') or '?'}; nothing was written. {why}"
     return ""
 
 

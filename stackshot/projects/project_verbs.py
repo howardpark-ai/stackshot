@@ -1976,6 +1976,14 @@ def _page_target(ctx: Ctx, key: str) -> str:
     return pid
 
 
+def page_holder(key: str) -> str:
+    """The id of the project `page_keeper` would write for the sub-page `key`: "" when the record does not read; a VerbError when the verb refuses the key itself. Writes nothing."""
+    try:
+        return txn(lambda c: _page_target(c, _norm_key(key)), dry=True)[0]
+    except ValueError:
+        return ""
+
+
 def _page_answer_problem(k: str, name: str, reg1: dict) -> str:
     """"" when the registry `reg1` (the page rows with the entries laid over them) answers for the sub-page `k` what the call asked for, else what it answers instead. A set asks for `name` as the page's
     keeper by its own mark; a hand-back asks that the page reads no mark of its own."""
