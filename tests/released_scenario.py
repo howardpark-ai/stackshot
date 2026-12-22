@@ -333,9 +333,51 @@ def ffix():
 def fsnap(): return {i: raw(i) for i in FOREIGN}
 def fsame(s0): return [i for i in s0 if raw(i) != s0[i]]
 ffix(); f0 = fsnap(); p0 = len(pushes())
-try: released_svc.released(surl(7), sha=SIBM[7]); check("refused: a sibling PR with no [released.repos] at all", False)
-except ToolError as e: check("refused: a sibling PR with no [released.repos] at all, saying that none is configured", "pull request URL of this repository" in str(e) and "none is configured" in str(e) and str(e).startswith("Refused:"), str(e))
+# client.py says nothing for "this board does not release": the server says it only when it read its own origin, ignores no [released.repos] entry and holds no open item tied to the PR
+def refusal(pr, sha):
+    try: released_svc.released(pr, sha=sha); return ""
+    except ToolError as e: return str(e)
+def old(said): return said.startswith("Refused:") and "pull request URL of this repository" in said and "this board does not release" not in said
+said = refusal(surl(7), SIBM[7])
+check("refused: a sibling PR with no [released.repos] at all, while items wait for its release: shown, saying that none is configured", old(said) and "none is configured" in said, said)
 check("…nothing written", not fsame(f0))
+for name, own, table, pr, sha in (("its own origin was not read", "", None, surl(99), SIBM[7]),
+                                  ("the released repository's entry is ignored (a relative checkout path)", REPO, {SIB: {"checkout": "sib"}}, surl(99), SIBM[7]),
+                                  ("[released.repos] is not a table", REPO, [SIB], surl(99), SIBM[7]),
+                                  ("its origin reads wrong but its checkout knows the merge", "example-owner/wrong", None, url(99), M[41])):
+    released_svc._OWN_REPO[:] = [own]
+    if table is not None: _cfg.CFG["released"] = {"repos": table}
+    try:
+        said = refusal(pr, sha)
+        check(f"a refusal the release has to show, with no item tied to the PR: {name}", old(said), said)
+    finally:
+        released_svc._OWN_REPO[:] = [REPO]; _cfg.CFG.pop("released", None)
+check("…nothing written by any of them", not fsame(f0))
+def anchor(pr, items):
+    a = json.loads((T / "store/anchors.json").read_text())
+    a.setdefault("projects/alpha", []).append({"url": pr, "items": items, "added": 1, "by": "t"})
+    (T / "store/anchors.json").write_text(json.dumps(a))
+def described(i, pr):
+    d = rd(i); d["description"] += f"\n- See {pr}"; (T / f"store/a/{i}.json").write_text(json.dumps(d))
+def by_anchor(): item(50, "home-builder: release PR #7"); anchor(surl(7), ["a50"])
+def by_step(): item(50, f"home-builder: release PR {url(77)}")
+def by_description(): item(50, "home-builder: release PR #7"); described(50, surl(7))
+def by_proof(): item(50, "home-builder: restart the unit", step_proof={"home-builder: restart the unit": f"pr_released {SIB}#7"})
+for name, setup, own, table, pr, sha in (("no [released.repos] entry, an item anchored to the PR", by_anchor, REPO, None, surl(7), SIBM[7]),
+                                         ("a wrong origin whose checkout does not hold the merge, a step naming the PR's URL", by_step, "example-owner/wrong", None, url(77), "ab" * 20),
+                                         ("an entry that names the wrong repository, a description naming the PR's URL", by_description, REPO, {SIB + "-typo": {"checkout": str(SC)}}, surl(7), SIBM[7]),
+                                         ("no entry, a step whose stored proof is the PR's release", by_proof, REPO, None, surl(7), SIBM[7])):
+    fixtures(); setup(); released_svc._OWN_REPO[:] = [own]
+    if table is not None: _cfg.CFG["released"] = {"repos": table}
+    try:
+        said = refusal(pr, sha)
+        check(f"a board with something to settle is shown: {name}", old(said), said)
+    finally:
+        released_svc._OWN_REPO[:] = [REPO]; _cfg.CFG.pop("released", None)
+fixtures(); item(50, f"home-builder: release PR {surl(7)}", status="completed", outcome="done", reason="earlier"); anchor(surl(7), ["a50"]); anchor(surl(7), [])
+said = refusal(surl(7), SIBM[7])
+check("a board with nothing to settle (only a closed item and a project-wide anchor name the PR) says it does not release that repository", said.startswith("Refused: this board does not release " + SIB), said)
+ffix(); f0 = fsnap()
 _cfg.CFG["released"] = {"repos": {SIB: {"checkout": str(SC)}}}
 try:
     for name, pr, sha, want in (("a repository the table does not list, naming the one it does", "https://github.com/someone-else/other/pull/7", SIBM[7], SIB),

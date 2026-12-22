@@ -74,6 +74,10 @@ def released(pr: str, sha: str = "", dry: bool = False, checked: str = "") -> di
     repo = key.rsplit("#", 1)[0] if key else ""
     foreign = bool(key) and repo != own and _live.released_foreign(repo) is not None
     if not key or (not foreign and (not own or repo != own)):
+        # client.py `released` says nothing for this one refusal, so it is made only when the setup was read whole (the origin, every [released.repos] entry, no sign the merge is this checkout's: a wrong origin)
+        # and no open item here is tied to the PR: an entry that is missing or names another repository, or a wrong origin, must not hide an item's release step
+        if key and own and not _cfg.released_notes() and not _live.git_commit(str(sha or "").strip()) and not _tied_open(pr, key):
+            raise ToolError(f"Refused: this board does not release {repo}: --pr takes a pull request URL of {own} or of a repository in [released.repos] ({_live.released_foreign_why()}) — got {pr!r}")
         raise ToolError(f"Refused: --pr takes a pull request URL of this repository ({own or 'no origin remote'}) or of a repository in [released.repos] ({_live.released_foreign_why()}): https://github.com/<owner>/<repo>/pull/<n> — got {pr!r}")
     n = int(key.rsplit("#", 1)[1])
     shown = _live.pr_shown(key)
@@ -243,6 +247,23 @@ def _pr_items(refs: list[str]) -> dict[str, list[str]]:
                 except ToolError:
                     continue
     return {u: gs for u, gs in out.items() if gs}
+
+
+def _tied_open(pr: str, key: str) -> bool:
+    """Is an open item tied to the pull request: an anchor scoped to it, its URL in the description or a step, or a step's explicit proof naming it."""
+    if _pr_items([pr]):
+        return True
+    for gid, _p in _item_files():
+        try:
+            it = _load(gid)
+        except ToolError:
+            continue
+        if it.get("status") != "open":
+            continue
+        meta = it.get("metadata") or {}
+        if key in _proofs.proof_named(it, _steps.view(meta, keeper=str(meta.get("owner") or "")), set()) or any(k == key for _kind, k in _proofs.step_proofs(meta).values()):
+            return True
+    return False
 
 
 # ----------------------------------------------------------------------------- automatic rulings
