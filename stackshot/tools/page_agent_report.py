@@ -385,6 +385,11 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--json", action="store_true", help="print the whole report as JSON")
     ap.add_argument("--sessions", help="read the sessions from this file (a copy of `sala sessions --json`) instead of calling sala")
     a = ap.parse_args(argv)
+    from stackshot.core import config as _cfg  # noqa: PLC0415
+    why = _cfg.record_host_refusal("python3 ~/stackshot/stackshot/tools/page_agent_report.py", argv)
+    if why:
+        print(f"page-agents: {why}", file=sys.stderr)
+        return 1
     res = read(sessions=(lambda: sessions_from_file(a.sessions)) if a.sessions else None)
     if a.json:
         print(json.dumps(res, ensure_ascii=False, indent=1))

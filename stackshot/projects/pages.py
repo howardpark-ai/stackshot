@@ -641,6 +641,17 @@ def agent_listed(name, fms=None):
     return 3, (f"not listed: {name} is not under `agents:` in the project record of {hub} (the project named {shown}). The line "
                f"`{name}: <mandate>` has to be added there first (ask the project's -main agent), then the session can be made.")
 
+def server_agent_listed(name):
+    """`agent_listed` as the server answers it (the client read `agent-listed`), for a box that does not read its own copy: that copy may be far behind, or hold a record today's
+    code refuses. Anything but a whole answer is 2 "cannot tell", never a refusal."""
+    body = _api("agent-listed", name, timeout=20.0, machine_token=True)
+    try:
+        got = json.loads(body); code, line = got["code"], got["line"]
+    except (TypeError, ValueError, KeyError):
+        code, line = None, ""
+    if code in (0, 2, 3) and isinstance(line, str): return code, line
+    return 2, "cannot tell: the server did not give an answer (not reached, refused, or a server without this read), and this box's own copy is not read"
+
 def hub_line(key, fm, fms, quiet=True):
     """A page's `hub:` line → the top-level page it names (a component that keeps its own key but
     is part of another project, ops/hub → projects/hub). A bare slug names a page in the first [pages] dir, a
@@ -2412,8 +2423,7 @@ def main(argv):
     if cmd == "pending": return cmd_pending()
     if cmd == "agent-listed":      # agent-listed <name>: 0 fine · 3 not listed · 2 cannot tell (the fleet tool refuses on 3 only)
         if len(argv) < 3 or not argv[2].strip(): print("usage: pages.py agent-listed <session name>", file=sys.stderr); return 1
-        if not reads_local(): print("cannot tell: no brain mirror on this machine"); return 2
-        code, line = agent_listed(argv[2]); print(line); return code
+        code, line = (agent_listed if reads_local() else server_agent_listed)(argv[2]); print(line); return code
     if cmd == "resolve":
         key = norm(argv[2] if len(argv) > 2 else ""); ex = exists(key); print(key, ex); return 0 if ex else 1
     print(__doc__); return 1

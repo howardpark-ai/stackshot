@@ -130,6 +130,8 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
         return _client_projects_record()
     if what == "project-fields":        # `projects fields` for a box whose server is elsewhere (client.py get project-fields)
         return _client_project_fields(params)
+    if what == "agent-listed":          # `pages.py agent-listed` for a box whose server is elsewhere (client.py get agent-listed)
+        return _client_agent_listed(params)
     if what == "state-files":           # the files a box that does not run the server reads from its own state folder; the puller of such a box keeps copies (puller 12, [client] mirror_server_state)
         return _state_files()
     if what == "rules":
@@ -226,7 +228,7 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
             return 200, "application/json", json.dumps(_request_item.listing(int(hours), _words.Words(locale)), ensure_ascii=False)
     if what == "for-you":               # the For you list: {"generated", "rows": newest first}
         return 200, "application/json", json.dumps(_words.localize_for_you(_fy.payload(), _words.Words(locale)), ensure_ascii=False)
-    return 404, "text/plain", NO_SUCH_READ + ": registry | rules | brief | requests[?done_hours=<n>][&locale=<en|ko>] | project?key=<id | page key | slug> (an archived project's answer says archived: true, archive, live_on, live_on_unread) | projects?scope=<" + "|".join([*_prj.scopes(), "all"]) + r">[&q=<text>] | agent-name?key=<project>&names=<a,b,c> | page-ts?key=<page key or project id> | items?key=<session>[&locale=<en|ko>] | involved?key=<session>[&locale=<en|ko>] | item-facts?key=<session>&ids=<id,…> | asks-named?key=<session>&since=<epoch> | item-record?key=<item id> | search?q=<words>[&limit=<n>][&locale=<en|ko>] | open-records?key=<session> | anchors-record | projects-record | project-fields?key=<project>|all=1 | roster | answer?key=<item id>[&locale=<en|ko>] | notice?key=<notice id> | holds[?locale=<en|ko>] | inbox-holds[?key=<key>] | inbox-waiting?key=<name[,id]> | for-you[?locale=<en|ko>] | your-move[?locale=<en|ko>] | test-items | whoami | config | roles | state-files"
+    return 404, "text/plain", NO_SUCH_READ + ": registry | rules | brief | requests[?done_hours=<n>][&locale=<en|ko>] | project?key=<id | page key | slug> (an archived project's answer says archived: true, archive, live_on, live_on_unread) | projects?scope=<" + "|".join([*_prj.scopes(), "all"]) + r">[&q=<text>] | agent-name?key=<project>&names=<a,b,c> | page-ts?key=<page key or project id> | items?key=<session>[&locale=<en|ko>] | involved?key=<session>[&locale=<en|ko>] | item-facts?key=<session>&ids=<id,…> | asks-named?key=<session>&since=<epoch> | item-record?key=<item id> | search?q=<words>[&limit=<n>][&locale=<en|ko>] | open-records?key=<session> | anchors-record | projects-record | project-fields?key=<project>|all=1 | agent-listed?key=<name> | roster | answer?key=<item id>[&locale=<en|ko>] | notice?key=<notice id> | holds[?locale=<en|ko>] | inbox-holds[?key=<key>] | inbox-waiting?key=<name[,id]> | for-you[?locale=<en|ko>] | your-move[?locale=<en|ko>] | test-items | whoami | config | roles | state-files"
 
 
 def _json_file(path: Any) -> Any:
@@ -249,6 +251,16 @@ def _client_projects_record() -> tuple[int, str, str]:
     if not isinstance(rec, dict):
         return 503, "text/plain", f"the project record {_UNREADABLE}"
     return 200, "application/json", json.dumps(rec, ensure_ascii=False)
+
+
+def _client_agent_listed(params: dict[str, str]) -> tuple[int, str, str]:
+    """`agent-listed?key=<name>`: the exit code and line `pages.py agent-listed <name>` gives on the server box, as {"code", "line"}. 400 no name."""
+    name = str(params.get("key") or "").strip()
+    if not name:
+        return 400, "text/plain", "agent-listed takes key=<session name>"
+    from stackshot.projects import pages
+    code, line = pages.agent_listed(name)
+    return 200, "application/json", json.dumps({"code": code, "line": line}, ensure_ascii=False)
 
 
 def _client_project_fields(params: dict[str, str]) -> tuple[int, str, str]:
