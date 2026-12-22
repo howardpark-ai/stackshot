@@ -12,7 +12,8 @@ Covers, for each board X (served at `/<X>/...`, with the `/` shell on):
   * a cookie another board issued is refused 403 ("not known to this board", or "does not verify" with another key) on every one of those addresses, `/?board=X&canvas=<n>` and `/?item=X/<id>` included;
   * at the shell's own addresses (no `/<X>` in front: `/closed`, `/closed?board=...`, `/items/<id>`) the cookie gets the shell's answer, not the board's own page: the one 404 or the shell's Closed page, and `item_redirect` and
     `canvas_redirect` with the guard's mark on a root-address request answer as without it;
-  * the write, API, MCP, sign-in and attachment addresses are refused 403 for the board's own cookie; expiry and revocation refuse it 403 on the addresses above.
+  * the write, API, MCP, sign-in and attachment addresses are refused 403 for the board's own cookie; expiry and revocation refuse it 403 on the addresses above;
+  * the same board with no `[web] path_prefix`: the cookie still reads an item from its older addresses and at `/<X>/items/<id>`, and nothing else under `/<X>/`.
 
     tests/run-suite render_cookie_boards      -> exit 0 / 1"""
 import base64, hashlib, json, os, pathlib, re, shutil, subprocess, sys, time
@@ -84,7 +85,7 @@ token_file = "{b}/secrets/main-token"
 
 
 def child(phase: str, board: str, root: pathlib.Path) -> int:
-    """Run inside a board's own process: `issue` makes this board's cookie; `serve` asks this board's server with its own cookie and with each other board's."""
+    """Run inside a board's own process: `issue` makes this board's cookie; `serve` asks this board's server with its own cookie and with each other board's; `bare` asks it when it has no path prefix."""
     import logging
     logging.disable(logging.INFO)
     b = root / board
@@ -129,6 +130,18 @@ def child(phase: str, board: str, root: pathlib.Path) -> int:
             c.cookies.clear()
             return c.request(method, path, headers={"Cookie": cookie, **NAV}, follow_redirects=False, **kw)
 
+        if phase == "bare":
+            for p in (f"/items/48?board={board}", f"/?item={board}/48", f"{pre}/items/48"):      # follow the hops: the item's page is what the cookie ends on
+                r = get(p, own)
+                if r.status_code == 302:
+                    r = get(r.headers["location"], own)
+                check(f"no prefix, own cookie: GET {p} reads the item", r.status_code == 200 and "an item" in r.text, (r.status_code, r.headers.get("location"), r.text[:80]))
+            other = next(x for x in BOARDS if x != board)
+            for method, p in (("GET", f"/{other}/items/48"), ("GET", f"{pre}/items/48/files/a/b"), ("GET", f"{pre}/items/48/brief"), ("GET", f"{pre}/board.md"), ("GET", f"{pre}/"), ("POST", f"{pre}/items/48"), ("POST", f"{pre}/items/48/answer")):
+                r = get(p, own, method=method)
+                check(f"no prefix, own cookie: {method} {p} is refused 403", r.status_code == 403, (r.status_code, r.text[:80]))
+            print(f"[{board} no prefix] {len(fails)} failing")
+            return 1 if fails else 0
         own_pages = (f"{pre}/canvas/1", f"{pre}/canvas/1/versions/{VERSION}", f"{pre}/items/48", f"{pre}/", f"{pre}/closed", f"{pre}/projects")
         shell_pages = (f"/?board={board}&canvas=1", f"/?item={board}/48")
         # the board's own cookie, at the board's own address: served where it is, never sent on to the shell (another server)
@@ -241,6 +254,13 @@ def main() -> int:
         shutil.copy(cookie_path(root / board / "home", board), root / "cookies" / board)
         (root / "cookies" / board).chmod(0o600)
     try:
+        toml = root / BOARDS[0] / "stackshot.toml"      # before the `serve` phases, which revoke the cookies
+        prefixed = toml.read_text(encoding="utf-8")
+        toml.write_text(prefixed.replace(f'[web]\npath_prefix = "{BOARDS[0]}"\n', ""), encoding="utf-8")
+        assert "path_prefix = " + f'"{BOARDS[0]}"' not in toml.read_text(encoding="utf-8")
+        if run("bare", BOARDS[0]):
+            failed.append(f"bare {BOARDS[0]}")
+        toml.write_text(prefixed, encoding="utf-8")
         for board in BOARDS:
             if run("serve", board):
                 failed.append(f"serve {board}")
@@ -251,6 +271,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 4 and sys.argv[1] in ("issue", "serve"):
+    if len(sys.argv) == 4 and sys.argv[1] in ("issue", "serve", "bare"):
         sys.exit(child(sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3])))
     sys.exit(main())

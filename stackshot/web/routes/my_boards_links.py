@@ -172,10 +172,18 @@ def item_at(key: str) -> str:
 def unprefixed_item(request: Request, name: str) -> str:
     """The path `name` of a catch-all request as the page routes read it. A server with the shell and no `[web] path_prefix` has no BoardAddress, so `<board>/items/...`, the address the links carry, is
     served here: `items/...`, the request marked as BoardAddress marks it. Every other path is `name` as it is."""
-    head, _, rest = name.partition("/")
-    if _ui.PREFIX or not f"/{rest}".startswith(_gh.item_page("")) or not enabled() or head != own_name():
+    rest = unprefixed_rest(name)
+    if not rest:
         return name
     request.scope["board_own_address"] = True
+    return rest
+
+
+def unprefixed_rest(name: str) -> str:
+    """`items/...` for the path `<board>/items/...` of this server's board, on a server with the shell and no `[web] path_prefix`; else "" (`unprefixed_item`, and the render cookie's check of the same address)."""
+    head, _, rest = name.partition("/")
+    if _ui.PREFIX or not f"/{rest}".startswith(_gh.item_page("")) or not enabled() or head != own_name():
+        return ""
     return rest
 
 

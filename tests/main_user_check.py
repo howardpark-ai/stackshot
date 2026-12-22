@@ -9,7 +9,7 @@ for each. A defect the owner would meet on the home fails here before it merges.
                  and the Send button sends a picked option with a typed note (the answer is read from the store)
                  the 44 px touch target is read from the stylesheet: the walk reads @media rules at the viewport's width (the pointer feature taken out) and @container rules at the width of the button's own container, and the page is
                  given the removed override and two like it as mutants, which the walk must report at 390 px (MUTANTS)
-  an old item link (`/<board>/items/<id>`) and the canonical `/?item=<board>/<id>` open the item in the panel and set no board chip; with `?board=` asked for, the chip stays
+  an item link (`/<board>/items/<id>`) shows the item's full view and takes an answer there; the older `/?item=<board>/<id>` lands on it; neither sets a board chip, and the chip the person had stays marked
   an old canvas link (`/<board>/canvas/<n>`) lands on `/?board=..&canvas=..`: one frame, sandboxed with scripts only, at the raw address, the page's text shown inside it, no sideways scroll, no script error
   the Closed card  is a link, says the Closed word in Korean, opens the review page (a 200 with a main), with no script error
 
@@ -216,49 +216,48 @@ def one(width: int, scheme: str) -> int:
                     check(f"{gid}: the action could be pressed", False, str(e).splitlines()[0] if str(e) else repr(e)); shot(step)
                 errs.clear()
 
-            # an old-style item link (`/<board>/items/<id>`, as a Slack message, a brain page or a bookmark holds it) opens the item in the `/` shell, and an answer from the panel is taken
+            # an item link (`/<board>/items/<id>`, as a Slack message, a brain page or a bookmark holds it) is the item's one address: the full view, and an answer from that page is taken
             old = f"/{MU.OLD_LINK['board']}/items/{MU.OLD_LINK['gid']}"
+            probe = ("() => ({path: location.pathname, title: (document.querySelector('#brief-page h1') || {}).textContent || '', body: (document.getElementById('brief-page') || {}).innerText || '', "
+                     "full: !!document.querySelector('main.briefpage article.bitem'), marked: [...document.querySelectorAll('nav.bchips a.bchip[aria-current]')].map(e => e.getAttribute('href'))})")
+            pg.goto(env.base + "/", wait_until="load"); pg.wait_for_timeout(600); plain_marks = pg.evaluate(probe)["marked"]      # the chip row of `/` with nothing asked for: what "no chip set" marks
             try:
-                resp = pg.goto(env.base + old, wait_until="load")      # the one 302 is followed by the browser; resp is the page it ended on
-                pg.wait_for_timeout(1200)      # the page's script has opened the panel for `item`
-                at = pg.evaluate("() => ({path: location.pathname, board: new URLSearchParams(location.search).get('board'), item: new URLSearchParams(location.search).get('item'), shown: !document.getElementById('brief').hidden, "
-                                 "title: (document.getElementById('brief-title') || {}).textContent || '', body: (document.getElementById('brief-main') || {}).innerText || ''})")
-                check(f"{old} lands on the shell: / with the item open (the board named in the item) and no board chip set, no per-board page", resp is not None and resp.status == 200 and at["path"] == "/" and at["board"] is None and at["item"] == f"{MU.OLD_LINK['board']}/{MU.OLD_LINK['gid']}", (resp.status if resp else None, at))
-                check(f"{old}: the panel is open and its brief loaded (the item's title, not an error)", at["shown"] and "old link" in at["title"] and len(at["body"]) > 40, at)
+                resp = pg.goto(env.base + old, wait_until="load"); pg.wait_for_timeout(600)
+                at = pg.evaluate(probe)
+                check(f"{old} shows the item's full view at that address and sets no board chip", resp is not None and resp.status == 200 and at["path"] == old and at["full"] and at["marked"] == plain_marks, (resp.status if resp else None, at, plain_marks))
+                check(f"{old}: the view holds the item (its title, not an error)", "old link" in at["title"] and len(at["body"]) > 40, at)
                 check(f"{old}: no script error on the landing", not errs, errs); shot("old-link")
                 sheet_keys = ("brief.box.decide", "item.ask.recommend", "item.ask.stakes", "item.ask.by")
-                check(f"{old}: the sheet's box title and ask labels are Korean (no English)", not english_left(sheet_keys, at["body"]), (english_left(sheet_keys, at["body"]), at["body"][:300]))
+                check(f"{old}: the view's box title and ask labels are Korean (no English)", not english_left(sheet_keys, at["body"]), (english_left(sheet_keys, at["body"]), at["body"][:300]))
                 korean = [HL.KOR["brief.box.decide"], HL.KOR["item.ask.recommend"], HL.KOR["item.ask.stakes"] + ": ", " \u00b7 " + HL.KOR["item.ask.by"] + ": "]
-                check(f"{old}: the sheet shows its Korean box title and ask labels", all(w in at["body"] for w in korean), ([w for w in korean if w not in at["body"]], at["body"][:300]))
-                form = pg.locator("#brief-main form:has(label.acard)").first
+                check(f"{old}: the view shows its Korean box title and ask labels", all(w in at["body"] for w in korean), ([w for w in korean if w not in at["body"]], at["body"][:300]))
+                form = pg.locator("#brief-page form:has(label.acard)").first
                 before = MU.stored(MU.OLD_LINK["gid"])
                 form.locator("label.acard").nth(0).click()
                 with pg.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/answer"), timeout=10000) as ri:
                     form.locator('button.sendbtn[value="answer"]').click()
-                check(f"{old}: the answer from the panel is taken (a 200 with `sent`)", ri.value.status == 200, ri.value.status)
+                check(f"{old}: the answer from the full view is taken (a 200 with `sent`)", ri.value.status == 200, ri.value.status)
                 pg.wait_for_timeout(900)
-                after = pg.evaluate("() => ({path: location.pathname, shown: !document.getElementById('brief').hidden, body: (document.getElementById('brief-main') || {}).innerText || ''})")
-                check(f"{old}: after the answer the page is still the shell's `/` and the panel still loads (a brief or the closed hand-over, never an error page)", after["path"] == "/" and "not found" not in after["body"].lower() and not errlines(), (after, errlines()))
+                after = pg.evaluate(probe)
+                check(f"{old}: after the answer the page is still the item's full view (never an error page)", after["path"] == old and after["full"] and "not found" not in after["body"].lower() and not errlines(), (after, errlines()))
                 check(f"{old}: the item's record is different after the answer", MU.stored(MU.OLD_LINK["gid"]) != before)
                 check(f"{old}: no script error after the answer", not errs, errs)
             except Exception as e:
-                check(f"{old}: the old link opened and was answered", False, str(e).splitlines()[0] if str(e) else repr(e)); shot("old-link")
+                check(f"{old}: the item link opened and was answered", False, str(e).splitlines()[0] if str(e) else repr(e)); shot("old-link")
             errs.clear()
 
-            # the canonical item address (`/?item=<board>/<id>`, what every link stackshot writes): it opens that item and sets no chip; with a chip the person already asked for (`?board=`) the chip stays
+            # the older address `/?item=<board>/<id>`: one hop to the same full view, which marks the chip the person had (the home they came from) and sets none of its own
             canon = f"/?item={MU.OLD_LINK['board']}/{MU.OLD_LINK['gid']}"
-            probe = ("() => ({path: location.pathname, board: new URLSearchParams(location.search).get('board'), item: new URLSearchParams(location.search).get('item'), shown: !document.getElementById('brief').hidden, "
-                     "title: (document.getElementById('brief-title') || {}).textContent || '', marked: [...document.querySelectorAll('nav.bchips a.bchip[aria-current]')].map(e => e.textContent.trim())})")
-            pg.goto(env.base + "/", wait_until="load"); pg.wait_for_timeout(600); plain_marks = pg.evaluate(probe)["marked"]      # the chip row of `/` with nothing asked for: what "no chip set" marks
-            for label, addr, want_board in ((canon, canon, None), (f"{canon} with ?board= already asked for", f"/?board={MU.OLD_LINK['board']}&item={MU.OLD_LINK['board']}/{MU.OLD_LINK['gid']}", MU.OLD_LINK["board"])):
+            for label, had in ((f"{canon} from `/`", "/"), (f"{canon} from a board chip", f"/?board={MU.OLD_LINK['board']}")):
                 try:
-                    resp = pg.goto(env.base + addr, wait_until="load"); pg.wait_for_timeout(1200)
+                    pg.goto(env.base + had, wait_until="load"); pg.wait_for_timeout(600); had_marks = pg.evaluate(probe)["marked"]
+                    resp = pg.goto(env.base + canon, wait_until="load"); pg.wait_for_timeout(600)
                     at = pg.evaluate(probe)
-                    check(f"{label}: opens the item in the panel", resp is not None and resp.status == 200 and at["path"] == "/" and at["item"] == f"{MU.OLD_LINK['board']}/{MU.OLD_LINK['gid']}" and at["shown"] and "old link" in at["title"], (resp.status if resp else None, at))
-                    check(f"{label}: the address names {'no board' if want_board is None else 'the chip the person asked for'} and the chip row marks {'what `/` marks' if want_board is None else 'a different chip than `/` does'}", at["board"] == want_board and (at["marked"] == plain_marks if want_board is None else at["marked"] != plain_marks), (at, plain_marks))
+                    check(f"{label}: lands on the item's full view", resp is not None and resp.status == 200 and at["path"] == old and at["full"] and "old link" in at["title"], (resp.status if resp else None, at))
+                    check(f"{label}: the chip row marks the chip of {had}", at["marked"] == had_marks and (had == "/") == (had_marks == plain_marks), (at, had_marks, plain_marks))
                     check(f"{label}: no script error", not errs, errs)
                 except Exception as e:
-                    check(f"{label}: the canonical item address opened", False, str(e).splitlines()[0] if str(e) else repr(e)); shot("canonical-link")
+                    check(f"{label}: the older item address opened", False, str(e).splitlines()[0] if str(e) else repr(e)); shot("canonical-link")
                 errs.clear()
 
             # an old canvas link (`/<board>/canvas/<n>`, as an item's text or a bookmark holds it) opens the canvas in the `/` shell: the bar and one sandboxed frame that shows the page

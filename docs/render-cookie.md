@@ -37,7 +37,7 @@ stackshot render-cookie revoke <id>
 
 ## What it can open
 
-A request with a read-only cookie is served only for `GET` and `HEAD` of these paths (the board's own `/<name>` address in front of them is allowed): the board home (`/`, `/index.html`, and `/<name>/` itself, drawn in place for this cookie), `/boards`, `/closed`, `/projects`, `/search`, an item's page (`/items/<id>`, `/items/<id>/brief`, `/items/<id>/answer-frame`), a canvas (`/canvas/<n>`, its `/versions/<id>`, `/raw` and `/revision`), and the static files the pages load (the icons, `favicon`, `robots.txt`, `manifest.webmanifest`, `/fonts/...`). The list is `PAGE_VIEWS` in the module.
+A request with a read-only cookie is served only for `GET` and `HEAD` of these paths (the board's own `/<name>` address in front of them is allowed; on a server with no path prefix, in front of `/items/<id>` only): the board home (`/`, `/index.html`, and `/<name>/` itself, drawn in place for this cookie), `/boards`, `/closed`, `/projects`, `/search`, an item's page (`/items/<id>`, `/items/<id>/brief`, `/items/<id>/answer-frame`), a canvas (`/canvas/<n>`, its `/versions/<id>`, `/raw` and `/revision`), and the static files the pages load (the icons, `favicon`, `robots.txt`, `manifest.webmanifest`, `/fonts/...`). The list is `PAGE_VIEWS` in the module.
 
 ## What it can never do
 

@@ -35,6 +35,7 @@ nav.bchips a.bchip:hover{border-color:var(--acc)}nav.bchips a.bchip[aria-current
 header.top .site .btag{margin-left:8px;padding:0 8px;border:1px solid var(--acc);border-radius:10px;color:var(--acc);font-size:12px;font-weight:600;line-height:18px;vertical-align:middle;overflow-wrap:anywhere}
 header.top .hbar:has(.acct-n){padding-right:calc(16px + var(--ico))}header.top .acct-n{overflow-wrap:anywhere}header.top .acct-n,header.top .acct-n a{color:var(--fg)}
 header.top{margin-bottom:12px}main .hcards{margin-top:0}nav.bchips .xp{align-self:center;margin:-8px 0}
+header.top+.pinline{margin-top:-12px}
 """
 
 _BODY_CSS = """

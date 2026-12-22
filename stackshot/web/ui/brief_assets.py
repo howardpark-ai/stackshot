@@ -474,7 +474,7 @@ if(SENDING[k]&&SENDING[k].row)delete SENDING[k];if(D[k]&&!(e.detail&&e.detail.lo
 document.addEventListener('click',function(e){if(e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;var a=e.target.closest&&e.target.closest('a.ir-link'),li=a&&a.closest(ROW);
 var k=li&&keyOf(li);if(!k)return;e.preventDefault();open(k,cur?'step':'click')});
 P.addEventListener('click',function(e){var b=e.target.closest('[data-bact]');if(b){var a=b.getAttribute('data-bact');if(a==='prev')step(-1);else if(a==='next')step(1);else if(a==='close')close();else if(a==='top')$('.bbody',V).scrollTop=0;
-else if(a==='full'&&history.state&&history.state.brief&&!(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)){e.preventDefault();location.replace(b.getAttribute('href'))}return}
+else if(a==='full'&&ownb()&&history.state&&history.state.brief&&!(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)){e.preventDefault();location.replace(b.getAttribute('href'))}return}
 if(e.target.closest('.bnext'))nextOpen()});
 scrim.addEventListener('click',close);
 // the panel's own Back to top floats at the foot of the item's text, above an answer bar stuck there; with no item drawn, or no room above the bar, it is put away
