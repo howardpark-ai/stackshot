@@ -771,14 +771,18 @@ def _own_renames() -> dict[str, str]:
         return {}
 
 
-def roster_build(ents: dict | None = None, pages: dict | None = None, others: dict | None = None, renames: dict | None = None, board: str | None = None, fields: dict | None = None, records: dict | None = None, loose: Any = None) -> Any:
-    """The roster (core/roster.py Roster) of this board from what is on disk, or from the arguments given (the record's entries, the page registry as the pages alone give it, the other boards' roles by board, the other boards' records by board)."""
+def roster_build(ents: dict | None = None, pages: dict | None = None, others: dict | None = None, renames: dict | None = None, board: str | None = None, fields: dict | None = None, records: dict | None = None, table: bool = True) -> Any:
+    """The roster (core/roster.py Roster) of this board from what is on disk, or from the arguments given (the record's entries, the page registry as the pages alone give it, the other boards' roles by board, the other boards' records by board).
+    This board's own agents take board and project from the registry's table (registry/agents.py), the project-less ones too; `table` False builds from the record alone, as a given `ents` does its entries."""
     from stackshot.core import roster as _roster
     from stackshot.registry import agents as _agents
-    if loose is None:
-        loose = _agents.loose() if board is None else ()     # this board's project-less agents; a roster built for another board takes none
+    rows, loose = _agents.laid() if table and board is None else ({}, [])     # a roster built for another board takes neither
+    if ents is None:
+        ents = entries()
+        if rows:
+            ents = _agents.overlay(ents, rows, _agents.unheld(ents, loose))
     from stackshot.projects import projects as _prj      # projects.py imports this module
-    return _roster.build_roster(board or own_board_name(), entries() if ents is None else ents, _prj.registry_raw() if pages is None else pages,
+    return _roster.build_roster(board or own_board_name(), ents, _prj.registry_raw() if pages is None else pages,
                                 _boards.other_roles_by_board() if others is None else others, _own_renames() if renames is None else renames, retired=_retired_words() | {"archived"},
                                 fields=_bf.fields() if fields is None else fields,
                                 other_records=_boards.other_records_by_board() if records is None else records,
@@ -791,7 +795,7 @@ def _roster_sync(now: float | None = None) -> bool:
     from stackshot.registry import agents as _agents
     now = time.time() if now is None else now
     ros = roster_build()
-    _agents.check(_prj.record_path(), lambda f: parse(json.loads(f.read_text(encoding="utf-8"))))      # the registry's agents rows: held against the record, the project-less ones kept for the next build; not waited for
+    _agents.check(_prj.record_path(), lambda f: parse(json.loads(f.read_text(encoding="utf-8"))))      # the registry's agents rows: held against the record and copied for the next build; not waited for
     if not ros.entries and not ros.projects:
         return False
     body = ros.to_json()

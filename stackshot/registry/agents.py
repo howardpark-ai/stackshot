@@ -5,7 +5,8 @@
                            the change from the table's rows to what the records of `found` give; write(conn, plan) makes it in the caller's transaction
     add(conn, name, board), remove(conn, name)
                            the writer of a project-less row (tools/registry_agents_backfill.py --add, --remove)
-    loose()                the project-less agents of this board, as the reader last read them, for the next roster
+    laid()                 (this board's rows, its project-less agents) from the local copy of the table, for the next roster
+    overlay(entries, rows) the record's entries with each agents map made what `rows` place there
     name_of(b)             the name `boards` has for a board, for both writers
     mirror(record, read)   what a board's record save does (projects/projects.py write_atomic): that board's rows are made what its record gives, in one transaction
     check(record, read)    what a publish of the roster does (projects/project_registry.py _roster_sync): that board's rows are read and held against its record
@@ -15,20 +16,24 @@ board holds, or one the record lists on two projects, is left as the table has i
 alone while this one held the row). It never raises and never holds the save longer than WAIT_SECONDS. A name left as it is, and a failure, is one log line and one `registry_agents_mirror` line in the
 access log (core/access_log.py), and `python -m stackshot.tools.registry_agents_backfill --apply` repairs the table.
 
-For an agent on a project the roster and roles files are built from the record, which answers wherever the table differs, since a store copied or pulled without a save leaves the table behind.
-A project-less agent is in no record, so the reader keeps this board's in `<state>/registry-agents.json` and the next roster lists them. It runs beside the publish (never waited for), so a
-publish never waits on the database and a failed read leaves the file as it is. A difference, or a failed read, that two passes in a row find the same is one log line and one
-`registry_agents_check` line.
+The roster and roles files take each agent's board and project from the table; role, front, keeper and surface stay the record's. No build asks the database: the mirror and the reader keep this
+board's rows and project-less agents in `<state>/registry-agents.json`, and a build reads that copy. The record answers alone when there is no copy of this board, when it holds no row on a project,
+when it is older than `[registry_snapshot] max_age_seconds` (the database unreadable that long; 0 turns the copy off), and while it is marked `behind`: a save marks it before it writes the rows, and the mark
+stays after a failed mirror or a name left as it was, until a mirror succeeds or the reader finds the table and the record agree. A store copied or pulled without a save makes no mark, so there the
+table answers until the next save or backfill; the difference is logged. The reader runs beside the publish (never waited for), so a publish never waits on the database. A difference, or a failed
+read, that two passes in a row find the same is one log line and one `registry_agents_check` line.
 """
 from __future__ import annotations
 
 import contextlib
 import dataclasses
+import fcntl
 import json
 import logging
 import os
 import socket
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -36,6 +41,7 @@ from typing import Callable
 from stackshot.core import access_log as _access
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
+from stackshot.core import registry_snapshot as _snapshot
 from stackshot.registry import connect as _connect
 from stackshot.registry import store as _store
 
@@ -44,7 +50,7 @@ log = logging.getLogger("stackshot.registry")
 DATABASE_SECONDS = 2.0      # the longest the mirror waits for a connection, a statement or a lock
 WAIT_SECONDS = 3.0          # the longest a record save waits for the mirror, a stalled socket included
 READ_SECONDS = 10.0         # the longest the reader's connection stays open: after it the socket is cut, so a stalled server never holds the next check
-LOOSE_FILE = "registry-agents.json"
+COPY_FILE = "registry-agents.json"
 REPAIR = "run `python -m stackshot.tools.registry_agents_backfill --apply` to repair the table"
 
 Row = tuple[str, str | None]                 # (board, project)
@@ -71,6 +77,28 @@ class Plan:
 def agents_of(entries: dict) -> list[tuple[str, str]]:
     """(name, project id) of each agent of a project that is not archived, from the record's parsed project entries."""
     return [(n, i) for i, e in entries.items() if e.get("status", "active") != "archived" for n in (e.get("agents") or {})]
+
+
+def overlay(entries: dict, rows: dict[str, str], kept: frozenset[str] = frozenset()) -> dict:
+    """The record's entries with each agents map cut to the agents `rows` place there (name -> project id, of one board) and those `rows` add; a name in `kept` stays where the record has it. An
+    archived entry, or one with no agents map, is as it is: the roster reads the first as gone and takes the second's agents from its page."""
+    out = {}
+    for i, e in entries.items():
+        if "agents" not in e or e.get("status", "active") == "archived":
+            out[i] = e
+            continue
+        agents = {n: a for n, a in e["agents"].items() if rows.get(n) == i or n in kept}
+        agents.update({n: {} for n, project in rows.items() if project == i and n not in agents})
+        out[i] = {**e, "agents": agents}
+    return out
+
+
+def unheld(entries: dict, loose: list[str]) -> frozenset[str]:
+    """The recorded names the table cannot place on a project: one with a project-less row, one listed twice, a padded or empty one."""
+    listed = [n for n, _i in agents_of(entries)]
+    folded = [n.lower() for n in listed]
+    lone = {n.lower() for n in loose}
+    return frozenset(n for n in listed if n.lower() in lone or folded.count(n.lower()) > 1 or n != n.strip() or not n)
 
 
 def plan(found: list[Source], current: dict[str, Row], boards: set[str]) -> Plan:
@@ -244,6 +272,8 @@ def mirror(record: Path, read: Callable[[Path], dict]) -> None:
             why = "this config names no board ([behind_frontdoor] board_name)"
             _report("error", board, "no_board_name", why, f"registry agents not mirrored: {why}")
             return
+        with contextlib.suppress(OSError):
+            _mark(board)                # the record is newer than the copy until the rows are written
         s = dataclasses.replace(s, timeout=min(s.timeout, DATABASE_SECONDS))
         worker = threading.Thread(target=_run, args=(s, board, record, read), name="registry-agents", daemon=True)
         worker.start()
@@ -258,9 +288,18 @@ def _run(s: _connect.Settings, board: str, record: Path, read: Callable[[Path], 
     try:
         with _connect.connect(s) as conn:
             undone = sync_board(conn, board, record, read)
+            before = _text()
+            if not undone and has_table(conn):
+                mine, loose = _of(rows_of(conn), board)
+                if not _keep(board, before, mine, loose, agreed=True):
+                    _mark(board)        # another writer was here: which rows are newer is not known
+            else:
+                _mark(board)
         if undone:
             _report("refused", board, "left", "; ".join(undone), f"registry agents of board {board!r}: {'; '.join(undone)}")
     except Exception as e:      # noqa: BLE001  (the class only: a driver's text can hold the connection string)
+        with contextlib.suppress(OSError):
+            _mark(board)                # a save beside this one may have cleared this save's mark
         _report("error", board, "failed", _store.why(e), f"registry agents mirror of board {board!r} failed ({_store.why(e)}): {REPAIR}")
 
 
@@ -273,34 +312,82 @@ def differences(rows: dict[str, Row], board: str, entries: dict) -> list[str]:
             for n in sorted(held | set(recorded)) if recorded.get(n) != rows.get(n)]
 
 
-def loose() -> list[str]:
-    """The names of this board's project-less agents, from the reader's file; [] without a usable [registry_database], under a config that names no board, or with no file of this board."""
+def _text() -> str:
+    try:
+        return _cfg.state(COPY_FILE).read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return ""
+
+
+def _doc(text: str, board: str | None) -> dict:
+    """The copy `text` holds when it is one of `board`, else {}."""
+    try:
+        doc = json.loads(text)
+        return doc if doc["board"] == board and all(isinstance(n, str) for n in doc["agents"]) else {}
+    except (ValueError, KeyError, TypeError):
+        return {}
+
+
+def laid() -> tuple[dict[str, str], list[str]]:
+    """({name: project id} of this board's rows, the names of its project-less agents) from the copy. The rows are {} wherever the record answers alone (see the head); without a usable
+    [registry_database], or with no copy of this board, both are empty."""
     try:
         if _connect.settings() is None:
-            return []
-        doc = json.loads(_cfg.state(LOOSE_FILE).read_text(encoding="utf-8"))
-        return [n for n in doc["agents"] if isinstance(n, str)] if doc["board"] == own_board() else []
-    except (OSError, ValueError, KeyError, TypeError):
-        return []
+            return {}, []
+        doc = _doc(_text(), own_board())
+        if not doc:
+            return {}, []
+        rows = doc.get("rows")
+        usable = rows and not doc.get("behind") and time.time() - float(doc["saved_at"]) <= _snapshot.max_age()
+        return ({n: i for n, i in rows.items() if isinstance(i, str)} if usable else {}), list(doc["agents"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}, []
 
 
-def _keep(board: str, names: list[str]) -> None:
-    """Make the reader's file say `names` for `board`; a board that never had a project-less agent gets no file."""
-    path = _cfg.state(LOOSE_FILE)
-    body = json.dumps({"board": board, "agents": names})
+@contextlib.contextmanager
+def _locked():
+    """The copy's path, held against another writer: only file work is done under it, never a wait for the database."""
+    path = _cfg.state(COPY_FILE)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.with_name(f".{COPY_FILE}.lock"), "a", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield path
+
+
+def _put(path: Path, doc: dict) -> None:
+    tmp = path.with_name(f".{COPY_FILE}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:
-        old = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        old = ""
-    if old == body or (not old and not names):
-        return
-    tmp = path.with_name(f".{LOOSE_FILE}.{os.getpid()}.tmp")
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(body, encoding="utf-8")
+        tmp.write_text(json.dumps(doc), encoding="utf-8")
         os.replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def _mark(board: str) -> None:
+    """Mark the copy behind the record; the stamp is new each time, so a writer that read before it sees a change."""
+    with _locked() as path:
+        doc = _doc(_text(), board) or {"board": board, "agents": []}
+        _put(path, {**doc, "behind": time.time_ns()})
+
+
+def _of(rows: dict[str, Row], board: str) -> tuple[dict[str, str], list[str]]:
+    """(the rows of `board` on a project, its project-less names)."""
+    return {n: i for n, (b, i) in rows.items() if b == board and i is not None}, sorted(n for n, (b, i) in rows.items() if b == board and i is None)
+
+
+def _keep(board: str, before: str, rows: dict[str, str], loose: list[str], agreed: bool) -> bool:
+    """Write the copy of `board` unless it changed since `before` was read (→ False). `agreed` clears the behind mark. A board with nothing to hold gets no file."""
+    with _locked() as path:
+        if _text() != before:
+            return False
+        old = _doc(before, board)
+        doc = {"board": board, "agents": loose, "rows": rows, "saved_at": time.time()}
+        if not agreed and old.get("behind"):
+            doc["behind"] = old["behind"]
+        same = old and {**old, "saved_at": None} == {**doc, "saved_at": None} and 0 <= doc["saved_at"] - float(old.get("saved_at") or 0) < _snapshot.RESTAMP_SECONDS
+        if not same and (before or rows or loose):
+            _put(path, doc)
+        return True
 
 
 _reader: threading.Thread | None = None
@@ -367,15 +454,21 @@ def _twice(said: _Said, found: list[str], board: str, outcome: str, reason: str)
 def _compare(s: _connect.Settings, board: str, record: Path, read: Callable[[Path], dict]) -> None:
     global _failed
     try:
+        before = _text()                    # a save that writes the copy while this reads wins
         rows = _read_rows(s)
-        if rows is None:
+        if rows is None:                    # below migration 0005: the record answers
+            _keep(board, before, {}, _doc(before, board).get("agents", []), agreed=False)
             return
-        _keep(board, sorted(n for n, (b, i) in rows.items() if b == board and i is None))
+        mine, loose = _of(rows, board)
+        current = _keep(board, before, mine, loose, agreed=False)
+        before = _text()
         try:
             entries = read(record)
         except FileNotFoundError:           # a board that has no record yet records no agent
             entries = {}
         found = differences(rows, board, entries)
+        if current and not found:
+            _keep(board, before, mine, loose, agreed=True)
     except Exception as e:      # noqa: BLE001  (the class only, as in `_run`)
         _twice(_failed, [f"not read ({_store.why(e)})"], board, "error", "failed")
         return
