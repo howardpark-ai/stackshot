@@ -568,11 +568,17 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
         ("github", "issues_letter", toml_str("s")),          # no GitHub mirror: the board writes its items <board name>#N (stored s/<n>.json), not s<n>
     ):
         t = patch(t, sec, key, val)
-    from stackshot.core.config import INSTANCE_KEYS, INSTANCE_TABLES
+    from stackshot.core.config import INSTANCE_DEFAULTS, INSTANCE_KEYS, INSTANCE_TABLES
     example = tomllib.loads(t)
     for sec, key in [(sec, key) for sec in INSTANCE_TABLES for key in example.get(sec, {})] + list(INSTANCE_KEYS):
         if key in example.get(sec, {}):                      # a setting of the server: left unset in the board's file, which would not be read (core/config.py)
             t = comment_out(t, sec, key)
+    for *tables, key in INSTANCE_DEFAULTS:                   # a board takes the instance config's unless its file sets the key: the example's value would count as set
+        table = example
+        for name in tables:
+            table = table.get(name, {})
+        if key in table:
+            t = comment_out(t, ".".join(tables), key)
     t = write_members(t, None, [])                           # the board's people are the members the front door's file lists for it: the example's member names nobody
     door = owner_cfg.get("frontdoor") or {}
     behind = [f"members_file = {toml_str(members_file)}", f"board_name = {toml_str(plan.name)}",

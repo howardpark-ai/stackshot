@@ -11,6 +11,7 @@ reload unit cover the base too, so an edit of the base alone reloads. Secrets st
 
 The tables of INSTANCE_TABLES and the single keys of INSTANCE_KEYS are settings of the server, not of one board: they are written once, in the instance config
 (INSTANCE_CONFIG, the main board's file), and every other board of the instance reads them from there; a copy in its own file is not read, and board-create writes none.
+The keys of INSTANCE_DEFAULTS are different: a board may set one for itself and keeps what it wrote (an empty value included); a board that does not set one takes the instance config's.
 A board is one of the instance's when it reads its members from the same front door members file as the instance config. signature() covers the instance config for a
 board behind a front door.
 
@@ -98,6 +99,12 @@ INSTANCE_TABLES = (                                        # read from the insta
     "consent",               # the days from which the consent rules apply
 )
 INSTANCE_KEYS = (("ui", "locale_dir"), ("router", "command"))      # the same rule for one key of a table whose other keys are the board's own: the language files, the signed-in model call
+INSTANCE_DEFAULTS = (                                      # (table, ..., key): a key a board may set for itself; unset in its file, the instance config's holds
+    ("released", "repos"),
+    ("keywords", "dates", "hour_suffix"), ("keywords", "dates", "weekday_suffix"),
+    ("client", "mockup_hosts"),
+    ("front", "turn_senders"), ("front", "request_item_senders"), ("front", "to_background_senders"),
+)      # [fleet] retired_letters is not one: each board has its own names table and assigns its own letters
 
 class Loaded(dict):
     """A parsed config. On a board of the instance that is not the main one, `instance` is the instance config as read with it (None on the main board and on a board of
@@ -197,6 +204,17 @@ def read(p: Path = PATH) -> Loaded:
         mine.pop(k, None)
         if k in theirs:
             out.setdefault(t, {})[k] = theirs[k]
+    for *tables, k in INSTANCE_DEFAULTS:
+        theirs = main
+        for t in tables:
+            theirs = theirs.get(t) if isinstance(theirs, dict) else None
+        if not isinstance(theirs, dict) or k not in theirs:
+            continue
+        mine = out
+        for t in tables:
+            mine = mine.setdefault(t, {}) if isinstance(mine, dict) else None
+        if isinstance(mine, dict):      # a board's table written as something else stays as written
+            mine.setdefault(k, theirs[k])
     return out
 
 def signature(p: Path | None = None) -> tuple | None:
