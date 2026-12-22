@@ -546,6 +546,44 @@ try:
         fleet(("team-bot-2", "team-bot")); by_alias = ks.issue("team-bot")
         check("a key issued for an old name of a session is not tied to that session", "session" not in ks.entry_for_key(by_alias))
         ks.revoke("team-bot")
+    # a key that stopped stays stopped, whatever later happens to the name
+    THIRD = "00000000-0000-4000-8000-00000000000c"
+    def rows(*spec):      # (permanent id, current name, *old names), in the order the sessions were made
+        out = {i: {"id": i, "name": n, "aliases": list(old), "state": "live", "created": f"2026-01-0{k}T00:00:00Z"} for k, (i, n, *old) in enumerate(spec, 1)}
+        REG.write_text(json.dumps({"schema": 1, "machine": "a", "sessions": out}), encoding="utf-8"); _sr.reset()
+    def fresh():
+        ks.revoke("team-bot"); rows((FIRST, "team-bot")); k = ks.issue("team-bot"); return k, ks.stamp(ks.entry_for_key(k))
+    def dead(k, stamp): return ak.sign_in(k) is None and not ak.still_signed_in("team-bot", stamp) and ks.agent_for_key(k) is None
+    def live(k, stamp): return ak.sign_in(k) is not None and ak.still_signed_in("team-bot", stamp)
+    for MODE in ("observe", "enforce"):
+        set_mode(MODE)
+        key, sid = fresh(); rows((FIRST, "front-2", "team-bot"), (SECOND, "team-bot")); n = n_of(ident.AGENT_REFUSED_EVENT)
+        check("taken: refused at sign-in", ak.sign_in(key) is None)
+        check("taken: the refusal line names the agent", [(r["actor"], r["reason"]) for r in lines(ident.AGENT_REFUSED_EVENT)[n:]] == [("team-bot", "key-unknown")], lines(ident.AGENT_REFUSED_EVENT)[n:])
+        rows((FIRST, "front-2", "team-bot"), (SECOND, "other-2", "team-bot"))
+        check("taken then freed: still refused", dead(key, sid))
+        rows((FIRST, "team-bot"), (SECOND, "other-2"))
+        check("taken then given back, the registry's old names dropped: still refused", dead(key, sid))
+        key, sid = fresh(); rows((FIRST, "front-2", "team-bot"), (SECOND, "other-2", "team-bot"))
+        check("taken and freed with no use of the key in between: refused", dead(key, sid))
+        key, sid = fresh(); rows((FIRST, "team-bot"), (SECOND, "team-bot"))
+        check("a second live session takes the same name: the key issued before it is refused", dead(key, sid))
+        new = ks.issue("team-bot"); new_sid = ks.stamp(ks.entry_for_key(new))
+        check("a key issued while two sessions share the name is the newer session's, and the only one", (ks.entry_for_key(new) or {}).get("session") == SECOND and live(new, new_sid) and dead(key, sid), ks.entry_for_key(new))
+        rows((FIRST, "front-2", "team-bot"), (SECOND, "other-2", "team-bot"))
+        check("and it follows that session through a rename", live(new, new_sid))
+        rows((FIRST, "front-2", "team-bot"), (SECOND, "other-2", "team-bot"), (THIRD, "team-bot"))
+        check("until a later session takes the name", dead(new, new_sid))
+        key, sid = fresh(); rows((FIRST, "team-bot-9", "team-bot"))
+        check("the session renamed, no one else on the name: the key works", live(key, sid))
+        rows((FIRST, "team-bot", "team-bot-9"))
+        check("renamed back: the key works", live(key, sid))
+        rows((SECOND, "other-2", "team-bot"), (FIRST, "team-bot")); ks.revoke("team-bot"); key = ks.issue("team-bot"); sid = ks.stamp(ks.entry_for_key(key))
+        rows((SECOND, "other-2", "team-bot"), (FIRST, "team-bot-9", "team-bot"))
+        check("a session that had the name before the key was issued stops nothing", live(key, sid))
+        rows((SECOND, "team-bot", "other-2"), (FIRST, "team-bot-9", "team-bot"))
+        check("until it takes the name again", dead(key, sid))
+        ks.revoke("team-bot")
 finally:
     REG.unlink(); _sr.reset()
 MODE = ""
