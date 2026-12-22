@@ -84,9 +84,10 @@
 #
 # WHERE THE JOBS RUN. A job of this file runs on GitHub's hosted runners (`ubuntu-latest`) unless a repository variable says otherwise. Each variable holds a JSON list of runner labels and is set by a timer (once a minute) only while the runners it names are online; unset or empty, the job runs hosted.
 # - A pull request: the `measure` shards run on HEAVY_RUNNER, and the light jobs (`shards`, `tool-text`, `single-writer`) on LIGHT_RUNNER.
-# - A merge-queue entry (`merge_group`): `shards` and `measure` run on QUEUE_RUNNER, which names our reserved queue runners while 2 or more of them are free, else it is hosted, so an entry never waits behind pull-request work and never waits for a runner that is not there. (`tool-text` and `single-writer` run on pull requests only; their expression reads QUEUE_RUNNER too, so the three light jobs and the shards read one shape.)
+# - A merge-queue entry (`merge_group`): `changes`, `fast-check`, `shards`, `measure` and `suites` (every job on the required check's path) run on QUEUE_RUNNER, which names our self-hosted queue runners while 2 or more of them are online, busy or idle, else it is hosted. While it names them, an entry's jobs do not wait for a GitHub-hosted runner; when all the queue runners are busy, they wait for a free one. (`tool-text` and `single-writer` run on pull requests only; their expression reads QUEUE_RUNNER too, so the three light jobs and the shards read one shape.)
 # - A pull request from a fork never runs on a self-hosted runner, whatever the variables say (a fork's code never runs on our machines).
-# `proof` and `suites` stay hosted: `suites` is the merge queue's required check (it reports even when no runner is online), and `proof` reads the run list with `gh`.
+# `changes`, `fast-check` and `suites` are hosted on every other event. On an entry they follow QUEUE_RUNNER, as the shards do: a queue entry's jobs then no longer wait for a GitHub-hosted runner, they wait for a free queue runner. Runners that go offline after the run read the variable leave them waiting, as they do the shards.
+# `proof` (main's push only) stays hosted: it reads one run.
 # A step that makes sense only on a hosted runner (it installs what a machine set up by hand would already have) is gated on `runner.environment == 'github-hosted'`, which is true
 # exactly where the job runs on one. CONTRIBUTING.md, "Where CI runs", has the whole account.
 name: tests
@@ -111,7 +112,7 @@ jobs:
   # The fast lane's qualifier (see THE FAST LANE above). It reads the diff and the newest suite map (for which suites read a docs page) and says `fast`; a failure here is no output, which is the full path. It has no condition: every event gets an answer.
   changes:
     name: fast lane qualifier
-    runs-on: ubuntu-latest   # hosted, as `suites` is: it must decide at once, with no self-hosted runner online
+    runs-on: ${{ fromJSON(github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || '["ubuntu-latest"]') }}   # hosted, so it needs no self-hosted runner; a merge-queue entry runs on QUEUE_RUNNER, where it waits for a free queue runner
     timeout-minutes: 10
     permissions:
       contents: read   # the checkout
@@ -164,7 +165,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.fast == 'true' }}
     name: fast-lane checks
-    runs-on: ubuntu-latest   # hosted, as `suites` is (it runs a few suites): it must start at once, behind no pull-request work, and a fork's change never runs on our machines
+    runs-on: ${{ fromJSON(github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || '["ubuntu-latest"]') }}   # it runs a few suites: hosted, so a fork's pull request never runs on our machines; a merge-queue entry runs on QUEUE_RUNNER, where it waits for a free queue runner
     timeout-minutes: 20
     env:
       SUITE_T: 900
@@ -414,11 +415,11 @@ jobs:
     # It is never skipped on a merge_group event: GitHub counts a skipped job as passing, and this is the merge queue's required check (tests/suitemap_scenario.py evaluates this `if` for it).
     needs: [proof, changes, shards, measure, fast-check]
     if: ${{ !cancelled() }}
-    # Runs on GitHub's hosted runners (ubuntu-latest, 2 cores).
-    runs-on: ubuntu-latest   # on an entry and on main it only checks the shards' reports (or says the commit is proven)
-    # 180 min: a short limit once cancelled a passing run (a hosted runner is small and has no slot to wait for).
+    # Runs on GitHub's hosted runners (ubuntu-latest, 2 cores), except for a merge-queue entry, which runs on QUEUE_RUNNER (hosted while it is unset or empty).
+    runs-on: ${{ fromJSON(github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || '["ubuntu-latest"]') }}   # on an entry and on main it only checks the shards' reports (or says the commit is proven)
+    # 180 min: a short limit once cancelled a passing run on a hosted runner, which is small. The limit counts the job's run time, not the wait for a runner (a merge-queue entry may wait for a free queue runner first).
     # Each suite has its own limit (SUITE_T below).
-    timeout-minutes: 180   # a generous limit on a hosted runner (small, no slot to wait for; to be tightened once measured)
+    timeout-minutes: 180   # a generous limit, sized for a run of suites on a small hosted runner (to be tightened once measured); a merge-queue entry's job runs no suite
     env:
       SUITE_T: 900        # seconds one suite gets on a plain run; a hosted runner has 2 cores
       CAIO_IMPL: linux   # as stackshot.service: avoids an io_uring fault on some hosts
