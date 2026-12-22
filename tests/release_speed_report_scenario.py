@@ -17,8 +17,8 @@ creation, check, queue, merge, deploy and main-run times), with HOME pointed int
   7  the empty window: exit 4, one stderr line, the previous record left as it was; GitHub that cannot be read (no gh, a failing gh, an answer that
      is not JSON): the log's stages, a note, exit 4; with --dry-run and with --json too
   8  --json prints the record, --dry-run writes no state, the state file is atomic and holds the previous run's numbers, the next run compares
-  9  the item a flag opens: one `post item-open` call with the marker release_speed:<repo>/<median|flakes>; no flag no call; no item_mover sends
-     none; no item_project is exit 3 with the debt kept; a refusal is exit 3 and the debt is asked for again with the next run's own flag; --no-open sends nothing;
+  9  the item a flag opens: one `post item-open` call with the marker release_speed:<repo>/<median|flakes>; no flag no call; no item_mover files it
+     with no --mover; no item_project is exit 3 with the debt kept; a refusal is exit 3 and the debt is asked for again with the next run's own flag; --no-open sends nothing;
      `item_board`, when set, is passed to the client as `--board` (and shown by a dry run); without it the call is as it always was
   10 the calls to GitHub: the pr list in day slices of 40, the runs in day slices of 100 a page (more than 100 runs in a day are paged), a slice GitHub reports above its
      1000 result cut is halved, and no more than 60 calls are made for the runs
