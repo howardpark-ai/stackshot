@@ -4,7 +4,7 @@
     uv run --extra server python -m stackshot.tools.registry_agents_backfill --apply    inserts, updates and deletes rows of `agents` in one transaction
 
 Run it under the front door's config, the one with the [frontdoor] table, which reaches every other board under [board_create] boards_dir; any other config is refused. A row is an agent that the record of a board lists on a project
-that is not archived: its name, that board (as `boards` names it: [behind_frontdoor] board_name, else `main`, and each other board by its folder) and that project's id. The table follows the
+that is not archived: its name, that board (as `boards` names it: [behind_frontdoor] board_name, else `main`, or another board's folder) and that project's id. The table follows the
 records, so a row no record gives is deleted; a row of a board whose config was not read is left as it is, and a recorded name that differs only in case from such a row is a refusal.
 
 The dry run also builds each board's roster.json and roles.json twice, in memory, in a process under that board's config: once from the records alone, then with each record's agents cut to
@@ -28,10 +28,9 @@ from typing import Any
 from stackshot import paths as _paths
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
-from stackshot.registry.agents import Plan, Row, Source, agents_of, has_table, plan, rows_of, write
+from stackshot.registry.agents import Plan, Row, Source, agents_of, has_table, name_of, plan, rows_of, write
 from stackshot.registry import connect as _connect
 from stackshot.registry import store as _store
-from stackshot.tools.registry_boards_backfill import home_name
 
 VIEW_SECONDS = 300
 
@@ -62,8 +61,7 @@ def sources() -> list[Source]:
         raise Refused("a board cannot be read: " + "; ".join(f"{n}: {why}" for n, why in skipped))
     out = []
     for b in listed:
-        name = home_name(_cfg.CFG) if b.main else b.name
-        out.append(Source(name, str(_cfg.PATH) if b.main else b.config, record_agents(b.store / "project-record.json")))
+        out.append(Source(name_of(b), str(_cfg.PATH) if b.main else b.config, record_agents(b.store / "project-record.json")))
     return out
 
 

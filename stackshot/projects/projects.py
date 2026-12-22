@@ -131,7 +131,7 @@ def write_atomic(path, text: str) -> None:
         try: os.unlink(tmp)
         except FileNotFoundError: pass
     if path == record_path():      # every save of the project record comes through here: the registry's agents rows follow it (registry/agents.py; never raises, bounded)
-        _ra.mirror(lambda: _pr.parse(json.loads(path.read_text(encoding="utf-8"))))
+        _ra.mirror(path, lambda f: _pr.parse(json.loads(f.read_text(encoding="utf-8"))))
 
 
 _HELD = threading.local()

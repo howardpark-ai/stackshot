@@ -46,7 +46,8 @@ PWFILE = T / "registry.password"
 fd = os.open(PWFILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600); os.write(fd, (PASSWORD + "\n").encode()); os.close(fd)
 
 def config_text(store, state, kind):
-    return (f'[paths]\nstore = "{store}"\nstate = "{state}"\n\n[board]\nkind = "{kind}"\n\n[board_create]\nboards_dir = "{BOARDS}"\n\n'
+    repo = pathlib.Path(store).parent        # the cross-board move needs the page paths set
+    return (f'[paths]\nstore = "{store}"\nstate = "{state}"\nrepo = "{repo}"\nbrain = "{repo / "pages"}"\nmarkdown = "{repo / "board.md"}"\nrules = "{repo / "RULES.md"}"\nproject_touch = "{repo / "touch"}"\nsecrets = "{repo / "secrets"}"\n\n[board]\nkind = "{kind}"\n\n[board_create]\nboards_dir = "{BOARDS}"\n\n'
             f'[registry_database]\nhost = "{SOCK}"\nport = {PORT}\npassword_file = "{PWFILE}"\ncache_seconds = 0\n')
 
 HOME_STORE = T / "home-store"
@@ -293,6 +294,53 @@ try:
     record(HOME_STORE, HOME_RECORD); record(dev_store, DEV_RECORD)
     run("--apply")
     kept = rows()
+
+    # ---------------------------------------------------------------- a name that leaves one board after another lists it
+    def move(config, *argv):
+        return subprocess.run([sys.executable, "-m", "stackshot.tools.project", "--board", str(config), "--json", "agent-move", *argv], capture_output=True, text=True, cwd=STACK,
+                              env={**ENV, "STACKSHOT_CONFIG": str(config), "PYTHONPATH": STACK}, timeout=300, stdin=subprocess.DEVNULL)
+
+    def row(name):
+        return [r for r in rows() if r[0].lower() == name]
+
+    named = BOARDS / "dev" / "stackshot.toml"
+    plain = named.read_text(encoding="utf-8")
+    for label, board_name in (("a board that sets board_name", '\n[behind_frontdoor]\nboard_name = "dev"\n'), ("a board named by its folder", "")):
+        named.write_text(plain + board_name, encoding="utf-8")
+        record(HOME_STORE, HOME_RECORD); record(dev_store, DEV_RECORD)
+        run("--apply")
+        done = move(CONFIG, "beta-helper", "--from", BETA, "--to", DEV, "--to-board", str(named))
+        check(f"{label}: agent-move to another board leaves one row, on the target", done.returncode == 0 and row("beta-helper") == [("beta-helper", "dev", DEV)], (done.returncode, done.stderr, rows()))
+        done = move(named, "beta-helper", "--from", DEV, "--to", BETA, "--to-board", str(CONFIG))
+        check(f"{label}: and back to the first board", done.returncode == 0 and row("beta-helper") == [("beta-helper", "main", BETA)], (done.returncode, done.stderr, rows()))
+    named.write_text(plain, encoding="utf-8")
+    save(CONFIG, with_agents(HOME_RECORD, BETA, {"beta-helper": {}, "shared-one": {}}))
+    save(named, with_agents(DEV_RECORD, DEV, {**DEV_RECORD[DEV]["agents"], "Shared-One": {}}))
+    check("a name two boards list stays where it was", row("shared-one") == [("shared-one", "main", BETA)], rows())
+    save(CONFIG, with_agents(HOME_RECORD, BETA, {"beta-helper": {}}, status="archived"))
+    check("when the first board's project is archived the row goes to the other board that lists the name", row("shared-one") == [("Shared-One", "dev", DEV)], rows())
+
+    # one naming rule: the backfill and a record save give a board the same name, where it is not its folder's too
+    named.write_text(plain + '\n[behind_frontdoor]\nboard_name = "elsewhere"\n', encoding="utf-8")
+    record(HOME_STORE, HOME_RECORD); record(dev_store, DEV_RECORD)
+    rc, out, err = run("--apply")
+    check("the backfill names a board by its board_name", rc == 0 and row("dev-main") == [("dev-main", "elsewhere", DEV)], (rc, out, err, rows()))
+    named.write_text(plain, encoding="utf-8")
+    record(HOME_STORE, HOME_RECORD); record(dev_store, DEV_RECORD)
+    run("--apply")
+    kept = rows()
+
+    # ---------------------------------------------------------------- a failed mirror is written down
+    def access_lines(state):
+        return [json.loads(x) for f in sorted((state / "access").glob("*.jsonl")) for x in f.read_text(encoding="utf-8").splitlines()]
+
+    unlisted = T / "unlisted.toml"
+    unlisted.write_text(CONFIG.read_text(encoding="utf-8") + '[behind_frontdoor]\nboard_name = "unlisted"\n', encoding="utf-8")
+    before = len(access_lines(T / "home-state"))
+    save(unlisted, with_agents(HOME_RECORD, BETA, {"beta-helper": {}, "beta-new": {}}))
+    got = [r for r in access_lines(T / "home-state")[before:] if r["event"] == "registry_agents_mirror"]
+    check("a failed mirror leaves a line in the access log", [(r["outcome"], r["board"]) for r in got] == [("error", "unlisted")] and PASSWORD not in json.dumps(got), got)
+    record(HOME_STORE, HOME_RECORD)
 
     # ---------------------------------------------------------------- a save never depends on the database
     def harmless(what, config, lines, word=""):

@@ -131,7 +131,7 @@ STATIC = {      # row id -> [(file, text it must hold)]: the call the probe stan
     "job-alert": [("stackshot/service/job_alert.py", "_boards.listing()")],
     "board-check": [("stackshot/tools/board_check.py", "_boards.readable_in(")],
     "bare-board-id-report": [("stackshot/tools/bare_board_id_report.py", "_boards.listing()")],
-    "registry-agents-backfill": [("stackshot/tools/registry_agents_backfill.py", "_boards.listing()")],
+    "registry-agents-backfill": [("stackshot/tools/registry_agents_backfill.py", "_boards.listing()"), ("stackshot/registry/agents.py", "_boards.listing()")],
     "board-leftover-report": [("stackshot/tools/board_leftover_report.py", "_boards.listing()")],
     "unit-freshness": [("stackshot/tools/unit_freshness.py", "_boards.board_units()")],
     "strip-page-agents": [("stackshot/tools/strip_page_agents.py", "_boards.listing()"), ("stackshot/tools/strip_page_agents.py", "_boards.other_roles(")],
