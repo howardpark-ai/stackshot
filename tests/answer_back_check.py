@@ -126,7 +126,7 @@ try:
         pg.goto(BASE + "/"); pg.goto(BASE + "/items/a3"); h0 = pg.evaluate("history.length")
         pg.evaluate("document.querySelector('form.ianswer input[name=token]').value = 'stale'")
         pg.fill("#atext", "keep this text"); pg.click('button[name="act"][value="answer"]')
-        pg.wait_for_selector("p.aerr:not([hidden])")
+        pg.wait_for_function("() => { const e = document.querySelector('p.aerr'); return !!e && !e.hidden && e.textContent !== 'Sending…' }")
         err, txt, dis = pg.text_content("p.aerr"), pg.input_value("#atext"), pg.evaluate("[...document.querySelectorAll('form.ianswer button')].some(b => b.disabled)")
         check("script: a refused answer shows the server's words inline", err.startswith("Nothing sent: refused: the form's token does not match"), err)
         check("script: …the text stays in the box, the buttons come back, the page and its history are unchanged, nothing written",
@@ -196,11 +196,11 @@ try:
         ctx, pg = tab()
         pg.goto(BASE + "/items/a8")
         pg.evaluate("document.querySelector('form.ianswer input[name=token]').value = 'stale'")
-        pg.click('button[name="act"][value="done"]'); pg.wait_for_selector("p.aerr:not([hidden])")
+        pg.click('button[name="act"][value="done"]'); pg.wait_for_function("() => { const e = document.querySelector('p.aerr'); return !!e && !e.hidden && e.textContent !== 'Sending…' }")
         check("step form: a refused Done on a blank box shows the server's words, and the note arrow is greyed again (Done is back)",
               pg.text_content("p.aerr").startswith("Nothing sent: refused") and sn() == [True, False] and "answers" not in rd(8)["metadata"], (pg.text_content("p.aerr"), sn()))
         pg.fill("#atext", "keep me"); pg.wait_for_timeout(100)
-        pg.click('button[name="act"][value="note"]'); pg.wait_for_selector("p.aerr:not([hidden])")
+        pg.click('button[name="act"][value="note"]'); pg.wait_for_function("() => { const e = document.querySelector('p.aerr'); return !!e && !e.hidden && e.textContent !== 'Sending…' }")
         pg.wait_for_function("!document.querySelector('form.ianswer').hasAttribute('aria-busy')")
         check("step form: a refused note with text keeps the text, puts both buttons back (the arrow enabled), and writes nothing",
               pg.input_value("#atext") == "keep me" and sn() == [False, False] and "answers" not in rd(8)["metadata"] and rd(8)["metadata"].get("state") == "your-step", (pg.input_value("#atext"), sn(), rd(8)["metadata"]))

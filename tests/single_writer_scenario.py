@@ -8,11 +8,11 @@ Covers: an empty list or a list of comments passes; a change to an unlisted file
 the listed file edited by hand (a value the generator does not write) fails, and the output names the file and the command that refreshes it; the source
 changed with the file regenerated passes; the source changed with the file left as it was fails; a PR that does not touch the listed file passes even when the
 file is stale on its own; a listed file deleted, renamed away, or replaced by a rename onto it from a changed file fails; a listed path no generator is
-known for is a configuration error whatever the PR changes; the list's comments, blank lines and surrounding spaces are read; the docs written in parts: a part edited with the page regenerated passes, the page edited by hand fails, a page deleted fails; the real list of this repository
+known for is a configuration error whatever the PR changes; a generator check that cannot run, crashes or times out is not a refusal (exit 2), for the real tools/tool_text.py too; the list's comments, blank lines and surrounding spaces are read; the docs written in parts: a part edited with the page regenerated passes, the page edited by hand fails, a page deleted fails; the real list of this repository
 names only files with a generator and every page written in parts.
 
     tests/run-suite single_writer   (or python3, stdlib only)   → exit 0 / 1"""
-import importlib.util, os, subprocess, sys
+import contextlib, importlib.util, io, os, subprocess, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
@@ -217,6 +217,66 @@ repo = with_fragments()
 os.remove(os.path.join(repo, FILE))
 rc, out = verdict(repo)
 check("the example config deleted fails", rc == 1 and FILE in out and "deleted" in out, (rc, out))
+
+# a generator's check that cannot run is not a verdict: exit 2, and the file is not called edited
+def with_check(body):
+    repo = fresh(LISTED)
+    git(repo, "checkout", "-q", "main"); write(repo, "tools/tool_text.py", body); git(repo, "commit", "-q", "-am", "a check")
+    git(repo, "branch", "-q", "-f", "pr"); git(repo, "checkout", "-q", "pr")
+    write(repo, SNAP, "regenerated\n")
+    return repo
+def unjudged(rc, out):
+    return rc == 2 and "could not judge" in out and "edited, and it is not" not in out
+
+for code in (2, 3, 127):
+    rc, out = verdict(with_check(f"raise SystemExit({code})\n"))
+    check(f"a generator check that exits {code} is not a refusal", unjudged(rc, out), (rc, out))
+rc, out = verdict(with_check("import os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n"))
+check("a generator check that is killed is not a refusal", unjudged(rc, out), (rc, out))
+repo = with_fragments()
+write(repo, LIST, HEADER + SNAP + "\n" + FILE + "\n"); write(repo, "tools/tool_text.py", "raise SystemExit(2)\n")
+write(repo, SNAP, "regenerated\n"); write(repo, FILE, "# by hand\n")
+rc, out = verdict(repo)
+check("a hand edit is still refused beside a file that cannot be judged", rc == 1 and f"{FILE}: edited" in out and f"{SNAP}: edited" not in out, (rc, out))
+repo = fresh(LISTED)
+with open(os.path.join(repo, LIST), "wb") as fh: fh.write(b"\xff\n")
+rc, out = verdict(repo)
+check("a crash of the checker itself is not a refusal", rc == 2, (rc, out))
+
+# the generator runs past its time: the module in-process, with every command but git timing out
+spec = importlib.util.spec_from_file_location("single_writer_t", SCRIPT); swt = importlib.util.module_from_spec(spec); spec.loader.exec_module(swt)
+repo = with_check("")
+git(repo, "add", "-A"); git(repo, "commit", "-q", "-m", "change")
+real_run = subprocess.run
+def slow(cmd, **kw):
+    if cmd[0] == "git": return real_run(cmd, **{**kw, "env": ENV})
+    raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+buf = io.StringIO()
+subprocess.run = slow
+try:
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+        try: rc = swt.main(["--repo", repo, "--base", "main", "--head", "pr"])
+        except BaseException as e: rc = repr(e)
+finally:
+    subprocess.run = real_run
+check("a generator check that times out is not a refusal", unjudged(rc, buf.getvalue()), (rc, buf.getvalue()))
+
+# the real tools/tool_text.py: `check` exits 2, not the 1 of a differing snapshot, when it cannot run (-S: no installed package is importable)
+TT = os.path.join(STACK, "tools", "tool_text.py")
+bare = os.path.join(tmp, "bare"); write(bare, "tools/tool_text.py", open(TT, encoding="utf-8").read())
+def tool_check(**env):
+    r = subprocess.run([sys.executable, "-S", os.path.join(bare, "tools", "tool_text.py"), "check"], env={**ENV, "PATH": os.path.join(bare, "bin"), **env},
+                       cwd=bare, capture_output=True, text=True, timeout=120)
+    return r.returncode, r.stdout + r.stderr
+os.makedirs(os.path.join(bare, "bin"))
+rc, out = tool_check()
+check("tool_text check with no fastmcp and no uv exits 2", rc == 2 and "uv was not found" in out, (rc, out))
+write(bare, "bin/uv", '#!/bin/sh\necho "error: Failed to download a package" >&2\nexit 1\n'); os.chmod(os.path.join(bare, "bin/uv"), 0o755)
+rc, out = tool_check()
+check("tool_text check when uv cannot build the environment exits 2, with uv's words", rc == 2 and "Failed to download" in out, (rc, out))
+write(bare, "stub/fastmcp/__init__.py", "")
+rc, out = tool_check(PYTHONPATH=os.path.join(bare, "stub"))
+check("tool_text check that crashes reading the live text exits 2", rc == 2 and "Traceback" in out, (rc, out))
 
 # the repository's own list: every path has a generator
 spec = importlib.util.spec_from_file_location("single_writer", SCRIPT); sw = importlib.util.module_from_spec(spec); spec.loader.exec_module(sw)

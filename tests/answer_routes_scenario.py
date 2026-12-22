@@ -1560,7 +1560,7 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
 
         # ---- 5. the language
         LOC = T / "locale"
-        (LOC / "ko.json").write_text(json.dumps({"frame.title": "XX-title", "home.send": "XX-send", "frame.signed_out": "XX-signed-out", "js.answer.no_answer": "XX-sending", "frame.sent": "XX-sent"}), encoding="utf-8")
+        (LOC / "ko.json").write_text(json.dumps({"frame.title": "XX-title", "home.send": "XX-send", "frame.signed_out": "XX-signed-out", "js.brief.unsure": "XX-sending", "frame.sent": "XX-sent"}), encoding="utf-8")
         _cfg.CFG["ui"]["locale_dir"] = str(LOC); i18n._WARNED.clear(); i18n._LOADED.clear()
         check("the test locale loaded", i18n.available() == ["en", "ko"], i18n.available())
         rk, pk = frame("a1", "?lang=ko&theme=dark")

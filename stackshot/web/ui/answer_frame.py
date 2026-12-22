@@ -203,7 +203,7 @@ var p=document.createElement('p');p.className='afline';p.textContent=lines[s]||'
 if(s!=='answered'){var q=document.createElement('p');q.className='aflink';var a=document.createElement('a');a.href=A('href');a.target='_blank';a.rel='noopener';a.textContent=lines.link||'';q.appendChild(a);b.appendChild(q)}
 to(s)}
 function finish(ref,res){if(ref!==A('ref')||!form())return;
-if(res.why){lock(false);to('open');say('warn',SST('js.answer.nothing_sent',{why:res.why}));
+if(res.why){lock(false);to('open');say('warn',res.lost?res.why:SST('js.answer.nothing_sent',{why:res.why}));
 refresh().then(function(s){if(s&&s!=='open'&&s!=='signed_out')say('','')});return}
 var m=msgs[res.code]||['warn',''];
 if(quiet.indexOf(res.code)>=0){lock(false);to('open');say(m[0],m[1]);return}
@@ -215,9 +215,9 @@ if(!picked(f)&&!box(f).value.trim())return;
 data.set('act','answer');seq++;say('','');tell({k:'sending',ref:ref,pick:picked(f),note:box(f).value});mine=true;lock(true);to('sending');
 fetch(f.getAttribute('action'),{method:'POST',body:data,credentials:'same-origin',cache:'no-store',headers:{'Accept':'application/json'},signal:ctl?ctl.signal:undefined})
 .then(function(r){return r.text().then(function(t){var j=null;try{j=JSON.parse(t)}catch(e){}if(r.ok&&j&&typeof j.sent==='string')return {code:j.sent};
-t=String(t||'').replace(/\s+/g,' ').trim();return {why:!r.ok&&t&&t.length<400&&!/^</.test(t)?t:SST('js.answer.bad_reply',{what:r.ok?SST('js.answer.unexpected_page'):r.status})}})},
-function(){return {why:SST('js.answer.no_answer')}})
-.then(function(res){clearTimeout(timer);mine=false;tell({k:'done',ref:ref,code:res.code,why:res.why});finish(ref,res)})}
+if(r.status>=500)return {why:SST('js.brief.unsure'),lost:1};
+t=String(t||'').replace(/\s+/g,' ').trim();return {why:!r.ok&&t&&t.length<400&&!/^</.test(t)?t:SST('js.answer.bad_reply',{what:r.ok?SST('js.answer.unexpected_page'):r.status})}})}).catch(function(){return {why:SST('js.brief.unsure'),lost:1}})
+.then(function(res){clearTimeout(timer);mine=false;tell({k:'done',ref:ref,code:res.code,why:res.why,lost:res.lost});finish(ref,res)})}
 document.addEventListener('submit',function(e){var f=e.target;if(f!==form())return;e.preventDefault();if(!busy&&state==='open')send(f,e.submitter)});
 document.addEventListener('input',function(e){if(!M.contains(e.target))return;if(isNote(e.target))grow(e.target);share();post()});
 document.addEventListener('click',function(e){var t=e.target;if(t&&t.matches&&t.matches('form.hanswer input[name=choice]')){share();post()}});

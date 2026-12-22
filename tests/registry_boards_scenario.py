@@ -179,9 +179,9 @@ try:
     check("a second --apply changes nothing", rc == 0 and sql("SELECT count(*) FROM boards")[0][0] == 5 and kinds_roles()[0] == ("Ada", "main", "shared", "owner"), (rc, out, err))
 
     # ---------------------------------------------------------------- 0004
-    prov = provision()
+    prov = provision("--through", "4")
     check("0004 applies after the backfill and the schema is 4", prov.returncode == 0 and version() == 4, (prov.stdout, prov.stderr[-300:]))
-    check("a second --migrate changes nothing", "already current" in provision().stdout)
+    check("a second --migrate changes nothing", "already current" in provision("--through", "4").stdout)
 
     # ---------------------------------------------------------------- the constraints
     def link(member, board, kind, role="member", ord_=9):
@@ -343,7 +343,7 @@ try:
     check("--apply passes once member 2 has one personal board", rc == 0 and "applied" in out, (rc, out, err))
     check("the brains hold their board's kind and role", dict(sql("SELECT name, kind FROM boards")) == {"main": "shared", "ada-home": "personal", "team": "shared", "team-brain": "shared", "guild": "shared", "guild-brain": "shared", "bea-home": "personal"}
           and [r for r in kinds_roles() if r[1] == "team-brain"] == [("Ada", "team-brain", "shared", "owner"), ("Bea", "team-brain", "shared", "member")], kinds_roles())
-    prov = provision()
+    prov = provision("--through", "4")
     check("0004 applies to the real shape", prov.returncode == 0 and version() == 4, (prov.stdout, prov.stderr[-300:]))
     with admin("registry") as c:
         ids = {n: i for i, n in c.execute("SELECT id, name FROM members").fetchall()}
@@ -480,7 +480,7 @@ print(json.dumps(out))
         check(f"{variant}: kinds and roles are the ones expected", want <= set(kinds_roles()), kinds_roles())
         for stage in ("schema 3", "schema 4"):
             if stage == "schema 4":
-                check(f"{variant}: 0004 applies", provision().returncode == 0 and version() == 4)
+                check(f"{variant}: 0004 applies", provision("--through", "4").returncode == 0 and version() == 4)
             before = held()
             for label, changed in (("a second member on main", with_boards(pairs, "Bea", add=("main",))), ("a board no config and no row says the kind of", with_boards(pairs, "Bea", add=("nowhere",)))):
                 said = [write(config, changed) for _who, config in WRITERS]
