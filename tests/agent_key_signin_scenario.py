@@ -429,7 +429,10 @@ for MODE in ("observe", "enforce"):
                     as_path(path, True)
                     ak.load_world = world(**{"home-front": "second"})
                     e = run_tool(name, args)
-                    check(f"{path}: {name}, {label}: refused for an agent of another board", "belongs to another board" in e and not got, (e, got))
+                    if name == "message":
+                        check(f"{path}: {name}, {label}: an agent of another board sends it, as the agent", e == "probe" and got == [({**args, "sender": "home-front"}, "home-front")], (e, got))
+                    else:
+                        check(f"{path}: {name}, {label}: refused for an agent of another board", "belongs to another board" in e and not got, (e, got))
                     ak.load_world = world(**{"home-front": "main"})
                     e = run_tool(name, args)
                     want = {**args, "sender": "home-front"} if name in TAKES else args
