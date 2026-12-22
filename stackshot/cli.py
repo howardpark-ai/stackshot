@@ -525,6 +525,11 @@ def cmd_setup(a: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------- board-create
+SIGNIN_NOTE = ("The new board's pages need a sign-in. Where several boards share one web address, the first board serves the sign-in, not the new one: a member of only the new board is refused there (403), "
+               "and a member of both is sent to sign in again by the new board, which does not accept the first board's session (each board has its own session key). "
+               "If the first board has [auth] ui_open = true, it starts no sign-in at all.")
+
+
 def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str]:
     """(the new board's config text, its RULES.md): the example patched for this board, then the tables of a board behind the front door."""
     inst = owner_cfg.get("instance") or {}
@@ -620,10 +625,12 @@ def cmd_board_create(a: argparse.Namespace) -> int:
         say(f"\nthe board {req.name!r} is made, attached to the existing brain at {plan.brain_url}. Nothing is started and nothing was sent. Next, by hand: put a token of that brain "
             f"(read and write scope, minted with gbrain's token command on the brain's host) in {plan.home / 'secrets' / 'brain.token'} (0600), add the front door entry above to the front door's config, "
             f"install and start {plan.home / ('stackshot-board-' + req.name + '.service')}, and tell each member (the invite mail is the admin's own step).")
+        say(SIGNIN_NOTE)
         return 0
     say(f"\nthe board {req.name!r} is made. Nothing is started and nothing was sent. Next, by hand: add the front door entry above to the front door's config, "
         f"install and start {plan.home / ('stackshot-board-' + req.name + '.service')} and {plan.home / ('stackshot-brain-' + req.name + '.service')}, "
         f"and tell each member (the invite mail is the admin's own step).")
+    say(SIGNIN_NOTE)
     return 0
 
 
