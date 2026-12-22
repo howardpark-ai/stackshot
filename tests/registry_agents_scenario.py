@@ -4,6 +4,9 @@ Only a THROWAWAY Postgres cluster: initdb in a scratch folder, a unix socket in 
 Covers: a dry run below 0005 lists the rows and writes nothing, and --apply is refused there; migration 0005 and its checks (a board `boards` does not hold, a name that differs only in case, a padded name, a project that is no id);
 a dry run, --apply and a second dry run with nothing left to do and no changed cell; an archived project's agents get no row; a moved, a renamed and a removed agent are updated, inserted and deleted, a row of a board that was not read is left;
 --apply is refused, with nothing written, for a board with no `boards` row, a name on two boards, an agent on two projects, a record that cannot be read and a run under another board's config; the registry writer works beside the table.
+A publish of the roster reads the table: a difference or a failed read is one line, and the record answers.
+A project-less agent: --add and --remove write and delete its row, a record save and the backfill keep it, and the next publish lists it. The reader writes a difference once across a failed read, starts once for publishes at once,
+says nothing of a board with no record file and cuts a connection the server stopped answering on.
 
     tests/run-suite registry_agents       -> exit 0 / 1
 Skipped, with the reason printed, where there are no Postgres server binaries (initdb, pg_ctl) or the suite runs as root (Postgres refuses to run as root)."""
@@ -194,14 +197,14 @@ try:
 
     # ---------------------------------------------------------------- the records change
     with admin("registry") as c:
-        c.execute("INSERT INTO agents (name, board) VALUES ('far-main', 'elsewhere')")
+        c.execute("INSERT INTO agents (name, board, project) VALUES ('far-main', 'elsewhere', %s)", (EXTRA,))
     moved = json.loads(json.dumps(HOME_RECORD))
     moved[BETA]["agents"] = {"Alpha-Builder": {"role": "builder"}}
     del moved[ALPHA]["agents"]["alpha-builder"]
     record(HOME_STORE, moved)
     rc, out, err = run("--apply")
     check("a renamed, a moved and a removed agent are written; a row of a board not read is left", rc == 0 and "left as it is, its board was not read: far-main" in out
-          and rows() == sorted([("Alpha-Builder", "main", BETA), ("alpha-main", "main", ALPHA), ("dev-lead", "dev", DEV), ("dev-main", "dev", DEV), ("far-main", "elsewhere", None)]), (rc, out, err, rows()))
+          and rows() == sorted([("Alpha-Builder", "main", BETA), ("alpha-main", "main", ALPHA), ("dev-lead", "dev", DEV), ("dev-main", "dev", DEV), ("far-main", "elsewhere", EXTRA)]), (rc, out, err, rows()))
     record(HOME_STORE, HOME_RECORD)
     rc, out, err = run("--apply")
     check("and back", rc == 0 and [r for r in rows() if r[0] != "far-main"] == FIRST, (rc, out, err, rows()))
@@ -283,7 +286,7 @@ try:
 
     mine = main_rows()
     rc, _took, err = save(dev_config, with_agents(DEV_RECORD, DEV, {"dev-main": {"role": "front"}}))
-    check("another board's save changes its own rows only", rc == 0 and said(err) == [] and main_rows() == mine and ("far-main", "elsewhere", None) in rows()
+    check("another board's save changes its own rows only", rc == 0 and said(err) == [] and main_rows() == mine and ("far-main", "elsewhere", EXTRA) in rows()
           and [r[0] for r in rows() if r[1] == "dev"] == ["dev-main"], (rc, err, rows()))
     kept = rows()
 
@@ -384,6 +387,159 @@ try:
     harmless("a config that names no board", broken, 1, "names no board")
     broken.write_text(text + '[behind_frontdoor]\nboard_name = "unlisted"\n', encoding="utf-8")
     harmless("a board with no `boards` row", broken, 1, "no row in `boards`")
+
+    # ---------------------------------------------------------------- the publish of the roster reads the table
+    PUBLISH = ("import sys\nfrom stackshot.projects import project_registry as pr\nfrom stackshot.registry import agents\n"
+               "for n in range(int(sys.argv[1])):\n    pr._roster_sync()\n    if agents._reader: agents._reader.join(30)\n")
+
+    def publish(config, passes):
+        """The log lines of `passes` publishes, the access-log lines they added and the agents the published roster lists for the board."""
+        before = len(access_lines(T / "home-state"))
+        done = subprocess.run([sys.executable, "-c", PUBLISH, str(passes)], capture_output=True, text=True, cwd=STACK,
+                              env={**ENV, "STACKSHOT_CONFIG": str(config), "PYTHONPATH": STACK}, timeout=120, stdin=subprocess.DEVNULL)
+        check("the publish passes run", done.returncode == 0, done.stderr[-600:])
+        got = [(r["outcome"], r["reason"]) for r in access_lines(T / "home-state")[before:] if r["event"] == "registry_agents_check"]
+        doc = json.loads((T / "home-state" / "roster.json").read_text(encoding="utf-8"))
+        return said(done.stderr), got, sorted(n for n, a in doc["agents"].items() if a["board"] == doc["board"])
+
+    save(CONFIG, HOME_RECORD)
+    mine = ["alpha-builder", "alpha-main", "beta-helper"]
+    lines, got, listed = publish(CONFIG, 3)
+    check("a table that agrees with the record says nothing", (lines, got, listed) == ([], [], mine), (lines, got, listed))
+    with admin("registry") as c:
+        c.execute("DELETE FROM agents WHERE name = 'beta-helper'")
+        c.execute("INSERT INTO agents (name, board, project) VALUES ('stale-ghost', 'main', %s)", (BETA,))
+    lines, got, listed = publish(CONFIG, 1)
+    check("one pass that finds a difference is not written down yet", (lines, got) == ([], []), (lines, got))
+    lines, got, listed = publish(CONFIG, 3)
+    check("a difference two passes find is one line, and the record answers", len(lines) == 1 and "beta-helper: record main/" in lines[0] and "table no row" in lines[0]
+          and "stale-ghost: record does not list it" in lines[0] and got == [("refused", "differs")] and listed == mine, (lines, got, listed))
+    broken.write_text(text.replace(f'host = "{SOCK}"', f'host = "{T / "no-socket"}"'), encoding="utf-8")
+    lines, got, listed = publish(broken, 3)
+    check("an unreadable table is one line, and the roster is published", len(lines) == 1 and "not read (OperationalError)" in lines[0] and got == [("error", "failed")]
+          and listed == mine and PASSWORD not in lines[0], (lines, got, listed))
+    broken.write_text(text.split("[registry_database]")[0] + "[frontdoor]\n", encoding="utf-8")
+    lines, got, listed = publish(broken, 3)
+    check("with no [registry_database] table nothing is read", (lines, got, listed) == ([], [], mine), (lines, got, listed))
+
+    # ---------------------------------------------------------------- a project-less agent
+    broken.write_text(text.replace(f'host = "{SOCK}"', f'host = "{T / "no-socket"}"'), encoding="utf-8")
+    save(CONFIG, HOME_RECORD); run("--apply")
+    before = rows()
+    rc, out, err = run("--add", "loose-one", "--board", "main")
+    check("--add without --apply writes nothing", rc == 0 and "dry run" in out and rows() == before, (rc, out, err))
+    for label, name, on, want in (("a name a record lists", "Beta-Helper", "main", "a record lists"), ("a board with no `boards` row", "loose-one", "nowhere", "no row in `boards`"),
+                                  ("a padded name", " loose", "main", "no agent name")):
+        rc, out, err = run("--add", name, "--board", on, "--apply")
+        check(f"--add refuses {label}", rc == 1 and want in err and rows() == before, (rc, out, err))
+    rc, out, err = run("--add", "loose-one", "--board", "main", "--apply")
+    loose_row = ("loose-one", "main", None)
+    check("--add --apply writes the row with no project", rc == 0 and rows() == sorted([*before, loose_row]), (rc, out, err, rows()))
+    rc, out, err = run("--add", "Loose-One", "--board", "dev", "--apply")
+    check("--add refuses a name that has a row", rc == 1 and "already has a row" in err, (rc, err))
+    rc, out, err = run("--remove", "alpha-main", "--apply")
+    check("--remove refuses the row of an agent on a project", rc == 1 and "no project-less row" in err and ("alpha-main", "main", ALPHA) in rows(), (rc, err))
+
+    lines, got, listed = publish(CONFIG, 3)
+    check("the publish after a read lists the project-less agent, and it is no difference", (lines, got) == ([], []) and listed == sorted([*mine, "loose-one"]), (lines, got, listed))
+    entry = json.loads((T / "home-state" / "roster.json").read_text(encoding="utf-8"))["agents"]["loose-one"]
+    check("it is a background agent on no project", (entry["front"], entry["kind"], entry["projects"]) == (False, "project", []), entry)
+    lines, got, listed = publish(broken, 3)
+    check("a failed read leaves the project-less agent listed", "loose-one" in listed, (lines, got, listed))
+
+    rc, took, err = save(CONFIG, with_agents(HOME_RECORD, BETA, {"beta-helper": {}, "Loose-One": {}}))
+    check("a record save keeps the row, one that lists its name too", rc == 0 and loose_row in rows() and not any(r[0] == "Loose-One" for r in rows()) and "project-less row" in err, (rc, err, rows()))
+    rc, out, err = run("--apply")
+    check("so does the backfill", rc == 0 and "a project-less row holds the name: Loose-One" in out and loose_row in rows(), (rc, out, err, rows()))
+    save(CONFIG, HOME_RECORD)
+    rc, out, err = run("--apply")
+    check("and the backfill of a record that does not list it", rc == 0 and "applied: 0 inserted, 0 updated, 0 deleted" in out and loose_row in rows(), (rc, out, err, rows()))
+
+    rc, out, err = run("--remove", "loose-one", "--apply")
+    lines, got, listed = publish(CONFIG, 3)
+    check("--remove deletes the row and the publish after a read drops the agent", rc == 0 and loose_row not in rows() and listed == mine, (rc, err, lines, listed))
+
+    # ---------------------------------------------------------------- the reader's four faults, one process each
+    READER = """import json, os, pathlib, socket, sys, threading, time
+from stackshot.registry import agents
+T = pathlib.Path(sys.argv[2])
+def pass_(read, record=T / "absent.json"):
+    t = agents.check(record, read)
+    t.join(30)
+    return t.is_alive()
+"""
+
+    def reader(config, body):
+        """(the access-log lines `body` added, what it printed last) from a process of its own under `config`."""
+        before = len(access_lines(T / "home-state"))
+        done = subprocess.run([sys.executable, "-c", READER + body, "-", str(T)], capture_output=True, text=True, cwd=STACK,
+                              env={**ENV, "STACKSHOT_CONFIG": str(config), "PYTHONPATH": STACK}, timeout=120, stdin=subprocess.DEVNULL)
+        check("the reader's process runs", done.returncode == 0, done.stderr[-900:])
+        got = [r["reason"] for r in access_lines(T / "home-state")[before:] if r["event"] == "registry_agents_check"]
+        return got, done.stdout.strip()
+
+    got, _out = reader(CONFIG, """
+def bad(f): raise ValueError("unreadable")
+def empty(f): return {}
+for read in (empty, empty, bad, empty, empty, bad, bad, bad, empty):
+    pass_(read)
+""")
+    check("a failed read between two passes does not write a difference down again", got == ["differs", "failed"], got)
+
+    got, out = reader(CONFIG, """
+made = threading.Thread.__init__
+def slow(self, *a, **k):
+    time.sleep(0.3 if k.get("name") == "registry-agents-check" else 0)
+    made(self, *a, **k)
+gate = threading.Event()
+def held(f): gate.wait(20); return {}
+callers, started = [], []
+callers = [threading.Thread(target=lambda: started.append(agents.check(T / "absent.json", held))) for _ in range(4)]
+threading.Thread.__init__ = slow
+for c in callers: c.start()
+for c in callers: c.join(30)
+gate.set()
+print(sum(t is not None for t in started), len(started))
+""")
+    check("four publishes at once start one reader", out == "1 4", out)
+
+    bare = T / "bare.toml"
+    bare.write_text(text + '[behind_frontdoor]\nboard_name = "bare"\n', encoding="utf-8")
+    got, _out = reader(bare, """
+def read(f): return json.loads(f.read_text())
+pass_(read); pass_(read); pass_(read)
+""")
+    check("a board with no record file and no rows says nothing", got == [], got)
+
+    # a server that answers the sign-in and then stops: a relay that drops everything the server says once a query names the table
+    RELAY = T / "relay"; RELAY.mkdir()
+    stalls = T / "stalls.toml"
+    stalls.write_text(text.replace(f'host = "{SOCK}"', f'host = "{RELAY}"'), encoding="utf-8")
+    got, out = reader(stalls, f"""
+server = socket.socket(socket.AF_UNIX)
+server.bind({str(RELAY / f".s.PGSQL.{PORT}")!r}); server.listen(8)
+def relay(client):
+    up = socket.socket(socket.AF_UNIX); up.connect({str(SOCK / f".s.PGSQL.{PORT}")!r})
+    mute = threading.Event()
+    def pipe(a, b, asks):
+        try:
+            while data := a.recv(65536):
+                if asks and b"agents" in data: mute.set()
+                if asks or not mute.is_set(): b.sendall(data)
+        except OSError:
+            pass
+    threading.Thread(target=pipe, args=(up, client, False), daemon=True).start()
+    pipe(client, up, True)
+def serve():
+    while True:
+        threading.Thread(target=relay, args=(server.accept()[0],), daemon=True).start()
+threading.Thread(target=serve, daemon=True).start()
+agents.READ_SECONDS = 1.0
+def empty(f): return {{}}
+print(pass_(empty), pass_(empty))
+""")
+    check("a connection the server stopped answering on is cut, and the next publish reads again", out == "False False" and got == ["failed"], (got, out))
+    (RELAY / f".s.PGSQL.{PORT}").unlink()
 
     # ---------------------------------------------------------------- the documented way back
     part = (pathlib.Path(STACK) / "docs/front-door/130-the-registry-database.md").read_text(encoding="utf-8")

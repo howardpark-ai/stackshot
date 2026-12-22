@@ -107,6 +107,14 @@ async def main():
             r = await client.get(address, headers={**forged, **extra})
             check(f"the header with {label} holds no line back", r.status_code in (401, 403) and "key-unknown" in [x["reason"] for x in lines()[n:]], (r.status_code, lines()[n:]))
 
+        # a key that stopped working (another session took its name) is held by one board: that board's line names the agent, wherever it stands in the order
+        for b in ("main", "second"):
+            current[0] = b; store = ks.path(); doc = json.loads(store.read_text(encoding="utf-8"))      # `ask` moves `current`
+            doc["keys"][f"{b}-front"]["stopped"] = 1; store.write_text(json.dumps(doc), encoding="utf-8")
+            n = len(lines()); st, who, why = await ask(KEYS[b])
+            check(f"a stopped key of {b} is refused, with a line that names the agent", st == 401 and not who and set(why) == {"key-unknown"} and f"{b}-front" in [x["actor"] for x in lines()[n:]], (st, why, lines()[n:]))
+            doc["keys"][f"{b}-front"].pop("stopped"); store.write_text(json.dumps(doc), encoding="utf-8")
+
         boards.down = {"second"}
         st, _, why = await ask(KEYS["third"])
         check("with another board down, a held key signs in with no line", st == 200 and why == [], (st, why))

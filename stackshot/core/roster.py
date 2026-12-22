@@ -30,6 +30,8 @@ Membership rule (the one project_registry._overlay lays on the page rows, so the
 agent was retired and sits under `former_agents`) gives the project's members alone and each one's front or background flag, and the page's `agents:` line adds nobody and makes nobody front, whoever it names; it is still reported as `page-only` or `front-differs` drift. An entry with no `agents` map,
 and a project with no entry, take the page's agents.
 
+Project-less rule: an agent with a board and no project is in no list above; the caller hands its name in (`loose`) and it gets an entry on this board: background, on no project.
+
 Board-membership rule: the agent the board's record names as its front (`fields["front"]`, core/board_fields.py) is a member of the board whatever the lists say. A record entry that lists agents does not shut it out where a page lists it (it is a member of that project with the page's front flag and keeper mark,
 and the drift line still shows the record's entry lacks it), and with no list naming it anywhere it gets an entry of its own: front, a user agent, on no project.
 
@@ -216,12 +218,12 @@ class _Acc:
 def build_roster(board: str, record: Mapping[str, Mapping[str, Any]], pages: Mapping[str, Mapping[str, Any]],
                  others: Mapping[str, Mapping[str, Mapping[str, Any]]] | None = None,
                  renames: Mapping[str, str] | None = None, retired: Iterable[str] = ("archived",), fields: Mapping[str, str] | None = None,
-                 other_records: Mapping[str, Mapping[str, Mapping[str, Any]]] | None = None) -> Roster:
+                 other_records: Mapping[str, Mapping[str, Mapping[str, Any]]] | None = None, loose: Iterable[str] = ()) -> Roster:
     """The roster of `board` from its project record (`record`: permanent id → entry, as project_registry.entries() holds it), the page registry as the pages alone give it (`pages`: page key → row, with
     `agents`, `back_agents`, and the keeper mark's `role` and `session`; projects.registry_raw()) and the other boards' own roles (`others`: board name → {agent name: roles entry}, boards.py
     other_roles_by_board). The page and the record are merged, the other boards' sessions added: where the record's entry lists agents it alone gives the members and each one's front flag, and the page's differences are reported as drift (see Drift and the membership rule in the module text); elsewhere the page and the record are unioned, and every disagreement is a drift line. `renames` = {old agent name: its name now}: the old name is an
     alias of the new one's entry. `retired` = the status words that leave a project out. `fields` = the board's own named agents (core/board_fields.py), carried as they are. `other_records` = the other boards' project records (board name → {permanent id: entry with `page`, `status` and, where it stores one, `roles`}, boards.py
-    other_records_by_board): with `record` they say which board holds the live record of each top-level project, and so which board each page key answers to (see the page-key rule in the module text), and they give the stored lead and builder of the agents of those boards. Nothing is read from a file, a session list or a clock."""
+    other_records_by_board): with `record` they say which board holds the live record of each top-level project, and so which board each page key answers to (see the page-key rule in the module text), and they give the stored lead and builder of the agents of those boards. `loose` = the board's project-less agents (the registry's `agents` rows with no project): each is a member of this board on no project, unless a list above already names it (in any case of letters). Nothing is read from a file, a session list or a clock."""
     gone = {str(s).casefold() for s in retired}
     record = _bf.lay_front_agent(record, fields or {})   # the front_agent object is the front's row on the project it serves, where that project's map omits it
     named = str((fields or {}).get("front") or "")      # the board's own front agent: a member of this board whichever list names it (see the board-membership rule in the module text)
@@ -316,6 +318,11 @@ def build_roster(board: str, record: Mapping[str, Mapping[str, Any]], pages: Map
 
     if named and named not in acc:                        # the board's record names a front agent no list names: it is a member of the board all the same, on no project yet
         acc[named] = _Acc()
+    have = {n.casefold() for n in acc}
+    for n in loose:                                       # a name a list above holds keeps what that list says of it
+        if n.casefold() not in have:
+            have.add(n.casefold())
+            acc[n] = _Acc()
     entries: dict[str, Entry] = {}
     for n, a in sorted(acc.items()):
         front = any(m.front for m in a.members) or (n == named and not a.members)

@@ -37,6 +37,14 @@ KOR = {
     "age.label.agent": "\ub9c8\uc9c0\ub9c9 \ud65c\ub3d9 {age} \uc804",   # last activity {age} ago
     "age.label.agent_since": "agent\uc5d0 \ub118\uae34 \uc9c0 {age}\uc9f8",   # on agent for {age}
     "age.label.release": "\ub9b4\ub9ac\uc2a4 \ub300\uae30 {age}\uc9f8",   # in the release queue for {age}
+    "age.label.release_deploy_wait": "\uba38\uc9c0 \ud6c4, \ubc30\ud3ec \ub300\uae30 {age}\uc9f8",   # merged, deploy wait {age}
+    "age.label.release_deployed": "\uba38\uc9c0 \ud6c4, \ubc30\ud3ec {age}\uc9f8",   # merged, deployed {age}
+    "age.label.release_deploying": "\uba38\uc9c0 \ud6c4, \ubc30\ud3ec {age}\uc9f8",   # merged, deploying {age}
+    "age.label.release_live_check": "\uba38\uc9c0 \ud6c4, \ud655\uc778 {age}\uc9f8",   # merged, live check {age}
+    "age.label.release_main_tests": "\uba38\uc9c0 \ud6c4, main \ud14c\uc2a4\ud2b8 {age}\uc9f8",   # merged, main tests {age}
+    "age.label.release_merged": "\uba38\uc9c0 \ud6c4 {age}\uc9f8",   # merged {age}
+    "age.label.release_pr_tests": "\uba38\uc9c0 \uc804, PR \ud14c\uc2a4\ud2b8 {age}\uc9f8",   # not merged, PR tests {age}
+    "age.label.release_queue": "\uba38\uc9c0 \uc804, \ub300\uae30\uc5f4 {age}\uc9f8",   # not merged, merge queue {age}
     "age.label.wait": "{age}\uc9f8 \ub300\uae30 \uc911",   # waiting for {age}
     "age.min": "{n}\ubd84 \uc804",   # {n}m ago
     "age.now": "\ubc29\uae08",   # just now

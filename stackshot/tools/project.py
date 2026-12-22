@@ -37,7 +37,7 @@ it refuses (404) an agent the record does not list and (409) a retired project; 
 `restore --undo FILE --apply` command that takes the change back.
 `page-keeper` does the same for sub-pages: a sub-page has no entry of its own, so its mark (`page_keepers`, docs/projects.md) is written on the entry of the project above it, for every page named, in one atomic change of the
 record. It refuses (400) a project's own page (`keeper` moves that mark), a page that has a `keeper:` line of its own, and an agent that is not a sala session; (404) a key that is no page under a project and an agent no
-project lists; (409) a retired project (archived on this board's record; when another board's record holds it live, the refusal names that board: run it there with --board). The new record is read back before it is written: a mark the registry would not read (the page of the entry that holds it is not in the registry, say) refuses the whole call (400),
+project lists; (409) a retired project (archived on this board's record; when another board's record holds it live, the refusal names that board and prints the command: `project.py --board NAME page-keeper ...`). The new record is read back before it is written: a mark the registry would not read (the page of the entry that holds it is not in the registry, say) refuses the whole call (400),
 naming the page and what the registry answers instead. A page that already has the mark asked for changes nothing, and a call that changes nothing writes no file. Nothing is written when any key is refused. `--agent` takes a name; an empty one
 is refused (exit 2): `--hand-back` is the way to hand pages back.
 
@@ -74,6 +74,7 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
 import argparse
 import json
 import os
+import shlex
 import sys
 from pathlib import Path
 
@@ -177,19 +178,40 @@ def _board_word() -> str:
     return f"board {name!r} (config {_cfg.PATH}, " + ("chosen by STACKSHOT_CONFIG" if own else "STACKSHOT_CONFIG is not set: this is the default board, which may not be the board you mean") + ")"
 
 
-def _elsewhere(key: str, flag: str) -> str:
-    """" The key is on board X's live record ..." when another configured board holds it; "" else. Read-only, never raises."""
+def _board_arg(name: str) -> str:
+    """The word --board and --to-board take for the board the roster calls `name`: its folder name where _board_config finds that board's config by it, else the config's path."""
+    from stackshot.core import boards as _b
+    extra = _b.main_state_board()
+    for b in [x for x in _b.listing()[0] if not x.main] + ([extra] if extra else []):
+        if _b.roster_name_of(b, extra) == name:
+            conf = b.config or str(_b.boards_dir().parent / "stackshot.toml")
+            found = _board_config(b.name)
+            return shlex.quote(b.name if found and os.path.realpath(found) == os.path.realpath(conf) else conf)
+    return shlex.quote(name)
+
+
+def _typed(a: argparse.Namespace, board: bool) -> str:
+    """The options given before the verb, each followed by a space, for a printed command: without them a copied dry run writes. --board only when `board` (a message that sets --board itself leaves the given one out)."""
+    words = [w for flag, v in (("--store", a.store), ("--brain", a.brain), ("--state", a.state), ("--board", a.board if board else ""), ("--by", "" if a.by == "cli" else a.by)) if v for w in (flag, v)]
+    words += [flag for flag, on in (("--dry-run", a.dry_run), ("--json", a.json)) if on]
+    return "".join(shlex.quote(w) + " " for w in words)
+
+
+def _elsewhere(key: str, flag: str, a: argparse.Namespace) -> str:
+    """" The key is on board X's live record ..." with the command that reaches it, when another configured board holds it; "" else. Read-only, never raises."""
     from stackshot.core import boards as _b
     try:
         mine = _b.main_name()
         held = sorted(b for b, recs in _b.other_records_by_board().items() if b != mine and any(r.get("page") == key and r.get("status") != "archived" for r in recs.values()))
+        if not held:
+            return ""
+        word = _board_arg(held[0])
     except Exception:
         return ""
-    if not held:
-        return ""
     if flag == "--to-board":          # agent-move's target: STACKSHOT_CONFIG and --board name the source
-        return f" The key is on the live record of board {held[0]!r}: name the target's board with --to-board {held[0]}."
-    return f" The key is on the live record of board {held[0]!r}: run it there with --board {held[0]} (or STACKSHOT_CONFIG set to that board's stackshot.toml)."
+        return f" The key is on the live record of board {held[0]!r}: name the target's board at the end of the same command: `project.py {_typed(a, True)}{a.cmd} ... --to-board {word}`."
+    drop = ", with no --from-board" if a.cmd == "agent-move" else ""
+    return f" The key is on the live record of board {held[0]!r}: run it there as `project.py --board {word} {_typed(a, False)}{a.cmd} ...`{drop} (--board goes before the verb; STACKSHOT_CONFIG set to that board's stackshot.toml does the same)."
 
 
 def _keys_of(a: argparse.Namespace) -> list[tuple[str, str]]:
@@ -223,7 +245,7 @@ def archived_refusal(a: argparse.Namespace) -> str:
         if rec and rec.get("retired"):
             top = str(rec.get("key") or "")
             named = f"{k} belongs to {top}," if top and top != k.strip().strip("/").removesuffix(".md") and "/" in k else f"{k} is"
-            held = _elsewhere(top or k, flag)
+            held = _elsewhere(top or k, flag, a)
             why = f"This board's record of it takes no change.{held}" if held else "An archived project takes no change: reopen it, or name the board whose record is live."
             return f"{named} an ARCHIVED project on {_board_word()}, record {rec.get('id') or '?'}; nothing was written. {why}"
     return ""
@@ -362,7 +384,7 @@ def main(argv: list[str]) -> int:
     except pv.VerbError as e:
         more = ""
         if e.status == 404 and str(e.message).startswith("no project"):
-            more = f" (read {_board_word()}.{_elsewhere(*next(((k, f) for k, f in _keys_of(a) if k), ('', '--board')))})"
+            more = f" (read {_board_word()}.{_elsewhere(*next(((k, f) for k, f in _keys_of(a) if k), ('', '--board')), a)})"
         print(f"project {a.cmd}: [{e.status}] {e.message}{more}", file=sys.stderr)
         return 1
     except ValueError as e:

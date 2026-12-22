@@ -15,7 +15,7 @@ Covers:
   * the Sessions link is on the owner's page and nobody else's.
 
     tests/run-suite sessions_proxy        → exit 0 / 1"""
-import asyncio, datetime, http.server, json, logging, os, pathlib, re, ssl, sys, threading, time
+import asyncio, datetime, http.server, json, logging, os, pathlib, re, socket, ssl, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
@@ -618,11 +618,93 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         check(f"on: / opened by the owner ({label}) is a 302 to /chat", r.status_code == 302 and r.headers["location"] == "/chat" and r.headers.get("cache-control") == "no-store" and not got, (r.status_code, r.headers.get("location")))
     r, got = req("HEAD", "/", ADA, headers=DOC)
     check("on: HEAD / is the same redirect", r.status_code == 302 and r.headers["location"] == "/chat", (r.status_code, r.headers.get("location")))
-    for label, path, who, kw in (("a member who is no owner", "/", BEA, DOC), ("an item link", "/?item=main/1", ADA, DOC), ("a canvas link", "/?canvas=1", ADA, DOC), ("any other query", "/?x=1", ADA, DOC),
-                                 ("the board in the manager's frame", "/", ADA, {**DOC, "sec-fetch-dest": "iframe", "sec-fetch-site": "same-origin"}), ("a script's read", "/", ADA, {"sec-fetch-mode": "cors", "sec-fetch-dest": "empty", "x-sala-shell": "1"}),
-                                 ("a link on the board's own page", "/", ADA, {**DOC, "sec-fetch-site": "same-origin"})):
+    HERE = {**DOC, "sec-fetch-site": "same-origin"}      # a link, back link or redirect on the board's own pages
+    FRAME = {**HERE, "sec-fetch-dest": "iframe"}
+    SCRIPT = {"sec-fetch-mode": "cors", "sec-fetch-dest": "empty", "x-sala-shell": "1"}
+
+    def is_board(label, path, who, kw):
         r, got = req("GET", path, who, headers=kw)
-        check(f"on: {label} gets the board", r.status_code == 200 and "location" not in r.headers and not got, (r.status_code, r.headers.get("location")))
+        check(f"on: {label} gets the board", r.status_code == 200 and "location" not in r.headers and not got, (path, r.status_code, r.headers.get("location")))
+
+    def goes_to(label, path, want, kw):
+        r, got = req("GET", path, ADA, headers=kw)
+        check(f"on: {label}: {path} is a 302 to {want}", r.status_code == 302 and r.headers.get("location") == want and r.headers.get("cache-control") == "no-store" and not got, (r.status_code, r.headers.get("location"), got))
+
+    goes_to("a bare link on the board's own page", "/", "/board", HERE)
+    # the form the manager's /board page reads: its own "?", then the board address from its "?" or "/" on, a "%" written "%25"
+    for path, want in (("/?board=main", "/board??board=main"), ("/?board=main%2Cxyz&x=a%20b", "/board??board=main%252Cxyz&x=a%2520b"), ("/?sent=ok&item=main/1", "/board??sent=ok&item=main/1"), ("/?view=board", "/board")):
+        goes_to("a queried root from a board link", path, want, HERE)
+        goes_to("a queried root opened from outside", path, want, DOC)
+    r, got = req("GET", "/board??board=main", ADA, headers=HERE)
+    check("on: /board keeps the query on its way to the manager", r.status_code == 200 and len(got) == 1 and got[0]["path"] == "/board??board=main", (r.status_code, got))
+    for path in ("/", "/?view=board", "/?board=main"):
+        is_board("a framed load", path, ADA, FRAME)
+    is_board("a queried root from a client that sends no Sec-Fetch headers (it may be a frame)", "/?board=main", ADA, {})
+    is_board("a script's read", "/", ADA, SCRIPT)
+    is_board("a script's queried read", "/?board=main", ADA, SCRIPT)
+    for path in ("/", "/?board=main", "/?view=board"):
+        for kw in (DOC, HERE):
+            is_board("a member with no chat access", path, BEA, kw)
+    r, _ = req("GET", "/board", BEA, headers=HERE)
+    r2, _ = req("GET", r.headers.get("location", ""), BEA, headers=HERE)
+    check("on: a member with no chat access goes /board -> / and stays there", r.headers.get("location") == "/" and r2.status_code == 200 and "location" not in r2.headers, (r.headers.get("location"), r2.status_code, r2.headers.get("location")))
+    r, got = req("GET", "/?board=main", None, headers=HERE)
+    check("on: signed out, a queried root asks for the sign-in that comes back to it", r.status_code == 302 and r.headers.get("location") == "/ui/login?next=%2F%3Fboard%3Dmain" and not got, (r.status_code, r.headers.get("location")))
+
+    # the manager cannot be reached (its machine is off): the board does not depend on it
+    def follow(path, kw):
+        hops = []
+        while len(hops) < 5:
+            r, _ = req("GET", path, ADA, headers=kw)
+            hops.append((path, r.status_code))
+            if r.status_code != 302:
+                return r, hops
+            path = r.headers["location"]
+        return r, hops
+
+    with socket.socket() as dead:      # bound, never listening: every connection to it is refused
+        dead.bind(("127.0.0.1", 0))
+        _cfg.CFG["sessions_proxy"] = {**TABLE, "url": f"https://127.0.0.1:{dead.getsockname()[1]}", "chat_at_root": True}
+        for path, end in (("/board", "/?chat=down"), ("/board??board=main", "/?board=main&chat=down"), ("/board??sent=ok&item=main/1&x=a%2520b", "/?sent=ok&item=main/1&x=a%20b&chat=down"),
+                          ("/", "/?chat=down"), ("/?board=main", "/?board=main&chat=down"), ("/?view=board", "/?chat=down")):
+            for label, kw in (("a board link", HERE), ("a browser with no Sec-Fetch headers", {})):
+                if not kw and path.startswith("/?"):      # such a client is never redirected off a queried root (checked above)
+                    continue
+                if path == "/" and not kw:      # and its bare root opened from outside is the chat
+                    continue
+                r, hops = follow(path, kw)
+                check(f"down: {path} from {label} ends on the board", r.status_code == 200 and hops[-1][0] == end and "text/html" in r.headers.get("content-type", ""), hops)
+        for kw in (HERE, DOC, {}):
+            r, _ = req("GET", "/?chat=down", ADA, headers=kw)
+            check("down: the fallback address is the board and is never redirected again", r.status_code == 200 and "location" not in r.headers, (kw, r.status_code, r.headers.get("location")))
+        for label, kw in (("a script's read", SCRIPT), ("a frame", FRAME)):
+            r, _ = req("GET", "/board", ADA, headers=kw)
+            check(f"down: /board for {label} is still the 502", r.status_code == 502, (r.status_code, r.headers.get("location")))
+        r, _ = req("GET", "/overview", ADA, headers=HERE)
+        check("down: a page that is the manager's own is still the 502", r.status_code == 502, r.status_code)
+        r, _ = req("GET", "/board", None, headers=HERE)
+        check("down: signed out, /board still asks for the sign-in", r.status_code == 302 and r.headers.get("location") == "/ui/login?next=%2Fboard", (r.status_code, r.headers.get("location")))
+        r, _ = req("GET", "/?chat=down", None, headers=HERE)
+        check("down: signed out, the fallback address asks for the sign-in", r.status_code == 302 and r.headers.get("location", "").startswith("/ui/login?next="), (r.status_code, r.headers.get("location")))
+        r, _ = req("GET", "/board", BEA, headers=HERE)
+        check("down: a member with no chat access still goes /board -> /", r.status_code == 302 and r.headers.get("location") == "/", (r.status_code, r.headers.get("location")))
+    _cfg.CFG["sessions_proxy"] = {**TABLE, "chat_at_root": True}
+
+    # the addresses the sala app and board pages use for an item or a canvas: answered at the root exactly as with the switch off
+    OPENS = ("/?item=main/1", "/?board=main&item=main/1", "/?board=main&canvas=1", "/?board=main&canvas=1&v=20260101T000000.000000Z", "/?canvas=1")
+
+    def answers(flag):
+        _cfg.CFG["sessions_proxy"] = {**TABLE, "chat_at_root": flag}
+        out = {}
+        for path in OPENS:
+            for name, kw in (("outside", DOC), ("link", HERE)):
+                r, got = req("GET", path, ADA, headers=kw)
+                out[path, name] = (r.status_code, r.headers.get("location"), bool(got))
+        return out
+
+    off_opens, on_opens = answers(False), answers(True)
+    for key, was in off_opens.items():
+        check(f"on: {key[0]} ({key[1]}) still reaches its item or canvas", on_opens[key] == was and was == (200, None, False), (was, on_opens[key]))
     r, got = req("GET", "/", None, headers=DOC)
     check("on: signed out, / is not sent to /chat", r.headers.get("location") != "/chat" and not got, (r.status_code, r.headers.get("location")))
     setkey("short\n", bump=400)

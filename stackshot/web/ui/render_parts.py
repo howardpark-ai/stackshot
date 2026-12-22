@@ -12,6 +12,12 @@ from stackshot.web.render import font_href
 
 
 _AGE_LABEL = {_home.YOUR_MOVE: "age.label.mine", _home.AGENTS: "age.label.agent_since", RELEASE_LIST: "age.label.release", _home.WAITING: "age.label.wait"}      # what each list's age counts (the string table's keys); Waiting's slot is its end date and the age is its hover, so its label shows only where another member's move has no slot
+# a Queued for release row's words by its release's stage (core/release_stage.py STAGES); "" is a stage that cannot be told
+_RELEASE_AGE_LABEL = {"": "age.label.release",
+                      "pr_tests": "age.label.release_pr_tests", "queue": "age.label.release_queue",
+                      "merged": "age.label.release_merged", "main_tests": "age.label.release_main_tests",
+                      "deploy_wait": "age.label.release_deploy_wait", "deploying": "age.label.release_deploying",
+                      "deployed": "age.label.release_deployed", "live_check": "age.label.release_live_check"}
 
 LIST_ORDER = (_home.YOUR_MOVE, _home.AGENTS, RELEASE_LIST, _home.WAITING)      # the four lists in the order the home page and the project page draw them
 

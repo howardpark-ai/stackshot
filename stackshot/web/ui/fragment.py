@@ -144,8 +144,11 @@ SHELL_SAFE: tuple[tuple[str, str], ...] = (
     ("function reload(){ss(KY,String(window.scrollY||0));location.reload()}", "function reload(){if(!SSI_nav('',1))newer=true}"),
     # the landing page's update (web/landing_live.py): the same
     ("function reload(){location.reload()}", "function reload(){if(!SSI_nav('',1))newer=true}"),
-    # both updates fetch their own page again: the address the fragment was drawn for, as a fragment
+    # a page script that fetches its own page again asks for the address the fragment was drawn for, as a fragment
     ("fetch(location.pathname+location.search,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'text/html'}})", "fetch(SSI_url(),{cache:'no-store',credentials:'same-origin',headers:{'Accept':'text/html','X-Sala-Shell':'1'}})"),
+    # the landing page's update, which asks past the server's read cache once an answer was sent, and the brief's after-answer row refresh
+    ("fetch(location.pathname+location.search,{cache:'no-store',credentials:'same-origin',headers:sent?{'Accept':'text/html','X-Stackshot-Fresh':'1'}:{'Accept':'text/html'}})", "fetch(SSI_url(),{cache:'no-store',credentials:'same-origin',headers:sent?{'Accept':'text/html','X-Stackshot-Fresh':'1','X-Sala-Shell':'1'}:{'Accept':'text/html','X-Sala-Shell':'1'}})"),
+    ("fetch(location.pathname+location.search,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'text/html','X-Stackshot-Fresh':'1'}})", "fetch(SSI_url(),{cache:'no-store',credentials:'same-origin',headers:{'Accept':'text/html','X-Stackshot-Fresh':'1','X-Sala-Shell':'1'}})"),
     # the blocks of the summary panel (machines, runners, audit and projects panels) are the shell's, not in the fragment: a block that is in neither copy is not one to swap (else every update read it as a changed page frame)
     ("var P=K.map(function(k){var o=document.getElementById(k)", "var P=K.filter(function(k){return document.getElementById(k)||D.getElementById(k)}).map(function(k){var o=document.getElementById(k)"),
     # a late answer for a fragment the shell already replaced swaps nothing

@@ -4,7 +4,7 @@ The signal is release.sh's own transient unit, and on a server box that release.
 runs and marks ended as it exits, which counts for 5 minutes after the last write, so a release that died holds nothing for long). A group release has one unit, and one entry, under its first pull request. `release.sh <pr>` (and each release the queue starts) runs `release.sh --run <pr>` as the user unit
 stackshot-release-<pr>.service and it stays until that release ends (a deploy and main's run after it, a failure, a stop): waiting for the update lock,
 for its checks, for the deploy lock, for main's run. So "a release for this PR is started and has not ended" is "that unit is active", one `systemctl
---user list-units` call: no log parsing, no GitHub call. (The queue file, <state>/releases/queue, lists PRs that may not have started yet, so it is not the
+--user list-units` call: no GitHub call. (The queue file, <state>/releases/queue, lists PRs that may not have started yet, so it is not the
 signal; a PR that is only listed there has no unit and stays where it was.) The units are release.sh's for this repository, so a pull request of another
 repository with the same number does not count: an anchor names its repository, and only this checkout's counts (own_repo).
 
@@ -14,7 +14,8 @@ An item is linked to a pull request three ways, any one is enough (Board.queued_
   3. an open step's words (next or checklist) that link the PR's URL or say "PR #N" / "PR N" / "pull request #N", or the status line of an open step (its work line) that does. Done and dropped steps and the description do not count: they say what was, not what is next.
 So a builder's step "release [PR #12](…)" puts its item in the section while PR #12's release runs, with no anchor needed.
 
-A card's age there counts from when its release started (Board.release_started): the unit's ActiveEnterTimestamp (one `systemctl --user show` call over the active units) or, for a release another box told this one, when that
+A card there says the stage its release is in and the time in that stage (Board.release_stage; core/release_stage.py reads it from the release's log). Where the log does not say, the card says it is in the release queue and counts from
+when its release started: the unit's ActiveEnterTimestamp (one `systemctl --user show` call over the active units) or, for a release another box told this one, when that
 box first told it (core/release_running.py started()); an item linked to several running releases counts from the earliest; a start that cannot be read leaves the card with the item's own age, as before.
 
 Read once per page render (Board.queued_release_ids); an answer that cannot be had (no systemctl, no user bus, a timeout) is "nothing queued" from the units here, and what a release box told this box is read
@@ -23,11 +24,13 @@ from __future__ import annotations
 
 import re
 import subprocess
+import time
 from pathlib import Path
 
 from stackshot import paths as _paths
 from stackshot.core import config as _cfg
 from stackshot.core import release_running as _told   # the releases another box says it runs
+from stackshot.core import release_stage as _rs       # the stage a release is in, from its log
 from stackshot.model import step_proof as _sp   # a step's stored proof ("pr_released owner/repo#n") and the kinds of event it names
 from stackshot.model import steps as _steps     # the checklist behind an item's next: which steps are open
 
@@ -112,9 +115,17 @@ def pr_of(url: str) -> int:
     return int(m.group(2))
 
 
-def queued_starts(scoped: dict[str, list[str]], rows: list[dict] | None = None) -> dict[str, float]:
-    """The items linked to a pull request whose release is in the queue, by id, each with when its release started: the earliest start of the pull requests it is linked to (epoch seconds, 0 when none is known). `scoped`: item id → the anchor
-    URLs scoped to it (Board.scoped_urls); `rows`: the open items, whose open steps link a pull request too (step_prs). Two systemctl reads (the units, then their start times, the second only when a unit runs); the steps are read only when some release is running."""
+def stage_of(n: int, started: float, now: float) -> _rs.Stage:
+    """The stage of the running release of PR `n` and since when, from the end of its log; key "" with when the release started if the log does not say."""
+    from stackshot.audit import busy_hold as _bh      # at the call: it reads the log release.sh keeps, or what a release box told this one
+    log = _bh.release_log(n)
+    return (_rs.stage_of_log(log[1], now) if log else None) or _rs.Stage("", started)
+
+
+def queued_stages(scoped: dict[str, list[str]], rows: list[dict] | None = None) -> dict[str, _rs.Stage]:
+    """The items linked to a pull request whose release is in the queue, by id, each with its release's stage (release_stage.Stage). `scoped`: item id → the anchor URLs scoped to it (Board.scoped_urls); `rows`: the open items, whose open
+    steps link a pull request too (step_prs). An item linked to several running releases shows the one least far along; if any of them cannot be told, the stage is "" and its time is the earliest of their starts (0 when none is known).
+    Two systemctl reads (the units, then their start times, the second only when a unit runs); the steps and logs are read only when some release is running."""
     starts = release_starts()
     prs = set(starts)
     if not prs:
@@ -124,12 +135,21 @@ def queued_starts(scoped: dict[str, list[str]], rows: list[dict] | None = None) 
     for r in rows or []:
         if r.get("status") != "completed" and str(r.get("gid")) not in out and (ns := step_prs(r.get("metadata"), loose=True) & prs):
             out[str(r["gid"])] = ns
-    return {g: min((starts[n] for n in ns if starts[n]), default=0.0) for g, ns in out.items()}
+    now = time.time()
+    each = {n: stage_of(n, starts[n], now) for n in set().union(*out.values())}
+
+    def one(ns: set[int]) -> _rs.Stage:
+        got = [each[n] for n in ns]
+        if all(s.key for s in got):
+            return min(got, key=lambda s: (_rs.STAGES.index(s.key), s.since))
+        return _rs.Stage("", min((starts[n] for n in ns if starts[n]), default=0.0))
+
+    return {g: one(ns) for g, ns in out.items()}
 
 
 def queued_items(scoped: dict[str, list[str]], rows: list[dict] | None = None) -> set[str]:
-    """The ids of the items linked to a pull request whose release is in the queue (queued_starts without the times)."""
-    return set(queued_starts(scoped, rows))
+    """The ids of the items linked to a pull request whose release is in the queue (queued_stages without the stages)."""
+    return set(queued_stages(scoped, rows))
 
 
 def step_prs(meta: dict | None, keeper: str = "", loose: bool = False) -> set[int]:

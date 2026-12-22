@@ -13,7 +13,7 @@ no other: a board the person is not on is never asked and never named. Each is t
 The board this server serves is read in-process. Every other board is read as the front door reads for a caller: `GET /frontdoor/home-rows` (routes/door_home.py) with the front door's credential for that
 board and the member's signed identity, built by the one function that builds a front door call's headers (`frontdoor.backend.Backends.http_headers`). The board checks both and the membership, so a read for
 the person shows nothing of a board whose file does not list them, whatever this server holds. All boards are read at once; a failure of one is its state and never the others'. An answer, a failure
-included, is kept CACHE_SECONDS per (member, board) so a page load does not ask again at once. A board that cannot be reached (slow, closed, error) comes back with the `data` of its last good read for this person,
+included, is kept CACHE_SECONDS per (member, board) so a page load does not ask again at once; an answer recorded here drops every kept read (`drop`), and a page that has sent one, to this or another board, asks past them (`fresh`). A board that cannot be reached (slow, closed, error) comes back with the `data` of its last good read for this person,
 page and language, when this process holds one; a refusal (refused, away) drops it. Nothing printed or logged holds a header, a token, a url or a secret: a failure is logged by the board's id and
 the exception's class."""
 from __future__ import annotations
@@ -57,10 +57,19 @@ class Read:
 
 
 _last: dict[tuple[str, str, int, str], dict[str, Any]] = {}      # (address, board, page, language): the data of the last good read
+_gen = 0      # moved by drop()
+
+
+def drop() -> None:
+    """An answer was recorded: no read kept, or begun, before this moment is served again. The last good reads stay, for a board that cannot be reached."""
+    global _gen
+    _gen += 1
+    _cache.clear()
+    _rows.clear()
 
 
 def clear() -> None:
-    _cache.clear()
+    drop()
     _last.clear()
 
 
@@ -128,8 +137,8 @@ def _slow(bid: str, lang: str | None, t0: float) -> None:
     log.warning("home rows of board %s: slow (language %s, %.2f s)", bid, lang or _i18n.current(), time.monotonic() - t0)
 
 
-async def read_all(address: str, only: frozenset[str] | None = None, page: int = 1) -> list[Read]:
-    """The reads of every board the members file lists for `address`, in the file's order (see the module). `only` (board ids) narrows it to the page's scope: a board of the person's that is not in it is not asked. `page` is the page of each board's Last 14 days rows (home_rows.CLOSED_ROWS to a page)."""
+async def read_all(address: str, only: frozenset[str] | None = None, page: int = 1, fresh: bool = False) -> list[Read]:
+    """The reads of every board the members file lists for `address`, in the file's order (see the module). `only` (board ids) narrows it to the page's scope: a board of the person's that is not in it is not asked. `page` is the page of each board's Last 14 days rows (home_rows.CLOSED_ROWS to a page). `fresh` asks every board, whatever is kept."""
     boards = tuple(b for b in (_members.board_ids_of(address) or ()) if only is None or b[0] in only)
     member = _members.member_key_of(address)
     own = _door.settings().board
@@ -138,10 +147,13 @@ async def read_all(address: str, only: frozenset[str] | None = None, page: int =
 
     async def one(bid: str, name: str) -> Read:
         key = (member, bid, page, lang)
-        have = _cache.get(key)
+        have = None if fresh else _cache.get(key)
         if have and now - have[0] < CACHE_SECONDS:
             return Read(bid, name, have[1].state, have[1].data)
+        gen = _gen
         got = _with_last(address, await _one(bid, name, address, member, own, page, lang), page, lang)
+        if gen != _gen:
+            return got
         _cache[key] = (time.monotonic(), got)
         while len(_cache) > CACHE_MAX:
             _cache.pop(min(_cache, key=lambda k: _cache[k][0]))

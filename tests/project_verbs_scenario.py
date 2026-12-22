@@ -668,7 +668,9 @@ def part_project_verbs():
     page("projects/delta/kid.md", "type: note\ntitle: Kid"); p.cmd_registry(quiet=True)
     pv.agent_add(D, "home-delta-f", True, "x", io=IO); pv.agent_add(A, "home-alpha-x", False, "x", io=IO)
     pv.archive(D, by="home-sparrow", io=IO); rb = recsha()
-    boards = T / "boards"
+    home = os.environ.get("HOME"); os.environ["HOME"] = str(T / "home")          # --board NAME is looked up under ~/.config/stackshot/boards
+    default_boards = T / "home/.config/stackshot/boards"; boards = default_boards
+    toml_of = lambda d: f'[paths]\nstore = "{d}/store"\nstate = "{d}/state"\n\n[behind_frontdoor]\nboard_name = "side-board"\n'
     def with_boards(t):
         t = re.sub(r"(?m)^boards_dir = .*\n", "", t)
         line = f'[board_create]\nboards_dir = "{boards}"\n'
@@ -691,7 +693,7 @@ def part_project_verbs():
         ok, seen = refused(flag, verb, "reopen it")
         check(f"cli: {verb[0]} naming a sub-page of a project archived everywhere is refused and writes nothing", ok, seen)
     other = boards / "side-board"; (other / "store").mkdir(parents=True)
-    (other / "stackshot.toml").write_text(f'[paths]\nstore = "{other}/store"\nstate = "{other}/state"\n\n[behind_frontdoor]\nboard_name = "side-board"\n', encoding="utf-8")
+    (other / "stackshot.toml").write_text(toml_of(other), encoding="utf-8")
     (other / "store/project-record.json").write_text(json.dumps({"projects": {"prj_side": {"page": "projects/delta", "status": "active"}}}), encoding="utf-8")
     for verb in (KID, ADD, ("agent-add", "projects/delta", "home-delta-cli", "--back", "--mandate", "x")):
         rc, out, err = tool_cfg(with_boards, "stackshot/tools/project.py", *verb)
@@ -700,6 +702,45 @@ def part_project_verbs():
     for flag, verb in OTHERS:
         ok, seen = refused(flag, verb, f"{flag} side-board")
         check(f"cli: {verb[0]} naming a sub-page while another board holds the project live: refused, names that board and {flag}", ok and "reopen" not in seen[2], seen)
+    # the command the refusal prints, read back by the tool's own parser and board lookup: "..." stands for the words after the verb; a bare flag is what a reader appends to the command
+    from stackshot.tools import project as cli
+    def printed(flag, verb, err, typed=()):          # `typed`: the words the user wrote before the verb
+        cmd = re.search(r"`project\.py ([^`]*)`", err)
+        if cmd:
+            words = [w for part in shlex.split(cmd[1]) for w in (verb[1:] if part == "..." else (part,))]
+        else:
+            words = [*verb, flag, re.search(flag + r" ([\w./-]*[\w/-])", err)[1]]
+        try:
+            a = cli._parser().parse_args(words)
+        except SystemExit:
+            return False, ("does not parse", words)
+        named = a.to_board if flag == "--to-board" else a.board
+        found = cli._board_config(named)
+        return bool(found) and pathlib.Path(found).resolve() == (held / "stackshot.toml").resolve() and a.cmd == verb[0], (named, found, words)
+    def check_printed(where):
+        for flag, verb in [("--board", KID), ("--board", ADD), *OTHERS]:
+            rc, out, err = tool_cfg(with_boards, "stackshot/tools/project.py", *verb)
+            record.write_bytes(kept)
+            ok, seen = printed(flag, verb, err)
+            check(f"cli: the command {verb[0]}'s refusal prints runs as written, {where}", rc == 1 and ok, (seen, err[:500]))
+    held = other; check_printed("a board folder named as the board")
+    mine = str(T / "other.toml")          # the config tool_cfg runs under: the board the user read, named by --board as the user might
+    TYPED = ("--store", f"{tmp}/store", "--brain", f"{tmp}/brain", "--state", f"{tmp}/state", "--board", mine, "--dry-run", "--json", "--by", "home sparrow")
+    for flag, verb in [("--board", KID[:-1]), ("--to-board", OTHERS[-1][1])]:          # KID without --apply: --dry-run refuses it
+        rc, out, err = tool_cfg(with_boards, "stackshot/tools/project.py", *TYPED, *verb)
+        record.write_bytes(kept)
+        cmd = re.search(r"`project\.py ([^`]*)`", err)
+        words = [w for part in shlex.split(cmd[1]) for w in (verb[1:] if part == "..." else (part,))] if cmd else []
+        a = cli._parser().parse_args(words) if words else None
+        check(f"cli: {verb[0]}'s printed command keeps what the user typed before the verb", rc == 1 and a is not None and (a.dry_run, a.json, a.by, a.store, a.brain, a.state) == (True, True, "home sparrow", f"{tmp}/store", f"{tmp}/brain", f"{tmp}/state"), (words, err[:600]))
+        named = [words[i + 1] for i, w in enumerate(words) if w == "--board"]
+        check(f"cli: {verb[0]}'s printed command " + ("keeps the user's --board, which names the source" if flag == "--to-board" else "sets --board itself and drops the user's"),
+              named == ([mine] if flag == "--to-board" else ["side-board"]), (words, err[:600]))
+    held = other.rename(boards / "side-dir"); (held / "stackshot.toml").write_text(toml_of(held), encoding="utf-8")
+    check_printed("a board folder named otherwise than the board")
+    boards = held.parent.rename(T / "boards elsewhere"); held = boards / "side-dir"; (held / "stackshot.toml").write_text(toml_of(held), encoding="utf-8")
+    check_printed("a boards folder --board does not look in by name")
+    boards = boards.rename(default_boards); held = (boards / "side-dir").rename(boards / "side-board"); (held / "stackshot.toml").write_text(toml_of(held), encoding="utf-8"); other = held
     # a finished sub-page is not an archived project: its own status word says nothing about the project above it
     page("projects/delta/done.md", "type: note\ntitle: Done\nstatus: done"); p.cmd_registry(quiet=True); rb = recsha()
     DONE = ("page-keeper", "projects/delta/done", "--agent", "home-sparrow-main", "--apply")
@@ -715,6 +756,7 @@ def part_project_verbs():
         check(f"cli: {verb[0]} on a finished sub-page of an active project is refused as a sub-page, not as an archived project", rc == 1 and "ARCHIVED" not in err and "retired" not in err, (rc, out[:300], err[:500]))
     rc, out, err = tool_cfg(with_boards, "stackshot/tools/project.py", *KID)
     check("cli: page-keeper on a sub-page of an active project marks it", rc == 0 and ents()[D].get("page_keepers", {}).get("projects/delta/kid") == "home-sparrow-main", (rc, out[:300], err[:500]))
+    os.environ["HOME"] = home
     return ran, fails
 
 

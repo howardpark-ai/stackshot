@@ -44,6 +44,7 @@ import fcntl
 import json
 import os
 import re
+import shlex
 import secrets
 import subprocess
 import sys
@@ -1566,6 +1567,11 @@ def _record_agents(store: Path | None, pid: str) -> dict | None:
         return None
 
 
+def _hand(config: str, *args: str) -> str:
+    """An agent-retire to run by hand on the board of `config`, as a shell reads it."""
+    return shlex.join(["project.py", "--board", config, "agent-retire", *args])
+
+
 @contextlib.contextmanager
 def _move_lock() -> Any:
     """One move of an agent off this board at a time (`<state>/agent-move.lock`, never waited for: a second move is refused 409). It is held across both boards' writes; the record locks are held only by each write, one board at a time,
@@ -1683,7 +1689,7 @@ def agent_move(project: str, name: str, to_project: str, *, to_config: str = "",
             except Exception as ux:  # noqa: BLE001
                 uwhy = ux.message if isinstance(ux, VerbError) else f"{type(ux).__name__}: {str(ux)[:200]}"
                 raise VerbError(502, f"{src['name']} is listed on BOTH boards: the target {to_where['key']} was written, the source {src['key']} was not changed ({why}), and taking the target's add off failed ({uwhy}); "
-                                     f"finish by hand: `project.py --board {to_config or own_cfg} agent-retire {to_where['key'] or to_project} {src['name']} --no-archive` (undo) or `project.py agent-retire {src['key']} {src['name']}` (complete the move)") from None
+                                     f"finish by hand: `{_hand(to_config or own_cfg, to_where['key'] or to_project, src['name'], '--no-archive')}` (undo) or `{_hand(own_cfg, src['key'], src['name'])}` (complete the move)") from None
             raise VerbError(failure.status if isinstance(failure, VerbError) else 500, f"{why}; {MOVE_UNDO_WORDS}: nothing changed on either board") from None
     tstore = _boards.store_of_config(to_config) if not local else _cfg.path("paths", "store")
     tag, sag = _record_agents(tstore, to_where["project"]) or {}, _record_agents(_cfg.path("paths", "store"), src["pid"]) or {}
