@@ -2,6 +2,7 @@
 import json, os, re, stat, subprocess, threading, time
 from datetime import datetime, timezone
 from .core import Hub, Transient, _anc, _cfg, _events, _merges, _ts, guarded_loop, log, now_iso, now_iso_at
+from stackshot.core import check_runs as _runs
 from stackshot.core import ghbudget as _gb   # the host's one hourly ledger of GitHub calls, shared with the stackshot server (a locked file under <state>/github)
 
 GHPOLL = 60   # s; conditional GETs — a 304 does not count against the API budget
@@ -539,6 +540,11 @@ def run(hub: Hub):
         if not runs or any(x.get("status") != "completed" for x in runs):      # still running: wait for the whole set
             if c["key"] is None: c["pending"] = True      # first sight with CI still running: nothing is seeded, so the first finished result is reported, not swallowed as a seed
             return
+        def workflow_runs():
+            try: return gh(f"/repos/{repo}/actions/runs?head_sha={c['sha']}&per_page=100").get("workflow_runs")
+            except Exception as e:      # not read: no row is taken as replaced across suites, so no failure is hidden
+                log.warning("workflow runs of %s@%s not read: %s", repo, c["sha"][:7], e); return None
+        runs = _runs.newest(runs, workflow_runs)      # a run that a newer run of the same check replaced is no failure
         bad = sorted(x["name"] for x in runs if x.get("conclusion") in FAIL)
         canc = sum(1 for x in runs if x.get("conclusion") == "cancelled")
         key = (c["sha"], tuple(bad))
