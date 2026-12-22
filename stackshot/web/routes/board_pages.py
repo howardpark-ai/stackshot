@@ -477,7 +477,7 @@ async def site_file(request: Request):
 
 
 async def _root(request: Request):
-    # the sala app's cold start goes to its chat page (web/app_root_session.py chat_start); with [sessions_proxy] chat_at_root an owner's plain visit does too (sessions_proxy.chat_first); every other request is the root as ever
+    # the sala app's cold start goes to its chat page (web/app_root_session.py chat_start); with [sessions_proxy] chat_at_root an owner's browser is sent off the board home too (sessions_proxy.chat_first); every other request is the root as ever
     return _app_root_session.chat_start(request) or await _sessions_proxy.chat_first(request) or await _my_boards.root(request)
 
 
