@@ -661,6 +661,7 @@ def part_project_verbs():
 
     # ---- 13. a sub-page is read as the project the verb writes: an ARCHIVED one is refused by name, with the board read and the board that holds it live
     page("projects/delta/kid.md", "type: note\ntitle: Kid"); p.cmd_registry(quiet=True)
+    pv.agent_add(D, "home-delta-f", True, "x", io=IO); pv.agent_add(A, "home-alpha-x", False, "x", io=IO)
     pv.archive(D, by="home-sparrow", io=IO); rb = recsha()
     boards = T / "boards"
     def with_boards(t):
@@ -673,6 +674,17 @@ def part_project_verbs():
         rc, out, err = tool_cfg(with_boards, "stackshot/tools/project.py", *verb)
         check(f"cli: {verb[0]} on a sub-page of a project archived everywhere is refused, names the project and the board read, writes nothing",
               rc == 1 and "projects/delta/kid belongs to projects/delta, an ARCHIVED project on board " in err and "reopen it" in err and recsha() == rb, (rc, out[:300], err[:500]))
+    record = T / "store/project-record.json"; kept = record.read_bytes()
+    OTHERS = [("--board", ("agent-mandate", "projects/delta/kid", "home-delta-f", "--mandate", "y")), ("--board", ("agent-background", "projects/delta/kid", "home-delta-f")),
+              ("--board", ("language", "projects/delta/kid", "ko")), ("--to-board", ("agent-move", "home-alpha-x", "--from", "projects/alpha", "--to", "projects/delta/kid"))]
+    def refused(flag, verb, hint):
+        rc, out, err = tool_cfg(with_boards, "stackshot/tools/project.py", *verb)
+        ok = rc == 1 and "projects/delta/kid belongs to projects/delta, an ARCHIVED project on board " in err and hint in err and recsha() == rb
+        record.write_bytes(kept)          # a verb that wrote does not fail the checks after it too
+        return ok, (rc, out[:300], err[:500])
+    for flag, verb in OTHERS:
+        ok, seen = refused(flag, verb, "reopen it")
+        check(f"cli: {verb[0]} naming a sub-page of a project archived everywhere is refused and writes nothing", ok, seen)
     other = boards / "side-board"; (other / "store").mkdir(parents=True)
     (other / "stackshot.toml").write_text(f'[paths]\nstore = "{other}/store"\nstate = "{other}/state"\n\n[behind_frontdoor]\nboard_name = "side-board"\n', encoding="utf-8")
     (other / "store/project-record.json").write_text(json.dumps({"projects": {"prj_side": {"page": "projects/delta", "status": "active"}}}), encoding="utf-8")
@@ -680,7 +692,22 @@ def part_project_verbs():
         rc, out, err = tool_cfg(with_boards, "stackshot/tools/project.py", *verb)
         check(f"cli: {verb[0]} {verb[1]} while another board holds the project live: the refusal names that board and --board, never says to reopen the stale record",
               rc == 1 and "projects/delta" in err and "ARCHIVED" in err and "--board side-board" in err and "reopen" not in err and recsha() == rb, (rc, out[:300], err[:500]))
+    for flag, verb in OTHERS:
+        ok, seen = refused(flag, verb, f"{flag} side-board")
+        check(f"cli: {verb[0]} naming a sub-page while another board holds the project live: refused, names that board and {flag}", ok and "reopen" not in seen[2], seen)
+    # a finished sub-page is not an archived project: its own status word says nothing about the project above it
+    page("projects/delta/done.md", "type: note\ntitle: Done\nstatus: done"); p.cmd_registry(quiet=True); rb = recsha()
+    DONE = ("page-keeper", "projects/delta/done", "--agent", "home-sparrow-main", "--apply")
+    rc, out, err = tool_cfg(with_boards, "stackshot/tools/project.py", *DONE)
+    check("cli: a finished sub-page of an archived project is refused naming the project", rc == 1 and "projects/delta/done belongs to projects/delta, an ARCHIVED project" in err and "--board side-board" in err and recsha() == rb, (rc, out[:300], err[:500]))
     pv.reopen(D, io=IO)
+    rc, out, err = tool_cfg(with_boards, "stackshot/tools/project.py", *DONE)
+    check("cli: page-keeper on a finished sub-page of an active project marks it", rc == 0 and ents()[D].get("page_keepers", {}).get("projects/delta/done") == "home-sparrow-main", (rc, out[:300], err[:500]))
+    rc, out, err = tool_cfg(with_boards, "stackshot/tools/project.py", "agent-add", "projects/delta/done", "home-delta-two", "--back", "--mandate", "x")
+    check("cli: agent-add on a finished sub-page of an active project lists the agent on the project", rc == 0 and "home-delta-two" in ents()[D].get("agents", {}), (rc, out[:300], err[:500]))
+    for verb in (("keeper", "projects/delta/done", "home-sparrow-main"), ("move-page", "projects/delta/done", "projects/elsewhere")):
+        rc, out, err = tool_cfg(with_boards, "stackshot/tools/project.py", *verb)
+        check(f"cli: {verb[0]} on a finished sub-page of an active project is refused as a sub-page, not as an archived project", rc == 1 and "ARCHIVED" not in err and "retired" not in err, (rc, out[:300], err[:500]))
     rc, out, err = tool_cfg(with_boards, "stackshot/tools/project.py", *KID)
     check("cli: page-keeper on a sub-page of an active project marks it", rc == 0 and ents()[D].get("page_keepers", {}).get("projects/delta/kid") == "home-sparrow-main", (rc, out[:300], err[:500]))
     return ran, fails
