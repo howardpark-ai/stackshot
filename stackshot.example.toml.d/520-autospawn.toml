@@ -9,6 +9,6 @@ per_project = 3                                     # scoped engineers at once o
 total = 9                                           # scoped engineers at once, all projects (an engineer asked for and still pending counts too); three projects at per_project reach it
 per_pass = 2                                        # requests one pass (a minute) may raise; items beyond it wait for the next pass
 sala = ""                                           # the sala command (empty: the STACKSHOT_SALA environment variable, then `sala` on PATH)
-escalate_project = ""                                # the project key whose front agent hears of a refusal (a cap, sala's exit 2, 11, 13, 14 or 15, a second stuck answer); empty: nobody is told, the log has it
+escalate_project = ""                                # the project key whose front agent hears of a refusal (a cap, sala's exit 2, 11, 13, 14 or 15, a second stuck answer); empty: nobody is told, the log says `escalation_unsent` and the next refusal tries again
 sala_timeout = 30                                   # seconds one request may take; a longer one is a stuck spawn, asked once more after five minutes
 

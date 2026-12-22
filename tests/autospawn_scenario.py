@@ -265,7 +265,7 @@ tick(122)
 check("5 …and is sent an hour on", len(desk_told()) == 1 and said(2), TOLD)
 
 board(); on(escalate_project=""); code(13); tick(0); tick(61)
-check("5 a sala refusal with nobody to tell is not marked told either", not said(1) and events() == ["escalation_unsent", "refused"], (said(1), events()))
+check("5 a sala refusal with nobody to tell is not marked told either", not said(1) and events() == ["refused", "escalation_unsent"], (said(1), events()))
 on(); tick(122)
 check("5 …and the hourly retry sends it once", len(desk_told()) == 1 and said(1), (TOLD, events()))
 
