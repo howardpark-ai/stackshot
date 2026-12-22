@@ -330,7 +330,7 @@ _CSS = """
 .rtab tbody th{background:var(--card);font-weight:400}.mname{font-weight:700;font-size:15px;overflow-wrap:anywhere}
 .mstate{font-size:12.5px;color:var(--mut);margin:2px 0 8px}.mstate .on{color:var(--ok);font-weight:600}.mstate .offw{color:var(--warn);font-weight:600}
 .mstate.unreachable .offw{color:var(--p1)}form.mact{display:inline-block;margin:0 6px 0 0}form.mact .b{min-width:88px}
-.rl{list-style:none;margin:0;padding:0;columns:2 420px;column-gap:24px}
+.rl{list-style:none;margin:0;padding:0;columns:2 340px;column-gap:24px}
 .rl li{break-inside:avoid;margin:0 0 2px;padding:3px 0;line-height:1.4;min-width:0;overflow-wrap:anywhere}.rname{font-weight:600}
 .rdot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;background:var(--mut);vertical-align:1px}
 .rn.idle .rdot{background:var(--ok)}.rn.running .rdot{background:var(--run)}.rn.off .rdot,.rn.offline .rdot{background:transparent;border:2px solid var(--mut);box-sizing:border-box}

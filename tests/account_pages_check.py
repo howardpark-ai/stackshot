@@ -231,8 +231,9 @@ try:
                         check(f"{label}: the panel button keeps its 44 px touch size", all(i.get("w", 0) >= 44 and i.get("h", 0) >= 44 for i in m["icons"]), m["icons"])
                     if path == "/runners":
                         rows = pg.evaluate(COLS)
-                        check(f"{label}: our machine and the GitHub-hosted row are rows of one table", [r["hosted"] for r in rows] == [False, True] and [len(r["items"]) for r in rows] == [6, 5], rows)
-                        for r in rows:
+                        busy = [r for r in rows if r["items"]]      # a configured machine with no runners is a row too, with nothing to lay out
+                        check(f"{label}: our machines and the GitHub-hosted row are rows of one table", [r["hosted"] for r in rows] == [False] * (len(rows) - 1) + [True] and [len(r["items"]) for r in busy] == [6, 5], rows)
+                        for r in busy:
                             it = r["items"]; lefts = sorted({i["l"] for i in it}); who = "GitHub-hosted" if r["hosted"] else "the machine"
                             if phone:
                                 check(f"{label}: {who}: one column", len(lefts) == 1, it)
