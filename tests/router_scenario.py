@@ -29,6 +29,7 @@ merged in code; rejudge counts the passes to a front agent, router against keepe
 
     tests/run-suite router        → exit 0 / 1"""
 import json, os, re, sys, time, pathlib, tempfile, logging, subprocess
+import _stored_roles
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _notice_ids; _notice_ids.install()
 tmp = _scratch.mkdtemp(prefix="routertest-"); T = pathlib.Path(tmp)
@@ -60,6 +61,7 @@ ALPHA_AGENTS = {"work-osprey-main": "Oliver's point of contact", "work-osprey-do
     "projects/gamma": page("Gamma", "work-gamma", agents={"work-gamma-main": "the contact"}),
     "projects/fleet": page("Fleet", "work-plover", agents={"work-plover-main": "the contact", "work-plover-engineer": "builds and releases"}, back_agents={"work-plover-engineer": "builds and releases"}),
     "projects/delta": page("Delta", "work-delta", agents={"work-delta-main": "the contact", "work-delta-lib": "keeps the pages"}, back_agents={"work-delta-lib": "keeps the pages"})}}))
+_stored_roles.backfill(T / "store")
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n# Alpha\n\n## Current state\n\nALPHA-STATE-MARK: the vendor call is open.\n\n<!-- timeline -->\n- 2026-10-01 | old\n")
 def item(i, proj, owner, status="open", needs=None, nxt=None): (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": "A thing. It lives here. Done when done.", "status": status, "metadata": {"owner": owner, "project": proj, **({} if needs else {"mover": owner}), **({"needs": needs} if needs else {}), **({"next": nxt} if nxt else {})}, "updated": 1.0}))
 item(1, "projects/alpha", A); item(2, "projects/alpha/sub", X); item(3, "projects/beta", B); item(4, "projects/alpha", A, "completed"); item(5, "projects/alpha", S)
@@ -698,8 +700,9 @@ try:
     check("a renamed lead (the registry keeps the page's name as an alias) is the page's background agent, by its page spelling", cx.background("work-osprey-lead") == "work-osprey-x", cx.background("work-osprey-lead"))
     check("the page's own spelling still is, and a session with no alias to a background agent is none", cx.background("work-osprey-x") == "work-osprey-x" and cx.background("work-osprey-other") == "", (cx.background("work-osprey-x"), cx.background("work-osprey-other")))
     check("agent_of reads an alias the same way", cx.agent_of("work-osprey-lead", "projects/alpha") == "work-osprey-x" and cx.agent_of("work-osprey-other", "projects/alpha") == "", cx.agent_of("work-osprey-lead", "projects/alpha"))
-    check("the lead step passes a renamed lead unmarked, as it does the lead under the page's name", lead_step("work-osprey-lead") == ("work-osprey-lead", False) and lead_step("work-osprey-x") == ("work-osprey-x", False), (lead_step("work-osprey-lead"), lead_step("work-osprey-x")))
-    check("a lead with no alias and another name stays marked for the owner, unchanged", lead_step("work-osprey-other") == ("work-osprey-other", True), lead_step("work-osprey-other"))
+    with _stored_roles.no_builder(T / "store"):      # the lead step's last resort is the live background agent only where no builder is stored
+        check("the lead step passes a renamed lead unmarked, as it does the lead under the page's name", lead_step("work-osprey-lead") == ("work-osprey-lead", False) and lead_step("work-osprey-x") == ("work-osprey-x", False), (lead_step("work-osprey-lead"), lead_step("work-osprey-x")))
+        check("a lead with no alias and another name stays marked for the owner, unchanged", lead_step("work-osprey-other") == ("work-osprey-other", True), lead_step("work-osprey-other"))
 finally: _sr._dir = _sr_dir; _sr.reset()
 
 # ---- 12. a for-owner notice of a page with no front agent goes to the configured front, never to the stand-in general agent

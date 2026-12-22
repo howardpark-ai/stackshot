@@ -4,6 +4,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
 
     tests/run-suite wake_waits  -> exit 0 / 1"""
 import os, sys
+import _stored_roles
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _parts
 
@@ -51,6 +52,7 @@ get and the wire `list` all read it, and derive (the guards, the router) is unch
                                                                                     "session": "home-stew", "status": "active", "board": [], "board_open": 0,
                                                                                     "agents": {"home-front": "the front", "team-back": "the back", "home-other": "the other", "home-gone": "the third"},
                                                                                     "back_agents": {"team-back": "the back", "home-other": "the other", "home-gone": "the third"}}}}))
+    _stored_roles.backfill(T / "store")
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\ndisplay-name: home-stew\nagents:\n  home-front: the front\n  background:\n    team-back: the back\n    home-other: the other\n    home-gone: the third\n---\n\n# Alpha\n")
     (T / "store/next-id").write_text("900"); (T / "store/anchors.json").write_text("{}")
     DESC = "- A thing\n- It lives here\n- Done when done"
@@ -306,6 +308,7 @@ wake moves the item (watching.watch_fire, the one place every watched wait turns
         "projects/echo": page(title="Echo", name="Echo", agents={F_B: "the front"}),                                                                       # a front agent alone
         "projects/foxtrot": page(title="Foxtrot", name="Foxtrot", agents={F_C: "the front", B_C: "watches the clock"}, back_agents={B_C: "watches the clock"}),   # a background agent that is no builder
         "projects/golf": page(title="Golf", name="Golf", session=F_G, agents={F_G: "the front", B_G: "builds it"}, back_agents={B_G: "builds it"})}}))      # a builder, and a front agent that is the keeper of its own page
+    _stored_roles.backfill(T / "store")
     (T / "brain/projects/delta.md").write_text(f"---\ntitle: Delta\nagents:\n  {F_A}: the front\n  background:\n    {B_A}: builds it\n---\n\n# Delta\n")
     (T / "brain/projects/echo.md").write_text(f"---\ntitle: Echo\nagents:\n  {F_B}: the front\n---\n\n# Echo\n")
     (T / "brain/projects/foxtrot.md").write_text(f"---\ntitle: Foxtrot\nagents:\n  {F_C}: the front\n  background:\n    {B_C}: watches the clock\n---\n\n# Foxtrot\n")

@@ -363,9 +363,9 @@ def other_rosters(now: float | None = None) -> tuple[dict[str, dict], bool]:
 
 
 def other_records_by_board(unreadable: list[tuple[str, str]] | None = None) -> dict[str, dict[str, dict]]:
-    """{board name: {permanent id: {"page": page key, "status": word}}} read from the `project-record.json` of each other board of `listing()` and of the `[board_create] main_state` board (its state folder
-    names it; its store is read from the config beside the boards folder when that config's [paths] state is the same folder, as the job alert's lookup does; else its records are not read). Only the `page` and
-    `status` of each entry are kept: the roster needs which board holds a live record of which page, nothing else of the record. A board is named as the roster names it (`roster_name_of`). A board with no
+    """{board name: {permanent id: {"page": page key, "status": word, "roles": {agent name: "lead" or "builder"}}}} read from the `project-record.json` of each other board of `listing()` and of the `[board_create] main_state` board (its state folder
+    names it; its store is read from the config beside the boards folder when that config's [paths] state is the same folder, as the job alert's lookup does; else its records are not read). Only the `page`,
+    the `status` and the stored lead and builder roles of each entry are kept (`roles` only where there is one): the roster needs which board holds a live record of which page and who leads and builds it, nothing else of the record. A board is named as the roster names it (`roster_name_of`). A board with no
     store or no record file adds nothing; one whose file cannot be read is added to `unreadable` as (board name, why) when that list is given. Never raises."""
     out: dict[str, dict[str, dict]] = {}
     try:
@@ -396,10 +396,16 @@ def other_records_by_board(unreadable: list[tuple[str, str]] | None = None) -> d
             if unreadable is not None:
                 unreadable.append((name, f"{RECORD_FILE}: {getattr(e, 'strerror', None) or str(e) or type(e).__name__}"[:160]))
             continue
-        got = {str(k): {"page": str(e.get("page") or ""), "status": str(e.get("status") or "")} for k, e in sec.items() if isinstance(e, dict)}
+        got = {str(k): {"page": str(e.get("page") or ""), "status": str(e.get("status") or ""), **_stored_roles(e.get("agents"))} for k, e in sec.items() if isinstance(e, dict)}
         if got:
             out.setdefault(name, {}).update(got)
     return out
+
+
+def _stored_roles(agents: object) -> dict[str, dict[str, str]]:
+    """{"roles": {name: "lead" or "builder"}} of a record entry's `agents` map, {} when it stores neither."""
+    got = {str(n): a["role"] for n, a in agents.items() if isinstance(a, dict) and a.get("role") in ("lead", "builder")} if isinstance(agents, dict) else {}
+    return {"roles": got} if got else {}
 
 
 PROJECTS_FILE = "projects-own.json"   # projects/projects.py sync(): this board's own published entries, none merged in (the same reason as ROLES_FILE)

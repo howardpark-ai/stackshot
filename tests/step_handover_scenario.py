@@ -9,6 +9,7 @@ phrase, a step that names no pull request and a script's write pass); the audit 
 
     tests/run-suite step_handover        → exit 0 / 1"""
 import json, os, re, sys, pathlib, subprocess, time, logging
+import _stored_roles
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="stephandovertest-"); T = pathlib.Path(tmp)
@@ -35,6 +36,7 @@ BACK = {"home-one": "builds", "home-two": "reviews", "home-three": "checks", "ho
                                                                                      "agents": {"home-bfront": "the front", "home-bpeer": "the second front"}},       # front-only: two front agents, no background agent
                                                                    "projects/gamma": {"title": "Gamma", "name": "Gamma", "org": "home", "tags": [], "type": "project", "session": "home-gfront", "status": "active", "board": [], "board_open": 0,
                                                                                       "agents": {"home-gfront": "the front"}}}}))
+_stored_roles.backfill(T / "store")
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\nagents:\n  home-builder: the front\nbackground:\n" + "".join(f"  {a}: {r}\n" for a, r in BACK.items()) + "---\n\n# Alpha\n")
 REPO = "example-owner/stackshot"
 def key(n, repo=REPO): return f"{repo}#{n}"

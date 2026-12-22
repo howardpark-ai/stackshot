@@ -6,6 +6,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _parts
+import _stored_roles
 
 
 def part_handoff_closed():
@@ -187,6 +188,7 @@ same path as the project they belong to; the refusals of a front-only project na
         "projects/delta/desk": page(title="Delta desk", name="Delta desk", agents={DSIDE: "front for the desk page"}),
         "projects/twa": page(title="Twa", name="Twa", agents={TAMAIN: "front", TADESK: "front, answers questions", SHARED: "builds things"}, back_agents={SHARED: "builds things"}),
         "projects/twb": page(title="Twb", name="Twb", agents={TBMAIN: "front", TBDESK: "front, answers questions", SHARED: "builds things"}, back_agents={SHARED: "builds things"})}}))
+    _stored_roles.backfill((T / "store/projects.json").parent)
     (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
     fails = []; ran = []
@@ -529,6 +531,7 @@ no model call.
         "projects/alpha": proj("home-stew", ALPHA, {k: ALPHA[k] for k in ("home-docs", "team-back")}),
         "projects/beta": proj("home-beta-stew", BETA, {}),
         "projects/delta": proj("home-delta-stew", DELTA, {})}}))
+    _stored_roles.backfill((T / "store/projects.json").parent)
     for key, name, agents in (("alpha", "home-stew", ALPHA), ("beta", "home-beta-stew", BETA), ("delta", "home-delta-stew", DELTA)):
         back = [k for k in agents if k in ("home-docs", "team-back")]
         front = [k for k in agents if k not in back]
@@ -934,6 +937,7 @@ Covers:
     (T / "store/projects.json").write_text(json.dumps({"pages": {
         "projects/alpha": page("Alpha", {"my-front": DESK, "my-builder": BUILDS}, ("my-builder",)),
         "projects/beta": page("Beta", {"other-front": DESK, "other-builder": BUILDS}, ("other-builder",))}}))
+    _stored_roles.backfill((T / "store/projects.json").parent)
     now0 = time.time()
     (T / "store/a/1.json").write_text(json.dumps({"id": "1", "subject": "item one", "description": "- A thing\n- It lives here\n- Finished when it works", "status": "open",
                                                   "updated": now0 - 3600, "state_updated": now0 - 3600, "confirmed": now0 - 3600,

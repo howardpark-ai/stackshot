@@ -8,7 +8,7 @@ builder with the fewest open items (admission), never an error: the map is a har
     tests/run-suite builder_by_page        → exit 0 / 1"""
 import json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
 tmp = _scratch.mkdtemp(prefix="builderbypage-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's fleet store
@@ -35,6 +35,7 @@ page = lambda **kw: {"title": "T", "name": "T", "org": "home", "tags": [], "type
     "projects/delta/uikit": page(title="Uikit", name="Uikit"), "projects/delta/core": page(title="Core", name="Core"),
     "projects/echo": page(title="Echo", name="Echo", agents={MAIN2: "front", CORE2: "builds it"}, back_agents={CORE2: "builds it"}),
     "projects/echo/ui": page(title="Ui", name="Ui")}}))
+_stored_roles.write(T / "store", {"projects/delta": {CORE: "builder"}, "projects/echo": {CORE2: "builder"}})
 (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 fails = []; ran = []

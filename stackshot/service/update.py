@@ -1168,13 +1168,14 @@ def update_unlocked(
         else:
             cl_w = steps_new if steps_new is not None else steps_old
             nm_w = _anc.names()
-            ti_w = work_tick if work_tick >= 0 else _work.step_of(cl_w, work_who, lambda x, y: bool(x) and bool(y) and (x == y or _anc.canonical(x, nm_w) == _anc.canonical(y, nm_w)))
+            same_w = lambda x, y: bool(x) and bool(y) and (x == y or _anc.canonical(x, nm_w) == _anc.canonical(y, nm_w))
+            lined_w = _steps.with_lines(cl_w, meta, keeper_was)      # a next this call writes carries no line order: without it the lowest number would read as the first step
+            ti_w = work_tick if work_tick >= 0 else _work.step_of(lined_w, work_who, same_w)
             if ti_w < 0:
                 work_note += f"\n(work: not recorded, {work_who} has no open step on the item after this write)"
             else:
-                cl_w = list(cl_w)
                 spec_w = {**work_spec, "state": "done"} if work_tick >= 0 else work_spec
-                cl_w[ti_w] = _work.apply(cl_w[ti_w], spec_w, time.time())
+                cl_w = _work.write(cl_w, ti_w, work_who, spec_w, time.time(), same_w, own=same_w(work_who, work_writer))
                 if work_spec.get("waiting") and not work_spec["remove"] and spec_w["state"] == "assigned":      # told only where the line is recorded so
                     _calls.fixed("work-waiting", "a status line has no waiting state, so it was stored as assigned (not in progress); if the item itself waits, say on what with until=<date>, after=[<item>] or wait_kind")
                 meta["steps"] = _steps.stored(cl_w)

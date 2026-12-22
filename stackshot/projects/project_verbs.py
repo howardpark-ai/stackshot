@@ -1203,13 +1203,13 @@ def _door_refuse(field: str, name: str) -> None:
         raise VerbError(400, why)
 
 
-def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: str = "", role: str = "", by: str = "", io: Any = None, now: str | None = None, dry: bool = False, mirror_now: bool = True, pages: dict | None = None, moving_from: str = "") -> dict:
+def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: str = "", role: str = "", by: str = "", io: Any = None, now: str | None = None, dry: bool = False, mirror_now: bool = True, pages: dict | None = None, moving_from: str = "", default_builder: bool = False) -> dict:
     """List an agent on the project's agents map with its mandate line (`front` False = a background agent), at the end of the map. `surface` is where a front agent talks with him: "" or "sala" (the default, never stored) or "slack"
     (an agent that answers his Slack app messages, stored as `surface` on its entry); another value, a slack agent that is a background agent, the project's first agent (its keeper), or one named -main is refused (400). The record first, then the page's `agents:` block (mirror): there
     is no state in which the page owes a line. A name already listed with the same front flag and mandate changes nothing; with another, it is a 409; so is a name another board's project lists (409, naming the board: retire it there first or pick another name). A pending entry of the same name is dropped.
     `moving_from` (agent_move's own call, and `project.py agent-add --moving-from`): the stackshot.toml of the one board the agent is being moved off; that board's listing of the name is no clash for this call (it is gone once the move ends). Every other board still is.
     `role` is the agent's stored role: a front agent always gets `front` (a `role` given for it must be front); a background agent gets `lead` or `builder` when given one, else none (the roster then reports `role-missing` until `agent_role` sets
-    it); a second holder of `lead` or of `builder` is a 409. → {project, key, changed, entry, mirror, name, front, mandate}."""
+    it); a second holder of `lead` or of `builder` is a 409. `default_builder` (`post project-agent`): a new background agent given no role takes `builder` when the project has none. → {project, key, changed, entry, mirror, name, front, mandate}."""
     name = str(name or "").strip()
     mandate = " ".join(str(mandate or "").split())
     surface = str(surface or "").strip() or pr.DEFAULT_SURFACE
@@ -1248,6 +1248,7 @@ def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: st
         held = _role_taken(ag, name, role)
         if held:
             raise VerbError(409, f"{held} is the {role} of the project already: a project has one {role}; give that agent another role first (agent_role)")
+        stored = role or ("builder" if default_builder and not front and not any(isinstance(a, dict) and a.get("role") == "builder" for a in ag.values()) else "")
         first = not ag and not _kp.effective_mark(ag, _page_row(ctx, e))        # the project's first agent, and nobody marked: it is the keeper (a later agent never is, and a project with a mark never gets a second)
         if off and first:
             raise VerbError(400, f"{name} would be the first agent of the project, and the first agent is its keeper: the keeper is a sala session, never a {surface} agent; list the project's own agent first")
@@ -1255,7 +1256,7 @@ def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: st
         mark = first and not retired
         before = copy.deepcopy(ctx.ents) if mark else {}
         f0 = _keeper_fields(ctx, e, before) if mark else {}
-        ag[name] = {**({"role": role} if role else {}), "mandate_line": mandate, **({"surface": surface} if off else {}), **({"by": by} if by else {}), "at": ctx.now, **({_kp.KEY: True} if mark else {})}
+        ag[name] = {**({"role": stored} if stored else {}), "mandate_line": mandate, **({"surface": surface} if off else {}), **({"by": by} if by else {}), "at": ctx.now, **({_kp.KEY: True} if mark else {})}
         e["agents"] = ag
         _former_agent(e, name, False)
         pend = ctx.d["pending_agents"].get(pid) or {}

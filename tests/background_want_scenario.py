@@ -509,11 +509,13 @@ for why, pg in (("retired", page(["solo-main"], status="archived", session="solo
     publish(**{SOLO_KEY: pg}); check(f"5j: a want whose project turned {why} is left out of the list", bw.wanted(now=t0 + 5) == [] and "served" not in wants()[prj_id(SOLO_KEY)], wants())
 publish(); check("5k: …and is listed again once it is eligible (it was not served: no agent ever showed)", [r["key"] for r in bw.wanted(now=t0 + 6)] == [SOLO_KEY])
 publish(**{SOLO_KEY: None}); check("5l: a project whose page is gone is left out", bw.wanted(now=t0 + 7) == [], wants()); publish()
-# a project that gets an agent while it is wanted by a pending entry only (the New session form lists it in the record before its page line): the agent counts
+# a project that gets an agent in its record while it is wanted (its page line not written yet): the roster lists it, so the agent counts
 reset(); bw.want_background(SOLO_KEY, "message", now=t0)
-_prj.add_pending(prj_id(SOLO_KEY), "solo-engineer", {"front": False, "role": "engineer", "mandate_line": TIDIES}, by="test")
-check("5m: an agent only registered in the record (its page line still owed) counts as listed", bw.wanted(now=t0 + 5) == [], wants())
-_prj.drop_pending(prj_id(SOLO_KEY), "solo-engineer")
+kept = (T / "store/project-record.json").read_text()
+doc = json.loads(kept); doc.setdefault("projects", {})[prj_id(SOLO_KEY)] = {"page": SOLO_KEY, "status": "active", "agents": {"solo-main": {"role": "front", "mandate_line": FRONT}, "solo-engineer": {"mandate_line": TIDIES}}}
+(T / "store/project-record.json").write_text(json.dumps(doc))
+check("5m: an agent only the project record lists (its page line still owed) counts as listed", bw.wanted(now=t0 + 5) == [], wants())
+(T / "store/project-record.json").write_text(kept)
 
 # ---- 6. the cap, and settings that are no numbers
 reset(max_open=2); publish()

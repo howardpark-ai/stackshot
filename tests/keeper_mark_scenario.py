@@ -35,6 +35,7 @@ back against the registry's own answer, stored keys read as the registry reads t
 
     tests/run-suite keeper_mark        -> exit 0 / 1"""
 import hashlib, json, logging, os, pathlib, re, shutil, subprocess, sys
+import _stored_roles
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 
 
@@ -188,6 +189,7 @@ def part_keeper_mark():
     doc = json.loads((T / "store/projects.json").read_text()); want = {k: {f: e[f] for f in ("keeper_agent", "keeper_source")} for k, e in doc["pages"].items()}
     for e in doc["pages"].values(): e.pop("keeper_agent", None); e.pop("keeper_source", None)
     (T / "store/projects.json").write_text(json.dumps(doc), encoding="utf-8")
+    _stored_roles.backfill((T / "store/projects.json").parent)
     check("stamp_registry: a file with no keeper fields is rewritten once, and every page gets the fields cmd_registry gives it", prj.stamp_registry() is True and {k: {f: e[f] for f in ("keeper_agent", "keeper_source")} for k, e in reg().items()} == want)
     check("stamp_registry: the second call changes nothing", prj.stamp_registry() is False)
 
@@ -390,6 +392,7 @@ def part_keeper_gates():
         for rel in ("projects/ember.md", "projects/orchard.md"):
             txt = (T / "brain" / rel).read_text(); (T / "brain" / rel).write_text(re.sub(r"keeper: [^\n]+\n", "", txt))
     p.cmd_registry(quiet=True)
+    _stored_roles.backfill(T / "store")
     def reg(): return json.loads((T / "store/projects.json").read_text())["pages"]
     ids = {k: e["id"] for k, e in reg().items()}
     def agent(front, mandate, **kw): return {**({"role": "front"} if front else {}), "mandate_line": mandate, **kw}
@@ -432,7 +435,7 @@ def part_keeper_gates():
 
     # ---- 2. a mark on a front agent that is not the builder (the record's flag on team-forge-docs)
     F = ids["projects/forge"]
-    FORGE = {"team-forge-main": agent(True, "talks"), "team-forge-docs": agent(True, "keeps the docs"), "team-forge-audit": agent(False, "reviews"), "team-forge-builder": agent(False, "builds and merges")}
+    FORGE = {"team-forge-main": agent(True, "talks"), "team-forge-docs": agent(True, "keeps the docs"), "team-forge-audit": agent(False, "reviews"), "team-forge-builder": agent(False, "builds and merges", role="builder")}
     def forge(mark=None, **kw):
         ag = {n: dict(a) for n, a in FORGE.items()}
         if mark: ag[mark]["keeper"] = True
@@ -599,6 +602,7 @@ def part_keeper_gates():
     _relay, _rule, _forget = pdebt._telling.pilot_relay_many, pdebt._routing.rule, pdebt.page_debt_forget
     pdebt._telling.pilot_relay_many = lambda keeper, rows, head="": (sent.append((keeper, head)) or ["n1"]); pdebt._routing.rule = lambda nid, how, **kw: None
     pdebt.page_debt_forget = lambda *a, **k: None
+    write_record({F: forge()})
     try:
         to0 = pdebt.page_debt_fallback("projects/forge", {}, [("a1", "changed", "someone")], "the call failed", 0.0)
         write_record({F: forge("team-forge-docs")})

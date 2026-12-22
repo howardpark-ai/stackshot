@@ -61,6 +61,7 @@ through the router; that path is covered in tests/router_live_scenario.py.
 
     tests/run-suite front_only        -> exit 0 / 1"""
 import json, os, re, socket, subprocess, sys, pathlib, time, logging
+import _stored_roles
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 
 # The three parts set up three different instances (an example config with HOME in the scratch folder; a base config with the owner and the marks changed), and the code under test reads its config
@@ -205,6 +206,7 @@ def part_roster():
     from stackshot.projects import projects as P  # noqa: E402
     PID = P.ensure_ids(["projects/solo"])["projects/solo"]      # the record mints the id
     (T / "store/projects.json").write_text(json.dumps({"pages": {k: v for k, v in REG2.items()}}))
+    _stored_roles.backfill((T / "store/projects.json").parent)
     check("5 with no registry given the test reads the page registry file", A.front_only("projects/solo") is True and A.front_only("projects/built") is False and A.front_only("projects/built/notes") is False)
     (T / "store/project-record.json").write_text(json.dumps({"schema": 1, "ids": {PID: "projects/solo"},
         "pending_agents": {PID: {"home-solo-engineer": {"mandate_line": "takes the build work", "front": False, "role": "engineer"}}}}))
@@ -213,11 +215,13 @@ def part_roster():
         "pending_agents": {PID: {"home-solo-friend": {"mandate_line": "answers questions", "front": True, "role": "front"}}}}))
     check("5 a front agent only the record holds does not", A.front_only("projects/solo") is True)
     (T / "store/project-record.json").write_text("{ not json")
-    check("5 a damaged record reads as no pending agent (the page registry alone decides)", A.front_only("projects/solo") is True and A.front_only("projects/built") is False)
+    check("5 a damaged record gives no stored role to anyone: every project reads front-only", A.front_only("projects/solo") is True and A.front_only("projects/built") is True)
     (T / "store/project-record.json").unlink()
     (T / "store/projects.json").write_text("{ not json")
+    _stored_roles.backfill((T / "store/projects.json").parent)
     check("5 a damaged page registry file reads as no pages: front-only", A.front_only("projects/built") is True)
     (T / "store/projects.json").write_text(json.dumps({"pages": {k: v for k, v in REG2.items()}}))
+    _stored_roles.backfill((T / "store/projects.json").parent)
 
     # ---------------------------------------------------------------- 6. agreement with the older tests, and the two server rules
     from stackshot.web import server  # noqa: E402
@@ -240,6 +244,7 @@ def part_roster():
         "projects/lone": page(title="Lone", name="Lone"),
     }
     (T / "store/projects.json").write_text(json.dumps({"pages": SHAPES}))
+    _stored_roles.backfill((T / "store/projects.json").parent)
     old_no_builder = lambda p: not handoff_svc.handoff_builder(p)      # the hand-off machinery's test
     rows = {p: (A.front_only(p), old_no_builder(p)) for p in SHAPES}
     check("6 on every fixture project front_only agrees with the hand-off builder test", all(a == b for a, b in rows.values()), rows)
@@ -275,14 +280,15 @@ def part_roster():
         "projects/qe": page(title="Qe", name="Qe", agents={"home-qe-main": "front"}),
     }
     (T / "store/projects.json").write_text(json.dumps({"pages": SHAPES7}))
+    _stored_roles.backfill((T / "store/projects.json").parent)
     old7 = {p: old_no_builder(p) for p in SHAPES7}
     new7 = {p: A.front_only(p) for p in SHAPES7}
     check("7a a background agent whose mandate lacks the build words is no builder: front-only, as the hand-off test says", new7["projects/qa"] is True and old7["projects/qa"] is True, (new7, old7))
     check("7b a sub-page with its own map of front agents under a hub that lists a builder: not front-only, as the hand-off test says (the hub's builder)", new7["projects/qb/desk"] is False and old7["projects/qb/desk"] is False and new7["projects/qb"] is False, (new7, old7))
     check("7c a sub-page whose `hub:` line points at a page with no map, under a top-level page that lists a builder: front-only (the hub named is read), as the hand-off test says",
           new7["projects/qa2/s/t"] is True and old7["projects/qa2/s/t"] is True and new7["projects/qc"] is True and new7["projects/qa2"] is False, (new7, old7))
-    check("7d a hub with a front-only map and a builder on a member page that names it as its hub: not front-only, as the member is, and as the hand-off test says",
-          new7["projects/qd"] is False and old7["projects/qd"] is False and new7["projects/qd-member"] is False, (new7, old7))
+    check("7d a hub with a front-only map and a builder on a member page that names it as its hub: the hub stays front-only (it takes no builder from a member), the member does not, and the hand-off test says the same",
+          new7["projects/qd"] is True and old7["projects/qd"] is True and new7["projects/qd-member"] is False, (new7, old7))
     check("7 front_only and the hand-off test agree on every shape", all(new7[p] == old7[p] for p in SHAPES7 if p != "projects/qe"), (new7, old7))
     QE = P.ensure_ids(["projects/qe"])["projects/qe"]
     (T / "store/project-record.json").write_text(json.dumps({"schema": 1, "ids": {QE: "projects/qe"},
@@ -313,6 +319,7 @@ def part_ladder():
     (T / "store/projects.json").write_text(json.dumps({"pages": {
         "projects/alpha": proj("home-stew", ALPHA, {k: ALPHA[k] for k in ("home-docs", "team-back")}),
         "projects/beta": proj("home-beta-stew", {"home-beta-front": "the front"}, {})}}))
+    _stored_roles.backfill((T / "store/projects.json").parent)
     for key, name, agents in (("alpha", "home-stew", ALPHA), ("beta", "home-beta-stew", {"home-beta-front": "the front"})):
         back = [k for k in agents if k in ("home-docs", "team-back")]
         front = [k for k in agents if k not in back]
@@ -531,6 +538,7 @@ def part_ladder():
     GREG = {"projects/gam": {"session": "home-gam", "role": "name", "status": "active", "type": "project", "agents": {"home-gam-docs": "writes the chapters"}, "back_agents": {"home-gam-docs": "writes the chapters"}}}
     _real_reg, _real_sr = _anc.registry, _anc.session_roles
     _anc.registry = lambda: GREG
+    _stored_roles.write(T / "store", {"projects/gam": {"home-gam-docs": "lead"}})
     try:
         check("4 a background-only project (no front, no builder) -> (its lead, main, builderless)", tgt("projects/gam", "home-peer3") == ("home-gam-docs", "main", True), tgt("projects/gam", "home-peer3"))
         check("4 …the lead is the quiet session -> the fleet's builder, still builderless", tgt("projects/gam", "home-gam-docs") == ("home-fleet", "fleet", True), tgt("projects/gam", "home-gam-docs"))
@@ -575,6 +583,7 @@ def part_project():
     def proj(agents, back):
         return {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": "", "status": "active", "board": [], "board_open": 0, "agents": agents, "back_agents": back}
     (T / "store/projects.json").write_text(json.dumps({"pages": {k: proj(a, b) for k, (a, b) in PAGES.items()}}))
+    _stored_roles.backfill((T / "store/projects.json").parent)
     for key, (agents, back) in PAGES.items():
         path = T / f"brain/{key}.md"; path.parent.mkdir(parents=True, exist_ok=True)
         front = [k for k in agents if k not in back]

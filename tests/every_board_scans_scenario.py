@@ -375,7 +375,7 @@ def part_roster_pages():
   4  agentless  a top-level page with no record and no agent is listed with this board
   5  retired    a retired project's sub-pages are left out (a retired record on either board with no live one, or a retired page status); a retired sub-page is left out
   6  shape      the agents and drift are unchanged by the other boards' records, and the document keeps its keys
-  7  reader     boards.other_records_by_board reads page and status of each other board's project-record.json; a broken or missing file adds nothing
+  7  reader     boards.other_records_by_board reads page, status and the lead and builder roles of each other board's project-record.json; a broken or missing file adds nothing
 
     tests/run-suite every_board_scans   -> exit 0 / 1"""
     import json, os, pathlib, re, sys, logging
@@ -480,12 +480,12 @@ def part_roster_pages():
         d = T / "boards" / name; (d / "store").mkdir(parents=True); (d / "state").mkdir()
         (d / "stackshot.toml").write_text(f'[paths]\nstore = "{d / "store"}"\nstate = "{d / "state"}"\n', encoding="utf-8")
         if rec is not None: (d / "store/project-record.json").write_text(rec if isinstance(rec, str) else json.dumps(rec), encoding="utf-8")
-    put("dev", {"projects": {ID_B: {"page": "projects/dev-b", "status": "active", "agents": {"x": {}}}, ID_D: {"page": "projects/old", "status": "archived"}}})
+    put("dev", {"projects": {ID_B: {"page": "projects/dev-b", "status": "active", "agents": {"x": {}, "y": {"role": "builder"}, "z": {"role": "front"}}}, ID_D: {"page": "projects/old", "status": "archived"}}})
     put("broken", "{ not json")
     put("none", None)
     bad = []
     got = B.other_records_by_board(bad)
-    check("7: the reader gives page and status of each project of another board, nothing else", got.get("dev") == {ID_B: {"page": "projects/dev-b", "status": "active"}, ID_D: {"page": "projects/old", "status": "archived"}}, got)
+    check("7: the reader gives page, status and the stored lead and builder of each project of another board, nothing else", got.get("dev") == {ID_B: {"page": "projects/dev-b", "status": "active", "roles": {"y": "builder"}}, ID_D: {"page": "projects/old", "status": "archived"}}, got)
     check("7: a broken file adds nothing and is named; a board with no record file adds nothing", set(got) == {"dev"} and [b for b, _ in bad] == ["broken"], (got, bad))
 
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
