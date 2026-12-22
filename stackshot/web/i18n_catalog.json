@@ -951,6 +951,7 @@
   "js.send.busy": "Still sending. Wait a moment.",
   "js.send.spent": "Already sent.",
   "js.send.repeat": "You just pressed Send. Wait a moment.",
+  "js.send.sending": "Sending…",
   "js.send.no_token": "Can't send from here now. Reload the page.",
   "js.answer.unexpected_page": "with an unexpected page",
   "js.answer.bad_reply": "the board answered {what}. Your text is still in the box; reload the page to sign in again if it asks.",

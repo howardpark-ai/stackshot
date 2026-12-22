@@ -9,7 +9,7 @@ label on every animation frame from the press until it settles, with a slow repl
   - the check can fail: first it runs the same measurement on a button that does swap its word and grow, and on one that does not, and a press counter on a real and a script click;
   - a failed reply (500) puts the label, the row and the width back and shows the short error (the Closed page's .lerr line, the answer form's .aerr line);
   - a tap on Send that sends nothing (greyed, a repeat within 8 s, a row with no token) shows a short message and leaves a send line naming the reason, at 390 px, light and dark;
-  - a list refresh between a pick and Send keeps the pick.
+  - a send under way says Sending on the form's line, and a list refresh between a pick and Send keeps the pick.
 
     tests/run-suite pending_buttons_check     → exit 0 / 1"""
 import json, logging, os, pathlib, re, socket, sys, tempfile, threading, time
@@ -205,7 +205,10 @@ def dead_taps(br, scheme):
     check(f"{scheme}: … and is logged once, as a repeat", logged(pg, 3, "repeat") and not any(d.get("error") == "not-sent" for d in lines(3)), lines(3))
     check(f"{scheme}: none of these sent anything", posts == [], posts)
     pg.click(G + " .acard:has-text('Wait')")
-    H = Hold(pg, "**/items/a4/answer"); pg.click(G + " button.sendbtn"); H.arrived(); tap(pg, G + " button.sendbtn")
+    H = Hold(pg, "**/items/a4/answer"); pg.click(G + " button.sendbtn"); H.arrived()
+    check(f"{scheme}: the card says Sending while the send is under way", told(pg, G, "Sending…"))
+    shot(pg, f"sending-{scheme}")
+    tap(pg, G + " button.sendbtn")
     check(f"{scheme}: a tap while the send is under way says so", told(pg, G, "Still sending. Wait a moment."))
     check(f"{scheme}: … and is logged, one request only", logged(pg, 4, "busy") and len(H.calls) == 1, (lines(4), H.calls))
     H.release(None, fail=True); H.done()

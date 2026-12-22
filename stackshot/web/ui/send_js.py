@@ -56,9 +56,11 @@ function hush(f){var E=f&&f.querySelector&&f.querySelector('.aerr');if(E&&E._tol
 function say(f,r,act){if(now)now.quiet=true;var E=f.querySelector('.aerr');
 if(E&&!E.querySelector('.bdismiss')){E._told=E.textContent=SAY[r]();E.hidden=false;clearTimeout(E._off);E._off=setTimeout(function(){hush(f)},8000)}      // a line with its own Dismiss (the brief's, about a draft) stays: it is what the press is told
 sent(f,r,act)}
-function off(e){var f=e.target&&e.target.closest&&e.target.closest('form.hanswer,form.ianswer');if(!f)return null;
-return [].filter.call(f.querySelectorAll('button[name=act]:disabled'),function(b){var r=b.getBoundingClientRect(),p=b.classList.contains('sendbtn')?7:0;      // 7: the arrow's wider press area (ui/render_css.py)
-return r.width&&e.clientX>=r.left-p&&e.clientX<=r.right+p&&e.clientY>=r.top-p&&e.clientY<=r.bottom+p})[0]||null}
+function at(e,x,p){var r=x.getBoundingClientRect();return r.width&&e.clientX>=r.left-p&&e.clientX<=r.right+p&&e.clientY>=r.top-p&&e.clientY<=r.bottom+p}
+function off(e){var f=e.target&&e.target.closest&&e.target.closest('form.hanswer,form.ianswer');
+if(!f){var c=[].filter.call(document.querySelectorAll('[data-sending]'),function(x){return at(e,x,0)})[0];      // a card with a send under way takes no press at all ([data-sending], ui/render_css.py): the tap lands under it
+f=c&&(c.matches('form')?c:c.querySelector('form.hanswer,form.ianswer'))}if(!f)return null;
+return [].filter.call(f.querySelectorAll('button[name=act]:disabled'),function(b){return at(e,b,b.classList.contains('sendbtn')?7:0)})[0]||null}      // 7: the arrow's wider press area (ui/render_css.py)
 var down=null;document.addEventListener('pointerdown',function(e){down=off(e)},true);
 document.addEventListener('pointerup',function(e){var b=e.button===0&&off(e);if(b&&b===down)say(b.form,why(b.form,b),b.value)},true);      // pointer events: a tap on plain ground brings no click on every phone
 ['input','change'].forEach(function(n){document.addEventListener(n,function(e){hush(e.target&&e.target.form)},true)});
