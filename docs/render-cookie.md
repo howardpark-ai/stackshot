@@ -49,4 +49,4 @@ A request with a read-only cookie is served only for `GET` and `HEAD` of these p
 
 Each change and each refusal leaves a line in the [access log](access-log.md), never the value: `render_cookie_issue` (id, expiry date), `render_cookie_revoke` (id), and `render_cookie` refused with a reason: `write_refused` and `not_a_page` (id, method, path), `revoked`, `expired`, `unknown` (id), `bad_signature`. A request that repeats is one line an hour.
 
-The checks are in `tests/render_cookie_scenario.py`.
+The checks are in `tests/signin_cookies_scenario.py`.

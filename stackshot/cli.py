@@ -536,6 +536,11 @@ def cmd_setup(a: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------- board-create
+SIGNIN_NOTE = ("The new board's pages need a sign-in. Where several boards share one web address, the first board serves the sign-in, not the new one: a member of only the new board is refused there (403), "
+               "and a member of both never gets into the new board while the two boards' ui-session.key files differ (the new board rejects the first board's cookie each time). "
+               "If the first board has [auth] ui_open = true, it starts no sign-in at all.")
+
+
 def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str]:
     """(the new board's config text, its RULES.md): the example patched for this board, then the tables of a board behind the front door."""
     inst = owner_cfg.get("instance") or {}
@@ -568,11 +573,17 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
         ("github", "issues_letter", toml_str("s")),          # no GitHub mirror: the board writes its items <board name>#N (stored s/<n>.json), not s<n>
     ):
         t = patch(t, sec, key, val)
-    from stackshot.core.config import INSTANCE_KEYS, INSTANCE_TABLES
+    from stackshot.core.config import INSTANCE_DEFAULTS, INSTANCE_KEYS, INSTANCE_TABLES
     example = tomllib.loads(t)
     for sec, key in [(sec, key) for sec in INSTANCE_TABLES for key in example.get(sec, {})] + list(INSTANCE_KEYS):
         if key in example.get(sec, {}):                      # a setting of the server: left unset in the board's file, which would not be read (core/config.py)
             t = comment_out(t, sec, key)
+    for *tables, key in INSTANCE_DEFAULTS:                   # a board takes the instance config's unless its file sets the key: the example's value would count as set
+        table = example
+        for name in tables:
+            table = table.get(name, {})
+        if key in table:
+            t = comment_out(t, ".".join(tables), key)
     t = write_members(t, None, [])                           # the board's people are the members the front door's file lists for it: the example's member names nobody
     door = owner_cfg.get("frontdoor") or {}
     behind = [f"members_file = {toml_str(members_file)}", f"board_name = {toml_str(plan.name)}",
@@ -636,10 +647,12 @@ def cmd_board_create(a: argparse.Namespace) -> int:
         say(f"\nthe board {req.name!r} is made, attached to the existing brain at {plan.brain_url}. Nothing is started and nothing was sent. Next, by hand: put a token of that brain "
             f"(read and write scope, minted with gbrain's token command on the brain's host) in {plan.home / 'secrets' / 'brain.token'} (0600), add the front door entry above to the front door's config, "
             f"install and start {plan.home / ('stackshot-board-' + req.name + '.service')}, and tell each member (the invite mail is the admin's own step).")
+        say(SIGNIN_NOTE)
         return 0
     say(f"\nthe board {req.name!r} is made. Nothing is started and nothing was sent. Next, by hand: add the front door entry above to the front door's config, "
         f"install and start {plan.home / ('stackshot-board-' + req.name + '.service')} and {plan.home / ('stackshot-brain-' + req.name + '.service')}, "
         f"and tell each member (the invite mail is the admin's own step).")
+    say(SIGNIN_NOTE)
     return 0
 
 
