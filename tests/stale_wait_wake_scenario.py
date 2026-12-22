@@ -10,6 +10,7 @@ panes and the notices replaced by recordings, no network, no message really sent
   5  an item no longer found drops out of the mark, so a later stale wait on the same item is told again; a notice that failed to send is tried again
   6  gates: [health] mode off does nothing, shadow journals and sends nothing and writes no mark; a mover that is retired is told to nobody
   7  the half-hour pass still lists and sends nothing, and keeps the mark the server wrote
+  8  an answer and a release return while the check is still running; what is asked meanwhile gets one more run; a check reads the board's name a fixed number of times, however many items the store holds
 """
 import io, json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
@@ -289,5 +290,46 @@ reset(); park(1, wait_kind="item", after=["g2"], until=""); put(2, status="compl
 run_start(); got = tick(0)
 check("7 the pass still lists the item", "g1" in {g for g, _w in got.get("parked", [])}, got)
 check("7 the pass sends nothing of its own and the mark survives its save", told() == [("g1", "builder-a")] and list((stale_mark() or {})) == ["g1"], (SENT, hstate()))
+
+# ================================================================ 8. nobody waits for the check
+import threading
+from stackshot.health import parked as PK
+from stackshot.github import ghsync as GH
+reset(); park(1, wait_kind="relay", wait_event="the owner's reply on g31", until=DAY); decision(31); decision(40); stub_release([])
+real_flagged, gate, entered, runs = PK.flagged, threading.Event(), threading.Event(), []
+def slow_flagged(*a, **k):
+    runs.append(1); entered.set(); gate.wait(timeout=20)
+    return real_flagged(*a, **k)
+def returns(fn):
+    """True when `fn` came back while the check was still held."""
+    th = threading.Thread(target=fn, daemon=True); th.start(); th.join(timeout=8)
+    return not th.is_alive() and not gate.is_set()
+PK.flagged = slow_flagged
+try:
+    with _Err():
+        answered = returns(lambda: answer_svc._answer("g31", "Ship", "", "answer"))
+        check("8 the answer returns while the check is still running", answered and entered.wait(timeout=5) and not SENT, (answered, runs, SENT))
+        released = returns(lambda: client_api._client_post("testbox", "released", {"pr": "https://example.invalid/o/r/pull/1", "sha": "abc"}))
+        check("8 the release returns while the check is still running", released, (released, runs))
+        again = returns(lambda: answer_svc._answer("g40", "Ship", "", "answer"))
+        check("8 a second answer does not start a second check beside the first", again and len(runs) == 1, (again, runs))
+        gate.set(); settle()
+finally:
+    gate.set(); PK.flagged = real_flagged
+check("8 what was asked while it ran got one more run, and the mover is told once", len(runs) == 2 and told() == [("g1", "builder-a")], (runs, SENT))
+
+def name_reads(extra):
+    reset(); decision(31)
+    for i in (1, 2, 3): park(i, wait_kind="relay", wait_event="the owner's reply on g31", until=DAY)
+    for i in range(100, 100 + extra): put(i, status="completed", state="doing")
+    real, calls = GH.id_prefix, []
+    GH.id_prefix = lambda: (calls.append(1), real())[1]
+    try:
+        with _Err(): SW.check("probe")
+    finally:
+        GH.id_prefix = real
+    return len(calls)
+few, many = name_reads(0), name_reads(200)
+check("8 a bigger store does not make a check read the board's name more often", few == many, (few, many))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed"); sys.exit(1 if fails else 0)

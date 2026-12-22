@@ -1,10 +1,12 @@
 """stale_wake.py: a parked item held on a basis that already happened is found when it happens, and its mover is woken.
 
   check(moment, now)   [gid]: the items woken by this check
+  check_later(moment)  the same check on a background thread; returns at once
 
 The board health pass looks at the parked items every 30 minutes (`parked.flagged`, health/parked.py) and only lists what it finds. This check runs the same function, with no second copy of its rules, at three more moments, so
 an item whose awaited item has just closed or been answered does not sit until the next pass: the server's start (service start-up work, web/server.py `_late_passes`; a pane restart is the fleet's own event and is not seen
 here), right after an owner's answer is recorded (service/answer.py `_answer`), and right after a release is recorded (web/routes/client_api.py, the `released` and `sweep-released` calls). Each runs on this server's own board.
+The check reads the whole store, so a request never waits for it: the answer and the release ask through `check_later`. One background check runs at a time, and whatever is asked while it runs is answered by one more run after it.
 
 An item it still finds held, with a session as mover, is told once through the health pass's own wake route (`seams.tell`, kind exempt, the notice shape of `run._message`). The mark of what was told is
 `_stale` in the health record (`{gid: why}`, state.py `stale_swap`): the same item on the same words is told once; an item no longer found drops out of the mark, so a later hold on a new basis is told again. The mark is
@@ -13,6 +15,7 @@ A failure here never reaches the answer, the release or the start that ran it.""
 from __future__ import annotations
 
 import sys
+import threading
 import time
 from typing import Any
 
@@ -23,6 +26,38 @@ from stackshot.health import seams as _seams
 from stackshot.health import state as _state
 
 _PICK_UP = "Take its next step, or write where it stands."
+
+_ASK_LOCK = threading.Lock()
+_asked: list[str] = []      # the moments asked for and not yet looked at
+_running = False            # a background thread is draining `_asked`
+
+
+def check_later(moment: str) -> None:
+    """Ask for `check(moment)` on a background thread and return at once. Never raises."""
+    global _running
+    with _ASK_LOCK:
+        _asked.append(moment)
+        if _running:
+            return
+        _running = True
+    try:
+        threading.Thread(target=_drain, name="stale-wait-check").start()      # not a daemon: an exit waits for it, so a mark is not left without its notice
+    except RuntimeError as e:
+        with _ASK_LOCK:
+            _running = False
+        print(f"health: stale-wait check ({moment}) not started: {e}", file=sys.stderr, flush=True)
+
+
+def _drain() -> None:
+    global _running
+    while True:
+        with _ASK_LOCK:
+            if not _asked:
+                _running = False
+                return
+            moment = _asked[-1]
+            _asked.clear()
+        check(moment)      # asked for before this run started, so this run reads what each of them wrote
 
 
 def check(moment: str, now: float | None = None) -> list[str]:

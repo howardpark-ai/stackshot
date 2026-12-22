@@ -46,8 +46,9 @@ _TOKEN = _gh.NamedRx(r"(?:<B>|board-tmp-[a-z0-9-]+)#\d+|\b[a-z]\d+\b", re.I)    
 
 
 def _names(items: dict[str, dict[str, Any]]) -> dict[str, str]:
-    """Every way an item id is written (the id, the board's shown form), lower case, to the id."""
-    return {k.lower(): g for g in items for k in (g, _gh.shown(g))}
+    """Every way an item id is written (the id, the board's shown form), lower case, to the id. The board's name is read once here: reading it per id reads the front door's config per id."""
+    prefix = _gh.id_prefix()
+    return {k.lower(): g for g in items for k in (g, _gh.shown(g, prefix))}
 
 
 def _answered_at(it: dict[str, Any]) -> float:
@@ -102,8 +103,9 @@ def happened(item: dict[str, Any], kind: str, event: str, since: float, now: flo
     return spec.kind == _ew.PR_MERGED
 
 
-def basis_problem(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any], now: float, items: dict[str, dict[str, Any]] | None = None, gid: str = "") -> str:
-    """"" when the item's wait has a live basis (or the item waits on nothing this reads), else why it has none, in everyday words. `items` (with the item's own `gid`) lets a time or relay wait be read against the items it names."""
+def basis_problem(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any], now: float, items: dict[str, dict[str, Any]] | None = None, gid: str = "",
+                  names: dict[str, str] | None = None) -> str:
+    """"" when the item's wait has a live basis (or the item waits on nothing this reads), else why it has none, in everyday words. `items` (with the item's own `gid`) lets a time or relay wait be read against the items it names; `names` is `_names(items)` already built, for a caller that reads many items."""
     meta = item.get("metadata") or {}
     mod = _model.derive(item, now, after_open)
     w = mod.wait
@@ -113,7 +115,7 @@ def basis_problem(item: dict[str, Any], after_open: Callable[[dict[str, Any]], A
     nothing = f"it is parked{day} and nothing on it says what it waits for"
     met = ""
     if items is not None and w.kind in ("time", "relay"):
-        met = met_item(item, gid, f"{w.event} {w.basis}", items, _names(items), _since(item))
+        met = met_item(item, gid, f"{w.event} {w.basis}", items, _names(items) if names is None else names, _since(item))
     if w.kind == "time":
         return met or ("" if (w.basis or w.reason or w.owner_words) else nothing)
     if w.kind == "item":
@@ -143,6 +145,7 @@ def flagged(items: dict[str, dict[str, Any]], now: float, front: Callable[[str, 
         order = sorted(items, key=_ac._num)
     except Exception:  # noqa: BLE001  — an id that has no number never stops the check
         order = sorted(items)
+    names = _names(items)
     for gid in order:
         try:
             if items[gid].get("status") != "open":
@@ -157,7 +160,7 @@ def flagged(items: dict[str, dict[str, Any]], now: float, front: Callable[[str, 
             steps = session_steps(it, meta, str(meta.get("project") or ""), front)
             if not steps:
                 continue
-            why = basis_problem(it, after_open, now, items, gid)
+            why = basis_problem(it, after_open, now, items, gid, names)
             if why:
                 out.append((gid, f"{why}, and its step is still open: {steps[0][:100]}"))
         except Exception:  # noqa: BLE001  — one item that cannot be read never stops the others
