@@ -118,7 +118,7 @@ def norm(v):
     return v
 
 # Where a machine reads the page registry and a page's freshness: the server box from the pages checkout and the store on its
-# disk (BRAIN, REG); any other machine from the server, through the client API with its machine token. Since an earlier change that is the
+# disk (BRAIN, REG); any other machine (one the server has left, moved_away, included) from the server, through the client API with its machine token. Since an earlier change that is the
 # only source off the server box (the checkout on a client machine, and GitHub for a page's time, are gone): when the server
 # cannot be reached, the gate says so at the next prompt and never blocks on what it could not check.
 UNREACHABLE = []     # the client-API reads that found no server in this run (client.get → status 0)
@@ -127,16 +127,22 @@ UNKNOWN = []         # the touched pages the gate could not check for that reaso
 
 def reads_local(base=None):
     """Whether this machine reads pages from its own checkout (`base`, default the pages checkout) rather than the server's client API. [server] box says it outright:
-    true = the checkout is read, false = never (a clone held here is ignored, the API answers). Unset keeps the older rule: the checkout is read when it is there."""
+    true = the checkout is read, false = never (a clone held here is ignored, the API answers). Unset keeps the older rule: the checkout is read when it is there,
+    except on a machine the server has left."""
     v = _cfg.server_box()
-    return os.path.isdir(base or BRAIN) if v is None else v
+    return os.path.isdir(base or BRAIN) and not moved_away() if v is None else v
+
+def moved_away():
+    """A machine the server has left: [server] box is unset, the pages checkout is still here and [release] deploy_ssh names another machine, so the registry
+    and the store files here are the ones the server left behind. The server process itself (LOCAL_ONLY) never counts as one."""
+    return not LOCAL_ONLY and _cfg.server_box() is None and os.path.isdir(BRAIN) and _cfg.server_elsewhere()
 
 def copy_elsewhere(key):
-    """True for a second brain's page on a machine that is taken for the server box only because it holds the pages checkout ([server] box unset) and
-    has no folder of that brain's copy (one settings file can serve two machines, and the path is the other one's): the server is asked about such a
-    page. `box = true` says this machine reads its own copies, so a missing one there is an outage and the page is skipped."""
+    """True for a second brain's page this machine asks the server about although it has a pages checkout ([server] box unset): the server has left it
+    (moved_away), or it is taken for the server box and has no folder of that brain's copy (one settings file can serve two machines, and the path is the
+    other one's). `box = true` says this machine reads its own copies, so a missing one there is an outage and the page is skipped."""
     b = _brains.for_key(key)
-    return not b.default and _cfg.server_box() is None and reads_local() and not b.path.is_dir()
+    return not b.default and (moved_away() or _cfg.server_box() is None and reads_local() and not b.path.is_dir())
 
 def _api(what, key="", timeout=6.0, **extra):
     """One read of the server's client API with this machine's token (client.py); None when it cannot be had. Short timeout:
@@ -1364,7 +1370,7 @@ def keeper_pages(sid, name):
     me = {x for x in (name, sid) if x}
     keys = [k for k, v in reg.items() if _kp.names_of(v) & me and _active(v)]
     open_n = {}
-    for f in glob.glob(os.path.join(STORE, "*", "*.json")):
+    for f in glob.glob(os.path.join(STORE, "*", "*.json")) if reads_local() else []:     # the order only: a store the server left behind says nothing
         try: t = json.load(open(f, encoding="utf-8"))
         except Exception: continue
         if isinstance(t, dict) and t.get("status") == "open" and not _cstore.is_test(t):
@@ -1394,7 +1400,7 @@ def excerpts(keys, total):
     for i, k in enumerate(keys):
         left = total - used
         if left >= 800:                                 # an even share of what is left, never under CAP: one page alone gets it all
-            if copy_elsewhere(k): cs = f"(no copy of this page on this machine: read it with get_page in brain {_brains.for_key(k).name}; {page_link(k)})"
+            if copy_elsewhere(k) and not os.path.isdir(_base(k)): cs = f"(no copy of this page on this machine: read it with get_page in brain {_brains.for_key(k).name}; {page_link(k)})"
             else: cs = current_state(k, min(left, max(CAP, left // (len(keys) - i))))
             used += len(cs.encode("utf-8")); shown.append(f"### {k}\n{cs}")
         else: rest.append(f"{k} ({page_link(k)})")
@@ -1559,7 +1565,7 @@ def cmd_keeper():
     try: payload = json.load(sys.stdin)
     except Exception: payload = {}
     sid = sid_of(payload); name = session_name(sid)
-    pages = keeper_pages(sid, name) if in_currency(sid, name) and reads_local() else []
+    pages = keeper_pages(sid, name) if in_currency(sid, name) and (reads_local() or moved_away()) else []
     if not pages:
         mark_shown(sid, "pending")      # not a keeper by any name it has yet: a spawned pane is named after it starts, so nag looks again
         return 0
@@ -1733,7 +1739,7 @@ def cmd_nag():
         from stackshot.fleet import client as _client
         _client.held_all(sid, name, lambda text: print(text, flush=True), skip_own=bool(UNREACHABLE))
     except Exception: pass
-    if pilot and is_pending(sid) and reads_local():
+    if pilot and is_pending(sid) and (reads_local() or moved_away()):
         # a keeper that was spawned, not revived: it had no name at its session start (the fresh pane), so
         # it gets its pages at the first prompt after the name is known. A session started before this marker existed has none
         # and waits for its next session start.

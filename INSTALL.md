@@ -356,7 +356,8 @@ On every box that only runs sessions:
 | `[server] box = false` | (`false`, or the string `"false"` in any case with spaces around it.) The pane hooks ask the server's client API for the page registry and page times even when a clone of the pages repository or the board's store is on the disk (the clone is no longer read), and the SessionStart hook never renders a brief from a local store. |
 | `<secrets>/client.url` (else `[client] url`) | The server's new address; `stackshot client install --url <server> --token-file <file>` writes it. A box that was the server keeps a `client.url` pointing at its own loopback port until this is changed. |
 
-Left unset, `[server] box` keeps the older rule: a machine that holds the pages checkout is taken for the server box.
+Left unset, `[server] box` keeps the older rule: a machine that holds the pages checkout is taken for the server box, unless `[release] deploy_ssh`
+names another machine. Such a machine asks the server for the registry and page times, keeps showing a keeper its pages' text from the checkout, and renders no local brief.
 
 A session that changed the board without needing a page change drops its page debt with `pages.py clear <key>`. The reminder on its own box
 is local, but the owed list is the server's, so a box that is not the server host (`[release] deploy_ssh` names another box, or

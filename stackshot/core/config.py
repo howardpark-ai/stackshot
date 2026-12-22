@@ -696,6 +696,11 @@ def _server_host_decision(cfg: dict[str, Any] | None = None) -> tuple[str, str]:
     return "", h
 
 
+def server_elsewhere(cfg: dict[str, Any] | None = None) -> bool:
+    """[release] deploy_ssh names another machine than this one. No host named, or a host word with no answer now, is not another machine."""
+    return _server_host_decision(cfg)[0] == "other"
+
+
 def server_host_refusal(cfg: dict[str, Any] | None = None) -> str:
     """Why this box is not the instance's server host, as one line, or "" when it is (or when the config names no server host at all, so a fresh install is not refused). install.sh `units`
     asks it once, before it touches a unit. The config names the server host in two places: `[release] deploy_ssh` (the host the server runs on, for a box that only runs release.sh; a host
@@ -1676,8 +1681,10 @@ if __name__ == "__main__":
         sys.exit(0)
     if a == ["check"]:                # a removed mode in the file already stopped the import above with its line; here: nothing to say
         sys.exit(0)
-    if a == ["server-box"]:           # [server] box as server_box() reads it: true, false, or nothing when unset or not a boolean (the SessionStart hook asks)
-        v = server_box(); print("" if v is None else "true" if v else "false"); sys.exit(0)
+    if a == ["server-box"]:           # [server] box as server_box() reads it: true, false, or nothing when unset or not a boolean (the SessionStart hook asks); unset with deploy_ssh naming another machine prints false too
+        v = server_box()
+        if v is None and server_elsewhere(): v = False
+        print("" if v is None else "true" if v else "false"); sys.exit(0)
     if len(a) < 2 or a[0] not in ("get", "path", "state", "secrets"):
         sys.exit("usage: config.py get a.b.c | path a.b | state <parts…> | secrets <parts…> | server-box | file | files | check")
     if a[0] == "get":
