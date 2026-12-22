@@ -680,6 +680,7 @@ const form = el({action: '/items/g1/answer', matches: s => s === 'form.ianswer,f
   querySelector: s => s === '.aerr' ? err : null, querySelectorAll: s => s === 'button' ? [btn, other] : [], getAttribute: k => k === 'action' ? '/items/g1/answer' : null});
 const ctx = {pageScope: () => '', SST: (k, f) => (SSD[k] || k).replace(/\{(\w+)\}/g, (m, n) => f[n]), FormData: function () { this.append = () => {} }, URLSearchParams: function (d) { return {d} },
   fetch: (u, o) => { calls.push([u, o.headers.Accept]); return new Promise((a, b) => { resolve = a; reject = b }) },
+  setTimeout: () => 1, clearTimeout: () => {},
   location: {replace: u => { replaced = u }}, window: {fetch: true, URLSearchParams: true}, document: {addEventListener: (t, fn) => { if (t === 'submit') handler = fn }}};
 ctx.window.fetch = ctx.fetch; require('vm').runInNewContext(src, ctx);
 function press() { let stopped = false; handler({target: form, submitter: btn, defaultPrevented: false, preventDefault: () => { stopped = true }}); return stopped; }
@@ -705,6 +706,101 @@ console.log(JSON.stringify(out));
           len(_so) >= 4 and _so[2] == ["<svg/>", None, None, False, False, False, "Nothing sent: the board is busy"] and _so[3] == 2, (_so, _sr.stderr[:300]))
     check("send pending: an answer opens the page the server names (to) and leaves the card dimmed until it does", len(_so) == 7 and _so[4] == ["/?sent=decision&item=g1", True], (_so, _sr.stderr[:300]))
     check("send pending: a 502 and a send that never got through say it may or may not have been recorded, never that nothing was sent", _so[5:] == ["unsure", "unsure"], (_so, _sr.stderr[:300]))
+if shutil.which("node"):
+    _late_js = r"""
+const src = require('fs').readFileSync(0, 'utf8').replace(/^<script>/, '').replace(/<\/script>$/, '');
+const SSD = {'js.brief.unsure': 'unsure', 'js.brief.sent': 'Sent.'};
+function el(extra) { const e = Object.assign({attrs: {}, hidden: false, disabled: false, textContent: '', innerHTML: '', value: ''}, extra);
+  e.setAttribute = (k, v) => { e.attrs[k] = v }; e.removeAttribute = k => { delete e.attrs[k] }; e.hasAttribute = k => k in e.attrs; return e; }
+function page() {
+  const g = {timers: [], calls: [], replaced: null, told: []}, btn = el({name: 'act', value: 'answer'}), err = el({hidden: true}), card = el({}); let handler;
+  g.err = err; g.ta = el({value: 'first'});
+  g.form = el({matches: s => s === 'form.ianswer,form.hanswer', closest: s => card, querySelector: s => s === '.aerr' ? err : s === 'textarea' ? g.ta : null,
+    querySelectorAll: s => s === 'button' ? [btn] : [], getAttribute: k => k === 'action' ? '/items/g1/answer' : null, dispatchEvent: e => g.told.push(e.detail.lost ? 'lost' : e.detail.ok ? 'saved' : 'refused')});
+  class Abort { constructor() { this.signal = {on: null} } abort() { if (this.signal.on) this.signal.on(new Error('abort')) } }
+  const ctx = {pageScope: () => '', SST: k => SSD[k] || k, CustomEvent: function (t, o) { this.detail = o.detail }, FormData: function () { this.append = () => {} }, URLSearchParams: function (d) { return {d} }, AbortController: Abort,
+    setTimeout: (fn, ms) => { g.timers.push({fn, ms}); return g.timers.length }, clearTimeout: i => { if (g.timers[i - 1]) g.timers[i - 1].fn = null },
+    fetch: (u, o) => new Promise((a, b) => { if (o.signal) o.signal.on = b; g.calls.push(a) }), location: {replace: u => { g.replaced = u }},
+    window: g.win = {fetch: true, URLSearchParams: true, AbortController: Abort}, document: {addEventListener: (t, fn) => { if (t === 'submit') handler = fn }}};
+  require('vm').runInNewContext(src, ctx);
+  g.press = () => handler({target: g.form, submitter: btn, defaultPrevented: false, preventDefault() {}});
+  g.giveUp = async () => { const t = g.timers[g.timers.length - 1], f = t.fn; t.fn = null; if (f) f(); for (let n = 0; n < 4; n++) await new Promise(r => setImmediate(r)); return t.ms };
+  g.reply = async (i, code = 'decision') => { g.calls[i]({ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({sent: code, to: '/?sent=' + code + '&item=g1'}))}); for (let n = 0; n < 4; n++) await new Promise(r => setImmediate(r)) };
+  g.said = () => err.hidden ? '' : err.textContent;
+  return g;
+}
+(async () => {
+  const out = [];
+  let p = page(); p.press(); const ms = await p.giveUp(); await p.reply(0); out.push([ms, p.replaced]);
+  p = page(); p.press(); await p.giveUp(); const at = [p.said(), p.form.attrs['aria-busy'] || null]; await p.reply(0); out.push([at, p.replaced]);
+  p = page(); p.press(); await p.giveUp(); p.ta.value = 'typed since'; await p.reply(0); out.push([p.replaced, p.said(), p.ta.value]);
+  p = page(); p.press(); await p.giveUp(); p.press(); await p.reply(0); const mid = [p.replaced, p.form.attrs['aria-busy']]; await p.reply(1); out.push([mid, p.replaced]);
+  p = page(); p.press(); await p.giveUp(); const n = p.win.ssSends || (p.win.ssSends = {}); n['/items/g1/answer'] = (n['/items/g1/answer'] || 0) + 1; await p.reply(0); out.push([p.replaced, p.said()]);
+  const late = async (code, edit) => { const q = page(); q.press(); await q.giveUp(); if (edit) q.ta.value = 'typed since'; await q.reply(0, code); return [q.replaced, q.said(), q.told] };
+  const refused = [];
+  for (const c of ['stale', 'closed', 'toolong', 'nostep', 'nomover', 'empty', 'emptynote', 'notyours', 'askwaits']) for (const edit of [true, false]) refused.push(await late(c, edit));
+  out.push(refused);
+  const recorded = {};
+  for (const c of JSON.parse(process.argv[1])) recorded[c] = await late(c, true);
+  out.push(recorded);
+  console.log(JSON.stringify(out));
+})();
+"""
+    _kinds = {**render.Board._SENT_KEYS, **render.Board._SENT_SHARED}
+    _recording = sorted(k for k, v in _kinds.items() if v[0] == "ok")
+    _lr = subprocess.run(["node", "-e", _late_js, json.dumps(_recording)], input=_aj, capture_output=True, text=True, timeout=30)
+    _lo = json.loads(_lr.stdout) if _lr.returncode == 0 and _lr.stdout.strip() else []
+    _to = "/?sent=decision&item=g1"
+    check("late save: a reply that comes after the page gave up at 29 s still shows as saved", _lo[:1] == [[29000, _to]], (_lo, _lr.stderr[:300]))
+    check("late save: the give-up releases the form and says it may or may not have been recorded, before the reply shows it saved", _lo[1:2] == [[["unsure", None], _to]], (_lo, _lr.stderr[:300]))
+    check("late save: with the box changed since the give-up the page stays, keeps the text and says Sent.", _lo[2:3] == [[None, "Sent.", "typed since"]], (_lo, _lr.stderr[:300]))
+    check("late save: a late reply leaves a newer send of the same form alone", _lo[3:4] == [[[None, "true"], _to]], (_lo, _lr.stderr[:300]))
+    from stackshot.web.ui import brief_assets as _ba
+    check("late save: a late row reply leaves a newer send of the item from the panel alone (its count is shared)", _lo[4:5] == [[None, "unsure"]], (_lo, _lr.stderr[:300]))
+    check("late save: a late refusal is not told as sent: no Sent., no page change, the may-or-may-not line and the send-under-way marker stay",
+          _lo[5:6] == [[[None, "unsure", ["lost"]]] * 18], (_lo[5:6], _lr.stderr[:300]))
+    check("late save: every code the notices call recorded is told as Sent. when the box changed since",
+          _lo[6:7] == [{c: [None, "Sent.", ["lost", "saved"]] for c in _recording}] and "partdone" in _recording and "stalenote" in _recording, (_lo[6:7], _lr.stderr[:300]))
+    _p0, _p1 = _ba.JS.find("function post("), _ba.JS.find("function failure(")
+    _post_js = r"""
+const src = require('fs').readFileSync(0, 'utf8'), timers = [], calls = [], out = [];
+const counts = {}, ctx = {LIMIT: 30000, SST: k => k, window: {ssSends: counts}, SENDS: counts, POSTS: {}, setTimeout: (fn, ms) => { timers.push(fn); return timers.length }, clearTimeout: () => {},
+  fetch: () => new Promise((a, b) => calls.push(a))};
+require('vm').runInNewContext(src + ';this.post = post', ctx);
+const reply = async (i, body) => { calls[i]({ok: true, status: 200, text: () => Promise.resolve(body)}); for (let n = 0; n < 4; n++) await new Promise(r => setImmediate(r)) };
+const send = () => ctx.post('/items/g1/answer', '', c => out.push('done ' + c), w => out.push('fail ' + w), c => out.push('late ' + c));
+(async () => {
+  send(); timers[0](); await reply(0, '{"sent":"decision"}');
+  send(); await reply(1, '{"sent":"comment"}');
+  send(); timers[2](); send(); await reply(2, '{"sent":"old"}'); await reply(3, '{"sent":"new"}');
+  send(); timers[4](); const n = ctx.window.ssSends; n['/items/g1/answer'] = (n['/items/g1/answer'] || 0) + 1; await reply(4, '{"sent":"behind-a-row-send"}');
+  console.log(JSON.stringify(out));
+})();
+"""
+    _qr = subprocess.run(["node", "-e", _post_js], input=_ba.JS[_p0:_p1], capture_output=True, text=True, timeout=30)
+    _qo = json.loads(_qr.stdout) if _qr.returncode == 0 and _qr.stdout.strip() else []
+    check("late save, panel: a reply after the give-up is handed on as a late save; one in time is not; one behind a newer send is dropped",
+          _qo == ["fail js.brief.unsure", "late decision", "done comment", "fail js.brief.unsure", "done new", "fail js.brief.unsure"], (_qo, _qr.stderr[:300]))
+    # the panel's own send() on the full-screen brief page, which has no #brief-toast: the late save must be taken up and must not leave the item shut
+    _s1 = _ba.JS.find("// the board replied with a code")
+    _send_js = r"""
+const src = require('fs').readFileSync(0, 'utf8'), timers = [], calls = [], out = [];
+const f = {closest: () => ({getAttribute: () => ''}), getAttribute: () => '/items/g1/answer'}, d = {};
+const counts = {}, ctx = {LIMIT: 30000, SST: k => k, window: {ssSends: counts}, SENDS: counts, POSTS: {}, setTimeout: fn => { timers.push(fn); return timers.length }, clearTimeout: () => {},
+  fetch: () => new Promise(a => calls.push(a)), URLSearchParams: function () { this.append = () => {} }, FormData: function () {},
+  cur: {k: 'g1', n: 0}, SENDING: {}, toast: null, P: null, chosen: () => null, noteOf: () => '', label: () => '', refOf: () => '', family: () => 'ask', stash: () => {},
+  entry: () => d, save: () => {}, notes: () => {}, lockAll: () => {}, rowNote: () => {}, guard: () => {}, check: () => {}, tell: () => {}, answered: (k, code) => { out.push(k + ' ' + code); delete ctx.SENDING[k] }};
+require('vm').runInNewContext(src + ';this.send = send', ctx);
+const reply = async (i, body) => { calls[i]({ok: true, status: 200, text: () => Promise.resolve(body)}); for (let n = 0; n < 4; n++) await new Promise(r => setImmediate(r)) };
+(async () => {
+  ctx.send(f, null); timers[0](); await reply(0, '{"sent":"decision"}');
+  ctx.send(f, null); out.push(calls.length);
+  console.log(JSON.stringify(out));
+})();
+"""
+    _zr = subprocess.run(["node", "-e", _send_js], input=_ba.JS[_p0:_s1], capture_output=True, text=True, timeout=30)
+    _zo = json.loads(_zr.stdout) if _zr.returncode == 0 and _zr.stdout.strip() else []
+    check("late save, full-screen brief page (no #brief-toast): the late save is taken up and the next Send goes", _zo == ["g1 decision", 2], (_zo, _zr.stderr[:300]))
 check("send pending: the home page's answer forms carry no copy of the script", "form.hanswer'))return" in _hj and _aj not in _hj)
 check("home answer: the page stays where it was sent from: scrollY saved in sessionStorage as the form is sent, restored once on the page the ?sent= answer lands on, only when fresh (under 15 s), the same path and without a hash, the notice's height added, the notice kept in view",
       "sessionStorage.setItem(SK,JSON.stringify({y:Math.round(window.scrollY||0),t:Date.now(),p:location.pathname}))" in _hj and "sessionStorage.removeItem(SK)" in _hj and "window.scrollTo(0,Y)" in _hj

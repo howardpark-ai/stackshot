@@ -12,7 +12,9 @@ label on every animation frame from the press until it settles, with a slow repl
   - a send under way says Sending on the form's line, and a list refresh between a pick and Send keeps the pick;
   - what is typed in the panel while its send is under way stays in the row too, when the row cannot be read again after the send;
   - a send that gets no reply says it may or may not have been recorded and releases the row at once; a second tap sends again, and an answer the server had already recorded is not recorded twice;
-  - the Still sending line goes when the send ends.
+  - the Still sending line goes when the send ends;
+  - a save that comes back after the page gave up (the page's clock is run past 29 and 30 s) shows as saved on the panel, on a row and on the full-screen brief page;
+    a late save behind a newer send of the item that failed, from the row or from the panel, changes nothing and leaves that failure's words.
 
     tests/run-suite pending_buttons_check     → exit 0 / 1"""
 import json, logging, os, pathlib, re, socket, sys, tempfile, threading, time
@@ -303,6 +305,80 @@ def busy_line(br):
     check("panel: the Still sending line goes when the send ends", gone, pg.evaluate("f => document.querySelector(f + ' .aerr')?.textContent", P))
     ctx.close()
 
+class Late:
+    """the first answer of an item is kept until release(), which saves it on the server and hands the page the reply; any later one is refused at once"""
+    def __init__(self, pg, n):
+        self.pg, self.n, self.held, self.later = pg, n, [], []
+        self.pattern = f"**/items/a{n}/answer"
+        pg.route(self.pattern, lambda r: self.held.append(r) if not self.held else (self.later.append(1), r.fulfill(status=400, content_type="text/plain", body="the board is busy")))
+    def give_up(self):
+        for _ in range(100):
+            if self.held: break
+            self.pg.wait_for_timeout(50)
+        self.pg.clock.fast_forward(31000)
+    def release(self):
+        r = self.held[0]
+        try: r.fulfill(response=r.fetch())
+        except Exception: pass  # noqa: BLE001  (a page that cancelled the request takes no reply; the checks after it say so)
+        self.pg.wait_for_timeout(1500)      # nothing to wait on where the late reply is rightly ignored: long enough for a reply to be read and the item drawn again
+
+def late_save(br):
+    """the reply to a send comes after the page stopped waiting"""
+    ids = range(11, 16)
+    for i in range(1, 9): (T / f"store/a/{i}.json").unlink()
+    for i in ids: item(i, needs=["decision"], ask=ASK, options=OPTS)
+    with _rt_board._BOARD_HOME_LOCK: board_home._BOARD_HOME["html"] = None; board_home._BOARD_HOME["at"] = 0; board_home._BOARD_HOME["failed"] = 0
+    time.sleep(1.1); _rt_board._board_home()
+    unsure, busy = i18n.EN["js.brief.unsure"], i18n.EN["js.answer.nothing_sent"].format(why="the board is busy")
+    PANEL, FULL = "#brief form.ianswer", "#brief-page form.ianswer"
+    def row(n): return f"li#task-a-{n} form.hanswer"
+    def saved(n): return len(rd(n)["metadata"].get("answers") or [])
+    def says(pg, form, words):      # the panel's and the full page's line carries a Dismiss button after the words, so the line is read from its start
+        return until(pg, "([f, w]) => [...document.querySelectorAll(f + ' .aerr')].some(e => e.offsetParent !== null && e.textContent.startsWith(w))", [form, words])
+    def open_at(path):
+        ctx = br.new_context(viewport={"width": 1280, "height": 900}); ctx.add_cookies([COOKIE]); ctx.set_default_timeout(10000)
+        pg = ctx.new_page(); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.clock.install(); pg.goto(BASE + path)
+        return ctx, pg, errs
+    def pick(pg, form):
+        pg.wait_for_selector(form + ":not([hidden])"); pg.click(form + " .acard:has-text('Wait')")
+    def panel(pg, n):
+        pg.click(f"li#task-a-{n} a.ir-link"); pg.wait_for_selector(PANEL + " .acard")
+
+    ctx, pg, errs = open_at("/"); panel(pg, 11); pick(pg, PANEL); H = Late(pg, 11); pg.click(PANEL + " button.sendbtn"); H.give_up()
+    check("late save, panel: the give-up says it may or may not have been recorded", says(pg, PANEL, unsure))
+    H.release()
+    check("late save, panel: the reply shows the item as saved, on the panel and its row", until(pg, "() => !!document.querySelector('#brief .bsent[data-ok=\"1\"]') && !!document.querySelector('li#task-a-11 .bsentline')") and saved(11) == 1, saved(11))
+    check("late save, panel: no script error", errs == [], errs); ctx.close()
+
+    ctx, pg, errs = open_at("/"); pick(pg, row(12)); H = Late(pg, 12); pg.click(row(12) + " button.sendbtn"); H.give_up()
+    check("late save, row: the give-up says it may or may not have been recorded", says(pg, row(12), unsure))
+    H.release()
+    check("late save, row: the reply shows the row as sent", until(pg, "() => !!document.querySelector('li#task-a-12 .bsentline')") and saved(12) == 1, saved(12))
+    check("late save, row: no script error", errs == [], errs); ctx.close()
+
+    ctx, pg, errs = open_at("/items/a13/brief"); pick(pg, FULL); H = Late(pg, 13); pg.click(FULL + " button.sendbtn"); H.give_up()
+    check("late save, full-screen brief page: the give-up says it may or may not have been recorded", says(pg, FULL, unsure))
+    H.release()
+    check("late save, full-screen brief page: the reply shows the item as saved", until(pg, "() => !!document.querySelector('#brief-page .bsent[data-ok=\"1\"]')") and saved(13) == 1, saved(13))
+    check("late save, full-screen brief page: no script error", errs == [], errs); ctx.close()
+
+    ctx, pg, errs = open_at("/"); panel(pg, 14); pick(pg, PANEL); H = Late(pg, 14); pg.click(PANEL + " button.sendbtn"); H.give_up()
+    pg.keyboard.press("Escape"); pg.wait_for_selector("#brief", state="hidden"); pg.click(row(14) + " button.sendbtn")
+    check("late save behind a newer row send that failed: the row says why", says(pg, row(14), busy), pg.locator(row(14) + " .aerr").first.text_content())
+    H.release()
+    got = (saved(14), pg.locator("li#task-a-14 .bsentline").count(), pg.locator(row(14) + " .aerr").first.text_content())
+    check("late save behind a newer row send that failed: the late panel reply changes nothing", got == (1, 0, busy) and len(H.later) == 1, got)
+    check("late save behind a newer row send that failed: no script error", errs == [], errs); ctx.close()
+
+    ctx, pg, errs = open_at("/"); pick(pg, row(15)); H = Late(pg, 15); pg.click(row(15) + " button.sendbtn"); H.give_up()
+    panel(pg, 15); pg.click(PANEL + " button.sendbtn")
+    check("late save behind a newer panel send that failed: the panel says why", says(pg, PANEL, busy), pg.locator(PANEL + " .aerr").first.text_content())
+    H.release()
+    got = (saved(15), pg.locator("li#task-a-15 .bsentline").count(), pg.locator(row(15) + " .aerr").first.text_content())
+    check("late save behind a newer panel send that failed: the late row reply puts no Sent on the row", got[:2] == (1, 0) and got[2] != i18n.EN["js.brief.sent"] and len(H.later) == 1, got)
+    check("late save behind a newer panel send that failed: no script error", errs == [], errs); ctx.close()
+
 def reland():
     for f in (T / "state").glob("landed.json*"): f.unlink()
     for i in (31, 32, 33): _ldsvc.record(f"a{i}", time.time() - 300, "done", "", "")
@@ -413,6 +489,7 @@ try:
         unread_row(br)
         lost_reply(br)
         busy_line(br)
+        late_save(br)      # last: it replaces the fixture's open items
         br.close()
 finally:
     srv.should_exit = True; th.join(timeout=10)

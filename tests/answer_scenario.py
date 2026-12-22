@@ -269,7 +269,7 @@ check("the answer is sent by script: a same-origin fetch of the form's fields an
       "with the item page it landed on (the pre-answer page is replaced in history); the buttons are disabled meanwhile, a refusal shows inline",
       ui_render._ANSWER_JS in p1 and p1.index("</form>") < p1.index(ui_render._ANSWER_JS)
       and all(x in ui_render._ANSWER_JS for x in ("F.matches('form.ianswer,form.hanswer')", "ev.preventDefault()", "if(s&&s.name)d.append(s.name,s.value)",
-                                              "fetch(F.action,{method:'POST',body:new URLSearchParams(d),credentials:'same-origin',headers:{'Accept':'application/json'},signal:c?c.signal:undefined})",
+                                              "fetch(F.action,{method:'POST',body:new URLSearchParams(d),credentials:'same-origin',headers:{'Accept':'application/json'}})",
                                               "location.replace(to)", "b.disabled=!on", "E.hidden=false"))
       and '<p class="isent warn aerr" role="alert" hidden></p></form>' in p1)
 check("the no-script fallback: the form is still a plain POST to the answer address with named submit buttons, and a browser "
