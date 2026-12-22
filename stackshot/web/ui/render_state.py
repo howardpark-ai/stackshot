@@ -1,7 +1,8 @@
 """The item and row state helpers of ui/render.py: the fields an item stores (needs, after, holds, wakes, recycle, asks, options, outcome, freshness), the ids and links a row writes, the receiver and machine alerts.
 Reads rows and their metadata; draws no page. render.py imports every name below back, so `render.needs_kind` and the rest keep working. This module imports render_text and never render.py."""
-import json, os, glob, datetime, re
+import os, datetime, re
 from stackshot.web.i18n import t as _t
+from stackshot.core import filecache as _filecache
 from stackshot.core import store as _cstore   # is_test: a test item is read by no list
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
 from stackshot.fleet import sessions_registry as _sr   # the permanent session id: a stored id is shown as the session's name now, and two forms of one session read as one
@@ -52,10 +53,7 @@ def receiver_state(v):
 def load_dir(d, test=False):
     """Every item file of a letter folder by id; a test item (metadata.test) is left out unless `test` is True, so no board list, count or page of the board reads it."""
     out = {}
-    for p in sorted(glob.glob(os.path.join(d, "*.json"))):
-        if os.path.basename(p).startswith("."): continue
-        try: t = json.load(open(p, encoding="utf-8"))
-        except Exception: continue
+    for p, t in _filecache.read_json_dir(d):     # parsed once per written file; each call gets its own dicts, which the Board writes into
         if not isinstance(t, dict) or "id" not in t: continue      # not a task file
         if not test and _cstore.is_test(t): continue
         t["_path"] = p; out[str(t.get("id"))] = t

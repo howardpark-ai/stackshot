@@ -973,6 +973,23 @@ Two real boards (this board and a second in its boards_dir). The second board's 
         pv.agent_retire = real
     check("5: when the undo fails too the error says BOTH boards and the commands that finish it", st == 502 and "BOTH boards" in msg and "agent-retire" in msg and "disk full" in msg, (st, msg))
     check("5: …and that is what stands: listed on both", "home-mine-late" in agents_of(DREC, "home-dev") and "home-mine-late" in agents_of(RECORD, "home-twin"))
+    # the two hand commands, run as printed by a reader whose default board is neither side, the target's config named by a path with a space
+    import shlex, subprocess
+    spaced = T / "dev config"; spaced.mkdir(); (spaced / "stackshot.toml").symlink_to(DEVCFG)
+    cli(DEVCFG, "agent-retire", "home-dev", "home-mine-late", "--no-archive")          # off the target, so the move writes it and fails again
+    pv.agent_retire = failing_retire
+    try:
+        st, msg = err(lambda: pv.agent_move("home-twin", "home-mine-late", "home-dev", to_config=str(spaced / "stackshot.toml"), by="t", runner=runner_no_undo))
+    finally:
+        pv.agent_retire = real
+    both = (RECORD.read_bytes(), DREC.read_bytes())
+    hand = re.findall(r"`(project\.py [^`]*)`", msg)
+    check("5: the BOTH boards error prints two commands", st == 502 and len(hand) == 2, (st, msg))
+    for i, (label, on_source, on_target) in enumerate((("undo", True, False), ("complete the move", False, True))):
+        r = subprocess.run([sys.executable, "-m", "stackshot.tools.project", *shlex.split(hand[i])[1:]], capture_output=True, text=True, cwd=STACK, timeout=300, env=dict(os.environ, STACKSHOT_CONFIG=THIRDCFG))
+        seen = ("home-mine-late" in agents_of(RECORD, "home-twin"), "home-mine-late" in agents_of(DREC, "home-dev"))
+        check(f"5: the printed command to {label} runs as written and acts on its own board", r.returncode == 0 and seen == (on_source, on_target), (r.returncode, seen, hand[i], r.stderr[-300:]))
+        RECORD.write_bytes(both[0]); DREC.write_bytes(both[1])
     cli(DEVCFG, "agent-retire", "home-dev", "home-mine-late", "--no-archive")
     check("5: the hand command (agent-retire --no-archive on the target) leaves one board", "home-mine-late" not in agents_of(DREC, "home-dev"))
     r = pv.agent_move("home-twin", "home-mine-late", "home-dev", to_config=DEVCFG, by="t")

@@ -229,16 +229,9 @@ def _hit_ts(board: Any, kind: str, x: dict[str, Any], r: dict[str, Any] | None) 
         return 0.0
 
 
-def results_html(board: Any, q: str, opts: Any = None, chips: str = "") -> str:
-    """The results page for `q` (drawn as the fleet tool's search page): the board's chrome, the query box and the When, Kind and State filters,
-    the summary line, one newest-first list of rows and "Show 25 more". `opts` is the request's query parameters (see Filters). Escapes everything it draws."""
-    from stackshot.web.ui import render as R
-    q = " ".join(str(q or "").split())[:MAX_Q]
-    f = parse(opts)
-    ws = _s.words(q)
-    wide = _s.unit_count(q) > _s.MAX_TERMS
-    short = not wide and not _s.long_enough(ws)
-    since, until, window_words, problem = _window(f, board.now)
+def hits_of(board: Any, ws: list[str], run: bool = True) -> tuple[list[dict[str, Any]], bool]:
+    """(what `board`'s index holds for the words `ws`, each hit with its item `r`, time `t` and `closed`; whether the index was found corrupt and is being rebuilt): the search both the page and
+    /search.json make. The index is brought up to the board first; `run` False does that and finds nothing."""
     rebuilding = False
     found: list[dict[str, Any]] = []
     if _ro.is_read_only():
@@ -253,7 +246,7 @@ def results_html(board: Any, q: str, opts: Any = None, chips: str = "") -> str:
             if _corrupt(e):
                 raise
             print(f"search: sync failed: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
-        if not short and not wide and not problem:
+        if run:
             found = _s.find(ws)
     except sqlite3.DatabaseError as e:
         if not _corrupt(e):
@@ -269,12 +262,31 @@ def results_html(board: Any, q: str, opts: Any = None, chips: str = "") -> str:
         if kind == "project" and x["key"] not in board.proj:
             continue
         hits.append({**x, "r": r, "t": _hit_ts(board, kind, x, r), "closed": (r.get("status") == "completed") if kind in ("item", "history") else None})
+    return hits, rebuilding
+
+
+def newest_first(h: dict[str, Any]) -> tuple[float, int, str, str]:
+    """The order of a list of hits."""
+    return (-h["t"], KINDS.index(h["kind"]), h["key"], h["sub"])
+
+
+def results_html(board: Any, q: str, opts: Any = None, chips: str = "") -> str:
+    """The results page for `q` (drawn as the fleet tool's search page): the board's chrome, the query box and the When, Kind and State filters,
+    the summary line, one newest-first list of rows and "Show 25 more". `opts` is the request's query parameters (see Filters). Escapes everything it draws."""
+    from stackshot.web.ui import render as R
+    q = " ".join(str(q or "").split())[:MAX_Q]
+    f = parse(opts)
+    ws = _s.words(q)
+    wide = _s.unit_count(q) > _s.MAX_TERMS
+    short = not wide and not _s.long_enough(ws)
+    since, until, window_words, problem = _window(f, board.now)
+    hits, rebuilding = hits_of(board, ws, not short and not wide and not problem)
     in_window = [h for h in hits if (since is None or h["t"] >= since) and (until is None or h["t"] <= until)]
     kind_ok = lambda h: h["kind"] in f.kinds
     state_ok = lambda h: h["closed"] is None or ("closed" if h["closed"] else "open") in f.states      # projects and sessions have no state: the State boxes leave them alone
     n_kind = {k: sum(1 for h in in_window if h["kind"] == k and state_ok(h)) for k in KINDS}
     n_state = {"open": sum(1 for h in in_window if h["closed"] is False and kind_ok(h)), "closed": sum(1 for h in in_window if h["closed"] is True and kind_ok(h))}
-    chosen = sorted((h for h in in_window if kind_ok(h) and state_ok(h)), key=lambda h: (-h["t"], KINDS.index(h["kind"]), h["key"], h["sub"]))
+    chosen = sorted((h for h in in_window if kind_ok(h) and state_ok(h)), key=newest_first)
     total = len(chosen)
     pool = chosen[:CAP]
     page_rows = pool[:f.n]

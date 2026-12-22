@@ -328,7 +328,7 @@ TMP = "a temporary id, board-tmp-<machine>#N: the machine name's grammar (ghsync
 GRAMMAR = "its name part is core/board_names.NAME, the grammar every board name passes"
 CENSUS = {
     **{("stackshot/" + f, o): PR for f, o in (
-        ("anchors/merge_log.py", "_ANCHOR"), ("audit/audit_checks.py", "_PR_REF_RX"), ("audit/busy_hold.py", "_OTHER_PR"), ("audit/busy_hold.py", "_PR_NUM"),
+        ("anchors/merge_log.py", "_ANCHOR"), ("audit/audit_checks.py", "_PR_REF_RX"), ("audit/busy_hold.py", "_OTHER_PR"), ("audit/busy_hold.py", "_PR_NUM"), ("core/release_stage.py", "_LINES"),
         ("model/last_activity.py", "_PR_NUMBER"), ("model/merge_tie.py", "BARE"), ("model/model_guards.py", "_PRECISE"), ("model/next_rules.py", "RX_PAST"), ("model/next_rules.py", "RX_STATUS"),
         ("model/step_proof.py", "_REF"), ("router/router.py", "_MQ_LINE"), ("service/green_tick.py", "WAITS_FOR_PR"), ("service/pr_anchor_auto.py", "_SHORT"), ("service/proofs.py", "proof_ref"), ("service/released.py", "sweep_released"),
         ("service/released_live.py", "RELEASED_MERGE"), ("waits/event_waits.py", "_PR"), ("waits/wait_end.py", "_BARE_PR"), ("waits/wait_end.py", "_DELIVERY_WHOLE"), ("waits/wait_end.py", "_PURE_WAIT"),

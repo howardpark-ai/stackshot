@@ -26,7 +26,7 @@ The terminal (`/sessions/tty/...`, `/sessions/terminal`) is passed on like any o
 With `chat_at_root = true` in `[sessions_proxy]` (off by default) the manager's page addresses live at the root of this address (ROOT_PAGE): `GET|HEAD` of `/chat`, `/s/<name>`, `/overview`, `/machines`, `/usage`, `/new`, `/side`, `/find`, `/harness`,
 `/board`, `/jobs`, `/jobs/<name>[/on/<machine>]` and `/lane/<id>` are passed on as the same path (same sign-in, owner check, key, `X-Forwarded-Prefix: /sessions`, query kept; `root_page`), and their old addresses under `/sessions/` answer a 301 to them
 (query kept; `/sessions/` itself to `/chat`, `search` to `/find`, `list` to `/overview`, `schedules` to `/jobs`). The terminal, the assets, the API and every other address under `/sessions/` are unchanged. A signed-in member who is no owner is sent from `/board`
-to `/`, and an owner who opens `/` in a browser with no query is sent to `/chat` (`chat_first`). While it is on, every request passed on (pages, static, `/api/`, the event stream, uploads and the socket) also carries `X-Forwarded-Chat-Root: 1`, which is how
+to `/`, and an owner's browser never draws the board home at `/`: it is sent to `/chat` or `/board` (`chat_first`). While it is on, every request passed on (pages, static, `/api/`, the event stream, uploads and the socket) also carries `X-Forwarded-Chat-Root: 1`, which is how
 the manager knows its pages are at the root; off, the header is never sent, and a value the browser sent is never passed on (it is not in FORWARD). Off, `/chat` and `/s/<name>` are the 302 to `/sessions/...` of routes/push_redirects.py, and every other of
 these addresses answers what the board's catch-all answers.
 
@@ -148,16 +148,32 @@ def _new_address(request: Request, path: str) -> str:
 
 
 async def chat_first(request: Request) -> Response | None:
-    """The 302 to `/chat` for an owner who opens this address (`/`, no query) in a browser while chat_at_root is on, else None and the root answers as ever. A frame or a script's fetch() (the manager's `/board` shows the
-    board in one) and a link on a page of this origin (the board's own links to `/`) get the board; so does anyone who could not open `/chat`: not the owner, the read-only render cookie (it reads pages only), a standby copy, no usable key."""
-    if not chat_at_root() or request.url.path != "/" or request.url.query or request.scope.get("board_own_address") or request.scope.get(_render.MARK) or _ro.is_read_only():
+    """While chat_at_root is on, the 302 that keeps the board home off this address (`/`) for an owner's browser, else None and the root answers as ever.
+
+    `/` with no query, opened from outside, goes to `/chat`. Every other way to the board home (a link, back link or redirect on a page of this origin, or any query) goes to `/board`, the manager's page that shows
+    the board in a frame, with the query kept. Not moved: `?item=` and `?canvas=` (an item or a canvas, not the home; an answer's `sent` notice is the home), a frame or a script's fetch() (that frame is one), and anyone
+    who could not open `/chat`: not the owner, the read-only render cookie (it reads pages only), a standby copy, no usable key."""
+    if not chat_at_root() or request.url.path != "/" or request.scope.get("board_own_address") or request.scope.get(_render.MARK) or _ro.is_read_only():
         return None
-    if not (_signin._ui_is_navigation(request) and _signin._ui_opened_as_page(request)) or request.headers.get("sec-fetch-site") == "same-origin":
+    if not (_signin._ui_is_navigation(request) and _signin._ui_opened_as_page(request)):
+        return None
+    query, names = request.url.query, request.query_params
+    if query and "sent" not in names and ("item" in names or "canvas" in names):
+        return None
+    if query and request.headers.get("sec-fetch-dest") != "document":      # a client that does not say may be a frame, and a redirect there would load /board inside /board for ever
         return None
     who, early = await proven_address(request, script=True)
     if early is not None or not is_owner(who) or not who.isprintable() or not KEY.get(_conf.settings().key_file):
         return None
-    return RedirectResponse("/chat", status_code=302, headers=_NO_STORE)
+    if not query and request.headers.get("sec-fetch-site") != "same-origin":
+        return RedirectResponse("/chat", status_code=302, headers=_NO_STORE)
+    return RedirectResponse(_board_at(query), status_code=302, headers=_NO_STORE)
+
+
+def _board_at(query: str) -> str:
+    """The manager's `/board` address that loads `/?query` in its frame. It reads what follows its own `?` as a board address from that address's `?` on, with `%` written `%25` and read back. `view=board` is how
+    its frame asks for the bare home."""
+    return "/board" if query in ("", "view=board") else "/board??" + query.replace("%", "%25")
 
 
 def _upstream_path(request: HTTPConnection, prefix: str = PREFIX) -> str | None:

@@ -10,6 +10,8 @@ folder, no live store, no network) and served from a loopback server that answer
   - raises no script error;
   - the update-time chip (#rendered) beside the title keeps a text contrast of at least 4.5 to its background, ancestors' opacity counted, on every page here;
   - on Runners, draws each running job's name on one line (a ref too long for the phone is cut off, not wrapped);
+  - on Runners, at 1280 px draws each machine's runners (our machine's and the GitHub-hosted row's) in two columns, read down the first then the second, and at 390 px in one; no two
+    runners overlap and no name is cut at 1280 px (but for the ref of an unknown shape); the GitHub-hosted jobs are a row of the machines' table;
   - as the board's owner sees them, with the panel button alone in the header (no Sessions icon; the theme, language, log-out and notification controls are in the sala app account popup), at 390 px the title keeps room to read: its link is at least 96 px wide, on one line, whole,
     clear of the icon, the panel button keeps its 44 px touch size, and the page does not scroll sideways.
 
@@ -104,8 +106,14 @@ LONG_REF = f"gh-readonly-queue/main/a-shape-the-page-does-not-know-{SHA}-{SHA}"
 def _busy(name, branch):
     return {"name": name, "box": "box-a", "repo": "salamander", "state": "running", "disabled": False, "kind": "", "reason": "", "stopping": False,
             "job": {"repo": "salamander", "full": "o/salamander", "pr": 0, "branch": branch, "event": "merge_group", "workflow": "tests", "url": "", "started": time.time() - 300, "run": "", "phase": "", "gap": 0.0}}
-_runners.serve = lambda: {"ts": time.time(), "runners": [{"name": "r1", "box": "box-a", "repo": "o/r", "state": "idle", "disabled": False, "kind": "", "reason": "", "job": None},
-                                                       _busy("r2", f"gh-readonly-queue/main/pr-705-{SHA}"), _busy("r3", LONG_REF)], "failed": [], "errors": {},
+def _idle(name):
+    return {"name": name, "box": "box-a", "repo": "o/r", "state": "idle", "disabled": False, "kind": "", "reason": "", "job": None}
+def _hj(name, pr, **k):
+    return {"pr": pr, "full": "o/salamander", "branch": "b", "url": "", "job": name, "shard": "", "started": time.time() - 500, **k}
+HOSTED = {"salamander": {"repo": "salamander", "owner": "o", "private": False, "plan": "free", "limit": {"n": 20, "running": 4, "plan": "free"}, "minutes": {"used": 166902, "included": None, "total": None, "late": False, "at": 0, "read": True},
+                         "jobs": {"at": 0, "late": False, "skipped": 0, "running": [_hj(f"web-shard ({i})", 1083) for i in range(1, 5)], "queued": [_hj("suites", 1094, created=time.time() - 40)]}}}
+_runners.serve = lambda: {"hosted": HOSTED, "ts": time.time(), "runners": [{"name": "r1", "box": "box-a", "repo": "o/r", "state": "idle", "disabled": False, "kind": "", "reason": "", "job": None},
+                                                       _busy("r2", f"gh-readonly-queue/main/pr-705-{SHA}"), _busy("r3", LONG_REF), _idle("r4"), _idle("r5"), _idle("r6")], "failed": [], "errors": {},
                           "switch": {"box-a": {"ok": True, "mode": "on"}}, "route": {}, "recent": {}}
 
 PAGES = {}
@@ -169,8 +177,12 @@ AGE = """() => {
   const l1 = lum(mix), l2 = lum(bg);
   return {ratio: (Math.max(l1, l2) + .05) / (Math.min(l1, l2) + .05), opacity: op, text: e.textContent.trim()};
 }"""
-JOBS = """() => Array.from(document.querySelectorAll('.rjob')).map(j => { const w = j.querySelector('.rwhat'), t = j.querySelector('.rtail').getBoundingClientRect();
+JOBS = """() => Array.from(document.querySelectorAll('.rtab tbody tr:not(.rhrow) .rjob')).map(j => { const w = j.querySelector('.rwhat'), t = j.querySelector('.rtail').getBoundingClientRect();
   return {text: w.textContent, h: j.getBoundingClientRect().height, line: parseFloat(getComputedStyle(j.closest('li')).lineHeight), cut: w.scrollWidth > w.clientWidth, right: t.right, tail: t.width, vw: document.documentElement.clientWidth}; })"""
+COLS = """() => Array.from(document.querySelectorAll('.rtab tbody tr')).map(tr => ({hosted: tr.classList.contains('rhrow'),
+  items: Array.from(tr.querySelectorAll('.rl > li')).map(li => { const r = li.getBoundingClientRect(), cell = li.closest('td').getBoundingClientRect();
+    return {l: Math.round(r.left), t: r.top, b: r.bottom, out: r.right > cell.right + 1,
+            cut: Array.from(li.querySelectorAll('.rname, .rst, .rwhat')).some(e => !e.textContent.includes('a-shape-the-page') && e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0)}; })}))"""
 try:
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
@@ -218,6 +230,18 @@ try:
                         check(f"{label}: the title ends before the first icon starts", bool(t) and all("l" in i and t["r"] <= i["l"] + 0.5 for i in m["icons"]), (t, m["icons"]))
                         check(f"{label}: the panel button keeps its 44 px touch size", all(i.get("w", 0) >= 44 and i.get("h", 0) >= 44 for i in m["icons"]), m["icons"])
                     if path == "/runners":
+                        rows = pg.evaluate(COLS)
+                        busy = [r for r in rows if r["items"]]      # a configured machine with no runners is a row too, with nothing to lay out
+                        check(f"{label}: our machines and the GitHub-hosted row are rows of one table", [r["hosted"] for r in rows] == [False] * (len(rows) - 1) + [True] and [len(r["items"]) for r in busy] == [6, 5], rows)
+                        for r in busy:
+                            it = r["items"]; lefts = sorted({i["l"] for i in it}); who = "GitHub-hosted" if r["hosted"] else "the machine"
+                            if phone:
+                                check(f"{label}: {who}: one column", len(lefts) == 1, it)
+                            else:
+                                first = [i for i in it if lefts and i["l"] == lefts[0]]
+                                check(f"{label}: {who}: two columns, read down the first then the second", len(lefts) == 2 and it[:len(first)] == first and len(first) == (len(it) + 1) // 2, it)
+                                check(f"{label}: {who}: no name cut", not any(i["cut"] for i in it), it)
+                            check(f"{label}: {who}: no runner overlaps another or leaves its cell", not any(i["out"] for i in it) and all(a["b"] <= b["t"] + 1 for a, b in zip(it, it[1:]) if a["l"] == b["l"]), it)
                         jobs = pg.evaluate(JOBS)
                         check(f"{label}: each running job's name stands on one line, its time inside the window", len(jobs) == 2 and all(j["h"] < 1.5 * j["line"] and j["tail"] > 0 and j["right"] <= j["vw"] for j in jobs), jobs)
                         check(f"{label}: the merge queue job reads short and whole", bool(jobs) and jobs[0]["text"] == "salamander · PR 705 merge queue / tests" and not jobs[0]["cut"], jobs)
