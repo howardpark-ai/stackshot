@@ -205,12 +205,27 @@ SETTLED = """async () => {
   for (;;) { await frame(); await frame(); const b = busy(); if (!b.length) return; if (performance.now() > end) throw new Error('the page did not settle: ' + b.join(', ')); }
 }"""
 def settle(pg): pg.evaluate(SETTLED)
+# the page's web font is on a public CDN (font_css in the example config) and a page's "load" waits for its stylesheet. Every context starts with an empty cache, so each of the check's
+# pages asked the CDN again and one stalled answer failed a navigation. Each outside file is fetched once per process and served from memory; the pages keep the real font.
+OUTSIDE = {}; OPEN = set()          # url → (status, headers, body); the requests not answered yet, printed when the check dies
+def outside(route):
+    url = route.request.url
+    if url not in OUTSIDE:
+        for _ in range(3):          # 3 x 8 s stays inside the navigation's 30 s
+            try: r = route.fetch(timeout=8000)
+            except Exception as e: err = str(e).splitlines()[0]; continue
+            if r.ok: OUTSIDE[url] = (r.status, {k: v for k, v in r.headers.items() if k not in ("content-encoding", "content-length")}, r.body()); break
+            err = f"HTTP {r.status}"
+        else: print(f"  not fetched, the page does without it: {url}: {err}"); return route.abort()
+    status, headers, body = OUTSIDE[url]; route.fulfill(status=status, headers=headers, body=body)
 def signed(ctx):
-    ctx.add_cookies([{"name": _signin._UI_COOKIE, "value": COOKIE, "url": BOARD}]); ctx.add_init_script(FETCHES)
+    ctx.add_cookies([{"name": _signin._UI_COOKIE, "value": COOKIE, "url": BOARD}]); ctx.add_init_script(FETCHES); ctx.route("https://**", outside)
+    ctx.on("request", lambda q: OPEN.add(q)); ctx.on("requestfinished", OPEN.discard); ctx.on("requestfailed", OPEN.discard)
 seen = {}
 CASES = (("new", 40, 3), ("many", 123, 12), ("wide", 130, 123), ("none", 7, 0))      # (name, closed in 14 days, closes not cleared yet): the count shown, two digits, three digits, hidden
 from playwright.sync_api import sync_playwright
 workers = []; started = time.monotonic()
+MATRIX_LIMIT_S = 480          # the whole check takes about 170 s in CI, its step is cut at 900 s
 try:
   with sync_playwright() as p:
     try: br = p.chromium.launch(args=["--enable-features=OverlayScrollbar"])       # overlay scrollbars (a phone, a Mac), hidden here: with the flag a scrollbar-gutter reserves nothing, as there (headless Chromium's hidden scrollbars alone still reserve it)
@@ -265,7 +280,9 @@ try:
         """Waits for the workers, takes their checks into ran and fails, and returns every window's measurement. Any worker that did not end with its result, or a window that did not run exactly once, ends the check with an error."""
         nw_seen = {}; got = []
         for k, w in enumerate(workers):
-            rc = w.wait(); f = T / f"matrix-{k}.json"
+            try: rc = w.wait(timeout=max(1, started + MATRIX_LIMIT_S - time.monotonic()))
+            except subprocess.TimeoutExpired: raise SystemExit(f"matrix worker {k} did not end within {MATRIX_LIMIT_S} s of the check's start")
+            f = T / f"matrix-{k}.json"
             if not f.is_file(): raise SystemExit(f"matrix worker {k} ended with exit {rc} and no result")
             r = json.loads(f.read_text(encoding="utf-8")); ran.extend(r["ran"]); fails.extend(r["fails"]); nw_seen.update(r["seen"]); got += list(r["seen"])
             if rc != (1 if r["fails"] else 0): raise SystemExit(f"matrix worker {k} ended with exit {rc}")
@@ -437,9 +454,14 @@ try:
     print(f"  everything but the matrix: {time.monotonic() - started:.0f} s")
     matrix_summary()
     print(f"  with the matrix: {time.monotonic() - started:.0f} s")
+except Exception:
+    print(f"requests not answered when it failed: {sorted(q.url for q in OPEN)[:20]}", flush=True); raise
 finally:
     for w in workers:
-        if w.poll() is None: w.terminate(); w.wait()
+        if w.poll() is None:
+            w.terminate()
+            try: w.wait(timeout=20)
+            except subprocess.TimeoutExpired: w.kill(); w.wait()
     srv.should_exit = True; th.join(timeout=10)
 
 print(f"\n{len(ran) - len(fails)}/{len(ran)} checks passed")
