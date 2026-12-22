@@ -17,8 +17,8 @@ creation, check, queue, merge, deploy and main-run times), with HOME pointed int
   7  the empty window: exit 4, one stderr line, the previous record left as it was; GitHub that cannot be read (no gh, a failing gh, an answer that
      is not JSON): the log's stages, a note, exit 4; with --dry-run and with --json too
   8  --json prints the record, --dry-run writes no state, the state file is atomic and holds the previous run's numbers, the next run compares
-  9  the item a flag opens: one `post item-open` call with the marker release_speed:<repo>/<median|flakes>; no flag no call; no item_project and
-     item_mover is exit 3 with the debt kept; a refusal is exit 3 and the debt is asked for again with the next run's own flag; --no-open sends nothing;
+  9  the item a flag opens: one `post item-open` call with the marker release_speed:<repo>/<median|flakes>; no flag no call; no item_mover sends
+     none; no item_project is exit 3 with the debt kept; a refusal is exit 3 and the debt is asked for again with the next run's own flag; --no-open sends nothing;
      `item_board`, when set, is passed to the client as `--board` (and shown by a dry run); without it the call is as it always was
   10 the calls to GitHub: the pr list in day slices of 40, the runs in day slices of 100 a page (more than 100 runs in a day are paged), a slice GitHub reports above its
      1000 result cut is halved, and no more than 60 calls are made for the runs
@@ -443,9 +443,17 @@ w9b = stats_world("noflag")
 CONF.write_text("item_project = \"widgets-page\"\nitem_mover = \"widgets-builder\"\n")
 r = run(w9b, "--client", str(CLIENT), no_open=False)
 check("no flag, no call", r.returncode == 0 and client_calls() == [], client_calls())
+CONF.write_text("max_open_to_live_median_minutes = 10\nitem_project = \"widgets-page\"\n")
+client_reset()
+r = run(stats_world("nomover"), "--client", str(CLIENT), no_open=False)
+calls = client_calls()
+step = calls[0][calls[0].index("--step") + 1] if calls and "--step" in calls[0] else ""
+check("a flag with no item_mover files the item with no --mover (the board takes it from the page), the step the words alone",
+      r.returncode == 0 and len(calls) == 1 and "--mover" not in calls[0] and step.startswith("find what makes the slowest stage"), (r.returncode, calls, r.stderr))
+client_reset()
 CONF.write_text("max_open_to_live_median_minutes = 10\n")
 r = run(w9, "--client", str(CLIENT), no_open=False)
-check("a flag with no item_project and item_mover is exit 3 naming them, the report still printed, the debt kept", r.returncode == 3 and "item_project and item_mover" in r.stderr and "FLAG: open_to_live_median" in r.stdout
+check("a flag with no item_project is exit 3 naming it, the report still printed, the debt kept", r.returncode == 3 and "item_project" in r.stderr and "FLAG: open_to_live_median" in r.stdout
       and rec(w9)["open_pending"][0]["key"] == "max_open_to_live_median_minutes", (r.returncode, r.stderr))
 CONF.write_text("max_open_to_live_median_minutes = 10\nitem_project = \"widgets-page\"\nitem_mover = \"widgets-builder\"\n")
 client_reset("refuse")
@@ -631,7 +639,7 @@ client_reset()
 
 ITEM_CONF = "item_project = \"widgets-page\"\nitem_mover = \"widgets-builder\"\n"
 for i, (label, conf, mode, extra, status, calls_want) in enumerate((("--no-open", ITEM_CONF, "ok", ("--no-open",), 4, 0), ("--dry-run", ITEM_CONF, "ok", ("--dry-run",), 4, 0),
-                                                                      ("a refused item call", ITEM_CONF, "refuse", (), 3, 1), ("no item_project and item_mover", "", "ok", (), 3, 0))):
+                                                                      ("a refused item call", ITEM_CONF, "refuse", (), 3, 1), ("no item_project", "", "ok", (), 3, 0))):
     w = World(f"unpaid{i}")                                       # an owed item that is not paid, in a window with no release
     w.log(721, [(LO - mins(60), f"release of PR #721 starts in /srv/widgets ({SLUG})"), (LO - mins(50), "done: abc1234, restarted app.service ")])
     w.save()
