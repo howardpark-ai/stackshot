@@ -29,8 +29,8 @@ from stackshot.model.bullet_text import _clip_line
 _OPT_FORM = (f'options=[{{"label": "<a short name>", "line": "<one sentence, at most {_rmod.OPTION_LINE_MAX} characters>", "recommended": true}}, '
              f'{{"label": …, "line": …, "recommended": false}}, …] ({_rmod.OPTIONS_MIN}–{_rmod.OPTIONS_MAX} entries, exactly one recommended)')
 _OPT_RELAUNCH = (" If this tool shows no options parameter, this session's cached tool list predates it: claude.ai refreshes it on its own "
-                 "within about a day, and a relaunch does not. Meanwhile write through the Portal connector: portal_codemode_execute with "
-                 "codemode.stackshot_update({item_id, options, ask}) (or codemode.stackshot_create).")
+                 "within about a day, and a relaunch does not. Meanwhile call mcp__stackshot__update if you have it (or mcp__stackshot__create), "
+                 "else write through the Portal connector: portal_codemode_execute with codemode.stackshot_update({item_id, options, ask}) (or codemode.stackshot_create).")
 
 
 # The matchers that name alternatives live in ask_read.py (the audit reads asks with the same ones).

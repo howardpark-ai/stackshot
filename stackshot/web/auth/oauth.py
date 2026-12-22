@@ -43,6 +43,17 @@ def _redirect_uris() -> list[str]:
     return out
 
 
+def _asked_among_others() -> bool:
+    """Whether the request in hand is the sign-in service's token check, signed, saying it has other boards to ask (`behind_door.ASKING_OTHERS_HEADER`). Anyone else who sends the header changes nothing."""
+    try:
+        from fastmcp.server.dependencies import get_http_request
+        req = get_http_request()
+        return bool(req.headers.get(_door.ASKING_OTHERS_HEADER) and req.url.path.endswith("/frontdoor/verify") and _door_settings.settings().verify
+                    and _door.check_verify(req.headers.get(_door.VERIFY_HEADER)).who)
+    except Exception:  # noqa: BLE001 — no request in hand: the refusal is written
+        return False
+
+
 def _auth():
     mode = _signin._auth_mode()
     if mode == "off":
@@ -77,7 +88,7 @@ def _auth():
             if _keys.is_key(token):
                 # An agent key (`ssk_...`): signed in by the board's own key store (service/agent_keys.py `sign_in`) and by nothing else, and only with `[agent_keys] mode` observe or enforce; otherwise (and for a key the
                 # store does not hold) it is refused, never passed on to the Google check below and never taken for the machine token or the owner: a key is nobody's Google token and does not leave the board.
-                got = _keys.sign_in(token)
+                got = _keys.sign_in(token, others=_asked_among_others())
                 if got is None:
                     return None
                 return AccessToken(token=token, client_id="agent-key", scopes=scopes, expires_at=None,

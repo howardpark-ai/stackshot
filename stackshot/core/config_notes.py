@@ -85,6 +85,18 @@ def _consent_notes(cfg: dict[str, Any] | None) -> list[str]:
     return []
 
 
+def instance_note(cfg: dict[str, Any] | None = None) -> str:
+    """The line that names what a board's own file holds of the instance config's settings (config.Loaded.ignored), "" when it holds none."""
+    from stackshot.core import config as _c
+    names = [f"[{t}] {k}".rstrip() for t, _, k in (x.partition(".") for x in getattr(_c.CFG if cfg is None else cfg, "ignored", ()))]
+    if not names:
+        return ""
+    one = len(names) == 1
+    said = names[0] if one else f"{', '.join(names[:-1])} and {names[-1]}"
+    return (f"{said} in this board's file {'is' if one else 'are'} not read: the instance config ({_c.INSTANCE_CONFIG}) holds "
+            f"{'it' if one else 'them'} for every board; remove {'it' if one else 'them'} from the board's file")
+
+
 def notes(cfg: dict[str, Any] | None = None) -> list[str]:
     """Settings problems that do not stop the start but change behaviour silently: one line each, [] when the file is fine. The config
     is exactly one file with no defaults merged in (see the head), so a [page_gate] without keeper_currency means the page rules
@@ -95,9 +107,8 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
     out += _c.keyword_notes(cfg)
     out += _c.gmail_names_notes(cfg)
     out += _c.path_prefix_notes(cfg)
-    if ignored := getattr(_c.CFG if cfg is None else cfg, "ignored", ()):
-        out.append(f"{' and '.join(f'[{t}]' for t in ignored)} in this board's file {'is' if len(ignored) == 1 else 'are'} not read: the instance config ({_c.INSTANCE_CONFIG}) holds "
-                   f"{'it' if len(ignored) == 1 else 'them'} for every board; remove {'it' if len(ignored) == 1 else 'them'} from the board's file")
+    if note := instance_note(cfg):
+        out.append(note)
     out += _alias_notes(cfg)
     out += _kind_notes(cfg)
     out += _consent_notes(cfg)

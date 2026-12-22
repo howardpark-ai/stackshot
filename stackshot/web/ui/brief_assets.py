@@ -281,10 +281,10 @@ if(p._said!==sig){p._said=sig;tellIn(p,k,lines)}}
 // every form of an item with a send under way is shut, wherever it is drawn, until the reply
 function lock(f,v){if(f.hasAttribute('data-lock'))return;f.setAttribute('data-lock','');f.setAttribute('aria-busy','true');
 all('button[name=act]',f).forEach(function(b){b.disabled=true;if(!b.hasAttribute('data-spent'))b.setAttribute('data-spent','lock');
-if(b.value===v){b._label=b.innerHTML;b.setAttribute('aria-busy','true')}})}
+if(b.value===v){b._label=b.innerHTML;b.setAttribute('aria-busy','true')}});var E=$('.aerr',f);if(E){E.textContent=SST('js.send.sending');E.hidden=false}}
 function unlock(f){if(!f.hasAttribute('data-lock'))return;f.removeAttribute('data-lock');f.removeAttribute('aria-busy');var tk=$('input[name=token]',f);
 all('button[name=act]',f).forEach(function(b){if(b.getAttribute('data-spent')==='lock'){b.removeAttribute('data-spent');b.disabled=!(tk&&tk.value)}
-if(b._label!==undefined){b.innerHTML=b._label;delete b._label;b.removeAttribute('aria-busy')}});sync(f)}
+if(b._label!==undefined){b.innerHTML=b._label;delete b._label;b.removeAttribute('aria-busy')}});var E=$('.aerr',f);if(E&&(E.textContent===SST('js.send.sending')||E.textContent===SST('js.send.busy'))){E.textContent='';E.hidden=true}sync(f)}
 function lockAll(){var l=[],f=boxForm();if(f)l.push([cur.k,f]);all('li.irow.hrow').forEach(function(li){var r=rowForm(li),k=keyOf(li);if(r&&k)l.push([k,r])});
 l.forEach(function(p){var s=SENDING[p[0]];if(s)lock(p[1],s.v);else unlock(p[1])})}
 // the draft changed by something other than typing: say it everywhere the item shows
@@ -305,7 +305,7 @@ function send(f,b){var k=cur.k,art=f.closest('article.bitem');if(SENDING[k])retu
 var data=new URLSearchParams(new FormData(f));if(b&&b.name)data.append(b.name,b.value);if(f._ids){var fi=f._ids();if(fi)data.append('files',fi)}      // the files of the note (the attach glue, ui/attach.py); the panel is drawn anew from the server's page after a recorded send, so its chips go with it, and a refused send keeps them
 var p=chosen(f),snap={c:p?p.value:'',l:p?label(p):'',t:noteOf(f),rec:(art.getAttribute('data-recorded')||'').split(' '),quiet:(art.getAttribute('data-keep')||'').split(' ')};
 var d=entry(k);if(d.f&&d.f!==family(f))stash(d);d.t=snap.t;d.c=snap.c;d.l=p?label(p):'';d.r=refOf(f);d.f=d.c||d.t?family(f):'';d.s=Date.now();delete d.e;
-SENDING[k]={v:b?b.value:''};cur.n++;save();lockAll();notes();rowNote(k);
+SENDING[k]={v:b?b.value:''};cur.n++;save();notes();lockAll();rowNote(k);
 post(f.getAttribute('action'),data,function(code){answered(k,code,snap)},function(why){delete SENDING[k];guard();lockAll();failure(k,why);if(cur&&cur.k===k)check()})}
 // the board replied with a code: a code that recorded something ends the draft (what he typed meanwhile stays), any other keeps all of it. Then the item is read again.
 function answered(k,code,snap){var rec=snap.rec.indexOf(code)>=0,d=entry(k);delete d.s;
@@ -325,15 +325,15 @@ if(rec){ANSWERED[k]=1;rowSent(k,SST('js.brief.sent'));if(cur&&cur.k===k)unread(k
 else failure(k,SST('js.answer.nothing_sent',{why:noticeOf(code,1)}));
 window.dispatchEvent(new Event('focus'))})}
 function yours(s,words){if(!words||$('.bsaid',s))return;var p=el('p','bnow bsaid',SST('js.brief.you_said',{what:words.length>300?words.slice(0,300)+'…':words}));s.insertBefore(p,s.children[1]||null)}
-function rowReset(k){var f=rowForm(rowFor(k));if(f){f.reset();f._sent=0;sync(f);if(D[k])put(k,f,false)}}
+function rowReset(k){var f=rowForm(rowFor(k));if(f){f.reset();f._sent=0;sync(f);if(D[k])put(k,f,false)}}      // f._sent: the submit guard of the page's own script, cleared so a second send is not held back
 function rowSent(k,said){rowDim(rowFor(k),said)}
 function sentLine(li,said,t){var p=$('.bsentline',li),k=keyOf(li),f=rowForm(li);if(k)LINE[k]={s:said,t:t||Date.now(),r:f?refOf(f):(LINE[k]&&LINE[k].r)||''};if(p)p.textContent=said;else li.appendChild(el('p','isent ok bsentline',said))}      // one Sent line on a row, saying the newest send; LINE keeps it (and the question the row asked) for the lists' refresh, which draws the row anew
 function lineBack(){Object.keys(LINE).forEach(function(k){var li=rowFor(k),f=rowForm(li),l=LINE[k];if(Date.now()-l.t>LINEKEEP){delete LINE[k];return}if(!li||$('.bsentline',li))return;if(f&&l.r&&refOf(f)!==l.r){delete LINE[k];return}if(!f)li.classList.add('sent');sentLine(li,l.s,l.t)})}      // a row the refresh drew from the board keeps its Sent line, so the answer is not told for a moment and then gone; a row that asks another question now is clean, and a line is kept for two minutes only (an identical ask has the same ref, so a long-kept line could be put on a new ask)
 function rowDim(li,said){if(!li)return;li.classList.add('sent');var f=rowForm(li);if(f){f.reset();f.hidden=true;f.removeAttribute('data-gid')}
 sentLine(li,said)}
 // the item still asks after the send (a pick with a note on a question that changed, which is kept as a comment while the ask stands): the row is read again from the page itself and put back in its place, so its form
-// takes the next send; the page's address, scroll and panel are not touched. A page that cannot be read, or a row it no longer has, leaves the row as it was, form kept and reset, with the Sent line.
-function rowAgain(k,said){var li=rowFor(k),id=li&&li.id;if(!li)return;var keep=function(){var l=rowFor(k);if(!l)return;var f=rowForm(l);if(f){f.reset();f._sent=0;sync(f)}sentLine(l,said)};      // f._sent: the submit guard of the page's own script, cleared so a second send is not held back
+// takes the next send; the page's address, scroll and panel are not touched. A page that cannot be read leaves the row as it was: its form reset, with what was typed while the send was under way (the draft) put back, and the Sent line.
+function rowAgain(k,said){var li=rowFor(k),id=li&&li.id;if(!li)return;var keep=function(){var l=rowFor(k);if(!l)return;rowReset(k);sentLine(l,said)};
 if(!id||!window.fetch){keep();return}
 fetch(location.pathname+location.search,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'text/html'}}).then(function(r){if(!r.ok||r.redirected)throw 0;return r.text()}).then(function(t){
 var doc=new DOMParser().parseFromString(t,'text/html'),n=[].filter.call(doc.querySelectorAll('li[id]'),function(x){return x.id===id})[0],cur_=rowFor(k);
@@ -464,9 +464,9 @@ var p=chosen(f),d=entry(k);if(d.f&&d.f!==family(f))stash(d);d.t=noteOf(f);d.c=p?
 var s=SENDING[k]={v:e.submitter?e.submitter.value:'',row:true};save();
 setTimeout(lockAll,0);      // after the form's data is taken: a button shut now would not be sent
 setTimeout(function(){if(SENDING[k]!==s)return;delete SENDING[k];lockAll();failure(k,SST('js.brief.unsure'))},LIMIT)},true);
-// the server answered a row's send (ui/render.py _ANSWER_JS says so before it opens the reply's page, and on a refusal): that send is no longer in flight, so it can never be "under way when the page was left"
+// a row's send is over (ui/render.py _ANSWER_JS says so before it opens the reply's page, on a refusal and when no reply came): it is no longer in flight. A reply ends its stored marker too; with no reply the marker stays, so the page opened again within minutes still says to check the item
 document.addEventListener('stackshot:replied',function(e){var f=e.target,k=f&&f.closest?keyOf(f.closest('li.irow.hrow')):'';if(!k)return;
-if(SENDING[k]&&SENDING[k].row)delete SENDING[k];if(D[k])delete D[k].s;save();if(!(e.detail&&e.detail.ok))lockAll()});
+if(SENDING[k]&&SENDING[k].row)delete SENDING[k];if(D[k]&&!(e.detail&&e.detail.lost))delete D[k].s;save();if(!(e.detail&&e.detail.ok))lockAll()});
 // the panel opens from a row's title link alone: a click on the title (not one with a modifier key, which keeps the link's own new tab) opens it; a click anywhere else on the row does nothing of its own
 document.addEventListener('click',function(e){if(e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;var a=e.target.closest&&e.target.closest('a.ir-link'),li=a&&a.closest(ROW);
 var k=li&&keyOf(li);if(!k)return;e.preventDefault();open(k,cur?'step':'click')});

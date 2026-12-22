@@ -32,7 +32,7 @@ class Settings:
     host: str = ""                                  # the name on the listener's certificate: sent as the TLS server name and as Host; the certificate is always checked against it
     key_file: str = DEFAULT_KEY_FILE                # the file that holds the shared key (read again when its modification time changes)
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
-    chat_at_root: bool = False                      # serve the manager's chat and session pages at `/chat` and `/s/<name>` of this address too (and send `/sessions/chat`, `/sessions/s/<name>` there with a 301); off: `/chat` and `/s/<name>` are sent to `/sessions/...`
+    chat_at_root: bool = False                      # serve the manager's pages at the root of this address (web/routes/sessions_proxy.py ROOT_PAGE), send their old `/sessions/...` addresses there with a 301 and open `/chat` from `/` for an owner; off: `/chat` and `/s/<name>` are sent to `/sessions/...`
 
     @property
     def enabled(self) -> bool:

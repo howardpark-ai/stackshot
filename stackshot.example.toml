@@ -8,6 +8,8 @@
 # One file by default. A file may start with include = "<path>" (the first line, before any table): a base of the settings that must be the same on every board.
 # The base is read first and this file is laid over it key by key (this file wins; a list is replaced whole, never joined). One level only (a base with an include line is refused),
 # and a base that is missing is an error, not a skip. A relative path is taken from this file's folder. Secrets stay in this file, never in the base.
+# Settings of the server, written once in the instance config (the main board's ~/.config/stackshot/stackshot.toml): a board that reads its members from the same front door
+# members file reads these from there and not from its own file: [sessions_proxy], [sala_app], [agents_box], [hosts], [registry_database], [said], [consent], [ui] locale_dir, [router] command.
 
 [instance]
 name = "stackshot"                       # the product, written lowercase in prose; the claude.ai connector's display name is set on claude.ai, not read from here
@@ -861,13 +863,17 @@ request_item_senders = []                           # the agents whose hand-off 
 # host = "sessions.example.test"                    # the name in the listener's certificate, sent as the TLS server name and as Host; the certificate is always checked. Default: the url's host (a name, never an IP)
 # key_file = "~/.config/stackshot/sala-proxy.key"   # the shared key sent as X-Stackshot-Proxy-Key (private to the owner, mode 600; 16 characters or more); read again when the file changes. Missing or weak = every /sessions/ request is a 403
 # timeout_seconds = 30                              # connect and read limit of a call (above 0, up to 300); the live event stream has no read limit
-# chat_at_root = false                              # true: the manager's chat and session pages are served at /chat and /s/<name> of this address too, and /sessions/chat and /sessions/s/<name> are sent there (301); false (default): /chat and /s/<name> are sent to /sessions/chat and /sessions/s/<name> (302)
+# chat_at_root = false                              # true: the manager's pages are served at the root of this address (/chat, /s/<name>, /jobs, /find, /board ...), their old /sessions/ addresses are sent there (301) and / with no query opens /chat for an owner; false (default): /chat and /s/<name> are sent to /sessions/chat and /sessions/s/<name> (302); on, every request to the manager also carries X-Forwarded-Chat-Root: 1
 
 # [sala_app]                                        # the shared relay for the sala app's calls (web/sala_relay.py): off unless this table exists. Like [sessions_proxy], it is written in the instance's main config alone and holds on every board. It reuses the url, host and key_file of [sessions_proxy] (no address of its own) and registers no route by itself. Read live
 # max_body_bytes = 100000000                        # a request body above this is refused with 413 (a length above it before anything is sent; a body that runs past it is cut). Default 100000000
 # connect_timeout_seconds = 5                       # connect limit of a call (above 0, up to 600). Default 5
 # read_timeout_seconds = 60                         # read limit of a call; a body that keeps moving has no total limit (above 0, up to 600). Default 60
 # origins = ["https://app.example.test"]              # the full origins (https, host, optional port) the app's pages post from, as their Origin (else Referer) header says: a write of the board's own pages (answer, Done, comment, files of a note) from one of them is accepted when the request also carries a valid sala app cookie (web/app_origin.py). Exact match, never taken from Host. Default none
+
+# [android_app_links]                               # the Android App Links file, GET /.well-known/assetlinks.json, served without sign-in (web/routes/app_links.py). Both keys are needed; unset or malformed answers 404 and logs a line. Read live
+# package_name = "com.example.app"                  # the Android package that may open this address's links
+# sha256_cert_fingerprints = ["00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF"]   # SHA-256 of each signing certificate, 32 hex pairs joined by colons
 
 # [frontdoor_signin]                                # the sign-in service the proxy's forward_auth asks (python -m stackshot.frontdoor.signin; docs/front-door.md, "The sign-in service"). A separate program on 127.0.0.1. Restart-only
 # listen_port = 8021                                # a whole number from 1 to 65535 (anything else reads as 8021)
@@ -1175,7 +1181,7 @@ port = 8020
 path = "/mcp"
 # box = true                                        # whether this machine is the server box: it then reads the page registry, page times and the board's brief from its own checkouts
                                                     # ([paths] brain, store). false = never (a pane hook always asks the server's client API, whatever clones the machine holds): set it on
-                                                    # a machine that only runs sessions (`./install.sh units` refuses there too, `--force-host` overrides; so do `stackshot publish publish`, `bump` and `flush`; a running server publishes all the same). Unset (the default): a machine that holds the pages checkout is taken for the server box
+                                                    # a machine that only runs sessions (`./install.sh units` refuses there too, `--force-host` overrides; so do `stackshot publish publish`, `bump` and `flush`; a running server publishes all the same). Unset (the default): a machine that holds the pages checkout is taken for the server box, unless [release] deploy_ssh names another machine
 
 [items_api]                                         # what the items API (`items?key=<session>`, which the fleet tool's web board reads) emits
 owner_mover_kind = "legacy"                         # the `mover.kind` of an item that is the owner's move. "legacy" (the default) = a legacy owner label that stays supported: the owner's

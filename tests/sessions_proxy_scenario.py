@@ -104,6 +104,8 @@ class Up(http.server.BaseHTTPRequestHandler):
             self.wfile.write(b"0\r\n\r\n"); self.wfile.flush(); return
         if self.path.startswith("/bounce"):
             self.send_response(302); self.send_header("Location", f"https://{NAME}/s/one"); self.send_header("Set-Cookie", "up=1"); self.send_header("Content-Length", "0"); self.end_headers(); return
+        if self.path.startswith("/chat?none"):      # no chat session set: the manager sends /chat to its root
+            self.send_response(302); self.send_header("Location", "./"); self.send_header("Content-Length", "0"); self.end_headers(); return
         out = json.dumps({"path": self.path}).encode()
         self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Set-Cookie", "up=1"); self.send_header("Content-Length", str(len(out))); self.end_headers()
         if self.command != "HEAD":
@@ -329,6 +331,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     # ------------------------------------------------------------ the link
     from stackshot.web.routes import my_boards_links as _mbl
     from stackshot.web.board_home import _board_home_drop
+    _shell_enabled = _mbl.enabled
     _mbl.enabled = lambda: True      # the shell (the header's icon group) is drawn: it needs the front door's members file, which this suite has no use for
     _board_home_drop()
     adm, mem, out = req("GET", "/closed", ADA)[0].text, req("GET", "/closed", BEA)[0].text, req("GET", "/closed")[0]
@@ -521,7 +524,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("on: HEAD /sessions/chat is a 301 too", r.status_code == 301 and r.headers["location"] == "/chat" and not got, (r.status_code, r.headers.get("location")))
     r, got = req("GET", "/sessions/chat", None, headers=JSON)
     check("on: /sessions/chat signed out is still the 401, not a redirect to the page", r.status_code == 401 and not got, r.status_code)
-    for p, want in (("/sessions/api/sessions", "/api/sessions"), ("/sessions/chat/", "/chat/"), ("/sessions/s/one/two", "/s/one/two"), ("/sessions/s/", "/s/"), ("/sessions/tty/", "/tty/"), ("/sessions/", "/")):
+    for p, want in (("/sessions/api/sessions", "/api/sessions"), ("/sessions/chat/", "/chat/"), ("/sessions/s/one/two", "/s/one/two"), ("/sessions/s/", "/s/"), ("/sessions/tty/", "/tty/"), ("/sessions/?arg=x", "/?arg=x")):
         r, got = req("GET", p, ADA)
         check(f"on: {p} is still passed on as {want}", r.status_code == 200 and len(got) == 1 and got[0]["path"] == want, (r.status_code, got))
     r, got = req("POST", "/sessions/chat", ADA, content=b"{}", headers={"content-type": "application/json", "origin": BOARD})
@@ -543,10 +546,128 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         r, got = req("GET", p, ADA)
         loc = r.headers.get("location", "")
         check(f"on: {p} is no 301 and no Location to another host or a protocol-relative address", r.status_code != 301 and not loc.startswith("//") and "://" not in loc, (r.status_code, loc))
+    # ------------------------------------------------------------ X-Forwarded-Chat-Root: 1 on every relayed request while chat_at_root is on, never from the browser
+    CR = "x-forwarded-chat-root"
+    UP = {"origin": BOARD, "content-type": "application/octet-stream"}
+    def chat_root_probe(label, flag, want):
+        _cfg.CFG["sessions_proxy"] = {**TABLE, "chat_at_root": flag}
+        for method, p, kw in (("GET", "/chat", {}), ("GET", "/s/one", {}), ("GET", "/sessions/terminal", {}), ("GET", "/sessions/api/sessions", {}), ("GET", "/sessions/static/app.js", {}),
+                              ("PUT", "/sessions/api/upload/chunked/folder1?n=1", {"content": b"abc", "headers": UP})):
+            if p in ("/chat", "/s/one") and not _sp.chat_at_root():
+                continue      # off: those two are the 302, nothing is relayed
+            r, got = req(method, p, ADA, **{**kw, "headers": {**kw.get("headers", {}), CR: "0"}})
+            check(f"{label}: {method} {p} reaches the manager with {CR} {want!r} (a browser's `0` never goes on)", len(got) == 1 and got[0]["headers"].get(CR) == want, got and got[0]["headers"].get(CR))
+        r, got = req("GET", "/sessions/terminal", ADA, headers={CR: "1"})
+        check(f"{label}: a browser's {CR}: 1 gives {want!r} upstream", len(got) == 1 and got[0]["headers"].get(CR) == want, got and got[0]["headers"].get(CR))
+        _cfg.CFG["sessions_proxy"] = {**WSTABLE, "chat_at_root": flag}
+        n0 = len(ws_seen)
+        with c.websocket_connect("/sessions/tty/ws?arg=chatroot", **wsargs(extra={CR: "0"})) as w:
+            w.send_text("hello"); w.receive_text()
+        check(f"{label}: the terminal's socket carries {CR} {want!r}", len(ws_seen) == n0 + 1 and ws_seen[n0]["headers"].get(CR) == want, ws_seen[n0:])
+    chat_root_probe("on", True, "1")
+    chat_root_probe("off", False, None)
+    _cfg.CFG["sessions_proxy"] = {**TABLE, "chat_at_root": True}
     _cfg.CFG["sessions_proxy"] = {}
     r, got = req("GET", "/chat", ADA)
     check("on with no usable table: /chat is a 302 to /sessions/chat, as off", r.status_code == 302 and r.headers["location"] == "/sessions/chat" and not got, (r.status_code, got))
     _cfg.CFG["sessions_proxy"] = dict(TABLE)
+
+    # ------------------------------------------------------------ chat_at_root: the other page addresses at the root, the old ones, and what `/` opens
+    ROOTS = ("/overview", "/machines", "/usage", "/new", "/side", "/find", "/harness", "/board", "/jobs", "/jobs/nightly", "/jobs/nightly/on/box-a", "/lane/one")
+    _mbl.enabled = _shell_enabled      # the real answer again: this board has no members file, so `/` is its own home
+    DOC = {"accept": "text/html", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document", "sec-fetch-site": "none"}
+    off = {p: req("GET", p, ADA) for p in ROOTS}
+    plain, _ = req("GET", "/no-such-page", ADA)
+    check("off: the new root addresses answer what an unknown address answers, and nothing is sent", all((r.status_code, r.content) == (plain.status_code, plain.content) and not got for r, got in off.values()), {p: r.status_code for p, (r, _) in off.items()})
+    r, got = req("GET", "/jobs", None, headers=DOC)
+    r2, _ = req("GET", "/no-such-page", None, headers=DOC)
+    check("off: signed out, the same sign-in redirect an unknown address gives", r.status_code == r2.status_code and r.headers.get("location", "").replace("jobs", "no-such-page") == r2.headers.get("location", "") and not got, (r.status_code, r.headers.get("location"), r2.headers.get("location")))
+    r, got = req("POST", "/jobs", ADA, headers={"origin": BOARD})
+    r2, _ = req("POST", "/no-such-page", ADA, headers={"origin": BOARD})
+    check("off: a write answers as to an unknown address", r.status_code == r2.status_code and not got, (r.status_code, r2.status_code))
+    r, got = req("GET", "/", ADA, headers=DOC)
+    check("off: / is the board for the owner", r.status_code == 200 and not got, (r.status_code, r.headers.get("location")))
+    r, got = req("GET", "/sessions/", ADA)
+    check("off: /sessions/ is passed on", r.status_code == 200 and got and got[0]["path"] == "/", (r.status_code, got))
+    r, got = req("GET", "/sessions/overview", ADA)
+    check("off: a page under /sessions/ is passed on", r.status_code == 200 and got and got[0]["path"] == "/overview", (r.status_code, got))
+
+    _cfg.CFG["sessions_proxy"] = {**TABLE, "chat_at_root": True}
+    for p in ROOTS:
+        r, got = req("GET", p + "?q=a%20b", ADA)
+        check(f"on: {p} is passed on as the same path with the query, the prefix and the chat-root header", r.status_code == 200 and len(got) == 1 and got[0]["path"] == p + "?q=a%20b" and got[0]["headers"].get("x-forwarded-prefix") == "/sessions" and got[0]["headers"].get("x-forwarded-chat-root") == "1", (r.status_code, got))
+        r, got = req("GET", "/sessions" + p + "?q=1", ADA)
+        check(f"on: /sessions{p} is a 301 to {p}", r.status_code == 301 and r.headers["location"] == p + "?q=1" and not got, (r.status_code, r.headers.get("location"), got))
+    for p, want in (("/sessions", "/chat"), ("/sessions/", "/chat"), ("/sessions/?debug=1", "/chat?debug=1"), ("/sessions/search?q=x", "/find?q=x"), ("/sessions/list", "/overview"), ("/sessions/schedules?a=1", "/jobs?a=1")):
+        r, got = req("GET", p, ADA)
+        check(f"on: {p} is a 301 to {want}", r.status_code == 301 and r.headers["location"] == want and not got, (r.status_code, r.headers.get("location"), got))
+    for p in ("/sessions/static/app.js", "/sessions/sw.js", "/sessions/manifest.webmanifest", "/sessions/terminal", "/sessions/api/jobs"):
+        r, got = req("GET", p, ADA)
+        check(f"on: {p} stays under /sessions/", r.status_code == 200 and len(got) == 1 and got[0]["path"] == p[len("/sessions"):], (r.status_code, got))
+    r, got = req("GET", "/jobs", BEA)
+    check("on: a member who is no owner gets no manager page", r.status_code == 403 and not got, (r.status_code, got))
+    r, got = req("GET", "/board", BEA)
+    check("on: /board sends a member who is no owner to the board at /", r.status_code == 302 and r.headers["location"] == "/" and not got, (r.status_code, r.headers.get("location")))
+    r, got = req("GET", "/jobs", None, headers=DOC)
+    check("on: signed out, /jobs is the sign-in that comes back to it", r.status_code == 302 and r.headers["location"] == "/ui/login?next=%2Fjobs" and not got, (r.status_code, r.headers.get("location")))
+    r, got = req("GET", "/chat?none", ADA)
+    check("on: the manager's redirect of /chat to its root is turned to /board, so it cannot loop with /", r.status_code == 302 and r.headers["location"] == "/board", (r.status_code, r.headers.get("location")))
+
+    for label, kw in (("a browser", DOC), ("a client that says nothing", {})):
+        r, got = req("GET", "/", ADA, headers=kw)
+        check(f"on: / opened by the owner ({label}) is a 302 to /chat", r.status_code == 302 and r.headers["location"] == "/chat" and r.headers.get("cache-control") == "no-store" and not got, (r.status_code, r.headers.get("location")))
+    r, got = req("HEAD", "/", ADA, headers=DOC)
+    check("on: HEAD / is the same redirect", r.status_code == 302 and r.headers["location"] == "/chat", (r.status_code, r.headers.get("location")))
+    for label, path, who, kw in (("a member who is no owner", "/", BEA, DOC), ("an item link", "/?item=main/1", ADA, DOC), ("a canvas link", "/?canvas=1", ADA, DOC), ("any other query", "/?x=1", ADA, DOC),
+                                 ("the board in the manager's frame", "/", ADA, {**DOC, "sec-fetch-dest": "iframe", "sec-fetch-site": "same-origin"}), ("a script's read", "/", ADA, {"sec-fetch-mode": "cors", "sec-fetch-dest": "empty", "x-sala-shell": "1"}),
+                                 ("a link on the board's own page", "/", ADA, {**DOC, "sec-fetch-site": "same-origin"})):
+        r, got = req("GET", path, who, headers=kw)
+        check(f"on: {label} gets the board", r.status_code == 200 and "location" not in r.headers and not got, (r.status_code, r.headers.get("location")))
+    r, got = req("GET", "/", None, headers=DOC)
+    check("on: signed out, / is not sent to /chat", r.headers.get("location") != "/chat" and not got, (r.status_code, r.headers.get("location")))
+    setkey("short\n", bump=400)
+    r, got = req("GET", "/", ADA, headers=DOC)
+    check("on: with a bad key file / stays the board", r.status_code == 200, (r.status_code, r.headers.get("location")))
+    setkey(KEY1 + "\n", bump=410)
+    _orig_ro3 = _sp._ro.is_read_only; _sp._ro.is_read_only = lambda: True
+    try:
+        r, got = req("GET", "/", ADA, headers=DOC)
+    finally:
+        _sp._ro.is_read_only = _orig_ro3
+    check("on: on a standby copy / stays the board", r.status_code == 200, (r.status_code, r.headers.get("location")))
+
+    # the read-only render cookie (web/auth/render_cookie.py) is signed in as the owner but may read pages only, and /chat is none of them: / stays the board for it. The headers are tools/live_guard.py's own
+    from stackshot.web.auth import render_cookie as _rc
+    _home, os.environ["HOME"] = os.environ.get("HOME"), str(T / "home")      # `issue` writes the cookie under ~/.config/stackshot
+    try:
+        rid, _, cookie_path = _rc.issue()
+    finally:
+        os.environ.pop("HOME") if _home is None else os.environ.update(HOME=_home)
+    LIVE = {"cookie": cookie_path.read_text(encoding="utf-8").strip(), "sec-fetch-mode": "navigate", "accept": "text/html,application/json"}
+    for flag in (False, True):
+        _cfg.CFG["sessions_proxy"] = {**TABLE, "chat_at_root": flag}
+        for method in ("GET", "HEAD"):
+            r, got = req(method, "/", headers=LIVE)
+            check(f"chat_at_root {'on' if flag else 'off'}: {method} / with the render cookie is the board, not a redirect", r.status_code == 200 and "location" not in r.headers and not got, (r.status_code, r.headers.get("location"), got))
+    check("the render cookie used is this board's own", _rc.standing(rid, time.time()) == "", _rc.standing(rid, time.time()))
+
+    # a board that has an address of its own: /<name>/ stays its home, the pages answer under it, and with the switch off the words are other boards' names as before
+    from stackshot.web import app as _webapp
+    named = TestClient(_webapp.BoardAddress(app, "/xyz"), base_url=BOARD, raise_server_exceptions=False)
+
+    def at(path, who=ADA, **kw):
+        named.cookies.clear(); named.cookies.set(_signin._UI_COOKIE, COOKIE[who])
+        n = len(seen)
+        return named.request("GET", path, follow_redirects=False, **kw), seen[n:]
+
+    r, got = at("/xyz/", headers=DOC)
+    check("on: /<board>/ is the board's home, not the chat", r.headers.get("location") != "/chat" and not got, (r.status_code, r.headers.get("location")))
+    r, got = at("/jobs", headers=DOC)
+    check("on: /jobs is the manager's page, no board's name", r.status_code == 200 and got and got[0]["path"] == "/jobs", (r.status_code, got))
+    _cfg.CFG["sessions_proxy"] = dict(TABLE)
+    r, got = at("/jobs", headers=DOC)
+    r2, _ = at("/no-such-page", headers=DOC)
+    check("off: /jobs is an unknown board's address, as before", (r.status_code, r.content) == (r2.status_code, r2.content) == (404, r2.content) and not got, (r.status_code, r2.status_code))
 
 httpd.shutdown()
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed", flush=True)

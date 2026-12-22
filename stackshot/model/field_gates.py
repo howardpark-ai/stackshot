@@ -557,8 +557,8 @@ def _gate_description(desc: str, field: str = "description") -> None:
         raise _faults.refusals(got)
 
 
-_GOAL_RETRY = (" Retry the call with the description's first bullet changed; a session whose tool list was cached before this rule reads the live text through the MCP Portal "
-               "(portal_codemode_execute with codemode.stackshot_create or codemode.stackshot_update), and a relaunch does not refresh it.")
+_GOAL_RETRY = (" Retry the call with the description's first bullet changed; a session whose tool list was cached before this rule reads the live text through mcp__stackshot__create or "
+               "mcp__stackshot__update if it has them, else the MCP Portal (portal_codemode_execute with codemode.stackshot_create or codemode.stackshot_update), and a relaunch does not refresh it.")
 
 
 def fix_goal_label(desc: str, stored: str = "") -> str:

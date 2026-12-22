@@ -53,6 +53,7 @@ NO_VERIFY_SECRET = "refused: this board cannot read the secret that checks the s
 SAME_SECRET = "refused: this board's secret for the sign-in service's header is the same as its identity secret, so it answers no check until the two differ (the board's log says why)."
 VERIFY_HEADER = "x-stackshot-verify"   # the header the sign-in service signs a token check with (frontdoor_identity.sign of VERIFY_WHO under verify_secret_file)
 VERIFY_WHO = "token-check"             # what the signature covers: the header proves the sender holds the secret, and carries no person
+ASKING_OTHERS_HEADER = "x-stackshot-verify-others"   # sent beside it, for an agent key, while the sign-in service has other boards to ask: a "not my key" here writes no refused line (web/auth/oauth.py)
 
 
 @dataclass(frozen=True)

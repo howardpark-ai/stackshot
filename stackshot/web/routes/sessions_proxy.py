@@ -23,9 +23,12 @@ The terminal (`/sessions/tty/...`, `/sessions/terminal`) is passed on like any o
   * the subprotocol the manager chooses from the browser's offer (ttyd's `tty`) is the one accepted; text and binary frames go both ways without a size cap; a socket with no frame in either direction for WS_IDLE_SECONDS is closed;
     when either side closes, the other is closed with the same code.
 
-With `chat_at_root = true` in `[sessions_proxy]` (off by default) the manager's two page addresses live at the root of this address: `GET|HEAD /chat` and `GET|HEAD /s/<name>` are passed on exactly as `/sessions/chat` and `/sessions/s/<name>` are
-(same sign-in, owner check, key, `X-Forwarded-Prefix: /sessions`, query kept; `root_page`), and `/sessions/chat`, `/sessions/s/<name>` answer a 301 to them (query kept). Everything else under `/sessions/` is unchanged. Off, `/chat` and `/s/<name>` are
-the 302 to `/sessions/...` of routes/push_redirects.py, which hands them to `root_page` when the switch is on.
+With `chat_at_root = true` in `[sessions_proxy]` (off by default) the manager's page addresses live at the root of this address (ROOT_PAGE): `GET|HEAD` of `/chat`, `/s/<name>`, `/overview`, `/machines`, `/usage`, `/new`, `/side`, `/find`, `/harness`,
+`/board`, `/jobs`, `/jobs/<name>[/on/<machine>]` and `/lane/<id>` are passed on as the same path (same sign-in, owner check, key, `X-Forwarded-Prefix: /sessions`, query kept; `root_page`), and their old addresses under `/sessions/` answer a 301 to them
+(query kept; `/sessions/` itself to `/chat`, `search` to `/find`, `list` to `/overview`, `schedules` to `/jobs`). The terminal, the assets, the API and every other address under `/sessions/` are unchanged. A signed-in member who is no owner is sent from `/board`
+to `/`, and an owner who opens `/` in a browser with no query is sent to `/chat` (`chat_first`). While it is on, every request passed on (pages, static, `/api/`, the event stream, uploads and the socket) also carries `X-Forwarded-Chat-Root: 1`, which is how
+the manager knows its pages are at the root; off, the header is never sent, and a value the browser sent is never passed on (it is not in FORWARD). Off, `/chat` and `/s/<name>` are the 302 to `/sessions/...` of routes/push_redirects.py, and every other of
+these addresses answers what the board's catch-all answers.
 
 Standard shapes: an address that is no browser's (a dot segment, an empty part, a backslash, an encoded slash, dot or NUL) is a 404, as for a board's address (web/app.py BoardAddress).
 """
@@ -33,6 +36,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import ssl
 import sys
 import threading
@@ -51,6 +55,7 @@ from stackshot.core import members as _members
 from stackshot.core import readonly as _ro
 from stackshot.core import sessions_proxy_config as _conf
 from stackshot.web import sala_owner as _sala
+from stackshot.web.auth import render_cookie as _render
 from stackshot.web.auth import signin as _signin
 
 PREFIX = "/sessions"
@@ -67,6 +72,12 @@ _DROP_ANSWER = frozenset({"connection", "keep-alive", "proxy-authenticate", "pro
 KEY_HEADER = "X-Stackshot-Proxy-Key"
 USER_HEADER = "X-Forwarded-User"
 PREFIX_HEADER = "X-Forwarded-Prefix"      # tells the manager where its pages are mounted, so it builds its links under /sessions
+CHAT_ROOT_HEADER = "X-Forwarded-Chat-Root"      # sent as `1` on every request only while chat_at_root is on: the manager then serves its /chat page at the root
+
+
+# the manager's page addresses that live at the root of this address while chat_at_root is on (their first segments are reserved board names: core/board_names.py)
+ROOT_PAGE = re.compile(r"/(?:chat|overview|machines|usage|new|side|find|harness|board|jobs(?:/[^/]+(?:/on/[^/]+)?)?|s/[^/]+|lane/[^/]+)")
+_RENAMED = {"/": "/chat", "/search": "/find", "/list": "/overview", "/schedules": "/jobs"}      # a page under /sessions/ whose address at the root has another name
 
 
 class _Key:
@@ -118,14 +129,35 @@ def _text(status: int, text: str) -> Response:
 
 
 def chat_at_root() -> bool:
-    """Whether `/chat` and `/s/<name>` of this address are the manager's own pages (`[sessions_proxy] chat_at_root`, with the table usable); else they are sent to `/sessions/...`."""
+    """Whether the manager's page addresses (ROOT_PAGE) are at the root of this address (`[sessions_proxy] chat_at_root`, with the table usable)."""
     s = _conf.settings()
     return s.enabled and s.chat_at_root
 
 
-def _root_page_path(path: str) -> bool:
-    """`/chat` or `/s/<one name>`: the two addresses of the manager's pages that live at the root of this address when chat_at_root is on."""
-    return path == "/chat" or (path.startswith("/s/") and len(path) > 3 and "/" not in path[3:])
+def _chat_root_headers(s: _conf.Settings) -> tuple[tuple[str, str], ...]:
+    """`X-Forwarded-Chat-Root: 1` for every request passed on while `chat_at_root` is on (the manager then serves `/chat` at the root), else nothing. Always ours: a value the browser sent is not in FORWARD."""
+    return ((CHAT_ROOT_HEADER, "1"),) if s.enabled and s.chat_at_root else ()
+
+
+def _new_address(request: Request, path: str) -> str:
+    """The root address that replaces the page `/sessions<path>`, or "" when this request is passed on: the switch off, a write, an address that is no page, and `/?arg=...` (the manager sends it to the terminal)."""
+    if request.method not in ("GET", "HEAD") or not chat_at_root() or (path == "/" and "arg" in request.query_params):
+        return ""
+    new = _RENAMED.get(path, path)
+    return new if ROOT_PAGE.fullmatch(new) else ""
+
+
+async def chat_first(request: Request) -> Response | None:
+    """The 302 to `/chat` for an owner who opens this address (`/`, no query) in a browser while chat_at_root is on, else None and the root answers as ever. A frame or a script's fetch() (the manager's `/board` shows the
+    board in one) and a link on a page of this origin (the board's own links to `/`) get the board; so does anyone who could not open `/chat`: not the owner, the read-only render cookie (it reads pages only), a standby copy, no usable key."""
+    if not chat_at_root() or request.url.path != "/" or request.url.query or request.scope.get("board_own_address") or request.scope.get(_render.MARK) or _ro.is_read_only():
+        return None
+    if not (_signin._ui_is_navigation(request) and _signin._ui_opened_as_page(request)) or request.headers.get("sec-fetch-site") == "same-origin":
+        return None
+    who, early = await proven_address(request, script=True)
+    if early is not None or not is_owner(who) or not who.isprintable() or not KEY.get(_conf.settings().key_file):
+        return None
+    return RedirectResponse("/chat", status_code=302, headers=_NO_STORE)
 
 
 def _upstream_path(request: HTTPConnection, prefix: str = PREFIX) -> str | None:
@@ -159,6 +191,7 @@ def _forward_headers(request: Request, s: _conf.Settings, who: str, key: str) ->
     h[USER_HEADER] = who
     h[KEY_HEADER] = key
     h[PREFIX_HEADER] = PREFIX      # always ours: a value the browser sent is not in FORWARD and never goes on
+    h.update(_chat_root_headers(s))
     if request.headers.get("origin"):
         h["origin"] = f"https://{s.host}"
     return h
@@ -235,25 +268,38 @@ async def sessions(request: Request) -> Response:
     s, who, early = await _gate(request)
     if early is not None:
         return early
-    if request.url.path == PREFIX:
-        return RedirectResponse(PREFIX + "/" + (("?" + request.url.query) if request.url.query else ""), status_code=302, headers=_NO_STORE)
-    path = _upstream_path(request)
+    bare = request.url.path == PREFIX
+    path = "/" if bare else _upstream_path(request)
     if path is None:
         return _text(404, "not found")
-    if request.method in ("GET", "HEAD") and _root_page_path(path) and chat_at_root():      # the page now lives at the root of this address: one permanent address for it
-        return RedirectResponse(path + (("?" + request.url.query) if request.url.query else ""), status_code=301, headers=_NO_STORE)
+    query = ("?" + request.url.query) if request.url.query else ""
+    if new := _new_address(request, path):      # the page now lives at the root of this address: one permanent address for it
+        return RedirectResponse(new + query, status_code=301, headers=_NO_STORE)
+    if bare:
+        return RedirectResponse(PREFIX + "/" + query, status_code=302, headers=_NO_STORE)
     return await _pass_on(request, s, who, path)
 
 
 async def root_page(request: Request) -> Response:
-    """`GET /chat` and `GET /s/<name>` of this address, with `chat_at_root` on: the manager's page, passed on exactly as the same address under `/sessions/` is (the manager is told `X-Forwarded-Prefix: /sessions`)."""
+    """`GET` of a ROOT_PAGE address, with `chat_at_root` on: the manager's page, passed on as the same path (the manager is told `X-Forwarded-Prefix: /sessions`)."""
     s, who, early = await _gate(request)
     if early is not None:
+        if early.status_code == 403 and request.url.path == "/board":      # the board is at /board for everyone on it: a member who is no owner has it at the root
+            return RedirectResponse("/", status_code=302, headers=_NO_STORE)
         return early
     path = _upstream_path(request, "")
-    if path is None or not _root_page_path(path):
+    if path is None or not ROOT_PAGE.fullmatch(path):
         return _text(404, "not found")
     return await _pass_on(request, s, who, path)
+
+
+async def root_view(request: Request) -> Response:
+    """The routes of the root addresses that only chat_at_root brings: off, the answer the board's catch-all gave these addresses before (routes/board_pages.py site_file)."""
+    if chat_at_root():
+        return await root_page(request)
+    from stackshot.web.routes import board_pages as _pages      # here, not at the top: that module imports this one
+    request.path_params["name"] = request.url.path[1:]
+    return await _pages.site_file(request)
 
 
 async def _pass_on(request: Request, s: _conf.Settings, who: str, path: str) -> Response:
@@ -264,7 +310,7 @@ async def _pass_on(request: Request, s: _conf.Settings, who: str, path: str) -> 
         return _text(403, "cross-origin request refused")
     if path == UPLOAD_PATH or path == UPLOAD_CHUNKED or path.startswith(UPLOAD_CHUNKED + "/"):      # the page's attachment (one POST of a file and its GET) and its chunks (PUT, DELETE), streamed by the relay, never held, up to the relay's own cap
         from stackshot.web import sala_relay as _relay      # here, not at the top: that module imports this one
-        route = _relay.Route(headers=((USER_HEADER, who), (PREFIX_HEADER, PREFIX)), own_origin=True, methods=METHODS)
+        route = _relay.Route(headers=((USER_HEADER, who), (PREFIX_HEADER, PREFIX), *_chat_root_headers(s)), own_origin=True, methods=METHODS)
         return await _relay.relay(request, path, route, _relay_settings(s))
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > MAX_BODY:
@@ -294,6 +340,8 @@ async def _pass_on(request: Request, s: _conf.Settings, who: str, path: str) -> 
             await client.aclose()
 
     headers = _answer_headers(resp.headers, s)
+    if request.url.path == "/chat" and headers.get("location") == "./" and chat_at_root():      # no chat session set: the manager sends `/chat` to its root, which here is `/`, which would send the browser to `/chat` again
+        headers["location"] = "/board"
     if request.method == "HEAD":
         await resp.aclose()
         await client.aclose()
@@ -335,7 +383,7 @@ async def sessions_socket(ws: WebSocket) -> None:
     try:      # the name in the certificate is the URI's host (the Host header, the TLS server name and the certificate check); the address in `url` is where the connection goes
         up = await _wsc.connect(f"wss://{s.host}{path}{query}", host=target.hostname, port=target.port or 443, ssl=_ssl_context(os.environ.get("SSL_CERT_FILE", "")),
                                 origin=f"https://{s.host}", subprotocols=list(ws.scope.get("subprotocols") or []) or None,
-                                additional_headers={USER_HEADER: who, KEY_HEADER: key, PREFIX_HEADER: PREFIX}, proxy=None, compression=None, max_size=None,
+                                additional_headers={USER_HEADER: who, KEY_HEADER: key, PREFIX_HEADER: PREFIX, **dict(_chat_root_headers(s))}, proxy=None, compression=None, max_size=None,
                                 open_timeout=s.timeout_seconds)
     except Exception as e:  # noqa: BLE001  (a connection, certificate, handshake or timeout failure: one sentence, the class only)
         print(f"sessions_proxy: the sessions manager did not take the socket ({e.__class__.__name__})", file=sys.stderr, flush=True)
@@ -395,3 +443,16 @@ def register(mcp: Any) -> None:
     mcp.custom_route("/sessions", methods=["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH"])(sessions)      # literal paths and methods: tests/read_only_scenario.py reads each route's declared methods from these lines
     mcp.custom_route("/sessions/{rest:path}", methods=["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH"])(sessions)
     mcp._additional_http_routes.append(WebSocketRoute("/sessions/{rest:path}", sessions_socket))      # custom_route makes plain HTTP routes only: FastMCP keeps these in a list its app is built from, so a socket route goes into it directly
+    # the root addresses of the manager's pages (`/chat` and `/s/<name>` are routes/push_redirects.py's)
+    mcp.custom_route("/overview", methods=["GET"])(root_view)
+    mcp.custom_route("/machines", methods=["GET"])(root_view)
+    mcp.custom_route("/usage", methods=["GET"])(root_view)
+    mcp.custom_route("/new", methods=["GET"])(root_view)
+    mcp.custom_route("/side", methods=["GET"])(root_view)
+    mcp.custom_route("/find", methods=["GET"])(root_view)
+    mcp.custom_route("/harness", methods=["GET"])(root_view)
+    mcp.custom_route("/board", methods=["GET"])(root_view)
+    mcp.custom_route("/jobs", methods=["GET"])(root_view)
+    mcp.custom_route("/jobs/{name}", methods=["GET"])(root_view)
+    mcp.custom_route("/jobs/{name}/on/{machine}", methods=["GET"])(root_view)
+    mcp.custom_route("/lane/{lane}", methods=["GET"])(root_view)

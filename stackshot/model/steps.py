@@ -455,7 +455,7 @@ def apply(old: list[dict[str, Any]], new_next: str | None, done: list[int], drop
             one = len(mine) == 1
             raise StepError(f"next no longer lists {len(mine)} of your open step{'' if one else 's'} and the call does not say what became of {'it' if one else 'them'}: {lost}. "
                             f"Send the call again with {retry_call([i + 1 for i in mine])} (done if the work was done, dropped if no longer wanted, reword to change the words; a reworded line in next counts as a new step), or keep the line in next; "
-                            "clear_next=true wipes every line and marks them dropped. If this tool shows no done/dropped/reword parameter, call stackshot_update through the MCP Portal's Code Mode (portal_codemode_execute with codemode.stackshot_update({…, done:[…]}))")
+                            "clear_next=true wipes every line and marks them dropped. If this tool shows no done/dropped/reword parameter, call mcp__stackshot__update if you have it, else stackshot_update through the MCP Portal's Code Mode (portal_codemode_execute with codemode.stackshot_update({…, done:[…]}))")
         for i in gone:
             steps[i] = _with_of(_with_tag(_step(steps[i]["text"], DROPPED), tag_of(steps[i])), steps[i])
     tags = {key(s["text"]): tag_of(s) for s in old if s["status"] == OPEN and tag_of(s)}      # a status line follows its step's words through a reorder
