@@ -249,7 +249,8 @@ pg._api = api_was
 import importlib
 for name, argv in (("drop_renamed_pending", ["--name", "p-old"]), ("drop_renamed_pending", ["--name", "p-old", "--apply", "--run-dir", str(T / "runs")]),
                    ("drop_renamed_pending", ["--undo", str(T / "no-undo.json")]), ("roles_migrate", []), ("roles_migrate", ["--apply"]),
-                   ("page_agent_report", ["--line"]), ("registry_report", ["--line"])):
+                   ("page_agent_report", ["--line"]), ("registry_report", ["--line"]),
+                   ("registry_agents_backfill", []), ("registry_agents_backfill", ["--apply"])):
     tool = importlib.import_module("stackshot.tools." + name)
     before = sorted((str(f.relative_to(T)), f.read_bytes()) for f in (T / "store").rglob("*") if f.is_file())
     try: rv, o, err = run_out(tool.main, argv)
