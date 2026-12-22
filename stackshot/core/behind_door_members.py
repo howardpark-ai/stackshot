@@ -14,6 +14,7 @@ from stackshot.core import behind_door_log as _log
 from stackshot.core import behind_door_settings as _door
 from stackshot.core import board_addresses as _addresses
 from stackshot.core import board_names as _names
+from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_files as _files
 from stackshot.registry import connect as _regdb
 
@@ -93,6 +94,13 @@ def members_file_absent(cfg: dict[str, Any] | None = None) -> bool:
     except (OSError, ValueError):
         return False
     return False
+
+
+def registry_elsewhere(cfg: dict[str, Any] | None = None) -> bool:
+    """Whether the config names a registry database that this box does not hold: nothing is at its password file and the box is not the server host. For naming
+    only (`members.naming` and `members.prose_name`): who is a member and who may sign in never asks this."""
+    s = _regdb.settings(cfg) if _regdb.configured(cfg) else None
+    return s is not None and _nothing_at(s.password_file) and bool(_cfg.server_host_refusal(cfg))
 
 
 def members(cfg: dict[str, Any] | None = None) -> tuple[str, ...] | None:
