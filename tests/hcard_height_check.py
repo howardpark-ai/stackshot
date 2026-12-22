@@ -219,7 +219,7 @@ def outside(route):
         else: print(f"  not fetched, the page does without it: {url}: {err}"); return route.abort()
     status, headers, body = OUTSIDE[url]; route.fulfill(status=status, headers=headers, body=body)
 def signed(ctx):
-    ctx.add_cookies([{"name": _signin._UI_COOKIE, "value": COOKIE, "url": BOARD}]); ctx.add_init_script(FETCHES); ctx.route("https://**", outside)
+    ctx.add_cookies([{"name": _signin._UI_COOKIE, "value": COOKIE, "url": BOARD}]); ctx.add_init_script(FETCHES); ctx.route(re.compile(r"^https://"), outside)
     ctx.on("request", lambda q: OPEN.add(q)); ctx.on("requestfinished", lambda q: OPEN.discard(q)); ctx.on("requestfailed", lambda q: OPEN.discard(q))
 seen = {}
 CASES = (("new", 40, 3), ("many", 123, 12), ("wide", 130, 123), ("none", 7, 0))      # (name, closed in 14 days, closes not cleared yet): the count shown, two digits, three digits, hidden
@@ -269,7 +269,7 @@ try:
                     shot(pg, f"hcards-{case}-{w}-{scheme}-panel-{panel}"); ctx.close()
     if SHARD:
         k, n = map(int, SHARD.split("/"))
-        nw_seen = matrix(br, k, n); br.close()
+        nw_seen = matrix(br, k, n); br.close(); print(f"  matrix worker {k}: {len(OUTSIDE)} outside files fetched once and served from memory")
         pathlib.Path(os.environ["HCARD_RESULT"]).write_text(json.dumps({"ran": ran, "fails": fails, "seen": nw_seen}), encoding="utf-8")
         srv.should_exit = True; sys.exit(1 if fails else 0)
     n_workers = max(1, int(os.environ.get("HCARD_WORKERS") or (os.cpu_count() or 2) - 1))
@@ -454,6 +454,7 @@ try:
     print(f"  everything but the matrix: {time.monotonic() - started:.0f} s")
     matrix_summary()
     print(f"  with the matrix: {time.monotonic() - started:.0f} s")
+    print(f"  this process: {len(OUTSIDE)} outside files fetched once and served from memory")
 except Exception:
     print(f"requests not answered when it failed: {sorted(q.url for q in OPEN)[:20]}", flush=True); raise
 finally:
