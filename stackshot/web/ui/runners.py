@@ -97,7 +97,10 @@ def _li(x: dict[str, Any], now: float, tag: str = "") -> str:
         tail = "" if x["reason"].startswith("disabled on ") or not x["reason"] else f'<span class="rwhy switch">{_e(x["reason"])}</span>'      # "disabled on <box>" says what the machine's row says already
     elif st == "offline":
         cls, word = ("fault", "offline") if x["kind"] == "fault" else ("idle", "restarting") if x["kind"] == "restarting" else ("offline", "offline")      # restarting: the idle dot and style, no red
-        tail = f'<span class="rwhy {_e(x["kind"])}">{"⚠ " if x["kind"] == "fault" else ""}{_e(x["reason"])}</span>'
+        why = x["reason"]
+        if x["kind"] == "restarting" and x.get("off_since") is not None:      # the stored reason is English (one snapshot, every reader): this one is said in the request's language
+            why = _i18n.t("runners.offline_for", dur=_dur(now - x["off_since"]))
+        tail = f'<span class="rwhy {_e(x["kind"])}">{"⚠ " if x["kind"] == "fault" else ""}{_e(why)}</span>'
     else:
         cls, word, tail = "idle", "idle", ""
     tg = f' <span class="rtag">{_e(tag)}</span>' if tag else ""
@@ -291,8 +294,6 @@ def table_html(snap: dict[str, Any], now: float | None = None, token: Any = None
     out.append(jobs_note(snap, now))
     out.append(_cards(tally(snap)))
     out.append(route_html(snap, now) + vars_html(snap) + recent_html(snap, now))
-    from stackshot.web.ui import hosted as _hosted      # the GitHub-hosted section (ui/hosted.py)
-    out.append(_hosted.hosted_html(snap, now))
     failed = snap.get("failed") or []
     body = []
     for b in boxes:
@@ -305,6 +306,8 @@ def table_html(snap: dict[str, Any], now: float | None = None, token: Any = None
                 lis.append(f'<li class="rnone">{_i18n.t("runners.unknown_gh", repo=_e(_tag(r)))}</li>')
         cell = '<ul class="rl">' + "".join(lis) + "</ul>" if lis else f'<span class="rnone">{_e(_i18n.t("runners.no_runners"))}</span>'
         body.append(f'<tr class="{"isoff" if dim else ""}"><th scope="row"><div class="mname">{_e(b)}</div><div class="mstate {scls}">{state}</div>{_buttons(b, sw, token)}</th><td>{cell}</td></tr>')
+    from stackshot.web.ui import hosted as _hosted      # the GitHub-hosted row (ui/hosted.py), one more machine under ours
+    body.append(_hosted.hosted_rows(snap, now))
     out.append(f'<table class="rtab"><colgroup><col class="m"><col></colgroup><thead><tr><th scope="col">{_e(_i18n.t("runners.col.machine"))}</th><th scope="col">{_e(_i18n.t("runners.col.runners"))}</th></tr></thead><tbody>{"".join(body)}</tbody></table>')
     return "".join(out)
 
@@ -327,8 +330,8 @@ _CSS = """
 .rtab tbody th{background:var(--card);font-weight:400}.mname{font-weight:700;font-size:15px;overflow-wrap:anywhere}
 .mstate{font-size:12.5px;color:var(--mut);margin:2px 0 8px}.mstate .on{color:var(--ok);font-weight:600}.mstate .offw{color:var(--warn);font-weight:600}
 .mstate.unreachable .offw{color:var(--p1)}form.mact{display:inline-block;margin:0 6px 0 0}form.mact .b{min-width:88px}
-.rl{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:2px 0}
-.rl li{padding:3px 0;line-height:1.4;min-width:0;overflow-wrap:anywhere}.rname{font-weight:600}
+.rl{list-style:none;margin:0;padding:0;columns:2 420px;column-gap:24px}
+.rl li{break-inside:avoid;margin:0 0 2px;padding:3px 0;line-height:1.4;min-width:0;overflow-wrap:anywhere}.rname{font-weight:600}
 .rdot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;background:var(--mut);vertical-align:1px}
 .rn.idle .rdot{background:var(--ok)}.rn.running .rdot{background:var(--run)}.rn.off .rdot,.rn.offline .rdot{background:transparent;border:2px solid var(--mut);box-sizing:border-box}
 .rn.fault .rdot{background:var(--p1)}.rn.fault{color:var(--p1)}.rn.fault .rst,.rn.fault .rwhy{font-weight:700}
