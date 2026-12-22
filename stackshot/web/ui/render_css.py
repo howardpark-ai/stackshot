@@ -34,6 +34,7 @@ _BTN_CSS = """
 .b.ico{width:32px;height:32px;min-width:0;padding:0}
 .b.busy,.b[aria-busy=true],form[aria-busy] .b{background:color-mix(in srgb,var(--fg) 6%,var(--bg));opacity:1;cursor:progress}
 .b.main{background:var(--acc);border-color:var(--acc);color:var(--on-acc);font-weight:600}.b.main:disabled{opacity:.5}
+form.hanswer button[name=act]:disabled,form.ianswer button[name=act]:disabled{pointer-events:none}
 @media(hover:hover){.b.main:hover:not(:disabled){background:color-mix(in srgb,var(--fg) 14%,var(--acc));border-color:color-mix(in srgb,var(--fg) 14%,var(--acc));color:var(--on-acc)}}
 .b.main:active:not(:disabled){background:color-mix(in srgb,var(--fg) 24%,var(--acc));border-color:color-mix(in srgb,var(--fg) 24%,var(--acc));color:var(--on-acc)}
 .b.main.busy,.b.main[aria-busy=true],form[aria-busy] .b.main{background:var(--acc);border-color:var(--acc);color:var(--on-acc);opacity:.75}

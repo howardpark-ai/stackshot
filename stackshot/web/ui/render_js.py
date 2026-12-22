@@ -267,20 +267,21 @@ function touch(){return !!(TM&&TM.matches)}
 document.addEventListener('keydown',function(e){if(e.key!=='Enter'||e.isComposing||e.keyCode===229)return;
 var t=e.target;if(!t||!t.matches||!t.matches(Q))return;var f=t.form;if(!f)return;var mod=e.ctrlKey||e.metaKey;
 if(!mod&&(e.shiftKey||e.altKey||touch()))return;
-e.preventDefault();if(e.repeat)return;var b=f.querySelector('button[name=act]');if(!b||b.disabled)return;if(f.requestSubmit)f.requestSubmit(b);else b.click()})})();</script>"""
+e.preventDefault();if(e.repeat)return;var b=f.querySelector('button[name=act]');if(!b)return;if(b.disabled){if(window.ssSend)ssSend.off(f,b);return}if(f.requestSubmit)f.requestSubmit(b);else b.click()})})();</script>"""
 _HOME_JS = r"""(function(){var T={},SK='ss-home-scroll';
 function pageScope(k){var q=new URLSearchParams(location.search),v=(q.has('sent')&&!/^\/projects\//.test(location.pathname)?q.getAll('scope'):q.getAll('board')).join(',');return /^[a-z0-9,-]+$/.test(v)?k+v:''}
 function bs(f){var b=f.getAttribute('data-base');return b?[b,'answer-tokens'].join('/'):'@ROOT@/answer-tokens'}
 function kf(f){return bs(f)+'|'+f.getAttribute('data-gid')}
 function run(){var F=[].slice.call(document.querySelectorAll('form.hanswer[data-gid]'));if(!F.length)return;if(!window.fetch){F.forEach(function(f){f.hidden=true});return}
 var need={};F.forEach(function(f){var b=bs(f),g=f.getAttribute('data-gid');if(!(kf(f) in T)){var a=need[b]=need[b]||[];if(a.indexOf(g)<0)a.push(g)}});
-function show(){F.forEach(function(f){var t=T[kf(f)],i=f.querySelector('input[name=token]');if(t&&i){i.value=t;f.hidden=false;[].forEach.call(f.querySelectorAll('button[disabled]:not([data-spent])'),function(b){b.disabled=false});if(window.ssCards)ssCards.sync(f)}});if(window.ssAttach)ssAttach.all()}
-function giveup(){F.forEach(function(f){var i=f.querySelector('input[name=token]');if(!(i&&i.value))f.hidden=true})}
-var bases=Object.keys(need);if(!bases.length){show();giveup();return}
+function show(){F.forEach(function(f){var t=T[kf(f)],i=f.querySelector('input[name=token]');if(t&&i){i.value=t;f.hidden=false;if(f._lost){f._lost.remove();f._lost=null}[].forEach.call(f.querySelectorAll('button[disabled]:not([data-spent])'),function(b){b.disabled=false});if(window.ssCards)ssCards.sync(f)}});if(window.ssAttach)ssAttach.all()}
+function giveup(failed){F.forEach(function(f){var i=f.querySelector('input[name=token]');if(i&&i.value)return;f.hidden=true;if(!failed||!failed[bs(f)]||f._lost)return;      // the tokens could not be read: say why the row has no Send. A read that answered without this item says nothing: it is not this viewer's to answer
+var p=f._lost=document.createElement('p');p.className='isent warn';p.setAttribute('role','alert');p.textContent=SST('js.send.no_token');f.parentNode.insertBefore(p,f.nextSibling);if(window.ssSend)ssSend.report(f,'no-token')})}
+var bases=Object.keys(need),failed={};if(!bases.length){show();giveup();return}
 Promise.all(bases.map(function(b){return fetch(b+'?ids='+encodeURIComponent(need[b].join(',')),{credentials:'same-origin',cache:'no-store',headers:{'Accept':'application/json'}})
-.then(function(r){return r.ok&&!r.redirected?r.json():null}).then(function(d){if(d)need[b].forEach(function(g){if(d[g])T[b+'|'+g]=d[g]})}).catch(function(){})})).then(function(){show();giveup()})}
+.then(function(r){return r.ok&&!r.redirected?r.json():null}).then(function(d){if(d)need[b].forEach(function(g){if(d[g])T[b+'|'+g]=d[g]});else failed[b]=1}).catch(function(){failed[b]=1})})).then(function(){show();giveup(failed)})}
 run();document.addEventListener('stackshot:swapped',run);
-document.addEventListener('submit',function(ev){var f=ev.target;if(!f||!f.matches||!f.matches('form.hanswer'))return;var tk=f.querySelector('input[name=token]');if(!tk||!tk.value){ev.preventDefault();return}var tn=Date.now();if(f._sent&&tn-f._sent<8000){ev.preventDefault();return}f._sent=tn;var b=f.querySelector('input[name=back]');if(!b||(f.hasAttribute&&f.hasAttribute('data-base')))return;
+document.addEventListener('submit',function(ev){var f=ev.target;if(!f||!f.matches||!f.matches('form.hanswer'))return;var tk=f.querySelector('input[name=token]');if(!tk||!tk.value){ev.preventDefault();if(window.ssSend)ssSend.say(f,'no-token');return}var tn=Date.now();if(f._sent&&tn-f._sent<8000){ev.preventDefault();if(window.ssSend)ssSend.say(f,f.hasAttribute('aria-busy')?'busy':'repeat');return}f._sent=tn;var b=f.querySelector('input[name=back]');if(!b||(f.hasAttribute&&f.hasAttribute('data-base')))return;
 b.value=location.pathname+pageScope('?board=');try{sessionStorage.setItem(SK,JSON.stringify({y:Math.round(window.scrollY||0),t:Date.now(),p:location.pathname}))}catch(e){}},true);
 (function(){var q=new URLSearchParams(location.search),k=q.get('sent'),N=document.getElementById('sent-notes');if(!k||!N)return;var m;try{m=JSON.parse(N.getAttribute('data-notes'))[k]}catch(e){}
 var S=null,h0=document.documentElement.scrollHeight,np=null,Y=0;try{S=JSON.parse(sessionStorage.getItem(SK));sessionStorage.removeItem(SK)}catch(e){}

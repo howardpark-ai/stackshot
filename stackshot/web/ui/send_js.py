@@ -6,7 +6,10 @@ gets the headers X-Send-Surface, X-Send-App and X-Send-Attempt. The surface is r
 
 A reply with X-Send-Logged was logged by the server. Anything else the page would call a failure is POSTed to `.../items/<key>/send-report`: no network, no reply in a minute, an error status or a page
 in place of the reply, a press that sent nothing, an error thrown while sending. A report that cannot be delivered is kept in this browser (10 at most), tried again when a page loads or the network
-returns, and dropped after 5 tries. Nothing here shows anything, waits for anything or changes what the page's own script gets."""
+returns, and dropped after 5 tries. It waits for nothing and changes nothing the page's own script gets.
+
+A press that sends nothing by design is also said on the form's message line (`.aerr`) and reported with its reason: a greyed Send (tapped, or Ctrl+Enter, `window.ssSend.off`), a second press within 8 s (`ssSend.say`),
+and a row whose send token could not be read (`ssSend.report`). A greyed Send takes no press of its own (ui/render_css.py lets it fall through), so the tap is read off the form by where it landed."""
 
 SEND_JS = r"""<script>(function(){if(!window.fetch||!window.Promise||!window.URLSearchParams||!window.Headers||!window.URL)return;
 var raw=window.fetch,RX=/\/items\/[^\/?#]+\/answer$/,STORE='ss-send-reports',LIMIT=60000,TRIES=5,FROM={},now=null;
@@ -44,4 +47,20 @@ var data=null;try{data=new FormData(f)}catch(x){}var from=surface(f,data);FROM[p
 var me={sent:false,quiet:f.hasAttribute('aria-busy')||!!f._up||(f.matches('form.hanswer')&&!!f._sent&&Date.now()-f._sent<8000),a:attempt(to,from,data)};now=me;
 setTimeout(function(){if(now===me)now=null;if(!me.sent&&!me.quiet&&e.defaultPrevented)report(me.a,'not-sent')},0)},true);
 window.addEventListener('error',function(e){if(!now||now.sent)return;now.sent=true;var n=String(e&&e.error&&e.error.name||'').replace(/[^A-Za-z]/g,'').slice(0,40);report(now.a,n?'exception:'+n:'exception')});
+function why(f,b){var s=b.getAttribute('data-spent'),k=f.querySelector('input[name=token]');
+return f.hasAttribute('aria-busy')||s==='lock'?'busy':f._up?'uploading':s?'spent':!k||!k.value?'no-token':f.hasAttribute('data-step')||!f.querySelector('input[name=choice]')?'no-note':'empty'}
+var SAY={empty:function(){return SST('js.send.empty')},'no-note':function(){return SST('js.send.no_note')},uploading:function(){return SST('js.send.uploading')},busy:function(){return SST('js.send.busy')},
+spent:function(){return SST('js.send.spent')},repeat:function(){return SST('js.send.repeat')},'no-token':function(){return SST('js.send.no_token')}};
+function sent(f,r,act){var d=null;try{d=new FormData(f)}catch(x){}var a=attempt(f.getAttribute('action'),surface(f,d),d);if(act)a.act=act;report(a,r)}
+function hush(f){var E=f&&f.querySelector&&f.querySelector('.aerr');if(E&&E._told){if(E.textContent===E._told){E.hidden=true;E.textContent=''}E._told=''}}
+function say(f,r,act){if(now)now.quiet=true;var E=f.querySelector('.aerr');
+if(E&&!E.querySelector('.bdismiss')){E._told=E.textContent=SAY[r]();E.hidden=false;clearTimeout(E._off);E._off=setTimeout(function(){hush(f)},8000)}      // a line with its own Dismiss (the brief's, about a draft) stays: it is what the press is told
+sent(f,r,act)}
+function off(e){var f=e.target&&e.target.closest&&e.target.closest('form.hanswer,form.ianswer');if(!f)return null;
+return [].filter.call(f.querySelectorAll('button[name=act]:disabled'),function(b){var r=b.getBoundingClientRect(),p=b.classList.contains('sendbtn')?7:0;      // 7: the arrow's wider press area (ui/render_css.py)
+return r.width&&e.clientX>=r.left-p&&e.clientX<=r.right+p&&e.clientY>=r.top-p&&e.clientY<=r.bottom+p})[0]||null}
+var down=null;document.addEventListener('pointerdown',function(e){down=off(e)},true);
+document.addEventListener('pointerup',function(e){var b=e.button===0&&off(e);if(b&&b===down)say(b.form,why(b.form,b),b.value)},true);      // pointer events: a tap on plain ground brings no click on every phone
+['input','change'].forEach(function(n){document.addEventListener(n,function(e){hush(e.target&&e.target.form)},true)});
+window.ssSend={off:function(f,b){say(f,why(f,b),b.value)},say:say,report:sent};
 window.addEventListener('online',flush);flush()})();</script>"""
