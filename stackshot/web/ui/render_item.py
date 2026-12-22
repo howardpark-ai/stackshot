@@ -458,7 +458,7 @@ class ItemMixin:
         held_on = lambda x: (f' · <span class="dim">{_t("item.anchor_on", page=e(self.proj_label(x["page"]) if x["page"] in self.proj else x["page"]))}</span>' if x["page"] != pk else "")
         alist = "".join(f'<li><b>{e(kind)}</b> ' + (f'<a href="{e(u)}" target="_blank" rel="noopener">{e(nm_)}</a>' if u else e(nm_)) + f' <em>· {w}</em>{held_on(x)}</li>'
                         for (kind, (nm_, u, w, _sc, _h)), x in arows)
-        mod = _queued.overlay(_saidwait.overlay(r, _model.view(r, _model.derive(r, now=tnow, after_open=after_open, anchored=lambda _i: bool(arows)), tnow, after_open)), self.queue_map().get(r["gid"], ""))      # a doing item whose wake is far out with every step dated reads as waiting
+        mod = _queued.overlay(_saidwait.overlay(r, _model.view(r, _model.derive(r, now=tnow, after_open=after_open, anchored=lambda _i: bool(arows)), tnow, after_open)), self.queued_behind(r))      # a doing item whose wake is far out with every step dated reads as waiting
         alive, waiting = mod.state == _model.ALIVE, mod.state == _model.WAITING
         who_text = lambda w: w if (not w or _members.is_member(w)) else ""     # a member as he is named; whoever is no member is a session, and not named (actor_names)
         who_html = lambda w: e(who_text(w))

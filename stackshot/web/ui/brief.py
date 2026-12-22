@@ -292,12 +292,27 @@ var q='?board='+N.map(encodeURIComponent).join(',');
 C.forEach(function(a){if(N.some(function(n){return a.getAttribute('href')===at(n)}))a.setAttribute('aria-current',N.length===1?'page':'true');else a.removeAttribute('aria-current')})})();"""
 
 
-def page(board: Any, gid: str, answer: dict[str, Any] | None, chips: str = "") -> str:
+# The five cards of an item's page sent without their numbers (`counts_later`): asks the page's own address for them and writes each into the card drawn, whose link stays (_KEPT_SCOPE_JS may have set it).
+_COUNTS_JS = r"""(function(){var o=document.querySelectorAll('header.top #counts .hcard');if(!o.length)return;
+fetch(location.pathname+'?part=counts',{cache:'no-store',credentials:'same-origin'}).then(function(r){if(!r.ok||r.redirected)throw 0;return r.text()}).then(function(t){
+var n=new DOMParser().parseFromString(t,'text/html').querySelectorAll('#counts .hcard');if(n.length!==o.length)return;
+[].forEach.call(o,function(c,i){c.className=n[i].className;if(n[i].title)c.title=n[i].title;c.innerHTML=n[i].innerHTML})}).catch(function(){})})();"""
+_LISTS = ("your-move", "agents", "release", "waiting", "closed")
+
+
+def counts(board: Any, data: dict[str, Any] | None) -> str:
+    """The count cards of an item's page. `data` is the home's own read of this board (home_rows.read: `counts` and `new`), so the numbers are the home's; None draws every number as not yet read, never as 0."""
+    totals = {**data["counts"], "new": data["new"]} if data else {**{k: "\u2026" for k in _LISTS}, "new": 0}
+    return board.home_counts(totals=totals, closed_href="/closed", home_href="/")
+
+
+def page(board: Any, gid: str, answer: dict[str, Any] | None, chips: str = "", counts_later: bool = False) -> str:
     """The brief as a page of its own, under the board's header (whose title is the way home) and beside the summary panel. KeyError for an unknown id."""
     drawn, title = article(board, gid, answer, heading="h1")
     r = board.item(gid)
     font = str(_cfg.get("instance", "font_css") or "")
-    header, keep = board.page_header(chips=chips), ""
+    # `counts_later` (the `/` shell's full view): the numbers need every item classified, so the item is sent first and the page asks for them
+    header, keep = board.page_header(chips=chips, counts=counts(board, None) if counts_later else None), ""
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
     if _mb.enabled():      # an item's page is no board's filter: its header goes to `/`, and the script puts the chip the person had on those links
         header = header.replace(f'href="{esc(_mb.own_home())}#', 'href="/#').replace(f'href="{esc(_mb.own_closed())}"', 'href="/closed"')
@@ -309,4 +324,5 @@ def page(board: Any, gid: str, answer: dict[str, Any] | None, chips: str = "") -
             + _r._THEME_HEAD + _r._FOLD_HEAD + _r._APP_HEAD + f'<style>{board._css()}</style></head>'
             + _r._PANEL_BODY + '<div id="layout"><main class="briefpage" id="top">' + header + _pinned_item(r["gid"], title)
             + f'<div id="brief-page">{_back_to_panel(_gh.href_id(r["gid"]))}{drawn}</div></main>' + board.panel_tail() + _r._FAB_PAIR + _r._THEME_JS + _r._RELOAD_JS + _r._TOTOP_JS + _r._COPY_JS + _r._BFCACHE_JS
-            + _r._CARDS_JS + f'<script>{_r._ABOX_JS}</script>' + _r._SENDKEY_JS + f'<script>{_assets.JS}</script>{keep}</body></html>')
+            + _r._CARDS_JS + f'<script>{_r._ABOX_JS}</script>' + _r._SENDKEY_JS + f'<script>{_assets.JS}</script>{keep}'
+            + (f'<script>{_COUNTS_JS}</script>' if counts_later else "") + '</body></html>')

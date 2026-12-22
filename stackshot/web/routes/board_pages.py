@@ -124,7 +124,9 @@ async def _item_page(request: Request, gid: str):
         return shell
     if _my_boards.enabled() and not _my_boards.render_read(request):      # in the shell an item's address shows its full view
         from stackshot.web.routes import brief      # at the call: that module reads this one
-        return await brief.drawn(request, gid)
+        if request.query_params.get("part") == "counts":
+            return await brief.counts(request)
+        return await brief.drawn(request, gid, counts_later=True)
     email = _signin._ui_email(request)
     rmod = _ui_mods()[0]
     box = _answer_box(request, email, gid)
