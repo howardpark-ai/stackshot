@@ -18,7 +18,7 @@
     tools/project.py board-set front_agent NAME --mandate-line TEXT [--keeper]            the front's own entry (NAME is the board's front, set first): its mandate line and keeper flag, which stand for its line on the map of the project it serves
     tools/project.py agent-background PROJECT NAME                                        a listed front agent turned background in place: its keeper mark and the project's status stay
     tools/project.py agent-retire PROJECT NAME                                            the agent off the map; then the archive rule: a project left with no agent and no open item is ARCHIVED (the answer says `project KEY archived (its last agent retired)`, the record keeps the reason); a project the board's front agent is laid on is never archived by it; the front agent keeps the mark
-    tools/project.py agent-move NAME --from PROJECT --to PROJECT [--from-board B] [--to-board B]   the agent's entry moved to a project of another board (or another project of this one): the same name, front flag, mandate line, role and surface, and none left on the source. The target is written first, then the entry taken off the source (the keeper and sub-page marks follow as a retire moves them; the archive rule is not applied); a failed second step takes the first back, or says the name is listed on both boards and the commands that finish it. --dry-run plans it and writes nothing. On a copy (--store, --brain or --state) a move to another board is only planned: without --dry-run it is refused, since the other board's record is the live one. --from-board is this call's board (the same as --board), --to-board the board that takes the agent (a folder of ~/.config/stackshot/boards or a stackshot.toml path; default: this board). Refused (409) when a board field names the agent: take the field off first
+    tools/project.py agent-move NAME --from PROJECT --to PROJECT [--from-board B] [--to-board B]   the agent's entry moved to a project of another board (or another project of this one): the same name, front flag, mandate line, role and surface, and none left on the source. The target is written first, then the entry taken off the source (the keeper and sub-page marks follow as a retire moves them; the archive rule is not applied); a failed second step takes the first back, or says the name is listed on both boards and the commands that finish it. --dry-run plans it and writes nothing. On a copy (--store, --brain or --state) a move to another board is only planned: without --dry-run it is refused, since the other board's record is the live one; on a copy a step to finish by hand is named with no command. --from-board is this call's board (the same as --board), --to-board the board that takes the agent (a folder of ~/.config/stackshot/boards or a stackshot.toml path; default: this board). Refused (409) when a board field names the agent: take the field off first
     tools/project.py agent-rename PROJECT OLD NEW                                         the entry renamed in place (the board's front, audit_agent, builder that name it follow)
     tools/project.py keeper PROJECT AGENT [--apply]                                       moves the project's keeper mark to a listed agent: a dry run unless --apply (old mark, new mark, the sessions whose roles move); --apply keeps an undo file
     tools/project.py page-keeper PAGE [PAGE ...] (--agent AGENT | --hand-back) [--apply]  sets the own keeper mark of sub-pages to a listed agent, or hands them back to the keeper above (--hand-back): a dry run unless --apply
@@ -197,6 +197,14 @@ def _typed(a: argparse.Namespace, board: bool) -> str:
     return "".join(shlex.quote(w) + " " for w in words)
 
 
+def _planned(a: argparse.Namespace, to: str) -> str:
+    """This agent-move call as a dry run, with full paths, so that it runs from any folder (--dry-run goes before the verb)."""
+    from stackshot.core import config as _cfg
+    words = ["project.py"] + [w for flag, v in (("--store", a.store), ("--brain", a.brain), ("--state", a.state), ("--board", str(_cfg.PATH))) if v for w in (flag, os.path.abspath(os.path.expanduser(v)))]
+    words += (["--by", a.by] if a.by != "cli" else []) + (["--json"] if a.json else [])
+    return shlex.join(words + ["--dry-run", "agent-move", a.name, "--from", a.project, "--to", a.to_project, "--to-board", os.path.abspath(to)])
+
+
 def _elsewhere(key: str, flag: str, a: argparse.Namespace) -> str:
     """" The key is on board X's live record ..." with the command that reaches it, when another configured board holds it; "" else. Read-only, never raises."""
     from stackshot.core import boards as _b
@@ -282,10 +290,10 @@ def run(a: argparse.Namespace) -> dict:
         return pv.agent_add(a.project, a.name, a.front, a.mandate, surface=a.surface, role=a.role, moving_from=a.moving_from, **kw, **dry)
     if a.cmd == "agent-move":
         to = _board_config(a.to_board) if a.to_board else ""
-        opts = tuple(w for flag, v in (("--store", a.store), ("--brain", a.brain), ("--state", a.state)) if v for w in (flag, os.path.abspath(os.path.expanduser(v))))
-        if opts and not a.dry_run and not pv._same_config(to, ""):          # the target is written by its own board's child, which reads that board's config and never the copy
-            raise pv.VerbError(400, "--store/--brain/--state name a copy, and a move to another board writes that board's live record and page: nothing was written. Add --dry-run to plan it, or leave them out to move on the live records")
-        return pv.agent_move(a.project, a.name, a.to_project, to_config=to, copy_opts=opts, **kw, **dry)
+        on_copy = bool(a.store or a.brain or a.state)
+        if on_copy and not a.dry_run and not pv._same_config(to, ""):          # the target is written by its own board's child, which reads that board's config and never the copy
+            raise pv.VerbError(400, f"--store/--brain/--state name a copy, and a move to another board writes that board's live record and page: nothing was written. Plan it with `{_planned(a, to)}`, or leave those options out to move on the live records")
+        return pv.agent_move(a.project, a.name, a.to_project, to_config=to, on_copy=on_copy, **kw, **dry)
     if a.cmd == "agent-mandate":
         return pv.agent_mandate(a.project, a.name, a.mandate, **kw, **dry)
     if a.cmd == "agent-role":
