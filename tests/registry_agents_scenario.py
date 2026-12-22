@@ -58,7 +58,7 @@ os.environ["STACKSHOT_CONFIG"] = str(CONFIG)
 os.environ["HOME"] = str(T / "home")
 
 from stackshot.registry import db as rdb, store
-from stackshot.tools import registry_agents_backfill as bf
+from stackshot.tools import backfill_step_proof, compare_pair_reads, registry_agents_backfill as bf
 
 def board(name):
     """A board folder with its own config, store and state."""
@@ -117,6 +117,8 @@ new, how = json.loads(sys.argv[1]), sys.argv[2]
 t = time.monotonic()
 if how == "raw":
     prj.write_atomic(pr.record_path(), json.dumps({"schema": 1, "projects_schema": 1, "projects": new}))
+elif how == "bare":
+    prj.write_atomic(pr.record_path(), json.dumps({"schema": 1, "ids": {}}))
 else:
     pr.update(lambda e: (e.clear(), e.update(new)))
 print(time.monotonic() - t)
@@ -329,6 +331,22 @@ try:
     record(HOME_STORE, HOME_RECORD); record(dev_store, DEV_RECORD)
     run("--apply")
     kept = rows()
+
+    # ---------------------------------------------------------------- a record without its project section, and a scratch config
+    for label, how, projects in (("an empty project section", "raw", {}), ("no project section", "bare", {})):
+        rc, _took, err = save(CONFIG, projects, how)
+        check(f"a record saved with {label} deletes no row and says so in one line", rc == 0 and len(said(err)) == 1 and "no project entries" in said(err)[0] and rows() == kept, (rc, err, rows()))
+        record(HOME_STORE, HOME_RECORD)
+
+    newer = with_agents(HOME_RECORD, BETA, {"beta-helper": {}, "beta-new": {}})
+    live = CONFIG.read_text(encoding="utf-8")
+    scratch = T / "scratch.toml"
+    for label, text in (("backfill_step_proof.throwaway_config", backfill_step_proof.throwaway_config(live, T / "scratch", HOME_STORE)),
+                        ("compare_pair_reads.scratch_config", compare_pair_reads.scratch_config(live, T / "scratch"))):
+        scratch.write_text(text, encoding="utf-8")
+        rc, _took, err = save(scratch, newer)
+        check(f"a save under the config of {label} leaves the live rows alone", rc == 0 and said(err) == [] and rows() == kept, (rc, err, rows()))
+        record(HOME_STORE, HOME_RECORD)
 
     # ---------------------------------------------------------------- a failed mirror is written down
     def access_lines(state):
