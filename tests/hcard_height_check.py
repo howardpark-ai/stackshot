@@ -220,7 +220,7 @@ def outside(route):
     status, headers, body = OUTSIDE[url]; route.fulfill(status=status, headers=headers, body=body)
 def signed(ctx):
     ctx.add_cookies([{"name": _signin._UI_COOKIE, "value": COOKIE, "url": BOARD}]); ctx.add_init_script(FETCHES); ctx.route("https://**", outside)
-    ctx.on("request", lambda q: OPEN.add(q)); ctx.on("requestfinished", OPEN.discard); ctx.on("requestfailed", OPEN.discard)
+    ctx.on("request", lambda q: OPEN.add(q)); ctx.on("requestfinished", lambda q: OPEN.discard(q)); ctx.on("requestfailed", lambda q: OPEN.discard(q))
 seen = {}
 CASES = (("new", 40, 3), ("many", 123, 12), ("wide", 130, 123), ("none", 7, 0))      # (name, closed in 14 days, closes not cleared yet): the count shown, two digits, three digits, hidden
 from playwright.sync_api import sync_playwright
