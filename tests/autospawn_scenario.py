@@ -244,7 +244,30 @@ check("5 the total cap: two requests with total 2", out == ["a1", "a2"] and len(
 
 # with no escalation project nobody is told, and the log still has the refusal
 board(idle=(1, 2)); on(per_project=1, escalate_project=""); code(0); tick(0); tick(61)
-check("5 with no [autospawn] escalate_project set a refusal tells nobody and is in the log", not TOLD and events() == ["spawn", "cap_reached"], (TOLD, events()))
+check("5 with no [autospawn] escalate_project set a refusal tells nobody and is in the log", not TOLD and events() == ["spawn", "escalation_unsent", "cap_reached"], (TOLD, events()))
+def said(i): return json.loads((T / "state/autospawn.json").read_text())["items"][f"a{i}"].get("told", False)
+check("5 …the message that was not sent is not marked told, and its log line names the item", not said(2) and [l["item"] for l in logged() if l["event"] == "escalation_unsent"] == ["a2"], logged())
+on(per_project=1); tick(70)
+check("5 …within the hour it is not tried again", not TOLD, TOLD)
+tick(122)
+check("5 …an hour on, with an agent to tell, ONE message is sent and marked", len(desk_told()) == 1 and "a2" in desk_told()[0][2] and said(2), (TOLD, logged()))
+tick(190)
+check("5 …and not again", len(desk_told()) == 1, TOLD)
+
+board(idle=(1, 2)); on(per_project=1); code(0); tick(0)
+_sent = alarm_svc._send
+def _boom(*a): raise RuntimeError("no road")
+alarm_svc._send = _boom
+try: tick(61)
+finally: alarm_svc._send = _sent
+check("5 a send that fails is not marked told and leaves a log line", not said(2) and "escalation_unsent" in events() and not TOLD, (TOLD, logged()))
+tick(122)
+check("5 …and is sent an hour on", len(desk_told()) == 1 and said(2), TOLD)
+
+board(); on(escalate_project=""); code(13); tick(0); tick(61)
+check("5 a sala refusal with nobody to tell is not marked told either", not said(1) and events() == ["escalation_unsent", "refused"], (said(1), events()))
+on(); tick(122)
+check("5 …and the hourly retry sends it once", len(desk_told()) == 1 and said(1), (TOLD, events()))
 
 # ================================================================ 6. sala's exit codes (the fake sala)
 def run_code(c, ticks):
