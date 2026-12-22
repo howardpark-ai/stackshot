@@ -1142,6 +1142,12 @@ try:
         finally:
             DATA["barn"] = barn_was; _ab.clear()
 
+        # ============================================================ the landing page inside the app shell (web/ui/fragment.py SHELL_SAFE)
+        frag = req("/", ADA, headers={**LIST, "X-Sala-Shell": "1"}).text
+        own = re.findall(r"fetch\((?:SSI_url\(\)|SSI_loc\(\)\.|location\.).*?\)\s*\.then", frag)      # each fetch of the page's own address: the live update and the brief's row refresh
+        check("the landing fragment's live update and row refresh both ask for the fragment", 'data-ss-fragment="1"' in frag and len(own) == 2 and all(f.startswith("fetch(SSI_url()") and "X-Sala-Shell" in f for f in own), own)
+        check("... and still ask past the kept reads once an answer was sent", all("X-Stackshot-Fresh" in f for f in own), own)
+
         # ============================================================ a member taken off a board while the cache holds it
         MEMBERS.write_text(json.dumps({**json.loads(MEMBERS.read_text()), "ada": {"boards": ["main"], "emails": [ADA]}}), encoding="utf-8")
         r = req("/", ADA)
