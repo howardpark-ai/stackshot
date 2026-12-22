@@ -4,9 +4,9 @@ The release.sh half uses the release suites' harness (stubs, no network, no real
 a stub config.py and a local HTTP server.
 
     tests/run-suite release_boards        -> exit 0 / 1"""
-import http.server, threading
+import http.server, json, os, pathlib, socket, subprocess, sys, threading
 import _scratch
-from _release_harness import *
+from _release_harness import ENV0, GOOD, GOOD_RUN, HIST, MERGE, STACK, check, dirs, fast, finish, red, ssh_all
 
 UNIT = "stackshot-board-two.service"
 STUB = '''import os, sys
