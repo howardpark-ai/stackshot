@@ -137,14 +137,17 @@ class Lists:
     """The page's own fetches of `/` (the lists): held until `release`, or failed while `broken`."""
     def __init__(self, pg):
         self.page, self.held, self.hold, self.broken, self.seen = pg, [], True, False, 0
+        self.early = False      # held after the server has answered, so the rows are from before anything sent later
         pg.route(lambda url: urlsplit(url).path == "/", self.on)
 
     def on(self, route):
         if route.request.resource_type != "fetch": return route.continue_()
         self.seen += 1
         if self.broken: return route.abort()
-        if self.hold: self.held.append(route)
-        else: route.continue_()
+        if not self.hold: return route.continue_()
+        if not self.early: return self.held.append(route)
+        got = route.fetch()
+        self.held.append(lambda: route.fulfill(response=got))
 
     def wait(self, n):
         """whether the page has asked for the lists `n` times, within 8 s"""
@@ -153,9 +156,20 @@ class Lists:
             self.page.wait_for_timeout(100)
         return False
 
+    def holds(self):
+        """whether a fetch of the lists comes to be held, within 8 s (with `early`, the server has answered it by then)"""
+        for _ in range(80):
+            if self.held: return True
+            self.page.wait_for_timeout(100)
+        return False
+
     def release(self):
         self.hold = False
-        while self.held: self.held.pop(0).continue_()
+        while self.held: self.let(self.held.pop(0))
+
+    @staticmethod
+    def let(held):
+        held() if callable(held) else held.continue_()
 
 
 def shows(pg, js, timeout=8000, arg=None):
@@ -220,6 +234,7 @@ def run(br):
     check("the draft written before the lists is in the panel and the row", pg.input_value("#brief textarea[name=text]") == "a draft written early" and row_note.count() == 1 and row_note.input_value() == "a draft written early")
     check("a stored fold choice holds on the rows that came late", pg.evaluate("() => document.querySelector('#agents-at-work > details').open"))
     check("the other board's rows came too", "barn question" in pg.text_content("#boards"))
+    pg.fill("#brief textarea[name=text]", "")      # a row with a half-written note holds the live refresh
     item(3, "sample question a3 rewritten"); git("add", "-A"); git("commit", "-q", "-m", "a3"); time.sleep(6); board_home._board_home_drop(); _rows.clear(); _ab.clear()
     poll(pg)
     check("the live refresh changes a row in place", shows(pg, "() => document.querySelector('#boards').textContent.includes('a3 rewritten')"))
@@ -251,22 +266,25 @@ def run(br):
     ctx.close()
 
     # an answer sent before the lists
-    ctx, pg = fresh(); lists = Lists(pg)
+    ctx, pg = fresh(); lists = Lists(pg); lists.early = True
     came(pg, "/?item=main/a4"); shows(pg, ITEM, arg="a4")
-    pg.check("#brief input[name=choice][value=Ship]")
-    pg.click("#brief button[name=act]")
+    check("the lists were read before the answer", lists.holds() and lists.seen == 1, (lists.seen, len(lists.held)))
+    pg.click('#brief label.acard:has(input[value="Ship"])')
+    pg.click('#brief button[name=act][value=answer]')
     check("an answer before the lists is sent", shows(pg, "() => !!document.querySelector('#brief .bsent .bnext')", 15000))
     said = [a for a in json.loads((T / "store/a/4.json").read_text())["metadata"].get("answers", []) if a.get("ts", 0) > now]
     check("and recorded", len(said) == 1 and said[0].get("choice") == "Ship", said)
     pg.click("#brief .bnext")
     check("Next waits for the lists", pg.is_visible("#brief") and pg.evaluate(ITEM, "a4"))
     first = lists.held.pop(0) if lists.held else None
-    if first: first.continue_()
+    lists.early = False      # the next fetch is held before the server sees it
+    if first: lists.let(first)
     check("a list read begun before the answer is not drawn: it asks again", lists.wait(2) and pg.evaluate(PENDING), lists.seen)
     lists.release()
     check("the lists then arrive", shows(pg, ARRIVED))
     check("and Next goes on to another item", shows(pg, "() => { const a = document.querySelector('#brief article.bitem'); return !!a && a.getAttribute('data-key') !== 'a4' }"))
-    check("the answered row takes no second answer", pg.locator(ROW.format(4) + " form.hanswer:visible").count() == 0)
+    check("the answered row says it was sent", shows(pg, "(s) => { const l = document.querySelector(s); return !!l && !!l.querySelector('.bsentline') }", arg=ROW.format(4)))
+    check("and takes no second answer", pg.locator(ROW.format(4) + " form.hanswer:visible").count() == 0)
     ctx.close()
 
     # a reload keeps the lists' scroll

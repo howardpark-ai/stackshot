@@ -259,8 +259,13 @@ async def root(request: Request) -> Response:
             return HTMLResponse(page(boards, member=member, scope=scope, first=first), headers=_HEADERS)
         except KeyError:      # this board holds no such item: the page as ever, whose panel says so
             pass
-    reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None) if boards else None      # the boards of the scope, read at once; a board that fails is its own grey section
+    reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, fresh=_fresh(request)) if boards else None      # the boards of the scope, read at once; a board that fails is its own grey section
     return HTMLResponse(page(boards, member=member, reads=reads, scope=scope), headers=_HEADERS)
+
+
+def _fresh(request: Request) -> bool:
+    """The page's script has sent an answer (web/landing_live.py, ui/brief_assets.py): another board may have recorded it, which this server's kept reads do not show."""
+    return request.headers.get("x-stackshot-fresh") == "1"
 
 
 def item_first(request: Request, boards: tuple[tuple[str, str], ...], member: bool):
@@ -303,7 +308,7 @@ async def closed_review(request: Request) -> Response:
         return not_found()
     ids = {n: i for i, n in (_door_members.board_ids_of(who) or ())}
     at = request.query_params.get("page", "")      # one board's Last 14 days rows are paged (`?page=2` for a person of one board, `?board=a&page=2`), home_rows.CLOSED_ROWS to a page); a combination shows each board's first
-    reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, int(at) if len(shown) == 1 and at.isdecimal() and len(at) < 9 else 1)
+    reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, int(at) if len(shown) == 1 and at.isdecimal() and len(at) < 9 else 1, fresh=_fresh(request))
     return HTMLResponse(page(boards, member=bool(_signin._ui_email(request)), reads=reads, scope=scope, closed=True), headers={**_HEADERS, "Referrer-Policy": "same-origin"})      # same-origin: the Clear forms' 303 returns to this page and its query (`closed_back`)
 
 

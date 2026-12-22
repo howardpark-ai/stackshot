@@ -121,7 +121,7 @@ jobs:
         timeout-minutes: 15
         run: tests/run-suite down_board_check
       - name: an item's link, the item before the lists (tests/item_link_check.py)
-        if: }
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.plan.outputs.all_boards == 'true' }}
         timeout-minutes: 15
         run: tests/run-suite item_link_check
       - name: the answer frame (tests/answer_frame_check.py)

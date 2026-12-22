@@ -126,6 +126,7 @@ import uvicorn
 
 from stackshot.web import server, all_boards as _ab, all_boards_view as _view, home_rows as _rows, i18n as _i18n, publish as _web_publish
 from stackshot.web import landing_live as _landing
+from stackshot.web.answers import _answer_token
 _live_pending = getattr(_landing, "PENDING", '<meta name="stackshot-landing" content="pending">')
 from stackshot.core import behind_door_members as _dm, frontdoor_identity as _ident
 from stackshot.service import store as _svcstore, writes as _writes
@@ -1137,6 +1138,40 @@ try:
             check("the board's own route: `lang=ko` draws in Korean, no language or a code it has no catalog for in English", MK(_i18n.EN["home.confirm"]) in kd and ">Confirm<" in ed and ">Confirm<" in bd and "[x:" not in ed + bd, (kd[:100], ed[:100]))
         finally:
             _cfg.CFG.get("ui", {}).pop("locale_dir", None); _i18n._WARNED.clear(); _i18n._LOADED.clear(); _ab.clear(); _rows.clear()
+
+        # ============================================================ an answer while the lists are being read (web/all_boards.py drop)
+        LIST = {"Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "cors"}      # the page's own fetch of the lists
+        asks = lambda t, gid: f'action="/items/{gid}/answer"' in t      # the row of `gid` with its answer form
+        _ab.clear()
+        drawn_, go_, real_draw, limit_, got_ = threading.Event(), threading.Event(), _rows._draw, _ab.TIMEOUT_SECONDS, []
+
+        def held_draw(*a):
+            out = real_draw(*a)
+            if not drawn_.is_set():
+                drawn_.set(); go_.wait(20)
+            return out
+
+        c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE[ADA])
+        _rows._draw, _ab.TIMEOUT_SECONDS = held_draw, 30
+        try:
+            listing = threading.Thread(target=lambda: got_.append(c.get("/", headers=LIST).text), daemon=True); listing.start()
+            check("the list request reaches the server and reads the rows before the answer", drawn_.wait(20))
+            sent = c.post("/items/a3/answer", data={"act": "answer", "text": "yes, do it", "token": _answer_token(ADA, "a3")}, headers={"Origin": BOARD, "Accept": "application/json"})
+            check("an answer while that read is under way is recorded", sent.status_code == 200 and sent.json().get("sent") != "empty", (sent.status_code, sent.text[:200]))
+        finally:
+            go_.set(); listing.join(20); _rows._draw, _ab.TIMEOUT_SECONDS = real_draw, limit_
+        check("... the read begun before it holds the row as it was", bool(got_) and asks(got_[0], "a3"), len(got_))
+        after = req("/", ADA, headers=LIST).text
+        check("... the next read is made anew: the answered row takes no second answer", not asks(after, "a3") and asks(after, "a2"), (asks(after, "a3"), asks(after, "a2")))
+        # another board records its own answer, which this server does not see: the page that sent it asks past the kept read
+        barn_was = DATA["barn"]
+        _ab.clear(); check("barn's row is read and kept", "barn decision" in req("/", ADA, headers=LIST).text)
+        DATA["barn"] = lambda: as_board("barn", subject="barn answered")
+        try:
+            check("... a plain read within the cache's seconds asks barn nothing", "barn answered" not in req("/", ADA, headers=LIST).text)
+            check("... a read by a page that has sent an answer asks barn again", "barn answered" in req("/", ADA, headers={**LIST, "X-Stackshot-Fresh": "1"}).text)
+        finally:
+            DATA["barn"] = barn_was; _ab.clear()
 
         # ============================================================ a member taken off a board while the cache holds it
         MEMBERS.write_text(json.dumps({**json.loads(MEMBERS.read_text()), "ada": {"boards": ["main"], "emails": [ADA]}}), encoding="utf-8")

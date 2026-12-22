@@ -9,7 +9,7 @@ board home (`ui/render_js.py _BUSY_JS`: a popover open, a field focused, text se
 differs (a board added or taken off) reloads once, then shows the banner if the reload lands on the same fingerprint.
 
 A page sent with an item and without its lists (`PENDING`, routes/my_boards.py item_first) asks for them at once, with the same fetch, and swaps them in whatever the busy guard says (a placeholder holds nothing of the person's); an answer
-sent from the panel while that fetch was out makes it ask again, and a fetch that fails says so in the list area, with a button to try again."""
+sent from the panel while that fetch was out makes it ask again (every fetch after an answer asks past the server's read cache), and a fetch that fails says so in the list area, with a button to try again."""
 from __future__ import annotations
 
 import html
@@ -39,7 +39,7 @@ var y=window.scrollY,open={};P.forEach(function(p){p[0].querySelectorAll('detail
 P.forEach(function(p){var x=document.importNode(p[1],true);x.querySelectorAll('details.fold').forEach(function(d){var k=d.getAttribute('data-fold')||d.id;if(k in open){if(d.open!==open[k])d.open=open[k]}else if(window.stackshotFold)window.stackshotFold(d);d._fs=d.open});p[0].parentNode.replaceChild(x,p[0])});
 H=m.content;M.content=H;if(window.scrollY!==y)window.scrollTo(0,y);if(W)scrolled();document.dispatchEvent(new Event('stackshot:swapped'));return 'done'}
 function check(){if(inflight)return inflight;var n0=sends,c=pend()&&window.AbortController?new AbortController():null;if(c)setTimeout(function(){c.abort()},30000);
-inflight=fetch(location.pathname+location.search,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'text/html'},signal:c?c.signal:undefined})
+inflight=fetch(location.pathname+location.search,{cache:'no-store',credentials:'same-origin',headers:sends?{'Accept':'text/html','X-Stackshot-Fresh':'1'}:{'Accept':'text/html'},signal:c?c.signal:undefined})
 .then(function(r){if(r.status===401){out=true;throw 0}if(!r.ok||r.redirected)throw 0;return r.text()})
 .then(function(t){down=false;var k;try{k=apply(t,n0)}catch(e){k='fail'}
 if(k==='stale'){setTimeout(go,0)}else if(pend()&&k!=='done'){throw 0}else if(k==='fail'){if(ss(KF)!==H&&!busy()){ss(KF,H);reload()}else newer=true}else if(k==='busy')newer=true;else{newer=false;ss(KF,null)}})
