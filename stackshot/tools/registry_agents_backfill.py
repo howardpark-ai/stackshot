@@ -2,6 +2,11 @@
 
     uv run --extra server python -m stackshot.tools.registry_agents_backfill            DRY RUN (the default): reads the database and the boards' files, writes nothing
     uv run --extra server python -m stackshot.tools.registry_agents_backfill --apply    inserts, updates and deletes rows of `agents` in one transaction
+    uv run --extra server python -m stackshot.tools.registry_agents_backfill --add NAME --board BOARD [--apply]    writes the row of a project-less agent
+    uv run --extra server python -m stackshot.tools.registry_agents_backfill --remove NAME [--apply]               deletes that row
+
+A project-less agent has a board and no project, so no record holds it: `--add` is how its row is written and `--remove` how it goes. Both are a dry run without `--apply`. `--add` refuses a name
+a record lists on a project, a name that has a row already (in any case of letters) and a board with no `boards` row. The backfill itself never deletes or changes such a row.
 
 Run it under the front door's config, the one with the [frontdoor] table, which reaches every other board under [board_create] boards_dir; any other config is refused. A row is an agent that the record of a board lists on a project
 that is not archived: its name, that board (as `boards` names it: [behind_frontdoor] board_name, else `main`, or another board's folder) and that project's id. The table follows the
@@ -18,6 +23,7 @@ The database password is never printed.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import subprocess
@@ -28,7 +34,7 @@ from typing import Any
 from stackshot import paths as _paths
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
-from stackshot.registry.agents import Plan, Row, Source, agents_of, has_table, name_of, plan, rows_of, write
+from stackshot.registry.agents import Plan, Row, Source, add, agents_of, has_table, name_of, plan, remove, rows_of, write
 from stackshot.registry import connect as _connect
 from stackshot.registry import store as _store
 
@@ -87,8 +93,8 @@ def view(rows: dict[str, str] | None) -> dict[str, dict[str, Any]]:
     if rows is not None:
         real = _pr.entries
         _pr.entries = lambda: overlay(real(), rows)
-    ros = _pr.roster_build()
-    roles = _anc.file_roles(_anc.registry(), None, {}, _pr.roster_build(others={}, renames={}), None)
+    ros = _pr.roster_build(loose=())
+    roles = _anc.file_roles(_anc.registry(), None, {}, _pr.roster_build(others={}, renames={}, loose=()), None)
     out: dict[str, dict[str, Any]] = {}
     for name, e in ros.to_json()["agents"].items():
         out[name] = {"roster board": e["board"], "roster front": e["front"], "roster surface": e["kind"],
@@ -133,14 +139,49 @@ def render(p: Plan) -> list[str]:
     out += [f"update {n}: {b} {i}" for n, (b, i) in sorted(p.update.items())]
     out += [f"delete {n}" for n in sorted(p.delete)]
     out += [f"left as it is, its board was not read: {n}" for n in sorted(p.left)]
+    out += [f"left as it is, a project-less row holds the name: {n}" for n in p.kept]
     return out + [f"refusal: {x}" for x in p.problems]
+
+
+class _Undo(Exception):
+    pass
+
+
+def one_row(s: _connect.Settings, name: str, board: str, apply: bool) -> int:
+    """--add (with a `board`) and --remove (with ""): the change is made in a transaction that is rolled back without --apply."""
+    from stackshot.projects.project_verbs import NAME_RE
+    if board:
+        if not NAME_RE.fullmatch(name):
+            raise Refused(f"{name!r} is no agent name")
+        listed = [f"{x.board}/{i}" for x in sources() for n, i in x.agents if n.lower() == name.lower()]
+        if listed:
+            raise Refused(f"a record lists {name} on a project ({', '.join(listed)})")
+    said = f"add {name}: {board}, no project" if board else f"remove {name}"
+    with _connect.connect(s) as conn:
+        with contextlib.suppress(_Undo), conn.transaction():
+            conn.execute("SELECT 1 FROM registry_state WHERE id = 1 FOR UPDATE")
+            if not has_table(conn):
+                raise Refused("the database has no agents table: run tools/registry_provision.py --migrate first")
+            why = add(conn, name, board) if board else remove(conn, name)
+            if why:
+                raise Refused(why)
+            if not apply:
+                raise _Undo
+    print(said if apply else f"{said}\ndry run: nothing was written; --apply writes it")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Fill the registry's agents table from the boards' project records (a dry run unless --apply).")
     ap.add_argument("--apply", action="store_true", help="write the rows (refused on any refusal line or changed cell)")
+    one = ap.add_mutually_exclusive_group()
+    one.add_argument("--add", metavar="NAME", help="write the row of a project-less agent (with --board)")
+    one.add_argument("--remove", metavar="NAME", help="delete the row of a project-less agent")
+    ap.add_argument("--board", default="", help="the board of --add, as `boards` names it")
     ap.add_argument("--view", action="store_true", help=argparse.SUPPRESS)        # one board's cells, for `view_of`
     a = ap.parse_args(argv)
+    if bool(a.board) != bool(a.add):
+        ap.error("--add and --board go together")
     if a.view:
         print(json.dumps(view(json.load(sys.stdin))))
         return 0
@@ -149,6 +190,8 @@ def main(argv: list[str] | None = None) -> int:
         print("registry_agents_backfill: the config has no [registry_database] with a host and a password_file", file=sys.stderr)
         return 2
     try:
+        if a.add or a.remove:
+            return one_row(s, a.add or a.remove, a.board, a.apply)
         found = sources()
         # built before the transaction: a registry writer waits for the state row only as long as the rows take to write
         changed, seen, without = compare(found, plan(found, {}, set()).rows)
