@@ -48,6 +48,8 @@ import time
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable
 
+from stackshot.anchors import anchors as _anc
+
 from stackshot.core import access_log as _access
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_identity as _ident
@@ -87,6 +89,7 @@ class World:
     board_of: Callable[[str], str | None]                  # an agent's board by name or old name, case-folded; None when the roster lists none
     is_person: Callable[[str], bool]                       # a member of the board (a person), not an agent
     user_agents: frozenset[str] = field(default_factory=frozenset)      # case-folded names that may act across boards
+    names_of_id: Callable[[str], list[str]] = lambda _: []      # the names of the session a session id stands for; [] for no id and for one nothing maps
 
 
 def decide(tool: str, args: Any, world: World) -> tuple[str, str, str]:
@@ -100,6 +103,8 @@ def decide(tool: str, args: Any, world: World) -> tuple[str, str, str]:
     if world.is_person(sender):
         return "", "", ""
     home = world.board_of(key)
+    if home is None:      # a caller may write its session id: it is judged by the first name of that session the roster lists
+        key, home = next(((n.casefold(), world.board_of(n.casefold())) for n in world.names_of_id(sender) if world.board_of(n.casefold()) is not None), (key, None))
     if home is None:
         return UNKNOWN_SENDER, sender, board
     if home.casefold() != board.casefold() and key not in world.user_agents:
@@ -118,6 +123,14 @@ def refusal_text(rule: str, sender: str, board: str) -> str:
 _cache: tuple[float, World] | None = None
 
 
+def _names_of_id(ref: str) -> list[str]:
+    """The names of the session the session id `ref` stands for (anchors.canonical, over the fleet registry), less one another session has now. [] for a name and for an id nothing maps (a cse_ id: no registry holds it)."""
+    if not _anc.is_id(ref):
+        return []
+    sid = _anc.canonical(ref)
+    return [n for n in _sr.names_of(sid) if _sr.resolve(n) == sid]
+
+
 def load_world() -> World:
     """The live world: this board's roster (reused for ROSTER_TTL seconds), the members, the personal boards' user agents. Raises what the roster builder raises."""
     global _cache
@@ -132,7 +145,7 @@ def load_world() -> World:
     for e in ros.entries.values():
         for n in (e.name, *e.aliases):
             homes.setdefault(n.casefold(), e.board)
-    w = World(board=ros.board, board_of=homes.get, is_person=_members.is_member, user_agents=frozenset(_boards.user_agents()))
+    w = World(board=ros.board, board_of=homes.get, is_person=_members.is_member, user_agents=frozenset(_boards.user_agents()), names_of_id=_names_of_id)
     _cache = (now, w)
     return w
 
