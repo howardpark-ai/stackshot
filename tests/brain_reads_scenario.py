@@ -824,6 +824,52 @@ sys.exit(2)
     rc, out, err = cli_with(T / "store-bad", "fields", "--all")
     check("cli: --all on a corrupt record exits 2 as well", rc == 2 and out == "", (rc, out[:200], err[:300]))
 
+    # ---- 10b. a box whose server is elsewhere: the command answers from the server, never from the copy of the store this box keeps
+    import http.server, threading, urllib.parse
+    from stackshot.service import client_reads as cr
+    OLD = {"on": False}      # a server that does not have the read yet
+    class Api(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            u = urllib.parse.urlsplit(self.path); what = u.path.removeprefix("/client/")
+            if self.headers.get("Authorization") != "Bearer test-token":      # as the server: these reads open to the machine token alone
+                st, ct, b = 401, "text/plain", "unauthorized: a machine token is required"
+            else:
+                st, ct, b = (404, "text/plain", cr.NO_SUCH_READ) if OLD["on"] else cr._client_get(what, dict(urllib.parse.parse_qsl(u.query)))
+            self.send_response(st); self.send_header("Content-Type", ct); self.end_headers(); self.wfile.write(b.encode())
+        def log_message(self, *a): pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Api)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    URL = f"http://127.0.0.1:{srv.server_address[1]}"
+    (T / "client-secrets").mkdir()
+    (T / "client-secrets/client.token").write_text("test-token\n", encoding="utf-8")
+
+    def away(store, *a, url=URL):
+        """The command on a box whose config names another server host, with its own copy of the store."""
+        t = (T / "stackshot.toml").read_text(encoding="utf-8")
+        for key, val in (("store", f"{store}"), ("secrets", f"{T}/client-secrets"), ("deploy_ssh", "elsewhere.invalid")):
+            t, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', t, count=1); assert n == 1, key
+        (T / "away.toml").write_text(t, encoding="utf-8")
+        env = {**os.environ, "STACKSHOT_CONFIG": str(T / "away.toml"), "STACKSHOT_URL": url, "STACKSHOT_CLIENT_PASS": "a-pass"}     # a session that holds a pass too
+        r = subprocess.run([sys.executable, f"{STACK}/stackshot/projects/projects.py", *a], capture_output=True, text=True, env=env, cwd=str(T)); return r.returncode, r.stdout, r.stderr
+
+    try:
+        here = {a: cli("fields", a) for a in ("--all", "projects/epsilon")}
+        rc, out, err = away(T / "store-bad", "fields", "--all")
+        check("away: --all answers the server's list though this box's copy of the record is one the check refuses", rc == 0 and json.loads(out) == json.loads(here["--all"][1]), (rc, out[:200], err[:300]))
+        rc, out, err = away(T / "store-empty", "fields", "projects/epsilon")
+        check("away: one project answers from the server with no store here", rc == 0 and json.loads(out) == json.loads(here["projects/epsilon"][1]), (rc, out[:200], err[:300]))
+        rc, out, err = away(T / "store-bad", "fields", "projects/no-such-page")
+        check("away: an unknown project exits 1, nothing on stdout", rc == 1 and out == "" and "no project" in err, (rc, out, err))
+        OLD["on"] = True
+        rc, out, err = away(T / "store", "fields", "--all")
+        check("away: a server without the read exits 2 and this box's readable copy is not used", rc == 2 and out == "" and "server" in err, (rc, out[:200], err[:300]))
+        OLD["on"] = False
+        for name, url in (("unreachable", "http://127.0.0.1:1"), ("unnamed", "")):
+            rc, out, err = away(T / "store", "fields", "projects/epsilon", url=url)
+            check(f"away: a server that is {name} exits 2 and this box's readable copy is not used", rc == 2 and out == "" and "server" in err, (rc, out[:200], err[:300]))
+    finally:
+        srv.shutdown(); srv.server_close()
+
     # ---- 11. a page move and a router note on a shared page
     RAN = []
     def runner(args): RAN.append(args); return 0, "ok"
