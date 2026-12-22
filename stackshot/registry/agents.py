@@ -5,7 +5,7 @@
                            the change from the table's rows to what the records of `found` give; write(conn, plan) makes it in the caller's transaction
     add(conn, name, board), remove(conn, name)
                            the writer of a project-less row (tools/registry_agents_backfill.py --add, --remove)
-    laid()                 (this board's rows, its project-less agents) from the local copy of the table, for the next roster
+    laid()                 (this board's rows, its project-less agents, the names other boards' rows hold) from the local copy of the table, for the next roster
     overlay(entries, rows) the record's entries with each agents map made what `rows` place there
     name_of(b)             the name `boards` has for a board, for both writers
     mirror(record, read)   what a board's record save does (projects/projects.py write_atomic): that board's rows are made what its record gives, in one transaction
@@ -17,7 +17,8 @@ alone while this one held the row). It never raises and never holds the save lon
 access log (core/access_log.py), and `python -m stackshot.tools.registry_agents_backfill --apply` repairs the table.
 
 The roster and roles files take each agent's board and project from the table; role, front, keeper and surface stay the record's. No build asks the database: the mirror and the reader keep this
-board's rows and project-less agents in `<state>/registry-agents.json`, and a build reads that copy. The record answers alone when there is no copy of this board, when it holds no row on a project,
+board's rows, its project-less agents and the names other boards' rows hold in `<state>/registry-agents.json`, and a build reads that copy. A recorded name with no row on any board stays where the record has it.
+The record answers alone when there is no copy of this board, when it holds no row on a project,
 when it is older than `[registry_snapshot] max_age_seconds` (the database unreadable that long; 0 turns the copy off), and while it is marked `behind`: a save marks it before it writes the rows, and the mark
 stays after a failed mirror or a name left as it was, until a mirror succeeds or the reader finds the table and the record agree. A store copied or pulled without a save makes no mark, so there the
 table answers until the next save or backfill; the difference is logged. The reader runs beside the publish (never waited for), so a publish never waits on the database. A difference, or a failed
@@ -93,12 +94,14 @@ def overlay(entries: dict, rows: dict[str, str], kept: frozenset[str] = frozense
     return out
 
 
-def unheld(entries: dict, loose: list[str]) -> frozenset[str]:
-    """The recorded names the table cannot place on a project: one with a project-less row, one listed twice, a padded or empty one."""
+def unheld(entries: dict, rows: dict[str, str], loose: list[str], away: list[str]) -> frozenset[str]:
+    """The recorded names the table cannot place on a project: one with no row on any board (`rows` of this board, `away` the names other boards hold: a lost row is no removal, which a save writes to both),
+    one with a project-less row, one listed twice, a padded or empty one."""
     listed = [n for n, _i in agents_of(entries)]
     folded = [n.lower() for n in listed]
     lone = {n.lower() for n in loose}
-    return frozenset(n for n in listed if n.lower() in lone or folded.count(n.lower()) > 1 or n != n.strip() or not n)
+    held = lone | {n.lower() for n in rows} | {n.lower() for n in away}
+    return frozenset(n for n in listed if n.lower() not in held or n.lower() in lone or folded.count(n.lower()) > 1 or n != n.strip() or not n)
 
 
 def plan(found: list[Source], current: dict[str, Row], boards: set[str]) -> Plan:
@@ -290,8 +293,8 @@ def _run(s: _connect.Settings, board: str, record: Path, read: Callable[[Path], 
             undone = sync_board(conn, board, record, read)
             before = _text()
             if not undone and has_table(conn):
-                mine, loose = _of(rows_of(conn), board)
-                if not _keep(board, before, mine, loose, agreed=True):
+                mine, loose, away = _of(rows_of(conn), board)
+                if not _keep(board, before, mine, loose, away, agreed=True):
                     _mark(board)        # another writer was here: which rows are newer is not known
             else:
                 _mark(board)
@@ -328,20 +331,20 @@ def _doc(text: str, board: str | None) -> dict:
         return {}
 
 
-def laid() -> tuple[dict[str, str], list[str]]:
-    """({name: project id} of this board's rows, the names of its project-less agents) from the copy. The rows are {} wherever the record answers alone (see the head); without a usable
-    [registry_database], or with no copy of this board, both are empty."""
+def laid() -> tuple[dict[str, str], list[str], list[str]]:
+    """({name: project id} of this board's rows, the names of its project-less agents, the names other boards' rows hold) from the copy. The rows are {} wherever the record answers alone (see the head); without a usable
+    [registry_database], or with no copy of this board, all are empty."""
     try:
         if _connect.settings() is None:
-            return {}, []
+            return {}, [], []
         doc = _doc(_text(), own_board())
         if not doc:
-            return {}, []
+            return {}, [], []
         rows = doc.get("rows")
         usable = rows and not doc.get("behind") and time.time() - float(doc["saved_at"]) <= _snapshot.max_age()
-        return ({n: i for n, i in rows.items() if isinstance(i, str)} if usable else {}), list(doc["agents"])
+        return ({n: i for n, i in rows.items() if isinstance(i, str)} if usable else {}), list(doc["agents"]), list(doc.get("away", []))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return {}, []
+        return {}, [], []
 
 
 @contextlib.contextmanager
@@ -370,18 +373,19 @@ def _mark(board: str) -> None:
         _put(path, {**doc, "behind": time.time_ns()})
 
 
-def _of(rows: dict[str, Row], board: str) -> tuple[dict[str, str], list[str]]:
-    """(the rows of `board` on a project, its project-less names)."""
-    return {n: i for n, (b, i) in rows.items() if b == board and i is not None}, sorted(n for n, (b, i) in rows.items() if b == board and i is None)
+def _of(rows: dict[str, Row], board: str) -> tuple[dict[str, str], list[str], list[str]]:
+    """(the rows of `board` on a project, its project-less names, the names other boards' rows hold)."""
+    return ({n: i for n, (b, i) in rows.items() if b == board and i is not None}, sorted(n for n, (b, i) in rows.items() if b == board and i is None),
+            sorted(n for n, (b, _i) in rows.items() if b != board))
 
 
-def _keep(board: str, before: str, rows: dict[str, str], loose: list[str], agreed: bool) -> bool:
+def _keep(board: str, before: str, rows: dict[str, str], loose: list[str], away: list[str], agreed: bool) -> bool:
     """Write the copy of `board` unless it changed since `before` was read (→ False). `agreed` clears the behind mark. A board with nothing to hold gets no file."""
     with _locked() as path:
         if _text() != before:
             return False
         old = _doc(before, board)
-        doc = {"board": board, "agents": loose, "rows": rows, "saved_at": time.time()}
+        doc = {"board": board, "agents": loose, "rows": rows, "away": away, "saved_at": time.time()}
         if not agreed and old.get("behind"):
             doc["behind"] = old["behind"]
         same = old and {**old, "saved_at": None} == {**doc, "saved_at": None} and 0 <= doc["saved_at"] - float(old.get("saved_at") or 0) < _snapshot.RESTAMP_SECONDS
@@ -457,10 +461,10 @@ def _compare(s: _connect.Settings, board: str, record: Path, read: Callable[[Pat
         before = _text()                    # a save that writes the copy while this reads wins
         rows = _read_rows(s)
         if rows is None:                    # below migration 0005: the record answers
-            _keep(board, before, {}, _doc(before, board).get("agents", []), agreed=False)
+            _keep(board, before, {}, _doc(before, board).get("agents", []), [], agreed=False)
             return
-        mine, loose = _of(rows, board)
-        current = _keep(board, before, mine, loose, agreed=False)
+        mine, loose, away = _of(rows, board)
+        current = _keep(board, before, mine, loose, away, agreed=False)
         before = _text()
         try:
             entries = read(record)
@@ -468,7 +472,7 @@ def _compare(s: _connect.Settings, board: str, record: Path, read: Callable[[Pat
             entries = {}
         found = differences(rows, board, entries)
         if current and not found:
-            _keep(board, before, mine, loose, agreed=True)
+            _keep(board, before, mine, loose, away, agreed=True)
     except Exception as e:      # noqa: BLE001  (the class only, as in `_run`)
         _twice(_failed, [f"not read ({_store.why(e)})"], board, "error", "failed")
         return

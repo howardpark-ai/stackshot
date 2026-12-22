@@ -776,11 +776,11 @@ def roster_build(ents: dict | None = None, pages: dict | None = None, others: di
     This board's own agents take board and project from the registry's table (registry/agents.py), the project-less ones too; `table` False builds from the record alone, as a given `ents` does its entries."""
     from stackshot.core import roster as _roster
     from stackshot.registry import agents as _agents
-    rows, loose = _agents.laid() if table and board is None else ({}, [])     # a roster built for another board takes neither
+    rows, loose, away = _agents.laid() if table and board is None else ({}, [], [])     # a roster built for another board takes neither
     if ents is None:
         ents = entries()
         if rows:
-            ents = _agents.overlay(ents, rows, _agents.unheld(ents, loose))
+            ents = _agents.overlay(ents, rows, _agents.unheld(ents, rows, loose, away))
     from stackshot.projects import projects as _prj      # projects.py imports this module
     return _roster.build_roster(board or own_board_name(), ents, _prj.registry_raw() if pages is None else pages,
                                 _boards.other_roles_by_board() if others is None else others, _own_renames() if renames is None else renames, retired=_retired_words() | {"archived"},

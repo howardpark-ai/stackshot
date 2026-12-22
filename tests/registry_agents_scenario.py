@@ -412,8 +412,8 @@ try:
     lines, got, listed = publish(CONFIG, 1)
     check("one pass that finds a difference is not written down yet", (lines, got) == ([], []), (lines, got))
     lines, got, listed = publish(CONFIG, 3)
-    table = ["alpha-builder", "alpha-main", "stale-ghost"]
-    check("a difference two passes find is one line, and the table answers", len(lines) == 1 and "beta-helper: record main/" in lines[0] and "table no row" in lines[0]
+    table = sorted([*mine, "stale-ghost"])
+    check("a difference two passes find is one line, the table answers and a recorded agent with no row stays", len(lines) == 1 and "beta-helper: record main/" in lines[0] and "table no row" in lines[0]
           and "stale-ghost: record does not list it" in lines[0] and got == [("refused", "differs")] and listed == table, (lines, got, listed))
     broken.write_text(text.replace(f'host = "{SOCK}"', f'host = "{T / "no-socket"}"'), encoding="utf-8")
     lines, got, listed = publish(broken, 3)
@@ -452,7 +452,12 @@ try:
     ros, roles = built()
     check("the roster and roles take an agent's project from the table", ros["beta-helper"] == [ALPHA] and roles["beta-helper"] == keys["alpha-main"], (ros, roles))
     with admin("registry") as c:
-        c.execute("UPDATE agents SET board = 'elsewhere' WHERE name = 'beta-helper'")
+        c.execute("DELETE FROM agents WHERE name = 'beta-helper'")
+    publish(CONFIG, 1)
+    ros, roles = built()
+    check("a recorded agent whose row is lost keeps the record's answer in both", ros.get("beta-helper") == [BETA] and roles.get("beta-helper") == keys["beta-helper"], (ros, roles))
+    with admin("registry") as c:
+        c.execute("INSERT INTO agents (name, board, project) VALUES ('beta-helper', 'elsewhere', %s)", (ALPHA,))
     publish(CONFIG, 1)
     ros, roles = built()
     check("an agent the table places on another board is not on this one", "beta-helper" not in ros and "beta-helper" not in roles, (ros, roles))
