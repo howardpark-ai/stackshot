@@ -266,6 +266,22 @@ it leaves out an item that names no session. This read has no key and takes no q
 {"number": 7, "title": "first view", "html": "<!doctype html><html>...</html>"}
 ```
 
+## One search over every board, read by a signed-in caller
+
+`GET /search.json?q=<words>[&limit=<n>]` (`stackshot/web/search_json.py`, `web/routes/search_json.py`; `tests/search_json_scenario.py`) is the search of the `/search` page as data, over every board the signed-in person is on. No second index: this server searches its own board, and asks each other board over `GET /frontdoor/search` (the two checks of the front door and a listed member; only on a board that checks a front door's identity).
+
+- **Who.** The browser's sign-in cookie, or the sala app's `__Host-sala_app` cookie on the same check that gives an app page its session (sala's verify, an admin's address, an end still ahead; no session is set). Without either: 401, never a redirect. The app's cookie while sala cannot be reached to check it: 503 with `Retry-After`, `no-store`, `X-Stackshot-Upstream: sala-unreachable` and no result (not a sign-out: ask again). Same origin only.
+- **What is searched.** Items, History, projects and sessions, as the page finds them, with **no time window**. `q` of fewer than two letters or more than eight words finds nothing, said in `problem` (`short`, `wide`).
+- **Order and limit.** Newest `updated` first over all boards. `limit` is 25 by default and 100 at most. `total` counts every match of the boards that answered.
+- **A board that does not answer** (slow past 3 s, closed, refused, no way to ask it, an error, or a release without the route) is named in `missing`, with nothing of it in `results` or `total`. A board that answered while its index was still being made is named in `building`.
+- **Links.** `href` is relative: an item `/<board>/items/<n>`, a project `/<board>/<page key>`. A session's is the `[client] session_view` address while it has a live pane (it may be a full `https://` address), else `""`; `id` is the session's name. An item not yet given its number has `board-tmp-<machine>-<n>` as `<n>`.
+
+```json
+{"query": "quokka", "total": 2, "problem": "", "missing": [], "building": [],
+ "results": [{"kind": "item", "board": "main", "id": "7", "title": "Quokka feeding plan", "line": "", "href": "/main/items/7", "state": "open", "updated": 1797000000},
+             {"kind": "project", "board": "barn", "id": "projects/shed", "title": "work/Shed", "line": "the quokka shed", "href": "/barn/projects/shed", "state": "", "updated": 1796000000}]}
+```
+
 ## The open items a session is the contact of or an observer on
 
 `GET /client/involved?key=<session>` returns the open items a session has been named on as the item's contact or as one of its observers, whoever moves them, for a page that lists what a session has taken on and

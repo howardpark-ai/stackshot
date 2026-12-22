@@ -42,7 +42,6 @@ from stackshot.waits import stall as _stall
 from stackshot.waits import stall_alarm as _alarm
 from stackshot.waits import watchers as _watch
 
-FORM = "ETA HH:MM"
 PROGRESS_WORDS = ("Real progress is a step marked done, a pull request opened or merged, a commit on its pull request or a passed verification; "
                   "a confirm, a next or work-line edit, a note or a description edit is not.")
 
@@ -176,7 +175,7 @@ def _alarm_pass(now: float) -> list[str]:
             link = _telling.notice_link(gids[0]) if len(gids) == 1 else _inst.BOARD_URL
             if role == "mover":
                 text = _ho.message(lines, "[stackshot] a p1 item you move has stalled:", "[stackshot] {n} p1 items you move have stalled:",
-                                   f"\n{PROGRESS_WORDS} Do that, or write why it waits (park it or set its wait). If you work to a time, say it as `{FORM}` on your work line. → {link}")
+                                   f"\n{PROGRESS_WORDS} Do that, or write why it waits (park it or set its wait). → {link}")
             else:
                 text = _ho.message(lines, "[stackshot] a p1 item has stalled:", "[stackshot] {n} p1 items have stalled:",
                                    f"\nAsk its mover what blocks it, or hand the item on (update mover=<session>). → {link}")
