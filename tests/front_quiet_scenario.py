@@ -29,6 +29,7 @@ and the agent touched the item in its current conversation. Fixture data, no liv
 import json, os, re, sys, pathlib, time, logging, subprocess
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="frontquiet-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -56,6 +57,7 @@ ALPHA = {"home-front": "the front", "home-docs": "keeps the pages", "team-back":
 (T / "store/projects.json").write_text(json.dumps({"pages": {
     "projects/alpha": proj("home-stew", ALPHA, {k: ALPHA[k] for k in ("home-docs", "team-back", "home-stew")}),
     "projects/beta": proj("home-beta-stew", {"home-beta-front": "the front", "home-beta-stew": "keeps the page"}, {"home-beta-stew": "keeps the page"})}}))
+_stored_roles.backfill((T / "store/projects.json").parent)
 for key, name, agents in (("alpha", "home-stew", ALPHA), ("beta", "home-beta-stew", {"home-beta-front": "the front", "home-beta-stew": "keeps the page"})):
     back = [k for k in agents if k in ("home-docs", "team-back", "home-stew", "home-beta-stew")]
     front = [k for k in agents if k not in back]

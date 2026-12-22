@@ -218,9 +218,8 @@ def _agents_of(project: str, reg: dict[str, dict[str, Any]], roots: list[str] | 
 
 
 def builder(project: str, reg: dict[str, dict[str, Any]] | None = None) -> str:
-    """The builder of a live project: the one the roster stores (`reg` None), else the first background agent whose mandate line says build (first choice), maintain, merge or
-    engineer; "" for a project that is not live and when there is none. With `reg` None an agent that is gone (router.agent_gone) is passed over in both, as router.Context.builder passes it over. A registry
-    passed in is read by mandate wording alone."""
+    """The builder of a live project: the one the roster stores (`reg` None), an agent that is gone (router.agent_gone) passed over, as router.Context.builder passes it over; "" for a project that is not live and
+    when there is none. A registry passed in is read by mandate wording: the first background agent whose line says build (first choice), maintain, merge or engineer."""
     try:
         if not is_live(project):
             return ""
@@ -234,6 +233,9 @@ def builder(project: str, reg: dict[str, dict[str, Any]] | None = None) -> str:
             b = _builder_in(project, pages, skip=gone)
             return [b] if b else []
         got = _anc.stored_builder(project, worded, "router_builder", gone=gone)
+        if not got:       # a sub-page holds no builder of its own: the page whose agents serve it does
+            root = agent_root(_anc.pilot_root(project) or "/".join(str(project or "").strip("/").split("/")[:2]), pages)
+            got = _anc.stored_builder(root, lambda: [], "router_builder", gone=gone)
         return got[0] if got else ""
     except Exception:  # noqa: BLE001
         return ""

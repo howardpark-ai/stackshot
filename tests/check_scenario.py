@@ -30,6 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="checktest-"); T = pathlib.Path(tmp)
 
 
@@ -95,6 +96,7 @@ now0 = time.time()
                                                                                 "agents": {"home-front": "the front", "team-back": "the back", "home-stew": "builds it"}, "back_agents": {"team-back": "the back", "home-stew": "builds it"}},   # the keeper is the page's builder home-stew; the name line sparrow is no session
                                                              "projects/example-site": {"title": "Example Site", "name": "Example Site", "org": "home", "tags": [], "type": "project",
                                                                                      "session": "example-site", "status": "active", "board": [], "board_open": 0}}}))
+_stored_roles.backfill((T / "store/projects.json").parent)
 DESC = "- A thing\n- It lives here\n- Done when done"
 def item(i, owner=U["home-owner"], status="open", **meta):
     (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": DESC, "status": status,

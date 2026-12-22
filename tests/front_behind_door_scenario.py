@@ -19,6 +19,7 @@ import contextlib, io, json, logging, os, pathlib, re, signal, sys, threading, t
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="frontbehind-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml, n = re.subn(r'(?m)^session_links = "[^"]*"', f'session_links = "{tmp}/fleet"', toml); assert n == 1   # never the host's fleet store
@@ -81,6 +82,7 @@ _web_page_debts._owing_note = lambda debtor: ""
 telling.PUSH = [sys.executable, str(T / "fakepush.py")]
 handoff_svc.CLI_SESSIONS = T / "cli"
 pages.cmd_registry(quiet=True)
+_stored_roles.backfill(T / "store")
 
 def pane(who, alive=True):
     """The CLI's own registry row of a pane on this box, which the presence test reads; `alive` False takes it away."""

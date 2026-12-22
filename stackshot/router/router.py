@@ -227,7 +227,7 @@ def unreachable(name: str, surface: set[str]) -> bool:
 
 
 def _first_ranked(project: str, reg: dict[str, dict[str, Any]], skip: Callable[[str], bool]) -> list[str]:
-    """[the first of anchors.background_ranked that `skip` does not take out], or []: what answers where the roster's builder or lead does not."""
+    """[the first of anchors.background_ranked that `skip` does not take out], or []: what answers for a retired project, which the roster does not list."""
     return next(([n] for _c, _o, n in _anc.background_ranked(project, reg) if not skip(n)), [])
 
 
@@ -238,10 +238,10 @@ def worded_builder(back: dict[str, str], skip: Callable[[str], bool] | None = No
 
 
 def switch_background(project: str, reg: dict[str, dict[str, Any]], surface: set[str]) -> str:
-    """The background agent a reroute switch ([front] to_background_senders) may send to: the builder the roster stores when it is not `unreachable`, else the first of anchors.background_ranked that is not; "" when none is left."""
+    """The background agent a reroute switch ([front] to_background_senders) may send to: anchors.stored_background's, passing over what is `unreachable`; "" when none is left."""
     def skip(n: str) -> bool:
         return unreachable(n, surface)
-    got = _anc.stored_builder(project, lambda: _first_ranked(project, reg, skip), "switch_background", gone=skip)
+    got = _anc.stored_background(project, lambda: _first_ranked(project, reg, skip), "switch_background", gone=skip)
     return got[0] if got else ""
 
 
@@ -332,20 +332,19 @@ class Context:
         return list(dict.fromkeys(n for n in (first, *(a.strip().lower() for a in _sr.names_of(first) or _sr.names_of(name))) if n))
 
     def builder(self, root: str) -> str:
-        """The project's builder: the one the roster stores, else the page's background agent whose mandate line mentions build (first choice) or maintain, merge,
-        engineer; an agent that is gone (gone) is passed over in both; "" when there is none."""
+        """The project's builder: the one the roster stores, an agent that is gone (gone) passed over; "" when there is none. A retired project answers by the page's mandate lines (worded_builder)."""
         if root not in self._builder:
             got = _anc.stored_builder(root, lambda: worded_builder(self.page_agents(root)[1], self.gone), "router_builder", gone=self.gone)
             self._builder[root] = got[0] if got else ""
         return self._builder[root]
 
     def builder_for(self, n: dict[str, Any], root: str) -> str:
-        """builder(), for a rule that picks who gets the notice `n`. A person's message (person_notice) of a page whose builders by mandate are all gone still gets that name: live_place_line, which every
+        """builder(), for a rule that picks who gets the notice `n`. A person's message (person_notice) of a page whose stored builder is gone still gets that name: live_place_line, which every
         pass of a person's message goes through, never delivers it there and holds it for the page's live agent."""
         got = self.builder(root)
         if got or not person_notice(n):
             return got
-        return next(iter(worded_builder(self.agents(root)[1])), "")
+        return next(iter(_anc.stored_builder(root, lambda: worded_builder(self.agents(root)[1]), "router_builder")), "")
 
     def work_agent(self, key: str, root: str) -> str:
         """The agent a sub-page says does its work: the one agent of the root's agents map, front or background, other than the page's own
@@ -386,11 +385,11 @@ class Context:
         return agent_gone(name, self._surface)
 
     def live_background(self, root: str) -> str:
-        """The project's background agent a message that is no need of the person goes to (as anchors.background_agent: the stored builder, else the first by mandate), skipping an agent that is gone (gone); "" when none is left."""
+        """The project's background agent a message that is no need of the person goes to (as anchors.background_agent: the stored builder, else the first the roster lists), skipping an agent that is gone (gone); "" when none is left."""
         own = self.own_back(root)
         if own:
             return own[0]
-        got = _anc.stored_builder(root, lambda: _first_ranked(root, self.reg, self.gone), "router_background", gone=self.gone)
+        got = _anc.stored_background(root, lambda: _first_ranked(root, self.reg, self.gone), "router_background", gone=self.gone)
         return got[0] if got else ""
 
     def keeper_back(self, root: str) -> str:
@@ -408,8 +407,8 @@ class Context:
         mark = _anc.marked_for(root, self.reg)
         if mark and self.background(mark) and not self.gone(mark):
             return mark
-        got = _anc.stored_lead(root, lambda: [n for n in (self.live_background(root),) if n], "router_lead", gone=self.gone)
-        return got[0] if got else ""
+        got = _anc.stored_lead(root, lambda: [], "router_lead", gone=self.gone)
+        return got[0] if got else self.live_background(root)
 
     def reroute_background(self, root: str) -> str:
         """The background agent a reroute switch may send to (switch_background): "" when none can read a line."""

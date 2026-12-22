@@ -23,6 +23,7 @@ import asyncio, datetime, importlib, inspect, json, logging, os, pathlib, re, sy
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="held-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 toml = _instance.apply(_instance.base_toml())
@@ -64,6 +65,7 @@ AGENTS = {"work-osprey-main": "Oliver's point of contact", "work-osprey-x": "bui
     "projects/trio": {"title": "Trio", "name": "Trio", "org": "home", "tags": [], "type": "project", "session": "trio", "status": "active", "board": [], "board_row": False,
     "updated": 1, "mirror": "https://example.invalid/trio", "agents": {"trio-main": "Oliver's point of contact", "trio-side": "Oliver's second desk", "trio-x": "builds, merges and releases the code"},
     "back_agents": {"trio-x": "builds, merges and releases the code"}}}}))      # two background agents, neither builds or merges: duo-b is listed first
+_stored_roles.backfill((T / "store/projects.json").parent)
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n# Alpha\n\n## Current state\n\nALPHA-STATE.\n\n<!-- timeline -->\n- 2026-10-01 | old\n")
 DESC = "- A thing\n- It lives here\n- Finished when it works"
 now0 = time.time()
@@ -1457,6 +1459,7 @@ for key_, front_, uuid_ in (("infra/gizmo", "gen-main", G), ("infra/dual", "dual
     _pj["pages"][key_] = _page(front_); _sj[uuid_] = {"name": front_, "machine": "a", "url": "", "seen": "x"}
 for key_ in ("infra/quad", "projects/infra-quad", "projects/infra/quad", "Infra/Quad"): _pj["pages"][key_] = _page("quad-main")      # four keys that read alike: a refusal lists three of them
 (T / "store/projects.json").write_text(json.dumps(_pj)); (T / "fleet/a/sessions.json").write_text(json.dumps(_sj))
+_stored_roles.backfill((T / "store/projects.json").parent)
 _cfg.CFG.setdefault("pages", {})["dirs"] = ["projects", "infra"]
 def pushed_to(n0): return sorted({x[0] for x in pushes()[n0:]})
 try:
@@ -1499,6 +1502,7 @@ try:
     check("12j: a script's message to a key spelled another way is read the same: status 200, the reply says which page it went to", st_ == 200 and ID_LINE.sub("", str(body_.get("result", ""))).endswith("`projects/infra-gizmo` is `infra/gizmo`; sent there.") and "agent of infra/gizmo it fits" in str(body_.get("result", "")), (st_, body_, pushes()[n0:]))
 finally:
     (T / "store/projects.json").write_text(_pj_real); (T / "fleet/a/sessions.json").write_text(_sj_real); _cfg.CFG["pages"]["dirs"] = _dirs_real
+    _stored_roles.backfill((T / "store/projects.json").parent)
 fresh(); no_log()
 
 fresh()

@@ -30,6 +30,7 @@ The two parts set up two different instances (their own config, fixture pages an
 
     tests/run-suite refusal_report        -> exit 0 / 1"""
 import os, subprocess, sys
+import _stored_roles
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 PARTS = ("refusal_report", "catch_report")
 
@@ -61,6 +62,7 @@ def part_refusal_report():
     (T / "store/projects.json").write_text(json.dumps({"pages": {
         "projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "scope": "work", "tags": [], "type": "project", "session": "home-front", "status": "active", "board": [], "board_open": 0,
                            "agents": {"home-front": "the front", "team-back": "the back"}, "back_agents": {"team-back": "the back"}}}}))
+    _stored_roles.backfill((T / "store/projects.json").parent)
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\ndisplay-name: home-front\nagents:\n  home-front: the front\n  background:\n    team-back: the back\n---\n\n# Alpha\n")
     (T / "store/next-id").write_text("900"); (T / "store/anchors.json").write_text("{}")
     DESC = "- A thing\n- It lives here\n- Done when done"
@@ -1402,6 +1404,7 @@ def part_catch_report():
 
     from stackshot.projects import pages as p
     p.cmd_registry(quiet=True)
+    _stored_roles.backfill(T / "store")
     from stackshot.fleet import sessions_registry as sr
     sr.TTL = 0
     from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.fleet import client

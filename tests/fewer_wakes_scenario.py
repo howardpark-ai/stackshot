@@ -33,6 +33,7 @@ BID_B = 9163
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="fewwakes-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 toml = _instance.apply(_instance.base_toml(), login=True, keywords=True)
@@ -60,6 +61,7 @@ AGENTS = {"osprey-main": "Oliver's point of contact", "osprey-front2": "talks to
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {
     "title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "session": "osprey", "status": "active", "board": [], "board_row": False,
     "updated": 1, "mirror": "https://example.invalid/alpha", "agents": AGENTS, "back_agents": {"osprey-x": AGENTS["osprey-x"]}}}}))
+_stored_roles.backfill((T / "store/projects.json").parent)
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n# Alpha\n\n## Current state\n\nALPHA-STATE.\n\n<!-- timeline -->\n- 2026-10-01 | old\n")
 DESC = "- A thing\n- It lives here\n- Finished when it works"
 now0 = time.time()
@@ -220,7 +222,7 @@ check("1a: a builder's marked message that only reports on an item is not delive
       and "written onto a1 as a History line from osprey-x, because osprey-main is a front agent" in rep and "send it again saying what" in rep, rep)
 check("…it is on the item as the server's note (History), without the mark, naming sender and receiver; nothing was pushed", len([x for x in saved[s0:] if "reported to" in x[1]]) == 1 and saved[-1][0] == "a1"
       and saved[-1][1] == "osprey-x reported to osprey-main: a1: PR 18 is live and the suites pass. The step is merged." and len(pushes()) == p0, (saved[s0:], pushes()[p0:]))
-check("…the item itself is unchanged but for the History line (a filing note: no clock moves, no other field; the stored phase every save of an open item writes apart)", {k: v for k, v in rd(1)["metadata"].items() if k not in ("phase", "front_quiet")} == {"owner": A, "mover": A, "project": "projects/alpha", "next": "the next step"} and rd(1)["updated"] == now0 - 3600, rd(1))
+check("…the item itself is unchanged but for the History line (a filing note: no clock moves, no other field; the stored phase every save of an open item writes apart)", {k: v for k, v in rd(1)["metadata"].items() if k not in ("phase", "front_quiet", "project_id")} == {"owner": A, "mover": A, "project": "projects/alpha", "next": "the next step"} and rd(1)["updated"] == now0 - 3600, rd(1))
 check("1a2: …and the line is really on the item (read back from the store: metadata.front_quiet.log holds the report, the sender and the receiver in front of the words), and the board's History shows it as the server's note",
       [x["text"] for x in rd(1)["metadata"]["front_quiet"]["log"]] == ["osprey-x reported to osprey-main: a1: PR 18 is live and the suites pass. The step is merged."] and history(1) == ["stackshot: osprey-x reported to osprey-main: a1: PR 18 is live and the suites pass. The step is merged."], (rd(1)["metadata"].get("front_quiet"), history(1)))
 msgs = [json.loads(l) for l in _messaging.MSG_LOG.read_text().splitlines()]
@@ -368,8 +370,9 @@ check("…a person's notice between two identical CI notices does not break the 
 ln = _router.code_rule(KEY, notice("j10f", anchor="github:example-owner/stackshot#12", url=R_BASE + "12/checks"), KEY, cx, [])
 check("2r3: a CI notice on an anchor scoped to an item that waits on his decision (a7) still goes to the builder", ln and (ln["rule"], ln["target"], ln["item"]) == ("anchor-ci", "osprey-x", "a7"), ln)
 cx_nb = _router.Context(); cx_nb.reg[KEY] = {**cx_nb.reg[KEY], "agents": {k: v for k, v in AGENTS.items() if k != "osprey-x"}, "back_agents": {}}
-ln = _router.code_rule(KEY, notice("j11"), KEY, cx_nb, [])
-check("2s negative: a project with no builder routes a CI notice as before (anchor-item)", cx_nb.builder(KEY) == "" and ln and ln["rule"] == "anchor-item" and ln["target"] == "osprey-main", (cx_nb.builder(KEY), ln))
+with _stored_roles.no_builder(T / "store"):
+    ln = _router.code_rule(KEY, notice("j11"), KEY, cx_nb, [])
+    check("2s negative: a project with no builder routes a CI notice as before (anchor-item)", cx_nb.builder(KEY) == "" and ln and ln["rule"] == "anchor-item" and ln["target"] == "osprey-main", (cx_nb.builder(KEY), ln))
 cx_hub = _router.Context(); cx_hub.reg["ops/comp"] = {"title": "Comp", "name": "Comp", "type": "project", "hub": KEY}
 ln = _router.code_rule("ops/comp", notice("j12", anchor="github:example-owner/comp#1", target="project-wide"), "ops/comp", cx_hub, [])
 check("2t: a component page with no agents of its own (a `hub:` line) has its hub's builder", ln and (ln["rule"], ln["target"]) == ("anchor-ci", "osprey-x"), ln)
@@ -423,8 +426,9 @@ ln = _router.code_rule(KEY, bs("v7", "github:example-owner/stackshot#4", who="os
 check("2y negative: a notice the builder wrote itself is not passed back to it (the sender-is-target test): the keeper's route as before", ln and ln["rule"] == "anchor-item" and ln["target"] == "osprey-main", ln)
 ln = _router.code_rule(KEY, bs("v8", "github:example-owner/stackshot#4", ts=1000.0), KEY, cx, [bs("v8p", "github:example-owner/stackshot#4", ts=900.0, ruling="passed")])
 check("2z: an identical build-side notice within the hour is dropped, not passed twice", ln and ln["rule"] == "repeat" and ln["ruling"] == "dropped", ln)
-ln = _router.code_rule(KEY, bs("v9", "github:example-owner/stackshot#4"), KEY, cx_nb, [])
-check("2z2 negative: a project with no builder passes it to the contact front agent (the item's keeper) as a held line", ln and ln["rule"] == "gate-person" and ln["target"] == "osprey-main", ln)
+with _stored_roles.no_builder(T / "store"):
+    ln = _router.code_rule(KEY, bs("v9", "github:example-owner/stackshot#4"), KEY, cx_nb, [])
+    check("2z2 negative: a project with no stored builder holds it for the background agent the roster lists, whatever the Context's own pages list", ln and ln["rule"] == "gate-person" and ln["target"] == "osprey-x", ln)
 check("2z3 negative: an anchor that is not GitHub's (a Slack message is a person's, maybe Oliver's) stays with the keeper", _router.build_side_target(cx.index["a40"], bs("v10", "slack:C0000000001"), KEY, cx) == "")
 check("…and a GitHub one is the builder's", _router.build_side_target(cx.index["a40"], bs("v11", "github:example-owner/stackshot#4"), KEY, cx) == "osprey-x")
 # 2y: an anchor held by ANOTHER project's page (a keeper there) and scoped to one open item of this project, whose mover is this project's front agent: the notice's target
@@ -434,6 +438,7 @@ _reg0, _anc0 = (T / "store/projects.json").read_text(), (T / "store/anchors.json
 try:
     _pj = json.loads(_reg0); _pj["pages"]["projects/other"] = {**_pj["pages"]["projects/alpha"], "title": "Other", "name": "Other", "session": "work-other", "role": "mark", "agents": {"work-other": "keeper of that page"}, "back_agents": {}}
     (T / "store/projects.json").write_text(json.dumps(_pj))
+    _stored_roles.backfill((T / "store/projects.json").parent)
     OTHER_URL = R_BASE + "25"
     (T / "store/anchors.json").write_text(json.dumps({**json.loads(_anc0), "projects/other": [{"url": OTHER_URL, "items": ["a40"], "added": 1}]}))
     cx_o = _router.Context()
@@ -448,6 +453,7 @@ try:
     check("…whereas the target the earlier code wrote ('for osprey-main', from the listener's own sender so the person gate is out of the way) did reach anchor-item and the front agent (the positive control this test stands for)", ln and ln["rule"] == "anchor-item" and ln["target"] == "osprey-main", ln)
 finally:
     (T / "store/projects.json").write_text(_reg0); (T / "store/anchors.json").write_text(_anc0)
+    _stored_roles.backfill((T / "store/projects.json").parent)
 
 # the builder's own board notices about an item whose keeper of record is a front agent (telling.tell_owner_change records them as a message to the project): no front turn
 instance =str(_cfg.get("instance", "name") or "stackshot")
@@ -458,10 +464,11 @@ check("2zz: the builder's own update of a front agent's item (a `[board]` notice
 ln = _router.code_rule(KEY, board_msg("b2", "home-beta", "set next: look at PR 26"), KEY, cx, [])
 check("…a notice from another session about the item goes to the builder, not to the front agent", ln and ln["rule"] == "message-item" and ln["ruling"] == "passed" and ln["target"] == "osprey-x", ln)
 cx_nbb = _router.Context(); cx_nbb.reg[KEY] = {**cx_nbb.reg[KEY], "agents": {**AGENTS, "osprey-x": "keeps the page"}}      # a background agent that is no builder
-ln = _router.code_rule(KEY, board_msg("b3", "osprey-x", "set next: [for Oliver] PR 26 is up, merge it?"), KEY, cx_nbb, [])
-check("…with no builder (a background agent that does not build), only a notice that is for Oliver reaches the front agent; a plain one is merged", ln and ln["ruling"] == "passed" and ln["for_owner"] and ln["target"] == "osprey-main", ln)
-ln = _router.code_rule(KEY, board_msg("b4", "osprey-x", "set next: PR 26 is up"), KEY, cx_nbb, [])
-check("…(no builder, a plain notice, no front turn)", ln and ln["ruling"] in ("merged", "archived") and not ln["target"], ln)
+with _stored_roles.no_builder(T / "store"):
+    ln = _router.code_rule(KEY, board_msg("b3", "osprey-x", "set next: [for Oliver] PR 26 is up, merge it?"), KEY, cx_nbb, [])
+    check("…with no builder (a background agent that does not build), only a notice that is for Oliver reaches the front agent; a plain one is merged", ln and ln["ruling"] == "passed" and ln["for_owner"] and ln["target"] == "osprey-main", ln)
+    ln = _router.code_rule(KEY, board_msg("b4", "osprey-x", "set next: PR 26 is up"), KEY, cx_nbb, [])
+    check("…(no builder, a plain notice, no front turn)", ln and ln["ruling"] in ("merged", "archived") and not ln["target"], ln)
 # the receiver puts head and author on the event; the hub's send records them in the routing log
 ghr = __import__("stackshot.anchors.anchorhub.github", fromlist=["_"])
 G = {}; caught = []
@@ -705,8 +712,9 @@ check("4o: a retired stored mover is passed over: for the item's mover as its no
       got_ == (("anchor-ci", "osprey-x", "a50"), ("anchor-ci", "osprey-x", "a50"), ("anchor-ci", "osprey-web", "a56")), got_)
 cx_nb4 = _router.Context(); page_ = cx_nb4.reg[KEY]; front_ = ("osprey-main", "osprey-front2", "osprey-research")
 cx_nb4.reg = {**cx_nb4.reg, KEY: {**page_, "agents": {k: v for k, v in page_["agents"].items() if k in front_}, "back_agents": {"osprey-research": page_["agents"]["osprey-research"]}}}
-got_ = (cx_nb4.builder(KEY), picked(ci("k26", 50), cx_nb4), (picked(ci("k27", 99), cx_nb4) or ("",))[0] != "anchor-ci")
-check("4p: a project with no builder of its own still passes it to the engineer the item names, and without one leaves it to the rules below", got_ == ("", ("anchor-ci", "heron-engineer", "a50"), True), got_)
+with _stored_roles.no_builder(T / "store"):
+    got_ = (cx_nb4.builder(KEY), picked(ci("k26", 50), cx_nb4), (picked(ci("k27", 99), cx_nb4) or ("",))[0] != "anchor-ci")
+    check("4p: a project with no builder of its own still passes it to the engineer the item names, and without one leaves it to the rules below", got_ == ("", ("anchor-ci", "heron-engineer", "a50"), True), got_)
 ln = _router.code_rule(SUB, ci("k31", 64, "for osprey-web"), KEY, cx4, [])      # the page holding the anchor is SUB, the page the notice is ruled for is its hub
 check("4r: a sub-page anchor's items are read under the notice's own page, not the hub the notice is ruled for: the stored mover, with the item",
       ln and (ln["rule"], ln["target"], ln["item"]) == ("anchor-ci", "heron-engineer", "a64") and "(the stored mover of a64)" in ln["reason"], ln)

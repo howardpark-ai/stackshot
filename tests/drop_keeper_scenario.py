@@ -11,6 +11,7 @@ doing the work (D9); the idle raise and its "Nag again" button (D5) are retired:
 import json, os, re, sys, pathlib, tempfile, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="dropkeeper-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -33,6 +34,7 @@ page = lambda **kw: {"title": "T", "name": "T", "org": "home", "tags": [], "type
     "projects/alpha": page(title="Alpha", name="Alpha", agents={MAIN: "front", BUILD: "builds it", REVIEW: "reviews it"}, back_agents={BUILD: "builds it", REVIEW: "reviews it"}),
     "projects/beta": page(title="Beta", name="Beta", agents={BMAIN: "front"}),
     "projects/gamma": page(title="Gamma", name="Gamma")}}))
+_stored_roles.backfill((T / "store/projects.json").parent)
 (T / "store/next-id").write_text("20"); (T / "store/anchors.json").write_text("{}")
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 fails = []; ran = []

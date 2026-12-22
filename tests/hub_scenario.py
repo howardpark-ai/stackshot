@@ -16,6 +16,7 @@ as they are; the one-time pass at start moves a wrong open item, leaves a right 
 import json, os, re, sys, pathlib, tempfile, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="hubtest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), owner=True)
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -58,6 +59,7 @@ def check(name, cond, got=None):
 # ---- 1. the registry and the rule
 from stackshot.projects import pages as p
 p.cmd_registry(quiet=True); R = json.loads((T / "store/projects.json").read_text())["pages"]
+_stored_roles.backfill(T / "store")
 check("registry: `hub:` with a full key", R["ops/example-hub"].get("hub") == "projects/example", R["ops/example-hub"])
 check("registry: a bare slug names a page in the first dir", R["ops/bare"].get("hub") == "projects/example", R["ops/bare"])
 check("registry: a sub-page key counts as its top-level page", R["ops/subkey"].get("hub") == "projects/example", R["ops/subkey"])
