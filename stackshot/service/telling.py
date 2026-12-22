@@ -1984,7 +1984,7 @@ def tell_woken(gid: str, owner: str, note: str, tag: str = "wake", result: "dict
     """The wake pass's one line to the item's mover, through push.py in the background (as the keeper relay sends). A
     failure is a stderr line and, since the owner's one rule, a record on the item (record_undelivered), never an exception: the
     pass has already saved the item. `gid` may name several items (a batched notice, comma-separated). `tag` names the sender in
-    those lines (the recycle pass sends through here too). `result`, when given, is filled in by the thread: {"ok": bool, "why": str} (the migration's send_wake waits for it).
+    those lines (the recycle pass sends through here too). `result`, when given, is filled in by the thread: {"ok": bool, "why": str}, plus "repeat" when the taker just had a line about these items and this one was not pushed (the migration's send_wake waits for it).
     a notice for a front agent first passes front_gate (its kind: progress | close | stuck | exempt, from tell_kind's hint, else from the tag); a held one returns None like "no owner".
     A notice that asks nothing of a background agent goes through tell_or_hold instead. A stall or hand-over notice (`wake_route.WAKE_TAGS`) is taken only by a pane that is awake and working (`wake_route.route`): for one that is asleep
     or runs only a shell it goes to the next awake session of the fallback order, as a line that says whom it was meant for, and the item records the wake undelivered to its mover (the hand-off counts as not delivered, so it falls through);
@@ -2029,7 +2029,7 @@ def tell_woken(gid: str, owner: str, note: str, tag: str = "wake", result: "dict
                 to, text = taker, f"[stackshot] This was meant for {label}, whose pane is not awake ({why}); you are the next on the fallback order.\n{note}"
                 if not rt.fresh:      # the hand-off's one retry meets the same asleep pane: the taker has the line already
                     if result is not None:
-                        result.update(ok=True, why="")
+                        result.update(ok=True, why="", repeat=True)      # ok for the hand-off's retry; `repeat`: this text was not pushed
                     h.handoff_pushed(gid, owner, "failed", f"{label} is not awake")
                     return
             out, err = push(to, text)

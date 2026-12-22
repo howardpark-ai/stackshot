@@ -18,6 +18,7 @@ import datetime as dt
 import json
 import os
 import sys
+import threading
 import time
 from typing import Any
 
@@ -104,13 +105,13 @@ def _line(gid: str, item: dict[str, Any], who: str, prog: dict[str, Any] | None,
     return out
 
 
-def _send(name: str, project: str, gids: str, text: str) -> None:
-    """One message to `name`: a notice (tell_woken) to a session, a progress notice (tell_own_move) to a front agent, which it rides on its next turn."""
+def _send(name: str, project: str, gids: str, text: str, result: dict[str, Any] | None = None) -> "threading.Thread | None":
+    """One message to `name`: a notice (tell_woken) to a session, a progress notice (tell_own_move) to a front agent, which it rides on its next turn. `result` and the returned thread are tell_woken's."""
     sid = _hooks().session_id(name) or name
+    kw = {} if result is None else {"result": result}
     if _telling.front_keeper(name, project)[0]:
-        _telling.tell_own_move(gids, sid, text, tag="stall")
-    else:
-        _telling.tell_woken(gids, sid, text, tag="stall")
+        return _telling.tell_own_move(gids, sid, text, tag="stall", **kw)
+    return _telling.tell_woken(gids, sid, text, tag="stall", **kw)
 
 
 def alarm_tick(now: float | None = None) -> list[str]:

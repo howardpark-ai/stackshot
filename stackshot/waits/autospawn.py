@@ -29,7 +29,7 @@ class Outcome:
     kind: str           # the word the log carries
     active: bool        # an engineer now works on the item (counts toward the caps while the item is open)
     retry: float | None # ask again after this many seconds; None: not again
-    escalate: bool      # the escalation project's agent gets one message about it
+    escalate: bool      # a lead gets one message about it (service/autospawn.py `escalate`)
 
 
 OUTCOMES: dict[int, Outcome] = {
