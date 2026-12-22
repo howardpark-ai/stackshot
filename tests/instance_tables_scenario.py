@@ -191,6 +191,16 @@ check("6 a board made from the main config passes the app probes", got["found"] 
 check("6 the running board is asked at its own port, with no sign-in", got["asked"] == [[8061, "GET", "/sessions/"], [8061, "POST", "/api/call-record"]], got["asked"])
 got = python(MAIN, CHECK, str(MAIN), str(lab), "401")
 check("6 a board the instance owner does not run is a note, not a finding", got["found"] == [] and len(got["skips"]) == 1 and got["skips"][0].startswith("NOTE: "), got)
+NOTED = """
+import argparse, sys
+from stackshot import cli
+from stackshot.tools import board_check as bk
+bk.check = lambda *a, **k: ([], [bk.NOTE + ": app answers: an expected state"])
+rc = cli.cmd_board_check(argparse.Namespace(board=sys.argv[1], live=True, unit_dir="/nonexistent", main_config=None))
+print('{"rc": %d}' % rc)
+"""
+run = subprocess.run([sys.executable, "-c", NOTED, str(lab)], capture_output=True, text=True, env={**os.environ, "STACKSHOT_CONFIG": str(MAIN), "PYTHONPATH": STACK}, cwd=STACK, timeout=120)
+check("6 a note is printed and counts as no probe left out", run.returncode == 0 and "NOTE: app answers" in run.stdout and "board check lab: complete\n" in run.stdout and '{"rc": 0}' in run.stdout, run.stdout + run.stderr)
 got = python(MAIN, CHECK, str(MAIN), str(own), "401")
 got["found"] = [f for f in got["found"] if f[0] == "app answers"]      # that board is outside the instance, so its relay line is named too
 check("6 a board that refuses its own admin's app answers is named for each origin", [w for w, _, _ in got["found"]] == ["app answers"] * 2 and all(o in got["found"][i][1] for i, o in enumerate(ORIGINS)), got)

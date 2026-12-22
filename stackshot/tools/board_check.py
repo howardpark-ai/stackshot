@@ -37,6 +37,7 @@ EXAMPLE = _paths.ROOT / "stackshot.example.toml"
 MAIN_CONFIG = "~/.config/stackshot/stackshot.toml"   # the main instance's config: read explicitly, never whichever STACKSHOT_CONFIG the process holds
 SKIP = "SKIP (needs a live board)"
 SKIP_HERE = "SKIP (cannot run here)"
+NOTE = "NOTE"                 # a line among the SKIP lines that states an expected state: printed, counted as neither a missing piece nor a probe not run
 PROBES = ("route /client/* through the front door", "heartbeat sessions", "all-boards view read", "main instance's brain read", "units enabled (systemctl --user is-enabled)",
           "app answers from each configured origin, and /sessions/ for the main board's admin alone", "the running board serves the instance's app tables")
 # what the board's config must NOT still say: the template's own value of each (read from the shipped template, so a change to the template follows), nor leave empty
@@ -369,7 +370,7 @@ def unit_enabled(unit: str) -> str | None:
 
 
 def probe_app(config: Path, main_config: Path, origins: list[str]) -> dict[str, Any]:
-    """The board's own rules about the sala app (tools/app_probe.py), asked in a process that reads `config`: {"refused": [...], "let_in": n} or {"skip": why}. Never raises."""
+    """The board's own rules about the sala app (tools/app_probe.py), asked in a process that reads `config`: {"refused": [...], "let_in": n, "own_admin": bool} or {"skip": why}. Never raises."""
     env = {**os.environ, "STACKSHOT_CONFIG": str(config), "PYTHONPATH": str(_paths.ROOT)}
     try:
         r = subprocess.run([sys.executable, "-m", "stackshot.tools.app_probe", str(main_config), *origins], cwd=_paths.ROOT, env=env, capture_output=True, text=True, timeout=60)
@@ -380,10 +381,11 @@ def probe_app(config: Path, main_config: Path, origins: list[str]) -> dict[str, 
 
 
 def ask_board(port: int, method: str, path: str) -> int | None:
-    """The status the board on this machine's `port` gives a request with no cookie and no token, or None when nothing answers there."""
+    """The status the board on this machine's `port` gives a script's request with no cookie and no token, or None when nothing answers there. `Sec-Fetch-Mode: cors` says it is a script's:
+    without it the board takes a GET for a browser opening the page and sends it to the sign-in (a 302) instead of refusing it."""
     c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
     try:
-        c.request(method, path, headers={"Accept": "application/json"})
+        c.request(method, path, headers={"Accept": "application/json", "Sec-Fetch-Mode": "cors"})
         return c.getresponse().status
     except (OSError, http.client.HTTPException):
         return None
@@ -405,8 +407,10 @@ def app_problems(config: Path, main: dict[str, Any], main_config: Path, app: Cal
     if "skip" in got:
         skips.append(f"{SKIP_HERE}: {PROBES[5]}: {got['skip']}")
     else:
+        if got.get("own_admin"):
+            skips.append(f"{NOTE}: {PROBES[5]}: the main board's admin is not an admin of this board, so the app's answers were asked for this board's own admin")
         for origin in got.get("refused") or []:
-            out.append(("app answers", f"an answer the app posts from {origin} is refused as not from the board's own page", fix + "; the main board's admin must be an admin of this board"))
+            out.append(("app answers", f"an answer the app posts from {origin} is refused as not from the board's own page", fix))
         if got.get("let_in"):
             out.append(("/sessions/", f"{got['let_in']} sign-in addresses that are not the main board's admin's would pass the sessions relay's check", fix))
     try:
