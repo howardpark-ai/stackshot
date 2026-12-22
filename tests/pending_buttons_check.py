@@ -7,7 +7,9 @@ label on every animation frame from the press until it settles, with a slow repl
   - a cleared row dims at once, before the reply;
   - a second press while the request runs sends nothing;
   - the check can fail: first it runs the same measurement on a button that does swap its word and grow, and on one that does not, and a press counter on a real and a script click;
-  - a failed reply (500) puts the label, the row and the width back and shows the short error (the Closed page's .lerr line, the answer form's .aerr line).
+  - a failed reply (500) puts the label, the row and the width back and shows the short error (the Closed page's .lerr line, the answer form's .aerr line);
+  - a tap on Send that sends nothing (greyed, a repeat within 8 s, a row with no token) shows a short message and leaves a send line naming the reason, at 390 px, light and dark;
+  - a list refresh between a pick and Send keeps the pick.
 
     tests/run-suite pending_buttons_check     → exit 0 / 1"""
 import json, logging, os, pathlib, re, socket, sys, tempfile, threading, time
@@ -45,7 +47,7 @@ def item(i, **meta):
     (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item a{i}", "description": "A thing. It lives here. Done when it works.",
                                                      "status": "open", "updated": now - 3600, "state_updated": now - 3600, "confirmed": now - 3600,
                                                      "metadata": {"owner": OWNER, "project": "projects/alpha", "next": "the next step", **meta}}))
-for i in (1, 2): item(i, needs=["decision"], ask=ASK, options=OPTS)
+for i in (1, 2, 3, 4, 5): item(i, needs=["decision"], ask=ASK, options=OPTS)
 for i in (31, 32, 33):
     (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] A finished piece of work number {i}", "description": "- done", "status": "completed", "updated": now - 600, "state_updated": now - 600, "confirmed": now - 600,
                                                      "metadata": {"owner": OWNER, "project": "projects/alpha", "outcome": "done", "reason": f"piece {i} shipped"}}))
@@ -61,6 +63,8 @@ from stackshot.service import answer as answer_svc
 from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.auth import signin as _signin
+from stackshot.web import board_home
+from stackshot.web.routes import board_pages as _rt_board
 from stackshot.service import telling
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
 _web_page_debts._owing_note = lambda debtor: ""
@@ -136,6 +140,83 @@ def press_again(pg, sel):
     try: pg.click(sel, force=True, timeout=1500)
     except Exception: pass                              # a button the page has already turned off takes no click; the press count below says which landed
     pg.evaluate("sel => { const b = document.querySelector(sel); if (b) b.click() }", sel); frames(pg, 4)
+
+def lines(n):
+    """the send lines the pages reported for item a<n>"""
+    got = []
+    for f in (T / "state/requests").glob("requests-*.jsonl"):
+        for x in f.read_text(encoding="utf-8").splitlines():
+            d = json.loads(x)
+            if d.get("kind") == "send" and d.get("source") == "page" and str(d.get("item", "")).endswith(f"#{n}"): got.append(d)
+    return got
+
+def logged(pg, n, reason):
+    for _ in range(60):
+        if any(d.get("error") == reason for d in lines(n)): return True
+        pg.wait_for_timeout(50)
+    return False
+
+def tap(pg, sel):
+    """a finger on the middle of the element, whether or not it takes presses"""
+    el = pg.locator(sel).first; el.scroll_into_view_if_needed(); b = el.bounding_box()
+    pg.touchscreen.tap(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+
+def told(pg, form, words):
+    """the form's message line shows `words`, inside the 390 px screen"""
+    try:
+        pg.wait_for_function("([f, w]) => [...document.querySelectorAll(f + ' .aerr, ' + f + ' ~ .isent')].some(e => { const r = e.getBoundingClientRect(); return e.textContent === w && r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= innerWidth })", arg=[form, words], timeout=3000)
+        return True
+    except Exception: return False  # noqa: BLE001  (the check says what was missing)
+
+def shot(pg, name):
+    if os.environ.get("RUNNER_TEMP"): pg.screenshot(path=f"{os.environ['RUNNER_TEMP']}/browser-shots/pending-buttons/{name}.png")
+
+def redraw(pg):
+    """the server draws its home again after another item changed, and the page asks for it"""
+    time.sleep(1.1); item(5, needs=["decision"], ask=ASK.replace("to ship", "to hold"), options=OPTS)
+    with _rt_board._BOARD_HOME_LOCK: board_home._BOARD_HOME["html"] = None; board_home._BOARD_HOME["at"] = 0; board_home._BOARD_HOME["failed"] = 0
+    _rt_board._board_home(); pg.wait_for_timeout(2200); pg.evaluate("window.dispatchEvent(new Event('focus'))"); pg.wait_for_timeout(1500)
+
+def dead_taps(br, scheme):
+    ctx = br.new_context(viewport={"width": 390, "height": 844}, has_touch=True, color_scheme=scheme); ctx.add_cookies([COOKIE]); ctx.set_default_timeout(10000)
+    pg = ctx.new_page(); errs, posts = [], []
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+    pg.on("request", lambda q: posts.append(q.url) if q.method == "POST" and q.url.endswith("/answer") else None)
+    F = "li#task-a-3 form.hanswer"; SEND = F + " button.sendbtn"; G = "li#task-a-4 form.hanswer"
+    for f in (T / "state/requests").glob("requests-*.jsonl"): f.unlink()
+    pg.goto(BASE + "/"); pg.wait_for_selector(F + ":not([hidden])")
+    tap(pg, SEND)
+    check(f"{scheme}: a tap on the greyed Send says to pick or write first", told(pg, F, "Pick an option or write a note first."))
+    check(f"{scheme}: … and is logged", logged(pg, 3, "empty"), lines(3))
+    shot(pg, f"greyed-{scheme}")
+    pg.click(F + " textarea"); pg.keyboard.press("Control+Enter")
+    pg.wait_for_timeout(500)
+    check(f"{scheme}: Ctrl+Enter on the greyed Send is logged too", len([d for d in lines(3) if d.get("error") == "empty"]) == 2, lines(3))
+    pg.click(F + " .acard:has-text('Wait')"); pg.fill(F + " textarea", "kept words")
+    check(f"{scheme}: a pick puts the line away", pg.locator(F + " .aerr").first.is_hidden())
+    pg.evaluate("document.activeElement.blur()"); redraw(pg)
+    got = pg.evaluate("f => { const q = document.querySelector(f); const c = q.querySelector('input[name=choice]:checked'); return [c && c.value, q.querySelector('textarea').value, q.querySelector('button[name=act]').disabled] }", F)
+    check(f"{scheme}: a list refresh keeps the pick, the note and a live Send", got == ["Wait", "kept words", False], got)
+    pg.evaluate("f => { document.querySelector(f)._up = true; ssCards.sync(document.querySelector(f)) }", F); tap(pg, SEND)
+    check(f"{scheme}: a tap while a file uploads says so", told(pg, F, "Your file is still uploading."))
+    check(f"{scheme}: … and is logged", logged(pg, 3, "uploading"), lines(3))
+    pg.evaluate("f => { const q = document.querySelector(f); q._up = false; ssCards.sync(q); q._sent = Date.now() }", F); tap(pg, SEND)
+    check(f"{scheme}: a repeat within 8 s says so", told(pg, F, "You just pressed Send. Wait a moment."))
+    check(f"{scheme}: … and is logged once, as a repeat", logged(pg, 3, "repeat") and not any(d.get("error") == "not-sent" for d in lines(3)), lines(3))
+    check(f"{scheme}: none of these sent anything", posts == [], posts)
+    pg.click(G + " .acard:has-text('Wait')")
+    H = Hold(pg, "**/items/a4/answer"); pg.click(G + " button.sendbtn"); H.arrived(); tap(pg, G + " button.sendbtn")
+    check(f"{scheme}: a tap while the send is under way says so", told(pg, G, "Still sending. Wait a moment."))
+    check(f"{scheme}: … and is logged, one request only", logged(pg, 4, "busy") and len(H.calls) == 1, (lines(4), H.calls))
+    H.release(None, fail=True); H.done()
+    pg.goto(BASE + "/items/a3"); tap(pg, "form.ianswer button.sendbtn")
+    check(f"{scheme}: the item page says it too", told(pg, "form.ianswer", "Pick an option or write a note first."))
+    pg.route("**/answer-tokens*", lambda r: r.fulfill(status=500, body="down")); pg.goto(BASE + "/")
+    check(f"{scheme}: a row whose token cannot be read says why it has no Send", told(pg, F, "Can't send from here now. Reload the page."))
+    check(f"{scheme}: … and is logged", logged(pg, 3, "no-token"), lines(3))
+    shot(pg, f"no-token-{scheme}")
+    check(f"{scheme}: no script error", errs == [], errs)
+    ctx.close()
 
 def reland():
     for f in (T / "state").glob("landed.json*"): f.unlink()
@@ -241,7 +322,10 @@ try:
         off = pg.evaluate("sel => { const b = document.querySelector(sel); return [b.disabled, b.getAttribute('aria-busy')] }", SEND)
         check("send (slow reply): the button is off and busy while the request is out (a press on it reaches nothing), and one request went", off == [True, "true"] and pressed == 1 and len(H.calls) == 1, (off, pressed, H.calls))
         H.release(None); pg.wait_for_url(BASE + "/items/a1?sent=decision")
-        ctx.close(); br.close()
+        ctx.close()
+
+        for scheme in ("light", "dark"): dead_taps(br, scheme)
+        br.close()
 finally:
     srv.should_exit = True; th.join(timeout=10)
 print(f"ok: pending buttons check, {len(ran)} checks" if not fails else f"{len(fails)} check(s) failed"); sys.exit(1 if fails else 0)
