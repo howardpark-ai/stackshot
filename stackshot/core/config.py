@@ -216,9 +216,6 @@ def _behind_front_door(p: Path, sig: tuple) -> bool:
     return _BEHIND[sig]
 
 
-SIG: tuple | None = signature()      # the file's signature as of the last read of it (taken just BEFORE the read, so a change during it is seen at the next look); load() below at import, reload() after
-
-
 def _loopback(url: str) -> bool:
     """True for an address that only this machine reaches (127.0.0.0/8, localhost, ::1, 0.0.0.0)."""
     from urllib.parse import urlsplit
@@ -283,6 +280,8 @@ def load(p: Path = PATH) -> dict[str, Any]:
     return board_defaults(read(p))
 
 
+# The file is read at import from here on, after every function the read reaches (tests/board_start_scenario.py): a call above this line could meet a name not yet defined.
+SIG: tuple | None = signature()      # the file's signature as of the last read of it (taken just BEFORE the read, so a change during it is seen at the next look); load() below at import, reload() after
 CFG: dict[str, Any] = load()
 
 
