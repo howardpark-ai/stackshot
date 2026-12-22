@@ -99,7 +99,7 @@ for i in range(2, 8): item(i)
 item(8, ask=f"Decide: whether {LONG} · Recommend: yes · Stakes: none · By: no date",
      opts=[{"label": "A" * 60, "line": LONG, "recommended": True}, {"label": "B", "line": LONG, "recommended": False}], draft=LONG)
 item(9, opts=None)                                     # Yes and No
-item(10); item(11)
+item(10); item(11); item(17)
 REFLINKS = [{"label": "Gmail draft", "url": "https://mail.google.com/mail/u/0/#drafts/abc"}, {"label": "Canvas of the long strip design", "url": "https://claude.ai/canvas/abc"}, {"label": "Page", "url": "https://example.org/p"}]
 item(16, links=REFLINKS)                               # the reference links, drawn as chips beside the ask
 STEP = "run the second line"
@@ -304,6 +304,16 @@ def run(br):
         check(f"frame {fid} told the parent open, sending, answered", order == ["open", "sending", "answered"], order)
     shot(pg, "05-answered")
     done(pg)
+
+    pg = parent(ctx, ("f", "/items/a17/answer-frame"), ("g", "/items/a17/answer-frame")); wait_state(pg, "open"); wait_state(pg, "open", "g"); pg.wait_for_timeout(800)
+    ctx.route("**/items/a17/answer", lambda route: route.abort())      # no reply: the frame beside the sender hears the same as the sender
+    card(pg, "Wait"); pg.wait_for_timeout(500); press(pg)
+    for fid in ("f", "g"):
+        inner(pg, fid).wait_for_selector("#afmsg .isent.warn", timeout=8000)
+        t = body_text(pg, fid)
+        check(f"a send with no reply, frame {fid}: not known whether it was recorded, never that nothing was sent",
+              i18n.EN["js.brief.unsure"] in t and i18n.EN["js.answer.nothing_sent"].split("{")[0].strip() not in t and answers(17) == [], (t, answers(17)))
+    ctx.unroute("**/items/a17/answer"); done(pg)
 
     # ---- 4. a send that fails, then Ctrl+Enter
     pg = parent(ctx, ("f", "/items/a3/answer-frame")); wait_state(pg, "open")

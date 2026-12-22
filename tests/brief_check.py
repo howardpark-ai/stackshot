@@ -1168,7 +1168,7 @@ def sc_resize_phone(pg, say):
 SCENARIOS = (sc_resize, sc_resize_phone, sc_inplace_pick, sc_inplace_comment, sc_inplace_done, sc_inplace_note, sc_inplace_again, sc_inplace_chip, sc_inplace_phone, sc_double, sc_replied, sc_left, sc_apart, sc_timeout, sc_failed_load, sc_drafts, sc_no_storage, sc_lost_pick, sc_held, sc_latest_fails, sc_latest_fails_stray, sc_older_read, sc_standalone, sc_leftover, sc_next_folded, sc_row_redrawn, sc_redrawn_tip, sc_files, sc_files_row)
 # (what is taken out, the text as the page serves it, what it becomes, the scenario, the check of it that must then fail)
 MUTANTS = (
-    ("the server's reply does not end a row's in-flight marker", "if(D[k])delete D[k].s;save();if(!(e.detail", "save();if(!(e.detail", sc_replied, "a row's send the server refused leaves no in-flight marker"),
+    ("the server's reply does not end a row's in-flight marker", "if(D[k]&&!(e.detail&&e.detail.lost))delete D[k].s;save();if(!(e.detail", "save();if(!(e.detail", sc_replied, "a row's send the server refused leaves no in-flight marker"),
     ("a pick for an item that asks nothing is still told", "if(d&&d.x&&!rowForm(li)){delete d.x;save()}", "", sc_left, "a pick set aside for an item that asks nothing now is not told as unsent, and leaves the storage"),
     ("an old marker still says the send was left", "if(now-d.s<300000)d.e=", "d.e=", sc_left, "a stored marker with no time (an old build's) or an old one does not say it was left mid-send"),
     ("the panel's width is not cut to the range", "clamp:function(n){return Math.min(W.max(),Math.max(W.min,n))}", "clamp:function(n){return n}", sc_resize, "a drag to the far left stops at the widest: the smaller of 900 px and 70% of the window"),

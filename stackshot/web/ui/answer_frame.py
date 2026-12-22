@@ -217,7 +217,7 @@ fetch(f.getAttribute('action'),{method:'POST',body:data,credentials:'same-origin
 .then(function(r){return r.text().then(function(t){var j=null;try{j=JSON.parse(t)}catch(e){}if(r.ok&&j&&typeof j.sent==='string')return {code:j.sent};
 if(r.status>=500)return {why:SST('js.brief.unsure'),lost:1};
 t=String(t||'').replace(/\s+/g,' ').trim();return {why:!r.ok&&t&&t.length<400&&!/^</.test(t)?t:SST('js.answer.bad_reply',{what:r.ok?SST('js.answer.unexpected_page'):r.status})}})}).catch(function(){return {why:SST('js.brief.unsure'),lost:1}})
-.then(function(res){clearTimeout(timer);mine=false;tell({k:'done',ref:ref,code:res.code,why:res.why});finish(ref,res)})}
+.then(function(res){clearTimeout(timer);mine=false;tell({k:'done',ref:ref,code:res.code,why:res.why,lost:res.lost});finish(ref,res)})}
 document.addEventListener('submit',function(e){var f=e.target;if(f!==form())return;e.preventDefault();if(!busy&&state==='open')send(f,e.submitter)});
 document.addEventListener('input',function(e){if(!M.contains(e.target))return;if(isNote(e.target))grow(e.target);share();post()});
 document.addEventListener('click',function(e){var t=e.target;if(t&&t.matches&&t.matches('form.hanswer input[name=choice]')){share();post()}});
