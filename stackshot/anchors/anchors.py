@@ -1095,11 +1095,13 @@ def _role_holder(project: str, role: str, worded: Callable[[], list[str]], reade
         return []
     def usable(n: str) -> bool:
         return not (gone and gone(n)) and (session_roles().get(n) or {}).get("role") != "front"
-    return _roster_read.role_of(key, role, reader, usable=usable, load=_roster, then=hub if hub != key else "")
+    got = _roster_read.role_of(key, role, reader, usable=usable, load=_roster, then=hub if hub != key else "")
+    return got if got or not laid_from_other_board(key, registry()) else worded()      # as roster_fronts: where the roster does not answer for agents laid from another board's record, that record's page answers
 
 
 def _roster_background(project: str, reader: str, gone: Callable[[str], bool] | None = None) -> list[str]:
-    """The background agents the roster lists on the pages whose hub is the project's hub: a keeper first, then by name; a surface agent, one `gone` and a front agent of any project are left out. [] when the roster cannot be read."""
+    """The background agents the roster lists on the pages whose hub is the project's hub: those of the project's own key first, then of its hub, then of the hub's other pages; in each, a keeper first, then by name.
+    A surface agent, one `gone` and a front agent of any project are left out. [] when the roster cannot be read."""
     key = str(project or "").strip().strip("/")
     try:
         ros, reg = _roster(), registry()
@@ -1111,8 +1113,8 @@ def _roster_background(project: str, reader: str, gone: Callable[[str], bool] | 
         for n, e in ros.entries.items():
             mine = [m for m in e.projects if not m.front and hub_of(m.project, reg) == hub] if key else []
             if mine and e.kind != "surface" and not e.front and n not in front and not (gone and gone(n)):
-                hits.append((not any("keeper" in m.roles for m in mine), n))
-        return [n for _keeper, n in sorted(hits)]
+                hits.append((min((0 if m.project == key else 1 if m.project == hub else 2, "keeper" not in m.roles) for m in mine), n))
+        return [n for _rank, n in sorted(hits)]
     except Exception as exc:  # noqa: BLE001
         _roster_read.emit(f"roster unread: {reader} {key}: {type(exc).__name__}")
         return []

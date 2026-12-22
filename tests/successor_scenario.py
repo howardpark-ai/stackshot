@@ -19,6 +19,7 @@ A project's last agent is retired, or a mover's pane is gone for good: its open 
 
     tests/run-suite successor        → exit 0 / 1"""
 import contextlib, datetime, io, json, os, re, sys, pathlib, time, logging
+import _stored_roles
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="successor-"); T = pathlib.Path(tmp)
@@ -152,6 +153,7 @@ PAGES = {"projects/par": (["par-main"], []), "projects/par/kid": (["kid-main", "
          "projects/live": (["live-main", "live-back"], ["live-back"]), "projects/bgp": (["bgp-main", "bgp-back"], ["bgp-back"]), "projects/gen": (["gen-main"], []),
          "projects/both": (["both-main", "both-build"], ["both-build"])}
 (T / "store/projects.json").write_text(json.dumps({"pages": {k: proj(*v) for k, v in PAGES.items()}}))
+_stored_roles.backfill(T / "store")
 for key, (agents, back) in PAGES.items():
     path = T / f"brain/{key}.md"; path.parent.mkdir(parents=True, exist_ok=True)
     front = [a for a in agents if a not in back]

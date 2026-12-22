@@ -24,6 +24,15 @@ def write(store, roles):
     path.write_text(json.dumps(doc), encoding="utf-8")
 
 
+def forget(store):
+    """Take the entries write() and backfill() made out of the record, for a part of a scenario that reads another page file."""
+    path = Path(store) / "project-record.json"
+    if path.exists():
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc["projects"] = {p: e for p, e in doc.get("projects", {}).items() if not p.startswith("prj_7e")}
+        path.write_text(json.dumps(doc), encoding="utf-8")
+
+
 def backfill(store):
     """The roles a fixture's mandate lines would be stored as: each page with a background agent whose mandate builds gets the first of them by anchors.background_ranked (the rule the live records were filled by) as its
     stored builder. Call it once stackshot can be imported (the config is set), after the pages are written."""
@@ -36,11 +45,7 @@ def backfill(store):
     if root not in sys.path:
         sys.path.insert(0, root)
     from stackshot.anchors import anchors
-    path = store / "project-record.json"
-    if path.exists():                        # the entries an earlier call made are made again from the pages as they are now
-        doc = json.loads(path.read_text(encoding="utf-8"))
-        doc["projects"] = {p: e for p, e in doc.get("projects", {}).items() if not p.startswith("prj_7e")}
-        path.write_text(json.dumps(doc), encoding="utf-8")
+    forget(store)                            # the entries an earlier call made are made again from the pages as they are now
     roles = {}
     for key, row in pages.items():
         if str(row.get("status") or "active") != "active":      # the roster lists no retired project, and a record entry's status would override the page's

@@ -4,6 +4,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
 
     tests/run-suite watch_rules  -> exit 0 / 1"""
 import os, sys
+import _stored_roles
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _parts
 
@@ -1355,6 +1356,7 @@ recorder) and proves that dropping the mark changes nothing about who is told:
     (T / "store/projects.json").write_text(json.dumps({"pages": {
         "projects/echo": page(title="Echo", name="Echo", agents={F_B: "the front"}),                                                                  # a front agent alone: no builder
         "projects/delta": page(title="Delta", name="Delta", agents={F_B: "the front", B_B: "builds it"}, back_agents={B_B: "builds it"})}}))          # a front agent and a builder
+    _stored_roles.backfill(T / "store")
     (T / "brain/projects/echo.md").write_text(f"---\ntitle: Echo\nagents:\n  {F_B}: the front\n---\n\n# Echo\n")
     (T / "brain/projects/delta.md").write_text(f"---\ntitle: Delta\nagents:\n  {F_B}: the front\n  background:\n    {B_B}: builds it\n---\n\n# Delta\n")
     (T / "store/next-id").write_text("900"); (T / "store/anchors.json").write_text("{}")

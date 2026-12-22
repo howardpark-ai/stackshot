@@ -20,6 +20,7 @@ went to, its subject and the first words of it). The server's minute pass reads 
 
     tests/run-suite sent_mail_watch        → exit 0 / 1"""
 import json, logging, os, pathlib, re, subprocess, sys, threading, time
+import _stored_roles
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
@@ -64,6 +65,7 @@ now0 = time.time()
                                                                                 "back_agents": {"home-agent": "builds it"}, "status": "active", "board": [], "board_open": 0},
                                                               "projects/beta": {"title": "Beta", "name": "Beta", "org": "home", "tags": [], "type": "project", "session": "home-keeper",
                                                                                 "agents": {"home-solo": "the front"}, "back_agents": {}, "status": "active", "board": [], "board_open": 0}}}))
+_stored_roles.backfill(T / "store")
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\ndisplay-name: home-keeper\nagents:\n  home-front: the front\n  background:\n    home-agent: builds it\n---\n\n# Alpha\n\n## Current state\n\nThe quote is open.\n\n<!-- timeline -->\n")
 (T / "store/next-id").write_text("900")
 THREAD = "1a2b3c4d5e6f7a8b"
