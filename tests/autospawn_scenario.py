@@ -62,10 +62,16 @@ BD = "demo-dev"; auto_svc._gh.id_prefix = lambda: BD       # the board's name as
 SALA_ARGS = "op spawn --auto --item {item} --project {project} --lead {lead} --from stackshot-auto"
 from stackshot.model import last_activity as LA
 from stackshot.anchors import event_log as EL
+from stackshot.anchors import anchors as _anc
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
 TOLD = []      # every message the pass hands to the telling: [kind, session id, text]; kind: "woken" (a session) | "own" (a front agent's progress notice)
-telling.tell_woken = lambda gid, owner, note, tag="wake", **kw: TOLD.append(["woken", owner, note, tag, gid])
-telling.tell_own_move = lambda gid, owner, note, tag="wake", **kw: TOLD.append(["own", owner, note, tag, gid])
+REAL_TELL_WOKEN = telling.tell_woken
+def _stand_in(kind):
+    def tell(gid, owner, note, tag="wake", result=None, **kw):
+        TOLD.append([kind, owner, note, tag, gid])
+        if result is not None: result.update(ok=True, why="")
+    return tell
+telling.tell_woken, telling.tell_own_move = _stand_in("woken"), _stand_in("own")
 OWN = _own_members.first_name()
 def rd(i): return json.loads((T / f"store/a/{i}.json").read_text())
 def mt(i): return rd(i)["metadata"]
@@ -262,7 +268,7 @@ check("5 …and not again", len(desk_told()) == 1, TOLD)
 
 board(idle=(1, 2)); on(per_project=1); code(0); tick(0)
 _sent = alarm_svc._send
-def _boom(*a): raise RuntimeError("no road")
+def _boom(*a, **kw): raise RuntimeError("no road")
 alarm_svc._send = _boom
 try: tick(61)
 finally: alarm_svc._send = _sent
@@ -274,6 +280,45 @@ board(); on(escalate_project="projects/ops-desk"); code(13); tick(0); tick(61)
 check("5 a sala refusal with nobody to tell is not marked told either", not said(1) and events() == ["refused", "escalation_unsent"], (said(1), events()))
 on(); tick(122)
 check("5 …and the hourly retry sends it once", len(desk_told()) == 1 and said(1), (TOLD, events()))
+
+# the roster's lead is its stored `lead`, else its `builder`: the report follows it, never the builder mandate wording would pick
+_holder = _anc._role_holder
+def roster(**stored):
+    def holder(project, role, worded, reader, gone=None):
+        if project != "projects/build-desk": return _holder(project, role, worded, reader, gone=gone)
+        got = stored.get("lead") or stored.get("builder") if role == "lead" else stored.get("builder")     # Roster.lead_of / builder_of
+        return [got] if got else worded()
+    _anc._role_holder = holder
+for label, stored, want in (("a lead and a builder stored: the lead", {"lead": "home-peer", "builder": "team-back"}, "home-peer"),
+                            ("only a lead stored: the lead, not the builder by mandate wording", {"lead": "home-peer"}, "home-peer"),
+                            ("only a builder stored: the builder", {"builder": "team-back"}, "team-back")):
+    board(idle=(1, 2)); on(per_project=1); code(0); tick(0); roster(**stored)
+    try: tick(61)
+    finally: _anc._role_holder = _holder
+    check(f"5 {label} is told", [t[1] for t in TOLD] == [U[want]] and said(2), TOLD)
+
+# delivery, through the real telling: a report that was not pushed is not told, whatever record the item then carries
+PUSHED = T / "push.log"; PUSH_SAYS = T / "push.says"
+(T / "fake-push.py").write_text(f"import pathlib, sys\npathlib.Path({str(PUSHED)!r}).open('a').write(sys.argv[-2] + chr(10))\nprint(pathlib.Path({str(PUSH_SAYS)!r}).read_text())\n")
+_route, _push, _stood_in = telling._wake_route.route, telling.PUSH, telling.tell_woken
+telling.tell_woken, telling.PUSH = REAL_TELL_WOKEN, [sys.executable, str(T / "fake-push.py")]
+def pushed(): return PUSHED.read_text().splitlines() if PUSHED.exists() else []
+def unsent(): return [l["why"] for l in logged() if l["event"] == "escalation_unsent"]
+Route = telling._wake_route.Route
+try:
+    for label, route, says, want, pushes in (
+            ("the lead asleep and nobody awake", lambda g, o, t, p: Route("", ["lead: asleep"], True), "delivered", "no one on the fallback order", 0),
+            ("a failed push", lambda g, o, t, p: Route(o, [], True), "not delivered: no pane", "not delivered: no pane", 1),
+            ("a stand-in that just had another line about the item", lambda g, o, t, p: Route(U["home-peer"], ["lead: asleep"], False), "delivered", "another line", 0)):
+        board(idle=(1, 2)); on(per_project=1); code(0); PUSHED.unlink(missing_ok=True); PUSH_SAYS.write_text(says)
+        telling._wake_route.route = route
+        tick(0); tick(61)
+        check(f"5 {label}: the report is not marked told and the log says why", not said(2) and len(unsent()) == 1 and want in unsent()[0] and len(pushed()) == pushes, (unsent(), pushed()))
+        telling._wake_route.route = lambda g, o, t, p: Route(o, [], True)
+        PUSH_SAYS.write_text("queued"); PUSHED.unlink(missing_ok=True); tick(122)
+        check(f"5 …{label}: an hour on it is sent and marked told", said(2) and pushed() == [U["team-desk"]] and len(unsent()) == 1, (unsent(), pushed()))
+finally:
+    telling._wake_route.route, telling.PUSH, telling.tell_woken = _route, _push, _stood_in
 
 # ================================================================ 6. sala's exit codes (the fake sala)
 def run_code(c, ticks):
