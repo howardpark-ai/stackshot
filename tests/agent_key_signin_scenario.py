@@ -16,14 +16,14 @@ core/frontdoor_identity.py): on the board's own `/mcp` (direct) and through the 
   12 writes     every registered tool that can write, with no sender or an empty one, is judged by the boundary rule as the agent and goes on as the agent; a step status never lands under the mover's name
   13 writer     every argument that names a writer (`tool_access.ARGS`: sender, owner, owner_name, the `agent` of `work` in each of its forms) and names another is refused before the tool body runs, the agent's own
                 name in any case is written as the agent's, an argument that names a target goes on as given, and a call with no key is as before; the real update leaves another agent's step untouched
-  14 renamed    a key signs in the session it was issued to: once another session has the name, it is refused, at the sign-in and at the next call; a key with no session of its own goes by the name
+  14 renamed    a key signs in the session it was issued to: once another session has the name, it is refused, at the sign-in and at the next call, and stays refused whatever later happens to the name; a key with no session of its own goes by the name
   15 table      every parameter of every registered tool that can write, and every key of a structured one, is in one class of `tool_access.ARGS`; one that nobody classified fails here
   11 logs       every sign-in and refusal is one access-log line with event, agent, board, reason, none held back, and no line, anywhere, holds a key, a prefix of it or its hash
 
 Sections 3 to 10b run twice, with `[agent_keys] mode` observe and then enforce: every restriction on a signed-in agent holds in both.
 
     tests/run-suite agent_key_signin         -> exit 0 / 1"""
-import asyncio, contextlib, dataclasses, hashlib, io, json, logging, os, pathlib, re, sys, time, types, unittest.mock
+import asyncio, contextlib, dataclasses, hashlib, io, itertools, json, logging, os, pathlib, re, sys, time, types, unittest.mock
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -568,6 +568,146 @@ try:
         fleet(("team-bot",)); junk = sent("team-bot", "not-a-session-id")
         check("a sent text that is no session id is ignored", ks.entry_for_key(junk).get("session") == FIRST)
         ks.revoke("team-bot")
+    # a key that stopped stays stopped, whatever later happens to the name
+    THIRD = "00000000-0000-4000-8000-00000000000c"
+    def rows(*spec, retired=(), at=None):      # (permanent id, current name, *old names), in the order the sessions were made; `at`: when the retired ones were
+        out = {i: {"id": i, "name": n, "aliases": list(old), "state": "retired" if i in retired else "live", "created": f"2026-01-0{k}T00:00:00Z", **({"retired_at": at} if at and i in retired else {})}
+               for k, (i, n, *old) in enumerate(spec, 1)}
+        REG.write_text(json.dumps({"schema": 1, "machine": "a", "sessions": out}), encoding="utf-8"); _sr.reset()
+    def fresh():
+        ks.revoke("team-bot"); rows((FIRST, "team-bot")); k = ks.issue("team-bot"); return k, ks.stamp(ks.entry_for_key(k))
+    def dead(k, stamp): return ak.sign_in(k) is None and not ak.still_signed_in("team-bot", stamp) and ks.agent_for_key(k) is None
+    def live(k, stamp): return ak.sign_in(k) is not None and ak.still_signed_in("team-bot", stamp)
+    for MODE in ("observe", "enforce"):
+        set_mode(MODE)
+        key, sid = fresh(); rows((FIRST, "front-2", "team-bot"), (SECOND, "team-bot")); n = n_of(ident.AGENT_REFUSED_EVENT)
+        check("taken: refused at sign-in", ak.sign_in(key) is None)
+        check("taken: the refusal line names the agent", [(r["actor"], r["reason"]) for r in lines(ident.AGENT_REFUSED_EVENT)[n:]] == [("team-bot", "key-unknown")], lines(ident.AGENT_REFUSED_EVENT)[n:])
+        rows((FIRST, "front-2", "team-bot"), (SECOND, "other-2", "team-bot"))
+        check("taken then freed: still refused", dead(key, sid))
+        rows((FIRST, "team-bot"), (SECOND, "other-2"))
+        check("taken then given back, the registry's old names dropped: still refused", dead(key, sid))
+        key, sid = fresh(); rows((FIRST, "front-2", "team-bot"), (SECOND, "other-2", "team-bot"))
+        check("taken and freed with no use of the key in between: refused", dead(key, sid))
+        key, sid = fresh(); rows((FIRST, "team-bot"), (SECOND, "team-bot"))
+        check("a second live session takes the same name: the key issued before it is refused", dead(key, sid))
+        new = ks.issue("team-bot"); new_sid = ks.stamp(ks.entry_for_key(new))
+        check("a key issued while two sessions share the name is the newer session's, and the only one", (ks.entry_for_key(new) or {}).get("session") == SECOND and live(new, new_sid) and dead(key, sid), ks.entry_for_key(new))
+        rows((FIRST, "front-2", "team-bot"), (SECOND, "other-2", "team-bot"))
+        check("and it follows that session through a rename", live(new, new_sid))
+        rows((FIRST, "front-2", "team-bot"), (SECOND, "other-2", "team-bot"), (THIRD, "team-bot"))
+        check("until a later session takes the name", dead(new, new_sid))
+        key, sid = fresh(); rows((FIRST, "team-bot-9", "team-bot"))
+        check("the session renamed, no one else on the name: the key works", live(key, sid))
+        rows((FIRST, "team-bot", "team-bot-9"))
+        check("renamed back: the key works", live(key, sid))
+        rows((SECOND, "other-2", "team-bot"), (FIRST, "team-bot")); ks.revoke("team-bot"); key = ks.issue("team-bot"); sid = ks.stamp(ks.entry_for_key(key))
+        rows((SECOND, "other-2", "team-bot"), (FIRST, "team-bot-9", "team-bot"))
+        check("a session that had the name before the key was issued stops nothing", live(key, sid))
+        rows((SECOND, "team-bot", "other-2"), (FIRST, "team-bot-9", "team-bot"))
+        check("until it takes the name again", dead(key, sid))
+        # a retired session that still shows the name (the usual state once a name is used again) comes back
+        def reused():
+            ks.revoke("team-bot"); rows((FIRST, "team-bot"), (SECOND, "team-bot"), retired=(FIRST,)); k = ks.issue("team-bot"); return k, ks.stamp(ks.entry_for_key(k))
+        key, sid = reused()
+        check("a retired session still showing the name stops nothing", live(key, sid))
+        rows((FIRST, "team-bot"), (SECOND, "other-2", "team-bot"))
+        check("it is revived under the name after the key's session left it: refused", dead(key, sid))
+        key, sid = reused(); rows((FIRST, "team-bot"), (SECOND, "team-bot"))
+        check("it is revived beside the key's session: refused", dead(key, sid))
+        # a second live session there at issue: once the key's own session leaves the name, the name is the other's
+        ks.revoke("team-bot"); rows((FIRST, "team-bot"), (SECOND, "team-bot")); key = ks.issue("team-bot"); sid = ks.stamp(ks.entry_for_key(key))
+        rows((FIRST, "team-bot"), (SECOND, "other-2", "team-bot"))
+        check("the key's session leaves the name to the one that shared it: refused", dead(key, sid))
+        # an entry written before `others` was kept (a key already issued): it goes on as it did
+        def old_entry(spec, **kw):
+            ks.revoke("team-bot"); rows(*spec, **kw); k = ks.issue("team-bot"); doc = json.loads((T / "state" / ks.FILE).read_text(encoding="utf-8"))
+            doc["keys"]["team-bot"].pop("others", None); (T / "state" / ks.FILE).write_text(json.dumps(doc), encoding="utf-8")
+            return k, ks.stamp(ks.entry_for_key(k))
+        key, sid = old_entry(((FIRST, "team-bot"), (SECOND, "team-bot"), (THIRD, "third-2", "team-bot")), retired=(FIRST,))
+        check("an entry with no list of others, on a name others had before: the key works", live(key, sid))
+        rows((SECOND, "other-2", "team-bot"), (THIRD, "team-bot"))
+        check("and once another session has the name it is refused", dead(key, sid))
+        rows((SECOND, "team-bot"))
+        check("and stays refused", dead(key, sid))
+        # a key issued ahead of the registry: not judged until the registry holds its session, then by the same rule
+        def ahead_of():
+            ks.revoke("team-bot"); rows((FIRST, "team-bot")); k = ks.issue("team-bot", session=SECOND); return k, ks.stamp(ks.entry_for_key(k))
+        key, sid = ahead_of()
+        check("ahead of the registry, beside the earlier holder: the key works", live(key, sid))
+        rows((FIRST, "team-bot"), (SECOND, "team-bot"), retired=(FIRST,))
+        check("and once its session is published: the key works", live(key, sid))
+        key, sid = ahead_of(); rows((FIRST, "team-bot"), (THIRD, "team-bot"))
+        check("another session takes the name before the key's session is published: the key still works", live(key, sid))
+        rows((FIRST, "team-bot"), (THIRD, "other-2", "team-bot"), (SECOND, "team-bot"), retired=(FIRST,))
+        check("once published, the takeover is seen: refused", dead(key, sid))
+        rows((SECOND, "team-bot"))
+        check("and stays refused", dead(key, sid))
+        rows((FIRST, "team-bot"))
+        check("and stays refused when the registry no longer holds its session", dead(key, sid))
+        ks.revoke("team-bot"); rows(); key = ks.issue("team-bot", session=SECOND); sid = ks.stamp(ks.entry_for_key(key))
+        rows((FIRST, "team-bot"), (SECOND, "team-bot"), retired=(FIRST,), at="2026-01-01T00:00:00Z")
+        check("an earlier holder, retired before the issue and published late, stops nothing", live(key, sid))
+        ks.revoke("team-bot"); rows(); key = ks.issue("team-bot", session=SECOND); sid = ks.stamp(ks.entry_for_key(key))
+        rows((THIRD, "team-bot"), (SECOND, "team-bot"), retired=(THIRD,), at="2099-01-01T00:00:00Z")
+        check("a session that had the name and was retired after the issue: refused", dead(key, sid))
+        # the earlier session was still shown live at issue, so it counts as sharing the name
+        here, gone = ((FIRST, "team-bot"), (SECOND, "team-bot")), ((FIRST, "other-2", "team-bot"), (SECOND, "team-bot"))
+        key, sid = ahead_of(); rows(*gone)
+        live(key, sid); rows(*here)
+        check("it comes back beside the key's session: the key works", live(key, sid))
+        key, sid = ahead_of(); rows((FIRST, "team-bot"), (SECOND, "other-2", "team-bot"))
+        check("it has the name alone and the key is used: refused", dead(key, sid))
+        rows(*gone)
+        check("and stays refused", dead(key, sid))
+        key, sid = ahead_of(); rows((FIRST, "team-bot"), (SECOND, "other-2", "team-bot")); rows(*gone)
+        check("it takes and frees the name with no use in between: the key works", live(key, sid))
+        rows(*here, (THIRD, "team-bot"))
+        check("a third session takes the name: refused", dead(key, sid))
+        rows(*gone)
+        check("for good", dead(key, sid))
+        # the key's session is published, but the registry is behind on its name or state: refused until it catches up, never for good
+        def behind(of, *spec, **kw):
+            ks.revoke("team-bot"); rows(*spec, **kw); k = ks.issue("team-bot", session=of); return k, ks.stamp(ks.entry_for_key(k) or ks._load()["team-bot"])
+        def stored(): return ks._load()["team-bot"]
+        key, sid = behind(SECOND, (FIRST, "team-bot"), (SECOND, "other-2"))      # FIRST retired and SECOND renamed to the name, neither published
+        check("renamed to the name, registry behind: refused meanwhile", dead(key, sid))
+        check("and nothing permanent is written", "stopped" not in stored(), sorted(stored()))
+        rows((FIRST, "team-bot"), (SECOND, "other-2"), retired=(FIRST,))
+        check("only the retirement published: refused meanwhile", dead(key, sid) and "stopped" not in stored())
+        rows((FIRST, "team-bot"), (SECOND, "team-bot", "other-2"), retired=(FIRST,))
+        check("renamed to the name, registry caught up: the key works", live(key, sid))
+        key, sid = behind(FIRST, (FIRST, "team-bot"), (SECOND, "team-bot"), retired=(FIRST,))      # SECOND retired and FIRST revived, not published
+        check("revived under the name, registry behind: refused meanwhile", dead(key, sid) and "stopped" not in stored())
+        rows((FIRST, "team-bot"), (SECOND, "team-bot"), retired=(SECOND,))
+        check("revived under the name, registry caught up: the key works", live(key, sid))
+        rows((FIRST, "other-2", "team-bot"), (SECOND, "team-bot"))
+        check("once its session was seen under the name, a takeover is for good", dead(key, sid) and "stopped" in stored())
+        rows((FIRST, "team-bot"), (SECOND, "other-2", "team-bot"))
+        check("and stays refused when its session has the name again", dead(key, sid))
+        # a session that really left: its row never shows the name, so the key never comes back
+        key, sid = behind(SECOND, (FIRST, "team-bot"), (SECOND, "other-2"))
+        check("never shown under the name, another session has it: refused", dead(key, sid))
+        for what, gone in (("renamed away", ()), ("retired", (SECOND,))):
+            rows((FIRST, "front-2", "team-bot"), (SECOND, "other-2"), retired=gone)
+            check(f"the name freed, the key's session {what}: still refused", dead(key, sid))
+        rows((SECOND, "other-2"))
+        check("the other session gone from the registry: still refused", dead(key, sid))
+        rows((FIRST, "front-2", "team-bot"), (THIRD, "third-2", "team-bot"), (SECOND, "team-bot", "other-2"))
+        check("its session shown under the name after a later one had it: refused for good", dead(key, sid) and "stopped" in stored())
+        ks.revoke("team-bot")
+    # no state of three sessions is let through that the name lookup alone would refuse, and an entry with no list of others is judged by that lookup alone
+    looks = [None] + [(n, al, state) for n, al in (("team-bot", []), ("x", ["team-bot"]), ("x", [])) for state in ("live", "retired")]
+    ids, weaker, differs = (FIRST, SECOND, THIRD), [], []
+    for combo in itertools.product(looks, repeat=3):
+        out = {i: {"id": i, "name": c[0], "aliases": c[1], "state": c[2]} for i, c in zip(ids, combo) if c}
+        REG.write_text(json.dumps({"schema": 1, "machine": "a", "sessions": out}), encoding="utf-8"); _sr.reset()
+        lookup = _sr.is_perm_id(SECOND) and _sr.resolve("team-bot") not in (None, SECOND)      # judged once the registry holds the key's session
+        old = {"agent": "team-bot", "session": SECOND, "sha256": ""}
+        if ks._taken(old) != lookup: differs.append(combo)
+        if lookup and not all(ks._taken({**old, "others": {i: v for i in (FIRST, THIRD)}}) for v in (True, False)): weaker.append(combo)
+    check("every state the name lookup refuses is refused", not weaker, weaker[:2])
+    check("an entry with no list of others is judged as the name lookup judges it", not differs, differs[:2])
 finally:
     REG.unlink(); _sr.reset()
 MODE = ""
@@ -575,12 +715,12 @@ set_mode("enforce")
 
 # a check that raises refuses with a line, not silently
 def boom(*a): raise RuntimeError("x")
-real_entry, real_holds, n = ks.entry_for_key, ks.holds, n_of(ident.AGENT_REFUSED_EVENT)
-ks.entry_for_key = ks.holds = boom
+real_match, real_holds, n = ks.match_key, ks.holds, n_of(ident.AGENT_REFUSED_EVENT)
+ks.match_key = ks.holds = boom
 try:
     check("a check that raises signs nobody in", ak.sign_in(KEY) is None and not ak.still_signed_in("home-front", "1"))
 finally:
-    ks.entry_for_key, ks.holds = real_entry, real_holds
+    ks.match_key, ks.holds = real_match, real_holds
 check("and each is logged as check-failed", reasons(ident.AGENT_REFUSED_EVENT, n) == ["check-failed", "check-failed"], reasons(ident.AGENT_REFUSED_EVENT, n))
 
 # the sign-in service's own log: nothing made from a key
