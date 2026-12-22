@@ -357,8 +357,9 @@ def _start_background() -> list[str]:
     _runners.PERSIST = True             # the last runners snapshot is kept in a file under the state dir, and taken back here: the Runners pages draw it at once after a restart
     _runners.restore()
     _hosted.LIVE = True                 # the Runners page's GitHub-hosted section reads GitHub (hosted.py); never at import, so a test that renders the page makes no call
-    _runners.AUTOSTART = True           # the side panel's Runners section may start its one background rebuild (runners.peek; [runners] panel = false stops it); never at import, so a test that renders the board makes no GitHub call
-    _runners.ON_CHANGE = _publish_if_idle   # …and when that rebuild ends with other counts, the debounced publish (5 s) refreshes the home that is kept (False while a publish is running: runners.py asks again every 10 s for 2 min); one per panel_refresh_s
+    _runners.AUTOSTART = True           # the CI runners' schedule reads GitHub (runners.loop); a page view reads nothing. Never at import, so a test that renders the board makes no GitHub call
+    _runners.ON_CHANGE = _publish_if_idle   # …and when a rebuild ends with other counts, the debounced publish (5 s) refreshes the home that is kept (False while a publish is running: runners.py asks again every 10 s for 2 min); one per panel_refresh_s
+    threading.Thread(target=_runners.loop, name="runners-schedule", daemon=True).start()
     threading.Thread(target=_search.loop, daemon=True).start()      # step 3: the search index's first build and its passes after a save, in a thread of its own
     threading.Thread(target=_gh.worker_loop, daemon=True).start()   # the GitHub mirror's worker; it idles while [github] sync is off (the default), so a reload can turn the mirror on
     threading.Thread(target=_gh.comments_loop, daemon=True).start() # phase 3: the reader of the owner's comments on the issues, beside the worker; idles the same way

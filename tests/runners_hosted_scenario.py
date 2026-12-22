@@ -168,6 +168,10 @@ def settle(limit=10):
             if R._SERVE["thread"] is None and R._CACHE.get("snap") is not None: return True
         time.sleep(0.01)
     return False
+import threading
+def hosted_settle(limit=10):
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < limit and any(t.name == "runners-hosted" and t.is_alive() for t in threading.enumerate()): time.sleep(0.01)
 def paths_ok(): return all(re.match(r"/(repos|orgs|organizations)/", c) for c in CALLS)
 for ro in (False, True):
     fresh(); R.reset(); _ro._reload_for_test(ro)
@@ -177,7 +181,9 @@ for ro in (False, True):
                 r = c.get("/runners"); j = c.get("/runners.json")
                 check("the page (standby copy, read-only): refused (503), and not one GitHub call made", r.status_code == 503 and j.status_code == 503 and not CALLS, (r.status_code, j.status_code, CALLS))
                 continue
-            c.get("/runners"); settle(); r = c.get("/runners"); live_page = r.text
+            c.get("/runners"); c.get("/runners.json")
+            check("…a view reads nothing from GitHub", not CALLS, CALLS)
+            R.tick(); settle(); hosted_settle(); r = c.get("/runners"); live_page = r.text
             check(f"the page ({'standby copy, read-only' if ro else 'live'}): 200 with the GitHub-hosted row and both repos", r.status_code == 200 and '<tr class="rhrow">' in r.text and "stackshot: " in r.text and "salamander: " in r.text and "web-shard 7 of 8" in r.text, (r.status_code, r.text[-300:]))
             j = c.get("/runners.json").json()
             check(f"/runners.json ({'read-only' if ro else 'live'}): carries `hosted` per repo and the same row in `html`", set(j["hosted"]) == {"stackshot", "salamander"} and j["hosted"]["stackshot"]["limit"]["n"] == 20

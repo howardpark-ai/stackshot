@@ -290,6 +290,9 @@ def table_html(snap: dict[str, Any], now: float | None = None, token: Any = None
     swm = snap.get("switch") or {}
     out = [asof_html(snap, now)]
     for key, msg in snap["errors"].items():
+        if key == "held":
+            out.append(f'<p class="rhold rstale" role="status">{_e(_i18n.t("runners.held"))}</p>')
+            continue
         out.append(f'<p class="rerr" role="alert">{_e(msg) if key.startswith(("org:", "route:", "recent:")) else _i18n.t("runners.gh_error", msg=_e(msg))}</p>')
     out.append(jobs_note(snap, now))
     out.append(_cards(tally(snap)))
@@ -349,7 +352,7 @@ tr.isoff td{opacity:.6}#rn-body[data-stale]{opacity:.55}.rstale,.rstale-js{color
 """
 _JS = """<script>(function(){var box=document.getElementById('rn-body'),note=document.getElementById('rn-note'),res=document.getElementById('rn-result'),TZ=%s,last=+box.getAttribute('data-ts')||0,busy=false,quick=0,gone=false,shown=null;
 function hm(t){try{return new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:TZ}).format(new Date(t*1000))}catch(e){return new Date(t*1000).toTimeString().slice(0,5)}}
-function bad(why){box.setAttribute('data-stale','1');note.textContent=why==='login'?SST('js.runners.stale_login'):SST('js.runners.stale_since',{time:hm(last),tz:%s});note.className='rstale-js on'}
+function bad(why){if(why==='login'||!last||Date.now()/1000-last>600)box.setAttribute('data-stale','1');else box.removeAttribute('data-stale');note.textContent=why==='login'?SST('js.runners.stale_login'):SST('js.runners.stale_since',{time:hm(last),tz:%s});note.className='rstale-js on'}
 function load(){if(busy||gone)return;busy=true;var ac=window.AbortController?new AbortController():null,tm=setTimeout(function(){if(ac)ac.abort();busy=false},15000);
 fetch('@RUNNERS_JSON@',{cache:'no-store',credentials:'same-origin',headers:{'Accept':'application/json'},signal:ac?ac.signal:undefined})
 .then(function(r){if(r.status===401)throw 'login';if(!r.ok)throw 'http';if((r.headers.get('content-type')||'').indexOf('json')<0)throw 'login';return r.json()})

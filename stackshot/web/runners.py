@@ -75,17 +75,18 @@ from stackshot.core import config as _cfg
 from stackshot.web import i18n as _i18n
 from stackshot.fleet import fleet as _fleet
 from stackshot.github import ghsync as _gh
+from stackshot.core import readonly as _ro
 from stackshot.core import ghbudget as _gb   # the hourly ledger of GitHub calls shared with the mirror and anchor-hub
 
 DEFAULTS: dict[str, Any] = {
     "owner": "",             # the GitHub owner of the repos below; "" = none set (a repo with no ID then reads "set [runners] owner"). no default holds a person's login
     "repos": [],             # the repos whose runners are read; an instance lists its own
     "boxes": [],             # the machine rows; shown in the Machines panel's order, one it does not list after those, in this order (any other machine a runner's labels name gets a row after these)
-    "cache_s": 25,
+    "cache_s": 120,          # the server reads the runners from GitHub once per this long, on its own schedule (tick); a page view reads nothing
     "owner_cache_s": 600,    # a repo's owner (user or organization) is kept this long: an owner change shows within this time
     "role_labels": [],       # more labels that name a role, not a machine (heavy, light and pool are built in), so they never become a machine row
-    "panel": True,          # false: the side panel never starts a background read (it still shows a snapshot the /runners page made)
-    "panel_refresh_s": 120,  # the side panel (peek) starts a background rebuild only when the snapshot is older than this; the /runners page keeps cache_s
+    "panel": True,          # false: the server starts no scheduled read on its own (tick), so the pages draw only what was saved; for a config that starts a test server
+    "panel_refresh_s": 120,  # the board is republished for new side-panel counts at most once per this long
     "local_box": "",         # the machine this server runs on: its CI switch is read from the files below; "" = none (every box then reads "switch not read")
     "state_dir": "~/.config/build-pool",   # where pool-mode.sh keeps its mode and hold files, on this box and (read over ssh) on every other box
     "mode_file": "",         # "" = <state_dir>/mode
@@ -103,7 +104,7 @@ DEFAULTS: dict[str, Any] = {
     "token_file": "",        # a file (~ allowed) holding the token for every GitHub read of this page; "" = the board's own token (ghsync.token()). Set it when the organization's runners belong to another GitHub App installation than the board's token (a user-installation token answers 403 on an org's runners): a token minted for the organization. A set file that is missing or empty is an error line, never a fall back
     "route_var": "",         # the name of a repo variable that says where the repo's heavy jobs run (a JSON list of runs-on labels, e.g. ["self-hosted","heavy"] or ["ubuntu-latest"]); "" = not read. Needs the token's repository permission "Variables: read"
     "recent_runs": 0,        # how many of each repo's latest workflow runs are read for the hosted-versus-local split and the queue wait of recent jobs (one call for the list, one per run); 0 = not read. Needs "Actions: read"
-    "recent_cache_s": 60,    # the route variable and the recent jobs are kept this long, apart from the runners (the page asks every 30 s; the variable and the runs change slower)
+    "recent_cache_s": 600,   # the route variable and the recent jobs are read once per this long, apart from the runners
     "switch_timeout_s": 90,  # one button press (pool-mode.sh, with its ssh calls and its GitHub listing) is stopped after this long
 }
 MAX_RUNS = 30            # in-progress runs looked at for a busy runner's job
@@ -201,7 +202,9 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_NoRedirect)
 _ETAGS: dict[str, tuple[str, Any]] = {}      # a GET path -> (its ETag, the answer): what _get sends back as If-None-Match; guarded by _ELOCK
 _ELOCK = threading.Lock()
-_ETAGS_MAX = 100
+_ETAGS_MAX = 200
+_EDIRTY = {"v": False}   # an ETag or a variable changed since the last save_state()
+HELD_WORDS = "GitHub reads are held by the hourly cap"      # how _get's refusal starts: what tells a hold from a failure
 
 
 def _open(req: urllib.request.Request, timeout: float) -> Any:
@@ -265,12 +268,13 @@ def _get(path: str, timeout: float = 8) -> Any:
         headers["If-None-Match"] = known[0]
     req = urllib.request.Request(_gh.api_url() + path, headers=headers)
     where = path.split("?", 1)[0]
+    who = _gb.current() or "runners"                   # hosted.py tags its own reads
     held = _gb.wait(_gb.READ, _gh.read_budget())              # the host's one hourly ledger of GitHub calls (ghbudget.py); the page shows the hold as an error and tries again on its next build
     if held > 0:
-        raise RunnersError(f"GitHub reads are held by the hourly cap ({_gh.read_budget()}); they resume in {_gb.held_words(held)}")
+        raise RunnersError(f"{HELD_WORDS} ({_gh.read_budget()}); they resume in {_gb.held_words(held)}")
     try:
         with _open_retry(req, timeout) as r:
-            _gb.note(_gb.READ)                                 # a 200 counts against the token
+            _gb.note(_gb.READ, caller=who)                     # a 200 counts against the token
             out = json.loads(r.read().decode("utf-8"))
             hdr = getattr(r, "headers", None)
             _gh.note_rate(hdr, getattr(r, "status", 200))
@@ -280,12 +284,13 @@ def _get(path: str, timeout: float = 8) -> Any:
                 _ETAGS[path] = (tag, copy.deepcopy(out))
                 while len(_ETAGS) > _ETAGS_MAX:
                     _ETAGS.pop(next(iter(_ETAGS)))
+                _EDIRTY["v"] = True
         return out
     except urllib.error.HTTPError as e:
         _gh.note_rate(e.headers, e.code)
         if e.code == 304 and known:                           # unchanged: free, and not in the ledger
             return copy.deepcopy(known[1])
-        _gb.note(_gb.READ)                                     # any other answer GitHub counted
+        _gb.note(_gb.READ, caller=who)                         # any other answer GitHub counted
         raise RunnersError(f"GitHub answered {e.code} for {where}", e.code) from None
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise RunnersError(f"GitHub not reachable for {where} ({e.__class__.__name__})") from None
@@ -814,8 +819,8 @@ def reset() -> None:
         _OWNER_FAIL.clear()
         _SIDE.clear()
         _VARS.clear()
+        _WAKE.clear()
         _VTH["thread"] = None
-        _PEEK["thread"] = None
         _SERVE["thread"] = None
         _SERVE["since"] = 0.0
         _PEEK["pub"] = None
@@ -830,12 +835,17 @@ def reset() -> None:
 
 
 def mark_dirty() -> None:
-    """The cached snapshot is out of date (a button press changed a switch): the next snapshot() and peek() rebuild at once instead of waiting out cache_s."""
+    """What is stored is out of date (a button press changed a switch): the schedule reads the runners, the route and the router variables again at once."""
     with _LOCK:
         _DIRTY["gen"] += 1
         c = _CACHE.get("snap")
         if c:
             _CACHE["snap"] = {**c, "dirty": True}
+        for key in [k for k in _SIDE if k[0] == "route"]:
+            _SIDE.pop(key)
+        for repo, (_, row) in list(_VARS.items()):
+            _VARS[repo] = (0.0, row)
+    _WAKE.set()
 
 
 def _at(c: dict[str, Any]) -> float:
@@ -890,13 +900,15 @@ def _read_route(repo: str, dl: float) -> dict[str, Any]:
 
 
 # ----------------------------------------------------------------------------- the router's four variables, read live
-# The runner router sets these repo variables; each viewer's request reads them (not the snapshot: that one lags by its cache_s and a rebuild), kept VARS_CACHE_S apart (at most 20 s) so many
-# viewers make one set of calls. Every read is its own try: a variable GitHub says is not there is "not set", any other failure is its error class, and neither stops the rest.
+# The runner router sets these repo variables. The server's schedule reads them (tick), once per VARS_CACHE_S and again after our own change (mark_dirty); a page view
+# draws what is stored. Every read is its own try: a variable GitHub says is not there is "not set", any other failure keeps the last good answer (its error class when
+# there is none), and neither stops the rest.
 ROUTER_VARS = ("HEAVY_RUNNER", "LIGHT_RUNNER", "QUEUE_RUNNER", "WEB_RUNNER")
-VARS_CACHE_S = 15.0
+VARS_CACHE_S = 600.0
 VARS_CALL_S = 4.0
 _VARS: dict[str, tuple[float, dict[str, Any]]] = {}      # repo → (when read, {variable: answer}); guarded by _VLOCK
-_VLOCK = threading.Lock()                                 # one reader at a time: a second viewer waits for the first one's answer instead of asking again
+_VLOCK = threading.Lock()                                 # one reader at a time
+_VTH: dict[str, Any] = {"thread": None}
 
 
 def _read_var(repo: str, var: str) -> dict[str, Any]:
@@ -916,7 +928,7 @@ def _read_var(repo: str, var: str) -> dict[str, Any]:
         if isinstance(e, RunnersError) and e.code == 404:
             return {"ok": True, "set": False}
         code = getattr(e, "code", None)
-        return {"ok": False, "error": f"HTTP {code}" if isinstance(e, RunnersError) and code else e.__class__.__name__}
+        return {"ok": False, "error": f"HTTP {code}" if isinstance(e, RunnersError) and code else e.__class__.__name__, "held": HELD_WORDS in str(e)}
 
 
 def vars_live() -> dict[str, dict[str, Any]]:
@@ -931,52 +943,53 @@ def vars_live() -> dict[str, dict[str, Any]]:
                 got = list(ex.map(lambda j: _read_var(*j), jobs))
             at = _now()
             for r in stale:
-                _VARS[r] = (at, {v: got[jobs.index((r, v))] for v in ROUTER_VARS})
-        return {r: _VARS[r][1] for r in repos}
-
-
-VARS_BLOCK_S = 60.0                                       # a page that finds the variables older than this waits (VARS_CALL_S at most) for the fresh read; a younger answer is drawn at once while a read runs
-_VTH: dict[str, Any] = {"thread": None}
+                old = _VARS[r][1] if r in _VARS else {}
+                row = {v: got[jobs.index((r, v))] for v in ROUTER_VARS}
+                row = {v: old[v] if not a["ok"] and old.get(v, {}).get("ok") else a for v, a in row.items()}
+                if not any(a.get("held") for a in row.values()):      # a hold with nothing good to keep stores nothing: the repo is read when the hold ends
+                    _VARS[r] = (at, row)
+                    _EDIRTY["v"] = True
+        return {r: _VARS[r][1] for r in repos if r in _VARS}
 
 
 def vars_view() -> dict[str, dict[str, Any]]:
-    """What a page draws: the answers of vars_live() when they are younger than VARS_CACHE_S; else one background read starts (one at a time) and the page takes the older answers at once when
-    they are under VARS_BLOCK_S old (the page asks again every 30 s), or waits for that read, VARS_CALL_S + 1 s at most, when they are older or there are none (a page opened after a quiet hour).
-    A repo no read finished for shows the error class Timeout."""
-    repos = _repos()
-    now = _now()
-    oldest = max([now - _VARS[r][0] if r in _VARS else float("inf") for r in repos] or [0.0])
-    th = None
-    if oldest >= VARS_CACHE_S:
-        with _LOCK:
-            th = _VTH["thread"]
-            if th is None or not th.is_alive():
-                th = threading.Thread(target=lambda: _quiet(vars_live), name="runners-vars", daemon=True)
-                _VTH["thread"] = th
-                try:
-                    th.start()
-                except Exception:  # noqa: BLE001  — no thread to be had: the older answers stand
-                    th = None
-        if th is not None and oldest >= VARS_BLOCK_S:
-            th.join(VARS_CALL_S + 1)
-    return {r: (_VARS[r][1] if r in _VARS else {v: {"ok": False, "error": "Timeout"} for v in ROUTER_VARS}) for r in repos}
+    """What a page draws: the stored answers, at once. A repo not read yet is left out."""
+    return {r: _VARS[r][1] for r in _repos() if r in _VARS}
 
 
-def _quiet(fn: Any) -> None:
+def _vars_run() -> None:
     try:
-        fn()
+        vars_live()
     except Exception:  # noqa: BLE001  — a background read that fails leaves the older answers
         pass
+    save_state()
+
+
+def _vars_if_due() -> None:
+    if all(r in _VARS and 0 <= _now() - _VARS[r][0] < VARS_CACHE_S for r in _repos()):
+        return
+    with _LOCK:
+        th = _VTH["thread"]
+        if th is None or not th.is_alive():
+            th = _VTH["thread"] = threading.Thread(target=_vars_run, name="runners-vars", daemon=True)
+            try:
+                th.start()
+            except Exception:  # noqa: BLE001  — no thread to be had: the next tick tries again
+                _VTH["thread"] = None
 
 
 def serve_live() -> dict[str, Any]:
-    """serve() plus `vars` (vars_view()): what the /runners page and its JSON draw."""
+    """serve() plus `vars` (vars_view()) and `hosted`: what the /runners page and its JSON draw."""
     out = serve()
     if enabled() and not out.get("pending"):
-        out["vars"] = vars_view()
+        live = vars_view()
+        if live:
+            out["vars"] = live
         from stackshot.web import hosted as _hosted      # the GitHub-hosted section (hosted.py): its own reads, its own cache
         if _hosted.LIVE and _hosted.enabled():
-            out["hosted"] = _hosted.view()
+            rows = _hosted.view()
+            if rows:
+                out["hosted"] = rows
     return out
 
 
@@ -1231,7 +1244,8 @@ def snapshot(force: bool = False) -> dict[str, Any]:
 def _keep_last(prev: dict[str, Any] | None, snap: dict[str, Any]) -> dict[str, Any]:
     """`snap` when it read something. When it read nothing (every list failed) and there is a previous snapshot with runners: that snapshot's runners, switches and time,
     with only the error line new (it says how old the runners shown are), and `checked` set so the next try waits cache_s as after any other build."""
-    if not prev or not prev.get("runners") or snap.get("runners") or not (snap.get("failed") or (snap.get("errors") or {}).get("all")):
+    held = any(HELD_WORDS in str(v) for v in (snap.get("errors") or {}).values())      # a cap spent part-way through a build: the whole last snapshot stands
+    if not prev or not prev.get("runners") or not (held or (not snap.get("runners") and (snap.get("failed") or (snap.get("errors") or {}).get("all")))):
         return snap
     say = "; ".join(str(v) for v in (snap.get("errors") or {}).values()) or "the runners could not be read"
     return {**{k: v for k, v in prev.items() if k != "dirty"}, "errors": {"all": f"{say} (showing the runners read {_dur(_now() - prev['ts'])} ago)"},
@@ -1244,25 +1258,21 @@ def _keep_last(prev: dict[str, Any] | None, snap: dict[str, Any]) -> dict[str, A
 # (one rebuild per cache_s at most, shared by every viewer, the side panel's peek included). The answer says honestly how old it is and whether a rebuild is running.
 PERSIST = False          # the last snapshot is kept in a file under the state dir across restarts only when this is on: server.py turns it on in __main__ (a test that builds a snapshot writes nothing)
 SNAP_FILE = "runners-snapshot.json"
+ETAG_FILE = "runners-etags.json"
 _SERVE: dict[str, Any] = {"thread": None, "since": 0.0}
-OVERRUN = 2.0            # a rebuild running longer than this many times build_s (the time one is given, 20 s) has overrun: the page then says it is not refreshed
+OLD_S = 600.0            # data older than this (or three times cache_s) is drawn dimmed, "not refreshed since"; younger data stays at full strength whatever the last read did
 _ROW_STATES = ("running", "idle", "offline")
 
 
-def _file() -> Any:
+def _file(name: str = SNAP_FILE) -> Any:
     try:
-        return _cfg.state(SNAP_FILE)
+        return _cfg.state(name)
     except Exception:  # noqa: BLE001  — no state dir configured: nothing is kept
         return None
 
 
-def _save(snap: dict[str, Any]) -> None:
-    """The snapshot to the file (a temp file in the same folder renamed over the old one, so a reader sees the old answer or the new one, never half a file). A snapshot of nothing
-    read (every list failed) is not kept: the last good one stays. Nothing here may break a build."""
-    p = _file()
-    if not PERSIST or p is None or (not snap.get("runners") and (snap.get("failed") or (snap.get("errors") or {}).get("all"))):
-        return
-    data = {"version": 1, **{k: snap[k] for k in ("ts", "errors", "failed", "runners", "switch", "route", "recent") if k in snap}}
+def _write(p: Any, data: dict[str, Any]) -> None:
+    """A temp file in the same folder renamed over the old one, so a reader sees the old answer or the new one, never half a file. Nothing here may break a build."""
     try:
         import tempfile
         p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -1283,6 +1293,42 @@ def _save(snap: dict[str, Any]) -> None:
         pass
 
 
+def _save(snap: dict[str, Any]) -> None:
+    """The snapshot to the file. A snapshot of nothing read (every list failed) is not kept: the last good one stays."""
+    p = _file()
+    if not PERSIST or p is None or (not snap.get("runners") and (snap.get("failed") or (snap.get("errors") or {}).get("all"))):
+        return
+    _write(p, {"version": 1, **{k: snap[k] for k in ("ts", "errors", "failed", "runners", "switch", "route", "recent") if k in snap}})
+
+
+def save_state() -> None:
+    """The ETags (with the answers a 304 stands for) and the router variables to their file, when they changed: a restart's first reads are then conditional."""
+    p = _file(ETAG_FILE)
+    if not PERSIST or p is None or not _EDIRTY["v"]:
+        return
+    _EDIRTY["v"] = False
+    with _ELOCK:
+        tags = {path: list(v) for path, v in _ETAGS.items()}
+    _write(p, {"version": 1, "etags": tags, "vars": {r: [at, row] for r, (at, row) in list(_VARS.items())}})
+
+
+def _restore_state() -> None:
+    p = _file(ETAG_FILE)
+    if p is None:
+        return
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+        tags = {str(k): (str(v[0]), v[1]) for k, v in d["etags"].items()}
+        kept = {str(r): (float(v[0]), {str(n): dict(a) for n, a in v[1].items()}) for r, v in d["vars"].items()}
+    except Exception:  # noqa: BLE001  — no file, or one that does not read: the next reads are full ones
+        return
+    with _ELOCK:
+        for k, v in tags.items():
+            _ETAGS.setdefault(k, v)
+    for r, v in kept.items():
+        _VARS.setdefault(r, v)
+
+
 def _valid(d: Any) -> bool:
     """A saved snapshot is used only when it has the shape the pages draw from (a file from another version, or damaged, is ignored)."""
     if not isinstance(d, dict) or d.get("version") != 1 or isinstance(d.get("ts"), bool) or not isinstance(d.get("ts"), (int, float)) or not 0 < d["ts"] <= _now() + 300:
@@ -1296,12 +1342,13 @@ def _valid(d: Any) -> bool:
                                         and (x.get("job") is None or (isinstance(x.get("job"), dict) and "started" in x["job"])) for x in rs)
 
 
-def restore() -> bool:
-    """Server start: take the saved snapshot as the last answer, when there is a usable one and none is cached yet. It is due by its own time, so the first request after a
-    restart is answered from it and starts the one rebuild when it is older than cache_s. True when a snapshot was taken."""
+def restore(newer: bool = False) -> bool:
+    """Server start: take the saved ETags, variables and snapshot back, when there is a usable one and none is cached yet. `newer` (a standby copy, which reads
+    nothing from GitHub itself) also takes a saved snapshot newer than the cached one. True when a snapshot was taken."""
     p = _file()
     if p is None or not enabled():
         return False
+    _restore_state()
     try:
         d = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -1309,7 +1356,8 @@ def restore() -> bool:
     if not _valid(d):
         return False
     with _LOCK:
-        if _CACHE.get("snap"):
+        have = _CACHE.get("snap")
+        if have and not (newer and float(d["ts"]) > float(have["ts"])):
             return False
         _CACHE["snap"] = {"ts": float(d["ts"]), "errors": d["errors"], "failed": d["failed"], "runners": d["runners"], "switch": d["switch"], "stale": False,
                           **{k: d[k] for k in ("route", "recent") if isinstance(d.get(k), dict)}}
@@ -1318,17 +1366,20 @@ def restore() -> bool:
 
 def _serve_run() -> None:
     try:
-        snapshot(force=True)
+        with _LOCK:
+            before = _CACHE.get("snap")
+        _notify(before, snapshot(force=True))
     except Exception:  # noqa: BLE001  — snapshot() guards itself; a thread must not die loudly
         pass
     finally:
+        save_state()
         with _LOCK:
             if _SERVE["thread"] is threading.current_thread():      # not a newer thread's, when this one was given up on
                 _SERVE["thread"] = None
 
 
 def _build_since_locked() -> float | None:
-    """When the rebuild in flight started (monotonic clock; the caller holds _LOCK): the older of this page's thread and the side panel's, neither one older than build_s + 30 s
+    """When the rebuild in flight started (monotonic clock; the caller holds _LOCK): the older of the schedule's thread and a snapshot() build, neither one older than build_s + 30 s
     (snapshot() gives those up: a stalled build does not block the rebuilds after it until a restart). None when no rebuild is in flight."""
     t = _SERVE["thread"]
     b = _CACHE.get("building")
@@ -1342,46 +1393,94 @@ def _build_since_locked() -> float | None:
 
 
 def _building_locked() -> bool:
-    """A rebuild is in flight (the caller holds _LOCK): this page's thread, or the side panel's."""
+    """A rebuild is in flight (the caller holds _LOCK)."""
     return _build_since_locked() is not None
 
 
-def serve() -> dict[str, Any]:
-    """The snapshot for a page, at once. A copy of the last one with `age_s`, `refreshing` (a rebuild is running) and `stale`, and `pending` with no runners when nothing was ever read
-    (the page draws a placeholder and asks again). When the snapshot is older than cache_s (or a button press marked it out of date) and no rebuild runs, starts one in a thread: at most
-    one, whoever asks. `stale` (the page dims the table and says "not refreshed since") means the numbers are not about to be replaced: the last rebuild read nothing, the running one
-    has overrun (longer than OVERRUN x build_s), or a rebuild was due and none could start. Age alone never makes it stale: a snapshot an idle page left behind is drawn at full
-    strength while its rebuild runs."""
-    if not enabled():                                   # no repo listed: nothing to read, so no thread and no GitHub call; the pages say the board does not use runners
-        return {"ts": _now(), "errors": {}, "failed": [], "runners": [], "switch": {}, "stale": False, "refreshing": False, "age_s": 0}
+def refresh_if_due() -> None:
+    """Start one rebuild in a thread when the snapshot is older than cache_s (or a change of ours marked it out of date) and none runs."""
     with _LOCK:
         c = _CACHE.get("snap")
         due = c is None or bool(c.get("dirty")) or _now() - _at(c) >= float(conf("cache_s"))
-        running = _building_locked()
-        if due and not running:
+        if due and not _building_locked():
             th = threading.Thread(target=_serve_run, name="runners-serve", daemon=True)
             _SERVE["thread"], _SERVE["since"] = th, _mono()
             try:
                 th.start()
-                running = True
-            except Exception:  # noqa: BLE001  — no thread to be had: the pages go on with the last snapshot
+            except Exception:  # noqa: BLE001  — no thread to be had: the next tick tries again
                 _SERVE["thread"] = None
-        since = _build_since_locked()
+
+
+def tick() -> None:
+    """Start whatever is due (the runners, the router variables, the hosted section). The server's schedule calls this; a page view never does, so GitHub is read
+    the same whether nobody or ten tabs watch."""
+    if not enabled() or not conf("panel"):              # no repo listed, or [runners] panel = false: nothing to read, so no thread and no GitHub call
+        return
+    refresh_if_due()
+    _vars_if_due()
+    from stackshot.web import hosted as _hosted
+    if _hosted.LIVE and _hosted.enabled():
+        _hosted.tick()
+
+
+def loop() -> None:
+    """The schedule's thread (server.py starts it): tick() every TICK_S, at once after mark_dirty()."""
+    while True:
+        if AUTOSTART:
+            try:
+                tick()
+            except Exception:  # noqa: BLE001  — the schedule must not die
+                pass
+        _WAKE.wait(TICK_S)
+        _WAKE.clear()
+
+
+def _plain_hold(out: dict[str, Any]) -> dict[str, Any]:
+    """A hold of the hourly cap is one error keyed "held" (the page says it in one line, in its language), not every read's long English."""
+    held = lambda v: HELD_WORDS in str(v)
+    errs = out.get("errors") or {}
+    hit = any(held(v) for v in errs.values())
+    for part in ("route", "recent"):
+        rows = out.get(part)
+        if rows and any(held(a.get("error")) for a in rows.values()):
+            hit = True
+            out[part] = {r: a for r, a in rows.items() if not held(a.get("error"))}
+    if hit:
+        out["errors"] = {**{k: v for k, v in errs.items() if not held(v)}, "held": HELD_WORDS}
+    return out
+
+
+def _follow() -> None:
+    """A standby copy reads nothing from GitHub: it draws what the live server saved."""
+    if _ro.is_read_only():
+        restore(newer=True)
+
+
+def serve() -> dict[str, Any]:
+    """The stored snapshot for a page, at once; never a read. A copy with `age_s`, `refreshing` (a rebuild is running) and `stale`, and `pending` with no runners when
+    nothing was ever read (the page draws a placeholder and asks again). `stale` (the page dims the table and says "not refreshed since") means the data is old:
+    over OLD_S, or three times cache_s when that is longer. A failed or held read does not by itself dim data a few minutes old."""
+    if not enabled():
+        return {"ts": _now(), "errors": {}, "failed": [], "runners": [], "switch": {}, "stale": False, "refreshing": False, "age_s": 0}
+    _follow()
+    with _LOCK:
+        c = _CACHE.get("snap")
+        running = _building_locked()
     if c is None:
         return {"ts": 0, "errors": {}, "failed": [], "runners": [], "switch": {}, "stale": False, "pending": True, "refreshing": running, "age_s": 0}
     age = max(0.0, _now() - c["ts"])
-    failed = bool((c.get("errors") or {}).get("all"))            # the last rebuild read nothing (every list failed): the numbers shown are older ones, kept
-    overrun = since is not None and _mono() - since > OVERRUN * float(conf("build_s"))
-    return {**c, "dirty": False, "age_s": int(age), "refreshing": running, "stale": failed or overrun or (due and not running)}
+    return _plain_hold({**c, "dirty": False, "age_s": int(age), "refreshing": running, "stale": age >= max(OLD_S, 3 * float(conf("cache_s")))})
 
 
 # ----------------------------------------------------------------------------- the side panel
-AUTOSTART = False        # peek() starts a background rebuild only when this is on: server.py turns it on in __main__ (never at import, so a test that renders the board makes no GitHub call)
-ON_CHANGE: Any = None    # called (no arguments) when a rebuild peek() started ends with different panel counts; returns True when a publish was scheduled, False when it could not be
+AUTOSTART = False        # the schedule (loop) reads GitHub only when this is on: server.py turns it on in __main__ (never at import, so a test that renders the board makes no GitHub call)
+TICK_S = 5.0
+_WAKE = threading.Event()
+ON_CHANGE: Any = None    # called (no arguments) when a scheduled rebuild ends with different panel counts; returns True when a publish was scheduled, False when it could not be
                          # (one is running and would not take it). server.py sets it to a wrapper of its debounced publish, so the static board page catches up
 RETRY_S = 10.0           # a request the hook turned down (False) is asked again this often…
 RETRY_MAX_S = 120.0      # …for this long, then given up quietly (the next publish, at most the idle interval away, draws the panel anyway)
-_PEEK: dict[str, Any] = {"thread": None, "pub": None, "retry": None}
+_PEEK: dict[str, Any] = {"pub": None, "retry": None}
 
 
 def _ask(t0: float) -> None:
@@ -1421,37 +1520,13 @@ def _notify(before: dict[str, Any] | None, after: dict[str, Any] | None) -> None
     _ask(_mono())
 
 
-def _peek_run(before: dict[str, Any] | None = None) -> None:
-    try:
-        after = snapshot()                              # the single flight: a build already running (the /runners page's) is not doubled; the result, errors included, is cached
-        _notify(before, after)
-    except Exception:  # noqa: BLE001  — snapshot() guards itself; a thread must not die loudly
-        pass
-    finally:
-        with _LOCK:
-            _PEEK["thread"] = None
-
-
 def peek() -> dict[str, Any] | None:
-    """The last snapshot, never built here: None when there is none yet. When it is missing or older than [runners] panel_refresh_s (not cache_s: that one is
-    the /runners page's), and AUTOSTART is on and [runners] panel is not false, starts at most one background rebuild (one peek thread at a time, and none while
-    snapshot() has a build in flight), so however many page views and renders there are, the panel causes at most one rebuild per panel_refresh_s. When that
-    rebuild ends with other counts, ON_CHANGE asks for a republish. Returns at once, whatever GitHub or ssh are doing. None, and no rebuild, when enabled() is False."""
+    """The stored snapshot for the side panel, never built here: None when there is none yet, or enabled() is False."""
     if not enabled():
-        return None                                     # off: no snapshot, no rebuild (the side panel draws no Runners section)
+        return None                                     # off: the side panel draws no Runners section
+    _follow()
     with _LOCK:
-        c = _CACHE.get("snap")
-        if c and not c.get("dirty") and _now() - _at(c) < float(conf("panel_refresh_s")):
-            return c
-        t = _PEEK["thread"]
-        if AUTOSTART and conf("panel") and (t is None or not t.is_alive()) and _CACHE.get("building") is None:
-            th = threading.Thread(target=_peek_run, args=(c,), name="runners-peek", daemon=True)
-            _PEEK["thread"] = th
-            try:
-                th.start()
-            except Exception:  # noqa: BLE001  — no thread to be had: the render goes on with the last snapshot
-                _PEEK["thread"] = None
-        return c
+        return _CACHE.get("snap")
 
 
 def label(repo: str) -> str:

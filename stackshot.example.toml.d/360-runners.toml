@@ -7,13 +7,11 @@ repos = []                                          # the repos whose runners ar
 boxes = []                                         # the machine rows (e.g. ["box-a", "box-b"]), shown in the Machines panel's order; one the Machines panel does not list goes after those, in this order; a runner's machine is read from its labels (the one that is not self-hosted/Linux/X64…, nor heavy/light/pool), so a machine not listed here gets a row of its own, after these
 role_labels = []                                    # labels besides heavy, light and pool that name a role, not a machine
 owner_cache_s = 600                                 # a repo's owner (user or organization) is kept this long: a repo moved to another owner, or an org, is followed within this time
-cache_s = 25                                        # the whole snapshot is kept this long in the server: many viewers make one set of GitHub calls. One thread rebuilds it;
-                                                    # a request that comes meanwhile gets the previous snapshot at once (marked "not refreshed since …" only when the last rebuild failed or one has overrun)
-panel = true                                        # false: the board's side panel never reads GitHub on its own (it shows a snapshot the /runners page made, else "not read yet"). A test config that
+cache_s = 120                                       # the server reads the runners from GitHub once per this long, on its own schedule, whether or not anyone watches; a page view reads
+                                                    # nothing and draws the last snapshot with the time it was read (dimmed only when over 10 minutes old)
+panel = true                                        # false: the server never reads GitHub on its own schedule (the pages then draw only what was saved). A test config that
                                                     # starts a server sets false
-panel_refresh_s = 120                               # the board's side panel (Runners section) reads the last snapshot and starts a background rebuild only when it is older than this;
-                                                    # it never waits on GitHub or ssh. The /runners page keeps cache_s above for its own requests.
-                                                    # When such a rebuild ends with other numbers the server republishes the board (the debounced publish), at most once per this
+panel_refresh_s = 120                               # when a read ends with other counts the server republishes the board (the debounced publish), at most once per this
 build_s = 20                                        # the whole rebuild (GitHub calls and the ssh reads) is given this long; past it a repo reads "out of time" and no more jobs are fetched
 call_s = 8                                          # one GitHub call at most this long (and never more than what is left of build_s)
 local_box = ""                                      # the box this server runs on (a name as in `boxes`): its CI switch is read from the files below; "" = none
@@ -32,7 +30,7 @@ switch = true                                       # false: this setup has no C
 route_var = ""                                      # a repository variable that says where the repo's heavy jobs run (a JSON list of runs-on labels, e.g. ["self-hosted","heavy"]); its value and change time are shown. "" = not read. Needs the token's "Variables: read"
 recent_runs = 0                                     # how many of each repo's latest runs the Recent jobs table reads (hosted versus local jobs, queue wait); 0 = not read, at most 20 are read. Needs "Actions: read"
 recent_s = 10                                       # the recent jobs of one repo are given this long on their own, apart from build_s; a run whose jobs do not answer in time is left out
-recent_cache_s = 60                                 # the variable and the recent jobs are kept this long apart from the runners
+recent_cache_s = 600                                # the variable and the recent jobs are kept this long apart from the runners
 hosted = true                                       # the GitHub-hosted section of the page: per repo the hosted jobs running and queued, the account's concurrent-job limit and the month's minutes (Actions: read; billing for the minutes, said "not readable" without it). false = not read
 # hosted_plan = ""                                 # the account's plan (free, pro, team, enterprise) for the limit when the token cannot read it from the organization; "" = read from GitHub
 [runners.labels]                                    # the side panel's Runners section: a card per machine, a line per repo, `<label> <active>/<online>`. repo -> the short label the line shows

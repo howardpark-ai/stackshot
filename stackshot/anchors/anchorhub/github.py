@@ -91,9 +91,16 @@ def run(hub: Hub):
     def paced():
         """Seconds until a catch-up may start another anchor (0 = it may): the ledger's count of the hour, the server's reads included, against CATCHUP_SHARE of the cap. Not the cap itself, so this wait is no failure."""
         return _gb.wait(_gb.READ, max(1, int(_gb.read_cap() * CATCHUP_SHARE)))
-    def counted(r):
+    def caller_of(path):
+        """The ledger tag of a read, by endpoint."""
+        p = path.split("?", 1)[0]
+        for tag, pat in (("hub_comments", r"/(comments|reviews)$"), ("hub_checks", r"/check-runs$|/git/commits/"), ("hub_release", r"/releases"), ("hub_notifications", r"^/?notifications"),
+                         ("hub_list", r"/issues$"), ("hub_issue", r"/issues/\d+$"), ("hub_pull", r"/pulls/\d+$")):
+            if re.search(pat, p): return tag
+        return "receivers"
+    def counted(r, path):
         """A `gh` call GitHub answered goes into the ledger; a call that never reached it (no network) does not."""
-        if r.returncode == 0 or not re.search(r"error connecting|could not resolve|timed? ?out|connection (refused|reset)", r.stderr or "", re.I): _gb.note(_gb.READ, caller="receivers")
+        if r.returncode == 0 or not re.search(r"error connecting|could not resolve|timed? ?out|connection (refused|reset)", r.stderr or "", re.I): _gb.note(_gb.READ, caller=caller_of(path))
     def gh(path, conditional=False, capped=True, tags=None, token=None):
         """`tags`: the ETags this read sends and updates (the poll's `etags` unless a caller keeps its own). `token`: read with this token instead of the one `gh` holds (it goes to the child's environment as GH_TOKEN,
         never to its arguments, and is struck from any error text)."""
@@ -106,12 +113,12 @@ def run(hub: Hub):
         if conditional:
             head, _, body = r.stdout.partition("\n\n")
             if head.startswith("HTTP/") and " 304" in head.split("\n")[0]: return None        # unchanged, free: not in the ledger
-            counted(r)
+            counted(r, path)
             for line in head.split("\n"):
                 if line.lower().startswith("etag:"): tags[path] = line.split(":", 1)[1].strip()
             if r.returncode: raise RuntimeError(scrub((r.stderr or head).strip(), token)[:120])
             return json.loads(body)
-        counted(r)
+        counted(r, path)
         if r.returncode: raise RuntimeError(scrub(r.stderr.strip(), token)[:120])
         return json.loads(r.stdout)
     def start_check():
