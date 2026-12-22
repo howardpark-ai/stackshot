@@ -1936,10 +1936,16 @@ bad = []
 for kind, (ev, ref, *_) in EVENTS.items():
     for hv, hi in ((False, False), (True, False), (False, True)):
         if hi and ev != "workflow_dispatch": continue   # the manual input exists on a manual run only
-        for jname, job, light in (("proof", prj, True), ("suites", uj, ev == "push" and ref == "refs/heads/main")):
-            want = UBU
-            have_pool = pool(job["runs-on"], ev, ref, hv, hi)
-            if have_pool != want: bad.append((jname, kind, hv, hi, have_pool, want))
+        have_pool = pool(prj["runs-on"], ev, ref, hv, hi)   # the proof job: hosted, whatever the event
+        if have_pool != UBU: bad.append(("proof", kind, hv, hi, have_pool, UBU))
+        # the other jobs on the required check's path: a merge-queue entry follows QUEUE_RUNNER (hosted while unset or empty), every other event is hosted whatever the variables say
+        for jname in ("changes", "fast-check", "suites"):
+            for qv, mg_want in ((None, [UBU]), ("", [UBU]), ('["self-hosted","queue"]', ["self-hosted", "queue"]), ('["ubuntu-latest"]', [UBU])):
+                for fork in ((False, True) if ev == "pull_request" else (False,)):
+                    want = mg_want if ev == "merge_group" else [UBU]
+                    have_pool = pool(y["jobs"][jname]["runs-on"], ev, ref, hv, hi, heavy_var='["self-hosted","heavy"]', light_var='["self-hosted","light"]', fork=fork, queue_var=qv)
+                    have_pool = [UBU] if have_pool == UBU else have_pool   # a plain `runs-on: ubuntu-latest` is the hosted runner too
+                    if have_pool != want: bad.append((jname, kind, qv, fork, have_pool, want))
         # the shards (`measure`) follow the repository variable HEAVY_RUNNER: hosted while it is unset or empty, the labels it holds otherwise, for every kind of event
         # ...except a merge-queue entry (merge_group): it follows QUEUE_RUNNER instead (checked below), whatever HEAVY_RUNNER and LIGHT_RUNNER say
         for var, want in ((None, [UBU]), ("", [UBU]), ('["self-hosted","heavy"]', [UBU] if ev == "merge_group" else HEAVY_SELF), ('["ubuntu-latest"]', [UBU])):
@@ -1959,7 +1965,7 @@ for kind, (ev, ref, *_) in EVENTS.items():
                 for jn, jj, kw in (("measure", mj, {"heavy_var": var}), ("shards", pj, {"light_var": var})):
                     fp = pool(jj["runs-on"], ev, ref, hv, hi, fork=True, queue_var='["self-hosted","queue"]', **kw)
                     if fp != [UBU]: bad.append((jn + " (fork)", kind, var, fp, [UBU]))
-check("tests.yml: the proof job and the `suites` job run on ubuntu-latest for every kind of event; the shards (`measure`) follow HEAVY_RUNNER and the shard plan LIGHT_RUNNER (ubuntu-latest while unset or empty, the runner named otherwise, and ubuntu-latest for a fork's pull request whatever it says), and a merge-queue entry follows QUEUE_RUNNER in both (the whole `runs-on` expression evaluated)",
+check("tests.yml: the proof job runs on ubuntu-latest for every kind of event; `changes`, `fast-check` and `suites` follow QUEUE_RUNNER for a merge-queue entry (ubuntu-latest while unset or empty) and run on ubuntu-latest for every other event; the shards (`measure`) follow HEAVY_RUNNER and the shard plan LIGHT_RUNNER (ubuntu-latest while unset or empty, the runner named otherwise, and ubuntu-latest for a fork's pull request whatever it says), and a merge-queue entry follows QUEUE_RUNNER in both (the whole `runs-on` expression evaluated)",
       not bad and len(EVENTS) == 9, bad[:3])
 # GitHub's native merge queue (merge_group): THE GATE. Its run is the full run, PLAIN, in shards, and its `suites` job (the check main requires) is never skipped; no map is made, saved or published in it
 MG, MAINPUSH, PROVEN = "a merge-queue entry", "a push to main", "a proven push to main"
