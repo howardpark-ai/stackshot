@@ -42,6 +42,7 @@ VERDICTS = ("DEFUNCT", "REWORD", "LIVE", "UNCLEAR")
 CACHE_DAYS = 7.0             # a verdict older than this is asked again
 CONFIRM_HOURS = _swc.CONFIRM_HOURS         # a closing board closes on a second DEFUNCT at least this long after the first
 MAX_CALLS = 10               # model calls one run makes at most ([stale_waits] max_calls)
+CAP_PER_HOUR = 30            # model calls an hour, for the whole board, across runs
 TIMEOUT = 120.0
 QUOTE_MIN = 8
 FAR_DAYS = 21.0              # a wait this far off, with every other step done, is a stage 1 signal
@@ -306,8 +307,23 @@ class Env:
 
 
 def _allow() -> bool:
-    from stackshot.service import premise_check as _pc
-    return _pc.allow_call()
+    """The hourly cap: -> whether one more call may be made now, and it is counted. The file is replaced whole; a window that is not this hour's starts again at zero."""
+    window = int(time.time() // 3600)
+    p = _cfg.state("stale-waits-calls.json")
+    n = 0
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+        if isinstance(d, dict) and d.get("window") == window and isinstance(d.get("n"), int) and not isinstance(d.get("n"), bool):
+            n = d["n"]
+    except (OSError, ValueError):
+        pass
+    if n >= CAP_PER_HOUR:
+        return False
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps({"window": window, "n": n + 1}), encoding="utf-8")
+    os.replace(tmp, p)
+    return True
 
 
 def _page_of(project: str) -> tuple[str, list[str], float | None]:

@@ -183,6 +183,14 @@ try:
     clear(); waiting(10, "[home] a", "home-front: Delete the cloud snapshot after the retention date"); j = Judge(ok("LIVE", "Delete the cloud snapshot after the retention date"))
     r = sw.run(sw.Env(page_of=lambda p: PAGE, call=j, send=lambda *a: (True, ""), allow=lambda: False, clock=lambda: now0))
     check("4 the hourly cap of the model calls stops the run, logged", r["calls"] == 0 and not j.packs and log()[-1]["verdict"] == "capped", log())
+    real_time, at = time.time, [now0]
+    time.time = lambda: at[0]
+    try:
+        allow = sw.Env().allow
+        got = [allow() for _ in range(31)]
+        at[0] = now0 + HOUR; again = allow()
+    finally: time.time = real_time
+    check("4 the real cap: 30 calls an hour, the 31st refused, the next hour starts again", got == [True] * 30 + [False] and again, (got, again))
     for n in ("stale-waits.jsonl", "stale-waits-cache.json"): (T / "state" / n).unlink(missing_ok=True)
     r = sw.run(env(j), dry=True)
     check("4 a dry run counts the calls it would make and makes none", not j.packs and r["calls"] == 1 and not (T / "state/stale-waits.jsonl").exists(), r)
