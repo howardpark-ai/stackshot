@@ -526,7 +526,7 @@ def cmd_setup(a: argparse.Namespace) -> int:
 
 # ---------------------------------------------------------------------------- board-create
 SIGNIN_NOTE = ("The new board's pages need a sign-in. Where several boards share one web address, the first board serves the sign-in, not the new one: a member of only the new board is refused there (403), "
-               "and a member of both is sent to sign in again by the new board, which does not accept the first board's session (each board has its own session key). "
+               "and a member of both never gets into the new board while the two boards' ui-session.key files differ (the new board rejects the first board's cookie each time). "
                "If the first board has [auth] ui_open = true, it starts no sign-in at all.")
 
 
