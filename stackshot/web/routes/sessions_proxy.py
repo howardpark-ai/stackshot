@@ -26,7 +26,8 @@ The terminal (`/sessions/tty/...`, `/sessions/terminal`) is passed on like any o
 With `chat_at_root = true` in `[sessions_proxy]` (off by default) the manager's page addresses live at the root of this address (ROOT_PAGE): `GET|HEAD` of `/chat`, `/s/<name>`, `/overview`, `/machines`, `/usage`, `/new`, `/side`, `/find`, `/harness`,
 `/board`, `/jobs`, `/jobs/<name>[/on/<machine>]` and `/lane/<id>` are passed on as the same path (same sign-in, owner check, key, `X-Forwarded-Prefix: /sessions`, query kept; `root_page`), and their old addresses under `/sessions/` answer a 301 to them
 (query kept; `/sessions/` itself to `/chat`, `search` to `/find`, `list` to `/overview`, `schedules` to `/jobs`). The terminal, the assets, the API and every other address under `/sessions/` are unchanged. A signed-in member who is no owner is sent from `/board`
-to `/`, and an owner's browser never draws the board home at `/`: it is sent to `/chat` or `/board` (`chat_first`). While it is on, every request passed on (pages, static, `/api/`, the event stream, uploads and the socket) also carries `X-Forwarded-Chat-Root: 1`, which is how
+to `/`, and an owner's browser does not draw the board home at `/`: it is sent to `/chat` or `/board` (`chat_first`). The board does not depend on the manager: when it cannot be reached, a `/board` page is a 302 to the board home at
+`/?...&chat=down` (CHAT_DOWN), which `chat_first` leaves alone. While it is on, every request passed on (pages, static, `/api/`, the event stream, uploads and the socket) also carries `X-Forwarded-Chat-Root: 1`, which is how
 the manager knows its pages are at the root; off, the header is never sent, and a value the browser sent is never passed on (it is not in FORWARD). Off, `/chat` and `/s/<name>` are the 302 to `/sessions/...` of routes/push_redirects.py, and every other of
 these addresses answers what the board's catch-all answers.
 
@@ -78,6 +79,8 @@ CHAT_ROOT_HEADER = "X-Forwarded-Chat-Root"      # sent as `1` on every request o
 # the manager's page addresses that live at the root of this address while chat_at_root is on (their first segments are reserved board names: core/board_names.py)
 ROOT_PAGE = re.compile(r"/(?:chat|overview|machines|usage|new|side|find|harness|board|jobs(?:/[^/]+(?:/on/[^/]+)?)?|s/[^/]+|lane/[^/]+)")
 _RENAMED = {"/": "/chat", "/search": "/find", "/list": "/overview", "/schedules": "/jobs"}      # a page under /sessions/ whose address at the root has another name
+CHAT_DOWN = "chat=down"      # in the board home's query: the manager did not answer `/board`, so this address draws the board and is never sent back there
+BOARD_CONNECT_SECONDS = 5.0      # the longest `/board` waits to connect before the board is drawn instead (a machine that is off refuses nothing, it only stays silent)
 
 
 class _Key:
@@ -151,13 +154,15 @@ async def chat_first(request: Request) -> Response | None:
     """While chat_at_root is on, the 302 that keeps the board home off this address (`/`) for an owner's browser, else None and the root answers as ever.
 
     `/` with no query, opened from outside, goes to `/chat`. Every other way to the board home (a link, back link or redirect on a page of this origin, or any query) goes to `/board`, the manager's page that shows
-    the board in a frame, with the query kept. Not moved: `?item=` and `?canvas=` (an item or a canvas, not the home; an answer's `sent` notice is the home), a frame or a script's fetch() (that frame is one), and anyone
+    the board in a frame, with the query kept. Not moved: CHAT_DOWN (the manager just failed to answer), `?item=` and `?canvas=` (an item or a canvas, not the home; an answer's `sent` notice is the home), a frame or a script's fetch() (that frame is one), and anyone
     who could not open `/chat`: not the owner, the read-only render cookie (it reads pages only), a standby copy, no usable key."""
     if not chat_at_root() or request.url.path != "/" or request.scope.get("board_own_address") or request.scope.get(_render.MARK) or _ro.is_read_only():
         return None
     if not (_signin._ui_is_navigation(request) and _signin._ui_opened_as_page(request)):
         return None
     query, names = request.url.query, request.query_params
+    if names.get("chat") == "down":
+        return None
     if query and "sent" not in names and ("item" in names or "canvas" in names):
         return None
     if query and request.headers.get("sec-fetch-dest") != "document":      # a client that does not say may be a frame, and a redirect there would load /board inside /board for ever
@@ -174,6 +179,15 @@ def _board_at(query: str) -> str:
     """The manager's `/board` address that loads `/?query` in its frame. It reads what follows its own `?` as a board address from that address's `?` on, with `%` written `%25` and read back. `view=board` is how
     its frame asks for the bare home."""
     return "/board" if query in ("", "view=board") else "/board??" + query.replace("%", "%25")
+
+
+def _board_without_manager(request: Request) -> Response | None:
+    """For a `/board` page the manager did not answer: the 302 to the board home it would have framed (`_board_at` read backwards), marked CHAT_DOWN. None for any other request. The home makes its own sign-in and board checks."""
+    if request.url.path != "/board" or not (_signin._ui_is_navigation(request) and _signin._ui_opened_as_page(request)):
+        return None
+    query = request.url.query
+    query = query[1:].replace("%25", "%") + "&" if query.startswith("?") else ""
+    return RedirectResponse("/?" + query + CHAT_DOWN, status_code=302, headers=_NO_STORE)
 
 
 def _upstream_path(request: HTTPConnection, prefix: str = PREFIX) -> str | None:
@@ -337,7 +351,8 @@ async def _pass_on(request: Request, s: _conf.Settings, who: str, path: str) -> 
     import httpx2 as httpx      # installed with the `server` extra, as the front door needs it
     url = s.url + path + (("?" + request.url.query) if request.url.query else "")
     streaming = path.rstrip("/").endswith("/stream")      # a live stream has no read limit; every other call has the configured one
-    timeout = httpx.Timeout(s.timeout_seconds, read=None if streaming else s.timeout_seconds)
+    connect = min(s.timeout_seconds, BOARD_CONNECT_SECONDS) if request.url.path == "/board" else s.timeout_seconds
+    timeout = httpx.Timeout(s.timeout_seconds, connect=connect, read=None if streaming else s.timeout_seconds)
     client = httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=timeout, verify=_ssl_context(os.environ.get("SSL_CERT_FILE", "")))
     try:
         req = client.build_request(request.method, url, headers=_forward_headers(request, s, who, key), content=body or None, extensions={"sni_hostname": s.host})
@@ -345,7 +360,7 @@ async def _pass_on(request: Request, s: _conf.Settings, who: str, path: str) -> 
     except Exception as e:  # noqa: BLE001  (a connection, certificate or timeout failure: one sentence, the class only)
         await client.aclose()
         print(f"sessions_proxy: the sessions manager did not answer ({e.__class__.__name__})", file=sys.stderr, flush=True)
-        return _text(502, "the sessions manager did not answer")
+        return _board_without_manager(request) or _text(502, "the sessions manager did not answer")
 
     async def chunks():
         try:
