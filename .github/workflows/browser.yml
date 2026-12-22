@@ -116,6 +116,10 @@ jobs:
         env:
           ALL_BOARDS_SHOTS: ${{ runner.temp }}/browser-shots/all-boards
         run: tests/run-suite all_boards_check
+      - name: the all-boards view while a board cannot be reached (tests/down_board_check.py)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.plan.outputs.all_boards == 'true' }}
+        timeout-minutes: 15
+        run: tests/run-suite down_board_check
       - name: the answer frame (tests/answer_frame_check.py)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.plan.outputs.answer_frame == 'true' }}
         timeout-minutes: 15
