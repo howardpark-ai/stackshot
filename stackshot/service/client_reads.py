@@ -128,6 +128,8 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
         return _client_roster()
     if what == "projects-record":       # the project record alone, the value `state-files` carries as `projects` (client.py get projects-record)
         return _client_projects_record()
+    if what == "project-fields":        # `projects fields` for a box whose server is elsewhere (client.py get project-fields)
+        return _client_project_fields(params)
     if what == "state-files":           # the files a box that does not run the server reads from its own state folder; the puller of such a box keeps copies (puller 12, [client] mirror_server_state)
         return _state_files()
     if what == "rules":
@@ -224,7 +226,7 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
             return 200, "application/json", json.dumps(_request_item.listing(int(hours), _words.Words(locale)), ensure_ascii=False)
     if what == "for-you":               # the For you list: {"generated", "rows": newest first}
         return 200, "application/json", json.dumps(_words.localize_for_you(_fy.payload(), _words.Words(locale)), ensure_ascii=False)
-    return 404, "text/plain", NO_SUCH_READ + ": registry | rules | brief | requests[?done_hours=<n>][&locale=<en|ko>] | project?key=<id | page key | slug> (an archived project's answer says archived: true, archive, live_on, live_on_unread) | projects?scope=<" + "|".join([*_prj.scopes(), "all"]) + r">[&q=<text>] | agent-name?key=<project>&names=<a,b,c> | page-ts?key=<page key or project id> | items?key=<session>[&locale=<en|ko>] | involved?key=<session>[&locale=<en|ko>] | item-facts?key=<session>&ids=<id,…> | asks-named?key=<session>&since=<epoch> | item-record?key=<item id> | search?q=<words>[&limit=<n>][&locale=<en|ko>] | open-records?key=<session> | anchors-record | projects-record | roster | answer?key=<item id>[&locale=<en|ko>] | notice?key=<notice id> | holds[?locale=<en|ko>] | inbox-holds[?key=<key>] | inbox-waiting?key=<name[,id]> | for-you[?locale=<en|ko>] | your-move[?locale=<en|ko>] | test-items | whoami | config | roles | state-files"
+    return 404, "text/plain", NO_SUCH_READ + ": registry | rules | brief | requests[?done_hours=<n>][&locale=<en|ko>] | project?key=<id | page key | slug> (an archived project's answer says archived: true, archive, live_on, live_on_unread) | projects?scope=<" + "|".join([*_prj.scopes(), "all"]) + r">[&q=<text>] | agent-name?key=<project>&names=<a,b,c> | page-ts?key=<page key or project id> | items?key=<session>[&locale=<en|ko>] | involved?key=<session>[&locale=<en|ko>] | item-facts?key=<session>&ids=<id,…> | asks-named?key=<session>&since=<epoch> | item-record?key=<item id> | search?q=<words>[&limit=<n>][&locale=<en|ko>] | open-records?key=<session> | anchors-record | projects-record | project-fields?key=<project>|all=1 | roster | answer?key=<item id>[&locale=<en|ko>] | notice?key=<notice id> | holds[?locale=<en|ko>] | inbox-holds[?key=<key>] | inbox-waiting?key=<name[,id]> | for-you[?locale=<en|ko>] | your-move[?locale=<en|ko>] | test-items | whoami | config | roles | state-files"
 
 
 def _json_file(path: Any) -> Any:
@@ -247,6 +249,14 @@ def _client_projects_record() -> tuple[int, str, str]:
     if not isinstance(rec, dict):
         return 503, "text/plain", f"the project record {_UNREADABLE}"
     return 200, "application/json", json.dumps(rec, ensure_ascii=False)
+
+
+def _client_project_fields(params: dict[str, str]) -> tuple[int, str, str]:
+    """`project-fields?key=<project>` or `?all=1`: what `stackshot projects fields <project> | --all` prints on the server box, for the command on another box. 404 no such project, 503 the registry or the record does not read."""
+    code, out = _prj.read_fields(None if params.get("all") else str(params.get("key") or ""))
+    if code:
+        return (404 if code == 1 else 503), "text/plain", str(out)
+    return 200, "application/json", json.dumps(out, ensure_ascii=False, sort_keys=True)
 
 
 def _client_roster() -> tuple[int, str, str]:

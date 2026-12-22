@@ -125,6 +125,7 @@ from starlette.testclient import TestClient
 import uvicorn
 
 from stackshot.web import server, all_boards as _ab, all_boards_view as _view, home_rows as _rows, i18n as _i18n, publish as _web_publish
+from stackshot.web.answers import _answer_token
 from stackshot.core import behind_door_members as _dm, frontdoor_identity as _ident
 from stackshot.service import store as _svcstore, writes as _writes
 from stackshot.model.ids import _ITEM_KEY
@@ -1106,6 +1107,81 @@ try:
             check("the board's own route: `lang=ko` draws in Korean, no language or a code it has no catalog for in English", MK(_i18n.EN["home.confirm"]) in kd and ">Confirm<" in ed and ">Confirm<" in bd and "[x:" not in ed + bd, (kd[:100], ed[:100]))
         finally:
             _cfg.CFG.get("ui", {}).pop("locale_dir", None); _i18n._WARNED.clear(); _i18n._LOADED.clear(); _ab.clear(); _rows.clear()
+
+        # ============================================================ an answer while the lists are being read (web/all_boards.py drop)
+        LIST = {"Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "cors"}      # the page's own fetch of the lists
+        asks = lambda t, gid: f'action="/items/{gid}/answer"' in t      # the row of `gid` with its answer form
+        _ab.clear()
+        drawn_, go_, real_draw, limit_, got_ = threading.Event(), threading.Event(), _rows._draw, _ab.TIMEOUT_SECONDS, []
+
+        def held_draw(*a):
+            out = real_draw(*a)
+            if not drawn_.is_set():
+                drawn_.set(); go_.wait(20)
+            return out
+
+        c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE[ADA])
+        _rows._draw, _ab.TIMEOUT_SECONDS = held_draw, 30
+        try:
+            listing = threading.Thread(target=lambda: got_.append(c.get("/", headers=LIST).text), daemon=True); listing.start()
+            check("the list request reaches the server and reads the rows before the answer", drawn_.wait(20))
+            sent = c.post("/items/a3/answer", data={"act": "answer", "text": "yes, do it", "token": _answer_token(ADA, "a3")}, headers={"Origin": BOARD, "Accept": "application/json"})
+            check("an answer while that read is under way is recorded", sent.status_code == 200 and sent.json().get("sent") != "empty", (sent.status_code, sent.text[:200]))
+        finally:
+            go_.set(); listing.join(20); _rows._draw, _ab.TIMEOUT_SECONDS = real_draw, limit_
+        check("... the read begun before it holds the row as it was", bool(got_) and asks(got_[0], "a3"), len(got_))
+        after = req("/", ADA, headers=LIST).text
+        check("... the next read is made anew: the answered row takes no second answer", not asks(after, "a3") and asks(after, "a2"), (asks(after, "a3"), asks(after, "a2")))
+        # another board records its own answer, which this server does not see: the page that sent it asks past the kept read
+        barn_was = DATA["barn"]
+        _ab.clear(); check("barn's row is read and kept", "barn decision" in req("/", ADA, headers=LIST).text)
+        DATA["barn"] = lambda: as_board("barn", subject="barn answered")
+        try:
+            check("... a plain read within the cache's seconds asks barn nothing", "barn answered" not in req("/", ADA, headers=LIST).text)
+            check("... a read by a page that has sent an answer asks barn again", "barn answered" in req("/", ADA, headers={**LIST, "X-Stackshot-Fresh": "1"}).text)
+        finally:
+            DATA["barn"] = barn_was; _ab.clear()
+
+        # ============================================================ what the page costs: built off the event loop, and what every row asks for is read once
+        from stackshot.core import members as _members
+        from stackshot.web.routes import my_boards as _mb
+        req("/", ADA)      # the boards' rows are kept now, so the next load asks no stand-in (which would draw its rows in this process and count here)
+        on_loop, inputs_, in_page, in_draw, owns = [], [], [], [], []
+        real_body, real_inputs, real_page, real_own = _view.body, _members._inputs, _mb.page, _mb._own
+
+        def body_(*a, **kw):
+            try:
+                asyncio.get_running_loop(); on_loop.append(True)
+            except RuntimeError:
+                on_loop.append(False)
+            return real_body(*a, **kw)
+
+        def counted(into, fn):
+            def run(*a, **kw):
+                before = len(inputs_)
+                out = fn(*a, **kw)
+                into.append(len(inputs_) - before)
+                return out
+            return run
+
+        _view.body, _mb.page = body_, counted(in_page, real_page)
+        _members._inputs = lambda *a: (inputs_.append(1), real_inputs(*a))[1]
+        _mb._own = lambda n: (owns.append(n), real_own(n))[1]
+        try:
+            shown = req("/", ADA)
+            counted(in_draw, _rows._draw)(_rows.viewer_of(ADA))
+        finally:
+            _view.body, _members._inputs, _mb.page, _mb._own = real_body, real_inputs, real_page, real_own
+        check("the page is built off the event loop, so the server answers other requests meanwhile", shown.status_code == 200 and on_loop == [False], (shown.status_code, on_loop))
+        check("... it reads the members once for the whole page", in_page == [1], in_page)
+        check("... and each board's own address once, not once for each row", bool(owns) and len(owns) == len(set(owns)), (len(owns), sorted(set(owns))))
+        check("the board's own rows are drawn with one read of the members", in_draw == [1], in_draw)
+
+        # ============================================================ the landing page inside the app shell (web/ui/fragment.py SHELL_SAFE)
+        frag = req("/", ADA, headers={**LIST, "X-Sala-Shell": "1"}).text
+        own = re.findall(r"fetch\((?:SSI_url\(\)|SSI_loc\(\)\.|location\.).*?\)\s*\.then", frag)      # each fetch of the page's own address: the live update and the brief's row refresh
+        check("the landing fragment's live update and row refresh both ask for the fragment", 'data-ss-fragment="1"' in frag and len(own) == 2 and all(f.startswith("fetch(SSI_url()") and "X-Sala-Shell" in f for f in own), own)
+        check("... and still ask past the kept reads once an answer was sent", all("X-Stackshot-Fresh" in f for f in own), own)
 
         # ============================================================ a member taken off a board while the cache holds it
         MEMBERS.write_text(json.dumps({**json.loads(MEMBERS.read_text()), "ada": {"boards": ["main"], "emails": [ADA]}}), encoding="utf-8")

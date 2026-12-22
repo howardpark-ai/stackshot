@@ -21,7 +21,7 @@ runs on every box.
                                 before the server wrote one), one line each, so the item's mover can release them one by one
                                 (update clear_hold=true). Reads only: nothing is released here. Exit 0 listed · 1 not reached.
                                 `--board all` (`get holds` too): every board is asked, each board's report under a `board <name>:` line, and a board with no answer is named in a last line (never read as nothing parked); no board answered: the failure of a single read.
-  client.py get <read> [key] [--board <name>]    registry | rules | brief | page-ts <page key | project id> | items <session> | involved <session> | item-record <id> | open-records <session> | consents <member> | anchors-record | projects-record | roster | project <id | page key | slug> | holds |
+  client.py get <read> [key] [--board <name>]    registry | rules | brief | page-ts <page key | project id> | items <session> | involved <session> | item-record <id> | open-records <session> | consents <member> | anchors-record | projects-record | project-fields <id | page key | slug> | roster | project <id | page key | slug> | holds |
                                 search <words> (below) | answer <<board name>#N> (below) | for-you (below) | your-move (below) | test-items (below) | whoami | config | roles | state-files — read from the server with this machine's token (<secrets>/client.token);
                                 config = the instance's non-secret settings;
                                 roles = every session's role, {"generated": <UTC>, "sessions": {name: {role, project}}}; an agent
@@ -550,6 +550,9 @@ runs on every box.
                                 no text of the source. [] while `[consent] enforce_from` is unset, on a personal board and for a member with no `personal_board`. 400 no member. Reads only.
   client.py get anchors-record  the anchors map as the board's file holds it: {"anchors": {<project key>: [{url, items, added, by}]}, "truncated": true when a very large map was cut}; {} without a file, 503 when it does not read. Reads only.
   client.py get projects-record the project record alone, the value `get state-files` carries as `projects` (projects.json as the server publishes it, one JSON object), without that read's other files. 503 when it is not there or does not read. Reads only.
+  client.py get project-fields <id | page key | slug>
+                                what `stackshot projects fields` prints for one project, as the server box answers it; the command calls this read (with all=1 for `--all`) on a
+                                box whose server is elsewhere. 404 no such project, 503 a registry or record that does not read. Reads only.
   client.py get roster          the board's roster of agents, roster.json as the server publishes it: {"schema": 1, "generated": <UTC>, "board": <this board's name>, "agents": {name: {board, kind, front, aliases, projects: [{project, id, front, roles}]}}, "projects": {key or id: {board, id}}, "drift": [{kind, agent, board, detail}]}.
                                 `projects` lists every non-retired page key, sub-pages included, each with the one board that holds its top-level project: look a key up exactly.
                                 503 when it is not there or does not read. Reads only.
@@ -603,7 +606,7 @@ CLIENTS = os.path.join(SECRETS, "clients.json")
 TOKENS = os.path.join(SECRETS, "client-tokens")
 TOKEN = os.path.join(SECRETS, "client.token")
 URLF = os.path.join(SECRETS, "client.url")
-READS = ("registry", "rules", "brief", "page-ts", "items", "involved", "item-facts", "asks-named", "item-record", "open-records", "consents", "anchors-record", "projects-record", "roster", "holds", "whoami", "config", "recycle-wanted", "puller-lag", "background-wanted", "project-activity", "roles", "state-files", "project", "projects", "agent-name", "answer", "notice", "for-you", "your-move", "test-items", "inbox-holds", "inbox-waiting", "search")
+READS = ("registry", "rules", "brief", "page-ts", "items", "involved", "item-facts", "asks-named", "item-record", "open-records", "consents", "anchors-record", "projects-record", "project-fields", "roster", "holds", "whoami", "config", "recycle-wanted", "puller-lag", "background-wanted", "project-activity", "roles", "state-files", "project", "projects", "agent-name", "answer", "notice", "for-you", "your-move", "test-items", "inbox-holds", "inbox-waiting", "search")
 
 
 def _write_private(path: str, text: str) -> None:
