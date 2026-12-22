@@ -106,10 +106,13 @@ def _agent_list(raw: Any) -> tuple[str, ...]:
 
 def _inputs(cfg: dict[str, Any] | None) -> tuple[Any, Any, Any, Any, Any]:
     """The values the list is built from: the four config values as the file holds them (host words resolved, as every setting is), and the identities the front door lists
-    for this board (None unless the board reads its members from a front door; imported at call time: that module reads the config, which reads this one)."""
+    for this board (None unless the board reads its members from a front door; imported at call time: that module reads the config, which reads this one). On a box that
+    does not hold the registry and has no copy of it, the list is the configured owner by name, with no sign-in address: its texts name that person, and nobody is let in by it."""
     from stackshot.core import behind_door_members as _door
-    return (_cfg.get("members", cfg=cfg), _cfg.get("instance", "owner", cfg=cfg),
-            _cfg.get("instance", "owner_aliases", default=[], cfg=cfg), _cfg.get("auth", "allowed_emails", default=[], cfg=cfg), _door.people(cfg))
+    owner, aliases, door = _cfg.get("instance", "owner", cfg=cfg), _cfg.get("instance", "owner_aliases", default=[], cfg=cfg), _door.people(cfg)
+    if door == () and _one_line(owner) and _door.registry_elsewhere(cfg):
+        door = ((_one_line(owner), tuple(aliases) if isinstance(aliases, list) else (), ()),)
+    return (_cfg.get("members", cfg=cfg), owner, aliases, _cfg.get("auth", "allowed_emails", default=[], cfg=cfg), door)
 
 
 def _build(raw: tuple[Any, Any, Any, Any, Any]) -> list[Person]:
