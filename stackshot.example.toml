@@ -8,6 +8,8 @@
 # One file by default. A file may start with include = "<path>" (the first line, before any table): a base of the settings that must be the same on every board.
 # The base is read first and this file is laid over it key by key (this file wins; a list is replaced whole, never joined). One level only (a base with an include line is refused),
 # and a base that is missing is an error, not a skip. A relative path is taken from this file's folder. Secrets stay in this file, never in the base.
+# Settings of the server, written once in the instance config (the main board's ~/.config/stackshot/stackshot.toml): a board that reads its members from the same front door
+# members file reads these from there and not from its own file: [sessions_proxy], [sala_app], [agents_box], [hosts], [registry_database], [said], [consent], [ui] locale_dir, [router] command.
 
 [instance]
 name = "stackshot"                       # the product, written lowercase in prose; the claude.ai connector's display name is set on claude.ai, not read from here

@@ -1,4 +1,4 @@
-"""Scenario test: `[sessions_proxy]` and `[sala_app]` are written once, in the instance config (the main board's ~/.config/stackshot/stackshot.toml), and hold on every board of the
+"""Scenario test: `[sessions_proxy]`, `[sala_app]` and the other settings of the server (config.INSTANCE_TABLES, INSTANCE_KEYS) are written once, in the instance config (the main board's ~/.config/stackshot/stackshot.toml), and hold on every board of the
 instance (stackshot/core/config.py read, signature; members.is_instance_admin_email; web/routes/sessions_proxy.py; stackshot/tools/board_check.py --live's app probes). A main config and
 boards rendered by board-create's own renderer (cli.board_files) in a scratch HOME, invented people; every board is read in a process of its own. The one server is on 127.0.0.1.
 
@@ -10,9 +10,11 @@ boards rendered by board-create's own renderer (cli.board_files) in a scratch HO
   6  check        board check --live: a clean board has no finding; a board the instance owner does not run is a note and no finding; a board that refuses its own admin's app answers is named
                   per origin; a running board that answers 404 is named
   7  served       the same check against a board process on the loopback: a signed-out request is refused, so no finding; a board whose gate lets a stranger through is named
+  8  shared       the other settings of the server: board-create writes none of them, a new board reads the instance config's (board check too), a board's own copy is not read and a note
+                names it (board check too), its other keys of [ui] and [router] stay its own, and a config outside the instance takes none
 
     tests/run-suite instance_tables        -> exit 0 / 1"""
-import json, os, pathlib, socket, subprocess, sys, time, tomllib, types, urllib.request
+import json, os, pathlib, re, socket, subprocess, sys, time, tomllib, types, urllib.request
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -236,6 +238,60 @@ def served(how):
             except subprocess.TimeoutExpired:
                 proc.kill(); proc.wait()
 
+
+def with_key(text, section, key, value):
+    """`text` with `key = value` in [section]: the line replaced, or added under the header, or with a new table at the end."""
+    head = re.search(rf"(?m)^\[{section}\][ \t]*(?:#.*)?$", text)
+    if not head:
+        return f"{text}\n[{section}]\n{key} = {value}\n"
+    rest = text[head.end():]
+    cut = re.search(r"(?m)^\[", rest)
+    body, after = (rest[:cut.start()], rest[cut.start():]) if cut else (rest, "")
+    body, n = re.subn(rf"(?m)^{key}[ \t]*=.*$", lambda _: f"{key} = {value}", body)
+    return text[:head.end()] + (body if n else f"\n{key} = {value}{body}") + after
+
+
+SHARED = {("agents_box", "ssh"): "box-a", ("hosts", "lookup"): "name-the-host", ("registry_database", "host"): "db.example.invalid",
+          ("said", "transcripts"): ["~/transcripts-of-the-box"], ("said", "injected_marker"): "[from the fleet]", ("consent", "enforce_from"): "2030-01-01",
+          ("ui", "locale_dir"): str(T / "locales"), ("router", "command"): ["claude", "--instance"]}
+text = BASE + BEHIND + SESSIONS + SALA
+for (section, key), value in SHARED.items():
+    text = with_key(text, section, key, json.dumps(value))
+MAIN.write_text(text, encoding="utf-8")
+PICK = """
+import json, sys
+from stackshot.core import config
+print(json.dumps({f"{t}.{k}": config.CFG.get(t, {}).get(k) for t, k in json.loads(sys.argv[1])}))
+"""
+asked = json.dumps([*SHARED, ("ui", "title")])
+want = {f"{t}.{k}": v for (t, k), v in SHARED.items()}
+den = board("den", 8061)
+written = tomllib.loads(den.read_text())
+check("8 board-create writes no setting of the server", not [(t, k) for t, k in SHARED if k in written.get(t, {})], written)
+got = python(den, READ)
+check("8 a board board-create wrote has nothing to be told", got["ignored"] == [] and not got["notes"], got)
+got = python(den, PICK, asked)
+check("8 a new board reads each from the instance config", {k: got[k] for k in want} == want, got)
+NOW = """
+import json, pathlib, sys
+from stackshot.tools import board_check as bk
+found, skips = bk.check(pathlib.Path(sys.argv[1]), False, pathlib.Path("/nonexistent"), "den", pathlib.Path(sys.argv[2]))
+print(json.dumps({"found": [f for f in found if "agents_box" in f or "[router] command" in f], "notes": [s for s in skips if "not read: the instance config" in s]}))
+"""
+got = python(MAIN, NOW, str(den), str(MAIN))
+check("8 board check reads the board as its server does", got == {"found": [], "notes": []}, got)
+own_values = with_key(with_key(with_key(den.read_text(), "said", "transcripts", '["~/its-own"]'), "router", "command", '["claude", "--den"]'), "ui", "title", '"Den"')
+den.write_text(own_values, encoding="utf-8")
+got = python(den, PICK, asked)
+check("8 a board's own copy is not read", {k: got[k] for k in want} == want, got)
+check("8 its own settings of the same table stay", got["ui.title"] == "Den", got)
+got = python(den, READ)
+check("8 one note names each copy", len(got["notes"]) == 1 and got["notes"][0].startswith("[said] and [router] command in this board's file are not read"), got["notes"])
+got = python(MAIN, NOW, str(den), str(MAIN))
+check("8 board check says so, in a note", got["found"] == [] and len(got["notes"]) == 1 and got["notes"][0].startswith("NOTE: [said] and [router] command"), got)
+got = python(alone, PICK, asked)
+check("8 a config outside the instance takes none", not [k for k in want if got[k] == want[k]], got)
+MAIN.write_text(BASE + BEHIND + SESSIONS + SALA, encoding="utf-8")
 
 got = served("closed")
 check("7 a served board that refuses the signed-out requests has no finding", got["found"] == [] and got["skips"] == [], got)

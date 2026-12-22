@@ -119,6 +119,17 @@ def patch(text: str, section: str, key: str, value: str) -> str:
     return "\n".join(lines)
 
 
+def comment_out(text: str, section: str, key: str) -> str:
+    """`key = …` inside `[section]` turned into a comment, so the file leaves the key unset. Exactly one line must match, as in patch."""
+    lines = text.split("\n")
+    start = next(i for i, ln in enumerate(lines) if ln.split("#", 1)[0].strip() == f"[{section}]")
+    end = next((i for i in range(start + 1, len(lines)) if re.match(r"^\s*\[", lines[i])), len(lines))
+    hit = [i for i in range(start + 1, end) if re.match(rf"^{re.escape(key)}\s*=", lines[i])]
+    assert len(hit) == 1, f"[{section}] {key}: {len(hit)} matches in the example"
+    lines[hit[0]] = "# " + lines[hit[0]]
+    return "\n".join(lines)
+
+
 def write_members(text: str, name: str | None, emails: list[str]) -> str:
     """The example, with its one `[[members]]` block written as the given person: `name` and `emails`, the other keys left as the example's own comments. With no name (a board that names
     nobody) the block is left as comments, so the config has no member."""
@@ -556,6 +567,11 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
         ("github", "issues_letter", toml_str("s")),          # no GitHub mirror: the board writes its items <board name>#N (stored s/<n>.json), not s<n>
     ):
         t = patch(t, sec, key, val)
+    from stackshot.core.config import INSTANCE_KEYS, INSTANCE_TABLES
+    example = tomllib.loads(t)
+    for sec, key in [(sec, key) for sec in INSTANCE_TABLES for key in example.get(sec, {})] + list(INSTANCE_KEYS):
+        if key in example.get(sec, {}):                      # a setting of the server: left unset in the board's file, which would not be read (core/config.py)
+            t = comment_out(t, sec, key)
     t = write_members(t, None, [])                           # the board's people are the members the front door's file lists for it: the example's member names nobody
     door = owner_cfg.get("frontdoor") or {}
     behind = [f"members_file = {toml_str(members_file)}", f"board_name = {toml_str(plan.name)}",
