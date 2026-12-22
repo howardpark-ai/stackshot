@@ -40,10 +40,10 @@ from stackshot.waits import waiting as _wt
 OUTCOMES = ("done", "dropped", "superseded")
 
 # claude.ai caches a connector's tool list for about a day and a relaunch does not refresh it (claude-ai-mcp#45, #1044),
-# so a session whose cached complete predates the close fields closes through the portal's Code Mode, which reads the live schema.
+# so a session whose cached complete predates the close fields closes through its direct mcp__stackshot__complete, else the portal's Code Mode.
 _RELAUNCH = (" If this tool shows no outcome, reason, outcome_text or superseded_by parameter, this session's cached tool list predates them: claude.ai "
-             "refreshes it on its own within about a day, and a relaunch does not. Meanwhile close through the MCP Portal: "
-             "portal_codemode_execute with codemode.stackshot_complete({item_id, outcome, reason, outcome_text, superseded_by}).")
+             "refreshes it on its own within about a day, and a relaunch does not. Meanwhile call mcp__stackshot__complete "
+             "if you have it, else close through the Portal: portal_codemode_execute with codemode.stackshot_complete({item_id, outcome, reason, outcome_text, superseded_by}).")
 
 
 def _sender_not_owner(sender: str) -> None:

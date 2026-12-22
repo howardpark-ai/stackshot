@@ -220,7 +220,7 @@ refused("create refuses a bad check", lambda: _wt_create._create(subject="[home]
 # ---- 2. the gate: a hand-off is a line of next in the form "<session>: <action>", a list marker before the name at most
 refused("next handing the work to a background agent, no check, no wake: refused, naming the session, the form and the fix",
         lambda: _update_svc._update("a2", next="team-back: merge the PR", sender="home-owner"), "hands a2 to team-back", "a line of next in the form `<session>: <action>`", "check=<what closes it>", FORMS, "until=YYYY-MM-DD",
-        "Only when no check fits, add a date, until=YYYY-MM-DD", "the item stays active in the new mover's lane", "as the backstop of this hand-off", "the date is no wait", "If this tool shows no check parameter", "codemode.stackshot_update({item_id, sender, next, check})")
+        "Only when no check fits, add a date, until=YYYY-MM-DD", "the item stays active in the new mover's lane", "as the backstop of this hand-off", "the date is no wait", "If this tool shows no check parameter", "call mcp__stackshot__update if you have it", "codemode.stackshot_update({item_id, sender, next, check})")
 try: _update_svc._update("a2", next="team-back: merge the PR", sender="home-owner"); _hand = ""
 except ToolError as e: _hand = str(e)
 check("the hand-off refusal steers to check first, the wake only when no check fits, and never mentions a hold or a park (Fri Oct 16th 2026)",
