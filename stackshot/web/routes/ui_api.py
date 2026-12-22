@@ -24,6 +24,7 @@ from stackshot.web.auth.signin import _ui_guard, _ui_key, _ui_open
 from stackshot.web.publish import _publish
 from stackshot.web.ui import fragment as _fragment, open_items as _open_items, under
 from stackshot.web.routes.board_pages import _details_key, _ui_mods
+from stackshot.web.routes import search_json as _search_json
 from stackshot.web.routes.client_api import _client_machine
 
 
@@ -619,6 +620,7 @@ def register(mcp, *, contact_label, runner_status, phase_sweep_status) -> None:
     mcp.custom_route("/client/colors/combos", methods=["POST"])(client_colors_combos_save)
     mcp.custom_route("/client/colors/combos/delete", methods=["POST"])(client_colors_combos_delete)
     mcp.custom_route("/search", methods=["GET"])(site_search)
+    mcp.custom_route("/search.json", methods=["GET"])(_search_json.search_json)
     mcp.custom_route("/landed", methods=["GET"])(landed_moved)
     mcp.custom_route("/closed", methods=["GET"])(landed_page)
     mcp.custom_route("/projects", methods=["GET"])(projects_page)
