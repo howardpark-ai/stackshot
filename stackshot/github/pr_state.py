@@ -21,7 +21,7 @@ second waits for the first and takes its answer.
 Not in here: release.sh, anchorhub/github.py, the receivers, ghsync's mirror and the comment reader (they are separate processes or readers, and
 their own pull request reads stay as they are).
 
-    tests/run-suite pr_state        → exit 0 / 1"""
+    tests/run-suite pr_readers        → exit 0 / 1"""
 from __future__ import annotations
 
 import datetime as dt

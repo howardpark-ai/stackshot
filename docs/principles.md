@@ -39,20 +39,20 @@ Test: no test yet
 
 A stale item wakes its mover and moves on by itself.
 Why: staleness reached the owner three times in one night.
-Test: stale_wake_scenario, stale_waits_scenario
+Test: stale_passes_scenario
 
 ## SS-07 Catching staleness costs no model tokens
 
 Catching staleness is code that spends no model tokens and runs on a fixed interval.
 Why: a check that costs model tokens on every run is not affordable.
-Test: stale_wake_scenario
+Test: stale_passes_scenario
 Note: the test covers the stale wake check only, which spends no model tokens. The stale-waits judge still makes a model call today, so the goal is not yet true of it.
 
 ## SS-08 One source of truth for a text
 
 A text is stored once and served as it is. A client never keeps its own copy.
 Why: a copy drifts from the original.
-Test: client_ko_scenario, korean_reads_scenario, translate_scenario
+Test: korean_text_scenario, translate_scenario
 
 ## SS-09 An agent belongs to one board
 
