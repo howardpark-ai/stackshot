@@ -4,13 +4,16 @@ The only reader on a request path is service/agent_keys.py: `verify` (the header
 
 File `<paths.state>/agent-keys.json`, mode 0600, written whole to a temporary file beside it and renamed over it (never half of one). One entry per agent, keyed by the case-folded name:
 
-    {"schema": 1, "keys": {"<name>": {"agent": "<name>", "board": "<board>", "created": <epoch seconds>, "machine": "<host>", "sha256": "<hex of sha256(key)>"}}}
+    {"schema": 1, "keys": {"<name>": {"agent": "<name>", "board": "<board>", "created": <epoch seconds>, "machine": "<host>", "session": "<permanent id>", "sha256": "<hex of sha256(key)>"}}}
+
+`session` is the session that goes by the name when the key is issued, by the sessions registry; it is left out when the registry holds no live session of that name yet. A name can be given up and taken by another session: the
+key then belongs to nobody (`_moved`), so the session that had it never signs in as the one that has it now. A key with no `session` goes by the name alone.
 
 A key is `PREFIX` plus `secrets.token_urlsafe(32)` (256 random bits), so a plain sha256 is enough and the prefix lets a scan find a leaked key. The key text exists in the caller of `issue` and nowhere else: not in this
 file, not in a log, not in an error text. A second `issue` for the same agent replaces the first (the old key stops working at once); `revoke` removes the entry. Keys never expire by time.
 
 A file that cannot be read or parsed is never overwritten: `issue` and `revoke` raise `StoreError` (its text holds no key) and `agent_for_key` answers None, so a damaged store refuses and never loses the other agents' keys.
-Stdlib plus the config."""
+Stdlib plus the config and the sessions registry."""
 from __future__ import annotations
 
 import fcntl
@@ -27,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from stackshot.core import config as _cfg
+from stackshot.fleet import sessions_registry as _sr
 
 FILE = "agent-keys.json"      # in <paths.state>
 SCHEMA = 1
@@ -145,11 +149,24 @@ def _check_name(agent: Any) -> str:
     return agent.strip()
 
 
+def _session_now(name: str) -> str:
+    """The permanent id of the live session whose current name is `name`; "" when the registry tells none: no row yet, a retired one, or an old name of a session called something else now."""
+    return (_sr.resolve(name) or "") if _sr.display_name(name) == name and not _sr.retired(name) else ""
+
+
+def _moved(entry: dict[str, Any]) -> bool:
+    """Whether the name of the entry is another session's now than the one its key was issued to. A registry that cannot tell is no."""
+    sid = entry.get("session")
+    return bool(sid) and _sr.resolve(entry["agent"]) not in (None, sid)
+
+
 def issue(agent: str, *, board: str | None = None, machine: str | None = None) -> str:
     """A new key for `agent`, returned once; only its hash is stored. Any earlier key of the agent stops working. Raises StoreError."""
     name = _check_name(agent)
     key = PREFIX + secrets.token_urlsafe(32)
     entry = {"agent": name, "board": board or board_name(), "created": round(time.time(), 3), "machine": machine or socket.gethostname(), "sha256": hash_key(key)}
+    if sid := _session_now(name):
+        entry["session"] = sid
     with _Locked():
         keys = _load()
         keys[name.casefold()] = entry
@@ -169,8 +186,8 @@ def revoke(agent: str) -> bool:
 
 
 def entry_for_key(key: Any) -> dict[str, Any] | None:
-    """The store's entry (agent, board, created, machine, sha256) of the agent a key belongs to, or None (no such key, a text that is no key, a text that cannot be hashed, a store that cannot be read). The key is looked up by its hash and
-    compared against every stored hash in constant time, with no early exit. An entry whose hash is not a plain hex text matches nothing and never raises. The store is read again only when its file changed, so a revoke shows at the next call."""
+    """The store's entry (agent, board, created, machine, session, sha256) of the agent a key belongs to, or None (no such key, a text that is no key, a text that cannot be hashed, a store that cannot be read, a key whose name
+    another session has now). The key is looked up by its hash and compared against every stored hash in constant time, with no early exit. An entry whose hash is not a plain hex text matches nothing and never raises. The store is read again only when its file changed, so a revoke shows at the next call."""
     if not isinstance(key, str) or not key:
         return None
     try:
@@ -182,7 +199,7 @@ def entry_for_key(key: Any) -> dict[str, Any] | None:
     for e in keys.values():
         if hmac.compare_digest(probe, e["sha256"].encode("utf-8", "surrogatepass")):
             found = e
-    return found
+    return None if found and _moved(found) else found
 
 
 def agent_for_key(key: Any) -> str | None:
@@ -203,14 +220,14 @@ def stamp(entry: Any) -> str:
 
 def holds(agent: Any, board: str, sid: str) -> bool:
     """Whether the store holds, now, the key of the agent `agent` for the board `board` that carries the stamp `sid` (names compared without case); False for a store that cannot be read. A key that was revoked or replaced
-    is no longer there (a replacement has another stamp): this is how a signed-in agent is checked again at each call, with no key in hand."""
+    is no longer there (a replacement has another stamp), and one whose name another session has now is nobody's: this is how a signed-in agent is checked again at each call, with no key in hand."""
     if not isinstance(agent, str) or not agent or not sid:
         return False
     try:
         e = _load_cached().get(agent.strip().casefold())
     except StoreError:
         return False
-    return bool(e) and isinstance(e.get("board"), str) and e["board"].casefold() == str(board).casefold() and stamp(e) == sid
+    return bool(e) and isinstance(e.get("board"), str) and e["board"].casefold() == str(board).casefold() and stamp(e) == sid and not _moved(e)
 
 
 def listing() -> list[dict[str, Any]]:

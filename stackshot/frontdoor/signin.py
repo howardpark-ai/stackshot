@@ -209,15 +209,18 @@ class Service:
 
     async def ask(self, secret: str, token: str) -> tuple[str, str]:
         """`ask_board` of `board_verify_url`; a token that board refuses is asked of each board in `board_verify_urls` in turn, and the first board that does not refuse it answers.
-        When none accepts it: a board that did not answer makes the verdict "down" (the refusal may be that board's to give), else the first board's refusal."""
+        When none accepts it: a board that did not answer makes the verdict "down" (the refusal may be that board's to give), else an agent key a board accepted and this service did not take ("not-taken"), else the
+        first board's refusal."""
         first = await self.ask_board(self.s.board_verify_url, secret, token, self.s.board_name)
-        if first[0] != "refused" or not token:
+        if first[0] not in ("refused", "not-taken") or not token:
             return first
         down = None
         for name, url in self.s.more_boards:
             got = await self.ask_board(url, secret, token, name)
             if got[0] == "down":
                 down = down or got
+            elif got[0] == "not-taken":
+                first = got if first[0] == "refused" else first
             elif got[0] != "refused":
                 return got
         return down or first
@@ -226,7 +229,7 @@ class Service:
         """Ask the board at `url` who `token` is for ("" for a request that carries none): ("ok", the address in lower case), ("machine", the address: the token is the board's own machine
         token and `accept_portal_token` is not on), ("barred", the identity that says a registration refuses this sign-in: `frontdoor_identity.barred`), ("refused", the board's
         WWW-Authenticate text, "" if none), ("agent", the identity of the agent `frontdoor_identity.agent` makes: the board's own agent key, which is no address and no member's) or ("down", why: a word for the log).
-        `board` is the name of the board at `url`: an agent answer is taken only when it is for that board (a key for another board, or asked of a board with no name here, is "refused" and one `agent_key_refused` line says why)."""
+        `board` is the name of the board at `url`: an agent answer is taken only when it is for that board (a key for another board, or asked of a board with no name here, is "not-taken" with the reason, which one `agent_key_refused` line carries too)."""
         headers = {"accept": "application/json", VERIFY_HEADER: _ident.sign(secret.encode("utf-8"), VERIFY_WHO)}
         if token:
             headers["authorization"] = "Bearer " + token
@@ -250,8 +253,9 @@ class Service:
             if not got:
                 return "down", "the board's answer names no agent"
             if not board or got[0].casefold() != board.casefold():      # the board that answered must be the board the key is for, and this service must know which board that is: else no sign-in
-                _access.event(_ident.AGENT_REFUSED_EVENT, "refused", actor=got[1].casefold(), board=got[0], reason=_ident.AGENT_WRONG_BOARD if board else "board-unnamed")
-                return "refused", ""
+                why = _ident.AGENT_WRONG_BOARD if board else "board-unnamed"
+                _access.event(_ident.AGENT_REFUSED_EVENT, "refused", actor=got[1].casefold(), board=got[0], reason=why)
+                return "not-taken", why
             return "agent", who
         email = d.get("email") if isinstance(d, dict) else None
         email = email.strip().lower() if isinstance(email, str) and email.isascii() else ""      # ASCII first: lower() turns some other characters into ASCII ones
@@ -313,6 +317,10 @@ class Service:
                 log.info("401 token %s: refused by the board%s", name if token else "-", " (no token)" if not token else "")
                 _access.refusal("token_refused", reason="bad_token" if token else "no_token")
                 return refused(what)
+            if verdict == "not-taken":
+                log.warning("401 token %s: the board accepted it, this sign-in service did not take it (%s)", name, what)
+                _access.refusal("token_refused", reason="bad_token")
+                return refused("")
             if verdict == "machine":
                 log.warning("403 token %s: the board's machine token, which accept_portal_token does not switch on", name)
                 _access.refusal("token_refused", reason="machine_token")

@@ -8,12 +8,16 @@ core/frontdoor_identity.py): on the board's own `/mcp` (direct) and through the 
   5  board      a key whose entry belongs to another board is refused (`wrong-board`); a board whose name cannot be written in an agent identity refuses with `board-name` (logged, never a silent 503)
   6  provider   the board's own sign-in takes a key only through `sign_in` (a key never reaches Google, never the machine token), an unkeyed bearer still goes to Google, claims carry agent, board, stamp and no address
   7  verify     `GET /frontdoor/verify` answers 200 with the agent for a good key and 401 for a refused one; the sign-in service turns that into the agent identity, never caches it, refuses it with no token, and
-                refuses an answer of a board that is not the board of the key (or that it knows no name for), each with a log line
+                takes no answer of a board that is not the board of the key (or that it knows no name for), each with an event, and its own log line says that the board accepted the key
   8  door       the front door: an agent is on its one board, no brain, no members file, a call that names another board is refused and logged
   9  nomember   a key is no member and no owner: `_who` answers `agent:<name>` on both paths, the invite tool refuses it, a member's sign-in is as before
   10 sender     a write by a key that names another sender is refused and logged; its own name and a read pass; a write with no sender is stamped with the agent (`VERIFIED`) by the middleware
   10b roster    the board-boundary check refuses a signed-in agent the roster lists on another board or not at all, in observe too; an unkeyed call is logged in observe and refused in enforce, as it was
   12 writes     every registered tool that can write, with no sender or an empty one, is judged by the boundary rule as the agent and goes on as the agent; a step status never lands under the mover's name
+  13 writer     every argument that names a writer (`tool_access.ARGS`: sender, owner, owner_name, the `agent` of `work` in each of its forms) and names another is refused before the tool body runs, the agent's own
+                name in any case is written as the agent's, an argument that names a target goes on as given, and a call with no key is as before; the real update leaves another agent's step untouched
+  14 renamed    a key signs in the session it was issued to: once another session has the name, it is refused, at the sign-in and at the next call; a key with no session of its own goes by the name
+  15 table      every parameter of every registered tool that can write, and every key of a structured one, is in one class of `tool_access.ARGS`; one that nobody classified fails here
   11 logs       every sign-in and refusal is one access-log line with event, agent, board, reason, none held back, and no line, anywhere, holds a key, a prefix of it or its hash
 
 Sections 3 to 10b run twice, with `[agent_keys] mode` observe and then enforce: every restriction on a signed-in agent holds in both.
@@ -50,10 +54,6 @@ from stackshot.web.tools import invite as _invite
 from stackshot.web import middleware as _mw
 from stackshot.frontdoor import provider as fp, signin as fsi
 
-class NoTools:
-    """the middleware's server in the sections that drive it with a bare context: no tool, so no argument is filled (section 12 runs the real server)"""
-    async def list_tools(self, run_middleware=True): return []
-NO_TOOLS = NoTools()
 ran, fails = [], []
 MODE = ""      # the mode sections 3 to 10b run under ("" outside them): part of each check's name
 def check(name, cond, got=None):
@@ -102,6 +102,9 @@ for m in ("observe", "enforce"):
     check(f"{m}: one sign-in line", n_of(ident.AGENT_SIGNIN_EVENT) == n + 1)
     check(f"{m}: it stays signed in", ak.still_signed_in("home-front", SID()))
 check("is_key knows the prefix and nothing else", ak.is_key(KEY) and ak.is_key(BAD) and not ak.is_key("ya29.token") and not ak.is_key(None) and not ak.is_key(5))
+AROUND = {"a space before": " " + BAD, "two spaces before": "  " + BAD, "a tab before": "\t" + BAD, "a space after": BAD + " ", "a tab after": BAD + "\t", "quotes": f'"{BAD}"', "the scheme twice": "Bearer " + BAD}
+check("is_key sees a key with something around it", all(ak.is_key(t) for t in AROUND.values()), [k for k, t in AROUND.items() if not ak.is_key(t)])
+check("a prefix in the middle of another token is no key", not any(ak.is_key(x) for x in ("ya29.assk_b", "ya29.-ssk_b", "ya29._ssk_b", "ya29/ssk_b")))
 check("an unknown key of the right shape is refused", ak.sign_in(BAD) is None)
 check("a malformed key is refused", all(ak.sign_in(x) is None for x in ("ssk_", "ssk_short", KEY + "x", KEY[:-1], "ssk_" + "é" * 43, None, 7)))
 read = []; sid0 = SID()
@@ -162,6 +165,14 @@ for MODE in ("observe", "enforce"):
     try:
         r1 = asyncio.run(tok(BAD)); r4 = asyncio.run(tok(OTHER)); set_mode("off"); r2 = asyncio.run(tok(KEY)); set_mode(MODE)
         r6 = asyncio.run(tok("ssk_short")); ks.revoke("home-front"); r3 = asyncio.run(tok(KEY)); nokey = asyncio.run(tok("ya29.google-token"))
+        plain = list(called); called.clear(); KEY = ks.issue("home-front"); n = n_of(ident.AGENT_REFUSED_EVENT)
+        from mcp.server.auth.middleware.bearer_auth import BearerAuthBackend      # the parser the server runs: what follows `Bearer ` is the token, untrimmed
+        heads = {k: "Bearer " + t.replace(BAD, KEY) for k, t in AROUND.items()}
+        took = {k: asyncio.run(BearerAuthBackend(provider).authenticate(types.SimpleNamespace(headers={"Authorization": h}))) for k, h in heads.items()}
+        check("a good key with a space, a tab or a quote around it is refused as malformed and never reaches Google", not called and not any(took.values()) and reasons(ident.AGENT_REFUSED_EVENT, n) == ["malformed"] * len(heads),
+              ([k for k, h in heads.items() if h[7:] in called], reasons(ident.AGENT_REFUSED_EVENT, n)))
+        check("the same header with one space signs in", bool(asyncio.run(BearerAuthBackend(provider).authenticate(types.SimpleNamespace(headers={"Authorization": "Bearer " + KEY})))))
+        called = plain
     finally:
         _g.GoogleProvider.verify_token = orig
     check("an unknown, other-board, off, malformed or revoked key is refused and never reaches Google", all(r is None for r in (r1, r2, r3, r4, r6)) and called == ["ya29.google-token"], called)
@@ -192,9 +203,9 @@ for MODE in ("observe", "enforce"):
     check("signin: an agent answer with no valid name or stamp is no sign-in", all(asyncio.run(FakeSvc(200, {**good, **bad}).ask_board("http://b/", "s", KEY, "main"))[0] == "down" for bad in ({"agent": "a b"}, {"sid": ""}, {"sid": "x"})))
     n = n_of(ident.AGENT_REFUSED_EVENT)
     w1 = asyncio.run(FakeSvc(200, {**good, "board": "second"}).ask_board("http://b/", "s", KEY, "main"))
-    check("signin: a key for board B answered by board A is refused and logged", w1[0] == "refused" and reasons(ident.AGENT_REFUSED_EVENT, n) == ["wrong-board"] and lines(ident.AGENT_REFUSED_EVENT)[-1]["board"] == "second", (w1, reasons(ident.AGENT_REFUSED_EVENT, n)))
+    check("signin: a key for board B answered by board A is not taken, and logged", w1 == ("not-taken", "wrong-board") and reasons(ident.AGENT_REFUSED_EVENT, n) == ["wrong-board"] and lines(ident.AGENT_REFUSED_EVENT)[-1]["board"] == "second", (w1, reasons(ident.AGENT_REFUSED_EVENT, n)))
     w2 = asyncio.run(FakeSvc(200, good).ask_board("http://b/", "s", KEY, ""))
-    check("signin: a board with no name here signs no agent in, logged", w2[0] == "refused" and reasons(ident.AGENT_REFUSED_EVENT, n)[-1] == "board-unnamed", (w2, reasons(ident.AGENT_REFUSED_EVENT, n)))
+    check("signin: a board with no name here signs no agent in, logged", w2 == ("not-taken", "board-unnamed") and reasons(ident.AGENT_REFUSED_EVENT, n)[-1] == "board-unnamed", (w2, reasons(ident.AGENT_REFUSED_EVENT, n)))
     check("signin: the name is compared without case", asyncio.run(FakeSvc(200, good).ask_board("http://b/", "s", KEY, "Main"))[0] == "agent")
 
     class Svc(fsi.Service):
@@ -291,36 +302,39 @@ for MODE in ("observe", "enforce"):
 
     # ---- 10 sender
     KEY = ks.issue("home-front"); set_mode(MODE); n_ref = n_of(ident.AGENT_REFUSED_EVENT)
-    def sender_check(tool, **a): return refused(lambda: ak.check_sender(tool, a, "home-front"))
+    ak.load_world = lambda: ak.World(board="main", board_of={"home-front": "main"}.get, is_person=lambda w: w.casefold() == "sam")
+    async def body(context): return None
+    def sender_check(tool, **a):
+        put_claims(claims_of(KEY))
+        return refused(lambda: asyncio.run(_mw._AgentKeys().on_call_tool(types.SimpleNamespace(message=types.SimpleNamespace(name=tool, arguments=a)), body)))
     check("a write by its own name passes", sender_check("update", sender="Home-Front") == "" and sender_check("message", text="x") == "")
     check("a read passes whatever it claims", sender_check("get", sender="sam") == "")
     e = sender_check("update", sender="sam")
     check("a write that claims another sender is refused", "home-front" in e and "sam" in e, e)
     check("it is logged as sender-differs", reasons(ident.AGENT_REFUSED_EVENT, n_ref) == ["sender-differs"], reasons(ident.AGENT_REFUSED_EVENT, n_ref))
-    ak.load_world = lambda: ak.World(board="main", board_of={"home-front": "main"}.get, is_person=lambda w: w.casefold() == "sam")
     put_claims(claims_of(KEY)); seen = []
     class Ctx: message = types.SimpleNamespace(name="update", arguments={"item_id": "1"})
     async def nxt(context): seen.append(ak.VERIFIED.get()); return "done"
-    res = asyncio.run(_mw._AgentKeys(NO_TOOLS).on_call_tool(Ctx(), nxt))
+    res = asyncio.run(_mw._AgentKeys().on_call_tool(Ctx(), nxt))
     check("a write with no sender is stamped with the agent for the call, and the stamp is reset after", res == "done" and seen == ["home-front"] and ak.VERIFIED.get() == "", seen)
     class Ctx2: message = types.SimpleNamespace(name="update", arguments={"item_id": "1", "sender": "sam"})
-    check("the middleware refuses a write that names another sender", "signed in as the agent" in refused(lambda: asyncio.run(_mw._AgentKeys(NO_TOOLS).on_call_tool(Ctx2(), nxt))))
+    check("the middleware refuses a write that names another sender", "signed in as the agent" in refused(lambda: asyncio.run(_mw._AgentKeys().on_call_tool(Ctx2(), nxt))))
     put_claims({"email": "pat@example.org", "via": "google"}); seen.clear(); _dep.get_http_request = lambda: types.SimpleNamespace(scope={}, headers=types.SimpleNamespace(items=lambda: []))
-    asyncio.run(_mw._AgentKeys(NO_TOOLS).on_call_tool(Ctx2(), nxt))
+    asyncio.run(_mw._AgentKeys().on_call_tool(Ctx2(), nxt))
     check("a member's write is not touched by the agent check", seen == [""], seen)
 
     class Ctx3: message = types.SimpleNamespace(name="create", arguments={"subject": "s", "owner": "sam"})
     put_claims(claims_of(KEY))
-    check("create: the old owner input naming another is refused as a sender is", "signed in as the agent" in refused(lambda: asyncio.run(_mw._AgentKeys(NO_TOOLS).on_call_tool(Ctx3(), nxt))))
+    check("create: the old owner input naming another is refused as a sender is", "signed in as the agent" in refused(lambda: asyncio.run(_mw._AgentKeys().on_call_tool(Ctx3(), nxt))))
     check("create: its own name in owner passes", sender_check("create", owner="home-front", subject="s") == "")
-    check("owner is no writer on update", sender_check("update", owner="sam") == "")
+    check("update: owner and owner_name are what the item says of its creator, so another name is refused there too", all("signed in as the agent" in sender_check("update", **{k: "sam"}) for k in ("owner", "owner_name")))
     # the same refusal for a call that came through the front door
     _oauth._door_settings.settings = lambda *a: dataclasses.replace(real_set(*a), identity=True)
     try:
         put_door(ident.agent(BOARD, "home-front", SID())); seen.clear(); n = n_of(ident.AGENT_REFUSED_EVENT)
-        check("door: the middleware refuses a write that names another sender", "signed in as the agent" in refused(lambda: asyncio.run(_mw._AgentKeys(NO_TOOLS).on_call_tool(Ctx2(), nxt))) and reasons(ident.AGENT_REFUSED_EVENT, n) == ["sender-differs"] and not seen, reasons(ident.AGENT_REFUSED_EVENT, n))
-        check("door: a write with no sender is stamped with the agent", asyncio.run(_mw._AgentKeys(NO_TOOLS).on_call_tool(Ctx(), nxt)) == "done" and seen == ["home-front"], seen)
-        check("door: the old owner input naming another is refused", "signed in as the agent" in refused(lambda: asyncio.run(_mw._AgentKeys(NO_TOOLS).on_call_tool(Ctx3(), nxt))))
+        check("door: the middleware refuses a write that names another sender", "signed in as the agent" in refused(lambda: asyncio.run(_mw._AgentKeys().on_call_tool(Ctx2(), nxt))) and reasons(ident.AGENT_REFUSED_EVENT, n) == ["sender-differs"] and not seen, reasons(ident.AGENT_REFUSED_EVENT, n))
+        check("door: a write with no sender is stamped with the agent", asyncio.run(_mw._AgentKeys().on_call_tool(Ctx(), nxt)) == "done" and seen == ["home-front"], seen)
+        check("door: the old owner input naming another is refused", "signed in as the agent" in refused(lambda: asyncio.run(_mw._AgentKeys().on_call_tool(Ctx3(), nxt))))
     finally:
         _oauth._door_settings.settings = real_set
 
@@ -330,7 +344,7 @@ for MODE in ("observe", "enforce"):
     def call(sender, tool="update"):
         ctx = types.SimpleNamespace(message=types.SimpleNamespace(name=tool, arguments={"item_id": "1", "sender": sender}))
         seen.clear()
-        return refused(lambda: asyncio.run(_mw._AgentKeys(NO_TOOLS).on_call_tool(ctx, nxt)))
+        return refused(lambda: asyncio.run(_mw._AgentKeys().on_call_tool(ctx, nxt)))
     signed_claims = claims_of(KEY)
     signed_door = ident.agent(BOARD, "home-front", SID())
     real_same = ak._sr.same
@@ -438,7 +452,102 @@ for MODE in ("observe", "enforce"):
         e = run_tool("update", {"item_id": "a2", "work": {"text": "looking", "state": "doing"}})
         stored = json.loads((T / "store/a/2.json").read_text(encoding="utf-8"))
         check(f"{path}: work= by an agent named in needs is its own step", e == "" and "home-front: looking" in stored["metadata"].get("next", "") and stored.get("written_by") == "home-front", (e, stored["metadata"].get("next"), stored.get("written_by")))
+
+# ---- 13 writer: each argument that can name who a write is by, listed here by hand so that this section does not lean on the table it is there to hold (section 15 compares the two)
+NAMING = {"create": ("sender", "owner", "owner_name"), "update": ("sender", "owner", "owner_name"), **{n: ("sender",) for n in ("canvas", "complete", "confirm", "message", "route")}}
+FORMS = {"an object": lambda d: d, "JSON text": json.dumps, "JSON text after a space": lambda d: " " + json.dumps(d)}
+def naming(who):
+    """(tool, the argument, a label, the call's arguments) for each way a call can name `who` as its writer"""
+    for tool, keys in NAMING.items():
+        for k in keys: yield tool, k, k, {**WRITE_ARGS.get(tool, {}), k: who}
+    for form, put in FORMS.items(): yield "update", "work.agent", f"work.agent, {form}", {"item_id": "a2", "work": put({"text": "looking", "state": "doing", "agent": who})}
+TARGETS = {"create": {"agent": "home-agent", "contact": "home-agent", "mover": "home-agent", "needs": ["home-agent"], "next": "home-agent: build it", "observers": ["home-agent"], "then": "home-agent",
+                      "said": [{"tag": "Acked-by", "quote": "yes", "msg": "u", "session": "home-agent"}]},
+           "update": {"agent": "home-agent", "contact": "home-agent", "mover": "home-agent", "needs": ["home-agent"], "next": "home-agent: build it", "observers": ["home-agent"], "then": "home-agent",
+                      "reword": {"1": "home-agent: build it"}, "tell_him": "home-agent", "said": [{"tag": "Acked-by", "quote": "yes", "msg": "u", "session": "home-agent"}]},
+           "complete": {"said": [{"tag": "Acked-by", "quote": "yes", "msg": "u", "session": "home-agent"}]}, "message": {"to": "home-agent"}, "route": {"to": "home-agent"}}
+from stackshot.fleet import sessions_registry as _sr
+REG = T / "sala/a/session-registry.json"; REG.parent.mkdir(parents=True, exist_ok=True)
+FIRST, SECOND = "00000000-0000-4000-8000-00000000000a", "00000000-0000-4000-8000-00000000000b"
+def fleet(first=(), second=()):
+    """the fleet tool's registry: for each of two sessions its current name and then its old ones; none for a session it does not hold"""
+    rows = {i: {"id": i, "name": v[0], "aliases": list(v[1:]), "state": "live"} for i, v in ((FIRST, first), (SECOND, second)) if v}
+    REG.write_text(json.dumps({"schema": 1, "machine": "a", "sessions": rows}), encoding="utf-8"); _sr.reset()
+for MODE in ("observe", "enforce"):
+    set_mode(MODE)
+    for path in ("direct", "door"):
+        ak.load_world = world(**{"home-front": "main", "home-agent": "main", "other-bot": "second"})
+        as_path(path, True); mcp.add_middleware(probe)
+        try:
+            for who in ("home-agent", "other-bot", "sam"):
+                for tool, arg, label, args in naming(who):
+                    n = n_of(ident.AGENT_REFUSED_EVENT); e = run_tool(tool, args)
+                    check(f"{path}: {tool}, {label} naming {who}: refused before the tool runs, one sender-differs line", "signed in as the agent home-front" in e and f"({arg}={who})" in e and not got
+                          and reasons(ident.AGENT_REFUSED_EVENT, n) == ["sender-differs"], (e, got, reasons(ident.AGENT_REFUSED_EVENT, n)))
+            e = run_tool("update", {"item_id": "a2", "work": {"text": "x", "agent": "ssk_ typed here"}})
+            check(f"{path}: a text that is no name is not repeated in the refusal", "(work.agent=another name)" in e and "ssk_" not in e and not got, e)
+            for tool, arg, label, args in naming("Home-Front"):
+                e = run_tool(tool, args)
+                a = got[0][0] if got else {}
+                name = a["work"].get("agent") if arg == "work.agent" and isinstance(a.get("work"), dict) else a.get(arg)
+                check(f"{path}: {tool}, {label}: its own name in another case is written as its own", e == "probe" and name == "home-front" and a.get("sender") == "home-front" and got[0][1] == "home-front", (e, got))
+            fleet(("home-front", "front-before"), ("home-agent", "agent-before"))      # the registry knows both: a permanent id and an old name are read as the session they are
+            for who, own in ((FIRST, True), ("front-before", True), (SECOND, False), ("agent-before", False)):
+                for tool, arg, label, args in naming(who):
+                    e = run_tool(tool, args); a = got[0][0] if got else {}
+                    name = a["work"].get("agent") if arg == "work.agent" and isinstance(a.get("work"), dict) else a.get(arg)
+                    if own: check(f"{path}: {tool}, {label} naming the agent as {who}: written under its name", e == "probe" and name == a.get("sender") == "home-front", (e, got))
+                    else: check(f"{path}: {tool}, {label} naming another agent as {who}: refused", "signed in as the agent home-front" in e and not got, (e, got))
+            fleet()
+            for tool, named in TARGETS.items():
+                for arg, v in named.items():
+                    e = run_tool(tool, {arg: v})
+                    check(f"{path}: {tool}, {arg} naming another agent as a target goes on as given", e == "probe" and got == [({arg: v, "sender": "home-front"}, "home-front")], (e, got))
+            as_path(path, False)
+            for tool, arg, label, args in naming("home-agent"):
+                e = run_tool(tool, args)
+                check(f"{path}: {tool}, {label}: a call with no key names whom it likes, as before", e == "probe" and got == [(args, "")], (e, got))
+        finally:
+            mcp.middleware.remove(probe)
+        # the real update, on an item another agent moves and both are named on: its steps stay as they were
+        as_path(path, True); item(3, needs=["home-agent", "home-front"], mover="home-agent"); before = (T / "store/a/3.json").read_bytes()
+        for form, put in FORMS.items():
+            for work in ({"text": "looking", "state": "doing"}, {"text": "build the thing", "state": "done"}, {"text": "one more step", "state": "open"}):
+                for who in ("home-agent", "other-bot", "sam"):
+                    e = run_tool("update", {"item_id": "a3", "work": put({**work, "agent": who})})
+                    now = (T / "store/a/3.json").read_bytes()
+                    check(f"{path}: the real update, work {work['state']} for {who} as {form}: refused, the stored item is the same", "signed in as the agent home-front" in e and now == before, (e, json.loads(now)["metadata"].get("next")))
+                    (T / "store/a/3.json").write_bytes(before)
+        for k in ("owner", "owner_name"):
+            e = run_tool("update", {"item_id": "a3", k: "home-agent", "due": "2100-01-01"})
+            check(f"{path}: the real update, {k} naming another: refused, the stored item is the same", "signed in as the agent home-front" in e and (T / "store/a/3.json").read_bytes() == before, e)
+            (T / "store/a/3.json").write_bytes(before)
+        e = run_tool("update", {"item_id": "a3", "work": json.dumps({"text": "looking", "state": "doing", "agent": "HOME-FRONT"})})
+        check(f"{path}: the real update, its own name in work as JSON text is its own step", e == "" and "home-front: looking" in json.loads((T / "store/a/3.json").read_text(encoding="utf-8"))["metadata"].get("next", ""), e)
 _oauth._door_settings.settings = real_set
+
+# ---- 14 renamed: the key is the session's it was issued to, not the name's
+try:
+    for MODE in ("observe", "enforce"):
+        set_mode(MODE)
+        fleet(("team-bot",)); old = ks.issue("team-bot"); sid = ks.stamp(ks.entry_for_key(old))
+        check("a key names the session it was issued to", ks.entry_for_key(old).get("session") == FIRST and ak.sign_in(old) is not None and ak.still_signed_in("team-bot", sid))
+        fleet(("team-bot-2", "team-bot"))
+        check("its session renamed, the name free: the key signs in as before", ak.sign_in(old) is not None and ak.still_signed_in("team-bot", sid))
+        fleet(("team-bot-2", "team-bot"), ("team-bot",)); n = n_of(ident.AGENT_REFUSED_EVENT)
+        check("another session has the name: the old key signs nobody in", ak.sign_in(old) is None and ks.agent_for_key(old) in (None, ""), ks.agent_for_key(old))
+        check("and an agent signed in with it before is out at the next call", not ak.still_signed_in("team-bot", sid))
+        check("each logged as key-unknown", reasons(ident.AGENT_REFUSED_EVENT, n) == ["key-unknown", "key-unknown"], reasons(ident.AGENT_REFUSED_EVENT, n))
+        new = ks.issue("team-bot")
+        check("a key issued to the session that has the name now signs it in", ks.entry_for_key(new).get("session") == SECOND and ak.sign_in(new) is not None and ak.sign_in(old) is None)
+        fleet(); early = ks.issue("team-bot")
+        check("a key issued before the registry knows the session goes by the name", "session" not in ks.entry_for_key(early) and ak.sign_in(early) is not None)
+        fleet(second=("team-bot",)); check("and still does once it is known", ak.sign_in(early) is not None)
+        fleet(("team-bot-2", "team-bot")); by_alias = ks.issue("team-bot")
+        check("a key issued for an old name of a session is not tied to that session", "session" not in ks.entry_for_key(by_alias))
+        ks.revoke("team-bot")
+finally:
+    REG.unlink(); _sr.reset()
 MODE = ""
 set_mode("enforce")
 
@@ -465,6 +574,29 @@ finally:
 sent = r.headers["authorization"].split()[1]
 check("signin: its log lines say agent-key, never the key's hash", len(said) == 3 and all("agent-key" in m or "agent key" in m for m in said) and not any(fsi.tag(sent) in m or sent[4:12] in m for m in said), said)
 
+class Whole(fsi.Service):
+    """the whole of `_verify` and `ask`: each board answers by its address"""
+    def __init__(self, name, answers, more=()):
+        self.answers, self.cache = answers, __import__("collections").OrderedDict()
+        self.s = types.SimpleNamespace(timeout_seconds=5.0, accept_portal_token=False, cache_seconds=5.0, verify_secret_file="", members_file="", board_name=name, board_verify_url="http://one/", more_boards=more)
+    async def _get(self, url, headers): status, body = self.answers[url]; return status, "", json.dumps(body).encode()
+YES, NO = (200, {"agent": "home-front", "board": "main", "sid": "1700000000123", "via": "agent-key"}), (401, {"error": "invalid_token"})
+def words(svc):
+    """(the status, the service's log lines) of one question"""
+    said.clear(); fsi.log.addHandler(keep); fsi.log.setLevel(logging.DEBUG)
+    try: return asyncio.run(svc._verify(r)).status_code, " / ".join(said)
+    finally: fsi.log.removeHandler(keep); fsi.log.setLevel(level)
+st, m = words(Whole("", {"http://one/": YES}))
+check("signin: with no board name here, its log says the board accepted the key and why it was not taken", st == 401 and "the board accepted it" in m and "board-unnamed" in m and "refused by the board" not in m, (st, m))
+st, m = words(Whole("second", {"http://one/": YES}))
+check("signin: the same for an answer of another board", st == 401 and "the board accepted it" in m and "wrong-board" in m and "refused by the board" not in m, (st, m))
+st, m = words(Whole("main", {"http://one/": NO}))
+check("signin: a key the board refused is logged as refused by the board", st == 401 and "refused by the board" in m and "accepted" not in m, (st, m))
+st, m = words(Whole("main", {"http://one/": NO, "http://two/": YES}, (("second", "http://two/"),)))
+check("signin: a later board's answer that was not taken is what the log says", st == 401 and "wrong-board" in m and "refused by the board" not in m, (st, m))
+st, m = words(Whole("", {"http://one/": YES, "http://two/": YES}, (("main", "http://two/"),)))
+check("signin: an answer not taken does not end the search", st == 200, (st, m))
+
 # ---- 11 logs
 reset_log(); n_ok, n_no = n_of(ident.AGENT_SIGNIN_EVENT), n_of(ident.AGENT_REFUSED_EVENT)
 KEY = ks.issue("home-front")
@@ -478,6 +610,61 @@ check("each refusal names the board where it knows it", all(r["event"] == ident.
 blob = json.dumps(raw_lines()) + "".join(p.read_text(encoding="utf-8", errors="replace") for p in (T / "state").rglob("*") if p.is_file() and not p.name.startswith("agent-keys.json"))
 bad = [k for k in (KEY, OTHER, BAD, OLD) if k in blob or k[:8] in blob.replace("ssk_x", "") or k[4:12] in blob or hashlib.sha256(k.encode()).hexdigest() in blob]
 check("no line holds a key, a prefix of it or its hash", not bad and "ssk_" not in blob, bad)
+
+# ---- 15 table: every argument of every tool that can write is in one class, so a new one is decided on before it ships
+from stackshot.model import draft_head as _dh, ref_links as _rl, said as _said, step_proof as _sp, work as _work
+from stackshot.service import wait_gates as _wg
+from stackshot.waits import wait_list_write as _wl
+def forms(schema):
+    """a parameter's schema and each alternative in it"""
+    yield schema
+    for k in ("anyOf", "oneOf", "allOf"):
+        for x in schema.get(k) or (): yield from forms(x)
+def is_object(schema): return schema.get("type") == "object" or "properties" in schema or "$ref" in schema
+def inside(name, schema):
+    """what the keys of a structured parameter are listed under (`work.`, `said[].`); empty for a plain one"""
+    out = {name + "." for s in forms(schema) if is_object(s)}
+    return out | {name + "[]." for s in forms(schema) if s.get("type") == "array" and any(is_object(x) for x in forms(s.get("items") or {}))}
+def gaps(tool, params, table):
+    """what is wrong between a tool's parameters and its row of the table"""
+    rows = table.get(tool)
+    if rows is None: return [f"{tool} is not in tool_access.ARGS"]
+    paths = [p for names in rows.values() for p in names.split()]
+    out = [f"{tool}: {c!r} is no class" for c in rows if c not in (_acc.WRITER, _acc.TARGET, _acc.CONTENT)] + [f"{tool}.{p} is in two places" for p in sorted({p for p in paths if paths.count(p) > 1})]
+    known = set()
+    for name, schema in params.items():
+        under = inside(name, schema)
+        mine = {p for p in paths if (any(p.startswith(u) for u in under) if under else p == name)}
+        known |= mine
+        if not mine or any(not any(p.startswith(u) for p in mine) for u in under): out.append(f"{tool}.{name} is in no class of tool_access.ARGS: say whether it names the writer, a target or content")
+    return out + [f"{tool}.{p} is no parameter of the tool" for p in paths if p not in known]
+params = {n: tools[n].parameters.get("properties") or {} for n in WRITERS}
+bad = [g for n in WRITERS for g in gaps(n, params[n], _acc.ARGS)]
+check("every parameter of every tool that can write is in one class of the table", not bad, bad)
+check("the table holds no tool that is gone (invite is there only on a board that can invite)", set(_acc.ARGS) - set(WRITERS) <= {"invite"}, set(_acc.ARGS) - set(WRITERS))
+import inspect
+check("invite's parameters are in the table too", not gaps("invite", {k: {} for k in inspect.signature(_invite.stackshot_invite).parameters}, _acc.ARGS), gaps("invite", {k: {} for k in inspect.signature(_invite.stackshot_invite).parameters}, _acc.ARGS))
+new = {**params["update"], "written_for": {"type": "string"}, "credit": {"anyOf": [{"type": "array", "items": {"type": "object"}}, {"type": "string"}]}}
+check("the walk finds a parameter nobody classified, a structured one too, and a tool that is not listed", [g.split(" ")[0] for g in gaps("update", new, _acc.ARGS)] == ["update.written_for", "update.credit"] and len(gaps("new_tool", {}, _acc.ARGS)) == 1, gaps("update", new, _acc.ARGS))
+check("the walk finds a listed argument the tool no longer has", gaps("confirm", {"sender": {}}, _acc.ARGS) == ["confirm.item_id is no parameter of the tool"], gaps("confirm", {"sender": {}}, _acc.ARGS))
+class Spy(dict):
+    """an entry that notes each key its parser asks for"""
+    def __init__(self, d): super().__init__(d); self.asked = set()
+    def get(self, k, *d): self.asked.add(k); return super().get(k, *d)
+    def __getitem__(self, k): self.asked.add(k); return super().__getitem__(k)
+def asked(parse, entry, wrap=lambda e: [e]):
+    e = Spy(entry); parse(wrap(e)); return e.asked
+KEYS = {"work.": set(_work.KEYS), "said[].": set(_said.KEYS), "waits[].": set(_wl.KEYS), "reword.": {"*"},
+        "draft_head.": asked(_dh.parse, {"from": "a@example.org", "to": "b@example.org", "cc": "c@example.org", "subject": "s", "attachments": ["f.pdf"], "in_gmail_draft": False}, lambda e: e),
+        "links[].": asked(_rl.parse, {"label": "The page", "url": "https://example.org/a"}), "step_proof[].": asked(_sp.parse_spec, {"step": 1, "proof": "pr_merged x"}),
+        "options[].": asked(lambda v: refused(lambda: _wg._gate_options(v)), {"label": "Yes", "line": "It ships on Monday.", "recommended": True}, lambda e: [e, {"label": "No", "line": "It waits a week.", "recommended": False}])}
+for n in WRITERS:
+    paths = [p for names in _acc.ARGS.get(n, {}).values() for p in names.split()]
+    for u in sorted(set().union(*(inside(k, v) for k, v in params[n].items()), set())):
+        listed = {p[len(u):] for p in paths if p.startswith(u)}
+        check(f"{n}: the keys listed under {u} are the ones its parser reads", listed == KEYS.get(u), (sorted(listed), sorted(KEYS.get(u) or ())))
+check("section 13 names a writer in every way the table knows", {(t, a) for t, a, _, _ in naming("x")} == {(t, a) for t in _acc.ARGS for a in _acc.writer_args(t)}, {(t, a) for t in _acc.ARGS for a in _acc.writer_args(t)} ^ {(t, a) for t, a, _, _ in naming("x")})
+check("a tool that is not listed is held to its sender", _acc.writer_args("new_tool") == ("sender",))
 
 print(("ok" if not fails else "FAILED") + f": agent key sign-in scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush()
 os._exit(1 if fails else 0)

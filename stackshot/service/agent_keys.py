@@ -29,16 +29,18 @@ never handed to Google; it is also what the board's token check for the sign-in 
 The store is read again whenever its file changed, so a key revoked by `tools/agent_keys.py revoke` is refused at the next request, with no restart. A call of an agent that is already signed in (it came through the
 front door, or on the board's own sign-in) is checked against the store again, and against the key's stamp (`still_signed_in`: a key issued again for the same agent is another stamp, so the old sign-in ends at once, whatever
 window a signed identity has). A signed-in agent is never a member and never the owner: `web/auth/oauth.py _who` answers it with the label `agent:<name>`, which no member list holds, and the invite tool refuses it.
-A write it makes that names another sender is refused (`check_sender`); a write with no sender, to a tool that takes one, is given the agent's name as its sender (`as_sender`), so what the tool records and who it
-holds the write to is that agent, never the item's mover. Every write of it is stamped with the agent as its verified writer (`VERIFIED`, stage four).
+The writer of its call comes from the signed-in identity in one place, `sign`: an argument that names a writer (`tool_access.ARGS`: `sender`, create's and update's `owner` and `owner_name`, the `agent` of update's `work`)
+must name this agent or the call is refused, and the tool gets the agent's name as `sender` whatever was typed, so what it records and who it holds the write to is that agent, never the item's mover. Arguments that
+name who gets a step, an item or a message stay free. Every write of it is stamped with the agent as its verified writer (`VERIFIED`, stage four).
 Every sign-in writes one `agent_key_signin` line and every refusal one `agent_key_refused` line (access_log.event, none held back: each request is one line), with event, the agent (`?` when the key proves nobody), the board
-and the reason: `mode-off`, `malformed` (it starts with `ssk_` and is not a key's shape), `key-unknown` (no such key; a revoked or replaced key is this too, as the store keeps only hashes), `wrong-board` (the
-key's entry names another board than this one, or a call named another board: the front door logs that), `board-name` (this board's name cannot be written in an agent identity), `sender-differs`, `check-failed` (the check itself raised). No line holds a key, a part of
+and the reason: `mode-off`, `malformed` (it holds a key's prefix and is not exactly a key: another shape, or a space or a quote around it), `key-unknown` (no such key; a revoked or replaced key is this too, as the store keeps only hashes, and so is
+the key of a session whose name another session has now), `wrong-board` (the key's entry names another board than this one, or a call named another board: the front door logs that), `board-name` (this board's name cannot be written in an agent identity), `sender-differs` (a write names another writer), `check-failed` (the check itself raised). No line holds a key, a part of
 one or a hash.
 Stdlib plus the config, the roster, the key store, the front door's identity words and the access log."""
 from __future__ import annotations
 
 import contextvars
+import json
 import re
 import sys
 import time
@@ -49,6 +51,7 @@ from stackshot.core import access_log as _access
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_identity as _ident
 from stackshot.fleet import sessions_registry as _sr
+from stackshot.model import work as _work
 from stackshot.service import agent_key_store as _store
 from stackshot.service import tool_access as _tools
 
@@ -134,7 +137,7 @@ def load_world() -> World:
 
 def check(tool: str, args: Any, *, world: Callable[[], World] | None = None, signed: str = "") -> None:
     """The one entry point. off: nothing. observe: one access-log line for a call the rule would refuse. enforce: raises ToolError with the rule's text. Never raises for a fault of its own.
-    `signed` is the agent signed in by its key ("" for any other caller): every write of such a call is judged, by the agent's own name whatever sender it carries (already held to the agent by `check_sender`) or with none, a member
+    `signed` is the agent signed in by its key ("" for any other caller): every write of such a call is judged, by the agent's own name whatever sender it carries (`sign` has made it the agent's) or with none, a member
     of that name lifts nothing, and a refusal holds in observe too."""
     m = mode()
     if m == OFF:
@@ -204,9 +207,13 @@ class SignedIn:
     sid: str        # the store's stamp of the key (agent_key_store.stamp)
 
 
+_KEY_IN = re.compile(rf"(?<![A-Za-z0-9._~+/-]){re.escape(_store.PREFIX)}")      # the prefix where a token could start: at the front, or after a character no bearer token holds (RFC 6750), such as a space, a tab or a quote
+
+
 def is_key(token: Any) -> bool:
-    """Whether a bearer token is meant as an agent key (it starts with the prefix): such a token is never handed to another sign-in, so a key is never sent to Google."""
-    return isinstance(token, str) and token.startswith(_store.PREFIX)
+    """Whether a bearer token holds an agent key: such a token is never handed to another sign-in, so a key is never sent to Google. The MCP bearer parser takes all that follows `Bearer ` and trims nothing, so a second space
+    or a tab before the key is part of the token here; `sign_in` refuses that one as `malformed`."""
+    return isinstance(token, str) and _KEY_IN.search(token) is not None
 
 
 def _refused(reason: str, agent: str = "?", board: str = "") -> None:
@@ -264,24 +271,48 @@ def still_signed_in(agent: str, sid: str) -> bool:
         return False
 
 
-def as_sender(tool: str, args: Any, agent: str, takes: Any) -> Any:
-    """The arguments of a signed-in agent's call as the tool gets them: a write with no sender, or an empty one, to a tool whose parameters (`takes`) hold `sender`, gets the agent's name. Any other call is as it was."""
-    a = args if isinstance(args, dict) else {}
-    if "sender" not in takes or not _tools.is_write(tool, a) or str(a.get("sender") or "").strip():
+def _words(value: Any) -> str:
+    return "" if value is None else re.sub(r"\s+", " ", str(value)).strip()
+
+
+def _work_agent(value: Any) -> str:
+    """The agent `work` names, read by the tool's own parser, so the JSON text of an object is read as the object is. "" for a form that parser refuses: the tool refuses it with its own words."""
+    try:
+        return str(_work.parse(value)["agent"]) if value is not None else ""
+    except ValueError:
+        return ""
+
+
+def _work_of(value: Any, agent: str) -> dict[str, Any]:
+    """`work` with its agent written as `agent`; asked only for a value `_work_agent` read a name in, so it is an object or the text of one."""
+    return {**(json.loads(value.strip()) if isinstance(value, str) else value), "agent": agent}
+
+
+_NESTED = {"work.agent": (_work_agent, _work_of)}      # how a writer argument that is a key of a structured one is read and written; `sign` fails on a nested writer path with no entry
+
+
+def sign(tool: str, args: Any, agent: str) -> Any:
+    """The arguments of a call of the signed-in agent `agent` as the tool gets them: the one place the writer of its call comes from. A read is as it was. In a write, every argument that names the writer
+    (`tool_access.writer_args`) must name this agent, by any name the registry knows it by, else the call is refused with a ToolError and one `agent_key_refused` line (`sender-differs`). What passes is written as the
+    agent's own name, one left empty is dropped, and `sender` is always the agent, so nothing the caller typed decides whose write it is. An argument that names a target is not looked at."""
+    a = dict(args) if isinstance(args, dict) else {}
+    if not _tools.is_write(tool, a):
         return args
-    return {**a, "sender": agent}
-
-
-def check_sender(tool: str, args: Any, agent: str) -> None:
-    """For a call of an agent signed in by key: a write that names another sender than the agent (a person, another agent) is refused with a ToolError and one `agent_key_refused` line (`sender-differs`); a write with no sender,
-    a read and a call that is not an agent's are let through. The key is what makes the agent, so what a write says of its sender cannot be more than that."""
-    a = args if isinstance(args, dict) else {}
-    def text(k: str) -> str:
-        return re.sub(r"\s+", " ", a[k]).strip() if isinstance(a.get(k), str) else ""
-    sender = text("sender") or (text("owner") if tool == "create" else "")      # create records its old `owner` input as the creator when there is no sender
-    if not agent or not sender or not _tools.is_write(tool, a) or _same_agent(sender, agent):
-        return
-    _refused(SENDER_DIFFERS, _name(agent), _name(_store.board_name()))
-    from fastmcp.exceptions import ToolError          # at the call: the rest of this module needs none
-    who = sender if _NAME.fullmatch(sender.casefold()) else "another sender"
-    raise ToolError(f"Refused: this connection is signed in as the agent {agent} by its key, so a write goes as {agent} and no one else (sender={who}).")
+    paths = _tools.writer_args(tool)
+    for path in paths:
+        top, _, key = path.partition(".")
+        read, write = _NESTED[path] if key else (_words, lambda _, name: name)
+        named = read(a.get(top))
+        if not named:
+            if not key:
+                a.pop(top, None)
+        elif _same_agent(named, agent):
+            a[top] = write(a[top], agent)
+        else:
+            _refused(SENDER_DIFFERS, _name(agent), _name(_store.board_name()))
+            from fastmcp.exceptions import ToolError          # at the call: the rest of this module needs none
+            who = named if _NAME.fullmatch(named.casefold()) else "another name"
+            raise ToolError(f"Refused: this connection is signed in as the agent {agent} by its key, so a write goes as {agent} and no one else ({path}={who}).")
+    if "sender" in paths:
+        a["sender"] = agent
+    return a
