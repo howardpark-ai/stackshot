@@ -153,6 +153,10 @@ def lines(n):
             if d.get("kind") == "send" and d.get("source") == "page" and d.get("item") == f"a{n}": got.append(d)
     return got
 
+def empty_log():
+    """the send lines so far, gone: cut in place, since the server holds the day's file open and a removed one would take every later line with it"""
+    for f in (T / "state/requests").glob("requests-*.jsonl"): os.truncate(f, 0)
+
 def logged(pg, n, reason):
     for _ in range(60):
         if any(d.get("error") == reason for d in lines(n)): return True
@@ -186,7 +190,7 @@ def dead_taps(br, scheme):
     pg.on("pageerror", lambda e: errs.append(str(e)))
     pg.on("request", lambda q: posts.append(q.url) if q.method == "POST" and q.url.endswith("/answer") else None)
     F = "li#task-a-3 form.hanswer"; SEND = F + " button.sendbtn"; G = "li#task-a-4 form.hanswer"
-    for f in (T / "state/requests").glob("requests-*.jsonl"): f.unlink()
+    empty_log()
     pg.goto(BASE + "/"); pg.wait_for_selector(F + ":not([hidden])")
     tap(pg, SEND)
     check(f"{scheme}: a tap on the greyed Send says to pick or write first", told(pg, F, "Choose an option or write a note first."))
@@ -253,7 +257,7 @@ def lost_reply(br):
     """the reply to a row's send never comes: offline before the server, after the server recorded it, and a proxy's 502"""
     ctx = br.new_context(viewport={"width": 390, "height": 844}, has_touch=True); ctx.add_cookies([COOKIE]); ctx.set_default_timeout(10000)
     pg = ctx.new_page(); errs, calls = [], []; pg.on("pageerror", lambda e: errs.append(str(e)))
-    for f in (T / "state/requests").glob("requests-*.jsonl"): f.unlink()
+    empty_log()
     unsure = i18n.EN["js.brief.unsure"]
     SENT = "n => !!document.querySelector('li#task-a-' + n + ' .bsentline')"
     def answers(n): return rd(n)["metadata"].get("answers") or []
@@ -285,14 +289,15 @@ def lost_reply(br):
     ctx.close()
 
 def busy_line(br):
-    """a tap on the panel's shut Send writes Still sending; the send then fails, and the line must not outlive it"""
+    """a row's send is under way, so the panel's Send for that item is shut and a tap on it writes Still sending; the send then fails, and the line must not outlive it"""
     ctx = br.new_context(viewport={"width": 390, "height": 844}, has_touch=True); ctx.add_cookies([COOKIE]); ctx.set_default_timeout(10000)
-    pg = ctx.new_page(); P = "#brief form.ianswer"
-    pg.goto(BASE + "/"); pg.wait_for_selector("li#task-a-8 form.hanswer:not([hidden])")
-    pg.click("li#task-a-8 a.ir-link"); pg.click(P + " .acard:has-text('Wait')")
-    H = Hold(pg, "**/items/a8/answer"); pg.click(P + " button.sendbtn"); H.arrived()
+    pg = ctx.new_page(); F = "li#task-a-8 form.hanswer"; P = "#brief form.ianswer"
+    pg.goto(BASE + "/"); pg.wait_for_selector(F + ":not([hidden])")
+    pg.click(F + " .acard:has-text('Wait')")
+    H = Hold(pg, "**/items/a8/answer"); pg.click(F + " button.sendbtn"); H.arrived()
+    pg.evaluate("() => document.querySelector('li#task-a-8 a.ir-link').click()"); pg.wait_for_selector(P + "[data-lock]")      # the card under way takes no press, so the panel is opened by script
     tap(pg, P + " button.sendbtn")
-    check("panel: a tap while the send is under way says so", told(pg, P, "Still sending. Wait a moment."))
+    check("panel: a tap while the row's send is under way says so", told(pg, P, "Still sending. Wait a moment."))
     H.release(None, fail=True); H.done()
     gone = until(pg, "f => { const b = document.querySelector(f + ' button.sendbtn'), e = document.querySelector(f + ' .aerr'); return !!b && !b.disabled && (!e || e.hidden || e.textContent !== 'Still sending. Wait a moment.') }", P)
     check("panel: the Still sending line goes when the send ends", gone, pg.evaluate("f => document.querySelector(f + ' .aerr')?.textContent", P))
