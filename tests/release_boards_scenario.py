@@ -13,6 +13,9 @@ STUB = '''import os, sys
 d = os.environ["RT_DIR"]
 open(d + "/boards.log", "a").write(" ".join(sys.argv[1:]) + "\\n")
 if os.environ.get("RT_BOARDS_BROKEN"): print("board_health: the boards could not be listed"); sys.exit(2)
+n = len(open(d + "/boards.log").read().splitlines())   # 1 = the check before the deploy, 2 = the one after it
+if os.environ.get("RT_CRASH") == str(n): print("Traceback (most recent call last):"); print("RuntimeError: the tool broke"); sys.exit(1)
+if os.environ.get("RT_UNREACHABLE") == str(n): print("ssh: connect to host failed"); sys.exit(255)
 deps = open(d + "/deploys").read().splitlines() if os.path.exists(d + "/deploys") else []
 after = os.environ.get("RT_DOWN_AFTER") and deps and not deps[-1].startswith("rollback ")
 if after: open(d + "/moved", "w").close()   # the deploy moved the checkout (the harness's deploy stub does not)
@@ -44,11 +47,27 @@ check("boards that cannot be listed are never a silent pass: no rollback, the re
 s = fast("boards-ok", merge="ok", files=FILES)
 check("every board answers: one deploy, exit 0, asked before and after, the unit seen before is asked for again", s["rc"] == 0 and s["deploys"] == [MERGE] and len(boards_log(s)) == 2 and UNIT in boards_log(s)[1], (s["rc"], s["deploys"], boards_log(s)))
 
+for name, when, word, env in (("crash-after", "after", "boards were not checked after the deploy", {"RT_CRASH": "2"}),
+                              ("crash-before", "before", "boards were not checked before the deploy", {"RT_CRASH": "1"}),
+                              ("unreachable-before", "before", "boards were not checked before the deploy", {"RT_UNREACHABLE": "1"}),
+                              ("unreachable-after", "after", "boards were not checked after the deploy", {"RT_UNREACHABLE": "2"})):
+    s = fast(f"boards-{name}", merge="ok", files=FILES, extra=env)
+    check(f"a check that did not run to its end {when} the deploy ({name}) is not a pass: no rollback, the queue paused, the report says so",
+          s["deploys"] == [MERGE] and "boards" in paused(s) and any(word in m for m in s["msgs"]), (s["deploys"], s["msgs"], s["log"][-1500:]))
+    check(f"...and the commit is not recorded as last-good ({name}), although main's run passes", s["lastgood"] == GOOD, (s["lastgood"], s["log"][-1500:]))
+
+s = fast("boards-unknown-down", merge="ok", files=FILES, extra={**AFTER, "RT_UNREACHABLE": "1"})
+check("an unknown state before and a board down after: nothing is rolled back for it, deploy.sh is told to hold no board against the deploy, the report names the board",
+      s["deploys"] == [MERGE] and s["lastgood"] == GOOD and any(UNIT in m and "not checked before" in m for m in s["msgs"]), (s["deploys"], s["lastgood"], s["msgs"], s["log"][-1500:]))
+s = fast("boards-unknown-ssh", merge="ok", files=FILES, deploy_ssh="deploy-host", extra={"RT_UNREACHABLE": "1"})
+check("...over ssh, deploy.sh gets DEPLOY_BOARDS_DOWN_BEFORE=unknown", any("DEPLOY_BOARDS_DOWN_BEFORE='unknown' ./deploy.sh" in l for l in ssh_all(s)), ssh_all(s))
+
 HANGS = "648e390298321c8edc2b5a1bf762be32ed80288c"
 s = fast("boards-never", merge="ok", files=FILES, lastgood=HANGS, good=HANGS, history=HIST.replace(GOOD, HANGS), runs=json.dumps([{"databaseId": 7, "headSha": MERGE}, {**GOOD_RUN, "headSha": HANGS}]), noreach=True,
          extra=AFTER)
 check("the commit known to hang a board is never a rollback target: no rollback runs, and the report says so",
       s["rc"] == 1 and s["deploys"] == [MERGE] and any("never a rollback target" in m for m in red(s)), (s["rc"], s["deploys"], s["msgs"], s["log"][-1500:]))
+check("...and no command that would roll back to it is printed", not any(f"DEPLOY_TO={HANGS}" in m for m in s["msgs"]) and any("no rollback command" in m for m in red(s)), s["msgs"])
 
 # ---------------------------------------------------------------- tools/board_health.py
 TOOL = pathlib.Path(STACK) / "tools/board_health.py"
@@ -97,6 +116,23 @@ try:
     check("tool: a config with no port fails", rc == 1 and "names no [server] port" in out, (rc, out))
     rc, out = health({"b": ("inactive", dead)}, "stackshot-board-b.service")
     check("tool: a unit asked for by name is checked however systemd lists it now (the list cannot shrink to nothing)", rc == 1 and "FAIL stackshot-board-b.service:" in out, (rc, out))
+    junk = socket.socket(); junk.bind(("127.0.0.1", 0)); junk.listen()
+
+    def not_http():
+        while True:
+            try:
+                c, _ = junk.accept()
+            except OSError:
+                return
+            with c:
+                c.recv(1024); c.sendall(b"not http\r\n\r\n")
+
+    threading.Thread(target=not_http, daemon=True).start()
+    try:
+        rc, out = health({"b": ("active", f"port = {junk.getsockname()[1]}")})
+        check("tool: an answer that is not HTTP is a board that does not answer, never a crash", rc == 1 and "FAIL stackshot-board-b.service:" in out and "Traceback" not in out, (rc, out))
+    finally:
+        junk.shutdown(socket.SHUT_RDWR); junk.close()
     rc, out = health({}, fail=True)
     check("tool: systemctl that cannot list is exit 2, never an empty pass", rc == 2, (rc, out))
     rc, out = health({})

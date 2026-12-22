@@ -1305,6 +1305,10 @@ try:
     for port_, curl_, line in (("8101", "8101", f"WARNING: {BS}: /healthz did not answer on port 8101, as before this deploy"), ("broken", "", f"WARNING: {BS}: /healthz was not checked, no port from its config")):
         rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_NONE, boards=(("second", "active", port_, True), BT_), curl_fail=curl_)
         check(f"deploy.sh, a board named as down before the deploy (port {port_}) is a WARNING line and does not fail the deploy", rc == 0 and line in out and f"{BT}: healthz ok" in out, (rc, log, out[-500:]))
+    genv["DEPLOY_BOARDS_DOWN_BEFORE"] = "unknown"      # release.sh: it could not check the boards before the deploy
+    rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_NONE, boards=(("second", "active", "8101", True), BT_), curl_fail="8101")
+    check("deploy.sh, boards not checked before the deploy: a board that does not answer is a WARNING line saying so, never a failed (and rolled back) deploy",
+          rc == 0 and f"WARNING: {BS}: /healthz did not answer on port 8101, the boards were not checked before this deploy" in out and f"{BT}: healthz ok" in out, (rc, log, out[-500:]))
 finally:
     genv.pop("DEPLOY_BOARDS_DOWN_BEFORE", None)
 # a board's own minute runner (stackshot-minute-<board>.service, made by hand beside install.sh): in the plan and restarted (reset-failed first) after the board servers, a heartbeat waited for, a failure a WARNING only

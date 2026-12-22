@@ -62,7 +62,7 @@
 #                            the units systemd lists as active now (`systemctl --user list-units`): a board that is stopped on purpose stays stopped, and a host with no board unit has nothing to do. Restarted after the front
 #                            door's units, with `reset-failed` first; a restart that fails is a WARNING line. After the main /healthz, each restarted board's own /healthz (the port of the config its unit names,
 #                            else ~/.config/stackshot/boards/<name>/stackshot.toml) is waited for up to DEPLOY_BOARD_WAIT seconds (default 180): one that does not answer, or whose config gives no port, fails the deploy, as the front door's check does
-#                            (one named in DEPLOY_BOARDS_DOWN_BEFORE, release.sh's list of boards that did not answer before the deploy, is a WARNING line)
+#                            (one named in DEPLOY_BOARDS_DOWN_BEFORE, release.sh's list of boards that did not answer before the deploy, is a WARNING line; the list `unknown`, release.sh could not check them before, makes every one a WARNING line)
 #   stackshot-minute-<board>.service  a board's own minute runner, made by `install.sh units` from the board's folder (core/boards.py board_units(); hand-made ones are the same unit): whatever restarts stackshot.service or stackshot-minute.service (it imports the same modules), and only the units systemd lists as
 #                            active now. Restarted after the board servers, with `reset-failed` first, and checked for a heartbeat from its own config (its unit's STACKSHOT_CONFIG, else its board's) once the boards answer /healthz;
 #                            a restart that fails or a runner that shows no heartbeat is a WARNING line, never a failed deploy
@@ -310,20 +310,21 @@ board_port() {   # the port of a board unit's own config; fails with the error w
     STACKSHOT_CONFIG="$(board_cfg "$1")" python3 stackshot/core/config.py get server.port
 }
 BOARD_WAIT="${DEPLOY_BOARD_WAIT:-180}"; case "$BOARD_WAIT" in ''|*[!0-9]*) BOARD_WAIT=180 ;; esac
-board_was_down() { case " ${DEPLOY_BOARDS_DOWN_BEFORE:-} " in *" $1 "*) return 0 ;; esac; return 1; }
-board_check() {   # each restarted board's /healthz, like the main one's; returns 1 when one does not answer in BOARD_WAIT seconds (a board whose port cannot be read, or whose config names none, does not answer). A unit in DEPLOY_BOARDS_DOWN_BEFORE (release.sh: it did not answer before this deploy) is said and does not fail it
+board_was_down() { case " ${DEPLOY_BOARDS_DOWN_BEFORE:-} " in *" $1 "*|*" unknown "*) return 0 ;; esac; return 1; }
+down_words() { case " ${DEPLOY_BOARDS_DOWN_BEFORE:-} " in *" unknown "*) echo "the boards were not checked before this deploy" ;; *) echo "$1" ;; esac; }
+board_check() {   # each restarted board's /healthz, like the main one's; returns 1 when one does not answer in BOARD_WAIT seconds (a board whose port cannot be read, or whose config names none, does not answer). A unit in DEPLOY_BOARDS_DOWN_BEFORE (release.sh: it did not answer before this deploy, or `unknown`: the boards were not checked before) is said and does not fail it
     local u bp why bdeadline bad=0
     for u in $BOARDS_DONE; do
         if ! bp="$(board_port "$u" 2>/dev/null)" || [ -z "$bp" ]; then
             why="$(board_port "$u" 2>&1 >/dev/null | tail -n 1)" || true
             why="$u: /healthz was not checked, no port from its config (${why:-its config names no [server] port}): systemctl --user status $u"
-            if board_was_down "$u"; then echo "  WARNING: $why (it did not answer before this deploy either)"; else echo "  $why" >&2; bad=1; fi
+            if board_was_down "$u"; then echo "  WARNING: $why ($(down_words 'it did not answer before this deploy either'))"; else echo "  $why" >&2; bad=1; fi
             continue
         fi
         bdeadline=$((SECONDS + BOARD_WAIT))
         while ! curl -sf -m 3 "http://127.0.0.1:${bp}/healthz" >/dev/null; do
             if [ $SECONDS -ge $bdeadline ]; then
-                if board_was_down "$u"; then echo "  WARNING: $u: /healthz did not answer on port $bp, as before this deploy: systemctl --user status $u"
+                if board_was_down "$u"; then echo "  WARNING: $u: /healthz did not answer on port $bp, $(down_words 'as before this deploy'): systemctl --user status $u"
                 else echo "  $u: /healthz did not answer on port $bp within ${BOARD_WAIT} s after the restart: systemctl --user status $u" >&2; bad=1; fi
                 continue 2
             fi

@@ -62,7 +62,8 @@
 #                                 restarted are asked for by name, so the list cannot shrink to nothing). A board that answered before and does not now is a failed deploy: it is rolled back to the last-good commit and
 #                                 deploys pause (THE DEPLOY PAUSE), and the commit never becomes last-good; deploy.sh's own board check failing does the same. A board that did not answer before the deploy either rolls
 #                                 nothing back (a rollback cannot help it, and every release would roll back again): deploy.sh is told (DEPLOY_BOARDS_DOWN_BEFORE), the release queue is paused and reported as a HARD
-#                                 live check. Boards that cannot be listed are reported the same way, never a pass. A commit known to hang a board (NEVER_ROLLBACK) is never a rollback target: the rollback is refused and
+#                                 live check. Boards that were not checked, before or after (they could not be listed, the check did not run to its end, ssh or a time limit), are reported the same way, never a pass, and the
+#                                 commit is not recorded as last-good; with the state before unknown nothing is rolled back for a board either. A commit known to hang a board (NEVER_ROLLBACK) is never a rollback target: the rollback is refused and
 #                                 the report says so. RELEASE_BOARD_CHECK=off switches it off.
 #                                 THE LIVE GUARD: after the live check, for each released PR that is a fast-lane change (copy, colors, docs), tools/live_guard.py reads the signed-in pages with the render cookie (docs/render-cookie.md) for the changed copy or color and, when it is not there, opens a revert pull request
 #                                 (`Release: auto`; it never merges it; one per merge, never a revert of a revert). Of the copy, only keys in the page scripts' table can be judged; the rest is logged as not checked. A check that cannot run opens nothing. Every result is a `live guard:` log line; an opened revert, a failure with none, a check that could not run, a timeout and a crash are reported too. RELEASE_LIVE_GUARD=off switches it off (CONTRIBUTING.md, "The fast lane").
@@ -1076,7 +1077,13 @@ else:
 FOLLOW_SKIPPED_RC=75
 NEVER_ROLLBACK="648e390298321c8edc2b5a1bf762be32ed80288c ${RELEASE_NEVER_ROLLBACK:-}"   # commits known to hang a board at start: never a rollback target (THE BOARD CHECK)
 BOARD_WAIT_RELEASE="${RELEASE_BOARD_WAIT:-90}"   # seconds the check after a deploy waits for the boards
-BOARDS_SEEN=""; BOARDS_DOWN_BEFORE=""; BOARDS_BAD=""; BOARDS_OUT=""
+BOARDS_SEEN=""; BOARDS_DOWN_BEFORE=""; BOARDS_BAD=""; BOARDS_OUT=""; BOARDS_UNKNOWN=""; BOARDS_UNCHECKED=""
+never_rollback() {   # $1 = a commit, full or short: 0 when it is one of NEVER_ROLLBACK
+    local n; [ -n "$1" ] || return 1
+    for n in $NEVER_ROLLBACK; do [[ "$n" != "$1"* ]] || return 0; done
+    return 1
+}
+no_rollback_words() { echo "no rollback command for ${1:0:7}: it is known to hang a board, never a rollback target"; }
 board_health() {   # $1 = seconds to wait, then units to ask for by name: tools/board_health.py on the box that serves them, its status. 3 = no check (switched off, --repo, or a checkout without the tool)
     trace "fn board_health"
     local wait="$1"; shift
@@ -1092,26 +1099,33 @@ boards_before() {   # before the deploy: which boards there are, and which of th
     trace "fn boards_before"
     local out rc=0
     out="$(board_health 15)" || rc=$?
-    BOARDS_SEEN="$(board_units_in 'ok|FAIL' <<<"$out")"; BOARDS_DOWN_BEFORE="$(board_units_in FAIL <<<"$out")"; BOARDS_BAD=""
+    BOARDS_SEEN="$(board_units_in 'ok|FAIL' <<<"$out")"; BOARDS_DOWN_BEFORE="$(board_units_in FAIL <<<"$out")"; BOARDS_BAD=""; BOARDS_UNKNOWN=""; BOARDS_UNCHECKED=""
+    [ $rc -ne 1 ] || [ -n "$BOARDS_DOWN_BEFORE" ] || rc=2   # exit 1 with no FAIL line: the tool did not run to its end (a crash, a `cd` that failed over ssh), so nothing is known
     case $rc in
         0|3) ;;
         1) say "boards not answering before this deploy: $BOARDS_DOWN_BEFORE" ;;
-        *) say "WARNING: the boards could not be listed before the deploy: $(tail -1 <<<"$out")" ;;
+        *) BOARDS_UNKNOWN="$(tail -1 <<<"$out")"; BOARDS_UNKNOWN="${BOARDS_UNKNOWN:-exit status $rc}"; say "WARNING: the boards were not checked before the deploy: $BOARDS_UNKNOWN" ;;
     esac
 }
-boards_after() {   # $1 = deploy_run's output. 1 when a board that answered before (or was not seen) does not answer now; BOARDS_OUT = the words. BOARDS_BAD = what the release must still say loudly: a board down before, or boards not checked
+boards_after() {   # $1 = deploy_run's output. 1 when a board that answered before (or was not seen) does not answer now; BOARDS_OUT = the words. BOARDS_BAD = what the release must still say loudly: a board down before, or boards not checked (before or after: BOARDS_UNCHECKED, so the commit is not recorded as last-good)
     trace "fn boards_after"
-    local out rc=0 u fresh="" still="" restarted
+    local out rc=0 u fresh="" still="" restarted fails
     BOARDS_OUT=""; restarted="$(sed -n 's/^  restarted \(stackshot-board-[^ ]*\.service\)$/\1/p' <<<"$1" | paste -sd' ' -)"
     out="$(board_health "$BOARD_WAIT_RELEASE" $BOARDS_SEEN $restarted)" || rc=$?
+    fails="$(board_units_in FAIL <<<"$out")"
+    [ $rc -ne 1 ] || [ -n "$fails" ] || rc=2   # as in boards_before
     case $rc in
         3) return 0 ;;
-        0) say "boards: $(tail -1 <<<"$out")"; return 0 ;;
-        1) ;;
-        *) BOARDS_BAD="the boards were not checked after the deploy ($(tail -1 <<<"$out"))"; say "WARNING: $BOARDS_BAD"; return 0 ;;
+        0) say "boards: $(tail -1 <<<"$out")" ;;
+        1) echo "$out" ;;
+        *) BOARDS_UNCHECKED=1; BOARDS_BAD="the boards were not checked after the deploy ($(tail -1 <<<"$out"))"; say "WARNING: $BOARDS_BAD"; return 0 ;;
     esac
-    echo "$out"
-    for u in $(board_units_in FAIL <<<"$out"); do
+    if [ -n "$BOARDS_UNKNOWN" ]; then   # what was down before is not known, so no board can be laid to this deploy: nothing rolls back, and it is not a pass either
+        BOARDS_UNCHECKED=1; BOARDS_BAD="the boards were not checked before the deploy ($BOARDS_UNKNOWN); after it, ${fails:+not answering: $fails}"
+        [ -n "$fails" ] || BOARDS_BAD="${BOARDS_BAD}every board listed answers"
+        say "WARNING: $BOARDS_BAD; nothing is rolled back for it"; return 0
+    fi
+    for u in $fails; do
         case " $BOARDS_DOWN_BEFORE " in *" $u "*) still="$still $u" ;; *) fresh="$fresh $u" ;; esac
     done
     [ -z "$still" ] || { BOARDS_BAD="not answering, as before the deploy:$still"; say "WARNING: boards $BOARDS_BAD; the deploy did not cause it, so nothing is rolled back for it"; }
@@ -1121,15 +1135,12 @@ boards_after() {   # $1 = deploy_run's output. 1 when a board that answered befo
 }
 deploy_run() {
     trace "fn deploy_run"
-    local sha="$1" rb="${2:-}" cmd rc=0 n down=""
-    if [ -n "$rb" ]; then
-        for n in $NEVER_ROLLBACK; do
-            [[ "$n" != "$sha"* ]] || { echo "rollback refused: ${sha:0:7} is known to hang a board, never a rollback target"; return 1; }
-        done
-    fi
-    [ -z "$BOARDS_DOWN_BEFORE" ] || down="DEPLOY_BOARDS_DOWN_BEFORE='$BOARDS_DOWN_BEFORE' "
+    local sha="$1" rb="${2:-}" cmd rc=0 down="" was="$BOARDS_DOWN_BEFORE"
+    if [ -n "$rb" ] && never_rollback "$sha"; then echo "rollback refused: ${sha:0:7} is known to hang a board, never a rollback target"; return 1; fi
+    [ -z "$BOARDS_UNKNOWN" ] || was=unknown   # deploy.sh's own board check must not fail the deploy, and so roll it back, for a board that may have been down already
+    [ -z "$was" ] || down="DEPLOY_BOARDS_DOWN_BEFORE='$was' "
     if [ -z "$DEPLOY_SSH" ]; then
-        [ -z "$down" ] || local -x DEPLOY_BOARDS_DOWN_BEFORE="$BOARDS_DOWN_BEFORE"
+        [ -z "$down" ] || local -x DEPLOY_BOARDS_DOWN_BEFORE="$was"
         trace "call deploy local${rb:+ rollback}"
         local -a how=(./deploy.sh)
         [ -z "$rb" ] || [ -z "$ROLLBACK_CMD" ] || how=(bash -c "$ROLLBACK_CMD")   # [deploy] rollback_cmd: for a deploy script that does not read DEPLOY_ROLLBACK
@@ -1213,11 +1224,14 @@ record_pass_live() {   # $1 = a commit deployed at the merge whose main run pass
     local rc=0
     exec 9>>"$LOCK_FILE" || { exec 9>&-; return 2; }
     flock -w "$LOCK_WAIT" 9 || { exec 9>&-; return 2; }
-    if git merge-base --is-ancestor "$1" HEAD; then record_good "$1" || true; else rc=1; fi
+    if ! git merge-base --is-ancestor "$1" HEAD; then rc=1
+    elif [ -n "$BOARDS_UNCHECKED" ]; then say "${1:0:7} is not recorded as the last good commit: the boards were not checked"
+    else record_good "$1" || true; fi
     exec 9>&-; return $rc
 }
 record_deployed() {   # after a deploy that succeeded, under the deploy lock: the commit main_green pre passed has now run, so it can be a way back
     trace "fn record_deployed"
+    if [ -n "$BOARDS_UNCHECKED" ]; then say "not recorded as the last good commit: the boards were not checked"; return 0; fi
     [ -z "${mg_passed:-}" ] || record_good "$mg_passed"
 }
 mg_stop() {   # $1 = fail|unknown, $2 = why. Before the deploy it fails the release; after the deploy at the merge it returns 1 for the caller to decide
@@ -1711,6 +1725,7 @@ merges_between() {   # $1..$2 on main's line: $merges_n of them, $merges_arr as 
 }
 rollback_by_hand() {   # $1 = the commit to go back to: the command that does by hand what deploy_run <sha> rollback does here, quoted to be pasted into a shell
     local cmd=./deploy.sh q="'\\''" w words=""
+    if never_rollback "$1"; then no_rollback_words "$1"; return 0; fi
     [ -z "$ROLLBACK_CMD" ] || cmd="bash -c '${ROLLBACK_CMD//\'/$q}'"
     for w in "${DEPLOY_ENV[@]}"; do words+="$(printf '%q' "$w") "; done
     printf '%s' "by hand, in $HERE: flock $LOCK_FILE env ${words}DEPLOY_ROLLBACK=1 DEPLOY_TO=$1 $cmd"
@@ -1735,7 +1750,7 @@ rollback() {   # main's run failed on $verified, deployed at the merge: go back 
     q_pause_now "main's tests"   # before the deploy lock is taken, and so before it is let go: a queued release waiting on the lock must find the pause when it gets it
     read_good   # only for the words of the by-hand command; the record is read again under the lock
     byhand="$(rollback_by_hand "${good:-<the last good commit, in $LAST_GOOD>}")"
-    [ -n "$ROLLBACK_CMD" ] || byhand="$byhand (deploy.sh refuses a rollback unless the lock is held)"
+    [ -n "$ROLLBACK_CMD" ] || never_rollback "$good" || byhand="$byhand (deploy.sh refuses a rollback unless the lock is held)"
     take_lock "main's tests failed on ${m:0:7} ($mg_why) and nothing was rolled back; $byhand"
     now="$(git rev-parse HEAD)"; read_good; rg=$?
     if [ $rg = 1 ]; then why_not="no last-good commit is recorded ($LAST_GOOD)"
@@ -1826,7 +1841,8 @@ deploy_fail_rollback() {   # $1 = the live commit before this deploy, $2 = the l
     after="$(board_health "$BOARD_WAIT_RELEASE" $BOARDS_SEEN)" || arc=$?
     case $arc in
         0|3) ;;
-        *) rb_note="$rb_note; AFTER the rollback the boards are still not right: $(grep '^FAIL \|^board_health: the' <<<"$after" | paste -sd';' - | cut -c1-200)"; say "WARNING: after the rollback: $(tail -1 <<<"$after")" ;;
+        *) local why; why="$(grep '^FAIL \|^board_health: the' <<<"$after" | paste -sd';' - | cut -c1-200)"
+           rb_note="$rb_note; AFTER the rollback the boards are still not right: ${why:-$(tail -1 <<<"$after" | cut -c1-200)}"; say "WARNING: after the rollback: $(tail -1 <<<"$after")" ;;
     esac
 }
 
@@ -2306,6 +2322,7 @@ live_check_byhand() {   # $1 = the commit the release deployed, $2 = the commit 
     local good dep="${1:-}" to="${2:-}"; read_good || true
     [ -n "$to" ] || to="$good"
     [ -z "$to" ] || [ -z "$dep" ] || case "$dep" in "$to"*) to="" ;; esac   # the record is the commit this release deployed: going back to it moves nothing
+    if never_rollback "$to"; then no_rollback_words "$to"; return 0; fi
     echo "by hand, in $HERE: flock $LOCK_FILE env DEPLOY_ROLLBACK=1 DEPLOY_TO=${to:-<the commit before ${dep:0:7}; none is recorded in $LAST_GOOD>} ./deploy.sh (deploy.sh refuses a rollback unless the lock is held)"
 }
 lc_pause_file() {   # under the queue's lock: $1 = the words. The pause of an earlier failure keeps its own words

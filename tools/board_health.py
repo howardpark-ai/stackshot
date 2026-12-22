@@ -7,6 +7,7 @@ argument, however it is listed now, so a board seen before a deploy cannot drop 
 
 Exit 0: every board answers (or there is no board unit). 1: a `FAIL <unit>: <why>` line per board that does not. 2: the boards could not be listed, so nothing is known."""
 import argparse
+import http.client
 import os
 import re
 import subprocess
@@ -43,7 +44,7 @@ def answers(port, deadline):
         try:
             with opener.open(f"http://127.0.0.1:{port}/healthz", timeout=3):   # the status, as deploy.sh reads it (`curl -sf`): the body carries extra lines on some boards
                 return True
-        except (OSError, ValueError):
+        except (OSError, ValueError, http.client.HTTPException):
             pass
         if time.monotonic() >= deadline:
             return False
