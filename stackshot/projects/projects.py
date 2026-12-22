@@ -42,7 +42,8 @@ A page move (`rename`) moves the entry's page pointer with the id.
 `ref(x)` is the one lookup: an id, a full page key or a bare slug → the record, or None.
 `fields(x)` (and `python3 -m stackshot projects fields <project>`) is the read-through for a script that needs a project's name, status and agents: the entry's fields first, the page's lines for a
 field the entry does not hold or a project the record does not cover yet, with the source of each: no script reads those page lines itself, so the lines can stop being written (`[pages] copy_project_lines`).
-Stdlib only; config.py is its one import."""
+On a box whose server is elsewhere the command asks the server (`client.py get project-fields`): its own copy of the store may be far behind, and is never read.
+Stdlib only; config.py is its one import at load (fleet/client.py is imported where the server is asked)."""
 import os as _os, sys as _sys
 if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py): the checkout must be importable
     _here = _os.path.dirname(_os.path.abspath(__file__))
@@ -1160,7 +1161,43 @@ def sync(now: float | None = None, force: bool = False, reg: dict | None = None,
 USAGE = ("usage: python3 -m stackshot projects rename <old page key> <new page key>\n"
          "       python3 -m stackshot projects fields <id | page key | bare slug>    one project's name, status and agents as JSON: the record first, the page's lines for what it does not hold\n"
          "       python3 -m stackshot projects fields --all                          the same for every page that names a project or lists an agent (a JSON list)\n"
-         "fields exit 0 found · 1 no such project · 2 the registry or the project record cannot be read here (run it on the server box, where <store>/projects.json is)")
+         "fields on a box whose server is elsewhere ([release] deploy_ssh, [server] box = false) asks the server and never reads this box's copy\n"
+         "fields exit 0 found · 1 no such project · 2 the registry or the project record cannot be read, or the server did not answer")
+
+
+def read_fields(x: str | None) -> tuple[int, object]:
+    """`fields(x)`, or `all_fields()` for None, from this box's store → (0, the answer), (1, why) no such project, (2, why) the registry or the project record cannot be read.
+    The command and the server's `project-fields` read both answer through it."""
+    if not registry_raw():
+        return 2, "no page registry here (<store>/projects.json is missing or empty): run it on the server box"
+    bad = _pr.record_error()
+    if bad:        # the readers fall back to the pages' lines on a damaged record; a script reading the record must be told, the lines may be no longer written
+        return 2, f"the project record cannot be read: {bad}"
+    try:
+        out = all_fields() if x is None else fields(x)
+    except ValueError as e:
+        return 2, f"the project record cannot be read: {e}"
+    if out is None:
+        return 1, f"no project {x!r}: an id (prj_<8 hex>), a page key or a bare slug"
+    return 0, out
+
+
+def _server_fields(x: str | None) -> tuple[int, object]:
+    """read_fields as the server answers it (`GET /client/project-fields`), for a box whose own store may be far behind: a server that does not answer is (2, why),
+    never a read of that store."""
+    from stackshot.fleet import client as _client
+    if not _client.server_url():
+        status, body = 0, "no server address: [client] url in stackshot.toml is empty"
+    else:
+        status, body = _client.get("project-fields", x or "", timeout=20.0, machine_token=True, all="1" if x is None else "")
+    if status == 404 and body.startswith("no project "):      # a server without this read answers 404 too, in other words
+        return 1, body
+    if status == 200:
+        try:
+            return 0, json.loads(body)
+        except ValueError:
+            pass
+    return 2, f"the server did not give the project record ([{status}] {body[:300]}); this box's copy may be behind it, so it is not read"
 
 
 def main(a: list) -> int:
@@ -1168,7 +1205,6 @@ def main(a: list) -> int:
     if a[:1] in (["-h"], ["--help"]):
         print(USAGE); return 0
     if len(a) == 3 and a[0] == "rename":
-        from stackshot.core import config as _cfg
         why = _cfg.record_host_refusal("~/stackshot/bin/stackshot projects", a)      # the record lives on the server box: a copy elsewhere may be far behind it
         if why:
             print(f"projects.py rename: {why}", file=sys.stderr); return 1
@@ -1176,17 +1212,11 @@ def main(a: list) -> int:
         except ValueError as e: sys.exit(f"projects.py: {e}")
         return 0
     if len(a) == 2 and a[0] == "fields":
-        if not registry_raw():
-            print("projects.py fields: no page registry here (<store>/projects.json is missing or empty): run it on the server box", file=sys.stderr); return 2
-        bad = _pr.record_error()
-        if bad:        # the readers fall back to the pages' lines on a damaged record; a script reading the record must be told, the lines may be no longer written
-            print(f"projects.py fields: the project record cannot be read: {bad}", file=sys.stderr); return 2
-        try:
-            out = all_fields() if a[1] == "--all" else fields(a[1])
-        except ValueError as e:
-            print(f"projects.py fields: the project record cannot be read: {e}", file=sys.stderr); return 2
-        if out is None:
-            print(f"projects.py fields: no project {a[1]!r}: an id (prj_<8 hex>), a page key or a bare slug", file=sys.stderr); return 1
+        x = None if a[1] == "--all" else a[1]
+        elsewhere = _cfg.record_host_refusal("~/stackshot/bin/stackshot projects", a)
+        code, out = _server_fields(x) if elsewhere else read_fields(x)
+        if code:
+            print(f"projects.py fields: {out}", file=sys.stderr); return code
         print(json.dumps(out, indent=1, ensure_ascii=False, sort_keys=True)); return 0
     print(USAGE, file=sys.stderr); return 1
 

@@ -43,10 +43,10 @@ brain at once, one switch: `[pages] copy_project_lines = false`; a verb's `mirro
 the creation of a page for a new project: `create --make-page` and `mirror --make-page` still make the page from the template on a brain that is not marked `shared` (`mirror.state` is `written`; the page carries
 the template's own `display-name:` and `status:` lines and no `agents:` block, and no copied line is written onto it after). On a brain marked `shared` no page is made, whatever the switch says (`mirror.state` is `retired`).
 A page that already exists is left as it is (`retired`). Nothing a reader needs is lost
-meanwhile: `stackshot projects fields <id | page key | bare slug>` (`projects.fields`, run on the server box) prints a project's `display_name`, `status`, `agents` (front or background, role, mandate line),
+meanwhile: `stackshot projects fields <id | page key | bare slug>` (`projects.fields`; on a box whose server is elsewhere the command asks the server and never reads that box's own copy) prints a project's `display_name`, `status`, `agents` (front or background, role, mandate line),
 `main` and `owner_key` as JSON, taking each field from the project's entry in the record and, for a field the entry does not hold or a project the record does not cover yet, from the page's own
 lines; `source` and `from` say which. `projects fields --all` lists every page that names a project or lists an agent. A script reads this, never the lines. Exit 0 found, 1 no such project, 2 the
-registry or the project record cannot be read on this machine (a damaged record is told, never answered from the pages' lines). Until the record covers a project (the migration), its page lines are the answer for it. A verb on such a project first makes its entry from the lines, so once the
+registry or the project record cannot be read, or the server did not answer (a damaged record is told, never answered from the pages' lines). Until the record covers a project (the migration), its page lines are the answer for it. A verb on such a project first makes its entry from the lines, so once the
 copy is off the lines of a project stop following it from that verb on: turn the switch off only when nothing outside stackshot reads the lines any more.
 
 - **Reads** use that brain's copy: the page registry (`stackshot/projects/pages.py registry` reads each brain's copy for the keys that brain holds), create's
