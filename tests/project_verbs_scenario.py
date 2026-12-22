@@ -658,6 +658,31 @@ def part_project_verbs():
         check(f"off the server box: {name} --apply is refused with the bin/stackshot ssh form, nothing written", rc == 1 and recsha() == rb and f"ssh record-host '~/stackshot/bin/stackshot {name} --apply'" in err, (rc, out[:200], err[:500]))
     rc, out, err = tool_cfg(elsewhere, "stackshot/projects/projects.py", "rename", "projects/alpha", "projects/alpha-new")
     check("off the server box: projects rename is refused with the ssh form, nothing written", rc == 1 and recsha() == rb and "ssh record-host '~/stackshot/bin/stackshot projects rename projects/alpha projects/alpha-new'" in err, (rc, out[:200], err[:500]))
+
+    # ---- 13. a sub-page is read as the project the verb writes: an ARCHIVED one is refused by name, with the board read and the board that holds it live
+    page("projects/delta/kid.md", "type: note\ntitle: Kid"); p.cmd_registry(quiet=True)
+    pv.archive(D, by="home-sparrow", io=IO); rb = recsha()
+    boards = T / "boards"
+    def with_boards(t):
+        t = re.sub(r"(?m)^boards_dir = .*\n", "", t)
+        line = f'[board_create]\nboards_dir = "{boards}"\n'
+        return t.replace("[board_create]\n", line, 1) if "[board_create]\n" in t else t + "\n" + line
+    KID = ("page-keeper", "projects/delta/kid", "--agent", "home-sparrow-main", "--apply")
+    ADD = ("agent-add", "projects/delta/kid", "home-delta-cli", "--back", "--mandate", "x")
+    for verb in (KID, ADD):
+        rc, out, err = tool_cfg(with_boards, "stackshot/tools/project.py", *verb)
+        check(f"cli: {verb[0]} on a sub-page of a project archived everywhere is refused, names the project and the board read, writes nothing",
+              rc == 1 and "projects/delta/kid belongs to projects/delta, an ARCHIVED project on board " in err and "reopen it" in err and recsha() == rb, (rc, out[:300], err[:500]))
+    other = boards / "side-board"; (other / "store").mkdir(parents=True)
+    (other / "stackshot.toml").write_text(f'[paths]\nstore = "{other}/store"\nstate = "{other}/state"\n\n[behind_frontdoor]\nboard_name = "side-board"\n', encoding="utf-8")
+    (other / "store/project-record.json").write_text(json.dumps({"projects": {"prj_side": {"page": "projects/delta", "status": "active"}}}), encoding="utf-8")
+    for verb in (KID, ADD, ("agent-add", "projects/delta", "home-delta-cli", "--back", "--mandate", "x")):
+        rc, out, err = tool_cfg(with_boards, "stackshot/tools/project.py", *verb)
+        check(f"cli: {verb[0]} {verb[1]} while another board holds the project live: the refusal names that board and --board, never says to reopen the stale record",
+              rc == 1 and "projects/delta" in err and "ARCHIVED" in err and "--board side-board" in err and "reopen" not in err and recsha() == rb, (rc, out[:300], err[:500]))
+    pv.reopen(D, io=IO)
+    rc, out, err = tool_cfg(with_boards, "stackshot/tools/project.py", *KID)
+    check("cli: page-keeper on a sub-page of an active project marks it", rc == 0 and ents()[D].get("page_keepers", {}).get("projects/delta/kid") == "home-sparrow-main", (rc, out[:300], err[:500]))
     return ran, fails
 
 
