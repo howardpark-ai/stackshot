@@ -130,6 +130,7 @@ The keys are grouped in three pages by what they set: [Configuration](configurat
 | `frontdoor_signin.listen_port` | `8021` | The port of the sign-in service ([The sign-in service](front-door.md#the-sign-in-service)) on 127.0.0.1, where the proxy's `forward_auth` asks it (a whole number from 1 to 65535; anything else reads as 8021 and is named in the config notes). There is no `listen_host`. Restart-only. | |
 | `frontdoor_signin.board_verify_url` | none (required) | The URL of a board's token check, for example `http://127.0.0.1:8010/frontdoor/verify`: an http(s) URL with a host and no user name, password or fragment. The caller's token goes there, so a host that is not the loopback address is named in the config notes. Restart-only. | if the sign-in service runs |
 | `frontdoor_signin.board_verify_urls` | none | A table of board name = token-check URL (`{ south = "http://127.0.0.1:8011/frontdoor/verify" }`), each as `board_verify_url` is: a token the first board refuses is asked of each of these in turn, in the table's order, and the first board that does not refuse it answers. The same `verify_secret_file` signs every check. A value that is no URL is named in the config notes and skipped. Restart-only. | |
+| `frontdoor_signin.board_name` | none | The name of the board `board_verify_url` asks. An agent key that board answers for is accepted only when the key is for this board (a board in `board_verify_urls` is known by its table key); with none, no agent key is accepted from the first board and each is logged as `board-unnamed`. | |
 | `frontdoor_signin.verify_secret_file` | none (required) | The file with the value the board's `behind_frontdoor.verify_secret_file` holds: the service signs each check with it. A file group or others can read is refused; 16 characters or more. The file is read at each request, the path at the start. `--check` compares its value with the board's when the board it asks is the one of this config. | if the sign-in service runs |
 | `frontdoor_signin.members_file` | `frontdoor.members_file` | The members file the service maps a verified address to a member with ([Who is calling](front-door.md#who-is-calling)). The file is read at each request, the path at the start. | if the sign-in service runs and `[frontdoor]` names none |
 | `frontdoor_signin.identity_secret_file` | `frontdoor.identity_secret_file` | The identity secret the verify secret is compared with at the start: the service does not start when `verify_secret_file` is the same file (links resolved) or holds the same value as this one, `frontdoor.identity_secret_file` or `behind_frontdoor.identity_secret_file`, whichever the config names, or when it cannot read one of them. Read at the start only. Restart-only. | if the sign-in service runs and neither `[frontdoor]` nor `[behind_frontdoor]` names one |
@@ -194,14 +195,14 @@ The keys are grouped in three pages by what they set: [Configuration](configurat
 | `agents_box.path_prepend` | `"~/.local/bin"` | Added in front of `PATH` for a command run over ssh. | |
 | `agents_box.prompts_dir` | `"~/.local/state/stackshot/prompts"` | Where the prompt hook on the agents' box writes its stamps. | if used |
 | `agents_box.mirror_dir` | `<paths.state>/agentbox` | Where the copies of the box's files are kept. | |
-| `agent_keys.mode` | `"off"` | The shadow check of the board-boundary write rule for the sender a call claims: `off`, `observe` or `enforce` (see **[Agent keys: `[agent_keys] mode`](#agent-keys-agent_keys-mode)**). Live. | |
+| `agent_keys.mode` | `"off"` | The shadow check of the board-boundary write rule for the sender a call claims, and (`observe` or `enforce`) the sign-in of an agent by its key: `off`, `observe` or `enforce` (see **[Agent keys: `[agent_keys] mode`](#agent-keys-agent_keys-mode)**). Live. | |
 | `server.host`, `.port`, `.path` | `"127.0.0.1"`, `8020`, `"/mcp"` | Where the server listens and where the connector is served. | |
 
 ## Agent keys: `[agent_keys] mode`
 
 ```toml
 [agent_keys]
-mode = "off"     # "off" (the default), "observe" or "enforce"
+mode = "off"     # "off" (the default), "observe" or "enforce" (observe and enforce also sign an agent in by its key)
 ```
 
 The board-boundary rule says every agent reads on every board, writes only on its own board and belongs to exactly one board (only a personal board's user agent acts across boards). A tool call names its sender with a label the caller types. This key switches a check of that rule against the claimed sender. The tool text and the parameters do not change.
@@ -212,13 +213,15 @@ The board-boundary rule says every agent reads on every board, writes only on it
 | `observe` | The call goes through. One `agent_key_shadow` line goes to the access log ([the access log](access-log.md)): `tool`, `board`, `actor` (the claimed sender, kept only when it has the shape of a session name, else `?`) and `reason`, the rule: `unknown-sender` (the roster lists no such agent) or `other-board` (the roster lists the agent on another board and it is no personal board's user agent). Never the call's arguments or text. |
 | `enforce` | The call is refused with a text that names the rule. Nothing sets this yet. |
 
-Only writes are judged (`stackshot/service/tool_access.py` lists each tool as a read or a write; `canvas` and `anchors` by their arguments). A call with no sender claims nothing and is not judged, and a sender that names a member of the board (a person) is let through. A fault of the check lets the call through and writes one stderr line.
+In `observe` and `enforce` an agent key also signs an agent in ([Agent keys: sign-in by key](#agent-keys-sign-in-by-key)). A call of a signed-in agent is not a shadow case: a write the rule would refuse is refused in `observe` as in `enforce`, and the rule judges the agent the key proves, however the sender is written.
+
+Only writes are judged (`stackshot/service/tool_access.py` lists each tool as a read or a write; `canvas` and `anchors` by their arguments). A call with no signed-in agent and no sender claims nothing and is not judged, and a sender that names a member of the board (a person) is let through. A fault of the check lets the call through and writes one stderr line.
 
 ## Agent keys: the key store
 
 Stage two of the per-agent key plan keeps one key for each agent and nothing else: the store itself reads and judges nothing (the header of a call is read by the section below), and no setting is added. The launcher issues a key when it starts or restarts an agent's session (the new key replaces the old one) and revokes it when the agent is retired. A key never expires by time. It sits in the session's environment and is never shown to the model.
 
-The store is `agent-keys.json` in `[paths] state`, one file for each board, mode `0600`, written to a temporary file beside it and renamed over it. A key is `ssk_` and 43 random characters (256 bits), so a leaked one is found by searching for the prefix. The file keeps only the sha256 of each key, with the agent, the board, the creation time and the issuing machine; one agent has one entry, whatever the case of its name. A file that cannot be read is never overwritten: the tool refuses and the other agents keep their keys.
+The store is `agent-keys.json` in `[paths] state`, one file for each board, mode `0600`, written to a temporary file beside it and renamed over it. A key is `ssk_` and 43 random characters (256 bits), so a leaked one is found by searching for the prefix. The file keeps only the sha256 of each key, with the agent, the board, the creation time, the issuing machine and, when the sessions registry holds a live session of that name, the session's permanent id; one agent has one entry, whatever the case of its name. A key with a permanent id belongs to that session: when another session has the name later, the key proves nobody (`key-unknown`) until one is issued to the new session. A key with none, as every key issued before the id was kept, goes by the name alone. A file that cannot be read is never overwritten: the tool refuses and the other agents keep their keys.
 
 The launcher runs `stackshot/tools/agent_keys.py` on the box that hosts the board (with that board's config), over ssh:
 
@@ -245,6 +248,24 @@ header_up X-Stackshot-Agent-Key {http.request.header.X-Stackshot-Agent-Key}
 ```
 
 The front door does not pass the header to a backend (it forwards only the headers it sets itself), so a call through a front door carries no key to read until a later stage says otherwise.
+
+
+## Agent keys: sign-in by key
+
+Stage five: a client that connects with `Authorization: Bearer ssk_...` (an agent key of the store above) is signed in as that one agent, on the board whose store holds the key. It is never the owner and never a member: the board's `_who` answers it with the label `agent:<name>`, which no member list holds, and the invite tool refuses it. It works on the board's own `/mcp` and behind the front door (see [the front door](front-door.md#agent-keys-at-the-front-door)). No tool allow-list is applied: an agent may call any tool, as the agent, and what a tool refuses to anyone who is not a member or not the board's owner it refuses to an agent too (an invite, an anchor that reads a person's own account on a personal board).
+
+| `[agent_keys] mode` | A bearer that is an agent key |
+|---|---|
+| `off` (also a missing key or a value that is no mode) | Refused (401) like any bearer the board does not know. The store is not read. One `agent_key_refused` line, reason `mode-off`. Every other call is exactly as before. |
+| `observe`, `enforce` | Signs in when the store holds the key for this board, with the same restrictions in both. |
+
+The mode decides only what the board-boundary rule does to a call with no key: `observe` logs it, `enforce` refuses it. A signed-in agent is held to the rule in both.
+
+Each request is checked against the store: the file is read again when its inode, time or size changes, so a key revoked with `agent_keys.py revoke` is refused at the next call, with no restart. A call of an agent already signed in (a request that came through the front door, or the board's own sign-in) is checked again at the call, against the stamp of the key it signed in with (the key's issue time in the store): a key issued again for the same agent ends the old sign-in at once, even inside the 300 seconds a signed identity from the front door is otherwise valid for. A key is never sent to Google or to another sign-in. That holds for a key with something around it too (a second space or a tab after `Bearer`, a quote): it is refused as `malformed`.
+
+The writer of the agent's call is the agent, whatever the call says. An argument that names a writer must name this agent (by its name in any case, an old name or its permanent id), else the call is refused before the tool runs (`sender-differs`): `sender` on every tool that takes one, `owner` and `owner_name` of `create` and `update`, and `agent` inside `work` of `update`, given as an object or as JSON text. An argument that names who a write is for (`mover`, `needs`, `agent`, `next`, `to` and the like) may name anyone, as for any caller. `ARGS` in `stackshot/service/tool_access.py` puts every argument of every tool that can write in one of these classes, and a test fails on one it does not hold. Every write of the agent, with its own name, an empty sender or none, and on a tool that takes no sender, is refused when the roster does not list the agent or lists it on another board, unless it is a personal board's user agent. A write with no sender goes as the agent: a tool that takes a sender gets the agent's name, so a step status is the agent's own (never the item's mover's), and the stage-four record keeps it as the verified writer (`written_by_verified`, the message log's `verified`).
+
+Each sign-in writes one `agent_key_signin` line (`outcome` `ok`) and each refusal one `agent_key_refused` line, with `actor` (the agent, `?` when the key proves nobody), `board` and `reason`: `mode-off`, `malformed` (holds a key's prefix and is not exactly a key), `key-unknown` (no such key; a revoked or replaced one is this too, and so is the key of a session whose name another session has now), `wrong-board` (the key's entry is for another board, or a call named another board), `board-name` (this board's name is not a lower-case board name of 2 to 32 letters, digits and hyphens, so it cannot be written in an agent identity: set `[behind_frontdoor] board_name`), `board-unnamed` (the sign-in service has no `board_name` for the board that answered), `sender-differs` (a write names another writer), `check-failed` (the check itself raised, so nobody is signed in). These lines are not rate-limited: every refusal is a line, and one call can write more than one. No line holds a key, a part of one or a hash.
 
 ## Brain spend cap
 

@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import copy
+import re
 import time
 from typing import Any
 
@@ -43,6 +44,7 @@ from stackshot.frontdoor.skills_area import SkillsArea
 
 LIST_CACHE_SECONDS = 60.0        # how long a caller's tool objects are reused by the calls that follow a listing
 MISS_RECHECK_SECONDS = 5.0       # a call to a tool the caller's last listing did not have lists again only when that listing is older than this
+_ASKED = re.compile(r"[a-z0-9][a-z0-9-]{0,60}")      # the shape of a board name: the only text of a call's `board` that a log line keeps
 LIST_CACHE_MAX = 256             # callers kept; the oldest are dropped past it
 BOARD_PARAM = {"type": "string", "title": "Board",
                "description": "The board this call is for, by its name (the name in its web address, or one of its aliases). Optional when you are on only one board. When you are on several it is still optional if the call names its board itself: an item id written <board>#N, a bare id in one board's form, or a `to` that only one of your boards has; otherwise required (the refusal names the boards and the fix). A board that does not answer, or an item id and a `to` of different boards, make it required too."}
@@ -62,8 +64,17 @@ def not_your_board(board: str, mine: list[str]) -> str:
 NOT_A_MEMBER = "you are not a member of any board."
 
 
+def actor_of(user: str | None) -> str:
+    """The name an access-log line gives the caller: a member's key, `agent:<name>` for an agent signed in by its key, nothing for an identity that is an address (it is no member's key) or for none."""
+    agent = _ident.agent_of(user)
+    return f"agent:{agent[1]}" if agent else (user if user and "@" not in user else "")
+
+
 def not_a_member(user: str | None) -> str:
     """The refusal of a caller who is on no backend: it names the address that signed in, and the reason where a registration refused the sign-in."""
+    agent = _ident.agent_of(user)
+    if agent:
+        return f"this agent key is for board '{agent[0]}', which this front door does not serve."
     barred = _ident.barred_of(user)
     if barred:
         return f"{NOT_A_MEMBER} {barred[1]} signed in and is not let in. {_ident.REFUSALS[barred[0]]}"
@@ -142,6 +153,10 @@ class Door:
     def backends_of(self, user: str | None) -> list[str]:
         """The backends `user` is a member of, in the order the config lists them; a name in the members file that no backend has is left out. A personal brain is one of them only for the one
         member the file lists for it: with none or two or more listed it is nobody's (said in the log), never everybody's."""
+        agent = _ident.agent_of(user)
+        if agent:      # an agent signed in by its key is on its one board and on nothing else: no member, no brain, and the members file is not read for it
+            want = agent[0].casefold()
+            return [b.name for b in self.settings.backends if b.kind == "board" and want in {b.name.casefold(), self.name_of(b.name).casefold()}]
         members = self.members()
         mine = members.get(user, []) if user and not _ident.barred_of(user) else []
         return [b.name for b in self.settings.backends if b.name in mine and (not b.personal or self._sole(b.name, user, members))]
@@ -243,8 +258,15 @@ class Door:
     def refused_call(self, user: str | None, tool: str, asked: Any, brain: bool) -> None:
         """One access-log line (rate-limited: `access_log.refusal`) for a call that named no board of the caller's: the member (or the address that signed in), the tool and the reason, never
         the board text the caller typed."""
+        agent = _ident.agent_of(user)
+        if agent and (asked not in (None, "") or not self.backends_of(user)):      # an agent that names a board that is not its own, or whose board this door does not serve: said in words (the same words as for any caller), and logged with the agent, its board and the tool
+            seen = str(asked or "").casefold()
+            _access.event(_ident.AGENT_REFUSED_EVENT, "refused", reason=_ident.AGENT_WRONG_BOARD, actor=agent[1].casefold(), board=agent[0], tool=tool, detail={"asked": seen if _ASKED.fullmatch(seen) else "?"})      # one line each time: a refusal of an agent is never held back
+            return
         barred = _ident.barred_of(user)
         who = user or ""
+        if agent:
+            who = ""
         if barred:
             who, reason = "", "not_admitted"      # the address that signed in is never written: this is a refusal of a person who is no member
         else:
@@ -252,7 +274,7 @@ class Door:
                       else "unknown_board" if asked not in (None, "") else "board_required")
         if "@" in who:
             who = ""      # an identity that is an address, not a member's key: no actor
-        _access.refusal("call", reason=reason, actor=who, tool=tool)
+        _access.refusal("call", reason=reason, actor=actor_of(user) if agent else who, tool=tool)
 
     async def warn(self, msg: str) -> None:
         """Tell the client (a log message of the request in hand) and the log."""
@@ -295,7 +317,7 @@ class DoorTool(ProxyTool):
             log.info("personal brain call: caller=%s brain=%s tool=%s", user, name, self.name)      # every use of a personal brain leaves a line: a use by anyone but its person would show
         outcome = "failed"
         seen = ("error", "backend_failed")      # what the access log says of this call unless a branch below says better
-        who = user if user and "@" not in user else ""      # a member's key; an identity that is an address is not written
+        who = actor_of(user)      # a member's key, or agent:<name>; an identity that is an address is not written
         done = False      # the backend answered: a later exception is not the call's
         t_b, t_c = door.backend.set(name), door.caller_var.set(user or "")
         try:

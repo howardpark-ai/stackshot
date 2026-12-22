@@ -51,7 +51,7 @@ def _kind_notes(cfg: dict[str, Any] | None) -> list[str]:
 
 
 def _agent_keys_notes(cfg: dict[str, Any] | None) -> list[str]:
-    """The line for `[agent_keys] mode` when it is no word of off, observe, enforce: it reads as off (service/agent_keys.py), so the shadow check does nothing."""
+    """The line for `[agent_keys] mode` when it is no word of off, observe, enforce: it reads as off (service/agent_keys.py), so the shadow check does nothing and no agent key signs in."""
     from stackshot.core import config as _c
     tab = _c.get("agent_keys", cfg=cfg)
     if tab is None:
@@ -61,7 +61,7 @@ def _agent_keys_notes(cfg: dict[str, Any] | None) -> list[str]:
         return []
     if isinstance(tab, dict) and raw is None:
         return []
-    return [f"[agent_keys] mode = {raw!r} is not off, observe or enforce, so it reads as off and the sender check does nothing"]
+    return [f"[agent_keys] mode = {raw!r} is not off, observe or enforce, so it reads as off: the sender check does nothing and no agent key signs in"]
 
 
 def _consent_notes(cfg: dict[str, Any] | None) -> list[str]:

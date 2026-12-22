@@ -16,6 +16,8 @@ For each request the proxy asks `GET /verify`, carrying the original request's h
     own reader (`read_members`) the last. An address that is not ASCII is no address. The 200 also says what kind of token it was (`via`): a person's own sign-in (`google`) goes on as said; the board's own machine token (`portal`) is 403
     with no identity unless `accept_portal_token` is true, because that token belongs to one board, and as its person's identity at the front door it would reach every board that
     person is a member of;
+  * on the board's 200 for an agent key (`{"agent": ..., "board": ..., "via": "agent-key"}`, web/routes/door_verify.py) it answers 200 with the identity `frontdoor_identity.agent(board, agent)`, which the front door reads as an
+    agent of that one board and as a member of nothing (it is no key of the members file and no address). Only a token that starts with `ssk_` is taken for one. The answer is not cached, so a key the board has revoked is refused at the next request;
   * on the board's 401 (no bearer, a token the board does not know, expired or revoked) it answers 401 with the board's own `WWW-Authenticate` text when the board's answer has one,
     so a connector's discovery of the sign-in keeps working: nothing of that text is held here;
   * a token the board refuses (401) is asked, with the same signed header, of each board of `board_verify_urls` in turn (none by default); the first that does not refuse it answers,
@@ -207,23 +209,27 @@ class Service:
 
     async def ask(self, secret: str, token: str) -> tuple[str, str]:
         """`ask_board` of `board_verify_url`; a token that board refuses is asked of each board in `board_verify_urls` in turn, and the first board that does not refuse it answers.
-        When none accepts it: a board that did not answer makes the verdict "down" (the refusal may be that board's to give), else the first board's refusal."""
-        first = await self.ask_board(self.s.board_verify_url, secret, token)
-        if first[0] != "refused" or not token:
+        When none accepts it: a board that did not answer makes the verdict "down" (the refusal may be that board's to give), else an agent key a board accepted and this service did not take ("not-taken"), else the
+        first board's refusal."""
+        first = await self.ask_board(self.s.board_verify_url, secret, token, self.s.board_name)
+        if first[0] not in ("refused", "not-taken") or not token:
             return first
         down = None
-        for _name, url in self.s.more_boards:
-            got = await self.ask_board(url, secret, token)
+        for name, url in self.s.more_boards:
+            got = await self.ask_board(url, secret, token, name)
             if got[0] == "down":
                 down = down or got
+            elif got[0] == "not-taken":
+                first = got if first[0] == "refused" else first
             elif got[0] != "refused":
                 return got
         return down or first
 
-    async def ask_board(self, url: str, secret: str, token: str) -> tuple[str, str]:
+    async def ask_board(self, url: str, secret: str, token: str, board: str = "") -> tuple[str, str]:
         """Ask the board at `url` who `token` is for ("" for a request that carries none): ("ok", the address in lower case), ("machine", the address: the token is the board's own machine
         token and `accept_portal_token` is not on), ("barred", the identity that says a registration refuses this sign-in: `frontdoor_identity.barred`), ("refused", the board's
-        WWW-Authenticate text, "" if none) or ("down", why: a word for the log)."""
+        WWW-Authenticate text, "" if none), ("agent", the identity of the agent `frontdoor_identity.agent` makes: the board's own agent key, which is no address and no member's) or ("down", why: a word for the log).
+        `board` is the name of the board at `url`: an agent answer is taken only when it is for that board (a key for another board, or asked of a board with no name here, is "not-taken" with the reason, which one `agent_key_refused` line carries too)."""
         headers = {"accept": "application/json", VERIFY_HEADER: _ident.sign(secret.encode("utf-8"), VERIFY_WHO)}
         if token:
             headers["authorization"] = "Bearer " + token
@@ -241,6 +247,16 @@ class Service:
             d = json.loads(body.decode("utf-8"))
         except (ValueError, RecursionError):
             return "down", "the board's answer is not JSON" if status == 200 else f"the board answered {status}"
+        if status == 200 and isinstance(d, dict) and d.get("via") == _ident.KEY_VIA:      # the board holds this agent key: who the agent is and the one board it is of, never an address
+            who = _ident.agent(str(d.get("board") or ""), str(d.get("agent") or ""), str(d.get("sid") or "")) if token.startswith(_ident.KEY_PREFIX) else ""
+            got = _ident.agent_of(who)
+            if not got:
+                return "down", "the board's answer names no agent"
+            if not board or got[0].casefold() != board.casefold():      # the board that answered must be the board the key is for, and this service must know which board that is: else no sign-in
+                why = _ident.AGENT_WRONG_BOARD if board else "board-unnamed"
+                _access.event(_ident.AGENT_REFUSED_EVENT, "refused", actor=got[1].casefold(), board=got[0], reason=why)
+                return "not-taken", why
+            return "agent", who
         email = d.get("email") if isinstance(d, dict) else None
         email = email.strip().lower() if isinstance(email, str) and email.isascii() else ""      # ASCII first: lower() turns some other characters into ASCII ones
         named = bool(_ADDRESS.fullmatch(email)) and len(email) <= 254
@@ -286,26 +302,34 @@ class Service:
             return outage()
         token = bearer_of(request.headers.get("authorization"))
         key = hashlib.sha256(token.encode("utf-8")).hexdigest() if token else ""
+        name = "agent-key" if token.startswith(_ident.KEY_PREFIX) else tag(token)      # what a log line calls the token: nothing made from an agent key, not even its hash
         via = "cache"
         email = self._cached(key) if token else ""
         if not email:
             via = "board"
             verdict, what = await self.ask(secret, token)
-            if not token and verdict in ("ok", "machine"):      # the board must refuse a request with no token (its answer is asked for only to take its WWW-Authenticate text): a board that does not is not trusted
+            if verdict == "agent" and token:      # an agent that signed in with a key of its board: the one identity of its board, a member of nothing. Never cached: the board's key store is asked at each request, so a revoked key is refused at the next one
+                log.info("200 token %s -> an agent key of board %s", name, tag(what))
+                return granted(what)
+            if not token and verdict in ("ok", "machine", "agent"):      # the board must refuse a request with no token (its answer is asked for only to take its WWW-Authenticate text): a board that does not is not trusted
                 verdict, what = "down", "the board accepted a check that carries no token"
             if verdict == "refused":
-                log.info("401 token %s: refused by the board%s", tag(token) if token else "-", " (no token)" if not token else "")
+                log.info("401 token %s: refused by the board%s", name if token else "-", " (no token)" if not token else "")
                 _access.refusal("token_refused", reason="bad_token" if token else "no_token")
                 return refused(what)
+            if verdict == "not-taken":
+                log.warning("401 token %s: the board accepted it, this sign-in service did not take it (%s)", name, what)
+                _access.refusal("token_refused", reason="bad_token")
+                return refused("")
             if verdict == "machine":
-                log.warning("403 token %s: the board's machine token, which accept_portal_token does not switch on", tag(token))
+                log.warning("403 token %s: the board's machine token, which accept_portal_token does not switch on", name)
                 _access.refusal("token_refused", reason="machine_token")
                 return _plain(403, MACHINE_REFUSED)
             if verdict == "barred" and token:      # not a member's request: the front door says why, with the address. Never cached
-                log.info("200 token %s: a registration refuses this sign-in, said by the front door", tag(token))
+                log.info("200 token %s: a registration refuses this sign-in, said by the front door", name)
                 return granted(what)
             if verdict != "ok":
-                log.warning("503 token %s: %s", tag(token) if token else "-", "the board refused a check that carries no token as a sign-in" if verdict == "barred" else what)
+                log.warning("503 token %s: %s", name if token else "-", "the board refused a check that carries no token as a sign-in" if verdict == "barred" else what)
                 return outage()
             email = what
         try:
@@ -316,13 +340,13 @@ class Service:
         if token and via == "board" and held:      # an address no member holds may be registered at any moment, and its next request has to be asked about (core/invites.py)
             self._keep(key, email)
         if not identity:
-            log.warning("403 token %s: address %s is no member's sign-in address and is written as a member's key", tag(token), tag(email))
+            log.warning("403 token %s: address %s is no member's sign-in address and is written as a member's key", name, tag(email))
             _access.refusal("token_refused", reason="not_a_sign_in_address")
             return _plain(403, NOT_THEIRS)
         if not _TEXT.fullmatch(identity) or identity != identity.strip():
-            log.error("503 token %s: the identity for address %s is not printable ASCII, so it cannot be put in a header", tag(token), tag(email))
+            log.error("503 token %s: the identity for address %s is not printable ASCII, so it cannot be put in a header", name, tag(email))
             return outage()
-        log.info("200 token %s -> %s (%s)", tag(token), tag(identity), via)
+        log.info("200 token %s -> %s (%s)", name, tag(identity), via)
         return granted(identity)
 
     async def health(self, request: Any) -> Any:

@@ -131,6 +131,9 @@ allow = [
     # the deprecated `owner` parameter of create and update: accepted with a note until [model] owner_param_until (Tue Nov 3rd 2026), refused after. The
     # notes name the old word on purpose, so a session that still passes it learns what replaced it.
     "owner is not a parameter",
+    # service/tool_access.py ARGS: the two lists of arguments that name a call's writer, where `owner` is the same deprecated parameter by its name. Each is the whole string.
+    "=sender owner owner_name",
+    "=sender owner owner_name work.agent",
     "owner is going away",
     "owner parameter",
     "owner, the old name of mover",
@@ -195,6 +198,8 @@ allow = [
     "stood on the rank alone",
     # docs/asks-and-answers.md lists the stored fields an ask-leaving write may carry; `rank` is one of them, still a stored field name.
     "`dropped`, `rank`)",
+    # service/tool_access.py ARGS lists every argument of the update tool by its name; `rank` is still accepted there, to be refused with the line above.
+    "project rank reason recycle",
 ]
 
 # ---- the subject: the work that closes the item, as a task; the finished outcome is the Goal sentence's. A title that stated the outcome ("X is live") left unclear whether it named a symptom or the end

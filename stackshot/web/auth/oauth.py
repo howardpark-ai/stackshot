@@ -73,6 +73,15 @@ def _auth():
         grant is not that. The token stands for the owner (`auth.portal_identity`); the direct OAuth path is untouched."""
         async def verify_token(self, token: str):
             import hmac
+            from stackshot.service import agent_keys as _keys      # at the call: a heavy module (the key store and what it judges a sender by)
+            if _keys.is_key(token):
+                # An agent key (`ssk_...`): signed in by the board's own key store (service/agent_keys.py `sign_in`) and by nothing else, and only with `[agent_keys] mode` observe or enforce; otherwise (and for a key the
+                # store does not hold) it is refused, never passed on to the Google check below and never taken for the machine token or the owner: a key is nobody's Google token and does not leave the board.
+                got = _keys.sign_in(token)
+                if got is None:
+                    return None
+                return AccessToken(token=token, client_id="agent-key", scopes=scopes, expires_at=None,
+                                   claims={"via": _ident.KEY_VIA, "agent": got.agent, "board": got.board, "sid": got.sid})
             # compared as bytes: compare_digest raises TypeError on text with a non-ASCII character, which any client can send, and the app answered 500 instead of 401
             if machine and len(machine) >= 32 and hmac.compare_digest(token.encode("utf-8", "surrogatepass"), machine.encode("utf-8", "surrogatepass")):
                 return AccessToken(token=token, client_id="mcp-portal", scopes=scopes, expires_at=None,
@@ -115,6 +124,36 @@ def _auth():
     return p
 
 
+AGENT_LABEL = "agent:"      # what `_who` answers for an agent signed in by its key: not a member's name or address (a member's key is a name with no colon, an address has an @)
+
+
+def _agent() -> str:
+    """The agent that signed in by its key on this request, "" when none did: behind a front door the identity the door signed for this board (the guard checked it), else the claims of the board's own bearer. An
+    agent counts only while the key store still holds, for this board, the very key it signed in with (`agent_keys.still_signed_in`: a revoked key, a key issued again and mode off end it, each with one
+    refusal line); a signed identity of another board than this one counts for nothing (one `wrong-board` line)."""
+    from stackshot.service import agent_keys as _keys
+    name = sid = ""
+    if _door_settings.settings().identity:
+        try:
+            from fastmcp.server.dependencies import get_http_request
+            got = _ident.agent_of(_door.caller_of(get_http_request().scope))
+        except Exception:  # noqa: BLE001 — no request in hand: no agent
+            got = None
+        if got and got[0].casefold() != _keys.board().casefold():
+            _keys._refused(_keys.WRONG_BOARD, _keys._name(got[1]), _keys._name(got[0]))
+        elif got:
+            name, sid = got[1], got[2]
+    else:
+        try:
+            from fastmcp.server.dependencies import get_access_token
+            claims = getattr(get_access_token(), "claims", None) or {}
+        except Exception:  # noqa: BLE001 — no request in hand: no agent
+            claims = {}
+        if claims.get("via") == _ident.KEY_VIA and isinstance(claims.get("agent"), str) and isinstance(claims.get("sid"), str):
+            name, sid = claims["agent"], claims["sid"]
+    return name if name and _keys.still_signed_in(name, sid) else ""
+
+
 def _who() -> str:
     """The signed-in identity, allow-listed; '' when auth is off.
 
@@ -130,6 +169,11 @@ def _who() -> str:
             who = ""
         if not who:
             raise ToolError(_door.NO_IDENTITY)
+        if _ident.agent_of(who):      # an agent signed in by its key: no member and no owner, whatever the members list holds
+            name = _agent()
+            if not name:
+                raise ToolError("Refused: this agent key is not accepted on this board.")
+            return AGENT_LABEL + name
         person = next((p for p in _members.members() if p.declared and p.name == who), None)      # the front door signs the member's key, exactly: never an alias or an address, which could be someone else's
         if not person:
             raise ToolError(f"Refused: {who} is not allowed on this board")
@@ -139,6 +183,11 @@ def _who() -> str:
     from fastmcp.server.dependencies import get_access_token
     tok = get_access_token()
     claims = getattr(tok, "claims", None) or {}
+    if claims.get("via") == _ident.KEY_VIA:      # an agent signed in by its key (verify_token above): not a member, never the owner
+        name = _agent()
+        if not name:
+            raise ToolError("Refused: this agent key is not accepted on this board.")
+        return AGENT_LABEL + name
     email = claims.get("email", "")
     if not _members.person_of_email(email):
         raise ToolError(f"Refused: {email or 'unknown identity'} is not allowed on this board")
