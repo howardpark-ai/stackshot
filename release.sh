@@ -53,7 +53,7 @@
 #                                 [--auth-base <[auth] base_url>] [--ui-open when [auth] ui_open] --retry-seconds 90` fetches the public site signed out, outside the deploy lock (live_check_after, live_check_act). Exit 0 (PASS): one log
 #                                 line `live_check: PASS`, and then, for each PR the release made live, `client.py released --pr <url> --sha <merge> --checked <the commit the check passed at>` (live_line: the server reads the proof itself and writes one live line on each item the PR is tied to; a check that did not pass, did not run or was skipped says nothing). With --repo (another repository, no live check) the same call is made after the deploy, with the checkout's HEAD as <commit>: the line reads "deployed at <commit>". Exit 1 (HARD: the site is down or sick, a 5xx, the wrong commit: a server older than the checkout is wrong only if a file between the two restarts stackshot.service, so a release of docs or tests that restarts nothing passes; see live_check.py --repo): the release queue is paused, whoever started the release (queue.paused; `release.sh queue --list` shows why; `./release.sh queue --resume`
 #                                 goes on once the site is dealt with; a pause that stood already keeps its words), ONE board item is filed with the failing lines (client.py post item-open, marker live_check:hard-<digest of the
-#                                 failing lines>: the same failure files no second item while the first is open; [release] item_mover names who moves it, default "release"), and the [release] report line carries the by-hand rollback command.
+#                                 failing lines>: the same failure files no second item while the first is open; [release] item_mover names who moves it; unset, the board takes it from the page), and the [release] report line carries the by-hand rollback command.
 #                                 NOTHING ROLLS BACK BY ITSELF. Exit 2 (SOFT: the site is up, a sign-in page or a static file is not as expected): the board item and the report line, no pause. Exit 64, any other code, a timeout
 #                                 (RELEASE_LIVE_CHECK_TIMEOUT, 240 s) or a check that cannot run, and a host whose config has no public address ([instance] board_url unset or a reserved example name): a warning in the log and in the report,
 #                                 no pause, no item. The check never fails the release. RELEASE_LIVE_CHECK=off switches it off.
@@ -2245,17 +2245,19 @@ lc_pause_file() {   # under the queue's lock: $1 = the words. The pause of an ea
 live_check_item() {   # $1 = hard | soft, $2 = label, $3 = commit, $4 = url, $5 = the failing lines (newlines). One board item through the client's item-open route: the marker holds a digest of the failing lines,
                       # so a repeat of the same failure while the item is open files nothing (the route answers the same item). Prints one log line; sets lc_item_note when nothing was filed
     trace "fn live_check_item"
-    local kind="$1" label="$2" sha="$3" url="$4" fails="$5" mv key out l pline="The release queue is paused; nothing was rolled back. Resume: ./release.sh queue --resume"
+    local kind="$1" label="$2" sha="$3" url="$4" fails="$5" mv step key out l pline="The release queue is paused; nothing was rolled back. Resume: ./release.sh queue --resume"
     [ "${lc_paused:-1}" = 1 ] || pline="The release queue was NOT paused (its lock was busy); nothing was rolled back. Pause it by hand: write the words into $QUEUE.paused"
     local -a args=()
-    mv="$(python3 stackshot/core/config.py get release.item_mover 2>/dev/null)"; mv="${mv:-release}"
+    mv="$(python3 stackshot/core/config.py get release.item_mover 2>/dev/null)"
     key="$(printf '%s' "$fails" | sha1sum | cut -c1-8)"
     args+=(--line "Live check $(echo "$kind" | tr a-z A-Z) on $url after $label at ${sha:0:7}")
     while IFS= read -r l; do [ -z "$l" ] || args+=(--line "${l:0:112}"); done < <(printf '%s\n' "$fails" | head -3)
     if [ "$kind" = hard ]; then args+=(--line "$pline"); else args+=(--line "A soft failure: the site is up, the queue is not paused"); fi
     lc_item_note=""
+    step="look at the failing checks, fix the site or roll back by hand"
+    [ -z "$mv" ] || { args+=(--mover "$mv"); step="$mv: $step"; }   # unset: the board takes the mover from the page (a fixed name no page lists is refused)
     if out="$(python3 stackshot/fleet/client.py post item-open "live_check:$kind-$key" --project "$REPORT_TO" --subject "Fix the live site: a $kind live check failed after a release" \
-             --mover "$mv" --step "$mv: look at the failing checks, fix the site or roll back by hand" --sender release "${args[@]}" 2>&1 9>&- 8>&- 7>&- 6>&-)"; then
+             --step "$step" --sender release "${args[@]}" 2>&1 9>&- 8>&- 7>&- 6>&-)"; then
         say "live check: board item $(echo "$out" | tail -1 | cut -c1-80) (marker live_check:$kind-$key; the same failure files no second one while it is open)"
     else
         say "WARNING: live check: the board item was not filed: $(echo "$out" | tail -1 | cut -c1-200)"; lc_item_note="; the board item was NOT filed ($(echo "$out" | tail -1 | cut -c1-120))"
