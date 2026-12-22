@@ -143,7 +143,7 @@ def part_close():
 
     # ---- 1. refusals
     refused("an old cached schema (complete with the id alone): names what is missing and the portal path, never a relaunch",
-            lambda: _wt_complete.stackshot_complete("a1"), "closing a1 needs outcome, reason, outcome_text", "a relaunch does not",
+            lambda: _wt_complete.stackshot_complete("a1"), "closing a1 needs outcome, reason, outcome_text", "a relaunch does not", "call mcp__stackshot__complete if you have it",
             "portal_codemode_execute with codemode.stackshot_complete({item_id, outcome, reason, outcome_text, superseded_by})")
     refused("update status=completed alone: the same", lambda: _update_svc._update("a1", status="completed"), "closing a1 needs outcome, reason, outcome_text", "codemode.stackshot_complete")
     refused("no reason", lambda: _wt_complete.stackshot_complete("a1", outcome="done", outcome_text=NEW), "needs reason")

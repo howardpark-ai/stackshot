@@ -105,7 +105,7 @@ check("create refused: an empty description is no goal either", e.startswith("Re
 e = refusal(lambda: create("- A thing"))
 check("the refusal names the outcome form, the Problem bullet, the example and the retry hint",
       "`- Goal: <the result you want, in a sentence>`" in e and "opens `Problem:`" in e and "“X fails when Y”" in e and "“Make X work when Y”" in e
-      and "`- Goal: X works when Y`" in e and "`- Problem: X fails when Y`" in e and "case-sensitive" in e and "Retry the call" in e and "MCP Portal" in e and "The subject names the work that closes the item and the first bullet the finished outcome it reaches" in e, e)
+      and "`- Goal: X works when Y`" in e and "`- Problem: X fails when Y`" in e and "case-sensitive" in e and "Retry the call" in e and "MCP Portal" in e and "mcp__stackshot__create or mcp__stackshot__update" in e and "The subject names the work that closes the item and the first bullet the finished outcome it reaches" in e, e)
 check("…and long first words are cut to six words", f"{SEEN} “one two three four five six”" in refusal(lambda: create("- one two three four five six seven eight")), None)
 check("every refusal above filed nothing", n_items() == n0, n_items() - n0)
 e = refusal(lambda: create("A thing. It lives here."))

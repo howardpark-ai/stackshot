@@ -447,7 +447,7 @@ def part_decision_stance():
     GREEK_YES, GREEK_NO = "ναι", "όχι"                                  # stand-in yes and no words of another language
     E = {"label": "Elena on pricing", "line": "Elena joins and speaks on pricing.", "recommended": True}; N = {"label": "Nikos on safety", "line": "Nikos joins and speaks on safety.", "recommended": False}
     OPTS = [E, N]
-    STANCE = ("Refused", "lists no options", "Recommend part", "is not a yes or a no", "Yes / No", "options=[", "exactly one recommended", "Decide: whether to", "Recommend part of yes or no", "cached tool list")
+    STANCE = ("Refused", "lists no options", "Recommend part", "is not a yes or a no", "Yes / No", "options=[", "exactly one recommended", "Decide: whether to", "Recommend part of yes or no", "cached tool list", "call mcp__stackshot__update if you have it")
     from stackshot.core import config as _cfg
     def kw_set(words=(), particles=()):
         sec = _cfg.CFG.setdefault("keywords", {}).setdefault("ask_options", {}); sec["yes_no_words"] = list(words); sec["particles"] = list(particles)
@@ -600,7 +600,7 @@ def part_open_question_ask():
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
     mk = lambda **kw: _wt_create._create(**{"subject": "[home] pick the settings layout", "description": DESC, "project": "projects/alpha", "owner": "home-front",
                                         "next": "Oliver: answer the ask", "needs": ["decision"], "ask": YN, **kw})
-    OQ = ("Refused", "lists no options", "open question", "Yes / No", "Decide: whether to", "options=[", "exactly one recommended", "cached tool list")
+    OQ = ("Refused", "lists no options", "open question", "Yes / No", "Decide: whether to", "options=[", "exactly one recommended", "cached tool list", "call mcp__stackshot__update if you have it")
 
     # ================================================================ 1. the open-question gate on a create
     for w in WORDS:

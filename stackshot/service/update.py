@@ -962,9 +962,9 @@ def update_unlocked(
                                "This item is parked and keeps its wait (or the basis of one), so a date added here is no backstop for the hand-off: with no check that fits, hand the item over with a mover= change and no `<session>:` line in next. ")
                             + "(A front agent's hand-off is not asked for either: its mover's close or hand-back lands the result through stackshot.) "
                             + ("Pass the same update again with the check, or with the date alone if none fits. " if bare_wait else "Pass the same update again with the check, or with the mover= change alone. ")
-                            + ("If this tool shows no check parameter, this session's cached tool list predates it: pass the date, or call the update through the "
-                               if bare_wait else "If this tool shows no check parameter, this session's cached tool list predates it: call the update through the ")
-                            + "MCP Portal's Code Mode (portal_codemode_execute with codemode.stackshot_update({item_id, sender, next, check})), which reads the live schema.")
+                            + ("If this tool shows no check parameter, this session's cached tool list predates it: pass the date, or call mcp__stackshot__update "
+                               if bare_wait else "If this tool shows no check parameter, this session's cached tool list predates it: call mcp__stackshot__update ")
+                            + "if you have it, else the MCP Portal's Code Mode (portal_codemode_execute with codemode.stackshot_update({item_id, sender, next, check})).")
     if anchors is not None:
         fc.add("Refused: anchors belong to the project, not the item — use anchors(project=<its project>, add=[url…], items=[<this id>]) or remove=[url…]")
     if fc.state_bad:         # the checkpoint: a fault that leaves the stored state open (a wake, a needs, a mover, a wait that does not parse) ends the form's checks here; the ones below read the item as the call would store it
