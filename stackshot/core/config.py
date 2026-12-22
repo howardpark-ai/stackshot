@@ -966,7 +966,7 @@ def _members():
 
 def owner() -> str:
     """How the prose names the person this board is for: [instance] owner, or the first of [[members]] ("the owner" when the config names nobody; notes() says so at the start)."""
-    return _members().first().name
+    return _members().prose_name()
 
 
 BOARD_KINDS = ("personal", "shared")
