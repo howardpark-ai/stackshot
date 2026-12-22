@@ -41,7 +41,7 @@
 #                                 dry run: the same for the files named (paths relative to the checkout); no GitHub call
 #   ./release.sh --status [<pr>]  the unit's state and the log's tail (the latest release when no pr is given)
 #   ./release.sh --group N N...   mode on only (THE TWO MERGE QUEUES below): two or more different PRs (at most 4) released as one group through salamander's merge queue; starts the unit stackshot-release-<first> and returns at once. The release queue starts it itself when two or more PRs wait
-#   ./release.sh queue N [N...]   add PRs to the release queue (<paths.state>/releases/queue; with --repo, <repo.state_dir>/release-queue), in order; a PR queued already stays where it is. Each PR it queues prints one `log <path>` line, the release log to tail. A PR with a failing, cancelled or timed-out check row is refused (exit 1, the rows printed, nothing queued; not for a cancelled row still named by its matrix template, `${{ ... }}`, that a later run replaced), and so is one whose rows cannot be read. So is a PR whose catalog adds a key that a language file of the host's locale folder lacks (exit 1, the keys named, the language file must get the key, then queue again; a skip, no pause; the release asks again just before it enqueues; a check that cannot run is a warning). Every queued release that is not running starts at once, up to 4 running at a time (one is running from its start until GitHub has
+#   ./release.sh queue N [N...]   add PRs to the release queue (<paths.state>/releases/queue; with --repo, <repo.state_dir>/release-queue), in order; a PR queued already stays where it is. Each PR it queues prints one `log <path>` line, the release log to tail. A PR with a failing, cancelled or timed-out check row is refused (exit 1, the rows printed, nothing queued; not for a cancelled row still named by its matrix template, `${{ ... }}`, that a later run replaced), and so is one whose rows cannot be read. So is a PR whose catalog adds a key that a language file of the host's locale folder lacks (a key main has retired since the head was cut is not asked) (exit 1, the keys named, the language file must get the key, then queue again; a skip, no pause; the release asks again just before it enqueues; a check that cannot run is a warning). Every queued release that is not running starts at once, up to 4 running at a time (one is running from its start until GitHub has
 #                                 merged it; it stays in the queue file until then, so a killed one is still listed and --resume starts it again); each queued release leaves the queue THE MOMENT its PR is merged (the merge ends the queue: its slot frees at once and the next waiting one starts; a deploy never holds a slot). A queued PR that fails before its merge (its checks fail, it conflicts, it is closed, GitHub removes it from the merge queue, a lock is not had) is reported as any failure
 #                                 is, and skipped: the queue goes on. Main's run failing for a merge a release the queue started deployed, or failing before that release's deploy (merged and not deployed or rolled back), pauses the queue (queue.paused): no new release starts, a release the queue had started already but not enqueued stops at
 #                                 "queue paused" and stays first in the queue, the PRs a rollback took out stay merged on main and are named in the report (the next release's deploy carries them), the rollback and the red report run as always. A deploy that fails after the merge pauses
@@ -2489,25 +2489,46 @@ queue_cmd() {   # release.sh queue N [N...] | --list | --drop N | --resume
     hold_note
     q_locked queue_add_locked "$@"
 }
-locale_gap_check() {   # $1 = the PR, $2 = its head commit. 0 when the host's language files (the folder [ui] locale_dir names; they are not in the repository) give every key of the catalog the head brings, or none is set, or the head has no such check (an older
+locale_gap_check() {   # $1 = the PR, $2 = its head commit. 0 when the host's language files (the folder [ui] locale_dir names; they are not in the repository) give every key of the catalog this PR brings, or none is set, or the head has no such check (an older
                        # tree); 1 on a gap (the keys are printed); anything the check could not read or run (the head cannot be fetched, the folder is unreadable, the tool is missing) is a WARNING only, as in deploy.sh's locale_gate. It runs on the head's own
-                       # tree (git archive of its stackshot/, the checkout is not touched), so the catalog it compares is the one the PR would bring. Its words come out on stdout, the same for the queue and for the release
+                       # tree (git archive of its stackshot/, the checkout is not touched). A gap there is judged again on the head merged into current main (git merge-tree), so a key main has retired is not required of an older head; a conflict
+                       # outside stackshot/ leaves that catalog whole. When main cannot be fetched, the two conflict inside stackshot/ or the merged tree cannot be checked, the head's gap stands and a WARNING says so. Its words come out on stdout, the same for the queue and for the release
     trace "fn locale_gap_check"
-    local pr="$1" sha="$2" t out rc=0 try
+    local pr="$1" sha="$2" t out rc try ref merged mrc gap note=""
     for try in 1 2; do git cat-file -e "$sha^{commit}" 2>/dev/null && break; git fetch --quiet origin "refs/pull/$pr/head" >/dev/null 2>&1 || true; done
     git cat-file -e "$sha^{commit}" 2>/dev/null || { echo "  WARNING: the language files could not be checked for PR #$pr: its head ${sha:0:7} is not here and could not be fetched (it goes on)"; return 0; }
-    git cat-file -e "$sha:stackshot/tools/locale_gap.py" 2>/dev/null || return 0
-    t="$(mktemp -d)" || { echo "  WARNING: the language files could not be checked for PR #$pr: no temporary folder (it goes on)"; return 0; }
-    if ! git archive -o "$t/tree.tar" "$sha" stackshot 2>/dev/null || { [ -s "$t/tree.tar" ] && ! tar -x -C "$t" -f "$t/tree.tar"; }; then rc=2; out=""
-    elif [ ! -f "$t/stackshot/tools/locale_gap.py" ]; then rm -rf "$t"; return 0   # an archive that holds no such file (the cat-file above said it should) has nothing to run: the same quiet pass as an older tree
-    else out="$(cd "$t" && PYTHONPATH="$t" python3 -m stackshot.tools.locale_gap 2>&1)" || rc=$?; fi   # run from inside the archive: `python3 -m` puts the current folder first on the path, and that must not be this checkout's older catalog
-    rm -rf "$t"
-    case "$out" in *"locale_gap:"*) ;; *) [ $rc = 0 ] || rc=2 ;; esac      # a failure that is not the check's own words (an import error) is not a gap
+    ref="$sha"
+    while :; do   # the head's own tree first; only a gap there is judged again, on the head merged into current main
+        rc=0; out=""; t=""   # rc 3: the tree has no such check
+        if ! git cat-file -e "$ref:stackshot/tools/locale_gap.py" 2>/dev/null; then rc=3
+        elif ! t="$(mktemp -d)"; then rc=2; out="no temporary folder"
+        elif ! git archive -o "$t/tree.tar" "$ref" stackshot 2>/dev/null || { [ -s "$t/tree.tar" ] && ! tar -x -C "$t" -f "$t/tree.tar"; }; then rc=2
+        elif [ ! -f "$t/stackshot/tools/locale_gap.py" ]; then rc=3   # an archive that holds no such file (the cat-file above said it should) has nothing to run
+        else
+            out="$(cd "$t" && PYTHONPATH="$t" python3 -m stackshot.tools.locale_gap 2>&1)" || rc=$?   # run from inside the archive: `python3 -m` puts the current folder first on the path, and that must not be this checkout's older catalog
+            case "$out" in *"locale_gap:"*) ;; *) [ $rc = 0 ] || rc=2 ;; esac   # a failure that is not the check's own words (an import error) is not a gap
+        fi
+        [ -z "$t" ] || rm -rf "$t"
+        if [ "$ref" != "$sha" ]; then   # the second pass clears the head's gap or confirms it; when it cannot check, the head's gap stands
+            if [ $rc -gt 1 ]; then rc=1; out="$gap"; note="  WARNING: PR #$pr: the head merged into current main could not be checked for the language files, so the head's own tree is checked"; fi
+            break
+        fi
+        [ $rc = 1 ] || break
+        gap="$out"; mrc=0; merged=""
+        if fetch_retry; then merged="$(git -c core.quotePath=false merge-tree --write-tree --name-only --no-messages origin/main "$sha" 2>/dev/null)" || mrc=$?; else mrc=2; fi   # the tree on the first line, then the conflicted paths (exit 1)
+        if [ "$mrc" -gt 1 ] || { [ "$mrc" = 1 ] && [[ "$merged" == *$'\n'stackshot/* ]]; }; then
+            note="  WARNING: PR #$pr could not be merged into current main to check the language files (main could not be fetched, or the two conflict under stackshot/), so the head's own tree is checked"
+            break
+        fi
+        ref="${merged%%$'\n'*}"
+    done
+    [ $rc != 3 ] || return 0   # a head without the check (an older tree) passes quietly
     if [ $rc = 2 ] || [ $rc -gt 2 ]; then echo "  WARNING: the language files could not be checked for PR #$pr (it goes on)${out:+: $(printf '%s' "$out" | head -1 | cut -c1-200)}"; return 0; fi
     if [ $rc = 1 ]; then
         echo "refused: PR #$pr: a language file lacks a key of the catalog this PR brings (the lines below name them)"
         printf '%s\n' "$out" | sed 's/^/  /'
         echo "  the language file must get the key (add it to the file in the host's locale folder), then queue the PR again"
+        [ -z "$note" ] || echo "$note"
         return 1
     fi
     return 0
