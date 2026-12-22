@@ -3,7 +3,7 @@
 `board-create` makes a board that starts and answers, with the template's values for everything else. A second board went live that way: English pages, every machine shown as
 `a`, no puller reaching it, no minute runner and no audit on its config, template names in [audit], a router that was not logged in, an anchor-hub nobody drained (a board the main instance's anchor-hub serves needs none: `served_by_main`), canvases that
 could not be written, a home the all-boards view refused, and pages the main instance's brain read called not a git copy. Each piece below is one of those, found by a probe
-afterwards; this reads the board's own config (never a live board's, never writing) and says each missing piece in one line: `FAIL <where>: <what>. Fix: <what to do>`.
+afterwards; this reads the board's config as its server does (never a live board's, never writing) and says each missing piece in one line: `FAIL <where>: <what>. Fix: <what to do>`.
 
 Two kinds of probe. The files and the config are read always: a unit check is "installed and pointing at this config" (a unit file, or a drop-in, that names this config), never "running".
 The probes that need the running board (its route through the front door, the heartbeat of its machines, the all-boards read, the main instance's brain read, `systemctl --user
@@ -32,6 +32,7 @@ from stackshot import paths as _paths
 from stackshot.core import board_fields as _bf
 from stackshot.core import boards as _boards
 from stackshot.core import config as _config
+from stackshot.core import config_notes as _config_notes
 
 EXAMPLE = _paths.ROOT / "stackshot.example.toml"
 MAIN_CONFIG = "~/.config/stackshot/stackshot.toml"   # the main instance's config: read explicitly, never whichever STACKSHOT_CONFIG the process holds
@@ -538,10 +539,12 @@ def check(config: Path, live: bool, unit_dir: Path, name: str = "", main_config:
     """(the FAIL lines, the SKIP lines) for the board whose config is `config`. `name`: the board's name, as the front door knows it; when not given, `[behind_frontdoor] board_name` of the
     config (the same name goes to every probe), and when that is not set either the probes that need it are skipped. Never raises."""
     try:
-        cfg = tomllib.loads(_read(config))
+        cfg = _config.read(config)                      # as the board's server reads it: its include and the instance's settings
     except (OSError, ValueError) as e:
         return [f"FAIL config {config}: cannot be read as TOML ({_why(e)}). Fix: repair the file, or point the check at the board's stackshot.toml"], []
     skips: list[str] = []
+    if note := _config_notes.instance_note(cfg):
+        skips.append(f"{NOTE}: {note}")
     try:
         template: dict[str, Any] | None = tomllib.loads(_read(EXAMPLE))
     except (OSError, ValueError):
