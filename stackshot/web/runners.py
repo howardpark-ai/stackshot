@@ -214,10 +214,6 @@ def refusals() -> int:
     return getattr(_REFUSED, "n", 0)
 
 
-def reads_allowed() -> bool:
-    return _gb.wait(_gb.READ, _gh.read_budget()) <= 0
-
-
 def _open(req: urllib.request.Request, timeout: float) -> Any:
     return _OPENER.open(req, timeout=timeout)
 
@@ -833,6 +829,7 @@ def reset() -> None:
         _OWNER_FAIL.clear()
         _SIDE.clear()
         _VARS.clear()
+        _VHELD["at"] = None
         _FOLLOWED["stamp"] = None
         _WAKE.clear()
         _VTH["thread"] = None
@@ -860,6 +857,7 @@ def mark_dirty() -> None:
             _SIDE.pop(key)
         for repo, (_, row) in list(_VARS.items()):
             _VARS[repo] = (0.0, row)
+        _VHELD["at"] = None
     _WAKE.set()
 
 
@@ -959,6 +957,7 @@ def vars_live() -> dict[str, dict[str, Any]]:
             with ThreadPoolExecutor(max_workers=min(8, len(jobs))) as ex:
                 got = list(ex.map(lambda j: _read_var(*j), jobs))
             at = _now()
+            _VHELD["at"] = at if any(a.get("held") for a in got) else None
             for r in stale:
                 old = _VARS[r][1] if r in _VARS else {}
                 row = {v: got[jobs.index((r, v))] for v in ROUTER_VARS}
@@ -985,7 +984,13 @@ def _vars_run() -> None:
     save_state()
 
 
+_VHELD: dict[str, Any] = {"at": None}          # when the cap last refused a variable read: the next try is cache_s later (see refresh_if_due)
+
+
 def _vars_if_due() -> None:
+    held = _VHELD["at"]
+    if held is not None and 0 <= _now() - held < float(conf("cache_s")):
+        return
     if all(r in _VARS and 0 <= _now() - _VARS[r][0] < VARS_CACHE_S for r in _repos()):
         return
     with _LOCK:
@@ -1244,7 +1249,6 @@ def snapshot(force: bool = False) -> dict[str, Any]:
         with _LOCK:
             return _CACHE.get("snap") or _unread("the runners could not be read yet", True)
     snap: dict[str, Any] = _unread("the runners could not be read")
-    n0 = refusals()
     try:
         snap = _build(c)
     except Exception as e:  # noqa: BLE001  — a failure past the per-repo guards: say so, keep the page up
@@ -1252,15 +1256,12 @@ def snapshot(force: bool = False) -> dict[str, Any]:
     finally:
         built = snap
         snap = _keep_last(c, snap)                      # a rebuild that read nothing does not replace the last good runners
-        fresh = snap is built
-        if refusals() != n0:
-            snap = {**snap, "refused": True}            # due again as soon as the cap allows (refresh_if_due)
         with _LOCK:
             _CACHE["snap"] = {**snap, "dirty": True} if _DIRTY["gen"] != gen0 else snap       # a press during the build: the next serve() rebuilds again
             if _CACHE.get("building") is mine:          # not a newer build's mark, when this one was given up on
                 _CACHE.pop("building", None)
         mine["ev"].set()
-    if fresh:
+    if snap is built:
         _save(snap)
     return snap
 
@@ -1272,7 +1273,7 @@ def _keep_last(prev: dict[str, Any] | None, snap: dict[str, Any]) -> dict[str, A
     if not prev or not prev.get("runners") or not (held or (not snap.get("runners") and (snap.get("failed") or (snap.get("errors") or {}).get("all")))):
         return snap
     say = "; ".join(str(v) for v in (snap.get("errors") or {}).values()) or "the runners could not be read"
-    return {**{k: v for k, v in prev.items() if k not in ("dirty", "refused")}, "errors": {"all": f"{say} (showing the runners read {_dur(_now() - prev['ts'])} ago)"},
+    return {**{k: v for k, v in prev.items() if k != "dirty"}, "errors": {"all": f"{say} (showing the runners read {_dur(_now() - prev['ts'])} ago)"},
             "checked": _now(), "stale": False}
 
 
@@ -1439,10 +1440,11 @@ def _building_locked() -> bool:
 
 
 def refresh_if_due() -> None:
-    """Start one rebuild in a thread when none runs and the snapshot is older than cache_s, a change of ours marked it out of date, or the cap refused some of it and now allows reads."""
+    """Start one rebuild in a thread when the snapshot is older than cache_s (or a change of ours marked it out of date) and none runs. A pass the cap refused waits cache_s like any
+    other: one tried as soon as a read frees takes every freed read and is refused again, so neither the page nor any other reader gets through."""
     with _LOCK:
         c = _CACHE.get("snap")
-        due = c is None or bool(c.get("dirty")) or _now() - _at(c) >= float(conf("cache_s")) or bool(c.get("refused") and reads_allowed())
+        due = c is None or bool(c.get("dirty")) or _now() - _at(c) >= float(conf("cache_s"))
         if due and not _building_locked():
             th = threading.Thread(target=_serve_run, name="runners-serve", daemon=True)
             _SERVE["thread"], _SERVE["since"] = th, _mono()

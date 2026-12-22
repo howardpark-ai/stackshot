@@ -100,7 +100,7 @@ H.refresh(); quiet()
 by = GB.by_caller()["reads"]
 check("the ledger tags the runners page's and the hosted section's reads; none is 'other'", by.get("runners", 0) > 0 and by.get("hosted", 0) > 0 and "other" not in by, by)
 
-# ---- 5. a held read is not kept past the moment reads are allowed again: the next scheduled pass replaces it
+# ---- 5. a held read is not kept: the next pass, cache_s after the refusal, reads it again
 def settle():
     R.tick(); quiet()
 def spend():
@@ -117,7 +117,9 @@ check("a spent cap: the page says the reads are held", held, snap["errors"])
 router = answer
 def answer(path):
     return {"value": '["ubuntu-latest"]', "updated_at": iso(CLOCK[0])} if "/actions/variables/" in path else router(path)
-CLOCK[0] += 5; free(); settle()
+free(); n = len(NET); CLOCK[0] += 5; settle()
+check("5 s after a refusal nothing is read again: runners, router variables and hosted row all wait", len(NET) == n, [q for q, _ in NET[n:]][:8])
+CLOCK[0] += R.conf("cache_s") - 5; settle()
 snap, held = held_now()
 check("reads allowed again: the next pass draws a fresh build, not the held one", not held and snap["ts"] == CLOCK[0] and all(a["ok"] for a in snap["route"].values()), (snap["errors"], snap["ts"], CLOCK[0]))
 check("reads allowed again: the next pass reads the router variables the hold refused", snap["vars"]["stackshot"]["HEAVY_RUNNER"]["value"] == "ubuntu-latest", snap.get("vars"))
@@ -144,6 +146,40 @@ try:
     check("a standby copy does not read the unchanged file again", READS == [], len(READS))
 finally:
     pathlib.Path.read_text = read_text; RO._reload_for_test(False)
+
+# ---- 7. a spent cap with a busy fleet: the schedule leaves the freed reads to other readers, and the page still recovers
+import types
+CAP, STEP = 1500, 5.0
+def busy(path):                            # two repositories with two runs each, the lists different every 15 s
+    beat = int(CLOCK[0] // 15); repo = path.split("/")[3]
+    if path.endswith("/runners?per_page=100&page=1"):
+        return {"total_count": 2, "runners": [runner(f"box-{n}-{repo}", bool(beat % 2) or n == "a") for n in "ab"]}
+    if "/actions/runs?status=" in path:
+        return {"workflow_runs": [{"id": n, "name": "ci", "updated_at": iso(beat * 15), "head_branch": "b", "event": "push"} for n in ((1, 2) if "in_progress" in path else (3, 4))]}
+    if "/jobs?" in path:
+        return {"jobs": [{"id": int(path.split("/")[6]) * 10, "name": "t", "status": "in_progress", "labels": ["self-hosted"], "runner_name": "elsewhere", "started_at": iso(beat * 15)}]}
+    return router(path)
+answer = busy
+CLOCK[0] = T0 + 100000; start = CLOCK[0]; R.reset(); H.reset(); H._PARTS.clear(); H._TH.pop("view", None); R._ETAGS.clear()
+real_time, GB.time = GB.time, types.SimpleNamespace(time=lambda: CLOCK[0], monotonic=time.monotonic, sleep=time.sleep)
+try:
+    free(); (T / "state/github/budget.json").unlink(missing_ok=True); settle()          # a good page first
+    start = CLOCK[0] = start + 700                                                    # everything is due again, and ...
+    (T / "state/github/budget.json").write_text(json.dumps({"w": [], "r": [start - 3600 + (i + 1) * 3600 / CAP for i in range(CAP)]}))       # ... the hour is spent: a read frees every 2.4 s
+    R._cfg.CFG["github"]["read_budget"] = CAP
+    got = asked = 0
+    for i in range(360):                                                              # 30 minutes of the schedule
+        CLOCK[0] = start + i * STEP; settle()
+        if i % 6 == 3:                                                                # another reader, every 30 s, right after the schedule ran
+            asked += 1
+            if GB.wait(GB.READ, CAP) <= 0: GB.note(GB.READ); got += 1
+    snap = R.serve_live(); by = GB.by_caller()['reads']
+finally:
+    GB.time = real_time; free()
+print(f"     others {got} of {asked}; the page's last figures {snap['age_s']} s old; reads by caller {by}")
+check("a spent cap, 30 busy minutes: other readers keep getting reads", got >= asked * 0.8, f"{got} of {asked}")
+check("a spent cap, 30 busy minutes: the page has recovered (current, not dimmed, not held)",
+      snap["age_s"] <= 300 and not snap["stale"] and "held" not in snap["errors"], (snap["age_s"], snap["stale"], snap["errors"]))
 
 print(f"\n{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
