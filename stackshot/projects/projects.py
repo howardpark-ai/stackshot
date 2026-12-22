@@ -1162,11 +1162,83 @@ USAGE = ("usage: python3 -m stackshot projects rename <old page key> <new page k
          "       python3 -m stackshot projects fields <id | page key | bare slug>    one project's name, status and agents as JSON: the record first, the page's lines for what it does not hold\n"
          "       python3 -m stackshot projects fields --all                          the same for every page that names a project or lists an agent (a JSON list)\n"
          "fields on a box whose server is elsewhere ([release] deploy_ssh, [server] box = false) asks the server and never reads this box's copy\n"
-         "fields exit 0 found · 1 no such project · 2 the registry or the project record cannot be read, or the server did not answer")
+         "fields answers each project from the board that holds it (a live entry over a retired one, then this board's)\n"
+         "fields exit 0 found · 1 no such project · 2 the registry, the project record or another board's projects cannot be read, or the server did not answer")
+
+
+# ---------------------------------------------------------------------------- the same read across the boards: a project that moved leaves an archived entry here
+def _published_row(e: dict, view: dict, raw: dict) -> dict:
+    """`_fields_row` for a project another board holds, from the entry that board publishes (`projects-own.json`), so a caller reads nothing of that board it could not read in the published
+    record already. The entry carries the project's name only beside a mark (`legacy_session`); without one this board's own page line names it."""
+    key = e["key"]
+    agents = e.get("agents") if isinstance(e.get("agents"), dict) else {}
+    named = str(e.get("legacy_session") or "").strip()
+    name = named or _kp.name_line(raw.get(key) or {})
+    status = str(e.get("status") or "")
+    return {"id": e["id"], "key": key, "owner_key": _owner_key(key, view), "sub_page": bool(e.get("sub_page")), "source": "published",
+            "display_name": name, "status": status or "active", "retired": bool(e.get("retired")), "hub": str(e.get("hub") or ""), "agents": agents, "main": main_of(agents),
+            "from": {"display_name": "published" if named else "page" if name else "", "status": "published" if status else "", "agents": "published" if agents else ""}}
+
+
+def _held_elsewhere() -> tuple[dict, dict, list]:
+    """({key: the other boards' entry for it}, {key: the page rows with those projects' name and hub laid over, for `owner_key`}, [(board, why) that could not be read]). Between two
+    other boards the published record's rule holds (merge_others): a live entry wins over a retired one, else the earlier board."""
+    unread: list = []
+    got = merge_others({"projects": {}, "by_key": {}}, _boards.other_projects(unread=unread))
+    held = {k: got["projects"][i] for k, i in got["by_key"].items()}
+    raw = registry_raw()
+    view = dict(raw)
+    for k, e in held.items():
+        view[k] = {"name_line": str(e.get("legacy_session") or "") or _kp.name_line(raw.get(k) or {}), "hub": str(e.get("hub") or "")}
+    return held, view, unread
+
+
+def _wins(own: dict | None, e: dict | None) -> bool:
+    """Whether the other board's entry `e` answers in place of this board's row `own`: this board's wins unless it has none, or its own is retired and the other's is live."""
+    return e is not None and (own is None or (own["retired"] and not e.get("retired")))
+
+
+def _one_across(x, held: dict, view: dict) -> dict | None:
+    """`fields(x)` answered by the board that holds the project. An id or a slug may name it on the other board alone."""
+    x = str(x or "").strip().strip("/")
+    if x.endswith(".md"): x = x[:-3]
+    reg = with_made(registry())
+    own = fields(x, reg)
+    raw = registry_raw()
+    if is_id(x):
+        key = own["key"] if own else next((k for k, e in held.items() if e["id"] == x), "")
+    else:
+        pats = (_cfg.CFG.get("registries", {}).get("projects", {}) or {}).get("match") or ["{value}"]
+        key = next((k for k in (p.format(value=x) for p in pats) if k in held or isinstance(reg.get(k), dict)), "")
+    if not key:
+        return own
+    if own is None or own["key"] != key:
+        own = fields(key, reg) if isinstance(reg.get(key), dict) else None
+    return _published_row(held[key], view, raw) if _wins(own, held.get(key)) else own
+
+
+def _all_across(held: dict, view: dict) -> list:
+    """`all_fields()` with each project answered by the board that holds it: a row per page some board names or lists an agent for, then this board's projects with no page."""
+    reg = with_made(registry()); raw = registry_raw()
+    rows = all_fields(reg)
+    paged = {r["key"]: r for r in rows if r["key"]}
+    for key, e in held.items():
+        own = paged.get(key)
+        if own is None:
+            row = reg.get(key)
+            if not (e.get("agents") or str(e.get("legacy_session") or "") or _kp.name_line(raw.get(key) or {})):
+                continue
+            if isinstance(row, dict) and (page_status(row) not in retired_statuses() or e.get("retired")):
+                continue        # this board holds it, unlisted
+        elif not _wins(own, e):
+            continue
+        paged[key] = _published_row(e, view, raw)
+    return [paged[k] for k in sorted(paged)] + [r for r in rows if not r["key"]]
 
 
 def read_fields(x: str | None) -> tuple[int, object]:
-    """`fields(x)`, or `all_fields()` for None, from this box's store → (0, the answer), (1, why) no such project, (2, why) the registry or the project record cannot be read.
+    """`fields(x)`, or `all_fields()` for None, each project from the board that holds it (this box's store, else what the other boards publish) → (0, the answer), (1, why) no such
+    project, (2, why) the registry or the project record cannot be read, or another board's projects cannot and the answer would be a list, "no such project" or a retired entry.
     The command and the server's `project-fields` read both answer through it."""
     if not registry_raw():
         return 2, "no page registry here (<store>/projects.json is missing or empty): run it on the server box"
@@ -1174,9 +1246,13 @@ def read_fields(x: str | None) -> tuple[int, object]:
     if bad:        # the readers fall back to the pages' lines on a damaged record; a script reading the record must be told, the lines may be no longer written
         return 2, f"the project record cannot be read: {bad}"
     try:
-        out = all_fields() if x is None else fields(x)
+        held, view, unread = _held_elsewhere()
+        out = _all_across(held, view) if x is None else _one_across(x, held, view)
     except ValueError as e:
         return 2, f"the project record cannot be read: {e}"
+    if unread and (x is None or out is None or out["retired"]):
+        print("projects fields: not read: " + "; ".join(f"board {n}: {why}" for n, why in unread), file=sys.stderr, flush=True)
+        return 2, "another board's projects cannot be read, so what it holds is not known here"      # no board's name: the server's caller may be of one board only
     if out is None:
         return 1, f"no project {x!r}: an id (prj_<8 hex>), a page key or a bare slug"
     return 0, out
