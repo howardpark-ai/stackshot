@@ -3,7 +3,7 @@ through Starlette's test client, the other board as a stand-in server on the loo
 credential and the member's signed identity). No network beyond the loopback.
 
 Covers: 401 (never a redirect) without a valid sign-in; a person gets results of their own boards only, and a board they are not on is never asked; every kind, newest first, links under the board's
-address; the limit and its cap; a short or too wide query; a board that does not answer is named in `missing`; the sala app's cookie in place of a session, and its refusals; the route `/frontdoor/search` refuses a caller that is not the front door's.
+address; the limit and its cap; a short or too wide query; a board that does not answer is named in `missing`; the sala app's cookie in place of a session, its refusals, and the 503 while sala cannot be reached; the route `/frontdoor/search` refuses a caller that is not the front door's.
 
     tests/run-suite search_json        -> exit 0 / 1"""
 import json, logging, os, pathlib, re, socket, subprocess, sys, threading, time
@@ -237,7 +237,7 @@ try:
         r = app_get("owner-cookie")
         check("the app's cookie while [sala_app] is off: 401", r.status_code == 401, (r.status_code, r.text[:200]))
         verdicts = {"owner-cookie": _sala.Verdict("ok", ADA, int(now + H)), "ended-cookie": _sala.Verdict("ok", ADA, int(now - 1)), "no-end-cookie": _sala.Verdict("ok", ADA, None),
-                    "member-cookie": _sala.Verdict("ok", BEA, int(now + H))}
+                    "member-cookie": _sala.Verdict("ok", BEA, int(now + H)), "unreached-cookie": _sala.DOWN}
         asked = []
 
         async def verify(value, settings=None):
@@ -249,6 +249,9 @@ try:
         for value, why in (("made-up", "sala refuses it"), ("ended-cookie", "ended"), ("no-end-cookie", "no end told"), ("member-cookie", "not an owner"), ('bad"cookie', "no cookie a sign-in can be")):
             r = app_get(value)
             check(f"a bad app cookie ({why}): 401, nothing of a board", r.status_code == 401 and "quokka" not in r.text, (r.status_code, r.text[:200]))
+        r = app_get("unreached-cookie")
+        check("the app's cookie while sala cannot be reached: 503 with Retry-After, no-store, nothing of a board, no session", r.status_code == 503 and r.headers.get("retry-after") == str(_sala.RETRY_AFTER_SECONDS)
+              and r.headers.get("cache-control") == "no-store" and r.headers.get(_sala.UNREACHABLE_HEADER[0]) == _sala.UNREACHABLE_HEADER[1] and "quokka" not in r.text and "set-cookie" not in r.headers, (r.status_code, dict(r.headers), r.text[:200]))
         c.cookies.clear()
         check("signed out, with the app sign-in on: 401", get("/search.json?q=quokka").status_code == 401)
         asked.clear()

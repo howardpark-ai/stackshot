@@ -1,7 +1,7 @@
 """search_json.py (web/routes): `GET /search.json?q=<words>[&limit=N]`, the search of /search as data over every board the signed-in person is on, and `GET /frontdoor/search`, the read one board's server
 makes of another for it (web/search_json.py holds both halves; docs/client-contract.md says the shape).
 
-`/search.json` takes the browser's sign-in cookie, or the sala app's cookie on the check of app_root_session.py, and answers 401 without either, never a redirect. `/frontdoor/search` takes the front door's two checks and a listed member (door_home.member_of), and exists
+`/search.json` takes the browser's sign-in cookie, or the sala app's cookie on the check of app_root_session.py, and answers 401 without either, never a redirect (503 while sala cannot be reached to check the app's cookie). `/frontdoor/search` takes the front door's two checks and a listed member (door_home.member_of), and exists
 only on a board that checks a front door's identity."""
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from stackshot.core import behind_door_settings as _door_settings
 from stackshot.core import store as _store
 from stackshot.web import app_root_session as _app_root
 from stackshot.web import i18n as _i18n
+from stackshot.web import sala_owner as _sala
 from stackshot.web import search_json as _sj
 from stackshot.web import uiprefs as _uiprefs
 from stackshot.web.auth import signin as _signin
@@ -37,9 +38,13 @@ async def search_json(request: Request) -> Response:
     opened = _signin._ui_open() or _signin._auth_mode() == "off"
     who = "" if opened else _signin._ui_signed_address(request) if shell else _signin._ui_email(request)
     lang = _i18n.current()
-    if not who and not opened and (who := await _app_root.owner_of(request)):      # the sala app's webview holds its own cookie and no session: its owner is answered in their own language
-        chosen = _uiprefs.lang_of(who)
-        lang = _i18n.norm(chosen) if chosen != _i18n.DEFAULT else chosen
+    if not who and not opened:      # the sala app's webview holds its own cookie and no session: its owner is answered in their own language
+        who = await _app_root.owner_of(request)
+        if who is None:      # not a 401: the app reads that as a sign-out
+            return PlainTextResponse("sala did not answer", status_code=503, headers={**_NO_STORE, "Retry-After": str(_sala.RETRY_AFTER_SECONDS), _sala.UNREACHABLE_HEADER[0]: _sala.UNREACHABLE_HEADER[1]})
+        if who:
+            chosen = _uiprefs.lang_of(who)
+            lang = _i18n.norm(chosen) if chosen != _i18n.DEFAULT else chosen
     if not (opened or (who and (not shell or _members.listed(who)))):
         return PlainTextResponse("signed out: open the board in the browser to sign in again", status_code=401, headers=_NO_STORE)
     with _i18n.use(lang):

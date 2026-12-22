@@ -79,19 +79,26 @@ async def grant_for(request, path: str | None = None) -> Grant | None:
 
 async def _vouched(request) -> Grant | None:
     """Who sala says the request's cookie is and for how long, when that is an owner of this board with a life above zero; else None."""
-    verdict = await _sala.verify(_sala.cookie_of(request) or "")
+    return _grant_of(await _sala.verify(_sala.cookie_of(request) or ""))
+
+
+def _grant_of(verdict: _sala.Verdict) -> Grant | None:
+    """The session sala's answer is good for, or None."""
     if verdict.kind != "ok" or not _members.is_admin_email(verdict.email) or verdict.expires is None:
         return None
     seconds = min(MAX_SECONDS, int(verdict.expires - _signin._ui_now()))
     return Grant(verdict.email, seconds) if seconds > 0 else None
 
 
-async def owner_of(request) -> str:
-    """For a read that takes the sala app's cookie in place of a session (`GET /search.json`): the owner's address, on the same check as `grant_for`, else "". No session is made or set. Never raises."""
+async def owner_of(request) -> str | None:
+    """For a read that takes the sala app's cookie in place of a session (`GET /search.json`): the owner's address, on the same check as `grant_for`, else "", or None when the cookie is here and sala could not be reached to check it (answer 503, never 401: web/sala_owner.py). No session is made or set. Never raises."""
     try:
         if _signin._ui_open() or _signin._auth_mode() == "off" or not _sala.enabled() or not _sala.cookie_of(request):
             return ""
-        grant = await _vouched(request)
+        verdict = await _sala.verify(_sala.cookie_of(request) or "")
+        if verdict.kind == "down":
+            return None
+        grant = _grant_of(verdict)
         return grant.email if grant else ""
     except Exception as e:  # noqa: BLE001  (the class only: the request is refused as it would be without the cookie)
         print(f"app_root_session: cookie not read ({e.__class__.__name__})", file=sys.stderr, flush=True)
