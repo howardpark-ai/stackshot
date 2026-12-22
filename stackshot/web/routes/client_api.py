@@ -206,11 +206,11 @@ _NO_SUCH_WRITE = "no such write"       # what the client API answers (404) to a 
 
 
 def _stale_wake_after_release(body: dict[str, Any]) -> None:
-    """A release was recorded (items it settled may be what another item waited for): the stale-wait check runs on this board and wakes the movers it finds (health/stale_wait_wake.py). A dry run settled nothing."""
+    """A release was recorded (items it settled may be what another item waited for): the stale-wait check is asked for on this board, not waited for, and wakes the movers it finds (health/stale_wait_wake.py). A dry run settled nothing."""
     if body.get("dry_run"):
         return
     from stackshot.health import stale_wait_wake as _stale_wake  # noqa: PLC0415  — health/ sits outside the layers
-    _stale_wake.check("release")
+    _stale_wake.check_later("release")
 
 
 def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
