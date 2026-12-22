@@ -178,9 +178,8 @@ def record_mover_write(item: dict[str, Any], before: dict[str, Any] | None, send
     try:
         own = author is not None and author[1] == "board"
         if not own and sender:
-            person = _members.person_of(sender)
-            if person:
-                own = " ".join(sender.split()).casefold() == " ".join(person.name.split()).casefold()
+            if _members.is_member(sender):
+                own = _members.is_member_name(sender)
             else:
                 from stackshot.service import handoff as _handoff  # noqa: PLC0415
                 movers = [_model.raw_mover(x) for x in (before, item) if x]
