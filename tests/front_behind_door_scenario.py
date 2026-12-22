@@ -315,6 +315,8 @@ for label, agent in (("another board's front agent", FAR), ("a front agent a pag
     fresh()
     with real_script(agent): fleet_events.inbox_flag_send(agent, "[stackshot] 2 lines wait in the inbox"); got = pushes()
     check(f"{label} named by [fleet] operator_session: a flag about waiting lines goes to the back session", len(to(BACK)) == 1 and not to(agent), got)
+    taken = [fleet_events.fallback_taker("projects/void"), fleet_events.fallback_taker("projects/void", awake_only=True), fleet_events.fallback_taker(""), fleet_events.fleet_builder()]
+    check(f"{label} named by [fleet] operator_session: the fallback taker is the back session, not that agent", all(same(x, BACK) for x in taken), taken)
     cfg.CFG["fleet"].pop("operator_session")
     if agent == CHIEF:
         cfg.CFG["audit"]["main"] = agent; fresh()

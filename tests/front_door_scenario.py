@@ -11,6 +11,7 @@ Covers:
   5. A new observers / then / needs / mover write naming the front agent is refused with the back session's name; a value already stored stays; any other name passes.
 
   6. No way in the other direction: a marked message that names an open item of the owner's, sent to the back session, stays with it.
+  7. A front agent no page of the board lists is behind the door all the same; the back session, a member and a turn_senders script still reach it.
 
     tests/run-suite front_door   -> exit 0 / 1"""
 import contextlib, datetime, json, logging, os, pathlib, re, sys, threading, time
@@ -37,8 +38,8 @@ os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off"
 for d in ("store/a", "fleet/a", "state/site", "secrets", "touch", "repo", "brain/projects", "transcripts/-x"): (T / d).mkdir(parents=True)
 
 # the sessions: alpha has two front agents and two background agents, beta one of each, solo and quiet a front agent alone
-NAMES = ("my-front", "second-front", "my-builder", "my-docs", "other-front", "other-builder", "solo-front", "quiet-front", "outside-session")
-ID = {name: f"{d}" * 8 + f"-{d * 4}-4{d * 3}-8{d * 3}-" + d * 12 for name, d in zip(NAMES, "123456789")}
+NAMES = ("my-front", "second-front", "my-builder", "my-docs", "other-front", "other-builder", "solo-front", "quiet-front", "outside-session", "far-desk")      # far-desk: no page lists it
+ID = {name: f"{d}" * 8 + f"-{d * 4}-4{d * 3}-8{d * 3}-" + d * 12 for name, d in zip(NAMES, "123456789b")}
 (T / "state/site/favicon.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"/>')
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
 (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a", "url": "", "seen": "x"} for n, u in ID.items()}))
@@ -298,6 +299,21 @@ check("6 plain work text to the back session stays with it", stays(out), out)
 fresh(); out = msg("my-builder", HIS, "Oliver"); settle()
 check("6 the person's own message to the back session stays with it", stays(out), out)
 
+
+# ---- 7. `[front] agent` names a session this board lists in no front role
+door(agent="far-desk")
+def redirected(out): return out.startswith("Sent to my-builder, far-desk's back session") and len(got("my-builder")) + waiting("my-builder") == 1 and got("far-desk") == [] and waiting("far-desk") == 0
+for label, sender, kw in (("a session", "my-docs", {}), ("a machine's script", "nightly", {"origin": "testbox"}), ("the audit's script label", "the-audit (a script on testbox)", {})):
+    fresh(); out = msg("far-desk", ASK, sender, **kw); settle()
+    check(f"7 {label}: the line goes to the back session", redirected(out), (out, pushes()))
+fresh(); out = msg("far-desk", ASK, "my-docs", fyi=True); settle()
+check("7 a session's fyi goes to the back session", len(got("my-builder")) + waiting("my-builder") == 1 and got("far-desk") == [] and waiting("far-desk") == 0, (out, pushes()))
+for label, sender in (("the back session", "my-builder"), ("a member", "Oliver")):
+    fresh(); out = msg("far-desk", ASK, sender); settle()
+    check(f"7 {label} reaches the front agent", len(got("far-desk")) == 1 and got("my-builder") == [] and waiting("my-builder") == 0, (out, pushes()))
+_cfg.CFG["front"]["turn_senders"] = ["nightly"]
+fresh(); out = msg("far-desk", ASK, "nightly", origin="testbox"); settle()
+check("7 a turn_senders script reaches the front agent", len(got("far-desk")) == 1 and got("my-builder") == [] and waiting("my-builder") == 0, (out, pushes()))
 
 print(f"{len(ran)-len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
