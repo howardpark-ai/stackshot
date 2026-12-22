@@ -1,6 +1,7 @@
 """brief.py: the route of GET /items/{key}/brief, one item's brief: the short view for deciding (the page itself is ui/brief.py).
 
-The home page's panel reads this same route with a script's fetch (Sec-Fetch-Dest: empty) and is given the article alone; a page load gets the whole page. It is behind the board's sign-in exactly as the item's page is, and takes the same answer box for the viewer;
+The home page's panel reads this same route with a script's fetch (Sec-Fetch-Dest: empty) and is given the article alone; a page load gets the whole page, and in the `/` shell is sent to the item's one address, `/<board>/items/{key}`,
+which draws the same page (`drawn`, called by routes/board_pages.py). It is behind the board's sign-in exactly as the item's page is, and takes the same answer box for the viewer;
 who may answer is not decided here: the form posts to the item's own answer route (routes/answers.py) with its own gates. A GET writes nothing.
 
 `register(mcp, *, contact_label)` adds the route to the server's `mcp`; it goes before the catch-all."""
@@ -44,13 +45,20 @@ async def item_brief(request: Request) -> Response:
     g = _ui_guard(request)
     if g is not None:
         return g
-    if (every := _my_boards.needs_board(request)) is not None:      # a bare `/items/<key>/brief` names no board
+    bare = request.headers.get("sec-fetch-dest") == "empty"      # a script's fetch (the home panel); a page load, a frame or a client that says nothing gets the whole page
+    if not bare and _my_boards.enabled() and not _my_boards.render_read(request):      # in the shell the full view is the item's own address
+        return _my_boards.full_redirect(request, at)
+    if (every := _my_boards.needs_board(request)) is not None:      # an article fetch at a bare `/items/<key>/brief` names no board
         return every
+    return await drawn(request, gid, bare)
+
+
+async def drawn(request: Request, gid: str, bare: bool = False) -> Response:
+    """The item's full view (or with `bare` its article), drawn off the event loop. The caller has passed the sign-in."""
     box = _answer_box(request, _signin._ui_email(request), gid)
     try:
-        bare = request.headers.get("sec-fetch-dest") == "empty"      # a script's fetch (the home panel); a page load, a frame or a client that says nothing gets the whole page
         with item_words.reading(request.cookies):      # the thread the page is drawn in takes the context along
-            page = await run_in_threadpool(_draw, gid, box, bare, _my_boards.admin_chips(request))
+            page = await run_in_threadpool(_draw, gid, box, bare, _my_boards.admin_chips(request, mark=False))
     except KeyError:
         return PlainTextResponse("no such item", status_code=404)
     return HTMLResponse(page, headers={"Cache-Control": "no-store"})

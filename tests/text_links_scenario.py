@@ -139,7 +139,7 @@ item (p1) left alone; a JSON reply left as it is.
 def part_item_links():
     """Scenario test for the one writer of item links (github/ghsync.py `item_link`, over the page path `item_page` / `item_path`) — fixture data, no live store, no network.
 
-Every link stackshot writes to an item is `<site root>/?item=<board name>/<id>` (ghsync.item_link): it names the board's item and no `board=`, so opening it never sets the home page's board chip. [instance] board_url is
+Every link stackshot writes to an item is `<site root>/<board name>/items/<id>` (ghsync.item_link), the item's full view: the board in it says where the item lives and no `board=` is in it, so opening it never sets the home page's board chip. [instance] board_url is
 the site root; a value that still ends in the board's name (`https://<host>/<address>`, the old form) is read as that root and that name and writes the same link. A board with no name (no prefix, no shell) writes
 `https://<host>/items/N`, byte for byte as before. Covers:
 - a grep (the syntax tree of every module under stackshot/): no string spells a page address "/items/..." outside the builder, except the listed readers, route tables and page scripts;
@@ -173,6 +173,7 @@ the site root; a value that still ends in the board's name (`https://<host>/<add
     ALLOWED = {      # path -> why a string there may hold "/items/"
         "stackshot/github/ghsync.py": "the builder",
         "stackshot/model/ids.py": "reads an address (the matchers of an id in a path or a text)",
+        "stackshot/model/bare_board_id.py": "reads an address (the matcher of the board an item link names)",
         "stackshot/projects/pages.py": "reads an address (a matcher)",
         "stackshot/web/legacy_redirect.py": "reads an address (the old root item address's matcher)",
         "stackshot/router/router_live.py": "reads an address (a matcher)",
@@ -225,7 +226,7 @@ the site root; a value that still ends in the board's name (`https://<host>/<add
         _inst.BOARD_URL = base + "/"
         _gh.board_url = lambda base=base: base
         name = prefix.strip("/")
-        canon = lambda key: f"{ORIGIN}/?item={name}/{key}" if name else f"{ORIGIN}/items/{key}"      # the one address, whichever way board_url is written
+        canon = lambda key: f"{ORIGIN}/{name}/items/{key}" if name else f"{ORIGIN}/items/{key}"      # the one address, whichever way board_url is written
         check(f"{tag}: _item_url", _ids._item_url("g7") == canon(n7), _ids._item_url("g7"))
         check(f"{tag}: _item_url of a letter id", _ids._item_url("s5") == canon("s5"), _ids._item_url("s5"))
         check(f"{tag}: notice_link", telling.notice_link("g7") == canon(n7))
@@ -235,7 +236,7 @@ the site root; a value that still ends in the board's name (`https://<host>/<add
         body = _gh.body_of("g7", {"subject": "x"})
         check(f"{tag}: the mirrored issue's footer link", f"]({canon(n7)})" in body, body)
         # the reverse a write stores: the link as the board writes it now (the canonical address), the page address of the old forms, and the one from before the board had a name
-        for form, start, mid in ((("canonical", ORIGIN, f"/?item={name}/"),) if name else ()) + (("page", base, "/items/"), ("old", ORIGIN, "/items/")):
+        for form, start, mid in ((("canonical", ORIGIN, f"/{name}/items/"), ("older query", ORIGIN, f"/?item={name}/")) if name else ()) + (("page", base, "/items/"), ("old", ORIGIN, "/items/")):
             got = _mw._unlink_ids(f"see [board#{n7}]({start}{mid}{n7}) now")
             check(f"{tag}: unlink a board#N link ({form} form)", got == f"see board#{n7} now", got)
             check(f"{tag}: unlink a letter id link ({form} form)", _mw._unlink_ids(f"[s5]({start}{mid}s5)") == "s5")
@@ -253,16 +254,16 @@ the site root; a value that still ends in the board's name (`https://<host>/<add
         finally: _cfg.get = _real
         check(f"{tag}: claim audiences", auds == {base, ORIGIN}, auds)
 
-    # the writer with board_url written every way, for two boards, with item numbers of the size a real board holds (four digits, three digits): the same address, `board=` nowhere, a name only in the query
+    # the writer with board_url written every way, for two boards, with item numbers of the size a real board holds (four digits, three digits): the same address, `board=` nowhere, a name only in the path
     sys.path.insert(0, str(pathlib.Path(STACK, "tools")))
     import move_item as M
     for board_name, number, gid in (("north", 2570, "g2570"), ("south-dev", 896, "g896")):
-        here = f"{ORIGIN}/?item={board_name}/{number}"
+        here = f"{ORIGIN}/{board_name}/items/{number}"
         for written in (ORIGIN, ORIGIN + "/", f"{ORIGIN}/{board_name}", f"{ORIGIN}/{board_name}/"):
             _inst.BOARD_URL = written; _gh.board_url = lambda w=written: w.rstrip("/"); _cfg.path_prefix = lambda cfg=None, n=board_name: "/" + n
             tag = f"{board_name}#{number}, board_url {written!r}"
             check(f"{tag}: the one canonical address", _ids._item_url(gid) == here and telling.notice_link(gid) == here, (_ids._item_url(gid), telling.notice_link(gid), here))
-            check(f"{tag}: no `board=`, no board-name path segment", "board=" not in here and f"/{board_name}/items/" not in _ids._item_url(gid), _ids._item_url(gid))
+            check(f"{tag}: no `board=`, no `item=` query", "board=" not in _ids._item_url(gid) and "item=" not in _ids._item_url(gid), _ids._item_url(gid))
             check(f"{tag}: the mirrored issue's footer link", f"]({here})" in _gh.body_of(gid, {"subject": "x"}), _gh.body_of(gid, {"subject": "x"}))
             check(f"{tag}: a message holding the address names the item", [m.group(2) for m in _ids._ITEM_REF.finditer(f"see {here} please")] == [str(number)], [m.groups() for m in _ids._ITEM_REF.finditer(f"see {here} please")])
             check(f"{tag}: the board's other pages keep its name (a canvas, the machines' routes)", _gh.board_base(written) == f"{ORIGIN}/{board_name}", _gh.board_base(written))

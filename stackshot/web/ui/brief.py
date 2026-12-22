@@ -283,16 +283,30 @@ def _article(board: Any, gid: str, answer: dict[str, Any] | None, heading: str) 
     return f'<article class="bitem"{attrs}>{help_}{head}<div class="bbody">{_words.control(r)}{sent}{drawn}</div></article>', title
 
 
+# The chip the person had (`ssScope`, written by `/` and `/closed`, web/routes/my_boards.py) put on this page's links home and marked in its chip row. Read only: an item's page never sets the filter.
+_KEPT_SCOPE_JS = r"""(function(){var k=null;try{k=sessionStorage.getItem('ssScope');if(k===null)k=localStorage.getItem('ssScope')}catch(e){}if(!k)return;
+var C=[].slice.call(document.querySelectorAll('nav.bchips a.bchip'));function at(n){return '/?board='+encodeURIComponent(n)}
+var N=k.split(',').filter(function(n){return C.some(function(a){return a.getAttribute('href')===at(n)})});if(!N.length)return;
+var q='?board='+N.map(encodeURIComponent).join(',');
+[].forEach.call(document.querySelectorAll('header.top a,.bback a'),function(a){if(a.closest('nav.bchips'))return;var h=a.getAttribute('href')||'';if(h==='/')a.setAttribute('href','/'+q);else if(h==='/closed')a.setAttribute('href','/closed'+q);else if(h.indexOf('/#')===0)a.setAttribute('href','/'+q+h.slice(1))});
+C.forEach(function(a){if(N.some(function(n){return a.getAttribute('href')===at(n)}))a.setAttribute('aria-current',N.length===1?'page':'true');else a.removeAttribute('aria-current')})})();"""
+
+
 def page(board: Any, gid: str, answer: dict[str, Any] | None, chips: str = "") -> str:
     """The brief as a page of its own, under the board's header (whose title is the way home) and beside the summary panel. KeyError for an unknown id."""
     drawn, title = article(board, gid, answer, heading="h1")
     r = board.item(gid)
     font = str(_cfg.get("instance", "font_css") or "")
+    header, keep = board.page_header(chips=chips), ""
+    from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
+    if _mb.enabled():      # an item's page is no board's filter: its header goes to `/`, and the script puts the chip the person had on those links
+        header = header.replace(f'href="{esc(_mb.own_home())}#', 'href="/#').replace(f'href="{esc(_mb.own_closed())}"', 'href="/closed"')
+        keep = f"<script>{_KEPT_SCOPE_JS}</script>"
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
             f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">'
             f'<title>{esc(_r.rid(r))} · {esc(title)}</title><link rel="icon" href="{_r.icon_href("favicon.svg")}" type="image/svg+xml">'
             + (f'<link rel="stylesheet" href="{esc(font)}">' if font else "")
             + _r._THEME_HEAD + _r._FOLD_HEAD + _r._APP_HEAD + f'<style>{board._css()}</style></head>'
-            + _r._PANEL_BODY + '<div id="layout"><main class="briefpage" id="top">' + board.page_header(chips=chips) + _pinned_item(r["gid"], title)
+            + _r._PANEL_BODY + '<div id="layout"><main class="briefpage" id="top">' + header + _pinned_item(r["gid"], title)
             + f'<div id="brief-page">{_back_to_panel(_gh.href_id(r["gid"]))}{drawn}</div></main>' + board.panel_tail() + _r._FAB_PAIR + _r._THEME_JS + _r._RELOAD_JS + _r._TOTOP_JS + _r._COPY_JS + _r._BFCACHE_JS
-            + _r._CARDS_JS + f'<script>{_r._ABOX_JS}</script>' + _r._SENDKEY_JS + f'<script>{_assets.JS}</script></body></html>')
+            + _r._CARDS_JS + f'<script>{_r._ABOX_JS}</script>' + _r._SENDKEY_JS + f'<script>{_assets.JS}</script>{keep}</body></html>')

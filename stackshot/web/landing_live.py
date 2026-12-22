@@ -32,7 +32,7 @@ function check(){if(inflight)return inflight;
 inflight=fetch(location.pathname+location.search,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'text/html'}})
 .then(function(r){if(r.status===401){out=true;throw 0}if(!r.ok||r.redirected)throw 0;return r.text()})
 .then(function(t){down=false;var k;try{k=apply(t)}catch(e){k='fail'}
-if(k==='fail'){if(ss(KF)!==H&&!busy()){ss(KF,H);reload()}else newer=true}else if(k==='busy')newer=true;else{newer=false;ss(KF,null)}})
+if(k==='fail'){if(ss(KF)!==H&&!busy()&&!(history.state&&history.state.brief)){ss(KF,H);reload()}else newer=true}else if(k==='busy')newer=true;else{newer=false;ss(KF,null)}})
 .then(function(){inflight=null},function(e){inflight=null;throw e});return inflight}
 function poll(){if(out)return;if(document.hidden){clearTimeout(timer);timer=setTimeout(poll,60000);return}var t=Date.now();if(t-last<2000)return;last=t;clearTimeout(timer);
 document.dispatchEvent(new Event('stackshot:poll'));

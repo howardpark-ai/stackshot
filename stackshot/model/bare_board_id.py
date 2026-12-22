@@ -20,7 +20,7 @@ _FENCE = re.compile(r"```.*?```|~~~.*?~~~", re.S)
 _SPAN = re.compile(r"`[^`\n]*+`")
 _MD_AFTER = re.compile(r"\s*\]\(\s*<?([^)\s>]+)")                  # `](url` straight after a link's words
 _HTML_BEFORE = re.compile(r"""href\s*=\s*["']([^"']+)["'][^>]*>\s*$""", re.I)       # `href="url">` straight before an anchor's words
-_ITEM_URL = re.compile(r"[?&]item=([a-z0-9][a-z0-9\-]*)/([1-9][0-9]*)(?![0-9])", re.I)
+_ITEM_URL = re.compile(r"(?:[?&]item=|/(?=[a-z0-9\-]+/items/))([a-z0-9][a-z0-9\-]*)/(?:items/)?([1-9][0-9]*)(?![0-9])", re.I)
 
 
 def _masked(text: str) -> str:
@@ -38,7 +38,7 @@ def found(text: object) -> list[str]:
 
 
 def link_board(text: str, m: "re.Match[str]", number: str) -> str:
-    """The board a link names when the old-form id `m` is the words of a link whose address is an item address `?item=<board>/<number>` with the same number: that board's name, else "".
+    """The board a link names when the old-form id `m` is the words of a link whose address is an item address `<board>/items/<number>` (or the older `?item=<board>/<number>`) with the same number: that board's name, else "".
     The words of a Markdown link `[words](url)` and of an anchor `<a href="url">words</a>` are read."""
     url = ""
     after = _MD_AFTER.match(text, m.end())

@@ -534,8 +534,8 @@ def board_name(board_url: str) -> str:
 
 
 def item_link(board_url: str, gid: str) -> str:
-    """The one address stackshot writes for an item, for any reader: `<site root>/?item=<board name>/<id>`, the home page with that board's item open in its panel. It names the board in the query, so the item
-    is the one of that board (keys are per board), and it carries no `board=`, so opening it never sets the home page's board chip. A board with no name (no shell, no prefix) has only `<site root>/items/<id>`.
+    """The one address stackshot writes for an item, for any reader: `<site root>/<board name>/items/<id>`, the item's full view. The board in it says where the item lives (keys are per board) and nothing else:
+    opening it never sets the home page's board chip. A board with no name (no shell, no prefix) has only `<site root>/items/<id>`.
     "" for no address. Every link a notice, a mail, a GitHub issue, a tool reply or a client read holds to an item is this one; no caller spells it."""
     root = board_root(board_url)[0]
     return item_address(root, board_name(board_url), href_id(gid)) if root else ""
@@ -549,8 +549,8 @@ def board_base(board_url: str) -> str:
 
 
 def item_address(root: str, name: str, href: str) -> str:
-    """`item_link`'s text: `<root>/?item=<name>/<href>`, or `<root>/items/<href>` for a board with no name. For a caller that holds the board's name and the id's href itself (tools/move_item.py)."""
-    return f"{root}/?item={name}/{href}" if name else root + item_page(href)
+    """`item_link`'s text: `<root>/<name>/items/<href>`, or `<root>/items/<href>` for a board with no name. For a caller that holds the board's name and the id's href itself (tools/move_item.py)."""
+    return f"{root}/{name}{item_page(href)}" if name else root + item_page(href)
 
 
 # ----------------------------------------------------------------------------- the GitHub client

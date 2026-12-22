@@ -16,6 +16,7 @@ until `[web] path_prefix` names it; another board: `/<address>/`) labelled with 
 from __future__ import annotations
 
 import html
+import json
 import re
 from urllib.parse import quote
 
@@ -37,8 +38,8 @@ from stackshot.web.routes.my_boards_links import (      # noqa: F401  the moved 
     ACCT, acct_slot, account_title,
     account_name, _SLOT, with_account, _scope_href, closed_of, closed_href,
     home_href, closed_of_in, own_name, own_closed, own_view, page_at,
-    _SENT, render_read, bare_item, item_at, own_item, item_page_at, item_redirect, canvas_at, canvas_redirect,
-    named_boards, resolve_board, needs_board, sent_at, own_home, is_own_scope, elsewhere,
+    _SENT, render_read, bare_item, item_at, own_item, shell_item, unprefixed_item, item_page_at, item_redirect, canvas_at, canvas_redirect,
+    full_redirect, named_boards, resolve_board, needs_board, sent_at, own_home, is_own_scope, elsewhere,
 )
 
 
@@ -95,14 +96,14 @@ def account_redirect(request: Request, path: str) -> Response | None:
     return None
 
 
-def admin_chips(request: Request) -> str:
+def admin_chips(request: Request, mark: bool = True) -> str:
     """The header of a board view drawn in the `/` shell (Projects, a project's page, Search): the row of the person's boards, this server's board marked, each chip the board's home in the shell (`/?board=<name>`), which `page_header` draws under
     the account title in place of the board's own title and ▾ menu. '' where this server offers no shell (the page keeps the board's own header) or the person's boards are not known."""
     who = _signin._ui_signed_address(request) if enabled() else None
     boards = (_door_members.boards_of(who) or ()) if who else ()
     if not boards:
         return ""
-    named = resolve_board(request)      # the chip marked is the board the request named, none for a request that named none
+    named = resolve_board(request) if mark else ""      # the chip marked is the board the request named, none for a request that named none and on an item's page (`mark=False`: its board is where it lives, not a filter)
     return _view.chips([n for n, _t in boards], _scope_href, (named,) if named else ())
 
 
@@ -133,6 +134,11 @@ def closed_back(request: Request) -> str:
     return base + (("&" if "?" in base else "?") + f"page={page}" if page.isdecimal() and len(page) < 9 and page != "1" else "")
 
 
+def _keep_scope(scope: tuple[str, ...]) -> str:
+    """The script that keeps the chip the person is on (`a,b`, "" for all) in this browser. An item's page reads it for its links home (ui/brief.py) and never writes it."""
+    return f"<script>(function(s){{try{{sessionStorage.setItem('ssScope',s);localStorage.setItem('ssScope',s)}}catch(e){{}}}})({json.dumps(','.join(scope))})</script>"
+
+
 def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list | None = None, scope: tuple[str, ...] = (), closed: bool = False) -> str:
     """The list in the shared page shell (head, fonts, colors), drawn as the search and runners pages draw theirs. The board's own header (title, search) and its side panel are drawn only
     for `member`, a person of THIS board (the home page's own check, `_signin._ui_email`); anyone else, a person of another board or of none, gets the shell with no text of this board. The header's count
@@ -155,7 +161,7 @@ def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list 
                                   home_href=home_href(list(scope) or [n for n, _t in boards], [n for n, _t in boards]) if closed else "")
         chips = _view.chips([n for n, _t in boards], lambda n: _scope_href(n, view), scope, _view.totals_tip(reads), view)
         body = board.sent_notes_html() + (_view.closed_body(reads, _own, closed_of_in([n for n, _t in boards])) if closed else _view.body(reads, _own, heading))
-        tail = R.row_scripts(f"<script>{R._brief.JS}</script>") + (f"<script>{R._LANDED_JS}</script>" if closed else "")      # an item's title opens the side panel here, on any board's row (ui/brief_assets.py); the Closed page's own script: Clear, Clear all and Undo in place, each post to the board its form names
+        tail = _keep_scope(scope) + R.row_scripts(f"<script>{R._brief.JS}</script>") + (f"<script>{R._LANDED_JS}</script>" if closed else "")      # an item's title opens the side panel here, on any board's row (ui/brief_assets.py); the Closed page's own script: Clear, Clear all and Undo in place, each post to the board its form names
         panel = R._brief.panel_html(next((r.name for r in reads if _own(r.name)), ""))      # the name this server's own rows' links carry (a page of other boards only has none: every row is placed and names its board)
         conn = _live.banner(board.when(board.now))
     else:
@@ -235,6 +241,8 @@ async def root(request: Request) -> Response:
         if bid not in mine:
             return not_found()
         return RedirectResponse(own_item(request) or _scope_href(mine[bid]), status_code=302, headers=_HEADERS)      # the board's bare address is the home filtered to it, not a second page
+    if (to := shell_item(request, {n for n, _t in boards})):      # the older `/?item=<board>/<key>`: the item's one address, its full view
+        return RedirectResponse(to, status_code=302, headers=_HEADERS)
     scope = asked(request, boards)
     if scope is None:
         return not_found()

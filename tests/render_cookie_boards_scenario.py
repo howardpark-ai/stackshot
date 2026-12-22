@@ -7,8 +7,8 @@ once, at import), and the children hand each other only cookie files. The cookie
 Covers, for each board X (served at `/<X>/...`, with the `/` shell on):
   * the cookie X issued is served 200, with no redirect, at `/<X>/canvas/<n>`, `/<X>/canvas/<n>/versions/<id>`, `/<X>/items/<id>`, `/<X>/` and `/<X>/closed`, `/<X>/projects`: a headless renderer
     never leaves the board's own server, whose address `/?board=X&canvas=<n>` the shell would send it to is another server (the one at `/`) that cannot know X's cookies;
-  * the same cookie still gets 200 at `/<X>/canvas/<n>/raw`, `/<X>/items/<id>/brief`, and, on X's own server, at `/?board=X&canvas=<n>` and `/?item=X/<id>`;
-  * a person's own sign-in (no read-only marker) is still sent to the shell: `/<X>/canvas/<n>` is one 302 to `/?board=X&canvas=<n>`, `/<X>/` to `/?board=X`, `/<X>/items/<id>` to `/?item=X/<id>`;
+  * the same cookie still gets 200 at `/<X>/canvas/<n>/raw`, `/<X>/items/<id>/brief`, and, on X's own server, at `/?board=X&canvas=<n>` and `/?item=X/<id>` is one 302 to `/<X>/items/<id>`, the item's one address, which it gets 200;
+  * a person's own sign-in (no read-only marker) is still sent to the shell: `/<X>/canvas/<n>` is one 302 to `/?board=X&canvas=<n>`, `/<X>/` to `/?board=X`, `/<X>/items/<id>` is the item's full view, not a redirect;
   * a cookie another board issued is refused 403 ("not known to this board", or "does not verify" with another key) on every one of those addresses, `/?board=X&canvas=<n>` and `/?item=X/<id>` included;
   * at the shell's own addresses (no `/<X>` in front: `/closed`, `/closed?board=...`, `/items/<id>`) the cookie gets the shell's answer, not the board's own page: the one 404 or the shell's Closed page, and `item_redirect` and
     `canvas_redirect` with the guard's mark on a root-address request answer as without it;
@@ -137,9 +137,12 @@ def child(phase: str, board: str, root: pathlib.Path) -> int:
             check(f"own cookie: GET {p} is 200 and stays there", r.status_code == 200 and "location" not in r.headers, (r.status_code, r.headers.get("location"), r.text[:100]))
         r = get(f"{pre}/canvas/1", own)
         check("own cookie: the canvas page holds its one frame at the raw address", r.status_code == 200 and f"{pre}/canvas/1/raw" in r.text, r.text[:200])
-        for p in (f"{pre}/canvas/1/raw", f"{pre}/items/48/brief", f"{pre}/canvas/1/revision") + shell_pages:
+        for p in (f"{pre}/canvas/1/raw", f"{pre}/items/48/brief", f"{pre}/canvas/1/revision", shell_pages[0]):
             r = get(p, own)
             check(f"own cookie: GET {p} is 200", r.status_code == 200, (r.status_code, r.text[:100]))
+        for p, to in ((shell_pages[1], f"{pre}/items/48"), ("/items/48", f"{pre}/items/48"), (f"/items/48?board={board}", f"{pre}/items/48?board={board}")):      # an item's other addresses: one hop to the one, which the cookie reads
+            r = get(p, own)
+            check(f"own cookie: GET {p} is one 302 to {to}", r.status_code == 302 and r.headers.get("location") == to, (r.status_code, r.headers.get("location")))
         # the cookie opens this board's pages only: another board's name in the address is no page here
         for other in BOARDS:
             if other != board:
@@ -159,27 +162,23 @@ def child(phase: str, board: str, root: pathlib.Path) -> int:
         check("own cookie: GET /closed (at the root address) is the shell's Closed page, which lists every board (this board's own page, `/<board>/closed`, does not)", r.status_code == 200 and all(b in r.text for b in BOARDS), (r.status_code, [b for b in BOARDS if b in r.text]))
         r = get("/closed?board=nosuchboard", own)
         check("own cookie: GET /closed?board=<no such board> is the one 404", r.status_code == 404, r.status_code)
-        r = get("/items/48", own)
-        check("own cookie: GET /items/48 (the root's, no board named) is the one 404, not the item's page", r.status_code == 404 and "an item" not in r.text, (r.status_code, r.text[:80]))
         for other in BOARDS:
             if other != board:
                 r = get(f"/closed?board={other}", own)
                 check(f"own cookie: GET /closed?board={other} (at the root address) is the shell's Closed page, which lists the boards, not this board's own page", r.status_code == 200 and all(b in r.text for b in BOARDS), (r.status_code, [b for b in BOARDS if b in r.text]))
                 got = _mbl.item_redirect(at_root("/items/48", f"board={other}"), "48")
                 check(f"item_redirect with the mark at the root address `/items/48?board={other}` is the one 404, as without the mark", got is not None and got.status_code == 404, got and got.status_code)
-        got = _mbl.item_redirect(at_root("/items/48"), "48")
-        check("item_redirect with the mark at the root address `/items/48` (no board named) is the one 404, as without the mark", got is not None and got.status_code == 404, got and got.status_code)
-        got = _mbl.item_redirect(at_root("/items/48", f"board={board}"), "48")
-        check("item_redirect with the mark at the root address `/items/48?board=<this board>` draws the page (None), as without the mark", got is None, got and got.status_code)
-        got = _mbl.item_redirect(at_root("/items/48", marked=False), "48")
-        check("item_redirect without the mark at the root address `/items/48` is the one 404 too", got is not None and got.status_code == 404, got and got.status_code)
+        for marked, query in ((True, ""), (True, f"board={board}"), (False, "")):
+            got = _mbl.item_redirect(at_root("/items/48", query, marked=marked), "48")
+            check(f"item_redirect at the root address `/items/48?{query}` (mark {marked}) goes to the item's one address", got is not None and got.status_code == 302 and got.headers.get("location") == f"{pre}/items/48", got and (got.status_code, got.headers.get("location")))
         got = _mbl.canvas_redirect(at_root("/canvas/1"), 1)
         check("canvas_redirect with the mark at the root address `/canvas/1` is a 302 to `/` (the mark does not draw it)", got is not None and got.status_code == 302 and got.headers.get("location") == "/", got and (got.status_code, got.headers.get("location")))
         # a person's own sign-in is still moved to the shell
-        for p, to in ((f"{pre}/canvas/1", f"/?board={board}&canvas=1"), (f"{pre}/", f"/?board={board}"), (f"{pre}/items/48", f"/?item={board}/48"),
-                      (f"{pre}/closed", f"/closed?board={board}")):
+        for p, to in ((f"{pre}/canvas/1", f"/?board={board}&canvas=1"), (f"{pre}/", f"/?board={board}"), (f"{pre}/closed", f"/closed?board={board}")):
             r = get(p, person)
             check(f"a person's session: GET {p} is one 302 to {to}", r.status_code == 302 and r.headers.get("location") == to, (r.status_code, r.headers.get("location")))
+        r = get(f"{pre}/items/48", person)
+        check(f"a person's session: GET {pre}/items/48 is the item's full view, no redirect", r.status_code == 200 and 'id="brief-page"' in r.text, (r.status_code, r.headers.get("location")))
         # what the cookie never does
         for method, p in (("POST", f"{pre}/items/48/answer"), ("POST", f"{pre}/"), ("DELETE", f"{pre}/canvas/1"), ("PUT", f"{pre}/canvas/1")):
             r = get(p, own, method=method, content=b"{}")

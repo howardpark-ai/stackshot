@@ -84,15 +84,15 @@ _DATA = frozenset({"answer-frame", "files", "raw", "revision"})      # the subpa
 
 
 def refused(path: str, query: str) -> bool:
-    """True for an old root item address (`/items/<key>`, `.html` or a closing `/`) on a server that offers the `/` shell: it names no board, so it is malformed, never moved to this server's board's item and never dropped on `/`; no
-    redirect is made for it and the route answers it, the one 404."""
+    """True for an old root item address (`/items/<key>`, `.html`, `/brief` or a closing `/`) on a server that offers the `/` shell: it names no board, so this table neither moves it nor drops it on `/`; the item's route
+    answers it and sends it to the item's one address, `/<board>/items/<key>`."""
     from stackshot.web.routes import my_boards as _mb
-    return _mb.enabled() and not names_boards(query) and re.fullmatch(r"/items/[^/]+?(?:\.html|/)?", path) is not None
+    return _mb.enabled() and not names_boards(query) and re.fullmatch(r"/items/[^/]+?(?:\.html|/brief)?/?", path) is not None
 
 
 def bare_home(path: str, query: str) -> str | None:
     """Where an old root page address that names no board goes on a server that offers the `/` shell: `/` (every board), `/closed` (with its query) for `/landed`; None where the shell is off, the query names a board (the
-    old move under the prefix keeps it) or the path is a data subpath. A redirect never picks the board the server holds: the person chooses it at `/`. An item's address (`/items/<key>`) names no board, so it is not moved at all (the one 404) in the shell (`item_at`), which opens it and sets no board chip."""
+    old move under the prefix keeps it) or the path is a data subpath. A redirect never picks the board the server holds: the person chooses it at `/`. An item's address is not moved here (`refused`)."""
     from stackshot.web.routes import my_boards as _mb
     if not _mb.enabled() or names_boards(query) or _DATA & set(path.split("/")):
         return None

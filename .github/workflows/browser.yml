@@ -120,6 +120,10 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.plan.outputs.all_boards == 'true' }}
         timeout-minutes: 15
         run: tests/run-suite down_board_check
+      - name: an item's one address, followed (tests/item_address_check.py), at 390 and 1280 px
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.plan.outputs.all_boards == 'true' }}
+        timeout-minutes: 15
+        run: tests/run-suite item_address_check
       - name: the answer frame (tests/answer_frame_check.py)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.plan.outputs.answer_frame == 'true' }}
         timeout-minutes: 15

@@ -93,11 +93,10 @@ _ITEM_PAGE = re.compile(re.escape(_ITEMS) + _ITEM_KEY)      # an item's page add
 
 
 def item_href(name: str, key: str) -> str:
-    """An item's address in the `/` shell, written for an attribute: `/?item=<board>/<key>`, the page of every board with the item's brief open on load (the panel reads `item`). The board is always named, this
-    server's own as much as another's, on every row kind and every page that lists items: two boards each have a `7`, and a link with no board is one a reader cannot place. No `board=`: that is the list's chip,
-    set by a person's click or an address they write, and an item's link must not set it. Never `/<name>/items/<key>`: that old address moves here. The one place an item's address is made here (`item_links` and
-    the placed rows of another board both come through it)."""
-    return "/?item=" + quote(name, safe="") + "/" + quote(key, safe="")
+    """An item's address, written for an attribute: `/<board>/items/<key>`, its full view. The board is always named, this server's own as much as another's, on every row kind and every page that lists
+    items: two boards each have a `7`. The board in the address says where the item lives and never sets the home page's chip. A plain click on a row's own title opens the side panel instead
+    (ui/brief_assets.py). The one place an item's address is made here (`item_links` and the placed rows of another board both come through it)."""
+    return "/" + quote(name, safe="") + _gh.item_page(quote(key, safe=""))
 
 
 def item_links(markup: str, name: str, prefix: str) -> str:

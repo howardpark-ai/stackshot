@@ -119,6 +119,9 @@ def _item_page(request: Request, gid: str):
         return g
     if (shell := _my_boards.item_redirect(request, _gh.href_id(gid))) is not None:      # `/<board>/items/<key>` is the board's page in the `/` shell with the item open
         return shell
+    if _my_boards.enabled() and not _my_boards.render_read(request):      # in the shell an item's address shows its full view
+        from stackshot.web.routes import brief      # at the call: that module reads this one
+        return brief.drawn(request, gid)      # a coroutine: the page is drawn off the event loop, `site_file` awaits it
     email = _signin._ui_email(request)
     rmod = _ui_mods()[0]
     box = _answer_box(request, email, gid)
@@ -436,9 +439,9 @@ async def site_file(request: Request):
         return PlainTextResponse(_healthz_body())
     if name == "healthz.json":
         return JSONResponse(_healthz_json(), headers={"Cache-Control": "no-store"})
-    r = _page_at(request, name)
+    r = _page_at(request, _my_boards.unprefixed_item(request, name))
     if r is not None:
-        return r
+        return await r if inspect.isawaitable(r) else r
     if name not in _UI_PUBLIC:
         g = _ui_guard(request)
         if g is not None:

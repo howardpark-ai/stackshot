@@ -221,7 +221,7 @@ return fetch(url,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'
 var ROW='li.irow';
 function keyOf(li){var a=li&&$('a.ir-link',li),h=a&&(a.getAttribute('href')||''),m=a&&/\/items\/([^\/?#]+)$/.exec(h),x=a&&ADDR.exec(h),b=li&&li.getAttribute('data-bd')||'';      // this board's own address only: a row of another board stays a link, unless this page placed it (data-bd, all_boards_view.place), whose link must name that board
 var s=a&&/^\/\?(?:board=[^&#]+&)?item=([^&#]+)$/.exec(h);if(s){var sk='';try{sk=decodeURIComponent(s[1])}catch(e){}if(!sk||!KEY.test(sk))return '';if(b)return sk.indexOf(b+'/')===0?sk:'';var i=sk.indexOf('/');return i<0?sk:sk.slice(0,i)===ownb()?sk.slice(i+1):''}      // an item's address in the `/` shell (`/?item=<key>`, all_boards_view.item_href; the older `/?board=<name>&item=<key>` is read too): the key is its `item`, every link names its board; a row without `data-bd` is this page's own board's, so its key is the bare id, and another board's is `<name>/<id>`
-if(!b)return m&&h===page(m[1])&&KEY.test(m[1])?m[1]:'';return x&&ID.test(x[2])&&x[1]===b&&KEY.test(b+'/'+x[2])?b+'/'+x[2]:''}
+if(!b)return m&&(h===page(m[1])||x&&x[1]&&x[1]===ownb()&&h===x[0])&&KEY.test(m[1])?m[1]:'';return x&&ID.test(x[2])&&x[1]===b&&KEY.test(b+'/'+x[2])?b+'/'+x[2]:''}
 function ownb(){var p=document.getElementById('brief');return p&&p.getAttribute('data-own')||''}      // this page's own board's name (panel_html), the name its rows' links carry
 function rows(){return all(ROW).filter(function(li){return li.getClientRects().length&&keyOf(li)})}
 function rowFor(k){return all(ROW).filter(function(li){return keyOf(li)===k})[0]||null}
@@ -473,7 +473,8 @@ if(SENDING[k]&&SENDING[k].row)delete SENDING[k];if(D[k]&&!(e.detail&&e.detail.lo
 // the panel opens from a row's title link alone: a click on the title (not one with a modifier key, which keeps the link's own new tab) opens it; a click anywhere else on the row does nothing of its own
 document.addEventListener('click',function(e){if(e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;var a=e.target.closest&&e.target.closest('a.ir-link'),li=a&&a.closest(ROW);
 var k=li&&keyOf(li);if(!k)return;e.preventDefault();open(k,cur?'step':'click')});
-P.addEventListener('click',function(e){var b=e.target.closest('[data-bact]');if(b){var a=b.getAttribute('data-bact');if(a==='prev')step(-1);else if(a==='next')step(1);else if(a==='close')close();else if(a==='top')$('.bbody',V).scrollTop=0;return}
+P.addEventListener('click',function(e){var b=e.target.closest('[data-bact]');if(b){var a=b.getAttribute('data-bact');if(a==='prev')step(-1);else if(a==='next')step(1);else if(a==='close')close();else if(a==='top')$('.bbody',V).scrollTop=0;
+else if(a==='full'&&history.state&&history.state.brief&&!(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)){e.preventDefault();location.replace(b.getAttribute('href'))}return}
 if(e.target.closest('.bnext'))nextOpen()});
 scrim.addEventListener('click',close);
 // the panel's own Back to top floats at the foot of the item's text, above an answer bar stuck there; with no item drawn, or no room above the bar, it is put away

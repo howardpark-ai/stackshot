@@ -77,11 +77,13 @@ def _landing() -> str:
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
     return "/" if _mb.enabled() else under("/")
 def _back_to_panel(key: str) -> str:
-    """The button that goes from an item's own page to the same item open in the home page's side panel: `/?item=<board>/<key>` in the `/` shell (routes/my_boards_links.py item_at), `<board's home>?item=<key>` on a
-    server that offers no shell (the board's own home draws the panel there too, and the panel's Full screen is what leads here)."""
+    """The button at the top of an item's own page. In the `/` shell it goes to `/`, the list (the page's script puts the person's chip on it, ui/brief.py); on a server that offers no shell, to the same item open
+    in the side panel on the board's home, `<board's home>?item=<key>`."""
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
-    href = _mb.item_at(key) if _mb.enabled() else under("/") + "?item=" + quote(key, safe="")
-    return f'<div class="bback"><a class="b" href="{esc(href)}">{esc(_t("brief.back"))}</a></div>'
+    href, label = ("/", "brief.back_list") if _mb.enabled() else (under("/") + "?item=" + quote(key, safe=""), "brief.back")
+    return f'<div class="bback"><a class="b" href="{esc(href)}">{esc(_t(label))}</a></div>'
+
+
 def _pinned_item(gid: str, title: str) -> str:
     """The one line an item's page and brief page pin under the header (board tabs included): the item's id with its board name, a link to the item's page (id_href, which is ghsync.item_page), then its subject
     in the viewer's language (`title`, plain text, as the h1 shows it), cut with an ellipsis where it overflows and whole in a click tip (data-tip with an empty title: the click-only tip of ui/explain.py, which

@@ -7,7 +7,7 @@ number, with no board name before the hash: it does not say which board it means
 
 What is read: for each board of the board list (core/boards.listing) its open items' subject, description, ask, goal, brief, reason, wait texts and the words of each step, and the current page of
 each canvas. A closed item is not read. A form inside a code span or a fenced block is literal text and does not count. The dry run prints, per board, the items and canvases (shown id, field names,
-how many ids) and, of those, how many ids can be corrected: one that is the words of a link whose address names the board (`?item=<board>/N`, the same N), or one in an item of a board that has a
+how many ids) and, of those, how many ids can be corrected: one that is the words of a link whose address names the board (`<board>/items/N` or the older `?item=<board>/N`, the same N), or one in an item of a board that has a
 name (the item's own board). A board with no name of its own is named in a line and only its link-named ids count. The text of an item is never printed.
 
 --apply posts, for the one board named by --board, one write per item or canvas to the live server (POST /client/bare-board-id with this machine's token; for another board, that board's token or

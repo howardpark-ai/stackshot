@@ -961,6 +961,7 @@
   "brief.next": "Next item",
   "brief.full": "Full screen",
   "brief.back": "Back to panel",
+  "brief.back_list": "Back to list",
   "brief.close": "Close",
   "brief.resize": "Resize the panel",
   "brief.canvas": "Canvas",

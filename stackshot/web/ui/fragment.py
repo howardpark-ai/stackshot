@@ -162,6 +162,7 @@ SHELL_SAFE: tuple[tuple[str, str], ...] = (
     ("function address(k){var q=where(k);if(param()===k)return;if(param())history.replaceState(history.state,'',q);else{history.scrollRestoration='manual';history.pushState({brief:1},'',q)}}", "function address(k){}"),
     ("if(history.state&&history.state.brief)history.back();else history.replaceState(null,'',where(''))", ""),
     ("history.scrollRestoration='auto';", ""),
+    ("location.replace(b.getAttribute('href'))", "SSI_nav(b.getAttribute('href'),1)"),
     ("else location.href=page(k)}", "else SSI_nav(page(k))}"),
     # a link to a canvas of the board, clicked in a canvas frame (web/canvas_bar.py LINK_FN): the shell opens it in the whole window
     (")))location.href=a.pathname+a.search+a.hash}", ")))SSI_nav(a.pathname+a.search+a.hash)}"),
