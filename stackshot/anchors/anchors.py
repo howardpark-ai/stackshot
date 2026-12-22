@@ -963,9 +963,9 @@ def marked_for(root: str, reg: dict[str, dict[str, Any]]) -> str:
     reads as its back session while `[front] back` is set (past_door): the mark says who hears of the page, and that front agent is told nothing."""
     page = reg.get(root) or {}
     if page.get("agents"):
-        return past_door(_kp.marked(root, reg))
+        return past_door(_kp.marked(root, reg), reg)
     hub = hub_of(root, reg)
-    return past_door(_kp.marked(hub, reg)) if hub and hub != root and (reg.get(hub) or {}).get("agents") else ""
+    return past_door(_kp.marked(hub, reg), reg) if hub and hub != root and (reg.get(hub) or {}).get("agents") else ""
 
 
 def notice_name(project: str, reg: dict[str, dict[str, Any]] | None = None, roots: list[str] | None = None) -> str:
@@ -1239,17 +1239,18 @@ def has_front(project: str, reg: dict[str, dict[str, Any]] | None = None) -> boo
     return bool(_front_main(project, reg, "has_front"))
 
 
-def past_door(agent: str) -> str:
+def past_door(agent: str, reg: dict[str, dict[str, Any]] | None = None) -> str:
     """Who stands in for `agent` where a session is picked to be told or to move something: its back session where the board's front agent has a door (fleet/front_door.py door_for, the one rule of it), else `agent` itself.
-    Every pick that can end at the front agent (fallback_main, marked_for, the router's contact, the hand-over's candidates) passes here, so none hands out a session that takes no notice and moves nothing."""
+    Every pick that can end at the front agent (fallback_main, marked_for, the router's contact, the hand-over's candidates) passes here, so none hands out a session that takes no notice and moves nothing.
+    A pick made from a registry passes it as `reg`: the registry build asks these picks for each page's keeper, and a door that built the registry again from in there would not end."""
     from stackshot.fleet import front_door as _fd      # it asks this module who the front agent is
-    return _fd.door_for(agent) or agent
+    return _fd.door_for(agent, reg) or agent
 
 
 def fallback_main(project: str, reg: dict[str, dict[str, Any]] | None = None, roots: list[str] | None = None) -> str:
     """The session a project's notices fall to when its page names none: its -main agent (own_main), or that agent's back session when it is the board's front agent and `[front] back` is set (past_door). "" when none can be named.
     `roots`: as in general_main."""
-    return past_door(own_main(project, reg, roots))
+    return past_door(own_main(project, reg, roots), reg)
 
 
 def own_main(project: str, reg: dict[str, dict[str, Any]] | None = None, roots: list[str] | None = None) -> str:

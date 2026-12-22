@@ -17,11 +17,15 @@ def door_back() -> str:
     return raw.strip() if isinstance(raw, str) else ""
 
 
-def door_front() -> str:
-    """The front agent the door guards: the one front agent anchors.sole_front resolves, else, with `[front] back` set, the name `[front] agent` (or the board's record) gives as it stands, so a board whose roster has no entry for the configured name still guards its door. "" with no `back`."""
+def door_front(reg: dict | None = None) -> str:
+    """The front agent the door guards: the one front agent anchors.sole_front resolves, else, with `[front] back` set, the name `[front] agent` (or the board's record) gives as it stands, so a board whose roster has no entry for the configured name still guards its door. "" with no `back`.
+    `reg`: the page registry the caller holds, asked in place of the live one (a caller inside the registry build must pass it). With one, a front agent set by name is that name, with no lookup: the answer is the same, and the build asks once a page."""
     if not door_back():
         return ""
-    return _anc.sole_front() or _anc.front_value()
+    value = _anc.front_value()
+    if reg is not None and "/" not in value:
+        return value
+    return _anc.sole_front(reg) or value
 
 
 def is_door_back(name: str) -> bool:
@@ -33,7 +37,7 @@ def is_door_back(name: str) -> bool:
         return False
 
 
-def door_for(agent: str) -> str:
+def door_for(agent: str, reg: dict | None = None) -> str:
     """The back session a message or notice for `agent` goes to instead, when `agent` is the board's front agent (anchors.sole_front, else the name `[front] agent` or the board's record gives: `door_front`) and `[front] back` names one; else "".
     Whether that session can take a line now is not asked: a line it cannot take waits for it (push.hold_for_back), it never goes to the front agent.
     "" for any other agent, for the back session itself, with no `back` key and on any failure: today's routing stands."""
@@ -41,7 +45,7 @@ def door_for(agent: str) -> str:
         back = door_back()
         if not back or not str(agent or "").strip():
             return ""
-        front = door_front()
+        front = door_front(reg)
         if not front or not _anc.same_session(agent, front) or _anc.same_session(agent, back):
             return ""
         return back
