@@ -148,7 +148,7 @@ def lines(n):
     for f in (T / "state/requests").glob("requests-*.jsonl"):
         for x in f.read_text(encoding="utf-8").splitlines():
             d = json.loads(x)
-            if d.get("kind") == "send" and d.get("source") == "page" and str(d.get("item", "")).endswith(f"#{n}"): got.append(d)
+            if d.get("kind") == "send" and d.get("source") == "page" and d.get("item") == f"a{n}": got.append(d)
     return got
 
 def logged(pg, n, reason):
