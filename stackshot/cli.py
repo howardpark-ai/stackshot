@@ -761,6 +761,7 @@ def cmd_board_check(a: argparse.Namespace) -> int:
     fails, skips = chk.check(config, a.live, Path(os.path.expanduser(a.unit_dir)), name=name, main_config=main)
     for line in fails + skips:
         say(line)
+    skips = [s for s in skips if not s.startswith(chk.NOTE)]      # a note is printed above and is no probe left out
     parts = ([f"{len(fails)} piece(s) missing"] if fails else []) + ([f"{len(skips)} probe(s) not run"] if skips else [])
     tail = "" if not skips else (f" ({', '.join(chk.skipped(skips))})" if a.live else " (run with --live on the box where the board runs)")
     say(f"board check {name or config.parent.name}: " + (", ".join(parts) if parts else "complete") + tail)

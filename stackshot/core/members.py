@@ -169,6 +169,16 @@ def is_admin_email(address: Any) -> bool:
     return p is not None and p in admins()
 
 
+def is_instance_admin_email(address: Any) -> bool:
+    """Whether the sign-in address belongs to an admin of the instance's main board: on the main board (and a board of its own) is_admin_email; on another board of the
+    instance, the admins of the instance config's members (config.Loaded.instance), so an admin of that board alone is not one."""
+    main = getattr(_cfg.CFG, "instance", None)
+    if main is None:
+        return is_admin_email(address)
+    people = build(main)
+    return bool(address) and any(str(address) in p.emails for p in [p for p in people if p.admin] or people[:1])
+
+
 def is_admin_viewer(name: Any) -> bool:
     """Whether the page drawn for the viewer `name` (board_home.viewer: "" for the page every member shares) is the admin's. A viewer is named only on a board of several members, so "" is
     the one member of a one-member board (the admin), or nobody signed in / an address no member has on a board of several (not the admin)."""

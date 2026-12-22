@@ -95,6 +95,9 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
     out += _c.keyword_notes(cfg)
     out += _c.gmail_names_notes(cfg)
     out += _c.path_prefix_notes(cfg)
+    if ignored := getattr(_c.CFG if cfg is None else cfg, "ignored", ()):
+        out.append(f"{' and '.join(f'[{t}]' for t in ignored)} in this board's file {'is' if len(ignored) == 1 else 'are'} not read: the instance config ({_c.INSTANCE_CONFIG}) holds "
+                   f"{'it' if len(ignored) == 1 else 'them'} for every board; remove {'it' if len(ignored) == 1 else 'them'} from the board's file")
     out += _alias_notes(cfg)
     out += _kind_notes(cfg)
     out += _consent_notes(cfg)

@@ -7,7 +7,8 @@ afterwards; this reads the board's own config (never a live board's, never writi
 
 Two kinds of probe. The files and the config are read always: a unit check is "installed and pointing at this config" (a unit file, or a drop-in, that names this config), never "running".
 The probes that need the running board (its route through the front door, the heartbeat of its machines, the all-boards read, the main instance's brain read, `systemctl --user
-is-enabled` of its minute unit) run with `--live` and are printed `SKIP (needs a live board)` without it, so CI (no board) is told what it did not prove.
+is-enabled` of its minute unit, and, when the main config has the sala app's or the sessions relay's table, whether this board takes the app's
+answers and keeps /sessions/ for the main board's admin) run with `--live` and are printed `SKIP (needs a live board)` without it, so CI (no board) is told what it did not prove.
 The exit status is 1 when any piece fails, else 0; a skipped probe never fails. Nothing here raises: a file that cannot be read is a FAIL line (or a SKIP line for a probe).
 The audit is not checked here: one registry-level unit audits every board (audit/all_boards.py), so a board has none of its own to lack.
 """
@@ -20,6 +21,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tomllib
 import urllib.error
 import urllib.request
@@ -29,12 +31,15 @@ from typing import Any, Callable
 from stackshot import paths as _paths
 from stackshot.core import board_fields as _bf
 from stackshot.core import boards as _boards
+from stackshot.core import config as _config
 
 EXAMPLE = _paths.ROOT / "stackshot.example.toml"
 MAIN_CONFIG = "~/.config/stackshot/stackshot.toml"   # the main instance's config: read explicitly, never whichever STACKSHOT_CONFIG the process holds
 SKIP = "SKIP (needs a live board)"
 SKIP_HERE = "SKIP (cannot run here)"
-PROBES = ("route /client/* through the front door", "heartbeat sessions", "all-boards view read", "main instance's brain read", "units enabled (systemctl --user is-enabled)")
+NOTE = "NOTE"                 # a line among the SKIP lines that states an expected state: printed, counted as neither a missing piece nor a probe not run
+PROBES = ("route /client/* through the front door", "heartbeat sessions", "all-boards view read", "main instance's brain read", "units enabled (systemctl --user is-enabled)",
+          "app answers from each configured origin, and /sessions/ for the main board's admin alone", "the running board serves the instance's app tables")
 # what the board's config must NOT still say: the template's own value of each (read from the shipped template, so a change to the template follows), nor leave empty
 TEMPLATE_VALUES = (("audit", "agent"), ("audit", "builder"), ("audit", "project"), ("anchor_hub", "hook_url"), ("router", "command"))
 BOARD_STORED = {("audit", "agent"): _bf.AUDIT_AGENT, ("audit", "builder"): _bf.BUILDER}      # an agent the board's record may name instead of the settings (core/board_fields.py): an empty setting is then no gap
@@ -364,8 +369,74 @@ def unit_enabled(unit: str) -> str | None:
     return "" if r.returncode == 0 else (r.stdout.strip() or r.stderr.strip() or "not enabled")[:80]
 
 
+def probe_app(config: Path, main_config: Path, origins: list[str]) -> dict[str, Any]:
+    """The board's own rules about the sala app (tools/app_probe.py), asked in a process that reads `config`: {"refused": [...], "let_in": n, "own_admin": bool} or {"skip": why}. Never raises."""
+    env = {**os.environ, "STACKSHOT_CONFIG": str(config), "PYTHONPATH": str(_paths.ROOT)}
+    try:
+        r = subprocess.run([sys.executable, "-m", "stackshot.tools.app_probe", str(main_config), *origins], cwd=_paths.ROOT, env=env, capture_output=True, text=True, timeout=60)
+        got = json.loads(r.stdout.strip().splitlines()[-1])
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError) as e:
+        return {"skip": f"the probe could not run here ({type(e).__name__})"}
+    return got if isinstance(got, dict) else {"skip": "the probe gave no answer"}
+
+
+def ask_board(port: int, method: str, path: str) -> int | None:
+    """The status the board on this machine's `port` gives a script's request with no cookie and no token, or None when nothing answers there. `Sec-Fetch-Mode: cors` says it is a script's:
+    without it the board takes a GET for a browser opening the page and sends it to the sign-in (a 302) instead of refusing it."""
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        c.request(method, path, headers={"Accept": "application/json", "Sec-Fetch-Mode": "cors"})
+        return c.getresponse().status
+    except (OSError, http.client.HTTPException):
+        return None
+    finally:
+        c.close()
+
+
+def app_problems(config: Path, main: dict[str, Any], main_config: Path, app: Callable[[Path, Path, list[str]], dict[str, Any]] = probe_app,
+                 ask: Callable[[int, str, str], int | None] = ask_board) -> tuple[list[tuple[str, str, str]], list[str]]:
+    """The two live probes of the sala app on this board, for the tables the main config has: its rules (origins accepted, /sessions/ closed to others) and the running server."""
+    out: list[tuple[str, str, str]] = []
+    skips: list[str] = []
+    sala, sessions = isinstance(main.get("sala_app"), dict), isinstance(main.get("sessions_proxy"), dict)
+    if not (sala or sessions):
+        return out, skips
+    fix = f"keep [sessions_proxy] and [sala_app] in the instance config ({MAIN_CONFIG}) alone, give the board the same [behind_frontdoor] members_file as that file, and reload the board's server"
+    origins = [o for o in (_get(main, "sala_app", "origins") or []) if isinstance(o, str)]
+    got = app(config, main_config, origins)
+    if "skip" in got:
+        skips.append(f"{SKIP_HERE}: {PROBES[5]}: {got['skip']}")
+    else:
+        if got.get("own_admin"):
+            skips.append(f"{NOTE}: {PROBES[5]}: the main board's admin is not an admin of this board, so the app's answers were asked for this board's own admin")
+        for origin in got.get("refused") or []:
+            out.append(("app answers", f"an answer the app posts from {origin} is refused as not from the board's own page", fix))
+        if got.get("let_in"):
+            out.append(("/sessions/", f"{got['let_in']} sign-in addresses that are not the main board's admin's would pass the sessions relay's check", fix))
+    try:
+        port = int(_get(_config.load(config), "server", "port") or 0)
+    except (OSError, ValueError, TypeError):
+        port = 0
+    if not port:
+        skips.append(f"{SKIP_HERE}: {PROBES[6]}: the board's config names no [server] port")
+        return out, skips
+    for on, method, path, table in ((sessions, "GET", "/sessions/", "[sessions_proxy]"), (sala, "POST", "/api/call-record", "[sala_app]")):
+        if not on:
+            continue
+        status = ask(port, method, path)
+        if status is None:
+            skips.append(f"{SKIP_HERE}: {PROBES[6]}: nothing answers at 127.0.0.1:{port}")
+            break
+        if status == 404:
+            out.append((path, f"the running board answers 404, so it does not serve {table}", fix))
+        elif status < 400:
+            out.append((path, f"the running board answers {status} to a request with no sign-in", "take the board's server down and report it: this path is for the main board's admin alone"))
+    return out, skips
+
+
 def live_problems(cfg: dict[str, Any], name: str, route: Callable[[str, str], str] = probe_route, main_config: Path | None = None,
-                  units: list[str] | None = None, enabled: Callable[[str], str | None] = unit_enabled) -> tuple[list[tuple[str, str, str]], list[str]]:
+                  units: list[str] | None = None, enabled: Callable[[str], str | None] = unit_enabled, config: Path | None = None,
+                  app: Callable[[Path, Path, list[str]], dict[str, Any]] = probe_app, ask: Callable[[int, str, str], int | None] = ask_board) -> tuple[list[tuple[str, str, str]], list[str]]:
     """((where, what, fix) of each live probe that fails, the SKIP lines of each that could not run for a reason of this box). `name` "" (not known): the probes that need it are skipped."""
     out: list[tuple[str, str, str]] = []
     skips: list[str] = []
@@ -415,6 +486,10 @@ def live_problems(cfg: dict[str, Any], name: str, route: Callable[[str, str], st
                 out.append((f"brain {name}", "not registered in the main instance", f"add a [[brains]] entry with name = \"{name}\" and path = \"{pages}\" to the main instance's config {main_config or MAIN_CONFIG}"))
             elif state == "unusable":
                 out.append((f"brain {name}", f"the main instance's brain read: {why}", "clone or mount the board's pages there"))
+    if config is not None and main is not None:
+        more, sk = app_problems(config, main, main_config or Path(os.path.expanduser(MAIN_CONFIG)), app, ask)
+        out += more
+        skips += sk
     if units:
         for u in units:
             got = enabled(u)
@@ -485,7 +560,7 @@ def check(config: Path, live: bool, unit_dir: Path, name: str = "", main_config:
     except OSError as e:
         return [f"FAIL config {config}: a file it names cannot be read ({_why(e)}). Fix: make the files and folders the config names readable by the user that runs this check"], skips
     if live:
-        more, sk = live_problems(cfg, name, main_config=main_config, units=units, enabled=enabled)
+        more, sk = live_problems(cfg, name, main_config=main_config, units=units, enabled=enabled, config=config)
         problems += more
         skips += sk
     else:

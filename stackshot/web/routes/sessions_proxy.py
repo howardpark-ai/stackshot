@@ -5,7 +5,7 @@
 
 The board's own browser sign-in says who is calling (or, when that names nobody, the sala app's cookie, which sala's verify answers: web/sala_owner.py), so the check is made here and not at the edge (the edge's `forward_auth` answers a connector's bearer token, never a browser's cookie).
   * signed out: a browser is sent to the sign-in and comes back to the address it asked for, a script gets the plain 401 (`_ui_guard`'s rule);
-  * signed in and not the board's owner (`members.is_admin_email`: the people who run the board; on a board of several members that is the first one unless `admin = true` marks others): 403;
+  * signed in and not the instance's owner (`members.is_instance_admin_email`: the people who run the main board, on every board of the instance; on a board of several members that is the first one unless `admin = true` marks others): 403;
   * the owner: the request goes on with two headers the manager trusts, `X-Forwarded-User: <the owner's sign-in address>` and `X-Stackshot-Proxy-Key: <the key>`. The key is read from
     `key_file` and read again whenever the file's modification time (or size, or identity) changes, so a rotation needs no restart. A missing, unreadable, empty or too weak file
     answers 403 for every request and the key header is never sent empty. The key is never logged, never put in an answer and never kept anywhere but in this module's memory.
@@ -108,8 +108,9 @@ KEY = _Key()
 
 
 def is_owner(address: str) -> bool:
-    """Whether the signed-in `address` is one of the people who run this board (`members.is_admin_email`); False for no address."""
-    return bool(address) and _members.is_admin_email(address)
+    """Whether the signed-in `address` is one of the people who run the instance (`members.is_instance_admin_email`: an admin of the main board, whichever board is asked;
+    an admin of another board alone is not). False for no address."""
+    return bool(address) and _members.is_instance_admin_email(address)
 
 
 def _text(status: int, text: str) -> Response:
