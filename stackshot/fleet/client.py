@@ -1249,6 +1249,7 @@ def released(argv: list[str], timeout: float = 60.0) -> int:
     seen = ["main"]; missed = [n for n, _ in skipped]
     for b in (x for x in others if not x.main):
         got, why = _released_other(b, opt, dry, timeout)
+        if why.startswith("[400]") and "this board does not release " in why: continue      # read whole by that server (service/released.py): it has nothing to settle. Its other refusals are a setup to mend
         if why: print(f"stackshot: board {b.name} skipped: {why}"[:400]); missed.append(b.name); continue
         seen.append(b.name); lines += got
     if rc == 0 and not lines:

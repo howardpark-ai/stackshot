@@ -223,6 +223,14 @@ def _on_hup() -> None:
     _pubmod._publish()
 
 
+def _finish_stale_wake() -> None:
+    from stackshot.health import stale_wait_wake as _stale_wake  # noqa: PLC0415
+    _stale_wake.finish()
+
+
+_stopping.BEFORE_STOP.append(_finish_stale_wake)
+
+
 async def _serve() -> None:
     """mcp.run's own loop, with the reload signal on it."""
     import asyncio

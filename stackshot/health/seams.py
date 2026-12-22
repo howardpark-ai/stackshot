@@ -18,6 +18,8 @@ passes changes how it tells a pane is awake, how it sends a notice or whom it fa
 from __future__ import annotations
 
 import os
+import threading
+import time
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -75,6 +77,20 @@ def taken(who: str) -> bool:
     return pane(who) in ("busy", "remote")
 
 
+_UNWAITED: list[Any] = []      # the sending threads of the notices `tell` did not wait for (daemon threads: a process that ends does not wait for them)
+_UNWAITED_LOCK = threading.Lock()
+
+
+def join_unwaited(seconds: float) -> int:
+    """Wait up to `seconds` in all for the notices `tell` sent off without waiting → how many are still being sent."""
+    end = time.monotonic() + seconds
+    with _UNWAITED_LOCK:
+        sending = list(_UNWAITED)
+    for th in sending:
+        th.join(timeout=max(0.0, end - time.monotonic()))
+    return sum(th.is_alive() for th in sending)
+
+
 def tell(gid: str, to: str, text: str, wait: bool = True) -> tuple[bool, str]:
     """One notice to `to` about `gid`: a wake the front gate lets through (kind exempt), sent in the background and waited for (`wait` False: not waited for, so a request is not held up; it reads (True, "") once sent off). → (it was delivered or queued, the failure in words)."""
     from stackshot.service import telling as _t
@@ -86,6 +102,9 @@ def tell(gid: str, to: str, text: str, wait: bool = True) -> tuple[bool, str]:
     except Exception as e:  # noqa: BLE001
         return False, f"{e.__class__.__name__}: {e}"
     if not wait:
+        if th is not None:
+            with _UNWAITED_LOCK:
+                _UNWAITED[:] = [t for t in _UNWAITED if t.is_alive()] + [th]
         return True, ""
     return bool(res.get("ok")), str(res.get("why") or ("" if res.get("ok") else "not sent"))
 

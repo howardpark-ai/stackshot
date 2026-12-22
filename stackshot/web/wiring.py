@@ -479,7 +479,7 @@ def install_late() -> None:
         publish=_late_in(_pubmod, "_publish"),
         row_text=lambda *a, **k: _home_rows.text_check(*a, **k),
         session_id=_late_in(_pdebts, "_session_id"),
-        stale_wake=lambda *a, **k: importlib.import_module("stackshot.health.stale_wait_wake").check(*a, **k),
+        stale_wake=lambda *a, **k: importlib.import_module("stackshot.health.stale_wait_wake").check_later(*a, **k),
         unlink_ids=_late_in(_middleware, "_unlink_ids"),
         wait_words=lambda *a, **k: _ac.wait_words(*a, **k),
         when_words=lambda *a, **k: _rmod.when_words(*a, **k),

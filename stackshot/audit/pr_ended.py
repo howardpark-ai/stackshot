@@ -1,5 +1,8 @@
 """pr_ended.py: the audit's pr-ended check: an open item whose pull request ended (merged, or closed without a merge) ten or more minutes ago.
 
+The item's mover or a member (or, on an item a member moves, the project's -main agent, who gets its findings) who has written it since the pull request ended has answered (`mover_wrote_at`, writes.record_mover_write): that end is no finding, and a later end of another named pull
+request is one. A script's write, the server's own, another session's and a write with no sender answer nothing.
+
 The board must not trail the code. A pull request an item names (an anchor of the item that is a GitHub pull request) ends, and the item still reads open: its mover missed the news. The server writes the
 merge to the item itself; this check is the net under that write, for a merge the write did not reach and for a pull request closed without one.
 
@@ -62,12 +65,12 @@ class Feed:
         return at or self._merge_log().get(ref.lower(), 0.0)
 
 
-def finding(prs: list[str], ended_at: Callable[[str], float], now: float) -> str:
-    """The evidence line, "" when none: the open item names a pull request that ended between MIN_AGE_S and MAX_AGE_S ago."""
+def finding(prs: list[str], ended_at: Callable[[str], float], now: float, answered: float = 0.0) -> str:
+    """The evidence line, "" when none: the open item names a pull request that ended between MIN_AGE_S and MAX_AGE_S ago, and after `answered`, the last write of the item by its mover, a member or, on a member's item, the -main agent."""
     hits = []
     for ref in prs:
         at = ended_at(ref)
-        if at and MIN_AGE_S <= now - at <= MAX_AGE_S:
+        if at and at > answered and MIN_AGE_S <= now - at <= MAX_AGE_S:
             hits.append((at, ref))
     if not hits:
         return ""

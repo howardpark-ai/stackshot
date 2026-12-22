@@ -120,13 +120,7 @@ def _label(who: str) -> str:
 
 def mover_of(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any] | None = None) -> str:
     """Who moves the item now, as a name: the model's mover while it is alive, the post-wake mover while it waits (a held item's session), the stored mover or the project's fallback otherwise."""
-    try:
-        mod = _model.derive(item, None, after_open)
-        who = mod.mover if mod.state == _model.ALIVE else (mod.wait.mover if mod.wait else "")
-    except Exception:  # noqa: BLE001
-        who = ""
-    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
-    who = who or _model.clean(meta.get("mover")) or _wt.mover_of(meta)["who"]
+    who = _model.raw_mover(item, after_open)
     return who if _members.is_member(who) else _label(who)
 
 

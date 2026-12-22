@@ -620,6 +620,17 @@ def stamp_values(item: dict[str, Any], shown: Model) -> tuple[str, str]:
     return phase, (kind if phase == WAITING else "")
 
 
+def raw_mover(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any] | None = None) -> str:
+    """Who moves the item now, as stored or derived (no display name): the model's mover while it is alive, the post-wake mover while it waits, else the stored mover or the project's fallback."""
+    try:
+        mod = derive(item, None, after_open)
+        who = mod.mover if mod.state == ALIVE else (mod.wait.mover if mod.wait else "")
+    except Exception:  # noqa: BLE001
+        who = ""
+    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    return who or clean(meta.get("mover")) or _wt.mover_of(meta)["who"]
+
+
 def derived_fields(mod: Model) -> list[str]:
     """The model fields the item does not store and the model filled in: what a session sets to say it itself (mover, then, wait_kind)."""
     if mod.state == ALIVE:

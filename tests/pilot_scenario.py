@@ -2212,8 +2212,8 @@ setf("a1", confirmed=1000.0, updated=2000.0, state_updated=2000.0); before = rd(
 led0 = json.dumps(_web_page_debts._owed_load(), sort_keys=True); n0 = len(wait_push(0)); t0 = time.time()
 res = _wt_complete.stackshot_confirm("a1", sender="work-osprey-main"); after_ = rd("a1"); time.sleep(0.5)
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = _pub_
-check("confirm: sets confirmed only (updated, state_updated, metadata, status as they were); the writer stamp beside it (written_at: when the session last wrote the item) is the one other field that moves",
-      after_["confirmed"] >= t0 and after_.get("written_at", 0) >= t0 and {k: v for k, v in after_.items() if k not in ("confirmed", "written_at")} == {k: v for k, v in before.items() if k not in ("confirmed", "written_at")}, (before, after_))
+check("confirm: sets confirmed only (updated, state_updated, metadata, status as they were); the writer stamps beside it (written_at: when the session last wrote the item; mover_wrote_at: when its mover did, and this sender is the mover) are the other fields that move",
+      after_["confirmed"] >= t0 and after_.get("written_at", 0) >= t0 and after_.get("mover_wrote_at", 0) >= t0 and {k: v for k, v in after_.items() if k not in ("confirmed", "written_at", "mover_wrote_at")} == {k: v for k, v in before.items() if k not in ("confirmed", "written_at", "mover_wrote_at")}, (before, after_))
 check("confirm: replies 'confirmed <gid> at <time>.' and the item", re.match(r"confirmed a1 at \w{3} \w{3} \d{1,2}(st|nd|rd|th)(?: \d{4})? \d\d:\d\d\.\na1 \[open\] ", res) is not None
       and f"confirmed: {render.when_words(datetime.datetime.fromtimestamp(after_['confirmed'], _wt_text.ZONE))} (fresh)" in res, res)
 check("confirm: owes no page and tells no keeper on a pilot project", json.dumps(_web_page_debts._owed_load(), sort_keys=True) == led0 and len(wait_push(0)) == n0 and "charged" not in res, (_web_page_debts._owed_load(), wait_push(0)[n0:]))

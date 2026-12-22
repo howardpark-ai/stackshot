@@ -1414,7 +1414,7 @@ def update_unlocked(
         item["state_updated"] = item["updated"]   # filing edits (owner/project/priority/subject) leave the state clock alone; an ask alone on an open item adds the decision need, which is a state change
         item["confirmed"] = item["updated"]       # a state change confirms the item; a filing edit does not
     named = name_commit()                  # every gate has passed: the naming is stored as its own save, then this write's
-    _writes.save(gid, item, writer=debtor, ctx=save_ctx, written=next if next_touch else "")
+    _writes.save(gid, item, writer=debtor, ctx=save_ctx, written=next if next_touch else "", sender=sender.strip())
     _gates.note_unverified_said("complete" if status == "completed" else "update", gid, said_l, sender.strip() or own_for)
     now_held = h.is_held(item)
     now_parked = now_held or h.date_parked(item)
@@ -1623,7 +1623,7 @@ def confirm_item(item_id: str, sender: str = "") -> str:
         item["confirmed"] = time.time()
         # a bare confirm moves `confirmed` only, never `activity`
         # a confirm changes nothing but its clock: no mover is settled and no hand-off record ended by it
-        _writes.save(gid, item, writer=h.session_id(sender) if sender.strip() else _telling.holder(item), activity=_activity.CONFIRM, ctx=_writes.QUIET)
+        _writes.save(gid, item, writer=h.session_id(sender) if sender.strip() else _telling.holder(item), activity=_activity.CONFIRM, ctx=_writes.QUIET, sender=sender.strip())
     h.publish()
     item["gid"] = gid
     at = h.render_when_words(dt.datetime.fromtimestamp(item["confirmed"], h.zone()))
