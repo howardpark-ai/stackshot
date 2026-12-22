@@ -190,7 +190,14 @@ def _board_arg(name: str) -> str:
     return shlex.quote(name)
 
 
-def _elsewhere(key: str, flag: str, cmd: str) -> str:
+def _typed(a: argparse.Namespace, board: bool) -> str:
+    """The options given before the verb, each followed by a space, for a printed command: without them a copied dry run writes. --board only when `board` (a message that sets --board itself leaves the given one out)."""
+    words = [w for flag, v in (("--store", a.store), ("--brain", a.brain), ("--state", a.state), ("--board", a.board if board else ""), ("--by", "" if a.by == "cli" else a.by)) if v for w in (flag, v)]
+    words += [flag for flag, on in (("--dry-run", a.dry_run), ("--json", a.json)) if on]
+    return "".join(shlex.quote(w) + " " for w in words)
+
+
+def _elsewhere(key: str, flag: str, a: argparse.Namespace) -> str:
     """" The key is on board X's live record ..." with the command that reaches it, when another configured board holds it; "" else. Read-only, never raises."""
     from stackshot.core import boards as _b
     try:
@@ -202,9 +209,9 @@ def _elsewhere(key: str, flag: str, cmd: str) -> str:
     except Exception:
         return ""
     if flag == "--to-board":          # agent-move's target: STACKSHOT_CONFIG and --board name the source
-        return f" The key is on the live record of board {held[0]!r}: name the target's board at the end of the same command: `project.py {cmd} ... --to-board {word}`."
-    drop = ", with no --from-board" if cmd == "agent-move" else ""
-    return f" The key is on the live record of board {held[0]!r}: run it there as `project.py --board {word} {cmd} ...`{drop} (--board goes before the verb; STACKSHOT_CONFIG set to that board's stackshot.toml does the same)."
+        return f" The key is on the live record of board {held[0]!r}: name the target's board at the end of the same command: `project.py {_typed(a, True)}{a.cmd} ... --to-board {word}`."
+    drop = ", with no --from-board" if a.cmd == "agent-move" else ""
+    return f" The key is on the live record of board {held[0]!r}: run it there as `project.py --board {word} {_typed(a, False)}{a.cmd} ...`{drop} (--board goes before the verb; STACKSHOT_CONFIG set to that board's stackshot.toml does the same)."
 
 
 def _keys_of(a: argparse.Namespace) -> list[tuple[str, str]]:
@@ -238,7 +245,7 @@ def archived_refusal(a: argparse.Namespace) -> str:
         if rec and rec.get("retired"):
             top = str(rec.get("key") or "")
             named = f"{k} belongs to {top}," if top and top != k.strip().strip("/").removesuffix(".md") and "/" in k else f"{k} is"
-            held = _elsewhere(top or k, flag, a.cmd)
+            held = _elsewhere(top or k, flag, a)
             why = f"This board's record of it takes no change.{held}" if held else "An archived project takes no change: reopen it, or name the board whose record is live."
             return f"{named} an ARCHIVED project on {_board_word()}, record {rec.get('id') or '?'}; nothing was written. {why}"
     return ""
@@ -377,7 +384,7 @@ def main(argv: list[str]) -> int:
     except pv.VerbError as e:
         more = ""
         if e.status == 404 and str(e.message).startswith("no project"):
-            more = f" (read {_board_word()}.{_elsewhere(*next(((k, f) for k, f in _keys_of(a) if k), ('', '--board')), a.cmd)})"
+            more = f" (read {_board_word()}.{_elsewhere(*next(((k, f) for k, f in _keys_of(a) if k), ('', '--board')), a)})"
         print(f"project {a.cmd}: [{e.status}] {e.message}{more}", file=sys.stderr)
         return 1
     except ValueError as e:
