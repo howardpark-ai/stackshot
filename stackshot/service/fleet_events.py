@@ -27,6 +27,7 @@ from stackshot.core import runner_files as _files
 from stackshot.core.instance import NAME
 from stackshot.fleet import clients as _clients
 from stackshot.fleet import fleet as _fleet
+from stackshot.fleet import front_door as _front_door
 from stackshot.fleet import inbox as _inbox
 from stackshot.fleet import inbox_holds as _inbox_holds
 from stackshot.fleet import liveness as _lv
@@ -239,7 +240,7 @@ def awake(name: str, now: float | None = None) -> tuple[bool, str]:
 
 def wake_taker(project: str = "", mover: str = "", now: float | None = None) -> tuple[str, list[str]]:
     """Who takes a wake or hand-over meant for `mover` (the item's mover, or the session handed the item): the first of its own session, the board's operator ([fleet] operator_session, fleet_builder), the keeper of `project`
-    (page_keeper) and the lead of `project` (anchors.chore_main) that is `awake`. A front agent is never on the order, whatever rung names it: it is only the person's contact, and work for it does not arrive by fallback
+    (page_keeper) and the lead of `project` (anchors.chore_main) that is `awake`. A front agent is never on the order, whatever rung names it (the board's front agent behind `[front] back` too, which may be another board's: front_door.door_for): it is only the person's contact, and work for it does not arrive by fallback
     (the mover itself is asked first, as ever). → (the session, the rungs passed over as "<rung> <name>: <why>"); ("", tried) when none is, and the caller records the wake undelivered. The mover itself comes back when it is awake:
     nothing is rerouted. Each session counts once."""
     now = time.time() if now is None else now
@@ -259,7 +260,7 @@ def wake_taker(project: str = "", mover: str = "", now: float | None = None) -> 
         if key in seen:
             continue
         seen.add(key)
-        if rung != "session" and _telling.front_sender(who):
+        if rung != "session" and (_telling.front_sender(who) or _front_door.door_for(who)):
             tried.append(f"{rung} {_sr.display_name(who) or who}: a front agent takes no work by fallback")
             continue
         ok, why = awake(who, now)

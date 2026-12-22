@@ -106,6 +106,34 @@ def door_refusal(field: str, names: Iterable[str]) -> str:
         return ""
 
 
+def mover_for(project: str, keeper: str) -> tuple[str, str]:
+    """Who moves an item of `project` that the server files with no builder to name, and what that session is to the project in the item's own words -> (session, words). `keeper` is who would move it: the item's front agent, or what
+    anchors.stand_in gives. While `[front] back` is set the door refuses the board's front agent as a mover (door_refusal), so an item that would be its own goes to the project's lead (anchors.background_lead), else to the back session.
+    (keeper, "") for any other keeper, with no `back` and on any failure."""
+    try:
+        back = door_back()
+        if not back or not door_refusal("mover", [keeper]) and not (_anc.same_session(keeper, back) and door_refusal("mover", [_anc.own_main(project)])):
+            return keeper, ""      # the back session counts as a stand-in only where the front agent is the project's: a mark or a general agent that is that same session keeps its item
+        lead = _anc.background_lead(project)
+        if lead and not _anc.same_session(lead, back) and not door_refusal("mover", [lead]):
+            return lead, "its lead"
+        return back, f"the back session of {_door_front()}"
+    except Exception as exc:  # noqa: BLE001
+        log.warning("front door: mover_for kept the item's keeper as its mover after %s", type(exc).__name__)
+        return keeper, ""
+
+
+def needs_for(mover: str) -> list[str]:
+    """What `needs` holds for a mover that mover_for put in the front agent's place: that session, so the create tells it once; nothing for one the needs gate refuses (gates.gate_needs_session: a user-facing agent, which hears of no item by
+    a notice, or a retired one), because the item must be filed all the same. Nothing on any failure."""
+    try:
+        row = next((r for n, r in _anc.session_roles().items() if _anc.same_session(n, mover)), {})
+        return [] if row.get("role") == "front" or row.get("retired") else [mover]
+    except Exception as exc:  # noqa: BLE001
+        log.warning("front door: needs_for named nobody after %s", type(exc).__name__)
+        return []
+
+
 def _gids(subject: Iterable[str] | str) -> list[str]:
     """The item ids of a subject (a list, or a comma or space separated string): only the store's own spelling, a letter and digits."""
     parts = re.split(r"[,\s]+", subject) if isinstance(subject, str) else [str(x) for x in subject]

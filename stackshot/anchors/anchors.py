@@ -959,12 +959,13 @@ def pilot_root(project: str, roots: list[str] | None = None) -> str:
 
 def marked_for(root: str, reg: dict[str, dict[str, Any]]) -> str:
     """The agent the project at pilot root `root` marks as its keeper, "" with no mark: the mark of the page whose agents serve the root (the root itself, or, for a root that lists no agent of its
-    own, the hub page its `hub:` line names when that lists agents: router_live.agent_root's rule). notice_name, stand_in and page_keeper all read the mark here."""
+    own, the hub page its `hub:` line names when that lists agents: router_live.agent_root's rule). notice_name, stand_in and page_keeper all read the mark here. A mark on the board's front agent
+    reads as its back session while `[front] back` is set (past_door): the mark says who hears of the page, and that front agent is told nothing."""
     page = reg.get(root) or {}
     if page.get("agents"):
-        return _kp.marked(root, reg)
+        return past_door(_kp.marked(root, reg))
     hub = hub_of(root, reg)
-    return _kp.marked(hub, reg) if hub and hub != root and (reg.get(hub) or {}).get("agents") else ""
+    return past_door(_kp.marked(hub, reg)) if hub and hub != root and (reg.get(hub) or {}).get("agents") else ""
 
 
 def notice_name(project: str, reg: dict[str, dict[str, Any]] | None = None, roots: list[str] | None = None) -> str:
@@ -1238,9 +1239,22 @@ def has_front(project: str, reg: dict[str, dict[str, Any]] | None = None) -> boo
     return bool(_front_main(project, reg, "has_front"))
 
 
+def past_door(agent: str) -> str:
+    """Who stands in for `agent` where a session is picked to be told or to move something: its back session where the board's front agent has a door (fleet/front_door.py door_for, the one rule of it), else `agent` itself.
+    Every pick that can end at the front agent (fallback_main, marked_for, the router's contact, the hand-over's candidates) passes here, so none hands out a session that takes no notice and moves nothing."""
+    from stackshot.fleet import front_door as _fd      # it asks this module who the front agent is
+    return _fd.door_for(agent) or agent
+
+
 def fallback_main(project: str, reg: dict[str, dict[str, Any]] | None = None, roots: list[str] | None = None) -> str:
-    """The -main agent a project's notices fall to when its page names no session: the project's own (_front_main: the roster's, else its page's or hub's), else the scope's general one
-    (general_main), else the configured one front (sole_front). "" when none can be named. `roots`: as in general_main."""
+    """The session a project's notices fall to when its page names none: its -main agent (own_main), or that agent's back session when it is the board's front agent and `[front] back` is set (past_door). "" when none can be named.
+    `roots`: as in general_main."""
+    return past_door(own_main(project, reg, roots))
+
+
+def own_main(project: str, reg: dict[str, dict[str, Any]] | None = None, roots: list[str] | None = None) -> str:
+    """The -main agent that stands for a project: the project's own (_front_main: the roster's, else its page's or hub's), else the scope's general one (general_main), else the configured one front (sole_front). "" when none can be named.
+    It says who the agent is, the board's front agent included; who is told or moves something is fallback_main."""
     main = _front_main(project, reg, "fallback_main", roots)
     if main:
         return main
@@ -1284,7 +1298,7 @@ def chore_main(project: str, reg: dict[str, dict[str, Any]] | None = None, roots
 def sole_front(reg: dict[str, dict[str, Any]] | None = None) -> str:
     """The board's one front agent (front_value: `[front] agent`, else the front the board's record stores): the one front agent that stands for a project whose page, top-level page and hub (front_pages) list no front agent of their own: a question or a script's item is filed under it, it is the contact of such a
     project's items, it can be named as one, and it ends the fallback chain of fallback_main. An agent's name or a page key (as general_<scope>); it counts while the board's record names it as the front or some page lists it as a front
-    agent (a lookup handed a copy of the registry keeps the page answer). "" when the key is not set or names none: nothing changes for the instance."""
+    agent (a lookup handed a copy of the registry keeps the page answer), and, with `[front] back` set, an agent of another board that the session registry knows (_door_front_elsewhere). "" when the key is not set or names none: nothing changes for the instance."""
     value = front_value()
     if not value:
         return ""
@@ -1292,7 +1306,22 @@ def sole_front(reg: dict[str, dict[str, Any]] | None = None) -> str:
     got = _general_resolve(value, reg)[0]
     if not got and isinstance(reg, LiveRegistry) and value == str(_cfg.get("front", "agent") or "").strip():
         got = _board_agent(value, reg, False, any_board=True)[0]      # the explicit setting stands though the roster files the agent under another board (a board run as its own server)
+        got = got or _door_front_elsewhere(value)
     return got
+
+
+def _door_front_elsewhere(name: str) -> str:
+    """`name`, the `[front] agent` setting that no page and no roster entry resolves, when `[front] back` is set (the door then guards the name as it stands), the session registry knows it as a session that is not retired, and
+    it is no agent of this board (no entry, or another board's) and no surface agent; else "". An agent of another board works as the front this way; a misspelled or gone name, and a background agent of this board, do not."""
+    if not str(_cfg.get("front", "back") or "").strip() or not _sr.resolve(name) or _sr.retired(name):
+        return ""
+    try:
+        ros = _roster()
+        e = ros.entries.get(name)
+        return name if e is None or (e.board != ros.board and e.kind != "surface") else ""
+    except Exception as exc:  # noqa: BLE001
+        _roster_read.fell_back("sole_front", name, type(exc).__name__)
+        return ""
 
 
 def contact_main(project: str, reg: dict[str, dict[str, Any]] | None = None, without: str = "") -> str:

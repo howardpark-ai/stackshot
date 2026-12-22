@@ -46,6 +46,7 @@ from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
 from stackshot.service import admission as _admission
 from stackshot.service import create as _create_svc
+from stackshot.service import front_turn as _front_turn
 from stackshot.service import gates as _gates
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
@@ -462,17 +463,19 @@ def _jobalert_lead(key: str, builder: str) -> str:
 
 def _jobalert_open(project: str, unit: str, host: str, runs: list[str], count: int, machine: str, by: str, mark: str, placed: tuple | None = None) -> tuple[int, dict[str, Any]]:
     """File the item of a unit that stays failed: `runs` are its failed runs' times (the newest kept), `count` how many there were. Its mover is the project's lead (`_jobalert_lead`), never a member and never the
-    front agent while the project has a stand-in: with no builder, the project's stand-in (its marked keeper, else its -main agent, as the router's passes go); only the keeper of record is the front agent."""
+    front agent while the project has a stand-in: with no builder, the project's stand-in (its marked keeper, else its -main agent, as the router's passes go), and where that is the board's front agent behind `[front] back`, the
+    project's lead or the back session (front_turn.mover_for); only the keeper of record is the front agent."""
     rec, why, owner, fronted, bad = placed or _jobalert_place(project)      # `placed`: the caller read it already, so the roster is asked once for this filing
     if bad:
         return bad
     assert rec is not None
     key = rec["key"]
     builder = _jobalert_lead(key, _admission.pick_for(key))      # the least-loaded builder (service/admission.py), else the first with a pane
-    mover = builder or _telling.stand_in_keeper(key) or owner
+    stand_in = _telling.stand_in_keeper(key) or owner
+    mover, as_ = (builder, "") if builder else _front_turn.mover_for(key, stand_in)      # never the board's front agent while `[front] back` is set: the create would be refused and the alert lost
     notes = [why] if why else ([str(rec["via"])] if rec.get("via") else [])
     if not builder:
-        notes.append(f"{key} lists no builder, so this is with {mover}, its " + (("front agent" if fronted else "lead") if mover == owner else "stand-in"))
+        notes.append(f"{key} lists no builder, so this is with {mover}, " + (as_ or (("its front agent" if fronted else "its lead") if mover == owner else "its stand-in")))
     meta: dict[str, Any] = {"job_alert_runs": runs[-_JOBALERT_KEEP:], "job_alert_count": max(count, len(runs)), "job_alert_note": "; ".join(notes)}
     desc = _jobalert_text(unit, host, meta, machine)
     head_, tail_ = "Fix ", f" on {host}"      # a task, as every title is: the failure is in the description
@@ -482,7 +485,7 @@ def _jobalert_open(project: str, unit: str, host: str, runs: list[str], count: i
         subject = fit_subject(subject)
     nxt = _fit(f"{mover}: read the journal of {unit} on {host}, fix the cause; the next successful run closes this item", _next_line_max())
     extra: dict[str, Any] = {"job_alert": mark, "job_alert_unit": unit, "job_alert_host": host, **meta, "job_alert_fallback": bool(why or not builder)}
-    gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=owner, next=nxt, needs=[builder] if builder else "", priority="p2", mover=mover, by=by, extra=extra)
+    gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=owner, next=nxt, needs=[builder] if builder else _front_turn.needs_for(mover) if as_ else "", priority="p2", mover=mover, by=by, extra=extra)
     return 200, _jobalert_answer(gid, unit, host, "opened")
 
 

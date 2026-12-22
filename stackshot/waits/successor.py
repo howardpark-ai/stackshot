@@ -13,6 +13,7 @@ answer twice and a second run finds nothing left to do.
                                            3. hub      the hub page named by a `hub:` line: the same
                                            4. scope    the scope's general -main agent (anchors.general_main)
                                            None when nothing is live: the item stays and is reported, never given to a guess
+                                           The board's front agent takes no item while `[front] back` is set (anchors.past_door): its back session is the candidate in its place, at the same closeness
                                            An ALIVE item tries the project's background agents first (tier "back": the builder, then the others): the minute pass sends no notice to a front agent
                                            and never chases one, so a front agent takes an alive item only when no background agent is live (Pick.front, and the History line says so). A FRONT-ONLY project
                                            (anchors.front_only) has no builder to go to, so its new holder is told once (Pick.told, FRONT_TOLD: the server sends the hand-off notice, service/handoff.py `handoff_exec`).
@@ -66,6 +67,17 @@ def _chain(project: str, reg: dict[str, dict[str, Any]]) -> list[str]:
 
 
 _KIND_WORDS = {"main": "-main agent", "front": "front agent", "back": "background agent"}
+
+
+def _taker(name: str, kind: str, reg: dict[str, dict[str, Any]]) -> tuple[str, str, bool]:
+    """Who would take the item for the listed agent `name`: (the session, what it is in the reason's words, whether it is a user-facing agent). The agent itself, or its back session when it is the board's front agent and
+    `[front] back` is set (anchors.past_door): no item is handed to that front agent, and its back session is told as any session is."""
+    to = _anc.past_door(name)
+    if to == name:
+        return name, f"{_KIND_WORDS[kind]} {name}", kind != "back"
+    return to, f"back session {to} (it takes what would go to its {_KIND_WORDS[kind]} {name})", False
+
+
 FRONT_NOTE = " (a front agent: no notice is sent to one, the item shows on the board)"
 FRONT_TOLD = " (a front agent of a project with no builder: it is sent the one hand-off notice)"      # a front-only project has nobody else to hold the item, so its new holder is told, once
 
@@ -90,24 +102,27 @@ def pick(project: str, reg: dict[str, dict[str, Any]], live: Callable[[str], boo
     own_key = next((k for k in chain if agents_of(reg[k])), "")
     if own_key:
         for name, kind in agents_of(reg[own_key]):
-            if live(name):
-                fr = kind != "back"
-                return Pick(name, f"closest live agent: the project's own {_KIND_WORDS[kind]} {name}" + (f" (listed on {own_key})" if own_key != chain[0] else "") + (note if fr else ""), "own", fr and alive and not only, fr and only)
+            to, words, fr = _taker(name, kind, reg)
+            if live(to):
+                return Pick(to, f"closest live agent: the project's own {words}" + (f" (listed on {own_key})" if own_key != chain[0] else "") + (note if fr else ""), "own", fr and alive and not only, fr and only)
     for k in chain[chain.index(own_key) + 1 if own_key else 0:]:
         for name, kind in agents_of(reg[k]):
-            if kind != "back" and live(name):
-                return Pick(name, f"no live agent of the project itself; closest live agent: the parent project {k}'s {_KIND_WORDS[kind]} {name}" + note, "parent", alive and not only, only)
+            to, words, fr = _taker(name, kind, reg)
+            if kind != "back" and live(to):
+                return Pick(to, f"no live agent of the project itself; closest live agent: the parent project {k}'s {words}" + (note if fr else ""), "parent", fr and alive and not only, fr and only)
     hub = _anc.hub_of(project, reg)
     if hub and hub not in chain and isinstance(reg.get(hub), dict):
         for name, kind in agents_of(reg[hub]):
-            if kind != "back" and live(name):
-                return Pick(name, f"no live agent of the project or its parents; closest live agent: the hub {hub}'s {_KIND_WORDS[kind]} {name}" + note, "hub", alive and not only, only)
+            to, words, fr = _taker(name, kind, reg)
+            if kind != "back" and live(to):
+                return Pick(to, f"no live agent of the project or its parents; closest live agent: the hub {hub}'s {words}" + (note if fr else ""), "hub", fr and alive and not only, fr and only)
     try:
         name, page = (general or _anc.general_main)(project, reg)
     except Exception:  # noqa: BLE001
         name, page = "", ""
-    if name and live(name):
-        return Pick(name, f"no live agent of the project, its parents or its hub; closest live agent: the scope's general -main agent {name}" + (f" ({page})" if page else "") + note, "scope", alive and not only, only)
+    to, words, fr = _taker(name, "main", reg)
+    if to and live(to):
+        return Pick(to, f"no live agent of the project, its parents or its hub; closest live agent: the scope's general {words}" + (f" ({page})" if page else "") + (note if fr else ""), "scope", fr and alive and not only, fr and only)
     return None
 
 

@@ -429,12 +429,13 @@ class Context:
         return bool(_anc.roster_fronts(root, self.reg, lambda: [root] if _anc.has_front(root, dict(self.reg)) else [], "has_front"))
 
     def contact(self, root: str) -> str:
-        """The page's contact front agent (_live_front) a held line may go to; when the page has none that is live, the configured front (anchors.sole_front) if it is live; "" when none, since nobody would read the line. A person's message with neither a live background agent nor a contact is held by no one: it stays unruled."""
+        """The page's contact front agent (_live_front) a held line may go to; when the page has none that is live, the configured front (anchors.sole_front) if it is live, or its back session while `[front] back` is set (anchors.past_door), live or not: what is for the front agent waits for that session; "" when none, since nobody would read the line. A person's message with neither a live background agent nor a contact is held by no one: it stays unruled."""
         got = self._live_front(root) if self.has_front(root) else ""      # a project with no front agent of its own has only the general agent as its "front" (agents()): that is no contact
         if got:
             return got
         sole = _anc.sole_front(self.reg)
-        return sole if sole and not self.gone(sole) else ""
+        to = _anc.past_door(sole)
+        return to if to and (to != sole or not self.gone(to)) else ""
 
     def unplaced_to(self, root: str, n: dict[str, Any], key: str, said: dict[str, Any] | None) -> tuple[str, bool]:
         """The lead step, the one place a notice nothing placed may end at a lead → (the agent, "" when none can be named; whether the pass is marked [for <owner>]). It decides here, once, whether the notice needs

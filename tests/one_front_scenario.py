@@ -596,6 +596,39 @@ check("…and the pass moves the contact there", d.get("contact_moved") == ["a20
 s, d = contacts._contact_after_agent((200, {"result": "background"}), "background", CHIEF)
 check("a pass for a session that is still a front agent moves nothing", s == 200 and "contact_moved" not in d and who(22) == CHIEF, d)
 
+# ---- `[front] back` set and `[front] agent` an agent of another board: no page and no roster entry here names it, the session registry knows it, so it is the front of a project with none
+from stackshot.tools import page_agent_report
+FAR, GONE = "far-desk", "far-old-desk"
+reg_file = T / "fleet/a/session-registry.json"
+reg_file.write_text(json.dumps({"schema": 1, "machine": "a", "written": "2026-01-01T00:00:00Z", "sessions": {
+    f"00000000-0000-4000-9000-00000000000{i}": {"id": f"00000000-0000-4000-9000-00000000000{i}", "name": n, "aliases": [], "state": st_, "created": "2026-01-01T00:00:00Z", "transcripts": []}
+    for i, (n, st_) in enumerate(((FAR, "live"), (GONE, "retired")), 1)}}))
+was_links = cfg.CFG["client"].get("session_links"); cfg.CFG["client"]["session_links"] = str(T / "fleet"); sr.reset()
+was_front = dict(cfg.CFG.get("front") or {})
+def void(n, name, back=SOLOB):
+    cfg.CFG["front"] = {**was_front, "agent": name, **({"back": back} if back else {})}
+    if not back: cfg.CFG["front"].pop("back", None)
+    flagged = [f for f in page_agent_report.scan(anchors.registry(), ({FAR, *(n for e in anchors.registry().values() for n in (e.get("agents") or {}))}, set()))["findings"] if f["line"] == "configured front"]
+    return ask(f"far{n}", "projects/void"), opened(f"far{n}", "projects/void"), flagged
+try:
+    for n, (label, name, back) in enumerate((("without [front] back", FAR, ""), ("a misspelled name", "far-dsk", SOLOB), ("a retired session", GONE, SOLOB), ("a background agent of this board", SOLOB, SOLO)), 1):
+        q, o, flagged = void(n, name, back)
+        check(f"{label}: a question and item-open on a project with no front and no lead stay refused, and the audit flags the name", q[0] == 409 and o[0] == 409 and len(flagged) == 1, (q, o, flagged))
+    q, o, flagged = void(9, FAR)
+    check("another board's agent as the configured front: a question is filed under it", q[0] == 200 and who(q[1]["item"], "owner") == FAR, q)
+    check("…so is item-open: it is filed under it, and the [front] back session moves it, since the door refuses the front as mover", o[0] == 200 and o[1]["fallback"] and who(o[1]["item"], "owner") == FAR
+          and who(o[1]["item"], "mover") == SOLOB and f"{SOLOB}: mow it" in json.dumps(rd(o[1]["item"])), (o, rd(o[1]["item"]) if o[0] == 200 else ""))
+    cfg.CFG["front"] = {**was_front, "agent": CHIEF, "back": MAIN}
+    o = opened("page-front", "projects/void")
+    check("a front agent a page lists, with [front] back set: the same item-open is filed and the back session moves it", o[0] == 200 and who(o[1]["item"], "owner") == CHIEF and who(o[1]["item"], "mover") == MAIN, o)
+    cfg.CFG["front"] = {k: v for k, v in was_front.items() if k != "back"} | {"agent": CHIEF}
+    o = opened("no-back", "projects/void")
+    check("…without [front] back the front agent moves it, as before", o[0] == 200 and who(o[1]["item"], "owner") == CHIEF and who(o[1]["item"], "mover") == CHIEF, o)
+    cfg.CFG["front"] = {**was_front, "agent": FAR, "back": SOLOB}
+    check("…it is the contact, and the audit makes no finding", anchors.contact_main("projects/void") == FAR and not flagged, (anchors.contact_main("projects/void"), flagged))
+finally:
+    cfg.CFG["front"] = was_front; cfg.CFG["client"]["session_links"] = was_links; reg_file.unlink(); sr.reset()
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.stdout.flush()
 os._exit(1 if fails else 0)
