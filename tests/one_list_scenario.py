@@ -194,6 +194,40 @@ try:
     # a drifted step (its line left next without a mark) shows on no row and holds no running subagent
     it4 = rd(g3); m4 = it4["metadata"]; m4["next"] = f"{ENG}: something else"
     check("a step whose line left next without a mark has no status line on the row", W.step_lines(m4) == [] and W.row_words(m4) == "", W.step_lines(m4))
+
+    # ------------------------------------------------------------ 8 a status left on a step that is no longer the first: remove and a new write reach it
+    def stale(subject):
+        """An item whose status "old line" sits on the step `third`, listed after two newer steps of the same session."""
+        r_ = _wt_create.stackshot_create(subject=subject, description=DESC, project=STK, sender=ENG, owner=ENG, mover=ENG, next=f"{ENG}: ship the third part")
+        g_ = _model_ids._norm_id(r_.split()[1])
+        _update_svc._update(g_, work={"text": "old line"}, sender=ENG)
+        _update_svc._update(g_, next=f"{ENG}: ship the first part\n{ENG}: ship the second part\n{ENG}: ship the third part", sender=ENG)
+        return g_
+    def tags(g_): return [(x["text"].split()[-2], (S.tag_of(x) or {}).get("text")) for x in S.open_in_line_order(S.view(rd(g_)["metadata"])) if S.tag_of(x)]
+    g5 = stale("[home] a status to clear")
+    check("the status sits on a later step than the first", tags(g5) == [("third", "old line")], tags(g5))
+    out = _update_svc._update(g5, work={"remove": True}, sender=ENG)
+    check("remove clears the status on whichever open step of the sender's it sits", tags(g5) == [] and "status: old line cleared" in out, (tags(g5), out))
+    g6 = stale("[home] a status to replace")
+    out = _update_svc._update(g6, work={"text": "new line"}, sender=ENG)
+    check("a new status replaces the one on a later step: one line, on the first step", tags(g6) == [("first", "new line")] and "status: old line cleared" in out, (tags(g6), out))
+    g7 = stale("[home] a status to move by its state")
+    _update_svc._update(g7, work={"state": "done"}, done=[2], sender=ENG)
+    check("a status done that done=[...] overrides leaves the line where it is", [t for _, t in tags(g7)] == ["old line"], tags(g7))
+    g8 = stale("[home] a state alone")
+    _update_svc._update(g8, work={"state": "in progress"}, sender=ENG)
+    check("a state alone moves the line the sender has to the first step, with its words", tags(g8) == [("first", "old line")], tags(g8))
+    r9 = _wt_create.stackshot_create(subject="[home] a status written with a new next", description=DESC, project=STK, sender=ENG, owner=ENG, mover=ENG, next=f"{ENG}: ship the third part")
+    g9 = _model_ids._norm_id(r9.split()[1])
+    _update_svc._update(g9, next=f"{ENG}: ship the first part\n{ENG}: ship the third part", work={"text": "new line"}, sender=ENG)
+    check("a status sent with a new next goes on the first step as next lists them, not the lowest number", tags(g9) == [("first", "new line")], tags(g9))
+    g10 = stale("[home] a status of another session")
+    _update_svc._update(g10, next=f"{ENG}: ship the first part\n{ENG}: ship the second part\n{ENG}: ship the third part\n{MAIN}: check the parts", mover=MAIN, needs=[ENG], check=f"item_closed {g5}", sender=ENG)
+    _update_svc._update(g10, work={"text": "main line"}, sender=MAIN)
+    _update_svc._update(g10, work={"remove": True, "agent": ENG}, sender=MAIN)
+    check("a remove naming another session clears nothing past that session's first step", tags(g10) == [("third", "old line"), ("the", "main line")], tags(g10))
+    _update_svc._update(g10, work={"remove": True}, sender=ENG)
+    check("a remove leaves another session's status", tags(g10) == [("the", "main line")], tags(g10))
 finally:
     time.time = real_time
 
