@@ -869,6 +869,10 @@ request_item_senders = []                           # the agents whose hand-off 
 # read_timeout_seconds = 60                         # read limit of a call; a body that keeps moving has no total limit (above 0, up to 600). Default 60
 # origins = ["https://app.example.test"]              # the full origins (https, host, optional port) the app's pages post from, as their Origin (else Referer) header says: a write of the board's own pages (answer, Done, comment, files of a note) from one of them is accepted when the request also carries a valid sala app cookie (web/app_origin.py). Exact match, never taken from Host. Default none
 
+# [android_app_links]                               # the Android App Links file, GET /.well-known/assetlinks.json, served without sign-in (web/routes/app_links.py). Both keys are needed; unset or malformed answers 404 and logs a line. Read live
+# package_name = "com.example.app"                  # the Android package that may open this address's links
+# sha256_cert_fingerprints = ["00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF"]   # SHA-256 of each signing certificate, 32 hex pairs joined by colons
+
 # [frontdoor_signin]                                # the sign-in service the proxy's forward_auth asks (python -m stackshot.frontdoor.signin; docs/front-door.md, "The sign-in service"). A separate program on 127.0.0.1. Restart-only
 # listen_port = 8021                                # a whole number from 1 to 65535 (anything else reads as 8021)
 # board_verify_url = "http://127.0.0.1:8010/frontdoor/verify"  # REQUIRED: the token check of a board that sets [behind_frontdoor] verify_secret_file
