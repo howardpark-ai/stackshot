@@ -45,4 +45,4 @@ async def assetlinks(request: Request) -> Response:
 
 def register(mcp) -> None:
     """Add the route to the server's `mcp`. Called once, before the page catch-all, which would send the address to the sign-in."""
-    mcp.custom_route(PATH, methods=["GET"])(assetlinks)
+    mcp.custom_route("/.well-known/assetlinks.json", methods=["GET"])(assetlinks)
