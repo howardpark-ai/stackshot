@@ -124,6 +124,7 @@ def norm(v):
 UNREACHABLE = []     # the client-API reads that found no server in this run (client.get → status 0)
 LOCAL_ONLY = False   # the server sets this on itself (server.py): it is the one the client API asks, so it never asks (see _api)
 UNKNOWN = []         # the touched pages the gate could not check for that reason (stale_touches fills it)
+REFUSED = []         # the client-API reads the server refused this machine's sign-in for (401, 403)
 
 def reads_local(base=None):
     """Whether this machine reads pages from its own checkout (`base`, default the pages checkout) rather than the server's client API. [server] box says it outright:
@@ -155,6 +156,7 @@ def _api(what, key="", timeout=6.0, **extra):
         from stackshot.fleet import client as _client
         status, body = _client.get(what, key, timeout=timeout, **extra)
         if status == 0: UNREACHABLE.append(what)
+        elif status in (401, 403): REFUSED.append(what)
         return body if status == 200 else None
     except Exception: return None
 
@@ -1612,8 +1614,9 @@ def no_project_state(v, facts):
 
 def stale_touches(sid, strict=False, skipped=None):
     """The touched pages whose Current state is owed. `skipped`, a dict the caller owns, is filled with the touched pages the gate did not
-    check because their second brain's copy cannot be read (page → brain name): the gate accepts them and the caller says so."""
-    st = load_state(sid); out = []; UNKNOWN.clear()
+    check because their second brain's copy cannot be read, or because this machine holds no copy and the server gave no time
+    (page → brain name): the gate accepts them and the caller says so. A server that cannot be reached leaves them in UNKNOWN."""
+    st = load_state(sid); out = []; UNKNOWN.clear(); REFUSED.clear(); unreached = len(UNREACHABLE)
     npk = [k for k in st.get("touches", {}) if k.startswith(NO_PROJECT)]
     facts = item_facts([debt_ref((st["touches"][k] or {}).get("task")) for k in npk], sid) if npk else {}
     tc = st.get("touches", {})
@@ -1627,18 +1630,21 @@ def stale_touches(sid, strict=False, skipped=None):
         if key.startswith(NO_PROJECT):
             out.append((key, v)); continue
         away = copy_elsewhere(key)
+        asks = away or not reads_local()     # the server says this page's time
+        if asks and len(UNREACHABLE) > unreached:     # one unanswered ask is the last: each can hold the prompt hook for its whole timeout
+            UNKNOWN.append(key); continue
         if reads_local() and not away:        # the server box: a second brain whose copy is missing or stale is not checked (fail open, never blocks)
             nb = _brains.skip(key, "the page gate accepts its pages unchecked until it reads again")
             if nb:
                 if skipped is not None: skipped[key] = nb
                 continue
         pt = (_server_ts if away else page_ts)(key, int(v.get("ts", 0)) - _slack())
+        if pt is None and asks and UNREACHABLE:
+            UNKNOWN.append(key); continue        # the server cannot be reached from this machine: neither stale nor settled, checked again next time
         if pt is None and away:      # no copy here and no time from the server: not checked (fail open, never blocks)
             nb = _brains.skip(key, "the server gave no time for its page, so the page gate accepts it unchecked")
             if skipped is not None: skipped[key] = nb
             continue
-        if pt is None and UNREACHABLE and not reads_local():
-            UNKNOWN.append(key); continue        # the server cannot be reached from this machine: neither stale nor settled, checked again next time
         if pt is not None and pt >= int(v.get("ts", 0)) - _slack() and (not touch_strict(v, strict) or ct_changed_since(key, int(v.get("ts", 0)))):
             del st["touches"][key]      # pilot: a timeline line alone does not settle it, the Current state must change
         else: out.append((key, v))
@@ -1725,9 +1731,14 @@ def cmd_nag():
     if UNKNOWN:
         print(f"[project-page] server unreachable: the page gate could not check {', '.join(UNKNOWN)} from this machine ({_server_label()} did not answer); "
               "it checks again at the next prompt and does not block on it.")
-    if brain_skip:
-        print("[project-page] second brain not readable: the page gate could not check " + ", ".join(f"{k} (brain {b})" for k, b in brain_skip.items())
-              + "; it accepts the board change, checks again at the next prompt and does not block on it.")
+    no_copy = {k: b for k, b in brain_skip.items() if copy_elsewhere(k)}     # the server was asked for these: say what it answered
+    unread = {k: b for k, b in brain_skip.items() if k not in no_copy}
+    why = f"the server refused this machine's sign-in ({_server_label()})" if REFUSED else "the server gave no time for them"
+    for head, pages in (("second brain not readable: the page gate could not check ", unread),
+                        (f"second brain not checked: this machine holds no copy and {why}: ", no_copy)):
+        if pages:
+            print("[project-page] " + head + ", ".join(f"{k} (brain {b})" for k, b in pages.items())
+                  + "; it accepts the board change, checks again at the next prompt and does not block on it.")
     st = load_state(sid)
     notes = st.pop("notes", None)       # note mode: the board questions the last Stop kept instead of holding the turn
     for n in notes or []: print(n)
