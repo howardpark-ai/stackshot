@@ -158,6 +158,7 @@
 #                                 The wait looks at main's runs every POLL_MAIN s (60) and the reads are shared between the releases on the box for GH_TTL s (45), so six releases waiting on one run cost what one does. The deploy lock is let go for that
 #                                 wait and taken again for the deploy, so a release waiting on main never holds another one's deploy (a lock still held after 15 min then fails "deploy lock": merged, not deployed). Then ./deploy.sh pinned to the commit main's
 #                                 tests passed on (DEPLOY_TO: the newest commit that contains M whose run passed, never a tip with no passing run);
+#                                 That commit goes to last-good only once its deploy succeeded, under the deploy lock: one that failed to deploy, or was never deployed, is not a way back;
 #                                 4c-ssh. WHERE deploy.sh RUNS (deploy_run): [release] deploy_ssh unset (the default), or a value naming this box (its own name, short name or a loopback name; a user@ part that is not the user running release.sh keeps the ssh path) = in this checkout, as above. Set to a host (the server runs on another box than release.sh): the deploy, and the rollback, run
 #                                 `ssh -o BatchMode=yes -o ConnectTimeout=15 <host> 'cd ~/stackshot && DEPLOY_TO=<sha> ./deploy.sh'` instead (a rollback inside `flock <that host's deploy lock> env DEPLOY_ROLLBACK=1 ...`, since deploy.sh wants the lock held where it runs),
 #                                 its output in the log and its exit status the deploy's (an ssh that fails is a failed deploy). Then this checkout, which the gate, the live check and the rollback read as the live one, follows (follow_local): git merge --ff-only to the
@@ -166,7 +167,7 @@
 #                                 (a rollback that this checkout could not follow keeps its own red report, with that line added);
 #                                 4c-record. THE SERVER BOX'S COPY OF THE LAST-GOOD RECORD (record_sync, only with [release] deploy_ssh): the server runs on that host and reads ITS OWN <state>/releases/last-good, so the record made here is copied
 #                                 there over the same ssh: before step 6 asks the server (so after the deploy that put the commit there) and when a release or a group release ends, however it ends (a rollback, a failed deploy and a failed check
-#                                 included). The copy is whatever this record holds at that moment, read under $LAST_GOOD.sync.lock so a later copy never carries an older value: a commit record_good wrote, so one whose run on main passed. The host
+#                                 included). The copy is whatever this record holds at that moment, read under $LAST_GOOD.sync.lock so a later copy never carries an older value: a commit record_good wrote, so one that was deployed and whose run on main passed. The host
 #                                 writes it only for a commit its checkout knows (it fetches main once when it does not: a record can be ahead of the deploy), and never over a later one: under its flock on its own last-good.lock, a record there that
 #                                 already holds this commit and more stays, said in the log (to move that box's record back, delete the file there). The whole ssh is cut after RELEASE_RECORD_TIMEOUT s (90), the command there 20 s before that. A copy that fails is a log line
 #                                 and one message to report_to, never a failed release; every later copy tries again, and `release.sh --copy-record` does it by hand. Unset (one box): no copy, no ssh, no lock file;
@@ -389,7 +390,7 @@ GH_CACHE="$LOGDIR/gh-cache"              # main's run list and each run's view, 
 GH_TTL="${RELEASE_GH_TTL:-45}"           # seconds an answer of those reads is reused (0 = never; the tests set it). A run the list says is completed and cancelled needs no run view at all
 PENDING_DIR="$LOGDIR/pending-verify"      # one record per deploy whose main run is not read yet: a watch that is killed leaves it, the next release start finishes the job
 PENDING_FILE=""; pv_block=""
-LAST_GOOD="$LOGDIR/last-good"            # the newest commit whose run on main passed: what a failing main run rolls back to; one sha, written by record_good
+LAST_GOOD="$LOGDIR/last-good"            # the newest deployed commit whose run on main passed: what a failing main run rolls back to; one sha, written by record_good
 RECORD_TIMEOUT="${RELEASE_RECORD_TIMEOUT:-90}"   # seconds the copy of $LAST_GOOD to [release] deploy_ssh may take (record_sync): the 15 s connect, a 30 s fetch over there and the write fit inside; past it the ssh is stopped and the copy counts as failed
 SYNC_WHO=""; SYNC_TOLD=""                # record_sync's message: which release it names, and whether this process has sent it (one a process)
 RUN_BEAT="${RELEASE_RUNNING_BEAT:-60}"      # [release] deploy_ssh: seconds between two entries a release sends the server box to say it runs (4c-running); an entry counts 300 s there (core/release_running.py EXPIRE_S)
@@ -854,7 +855,8 @@ take_lock() {  # the deploy lock on fd 9 (exec: this shell's own), waited for up
 #                          fails the release; it returns 0 (the run passed; $audit_note holds what else it found) or 1, with $mg_kind
 #                          "fail" (its suites failed: the caller rolls back) or "unknown" (no run passed or failed in time; a cancelled run is the same as none): that one does not roll back,
 #                          and $mg_why, $mg_rid and $mg_rsha (the run, and the commit it ran on, which can be a newer one covering several merges).
-# A pass writes the commit to $LAST_GOOD (record_good). tests.yml's step name "run every suite, measured" is read here (and "audit the selection", which tests.yml no longer has: the audit moved to suitemap-refresh.yml, and a run without that step reads as one with no audit finding).
+# The record is what a rollback goes back to, so it names only a commit that was deployed: a pass in pre mode is written to $LAST_GOOD after the deploy succeeded (record_deployed),
+# a pass in post mode at once (record_pass_live). tests.yml's step name "run every suite, measured" is read here (and "audit the selection", which tests.yml no longer has: the audit moved to suitemap-refresh.yml, and a run without that step reads as one with no audit finding).
 # The name is kept though nothing is measured in tests.yml any more: it is a step of the `suites` job; on main that job runs after the `proof`, the `shards` plan and the `measure` matrix (main's plain run, split across runners) and its "run every suite, measured" passes only when
 # every shard passed and `tests/suitemap.py complete` found every suite once, none failed (or, when the proof job found the merge queue's green run of the same commit, at once, saying so), so a failed shard reads here as a failed suites step. The shards' steps have other names.
 run_state() {   # $1 = M. Prints "<run> pending <sha> running|queued", "<run> pass <sha> [what else it found]", "<run> fail <sha> <why>", "<run> cancelled <sha>" (only cancelled runs cover M) or
@@ -1155,6 +1157,10 @@ record_pass_live() {   # $1 = a commit deployed at the merge whose main run pass
     if git merge-base --is-ancestor "$1" HEAD; then record_good "$1" || true; else rc=1; fi
     exec 9>&-; return $rc
 }
+record_deployed() {   # after a deploy that succeeded, under the deploy lock: the commit main_green pre passed has now run, so it can be a way back
+    trace "fn record_deployed"
+    [ -z "${mg_passed:-}" ] || record_good "$mg_passed"
+}
 mg_stop() {   # $1 = fail|unknown, $2 = why. Before the deploy it fails the release; after the deploy at the merge it returns 1 for the caller to decide
     trace "fn mg_stop"
     mg_kind="$1"; mg_why="$2"
@@ -1171,6 +1177,7 @@ no_workflow_run() {   # 0 only when GitHub answers that no workflow run exists o
 }
 main_green() {   # $1 = pre|post, $2 = M, the merge commit of the release; the rule is in the comment above run_state
     trace "fn main_green"
+    mg_passed=""
     local mg_mode="${1:-pre}" m="${2:-}" steps_run="" steps_start=0 steps_waited=0 steps_gap=0 ci_line="" ci_st="" ci_what="" ci_said=0 t0 now waited=0 run_start=0 run_waited=0 fetch_since="" fetch_waited=0 cur_run="" out rid verdict rsha detail err via="" by="" cnote="" cn_said=0 pn_said=0
     t0="$(date +%s)"   # the waits are read off the clock, not counted in sleeps: a poll takes time too, so 3 h is 3 h
     mg_kind=""; mg_why=""; mg_rid=""; mg_rsha=""; mg_notlive=""; mg_untested=""
@@ -1227,7 +1234,7 @@ main_green() {   # $1 = pre|post, $2 = M, the merge commit of the release; the r
                 else
                     say "main's tests pass at ${rsha:0:7} (run $rid$via)"; verified="$rsha"
                     [ "$rsha" = "$m" ] || say "deploying ${rsha:0:7}, the newest commit containing the merge ${m:0:7} whose run passed"
-                    record_good "$rsha"
+                    mg_passed="$rsha"   # not recorded yet: it has not run (record_deployed, after the deploy)
                 fi
                 if [ "$steps_gap" = 1 ]; then
                     audit_note="; main's run concluded success and is counted as green, but $detail (https://github.com/$REPO/actions/runs/$rid)"
@@ -2841,6 +2848,7 @@ print(("paused: " + str(p.get("reason", ""))) if p else ("blocked: " + str(b.get
         out="$(deploy_run "$verified" 2>&1 9>&- 7>&- 6>&-)"; rc=$?; echo "$out"
         sha="$(git rev-parse --short HEAD)"
         [ $rc -eq 0 ] || q_pause_now "deploy"   # a failed deploy (or one this checkout could not follow, deploy_ssh) pauses the queue before the lock is let go (a group's pause; a single release calls dp_write "deploy" and pauses deploys only)
+        [ $rc -ne 0 ] || record_deployed
         exec 9>&-
         [ -z "$DEPLOY_SSH" ] || [ $rc -ne $FOLLOW_SKIPPED_RC ] || { pending_clear; fail "deploy" "$(follow_why "$verified" "$out")"; }
         [ $rc -eq 0 ] || { pending_clear; fail "deploy" "$(echo "$out" | tail -1) (main is merged at $sha; the checkout is at $(git rev-parse --short HEAD)): merged, not live"; }
@@ -3176,7 +3184,7 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
         say "already live: the live checkout (${cur:0:7}) contains the merge ${mergeoid:0:7} (a later release deployed past it, or deploy.sh was run by hand); nothing to deploy, main's full run is waited for as after a deploy"
         fast_note="; already live: the live checkout ${cur:0:7} contained the merge when this release took the deploy lock; nothing was deployed here, and main's full run is waited for"
     else   # 4d: the deploy always waits for main's tests (there is no deploy at the merge any more)
-        read_good && prev_good="$good"   # the way back if this deploy fails: read before main's pass below records the commit about to be deployed as the last good one
+        read_good && prev_good="$good"   # the way back if this deploy fails
         say "not deployed at the merge: the deploy waits for main's tests and goes out only on a commit whose run on main passed"
         fast_note="; the deploy waited for main's tests"
         # main's tests run outside the lock: a release waiting on main's run must not hold another release's deploy,
@@ -3199,6 +3207,7 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
         elif [ -z "$PAUSE_HOLDS" ] && [ -f "$DEPLOY_PAUSED" ]; then   # a deploy of a commit whose run on main passed went through: the deploy pause is over
             q_log "deploys resumed by itself: the deploy of ${verified:0:7} (main's run passed) succeeded (was: $(head -1 "$DEPLOY_PAUSED"))"; say "the deploy pause is cleared: this deploy of a green commit succeeded (was: $(head -1 "$DEPLOY_PAUSED"))"; rm -f "$DEPLOY_PAUSED"
         fi
+        [ $rc -ne 0 ] || record_deployed
         exec 9>&-     # the lock is released here: the failure report, the recycle step and the message below start children that must not inherit it
     fi
     [ -z "$DEPLOY_SSH" ] || [ $rc -ne $FOLLOW_SKIPPED_RC ] || { pending_clear; q_fail=deploy; fail "deploy" "$(follow_why "$verified" "$out" deploy)"; }

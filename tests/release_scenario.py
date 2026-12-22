@@ -764,6 +764,14 @@ s = scenario("record-writefail", merge="ok", pre_lockdir="1")
 check("a record that cannot be written (its lock file is unusable here: a folder): the release carries on and the keeper is told", s["rc"] == 0 and s["deployed"]
       and any("could not write" in m and "is not recorded as the last good commit" in m and "--release" not in m for m in s["msgs"]), (s["rc"], s["msgs"]))
 
+# the record is the way back, so it names only a commit that was deployed: a pass on main alone records nothing
+s = fast("record-deploy-fails", merge="ok", deploy_fail="1", move_on_fail="1", moved_head=MERGE)
+check("main's run passed and the deploy failed (and was rolled back): the last good commit stays the one that was live, never the commit that did not run",
+      s["rc"] == 1 and s["deploys"] == [MERGE, f"rollback {GOOD}"] and s["lastgood"] == GOOD, (s["rc"], s["deploys"], s["lastgood"]))
+s = fast("record-not-deployed", merge="ok", grab=True, extra={"DEPLOY_LOCK_WAIT": "1"})
+check("main's run passed and the deploy lock was not free: merged, not deployed, and the last good commit is unchanged",
+      s["rc"] == 1 and not s["deployed"] and "FAILED at deploy lock" in s["msg"] and s["lastgood"] == GOOD, (s["rc"], s["msg"], s["lastgood"]))
+
 # ---- 13d. a rollback and the releases it takes out; a cancelled run; the words of the report
 s = fast("fast-fail-nounits", merge="ok", main="fail", heads=f"{BASE},{BASE},{MERGE}")
 check("no unit added: the report has no 'left installed' part", "left installed" not in red(s)[0] and s["rc"] == 1, red(s))

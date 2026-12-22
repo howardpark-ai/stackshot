@@ -884,6 +884,12 @@ s = grp("on-group-record-deploy-fails", deploy_ssh="deploy-host", deploy_fail="1
 check("…a group release that fails at its deploy still copies the record as it stands when it ends, never the merge whose run was not read",
       s["rc"] == 1 and "FAILED at deploy" in glog(s) and s["released"] == [] and s["remote_lastgood"] == s["lastgood"] != M2 and written(s) == [s["lastgood"]], (s["rc"], s["lastgood"], s["remote_lastgood"], written(s)))
 
+s = grp("on-group-closed-deploy-fails", deploy_fail="1", lastgood=STRAY, files=QF(["23", "25"], started=["23"]))   # STRAY closes the gate, so main's tests are waited for first
+check("a group release that waited for main's tests and failed at its deploy records nothing: the merge never ran",
+      s["rc"] == 1 and s["deploys"] == [M2] and "FAILED at deploy" in glog(s) and s["lastgood"] == STRAY, (s["rc"], s["deploys"], s["lastgood"], glog(s)[-400:]))
+s = grp("on-group-closed-deploys", lastgood=STRAY, files=QF(["23", "25"], started=["23"]))
+check("…and the same group, deployed, records its merge as the last good commit", s["rc"] == 0 and s["deploys"] == [M2] and s["lastgood"] == M2, (s["rc"], s["deploys"], s["lastgood"], glog(s)[-400:]))
+
 s = grp("on-group-main-fails", main="fail", heads=f"{BASE},{M2}", live=M2, removed=GLOG, covered=GLOG, files=QF(["23", "25"], started=["23"]))
 check("main's run fails on the group's merge after the fast deploy: rolled back to the last good commit, FAILED at main's tests, the release queue paused (pause on disk before the lock is let go), the PRs not marked released",
       s["rc"] == 1 and "FAILED at main's tests" in glog(s) and s["deploys"][-1].startswith("rollback") and s["paused"] and s["paused_at_rollback"] == "present" and not s["released"], (s["rc"], s["deploys"], glog(s)[-700:], s["paused"], s["paused_at_rollback"]))
