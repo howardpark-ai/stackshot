@@ -6,13 +6,13 @@ Covers, on the real app with Google sign-in on, a path prefix and the `/` shell:
   * with the files put back where the links stand, the page is the page as it was drawn: nothing lost, nothing moved;
   * no file holds anything of the fixture's members, items or agents, and no request adds a file;
   * signed out, with a forged cookie, or signed in with an address on no board: 401 `no-store`; a person of another board reads them (the `/` shell is drawn for them);
-  * a Korean page's table of words is a file too; a page with its own content policy and a fragment for a shell are left as they are; a render cookie may ask for the files.
+  * a Korean page's table of words is a file too; a page with its own content policy and a fragment for a shell are left as they are; a render cookie reads the files, and the release's live guard (tools/live_guard.py) finds the copy table and the theme through them.
 
     tests/run-suite page_assets      -> exit 0 / 1"""
 import hashlib, json, logging, os, pathlib, re, subprocess, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-sys.path.insert(0, STACK); sys.path.insert(0, SCR)
-import _scratch, _instance  # noqa: E402
+sys.path.insert(0, STACK); sys.path.insert(0, SCR); sys.path.insert(0, os.path.join(STACK, "tools"))
+import _scratch, _instance, live_guard  # noqa: E402
 
 tmp = _scratch.mkdtemp(prefix="page-assets-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.invalid"
@@ -54,6 +54,8 @@ token_file = "{tmp}/secrets/t"
 '''
 (T / "stackshot.toml").write_text(toml)
 (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20)
+(T / "home").mkdir()
+os.environ["HOME"] = f"{tmp}/home"      # the render cookie is written under HOME
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "state/anchors", "brain/projects", "secrets", "touch"):
     (T / d).mkdir(parents=True)
@@ -159,7 +161,21 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False, follow_redir
     person(c, ADA)
     r = c.get("/static/000000000000.js")
     check(r.status_code == 404 and r.headers.get("cache-control") == "no-store", "a name no file has is a 404 that is not kept")
-    check(all(_render_cookie._PAGE_RX.fullmatch(u.removeprefix("/bd")) for u in seen), "a render cookie may ask for the files")
+    name, _, value = _render_cookie.issue()[2].read_text().strip().partition("=")
+    c.cookies.clear(); c.cookies.set(name, value)
+    r = page(c, "/bd/")
+    check(bool(links(r.text)) and all(c.get(u).status_code == 200 for u in links(r.text)), "a render cookie reads the files of the page it reads")
+
+    def fetch(url, cookie=""):
+        got = c.get(url, headers={"Accept": "text/html"}, follow_redirects=False)
+        return got.status_code, got.text
+
+    live_guard.fetch = fetch
+    pages, notes = live_guard.read_pages(f"{BOARD}/bd", f"{name}={value}")
+    theme = set(live_guard.declarations(pathlib.Path(STACK, "stackshot/core/theme.css").read_text()))
+    check(sorted(pages) == ["/", "/closed"] and not notes and all(live_guard.copy_table(p) and live_guard.theme_styles([p], theme) for p in pages.values()),
+          f"the live guard reads the copy table and the theme through the linked files ({notes})")
+    person(c, ADA)
 
     try:
         from stackshot.web import page_assets
