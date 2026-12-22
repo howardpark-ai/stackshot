@@ -15,15 +15,19 @@ The answer is read only: no store, no write, no cookie renewal, and `no-store` o
 until `[web] path_prefix` names it; another board: `/<address>/`) labelled with the board's one name (the same as the address in the link). Every text is escaped as it is put in."""
 from __future__ import annotations
 
+import functools
 import html
 import re
+from typing import Callable
 from urllib.parse import quote
 
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 
 from stackshot.core import behind_door_settings as _door
 from stackshot.core import behind_door_members as _door_members
+from stackshot.core import members as _core_members
 from stackshot.web import i18n as _i18n
 from stackshot.web import all_boards as _all_boards
 from stackshot.web import all_boards_view as _view
@@ -138,6 +142,11 @@ def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list 
     for `member`, a person of THIS board (the home page's own check, `_signin._ui_email`); anyone else, a person of another board or of none, gets the shell with no text of this board. The header's count
     cards add up every board of the page's scope (`all_boards.totals`) and the row of board links sits under the search box; a person with no header gets both at the top of the page.
     `scope` names the boards the page shows (none: every board of the person's)."""
+    with _core_members.held():
+        return _page(boards, member, reads, scope, closed, functools.cache(_own))      # `_own` is asked for every row: one read of the board's address for each board's name
+
+
+def _page(boards: tuple[tuple[str, str], ...], member: bool, reads: list | None, scope: tuple[str, ...], closed: bool, _own: Callable[[str], bool]) -> str:
     from stackshot.web.ui import render as R
     title = html.escape(_i18n.t("boards.closed.title" if closed else "boards.title"))      # `closed`: the review of a combination (closed_review), the same page with a body of its own
     tab = f"stackshot: {acct_slot()}" if member and enabled() and reads and boards else title      # the tab reads like the header: `stackshot: <display name>` (with_account fills it)
@@ -242,7 +251,8 @@ async def root(request: Request) -> Response:
         return canvas_view(request, scope)
     ids = {n: i for i, n in (_door_members.board_ids_of(who) or ())}
     reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, fresh=_fresh(request)) if boards else None      # the boards of the scope, read at once; a board that fails is its own grey section
-    return HTMLResponse(page(boards, member=member, reads=reads, scope=scope), headers=_HEADERS)
+    drawn = await run_in_threadpool(page, boards, member=member, reads=reads, scope=scope)      # off the event loop: the server answers its other requests while the page is built
+    return HTMLResponse(drawn, headers=_HEADERS)
 
 
 def _fresh(request: Request) -> bool:
@@ -267,7 +277,8 @@ async def closed_review(request: Request) -> Response:
     ids = {n: i for i, n in (_door_members.board_ids_of(who) or ())}
     at = request.query_params.get("page", "")      # one board's Last 14 days rows are paged (`?page=2` for a person of one board, `?board=a&page=2`), home_rows.CLOSED_ROWS to a page); a combination shows each board's first
     reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, int(at) if len(shown) == 1 and at.isdecimal() and len(at) < 9 else 1, fresh=_fresh(request))
-    return HTMLResponse(page(boards, member=bool(_signin._ui_email(request)), reads=reads, scope=scope, closed=True), headers={**_HEADERS, "Referrer-Policy": "same-origin"})      # same-origin: the Clear forms' 303 returns to this page and its query (`closed_back`)
+    drawn = await run_in_threadpool(page, boards, member=bool(_signin._ui_email(request)), reads=reads, scope=scope, closed=True)
+    return HTMLResponse(drawn, headers={**_HEADERS, "Referrer-Policy": "same-origin"})      # same-origin: the Clear forms' 303 returns to this page and its query (`closed_back`)
 
 
 async def my_boards(request: Request) -> Response:

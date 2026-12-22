@@ -1142,6 +1142,41 @@ try:
         finally:
             DATA["barn"] = barn_was; _ab.clear()
 
+        # ============================================================ what the page costs: built off the event loop, and what every row asks for is read once
+        from stackshot.core import members as _members
+        from stackshot.web.routes import my_boards as _mb
+        req("/", ADA)      # the boards' rows are kept now, so the next load asks no stand-in (which would draw its rows in this process and count here)
+        on_loop, inputs_, in_page, in_draw, owns = [], [], [], [], []
+        real_body, real_inputs, real_page, real_own = _view.body, _members._inputs, _mb.page, _mb._own
+
+        def body_(*a, **kw):
+            try:
+                asyncio.get_running_loop(); on_loop.append(True)
+            except RuntimeError:
+                on_loop.append(False)
+            return real_body(*a, **kw)
+
+        def counted(into, fn):
+            def run(*a, **kw):
+                before = len(inputs_)
+                out = fn(*a, **kw)
+                into.append(len(inputs_) - before)
+                return out
+            return run
+
+        _view.body, _mb.page = body_, counted(in_page, real_page)
+        _members._inputs = lambda *a: (inputs_.append(1), real_inputs(*a))[1]
+        _mb._own = lambda n: (owns.append(n), real_own(n))[1]
+        try:
+            shown = req("/", ADA)
+            counted(in_draw, _rows._draw)(_rows.viewer_of(ADA))
+        finally:
+            _view.body, _members._inputs, _mb.page, _mb._own = real_body, real_inputs, real_page, real_own
+        check("the page is built off the event loop, so the server answers other requests meanwhile", shown.status_code == 200 and on_loop == [False], (shown.status_code, on_loop))
+        check("... it reads the members once for the whole page", in_page == [1], in_page)
+        check("... and each board's own address once, not once for each row", bool(owns) and len(owns) == len(set(owns)), (len(owns), sorted(set(owns))))
+        check("the board's own rows are drawn with one read of the members", in_draw == [1], in_draw)
+
         # ============================================================ the landing page inside the app shell (web/ui/fragment.py SHELL_SAFE)
         frag = req("/", ADA, headers={**LIST, "X-Sala-Shell": "1"}).text
         own = re.findall(r"fetch\((?:SSI_url\(\)|SSI_loc\(\)\.|location\.).*?\)\s*\.then", frag)      # each fetch of the page's own address: the live update and the brief's row refresh
