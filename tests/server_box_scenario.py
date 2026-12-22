@@ -263,6 +263,8 @@ for writer in (True, False):
         check(f"server moved, writer_owes_page {writer}: the old file naming {what} decides nothing, the debt is recorded", got == "", got)
         setbox(True); got = debt(key, writer); want = "any" if writer and key == KEY else None
         check(f"…and on the server box, writer_owes_page {writer}, {what} still decides ({'no debt' if want is None else 'the writer owes it'})", got == want, got)
+        setbox(False); got = debt(key, writer)
+        check(f"box = false, writer_owes_page {writer}: the file naming {what} decides nothing either", got == "", got)
 PILOT.clear(); PILOT.update(pilot_was); pg.save_state(SID, {"touches": {}}); (T / "store/projects.json").write_text(REG_BASE); setbox(None)
 for label, host in (("this machine", "localhost"),("a host word with no answer", "host:nowhere"), ("no host", "")):
     REL["deploy_ssh"] = host
