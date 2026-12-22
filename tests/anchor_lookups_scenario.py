@@ -735,15 +735,21 @@ def part_anchor_roster():
     finally:
         RL.configure(**hooks)
 
-    real_retired = A._sr.retired
+    from stackshot.audit import audit_run as AR
+    real_retired, real_load = A._sr.retired, RD.load_roster
     A._sr.retired = lambda n: n == "lab-alpha-new"
     try:
-        got = (A.builder_of(K), autospawn.lead_of(K))
-        check("16: a lookup with no filter of its own names no retired stored builder", got == ([], ""), got)
+        got = (A.builder_of(K), autospawn.lead_of(K), autospawn.report_to(K))
+        check("16: a retired stored builder gives the next live background agent the roster lists", got == (["lab-alpha-old"], "lab-alpha-old", "lab-alpha-old"), got)
         got = A.background_agent(K)
-        check("16: …and a message for the background agent falls to the next one the roster lists", got == "lab-alpha-old", got)
+        check("16: …and so for a message for the background agent", got == "lab-alpha-old", got)
+        got = (A.front_only(K), AR.Env().chase_of(K))
+        check("16: …so the project is not front-only, and the audit chases that agent", got == (False, ("lab-alpha-old", False)), got)
+        with_roster(build(record=dict([entry(1, "projects/alpha", {"lab-alpha-main": front(), "lab-alpha-new": back("lead"), "lab-alpha-old": back("builder")})])))
+        got = autospawn.report_to(K)
+        check("16: a retired stored lead falls to the live builder stored under the same key", got == "lab-alpha-old", got)
     finally:
-        A._sr.retired = real_retired
+        A._sr.retired, RD.load_roster = real_retired, real_load
 
     # ---- 17. one record on disk: the registry the router tests against and the roster it takes targets from
     from stackshot.projects import project_registry as PR

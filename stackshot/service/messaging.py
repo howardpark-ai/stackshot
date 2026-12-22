@@ -834,7 +834,7 @@ def _live_background(project: str) -> str:
 
 def _no_background_why(project: str) -> str:
     """Why a reroute has no agent to go to: the project lists none, or none that is live."""
-    return f"{project} has no {'live ' if background_of(project) else ''}background agent"
+    return f"{project} has no {'live ' if background_of(project) or _anc.background_ranked(project) else ''}background agent"      # background_of names no retired stored builder: the page's list still says there is one
 
 
 def _reroute_pass(sname: str, front: str, project: str, back: str, hold: "_Hold | None") -> "_Pass":
@@ -1183,7 +1183,7 @@ def _gate_front(to: str, text: str, idx: dict[str, dict[str, Any]], sender: str 
                 return _Hold(f"{sname} is the project's background agent, so it cannot go back to it" if sname.casefold() == back.casefold()
                              else f"{sname} is a background agent of {project}, so its message is not passed across to {back}", project)
             if not back:
-                return _Hold(f"{project} has no background agent", project)
+                return _Hold(_no_background_why(project), project)
         if back and not same:          # not for the owner, so the project's background agent takes it: `_message` sends it there and says so
             return _Pass(back, name, project, Refused("unmarked-not-for-owner", f"Refused: {name} is a front agent of {project}, a session {who} talks to, and this message is not for {who}, so it goes to {goes}. "
                                                                                  f"Put {_marks_said()} on the first line only if {who} has something to do here."))

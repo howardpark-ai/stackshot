@@ -1094,7 +1094,7 @@ def _role_holder(project: str, role: str, worded: Callable[[], list[str]], reade
     if not _held_here(key, hub):
         return []
     def usable(n: str) -> bool:
-        return (retired_too or not _sr.retired(n)) and not (gone and gone(n)) and (session_roles().get(n) or {}).get("role") != "front"
+        return not (gone and gone(n)) and (retired_too or not _sr.retired(n)) and (session_roles().get(n) or {}).get("role") != "front"
     got = _roster_read.role_of(key, role, reader, usable=usable, load=_roster, then=hub if hub != key else "")
     return got if got or not laid_from_other_board(key, registry()) else worded()      # as roster_fronts: where the roster does not answer for agents laid from another board's record, that record's page answers
 
@@ -1177,11 +1177,30 @@ def background_agent(project: str, reg: dict[str, dict[str, Any]] | None = None)
 
 
 def builder_of(project: str, reg: dict[str, dict[str, Any]] | None = None) -> list[str]:
-    """The project's BUILDER: the one the roster stores (`reg` None); for a registry passed in, the first background agent of background_ranked of class 0 or 1. A list of one, or none."""
+    """The project's BUILDER: the one the roster stores (`reg` None; where that one is retired, builder_stand_in's); for a registry passed in, the first background agent of background_ranked of class 0 or 1. A list of one, or none."""
     def worded() -> list[str]:
         ranked = background_ranked(project, reg)
         return [ranked[0][2]] if ranked and ranked[0][0] < 2 else []
-    return _role_holder(project, "builder", worded, "builder_of") if reg is None else worded()
+    if reg is not None:
+        return worded()
+    got, passed = _stored_past_retired(project, worded, "builder_of")
+    return got or (_roster_background(project, "builder_of")[:1] if passed else [])
+
+
+def builder_stand_in(project: str, reader: str) -> list[str]:
+    """Who builds for a project whose stored builder is retired: the first live background agent the roster lists (_roster_background). [] when a stored builder can be named, or none retired was passed over."""
+    got, passed = _stored_past_retired(project, lambda: [], reader)
+    return _roster_background(project, reader)[:1] if passed and not got else []
+
+
+def _stored_past_retired(project: str, worded: Callable[[], list[str]], reader: str) -> tuple[list[str], bool]:
+    """(_role_holder's stored builder, whether it passed over a retired one to get there), in one reading of the roster."""
+    passed: list[str] = []
+    def seen(n: str) -> bool:
+        if _sr.retired(n):
+            passed.append(n)
+        return False
+    return _role_holder(project, "builder", worded, reader, gone=seen), bool(passed)
 
 
 def own_background(project: str, reg: dict[str, dict[str, Any]]) -> list[str]:
