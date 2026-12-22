@@ -65,7 +65,7 @@ BADFILE = T / "wrong.password"
 fd = os.open(BADFILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600); os.write(fd, (OTHER + "\n").encode()); os.close(fd)
 LOOSE = T / "loose.password"; LOOSE.write_text(PASSWORD + "\n"); LOOSE.chmod(0o644)
 
-from stackshot.core import behind_door_members as behind_members, board_addresses as ba, config as cfgmod, frontdoor_files as ffiles, frontdoor_signin_config as sc, invites as inv, registry_snapshot as snap
+from stackshot.core import behind_door_members as behind_members, board_addresses as ba, config as cfgmod, frontdoor_files as ffiles, frontdoor_signin_config as sc, invites as inv, members as mem, registry_snapshot as snap
 from stackshot.frontdoor import signin
 from stackshot.registry import connect as rconn, reader as rreader
 from stackshot.tools import board_check
@@ -466,6 +466,40 @@ async def go(board):
             check("not the server host: the file comes back, the database is readable again, logged", any("readable again" in l for l in LOGS.lines[start_at:]), LOGS.lines[start_at:])
         finally:
             cfgmod.CFG.pop("release", None)
+        rreader.reset()
+        rclock[0] += 100
+
+        # ------------------------------------------------ a box that does not hold the registry: quiet without the driver too, and its texts name the configured owner
+        had_driver = sys.modules["psycopg"]
+        try:
+            sys.modules["psycopg"] = None      # a python with no database driver: `import psycopg` raises
+            lines, states = missing_file_lines(other_host, gone)
+            check("not the server host, no password file, no driver: no warning, the read is down", lines == [] and states == ["down"] * 3, (lines, states))
+            lines, states = missing_file_lines(other_host, str(PWFILE))
+            check("not the server host, a password file, no driver: still warned once", len(lines) == 1 and "driver is not installed" in lines[0], lines)
+        finally:
+            sys.modules["psycopg"] = had_driver
+        had = {k: cfgmod.CFG.get(k) for k in ("behind_frontdoor", "instance", "release")}
+        def named(release=other_host, password_file=gone, owner="Robin"):
+            """The first member, their other names and sign-in addresses, and the identities the front door lists, with no last-good copy."""
+            for p in copies(): p.unlink()
+            cfgmod.CFG.pop("release", None)
+            if release is not None: cfgmod.CFG["release"] = release
+            cfgmod.CFG["behind_frontdoor"] = {"members_file": str(T / "no-such" / "members.json"), "board_name": "main"}
+            cfgmod.CFG["instance"] = {"owner": owner, "owner_aliases": ["Rob"]} if owner else {}
+            switch(table(cache_seconds=0, password_file=password_file)); rclock[0] += 31
+            who = mem.first()
+            return who.name, who.aliases, who.emails, behind_members.members()
+        try:
+            got = named()
+            check("a box without the registry and with no copy of it: the configured owner is named, with no sign-in address, and the front door lists nobody", got == ("Robin", ("Rob",), (), ()), got)
+            for label, kw in (("the server host", {"release": None}), ("a box whose password file is there", {"password_file": str(BADFILE)}), ("a config with no owner", {"owner": ""})):
+                got = named(**kw)
+                check(f"{label}, nothing to read and no copy: nobody is named", got == (mem.PLACEHOLDER, (), (), ()), got)
+        finally:
+            for k, v in had.items():
+                if v is None: cfgmod.CFG.pop(k, None)
+                else: cfgmod.CFG[k] = v
         rreader.reset()
         rclock[0] += 100
 
