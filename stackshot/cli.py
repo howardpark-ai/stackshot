@@ -549,6 +549,7 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
         ("paths", "state", toml_str(str(home / "state"))),
         ("paths", "secrets", toml_str(str(home / "secrets"))),
         ("auth", "base_url", toml_str(base)),
+        ("auth", "ui_open", "false"),                        # a new board asks for its own sign-in: the example's `true` is for a local demo
         ("client", "url", toml_str(base)),
         ("gbrain", "mirror_url", toml_str("")),
         ("server", "port", str(req.port)),
