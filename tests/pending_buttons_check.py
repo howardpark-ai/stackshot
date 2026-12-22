@@ -7,7 +7,12 @@ label on every animation frame from the press until it settles, with a slow repl
   - a cleared row dims at once, before the reply;
   - a second press while the request runs sends nothing;
   - the check can fail: first it runs the same measurement on a button that does swap its word and grow, and on one that does not, and a press counter on a real and a script click;
-  - a failed reply (500) puts the label, the row and the width back and shows the short error (the Closed page's .lerr line, the answer form's .aerr line).
+  - a failed reply (500) puts the label, the row and the width back and shows the short error (the Closed page's .lerr line, the answer form's .aerr line);
+  - a tap on Send that sends nothing (greyed, a repeat within 8 s, a row with no token) shows a short message and leaves a send line naming the reason, at 390 px, light and dark;
+  - a send under way says Sending on the form's line, and a list refresh between a pick and Send keeps the pick;
+  - what is typed in the panel while its send is under way stays in the row too, when the row cannot be read again after the send;
+  - a send that gets no reply says it may or may not have been recorded and releases the row at once; a second tap sends again, and an answer the server had already recorded is not recorded twice;
+  - the Still sending line goes when the send ends.
 
     tests/run-suite pending_buttons_check     → exit 0 / 1"""
 import json, logging, os, pathlib, re, socket, sys, tempfile, threading, time
@@ -45,7 +50,7 @@ def item(i, **meta):
     (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item a{i}", "description": "A thing. It lives here. Done when it works.",
                                                      "status": "open", "updated": now - 3600, "state_updated": now - 3600, "confirmed": now - 3600,
                                                      "metadata": {"owner": OWNER, "project": "projects/alpha", "next": "the next step", **meta}}))
-for i in (1, 2): item(i, needs=["decision"], ask=ASK, options=OPTS)
+for i in (1, 2, 3, 4, 5, 6, 7, 8): item(i, needs=["decision"], ask=ASK, options=OPTS)
 for i in (31, 32, 33):
     (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] A finished piece of work number {i}", "description": "- done", "status": "completed", "updated": now - 600, "state_updated": now - 600, "confirmed": now - 600,
                                                      "metadata": {"owner": OWNER, "project": "projects/alpha", "outcome": "done", "reason": f"piece {i} shipped"}}))
@@ -61,6 +66,8 @@ from stackshot.service import answer as answer_svc
 from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.auth import signin as _signin
+from stackshot.web import board_home
+from stackshot.web.routes import board_pages as _rt_board
 from stackshot.service import telling
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
 _web_page_debts._owing_note = lambda debtor: ""
@@ -136,6 +143,165 @@ def press_again(pg, sel):
     try: pg.click(sel, force=True, timeout=1500)
     except Exception: pass                              # a button the page has already turned off takes no click; the press count below says which landed
     pg.evaluate("sel => { const b = document.querySelector(sel); if (b) b.click() }", sel); frames(pg, 4)
+
+def lines(n):
+    """the send lines the pages reported for item a<n>"""
+    got = []
+    for f in (T / "state/requests").glob("requests-*.jsonl"):
+        for x in f.read_text(encoding="utf-8").splitlines():
+            d = json.loads(x)
+            if d.get("kind") == "send" and d.get("source") == "page" and d.get("item") == f"a{n}": got.append(d)
+    return got
+
+def empty_log():
+    """the send lines so far, gone: cut in place, since the server holds the day's file open and a removed one would take every later line with it"""
+    for f in (T / "state/requests").glob("requests-*.jsonl"): os.truncate(f, 0)
+
+def logged(pg, n, reason):
+    for _ in range(60):
+        if any(d.get("error") == reason for d in lines(n)): return True
+        pg.wait_for_timeout(50)
+    return False
+
+def tap(pg, sel):
+    """a finger on the middle of the element, whether or not it takes presses"""
+    el = pg.locator(sel).first; el.evaluate("e => e.scrollIntoView({block: 'center'})"); b = el.bounding_box()      # mid-screen, clear of the page's floating buttons
+    pg.touchscreen.tap(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+
+def told(pg, form, words):
+    """the form's message line shows `words`, inside the 390 px screen"""
+    try:
+        pg.wait_for_function("([f, w]) => [...document.querySelectorAll(f + ' .aerr, ' + f + ' ~ .isent')].some(e => { const r = e.getBoundingClientRect(); return e.textContent === w && r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= innerWidth })", arg=[form, words], timeout=3000)
+        return True
+    except Exception: return False  # noqa: BLE001  (the check says what was missing)
+
+def shot(pg, name):
+    if os.environ.get("RUNNER_TEMP"): pg.screenshot(path=f"{os.environ['RUNNER_TEMP']}/browser-shots/pending-buttons/{name}.png")
+
+def redraw(pg):
+    """the server draws its home again after another item changed, and the page asks for it"""
+    time.sleep(1.1); item(5, needs=["decision"], ask=ASK.replace("to ship", "to hold"), options=OPTS)
+    with _rt_board._BOARD_HOME_LOCK: board_home._BOARD_HOME["html"] = None; board_home._BOARD_HOME["at"] = 0; board_home._BOARD_HOME["failed"] = 0
+    _rt_board._board_home(); pg.wait_for_timeout(2200); pg.evaluate("window.dispatchEvent(new Event('focus'))"); pg.wait_for_timeout(1500)
+
+def dead_taps(br, scheme):
+    ctx = br.new_context(viewport={"width": 390, "height": 844}, has_touch=True, color_scheme=scheme); ctx.add_cookies([COOKIE]); ctx.set_default_timeout(10000)
+    pg = ctx.new_page(); errs, posts = [], []
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+    pg.on("request", lambda q: posts.append(q.url) if q.method == "POST" and q.url.endswith("/answer") else None)
+    F = "li#task-a-3 form.hanswer"; SEND = F + " button.sendbtn"; G = "li#task-a-4 form.hanswer"
+    empty_log()
+    pg.goto(BASE + "/"); pg.wait_for_selector(F + ":not([hidden])")
+    tap(pg, SEND)
+    check(f"{scheme}: a tap on the greyed Send says to pick or write first", told(pg, F, "Choose an option or write a note first."))
+    check(f"{scheme}: … and is logged", logged(pg, 3, "empty"), lines(3))
+    shot(pg, f"greyed-{scheme}")
+    pg.click(F + " textarea"); pg.keyboard.press("Control+Enter")
+    pg.wait_for_timeout(500)
+    check(f"{scheme}: Ctrl+Enter on the greyed Send is logged too", len([d for d in lines(3) if d.get("error") == "empty"]) == 2, lines(3))
+    pg.click(F + " .acard:has-text('Wait')"); pg.fill(F + " textarea", "kept words")
+    check(f"{scheme}: a pick puts the line away", pg.locator(F + " .aerr").first.is_hidden())
+    pg.evaluate("document.activeElement.blur()"); redraw(pg)
+    got = pg.evaluate("f => { const q = document.querySelector(f); const c = q.querySelector('input[name=choice]:checked'); return [c && c.value, q.querySelector('textarea').value, q.querySelector('button[name=act]').disabled] }", F)
+    check(f"{scheme}: a list refresh keeps the pick, the note and a live Send", got == ["Wait", "kept words", False], got)
+    pg.evaluate("f => { document.querySelector(f)._up = true; ssCards.sync(document.querySelector(f)) }", F); tap(pg, SEND)
+    check(f"{scheme}: a tap while a file uploads says so", told(pg, F, "Your file is still uploading."))
+    check(f"{scheme}: … and is logged", logged(pg, 3, "uploading"), lines(3))
+    pg.evaluate("f => { const q = document.querySelector(f); q._up = false; ssCards.sync(q); q._sent = Date.now() }", F); tap(pg, SEND)
+    check(f"{scheme}: a repeat within 8 s says so", told(pg, F, "You just pressed Send. Wait a moment."))
+    check(f"{scheme}: … and is logged once, as a repeat", logged(pg, 3, "repeat") and not any(d.get("error") == "not-sent" for d in lines(3)), lines(3))
+    check(f"{scheme}: none of these sent anything", posts == [], posts)
+    pg.click(G + " .acard:has-text('Wait')")
+    H = Hold(pg, "**/items/a4/answer"); pg.click(G + " button.sendbtn"); H.arrived()
+    check(f"{scheme}: the card says Sending while the send is under way", told(pg, G, "Sending…"))
+    shot(pg, f"sending-{scheme}")
+    tap(pg, G + " button.sendbtn")
+    check(f"{scheme}: a tap while the send is under way says so", told(pg, G, "Still sending. Wait a moment."))
+    check(f"{scheme}: … and is logged, one request only", logged(pg, 4, "busy") and len(H.calls) == 1, (lines(4), H.calls))
+    H.release(None, fail=True); H.done()
+    pg.goto(BASE + "/items/a3"); tap(pg, "form.ianswer button.sendbtn")
+    said = told(pg, "form.ianswer", "Choose an option or write a note first.")
+    check(f"{scheme}: the item page says it too", said, None if said else pg.evaluate("""() => { const f = document.querySelector('form.ianswer'), b = f.querySelector('button.sendbtn'), r = b.getBoundingClientRect(), t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return {disabled: b.disabled, under: t && t.outerHTML.slice(0, 120), line: f.querySelector('.aerr').textContent, note: f.querySelector('textarea').value, picked: !!f.querySelector('input[name=choice]:checked'), box: [r.x, r.y, r.width, r.height]} }"""))
+    pg.route("**/answer-tokens*", lambda r: r.fulfill(status=500, body="down")); pg.goto(BASE + "/")
+    check(f"{scheme}: a row whose token cannot be read says why it has no Send", told(pg, F, "Can't send from here now. Reload the page."))
+    check(f"{scheme}: … and is logged", logged(pg, 3, "no-token"), lines(3))
+    shot(pg, f"no-token-{scheme}")
+    check(f"{scheme}: no script error", errs == [], errs)
+    ctx.close()
+
+def unread_row(br):
+    """the question changes while the panel's send is under way, so the pick is kept as a comment and the item still asks; the lists' page then cannot be read, so the row is kept, not drawn again"""
+    item(2, needs=["decision"], ask=ASK, options=OPTS)
+    ctx = br.new_context(viewport={"width": 1280, "height": 800}); ctx.add_cookies([COOKIE]); ctx.set_default_timeout(10000)
+    pg = ctx.new_page(); F = "li#task-a-2 form.hanswer"; P = "#brief form.ianswer"; LATER = "typed while it was sending"
+    pg.goto(BASE + "/"); pg.wait_for_selector(F + ":not([hidden])")
+    pg.click("li#task-a-2 a.ir-link"); pg.click(P + " .acard:has-text('Wait')"); pg.fill(P + " textarea", "first words")
+    H = Hold(pg, "**/items/a2/answer"); pg.click(P + " button.sendbtn"); H.arrived()
+    pg.fill(P + " textarea", LATER)
+    item(2, needs=["decision"], ask=ASK.replace("to ship", "to hold"), options=OPTS)
+    reread = []
+    pg.route(lambda u: u.split("?")[0] == BASE + "/", lambda r: (reread.append(r.request.url), r.abort()))
+    H.release(None); pg.wait_for_selector("li#task-a-2 .bsentline"); frames(pg, 4)
+    kinds = [a.get("kind") for a in rd(2)["metadata"].get("answers") or []]
+    check("unread row: the first pick is kept as a comment, the item still asks, and the lists' page was asked for", kinds == ["comment"] and "decision" in rd(2)["metadata"].get("needs", []) and bool(reread), (kinds, reread))
+    got = pg.input_value(F + " textarea")
+    check("unread row: the row keeps what was typed while the send was under way", got == LATER, got)
+    ctx.close()
+
+def until(pg, js, arg=None):
+    try: pg.wait_for_function(js, arg=arg, timeout=5000); return True
+    except Exception: return False  # noqa: BLE001  (the check says what was missing)
+
+def lost_reply(br):
+    """the reply to a row's send never comes: offline before the server, after the server recorded it, and a proxy's 502"""
+    ctx = br.new_context(viewport={"width": 390, "height": 844}, has_touch=True); ctx.add_cookies([COOKIE]); ctx.set_default_timeout(10000)
+    pg = ctx.new_page(); errs, calls = [], []; pg.on("pageerror", lambda e: errs.append(str(e)))
+    empty_log()
+    unsure = i18n.EN["js.brief.unsure"]
+    SENT = "n => !!document.querySelector('li#task-a-' + n + ' .bsentline')"
+    def answers(n): return rd(n)["metadata"].get("answers") or []
+    def fill(n):
+        F = f"li#task-a-{n} form.hanswer"; pg.wait_for_selector(F + ":not([hidden])")
+        pg.click(F + " .acard:has-text('Wait')"); pg.fill(F + " textarea", "once only"); pg.evaluate("document.activeElement.blur()")
+        return F, F + " button.sendbtn"
+    pg.goto(BASE + "/"); F, SEND = fill(6)
+    pg.route("**/items/a6/answer", lambda r: (calls.append(1), r.abort()))
+    tap(pg, SEND)
+    check("offline: the row says the send may or may not have been recorded", told(pg, F, unsure), pg.locator(F + " .aerr").first.text_content())
+    check("offline: … and is logged", logged(pg, 6, "network"), lines(6))
+    shot(pg, "offline")
+    pg.unroute("**/items/a6/answer"); tap(pg, SEND)
+    check("offline, then tap again: the second tap sends, once", until(pg, SENT, 6) and len(answers(6)) == 1 and len(calls) == 1, (answers(6), calls))
+    F, SEND = fill(7)
+    pg.route("**/items/a7/answer", lambda r: (r.fetch(), r.abort()))
+    tap(pg, SEND)
+    check("reply lost after the server recorded it: the row does not claim nothing was sent", told(pg, F, unsure), pg.locator(F + " .aerr").first.text_content())
+    check("reply lost: the server holds the one answer", len(answers(7)) == 1, answers(7))
+    pg.unroute("**/items/a7/answer"); tap(pg, SEND)
+    ok = until(pg, SENT, 7)
+    check("reply lost, then tap again: the row reads Sent and the answer is recorded once", ok and len(answers(7)) == 1, (ok, answers(7)))
+    F, SEND = fill(8)
+    pg.route("**/items/a8/answer", lambda r: r.fulfill(status=502, content_type="text/plain", body="bad gateway"))
+    tap(pg, SEND)
+    check("a 502 does not claim nothing was sent", told(pg, F, unsure), pg.locator(F + " .aerr").first.text_content())
+    check("lost reply: no script error", errs == [], errs)
+    ctx.close()
+
+def busy_line(br):
+    """a row's send is under way, so the panel's Send for that item is shut and a tap on it writes Still sending; the send then fails, and the line must not outlive it"""
+    ctx = br.new_context(viewport={"width": 390, "height": 844}, has_touch=True); ctx.add_cookies([COOKIE]); ctx.set_default_timeout(10000)
+    pg = ctx.new_page(); F = "li#task-a-8 form.hanswer"; P = "#brief form.ianswer"
+    pg.goto(BASE + "/"); pg.wait_for_selector(F + ":not([hidden])")
+    pg.click(F + " .acard:has-text('Wait')")
+    H = Hold(pg, "**/items/a8/answer"); pg.click(F + " button.sendbtn"); H.arrived()
+    pg.evaluate("() => document.querySelector('li#task-a-8 a.ir-link').click()"); pg.wait_for_selector(P + "[data-lock]")      # the card under way takes no press, so the panel is opened by script
+    tap(pg, P + " button.sendbtn")
+    check("panel: a tap while the row's send is under way says so", told(pg, P, "Still sending. Wait a moment."))
+    H.release(None, fail=True); H.done()
+    gone = until(pg, "f => { const b = document.querySelector(f + ' button.sendbtn'), e = document.querySelector(f + ' .aerr'); return !!b && !b.disabled && (!e || e.hidden || e.textContent !== 'Still sending. Wait a moment.') }", P)
+    check("panel: the Still sending line goes when the send ends", gone, pg.evaluate("f => document.querySelector(f + ' .aerr')?.textContent", P))
+    ctx.close()
 
 def reland():
     for f in (T / "state").glob("landed.json*"): f.unlink()
@@ -241,7 +407,13 @@ try:
         off = pg.evaluate("sel => { const b = document.querySelector(sel); return [b.disabled, b.getAttribute('aria-busy')] }", SEND)
         check("send (slow reply): the button is off and busy while the request is out (a press on it reaches nothing), and one request went", off == [True, "true"] and pressed == 1 and len(H.calls) == 1, (off, pressed, H.calls))
         H.release(None); pg.wait_for_url(BASE + "/items/a1?sent=decision")
-        ctx.close(); br.close()
+        ctx.close()
+
+        for scheme in ("light", "dark"): dead_taps(br, scheme)
+        unread_row(br)
+        lost_reply(br)
+        busy_line(br)
+        br.close()
 finally:
     srv.should_exit = True; th.join(timeout=10)
 print(f"ok: pending buttons check, {len(ran)} checks" if not fails else f"{len(fails)} check(s) failed"); sys.exit(1 if fails else 0)

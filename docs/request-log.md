@@ -42,7 +42,7 @@ Every attempt to send from a page of the board (a pick, a step's Done, a note, a
 | `app` | `standalone` (the page runs as an installed app) or `browser`. Beside it, `dev` is `phone`, `desktop` or `bot` from the User-Agent. |
 | `action` | `decision` (an option picked), `step-done`, `step-note`, `note` (words in place of a pick), `comment`, `other`. Missing when the request was refused before its form was read. |
 | `ok`, `status`, `code` | Whether something was recorded, the HTTP status (0: no reply at all) and the answer's code (`decision`, `done`, `stale`, `closed`, `empty`, ...). |
-| `error` | Only when `ok` is false. From the server: the refusal's sentence, `nothing recorded: <code>`, or an exception's type and place. From a page: `network`, `timeout`, `http` (an error status from something in front of the server), `bad-reply`, `not-sent` (the press sent nothing), `exception:<name>`, `other`. |
+| `error` | Only when `ok` is false. From the server: the refusal's sentence, `nothing recorded: <code>`, or an exception's type and place. From a page: `network`, `timeout`, `http` (an error status from something in front of the server), `bad-reply`, `not-sent` (the press sent nothing), why a press sent nothing by design, each also said on the form (`empty`: nothing picked or written; `no-note`: nothing written where only words are sent; `uploading`; `busy`: a send under way; `spent`: already sent; `repeat`: pressed again within 8 s; `no-token`: the row's send token could not be read, so it has no Send), `exception:<name>`, `other`. |
 | `attempt` | The page's id of the attempt: a `server` line and a `page` line with the same one are one press. |
 | `ago_s` | On a page's report, the seconds since the failure (a report kept while offline arrives later). |
 | `board`, `item`, `who` | The board, the item and the signed-in member. `item` is missing when the address names no item the board holds. |
@@ -50,6 +50,8 @@ Every attempt to send from a page of the board (a pick, a step's Done, a note, a
 A send line never holds the words typed, a file's name, a token or a cookie.
 
 **For another site.** A site that shows the [answer frame](answer-frame.md) adds `surface=<name>` to the frame's address. A sender that posts to the answer route itself sets the header `X-Send-Surface: <name>`. A name is `[a-z][a-z0-9-]{0,31}`; anything else is logged as `unknown`, and the send goes through the same either way.
+
+A page's send also carries `X-Send-Once`, one id for the thing sent, kept until a reply comes: the same words sent again under it (a reply that was lost) get the first code and are recorded once, until the server restarts.
 
 The page's report is `POST /items/{key}/send-report`, behind the same sign-in and origin check as an answer, 1 KB at most. A report that cannot be delivered is kept in the browser (10 at most), tried again when a page loads or the network returns, and dropped after 5 tries.
 

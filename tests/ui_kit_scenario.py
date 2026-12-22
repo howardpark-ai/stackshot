@@ -966,7 +966,7 @@ BOX13 = {"action": "/items/a1/answer", "token": "TOKEN", "sent": ""}
 ip13, ip13_done = Bd().item_html("a1", answer=BOX13), Bd().item_html("a40", answer=BOX13)
 check("the answer is sent by script: a same-origin fetch of the form's fields and the pressed button, then location.replace with the item page it landed on, the buttons disabled meanwhile, a refusal inline",
       AJ13 in ip13 and all(x in AJ13 for x in ("F.matches('form.ianswer,form.hanswer')", "ev.preventDefault()", "if(s&&s.name)d.append(s.name,s.value)",
-                                                 "fetch(F.action,{method:'POST',body:new URLSearchParams(d),credentials:'same-origin',headers:{'Accept':'application/json'}})", "location.replace(to)", "b.disabled=!on", "E.hidden=false"))
+                                                 "fetch(F.action,{method:'POST',body:new URLSearchParams(d),credentials:'same-origin',headers:{'Accept':'application/json'},signal:c?c.signal:undefined})", "location.replace(to)", "b.disabled=!on", "E.hidden=false"))
       and '<p class="isent warn aerr" role="alert" hidden></p></form>' in ip13, AJ13[:200])
 check("the script returns before preventDefault when the browser has no SubmitEvent.submitter, so the plain POST still works", "s===undefined)return;ev.preventDefault()" in AJ13)
 check("the answer script is only on a page with the form", AJ13 not in ip13_done and AJ13 not in ITEMP and 'class="ianswer"' not in ip13_done)

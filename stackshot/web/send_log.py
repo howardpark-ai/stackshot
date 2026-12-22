@@ -26,7 +26,7 @@ from stackshot.web.auth import signin as _signin
 
 SURFACE = re.compile(r"[a-z][a-z0-9-]{0,31}")
 ATTEMPT = re.compile(r"[a-z0-9]{1,16}")
-REASON = re.compile(r"network|timeout|bad-reply|http|not-sent|exception(:[A-Za-z]{1,40})?")
+REASON = re.compile(r"network|timeout|bad-reply|http|not-sent|empty|no-note|uploading|busy|spent|repeat|no-token|exception(:[A-Za-z]{1,40})?")
 REPORT_MAX = 1024      # bytes of a report's body
 
 

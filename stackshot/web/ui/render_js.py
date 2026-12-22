@@ -212,23 +212,26 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&drag){e.pre
 # Without script, or a browser without SubmitEvent.submitter, the form is the plain POST and 303 it always was.
 # This one script serves every send form of a decision or memo (the item page's form.ianswer and the home rows' form.hanswer, the step forms' note arrow and Done chip included), by one delegated listener, so the home
 # page's in-place swap needs no re-binding. The moment Send is pressed: the form is aria-busy (a second press does nothing), its buttons are off, the pressed one is aria-busy (a fill and a cursor, never a ring or a new label, so its width holds)
-# and keeps its label, and the card around the form (the home row, else the form) carries data-sending, which dims it. The POST asks for JSON ({sent}, and for a home row {to}, the page the redirect would open);
+# and keeps its label, and the card around the form (the home row, else the form) carries data-sending, which dims it. The .aerr line says Sending until the reply. The POST asks for JSON ({sent}, and for a home row {to}, the page the redirect would open);
 # on success the page opens there, on any failure the card, the label and the typed text come back as they were and the .aerr line says why.
+# No reply at all (no network, 29 s, a 5xx, a reply cut off) may follow a recorded answer: the line says that it may or may not have been recorded, never that nothing was sent (a second send is safe: web/send_once.py).
 _ANSWER_JS = r"""<script>(function(){if(!window.fetch||!window.URLSearchParams)return;
 function pageScope(k){var q=new URLSearchParams(location.search),v=(q.has('sent')&&!/^\/projects\//.test(location.pathname)?q.getAll('scope'):q.getAll('board')).join(',');return /^[a-z0-9,-]+$/.test(v)?k+v:''}
 function btns(F,on){[].forEach.call(F.querySelectorAll('button'),function(b){b.disabled=!on})}
 document.addEventListener('submit',function(ev){var F=ev.target,s=ev.submitter;if(!F||!F.matches||!F.matches('form.ianswer,form.hanswer')||ev.defaultPrevented||s===undefined)return;ev.preventDefault();if(F.hasAttribute('aria-busy'))return;
 var E=F.querySelector('.aerr'),S=s,L=s?s.innerHTML:'',C=F.closest('[id^="task-"]')||F,d=new FormData(F);if(s&&s.name)d.append(s.name,s.value);if(F._ids){var fi=F._ids();if(fi)d.append('files',fi)}
-btns(F,false);F.setAttribute('aria-busy','true');C.setAttribute('data-sending','');if(s){s.setAttribute('aria-busy','true')}if(E)E.hidden=true;
-function replied(ok){try{F.dispatchEvent(new CustomEvent('stackshot:replied',{bubbles:true,detail:{ok:!!ok}}))}catch(e){}}      // the server answered this send: the brief's script drops its in-flight marker for the row (ui/brief_assets.py)
-function fail(t,ans){if(ans)replied();btns(F,true);F.removeAttribute('aria-busy');C.removeAttribute('data-sending');F._sent=0;if(S){S.removeAttribute('aria-busy');S.innerHTML=L}if(E){E.textContent=SST('js.answer.nothing_sent',{why:t});E.hidden=false}if(window.ssCards)ssCards.sync(F)}
-fetch(F.action,{method:'POST',body:new URLSearchParams(d),credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){
-return r.text().then(function(t){var j=null;try{j=JSON.parse(t)}catch(e){}
-if(r.ok&&j&&typeof j.sent==='string'){if(F.matches('form.hanswer')&&window.ssBrief&&ssBrief.row){if(F._att)F._att.clear();replied(1);F.removeAttribute('aria-busy');C.removeAttribute('data-sending');if(S){S.removeAttribute('aria-busy');S.innerHTML=L}if(ssBrief.row(F,j.sent))return}      // a row of a page that has the brief's script is marked sent where it stands: the address, the scroll and the open panel stay as they are
+btns(F,false);F.setAttribute('aria-busy','true');C.setAttribute('data-sending','');if(s){s.setAttribute('aria-busy','true')}if(E){E.textContent=SST('js.send.sending');E.hidden=false}      // the button keeps its label and width: the words are on the message line
+function replied(ok,lost){try{var t=F;if(t.isConnected===false)t=[].filter.call(document.querySelectorAll('form.hanswer'),function(x){return x.getAttribute('action')===F.getAttribute('action')})[0]||t;t.dispatchEvent(new CustomEvent('stackshot:replied',{bubbles:true,detail:{ok:!!ok,lost:!!lost}}))}catch(e){}}      // this send is over, answered or not: the brief's script releases the row, and drops its stored marker when a reply came (ui/brief_assets.py); a row drawn again while it was under way hears it on its new form
+function fail(t,lost){replied(0,lost);btns(F,true);F.removeAttribute('aria-busy');C.removeAttribute('data-sending');F._sent=0;if(S){S.removeAttribute('aria-busy');S.innerHTML=L}if(E){E.textContent=lost?SST('js.brief.unsure'):SST('js.answer.nothing_sent',{why:t});E.hidden=false}if(window.ssCards)ssCards.sync(F)}
+var c=window.AbortController?new AbortController():null,tm=c&&setTimeout(function(){c.abort()},29000);function got(){if(tm)clearTimeout(tm)}      // a second before the brief's own limit (ui/brief_assets.py LIMIT), so one of the two speaks
+fetch(F.action,{method:'POST',body:new URLSearchParams(d),credentials:'same-origin',headers:{'Accept':'application/json'},signal:c?c.signal:undefined}).then(function(r){
+return r.text().then(function(t){got();var j=null;try{j=JSON.parse(t)}catch(e){}
+if(r.ok&&j&&typeof j.sent==='string'){if(E)E.hidden=true;if(F.matches('form.hanswer')&&window.ssBrief&&ssBrief.row){if(F._att)F._att.clear();replied(1);F.removeAttribute('aria-busy');C.removeAttribute('data-sending');if(S){S.removeAttribute('aria-busy');S.innerHTML=L}if(ssBrief.row(F,j.sent))return}      // a row of a page that has the brief's script is marked sent where it stands: the address, the scroll and the open panel stay as they are
 var bb=F.getAttribute('data-board'),m2=/\/items\/([^\/]+)\/answer$/.exec(F.getAttribute('action')||''),to=bb&&m2?location.pathname+'?sent='+encodeURIComponent(j.sent)+'&item='+encodeURIComponent(m2[1])+'&board='+encodeURIComponent(bb)+pageScope('&scope='):typeof j.to==='string'?j.to:F.getAttribute('action').replace(/\/answer$/,'')+'?sent='+encodeURIComponent(j.sent);if(/^\/(?!\/)/.test(to)){replied(1);location.replace(to);return}}
-t=String(t||'').replace(/\s+/g,' ').trim();if(!r.ok&&t&&t.length<400&&!/^</.test(t))return fail(t,1);
-fail(SST('js.answer.bad_reply',{what:r.ok?SST('js.answer.unexpected_page'):r.status}),1)})
-},function(){fail(SST('js.answer.no_answer'))})})})();</script>"""
+if(r.status>=500)return fail('',1);
+t=String(t||'').replace(/\s+/g,' ').trim();if(!r.ok&&t&&t.length<400&&!/^</.test(t))return fail(t);
+fail(SST('js.answer.bad_reply',{what:r.ok?SST('js.answer.unexpected_page'):r.status}))})
+}).catch(function(){got();fail('',1)})})})();</script>"""
 _CARDS_JS = SEND_JS + r"""<script>(function(){
 function pick(f){return f.querySelector('input[name=choice]:checked')}
 function step(f){var t=f.querySelector('textarea'),ok=(!!t&&t.value.trim()!=='')||f._nf>0;[].forEach.call(f.querySelectorAll('button[data-needs-text]:not([data-spent])'),function(b){b.disabled=!ok||!!f._up;if(b.hasAttribute('data-hint')){if(ok)b.removeAttribute('title');else b.title=b.getAttribute('data-hint')}});
@@ -267,20 +270,21 @@ function touch(){return !!(TM&&TM.matches)}
 document.addEventListener('keydown',function(e){if(e.key!=='Enter'||e.isComposing||e.keyCode===229)return;
 var t=e.target;if(!t||!t.matches||!t.matches(Q))return;var f=t.form;if(!f)return;var mod=e.ctrlKey||e.metaKey;
 if(!mod&&(e.shiftKey||e.altKey||touch()))return;
-e.preventDefault();if(e.repeat)return;var b=f.querySelector('button[name=act]');if(!b||b.disabled)return;if(f.requestSubmit)f.requestSubmit(b);else b.click()})})();</script>"""
+e.preventDefault();if(e.repeat)return;var b=f.querySelector('button[name=act]');if(!b)return;if(b.disabled){if(window.ssSend)ssSend.off(f,b);return}if(f.requestSubmit)f.requestSubmit(b);else b.click()})})();</script>"""
 _HOME_JS = r"""(function(){var T={},SK='ss-home-scroll';
 function pageScope(k){var q=new URLSearchParams(location.search),v=(q.has('sent')&&!/^\/projects\//.test(location.pathname)?q.getAll('scope'):q.getAll('board')).join(',');return /^[a-z0-9,-]+$/.test(v)?k+v:''}
 function bs(f){var b=f.getAttribute('data-base');return b?[b,'answer-tokens'].join('/'):'@ROOT@/answer-tokens'}
 function kf(f){return bs(f)+'|'+f.getAttribute('data-gid')}
 function run(){var F=[].slice.call(document.querySelectorAll('form.hanswer[data-gid]'));if(!F.length)return;if(!window.fetch){F.forEach(function(f){f.hidden=true});return}
 var need={};F.forEach(function(f){var b=bs(f),g=f.getAttribute('data-gid');if(!(kf(f) in T)){var a=need[b]=need[b]||[];if(a.indexOf(g)<0)a.push(g)}});
-function show(){F.forEach(function(f){var t=T[kf(f)],i=f.querySelector('input[name=token]');if(t&&i){i.value=t;f.hidden=false;[].forEach.call(f.querySelectorAll('button[disabled]:not([data-spent])'),function(b){b.disabled=false});if(window.ssCards)ssCards.sync(f)}});if(window.ssAttach)ssAttach.all()}
-function giveup(){F.forEach(function(f){var i=f.querySelector('input[name=token]');if(!(i&&i.value))f.hidden=true})}
-var bases=Object.keys(need);if(!bases.length){show();giveup();return}
+function show(){F.forEach(function(f){var t=T[kf(f)],i=f.querySelector('input[name=token]');if(t&&i){i.value=t;f.hidden=false;if(f._lost){f._lost.remove();f._lost=null}[].forEach.call(f.querySelectorAll('button[disabled]:not([data-spent])'),function(b){b.disabled=false});if(window.ssCards)ssCards.sync(f)}});if(window.ssAttach)ssAttach.all()}
+function giveup(failed){F.forEach(function(f){var i=f.querySelector('input[name=token]');if(i&&i.value)return;f.hidden=true;if(!failed||!failed[bs(f)]||f._lost)return;      // the tokens could not be read: say why the row has no Send. A read that answered without this item says nothing: it is not this viewer's to answer
+var p=f._lost=document.createElement('p');p.className='isent warn';p.setAttribute('role','alert');p.textContent=SST('js.send.no_token');f.parentNode.insertBefore(p,f.nextSibling);if(window.ssSend)ssSend.report(f,'no-token')})}
+var bases=Object.keys(need),failed={};if(!bases.length){show();giveup();return}
 Promise.all(bases.map(function(b){return fetch(b+'?ids='+encodeURIComponent(need[b].join(',')),{credentials:'same-origin',cache:'no-store',headers:{'Accept':'application/json'}})
-.then(function(r){return r.ok&&!r.redirected?r.json():null}).then(function(d){if(d)need[b].forEach(function(g){if(d[g])T[b+'|'+g]=d[g]})}).catch(function(){})})).then(function(){show();giveup()})}
+.then(function(r){return r.ok&&!r.redirected?r.json():null}).then(function(d){if(d)need[b].forEach(function(g){if(d[g])T[b+'|'+g]=d[g]});else failed[b]=1}).catch(function(){failed[b]=1})})).then(function(){show();giveup(failed)})}
 run();document.addEventListener('stackshot:swapped',run);
-document.addEventListener('submit',function(ev){var f=ev.target;if(!f||!f.matches||!f.matches('form.hanswer'))return;var tk=f.querySelector('input[name=token]');if(!tk||!tk.value){ev.preventDefault();return}var tn=Date.now();if(f._sent&&tn-f._sent<8000){ev.preventDefault();return}f._sent=tn;var b=f.querySelector('input[name=back]');if(!b||(f.hasAttribute&&f.hasAttribute('data-base')))return;
+document.addEventListener('submit',function(ev){var f=ev.target;if(!f||!f.matches||!f.matches('form.hanswer'))return;var tk=f.querySelector('input[name=token]');if(!tk||!tk.value){ev.preventDefault();if(window.ssSend)ssSend.say(f,'no-token');return}var tn=Date.now();if(f._sent&&tn-f._sent<8000){ev.preventDefault();if(window.ssSend)ssSend.say(f,f.hasAttribute('aria-busy')?'busy':'repeat');return}f._sent=tn;var b=f.querySelector('input[name=back]');if(!b||(f.hasAttribute&&f.hasAttribute('data-base')))return;
 b.value=location.pathname+pageScope('?board=');try{sessionStorage.setItem(SK,JSON.stringify({y:Math.round(window.scrollY||0),t:Date.now(),p:location.pathname}))}catch(e){}},true);
 (function(){var q=new URLSearchParams(location.search),k=q.get('sent'),N=document.getElementById('sent-notes');if(!k||!N)return;var m;try{m=JSON.parse(N.getAttribute('data-notes'))[k]}catch(e){}
 var S=null,h0=document.documentElement.scrollHeight,np=null,Y=0;try{S=JSON.parse(sessionStorage.getItem(SK));sessionStorage.removeItem(SK)}catch(e){}
