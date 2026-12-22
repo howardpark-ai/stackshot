@@ -8,7 +8,7 @@ from stackshot.web.ui.render_chrome import _every_m
 from stackshot.web import home as _home, i18n as _i18n, runners as _runners
 from stackshot.web.i18n import t as _t
 from stackshot.web.ui.render_text import esc
-from stackshot.web.render import font_href
+from stackshot.web.render import FONT_FAMILY, FONT_SLICES, font_href
 
 
 _AGE_LABEL = {_home.YOUR_MOVE: "age.label.mine", _home.AGENTS: "age.label.agent_since", RELEASE_LIST: "age.label.release", _home.WAITING: "age.label.wait"}      # what each list's age counts (the string table's keys); Waiting's slot is its end date and the age is its hover, so its label shows only where another member's move has no slot
@@ -40,7 +40,8 @@ _KIND_ORDER = ["Slack", "Notion", "Gmail", "Drive", "GitHub", "Link"]
 
 _ROLE_TIP = {"background": _i18n.EN["projects.role_background"]}      # the English view; projects_table draws it through projects.role_background
 
-_D2_FACE = '@font-face{font-family:"D2Coding";src:url("' + font_href() + '") format("woff2");font-weight:400;font-style:normal;font-display:swap}'
+_D2_FACE = "".join(f'@font-face{{font-family:"{FONT_FAMILY}";src:url("{font_href(n)}") format("woff2");font-weight:400;font-style:normal;'
+                   f'font-display:swap;unicode-range:{r}}}' for n, r in FONT_SLICES.items())
 
 # The last activity of an On agent row, kept current in script: every [data-at] (epoch seconds of the activity) is redrawn every 30 s. The age (.ir-age) says it as i18n.fmt_span does ("<1m", "46m", "1h 44m", "2d 3h", the age.span_* keys), the
 # pill (.ir-pill) as the band says (its data-w-ok, data-w-warn and data-w-bad, the words in the person's language: they are on the element, not in the string table every page carries), and both take the band in data-b: ok under 45 minutes, warn from 45 up to and including 60, bad only past 60 minutes

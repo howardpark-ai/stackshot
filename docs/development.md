@@ -70,8 +70,8 @@ The SemVer tag `v0.1.0` exists on `main`. A scheduled release job runs once a da
 
 Where the version shows is in *The release version* above: `/healthz?format=json`, the MCP server info and `stackshot --version`.
 
-The code font is D2Coding (Naver, SIL Open Font License 1.1), vendored in `fonts/` and served by the server itself at `/fonts/D2Coding-Regular.woff2`
-(public, versioned by `?v=`, kept a year); `fonts/README.md` has its source, the conversion and how to replace it.
+The code font is D2Coding (Naver, SIL Open Font License 1.1), cut into `unicode-range` slices named Stackshot Mono, vendored in `fonts/` and served by the server itself under `/fonts/`
+(public, versioned by `?v=`, kept a year); `fonts/README.md` has its source, the slices and how to rebuild them.
 
 ## Sending test runs to another machine
 

@@ -37,7 +37,7 @@ from stackshot.web.routes import app_passthrough as _app_passthrough
 from stackshot.web.routes import app_root_calls as _app_root_calls
 from stackshot.web import app_root_session as _app_root_session
 from stackshot.web.routes import sessions_proxy as _sessions_proxy
-from stackshot.web.auth.signin import _APP_ICON_DIR, _APP_ICONS, _FONT_PATH, _UI_PUBLIC, _ui_guard
+from stackshot.web.auth.signin import _APP_ICON_DIR, _APP_ICONS, _FONT_PATHS, _UI_PUBLIC, _ui_guard
 from stackshot.web.ui import item_words as _item_words, under
 from stackshot.web.board_home import _BOARD_GEN_LOCK, _board_home_changed, _board_home_slot, _hold_enter, _hold_leave, use_viewer as _use_viewer, viewer as _viewer
 
@@ -453,8 +453,8 @@ async def site_file(request: Request):
             return g
     if name == "manifest.webmanifest":
         return JSONResponse(_MANIFEST, media_type="application/manifest+json", headers={"Cache-Control": "no-cache"})
-    if name == _FONT_PATH:                # /fonts/<the bundled font file>, versioned by ?v= like the icons (immutable when the version is current)
-        p = _rmod.FONT_DIR / _rmod.FONT_FILE
+    if name in _FONT_PATHS:               # /fonts/<a slice of the bundled font>, versioned by ?v= like the icons (immutable when the version is current)
+        p = _rmod.FONT_DIR / name.removeprefix("fonts/")
         return _icon_file(request, p, "font/woff2") if p.is_file() else PlainTextResponse("not found", status_code=404)
     if name in _APP_ICONS or name == "favicon.svg":   # from the checkout, not <state>/site: they ship with the code that names them
         p = _APP_ICON_DIR / name

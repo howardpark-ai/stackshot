@@ -49,8 +49,8 @@ _UI_COOKIE, _UI_FLOW = "stackshot_ui", "stackshot_ui_flow"
 # The installed app's PNG icons, committed in the checkout's icons/ (rebuilt from _ICON by stackshot/tools/make_icons.py, which also writes icons/favicon.svg, served beside them): name → (px, purpose)
 _APP_ICONS = {"icon-192.png": (192, "any"), "icon-512.png": (512, "any"), "icon-maskable-512.png": (512, "maskable"), "apple-touch-icon.png": (180, "any")}
 _APP_ICON_DIR = _paths.ROOT / "icons"
-_FONT_PATH = "fonts/" + _rmod.FONT_FILE                          # a bundled monospace font (OFL), from the checkout like the icons
-_UI_PUBLIC = {"healthz", "healthz.json", "robots.txt", "favicon.svg", "favicon.ico", "manifest.webmanifest", *_APP_ICONS, _FONT_PATH}   # never behind the sign-in (a signed-out page that shows code asks for it too)
+_FONT_PATHS = frozenset("fonts/" + n for n in _rmod.FONT_SLICES)     # the bundled font slices (OFL), from the checkout like the icons
+_UI_PUBLIC = {"healthz", "healthz.json", "robots.txt", "favicon.svg", "favicon.ico", "manifest.webmanifest", *_APP_ICONS, *_FONT_PATHS}   # never behind the sign-in (a signed-out page that shows code asks for it too)
 _UI_CLIENT: dict[str, str] = {}                                             # the board's own OAuth client, registered once per run
 
 
