@@ -204,7 +204,7 @@ HEADS = r"""() => {
     const d = sec.querySelector(':scope>details.fold'); if (!d) continue; const h = d.querySelector(':scope>summary>h2'); const was = d.open;
     const subs = [...d.querySelectorAll(':scope>details.sfold')];
     out.states.push({id: sec.id, h2: !!h, shut: h && pe(h, false, d), open: h && pe(h, true, d), weight: h && w(h), count: h && parseInt(h.querySelector('.count').textContent, 10), subs: subs.length});
-    out.sums.push([sec.id, h && parseInt(h.querySelector('.count').textContent, 10), subs.reduce((a, x) => a + parseInt(x.querySelector('summary>h3 .count').textContent, 10), 0)]);
+    out.sums.push([sec.id, h && (parseInt(h.querySelector('.count').textContent, 10) || 0), subs.reduce((a, x) => a + parseInt(x.querySelector('summary>h3 .count').textContent, 10), 0)]);
     d.open = true;
     for (const x of subs) { const h3 = x.querySelector(':scope>summary>h3.iscope'), wasx = x.open; out.subs.push({key: x.getAttribute('data-fold'), h3: !!h3, shut: h3 && pe(h3, false, x), open: h3 && pe(h3, true, x), weight: h3 && w(h3)}); x.open = wasx; }
     d.open = was;

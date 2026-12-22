@@ -46,12 +46,15 @@ from stackshot.web.routes import my_boards as _mb, my_boards_links as _mbl
 WHO = "ada@example.invalid"
 BOARDS = (("main", "main"), ("side", "side"))
 DOWN = set()      # the boards that refuse a connection
+REFUSE = set()    # the boards that answer that the person may not read them
 ROWS = _rows.read("")
 
 
 async def over_http(settings, backend, member, page=1, lang="en"):
     if backend.name in DOWN:
         raise ConnectionRefusedError
+    if backend.name in REFUSE:
+        return _ab.Read(backend.name, "", _ab.REFUSED)
     return _ab.Read(backend.name, "", _ab.OK, json.loads(json.dumps(ROWS)))
 
 
@@ -123,7 +126,7 @@ def update(pg, down):
 
 
 def fresh(ctx, url, down):
-    _ab.clear(); DOWN.clear(); DOWN.update(down)
+    _ab.clear(); DOWN.clear(); DOWN.update(down); REFUSE.clear()
     pg = ctx.new_page(); errs = []
     pg.on("pageerror", lambda e: errs.append(str(e)))
     pg.goto(url); pg.wait_for_timeout(300)
@@ -154,6 +157,10 @@ try:
             check(f"{tag}: a reload keeps them too", r["cards"] == good["cards"] and r["rows"] == good["rows"] and "side" in r["notice"], r)
             s = update(pg, ())
             check(f"{tag}: the board answers again and the notice goes", not s["notice"] and s["cards"] == good["cards"] and s["rows"] == good["rows"], s)
+            REFUSE.add("side"); pg.reload(); r = pg.evaluate(STATE); REFUSE.clear()
+            check(f"{tag}: a board that then refuses the read keeps nothing on the page", not r["rows"], r)
+            DOWN.add("side"); pg.reload(); r = pg.evaluate(STATE); DOWN.clear()
+            check(f"{tag}: ... and nothing comes back when it goes down after that", not r["rows"] and "0" not in r["cards"], r)
             check(f"{tag}: no script error", not errs, errs); pg.close()
 
             tag = f"{width} px, down from the first load"

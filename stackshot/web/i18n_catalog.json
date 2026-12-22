@@ -39,6 +39,8 @@
   "boards.closed.older": "Older closes are on this board's Closed page",
   "boards.total_off": "{n} of your boards could not be read just now and are not in these numbers.",
   "boards.tip_off": "This board did not answer, so no count or row of it is shown. The other boards are shown as they were read, and this one is asked again when you reload.",
+  "boards.down_kept": "Cannot reach: {boards}. The numbers and list below are the last ones received.",
+  "boards.down_unknown": "Cannot reach: {boards}. Numbers are unknown until the connection is back.",
   "boards.state.slow": "did not answer in time",
   "boards.state.closed": "is not reachable",
   "boards.state.refused": "did not accept this read",
