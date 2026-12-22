@@ -271,15 +271,31 @@ wrong = dict(retired); wrong["zz.new_key"] = MARK("{nope}"); write_ko(wrong)
 r_wrong, _ = run_rel(f"locale_gap_check 77 {head_new}", head_new)
 check("release.sh's check: a wrong line for a key the head adds (a field the English does not offer) is still refused", "exit=1" in r_wrong and "1 refused" in r_wrong and "zz.new_key" in r_wrong, r_wrong[-400:])
 # a conflict outside stackshot/ (main and the head each add their own notes.md): the catalog merges cleanly, so the merged catalog is still the one judged
-def commit_notes(at, text):
-    gate_git("checkout", "-q", "--detach", at); (gate_repo / "notes.md").write_text(text, encoding="utf-8")
-    gate_git("add", "notes.md"); gate_git("commit", "-q", "-m", text.strip()); return gate_git("rev-parse", "HEAD").stdout.strip()
+def commit_notes(at, text, rel="notes.md"):
+    gate_git("checkout", "-q", "--detach", at); (gate_repo / rel).write_text(text, encoding="utf-8")
+    gate_git("add", rel);gate_git("commit", "-q", "-m", text.strip()); return gate_git("rev-parse", "HEAD").stdout.strip()
 main_retired = gate_git("ls-remote", "origin", "refs/heads/main").stdout.split()[0]
 gate_git("push", "-q", "-f", "origin", f"{commit_notes(main_retired, 'main notes' + chr(10))}:refs/heads/main")
 head_notes = commit_notes(head_new, "head notes" + chr(10)); gate_git("checkout", "-q", "--detach", head_new)
 write_ko(dict(retired, **{"zz.new_key": MARK("New thing")}))
 r_out, _ = run_rel(f"locale_gap_check 77 {head_notes}", head_notes)
 check("release.sh's check: a conflict outside stackshot/ still judges the merged catalog", r_out.strip() == "exit=0", r_out[-500:])
+# the head showed a gap and the merged tree cannot be checked: the head's refusal stands, with a warning
+def stands(out): return "exit=1" in out and "refused: PR #77" in out and "home.send" in out and "WARNING" in out and "own tree" in out
+for name, shim in (("no archive of the merged tree", f'git() {{ [ "$1" != archive ] || [ "$4" = {head_new} ] || return 1; command git "$@"; }}; '),
+                   ("no temporary folder for the merged tree", 'mktemp() { [ ! -e "$ST/made" ] || return 1; : > "$ST/made"; command mktemp "$@"; }; ')):
+    r_cant, _ = run_rel(shim + f"locale_gap_check 77 {head_new}", head_new)
+    check(f"release.sh's check: {name}: the head's refusal stands, with a warning", stands(r_cant), r_cant[-600:])
+gate_git("checkout", "-q", "--detach", head_old); gate_git("rm", "-q", "stackshot/tools/locale_gap.py"); gate_git("commit", "-q", "-m", "no check")
+gate_git("push", "-q", "-f", "origin", "HEAD:refs/heads/main"); gate_git("checkout", "-q", "--detach", head_new)
+r_notool, _ = run_rel(f"locale_gap_check 77 {head_new}", head_new)
+check("release.sh's check: main has no locale_gap.py: the head's refusal stands, with a warning", stands(r_notool), r_notool[-600:])
+# a conflict under stackshot/ on a file name git would quote
+accented = "stackshot/" + chr(233) + ".md"
+head_accent = commit_notes(head_new, "head accent" + chr(10), accented); main_accent = commit_notes(main_retired, "main accent" + chr(10), accented)
+gate_git("push", "-q", "-f", "origin", f"{main_accent}:refs/heads/main"); gate_git("checkout", "-q", "--detach", head_new)
+r_accent, _ = run_rel(f"locale_gap_check 77 {head_accent}", head_accent)
+check("release.sh's check: a conflict under stackshot/ on a non-ASCII file name keeps the head's refusal, with a warning", stands(r_accent), r_accent[-600:])
 # no merge tree: main changed the same lines as the head (a conflict), or origin has no main to fetch. The head's gap stands, and the output says so
 main_commit("stackshot/web/i18n.py", lambda t: t + '\nEN["zz.other_key"] = "Other"\n', "a key at the same place")
 whole = test_locale(**{"zz.new_key": MARK("New thing")}); whole.pop("home.send"); write_ko(whole)
