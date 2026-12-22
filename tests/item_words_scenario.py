@@ -150,8 +150,9 @@ COOKIE = signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600})
 
 
 def stable(page):
-    """The page without what differs between two draws of the same item: the answer form's token and the second it was drawn."""
-    return re.sub(r'data-ts="\d+"', "data-ts", re.sub(r'name="token" value="[^"]*"', 'name="token"', page))
+    """The page without what differs between two draws of the same item: the answer form's token and when it was drawn (the second, and on the "rendered" line the clock time too)."""
+    page = re.sub(r'data-ts="\d+"', "data-ts", re.sub(r'name="token" value="[^"]*"', 'name="token"', page))
+    return re.sub(r'(<span id="rendered"[^>]*? title=")[^"]*("[^>]*><span class="tip" data-ts data-tip=")[^"]*', r"\1\2", page)
 
 
 def article(page):
