@@ -247,7 +247,24 @@ pg.LOCAL_ONLY = False
 setbox(True)
 check("server moved, box = true: the setting says it outright", pg.reads_local() and list(pg.load_registry()) == ["projects/local-only"])
 setbox(None)
-for label, host in (("this machine", "localhost"), ("a host word with no answer", "host:nowhere"), ("no host", "")):
+# a board write's page debt (a pilot agent's): the old file names another keeper, and an agent on a sub-page; neither may decide on a moved machine
+PILOT = cfg.CFG.setdefault("pilot", {}); pilot_was = dict(PILOT)
+SUB = f"{KEY}/sub"
+(T / "store/projects.json").write_text(json.dumps({"pages": {KEY: dict(ENTRY, session="oldkeeper", role="mark", agents={"oldkeeper": "the keeper"}), SUB: dict(ENTRY, session="oldagent", role="agent")}}))
+def debt(key, writer):
+    """The settle rule of the debt this pane records for a board write on `key` ("" for a debt with none), None when it records no debt."""
+    PILOT["writer_owes_page"] = writer; pg.save_state(SID, {"touches": {}})
+    pg._touch_mcp_record({"session_id": SID, "tool_response": f"updated s5 [x] project: {key}"}, {"item_id": "s5", "project": key, "next": "n"}, "update")
+    got = pg.load_state(SID)["touches"].get(key)
+    return None if got is None else got.get("settle", "")
+for writer in (True, False):
+    for what, key in (("another keeper", KEY), ("an agent on the sub-page", SUB)):
+        setbox(None); got = debt(key, writer)
+        check(f"server moved, writer_owes_page {writer}: the old file naming {what} decides nothing, the debt is recorded", got == "", got)
+        setbox(True); got = debt(key, writer); want = "any" if writer and key == KEY else None
+        check(f"…and on the server box, writer_owes_page {writer}, {what} still decides ({'no debt' if want is None else 'the writer owes it'})", got == want, got)
+PILOT.clear(); PILOT.update(pilot_was); pg.save_state(SID, {"touches": {}}); (T / "store/projects.json").write_text(REG_BASE); setbox(None)
+for label, host in (("this machine", "localhost"),("a host word with no answer", "host:nowhere"), ("no host", "")):
     REL["deploy_ssh"] = host
     check(f"deploy_ssh names {label}: the checkout is read, as before", pg.reads_local() and list(pg.load_registry()) == ["projects/local-only"])
 for host, want in (("elsewhere.invalid", "false"), ("localhost", "")):
