@@ -188,7 +188,7 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.plan.outputs.fragment == 'true' }}
         timeout-minutes: 15
         run: tests/run-suite fragment_check
-      - name: which slices of the code font a page downloads and which face draws it, at 390 px (tests/font_slices_check.py; fonts/README.md)
+      - name: which slices of the code font a page downloads and which face renders it, at 390 px (tests/font_slices_check.py; fonts/README.md)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.plan.outputs.font_slices == 'true' }}
         timeout-minutes: 15
         run: tests/run-suite font_slices_check
