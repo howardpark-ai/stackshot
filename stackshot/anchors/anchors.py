@@ -374,11 +374,14 @@ def _registry_built() -> dict[str, dict[str, Any]]:
         return _lay_other_boards(_pr.apply(json.load(f).get("pages", {}) or {}))
 
 
+LAID = "agents_of_other_board"      # set on a page whose agents _lay_other_boards laid: they are the other board's record, not a list of this board's page (laid_from_other_board)
+
+
 def _lay_other_boards(reg: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """`reg` with the agents of the projects another board holds laid over their stub pages here. A page of this board that lists no agent and that no entry of this board's record points at, while another
     board's own file (`projects-own.json`, core/boards.other_projects) holds a live entry of that page key, reads that entry's agents (front or background as the entry says, surface agents marked, an agent
     whose page line is still owed left out): the stub says "moved to the other board" and the agents are on the other board's record, so a lookup that reads the page alone (the router's) found a project with
-    no agent. Nothing else of the page changes. `reg` is returned as it is when no board adds one; never raises."""
+    no agent. The page is marked (LAID); nothing else of it changes. `reg` is returned as it is when no board adds one; never raises."""
     try:
         from stackshot.core import boards as _boards
         others = [e for e in _boards.other_projects() if isinstance(e.get("agents"), dict) and e["agents"] and not e.get("retired")]
@@ -397,6 +400,7 @@ def _lay_other_boards(reg: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any
             if out is reg:
                 out = dict(reg)
             new = dict(cur)
+            new[LAID] = True
             new["agents"] = {n: str(a.get("mandate_line") or "") for n, a in got.items()}
             new["back_agents"] = {n: new["agents"][n] for n, a in got.items() if not a.get("front")}
             off = {n: str(a["surface"]) for n, a in got.items() if a.get("surface")}
@@ -824,10 +828,12 @@ def session_roles(reg: dict[str, dict[str, Any]] | None = None, live: set[str] |
     return _session_roles_body(reg, live, renames, None, ids)
 
 
-def _session_roles_body(reg: dict[str, dict[str, Any]], live: set[str] | None, renames: dict[str, str] | None, roster: Any = None, ids: dict[str, str] | None = None) -> dict[str, dict[str, Any]]:
+def _session_roles_body(reg: dict[str, dict[str, Any]], live: set[str] | None, renames: dict[str, str] | None, roster: Any = None, ids: dict[str, str] | None = None,
+                        others: tuple[dict[str, dict], bool] = ({}, True)) -> dict[str, dict[str, Any]]:
     """The body of session_roles once `reg` already carries with_pending(made=True); split out so the public function builds that once per pass (_pending_registry) and this never does it again.
     `roster` (core/roster.py Roster; file_roles hands it on): an agent it lists on its own board, by its name or an old one, takes front or back and the project from its memberships there, the same
-    order choosing among several. An agent it does not list keeps the pages' answer, with a `roster fallback: roles <agent>` line."""
+    order choosing among several. `others` (core/boards.py other_rosters) does the same for an agent of another board that `reg` offers. An agent in none of those rosters is left out, unless its claim is
+    an owed one (the record's, which the roster does not read), some other board's roster could not be read, or `roster` lists no agent of its own board at all: it then stays as `reg` offers it."""
     from stackshot.projects import projects as _prj
     ren = {str(k).casefold(): v for k, v in (renames or {}).items()}      # old names compare case-folded
     first = _cfg.page_dirs()[0] + "/"
@@ -856,18 +862,24 @@ def _session_roles_body(reg: dict[str, dict[str, Any]], live: set[str] | None, r
     if roster is not None:
         listed = {n: e for n, e in roster.entries.items() if e.board == roster.board and e.projects}
         old_names = {a: e for e in listed.values() for a in e.aliases}
+        theirs, whole = others
+        their_old = {a: e for e in theirs.values() for a in e.get("aliases") or ()}
         for n in sorted(set(best) | set(listed)):
             entry = listed.get(n) or old_names.get(n)
-            if entry is None:
-                _roster_read.fell_back("roles", n, "not-listed")
+            if entry is not None:
+                name, places = entry.name, [("front" if m.front else "back", m.project, m.id) for m in entry.projects]
+            elif (got := theirs.get(n) or their_old.get(n)) is not None:
+                name, places = n, [("front" if m["front"] else "back", m["project"], m["id"]) for m in got["projects"]]
+            else:
+                if whole and listed and n not in claims:
+                    del best[n]
                 continue
-            places = [("front" if m.front else "back", m.project, m.id) for m in entry.projects]
             rank, role, key, pid = min((ranked(r, k, reg.get(k) or {}), r, k, i) for r, k, i in places)
             if n not in best or best[n][1:] != (role, key):
                 owed_won.discard(n)                          # the page's claim was for another place
             best[n] = (rank, role, key)
             if key not in reg:
-                a = ((_pr.entries().get(pid) or {}).get("agents") or {}).get(entry.name)
+                a = ((_pr.entries().get(pid) or {}).get("agents") or {}).get(name)
                 if _kp.off_sala(a):
                     surfaces[n] = _pr.surface_of(a)
     def surface(n: str, k: str) -> str:
@@ -910,12 +922,13 @@ def keeper_pages(name: str, reg: dict[str, dict[str, Any]] | None = None) -> lis
         return []
 
 
-def file_roles(reg: dict[str, dict[str, Any]] | None = None, live: set[str] | None = None, renames: dict[str, str] | None = None, roster: Any = None, ids: dict[str, str] | None = None) -> dict[str, dict[str, Any]]:
+def file_roles(reg: dict[str, dict[str, Any]] | None = None, live: set[str] | None = None, renames: dict[str, str] | None = None, roster: Any = None, ids: dict[str, str] | None = None,
+               others: tuple[dict[str, dict], bool] = ({}, True)) -> dict[str, dict[str, Any]]:
     """session_roles() on the registry with the project record's owed agents laid in (an owed agent is a user-facing agent of its page too). `live` and `renames`: as in session_roles (sala_live's set; the fields are additive); `ids`: as in session_roles (ids_of, from the same rows).
-    `roster`: what the writer of roles.json hands in, so that the file's front, back and project are the board roster's (_session_roles_body). With none the answer is the pages'."""
+    `roster` and `others`: what the writer of roles.json hands in, so that the file's front, back and project are the board rosters' (_session_roles_body). With no `roster` the answer is the pages'."""
     from stackshot.projects import projects as _prj
     reg = _prj.with_pending(registry() if reg is None else reg, made=True)
-    return session_roles(reg, live, renames, ids) if roster is None else _session_roles_body(reg, live, renames, roster, ids)
+    return session_roles(reg, live, renames, ids) if roster is None else _session_roles_body(reg, live, renames, roster, ids, others)
 
 
 # ---------- the pilot ----------
@@ -1006,7 +1019,7 @@ def main_of(e: dict[str, Any]) -> str:
 
 # ---------- the front, lead and builder of a project, from the board roster ----------
 # A lookup that reads the live registry (its `reg` is None) asks the roster first (core/roster.py, built from this board's own record; a project the roster places on another board is not answered
-# from it). The page lists and the mandate wording answer only where the roster does not, and such a use writes a `roster fallback: <reader> <key>` line, at most once an hour each (projects/roster_read.py).
+# from it). A front lookup answers from the roster alone (roster_fronts, with its exceptions); for the builder and the lead the mandate wording answers where the roster does not, and such a use writes a `roster fallback: <reader> <key>` line, at most once an hour each (projects/roster_read.py).
 # A caller that hands in its own registry gets that registry's answer: the roster is not asked. The live registry (registry(), a LiveRegistry) is no caller's own: a front lookup handed it asks the roster
 # as one handed None does (_front_main).
 def _roster() -> Any:
@@ -1014,19 +1027,33 @@ def _roster() -> Any:
     return _pm.once("roster", _roster_read.load_roster, _roles_stamp)
 
 
-def roster_fronts(project: str, reg: dict[str, dict[str, Any]], pages: Callable[[], list[str]], reader: str, without: str = "") -> list[str]:
-    """The front agents of `project` the roster lists, sessions only and `without` (an agent leaving the map) taken out; `pages()`, the page lists' answer, where it lists none, and for a page that reads through
-    another (front_pages: a sub-page or a `hub:` line): the roster is asked for the page's own key first, then its hub's, and `pages()` answers only when both are empty (the line then names the page's key)."""
+def laid_from_other_board(project: str, reg: dict[str, dict[str, Any]]) -> bool:
+    """Does a page this project's front agents are read from (front_pages) hold agents laid over from another board's record (_lay_other_boards)? Such a project's front lookups still answer from the pages
+    where the roster here does not: the other board's record is what lists its agents."""
+    return any((reg.get(p) or {}).get(LAID) for p in front_pages(project, reg))
+
+
+def front_then(key: str, reg: dict[str, dict[str, Any]]) -> list[str]:
+    """The keys the roster is asked for after `key`'s own (roster_read.front_of's `then`): its hub's, then the rest of front_pages, so a project with a `hub:` line still answers for its sub-pages where the hub lists none."""
+    return [hub_of(key, reg), *front_pages(key, reg)]
+
+
+def roster_fronts(project: str, reg: dict[str, dict[str, Any]], pages: Callable[[], list[str]], reader: str, without: str = "", or_pages: bool = False) -> list[str]:
+    """The front agents of `project` the roster lists, sessions only and `without` (an agent leaving the map) taken out; [] where it lists none (roster_read.front_of). A page that reads through another
+    (front_pages: a sub-page or a `hub:` line) asks for its own key first, then its hub's, then its top-level page's and that page's hub (front_then; with `or_pages`, the hub's only, as the page lists then cover the rest). `pages()`, the page lists' answer, stands for no project key, for a retired project, which the roster does not
+    list, and, where the roster does not answer, for a project whose agents are another board's (laid_from_other_board). `or_pages` (the reader not moved off the page lists yet, router_live.agents_serving): `pages()` also where the roster lists none, with the `roster fallback:` line."""
     key = str(project or "").strip().strip("/")
     if not key:
         return pages()
-    if _kp.retired(key, reg):                  # a retired project is on no board of the roster: its answer is the page's, as the roster's miss gave, without the fallback line
+    if _kp.retired(key, reg):                  # a retired project is on no board of the roster: its answer is the page's
         return pages()
     hub = hub_of(key, reg) if front_pages(key, reg) != [key] else ""      # a page that reads through a hub asks the roster for its own key, then the hub's
     def load() -> Any:
         ros, gone = _roster(), without.casefold()
         return _dc.replace(ros, entries={n: e for n, e in ros.entries.items() if n.casefold() != gone}) if gone else ros
-    return _roster_read.front_with_fallback(key, pages, reader, load=load, sessions_only=True, then=hub)
+    if or_pages:
+        return _roster_read.front_with_fallback(key, pages, reader, load=load, sessions_only=True, then=hub)
+    return _roster_read.front_of(key, pages, reader, load=load, then=front_then(key, reg), other_board=laid_from_other_board(key, reg))
 
 
 def _front_main(project: str, reg: dict[str, dict[str, Any]] | None, reader: str, roots: list[str] | None = None, without: str = "") -> str:

@@ -262,7 +262,7 @@ def _raise_item(fp: str, entry: dict[str, Any]) -> str:
             else:
                 got = _front_and_rec(project)
                 if not got:
-                    print(f"caller keys: no item for {short}: {project!r} is no project with a front agent listed in {_item_read.FRONT_SRC}", file=sys.stderr, flush=True)
+                    print(f"caller keys: no item for {short}: {project!r} is no project with a front agent listed in {_item_read.FRONT_SRC_OR_PAGE}", file=sys.stderr, flush=True)
                     return ""
                 rec, front = got
                 max_lines, line_max = _description_limits()

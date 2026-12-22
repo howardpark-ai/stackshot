@@ -38,12 +38,13 @@ from stackshot.core import frontdoor_config as fc
 from stackshot.frontdoor import config as fdconf
 
 # ---- 1. the names in use and the two new boards pass
-for ok in ("main", "brain", "side", "team-high", "lab-dev", "ab", "a1", "a" + "b" * 31, "team-forge2", "box-b"):
+for ok in ("main", "brain", "barn", "team-high", "lab-dev", "ab", "a1", "a" + "b" * 31, "team-forge2", "box-b"):
     check(f"accepted: {ok!r}", bn.valid(ok) is None, bn.valid(ok))
 
 # ---- 2. every reserved word is refused in three cases, with the reserved reason
 MUST = ("items canvas mockup login api client files search closed projects runners audits boards static fonts favicon.svg manifest.webmanifest apple-touch-icon.png "
-        "for-you landed prefs routing audit frontdoor admin new infra verify hook well-known authorize token register consent auth join mcp healthz ui").split()
+        "for-you landed prefs routing audit frontdoor admin new infra verify hook well-known authorize token register consent auth join mcp healthz ui "
+        "overview machines usage lane jobs find side harness board chat s").split()
 check("the reserved set holds every word the plan names", [w for w in MUST if w not in bn.RESERVED] == [], [w for w in MUST if w not in bn.RESERVED])
 check("every reserved word is lower case", [w for w in bn.RESERVED if w != w.lower()] == [])
 for w in sorted(bn.RESERVED):
@@ -134,15 +135,15 @@ for ok in ("main", "team-high", "lab-dev"):
 check("the owner's names are howard and howardpark, nothing else", bn.OWNER_NAMES == ("howard", "howardpark") and bn.OWNER_BOARD == "main", (bn.OWNER_NAMES, bn.OWNER_BOARD))
 check("the owner's names are not in the route table's reserved set (they stay a board's address)", not set(bn.OWNER_NAMES) & bn.RESERVED)
 for nm in ("howard", "howardpark"):
-    why = bn.owner_refusal(nm, "side")
+    why = bn.owner_refusal(nm, "barn")
     check(f"{nm!r} is refused for another board with the reserved-for-the-first-board text", bool(why) and "reserved for the first board" in why, why)
     check(f"{nm!r} is refused for a board named like it", bn.owner_refusal(nm, nm.lower()) is not None)
     check(f"{nm!r} stays a usable address in form (the first board keeps it)", bn.valid(nm) is None and bn.owner_refusal(nm, "main") is None, bn.valid(nm))
-for nm in ("howard-2", "howardpar", "howards", "side", "main"):
-    check(f"{nm!r} is not an owner's name", bn.owner_refusal(nm, "side") is None, bn.owner_refusal(nm, "side"))
+for nm in ("howard-2", "howardpar", "howards", "barn", "main"):
+    check(f"{nm!r} is not an owner's name", bn.owner_refusal(nm, "barn") is None, bn.owner_refusal(nm, "barn"))
 check("the first board at howard also opens under howardpark", bn.aliases("howard", "main") == ("howardpark",), bn.aliases("howard", "main"))
 check("the first board at howardpark also opens under howard", bn.aliases("howardpark", "main") == ("howard",))
-check("another board at howard has no alias", bn.aliases("howard", "side") == ())
+check("another board at howard has no alias", bn.aliases("howard", "barn") == ())
 check("the first board at another address has no alias", bn.aliases("pat", "main") == ())
 
 import asyncio
@@ -161,7 +162,7 @@ def call(wrapper, path):
     seen.clear(); asyncio.run(wrapper(scope, receive, send))
     return status[0], list(seen)
 first = webapp.BoardAddress(inner, "/howard", bn.aliases("howard", "main"))
-other = webapp.BoardAddress(inner, "/howard", bn.aliases("howard", "side"))
+other = webapp.BoardAddress(inner, "/howard", bn.aliases("howard", "barn"))
 check("the first board answers /howard/ items", call(first, "/howard/items/1") == (200, ["/items/1"]), call(first, "/howard/items/1"))
 check("the first board answers the same page at /howardpark/", call(first, "/howardpark/items/1") == (200, ["/items/1"]), call(first, "/howardpark/items/1"))
 check("the first board answers its home at /howardpark/", call(first, "/howardpark/") == (200, ["/"]), call(first, "/howardpark/"))
@@ -169,17 +170,17 @@ check("an unknown name is still not found", call(first, "/nobody/items/1") == (4
 check("a tricked alias is not found", call(first, "/howardpark/../items/1")[0] == 404 and call(first, "/Howardpark/items/1")[0] == 404 and call(first, "//howardpark/items/1")[0] == 404)
 check("a machine route under the alias is not found", call(first, "/howardpark/mcp")[0] == 404, call(first, "/howardpark/mcp"))
 check("any other board does not open at howardpark", call(other, "/howardpark/items/1") == (404, []), call(other, "/howardpark/items/1"))
-check("a board with no alias does not open at a name that is not its own", call(webapp.BoardAddress(inner, "/side"), "/howardpark/items/1") == (404, []))
+check("a board with no alias does not open at a name that is not its own", call(webapp.BoardAddress(inner, "/barn"), "/howardpark/items/1") == (404, []))
 
 # ---- 8. a board's aliases (`[board] aliases`): read where the name is read, redirected as an address, accepted as a call's `board`, never written
 from stackshot.github import ghsync as gh
 from stackshot.model import model_guards as mg
 from stackshot.web.tools import get as get_tool
 from stackshot.core import board_addresses as ba
-held = {"side": "the board 'side'"}
+held = {"barn": "the board 'barn'"}
 ok, why = bn.alias_problems(["ac", "a2"], "acme", held)
 check("aliases: two good aliases stand with no line", ok == ("ac", "a2") and why == [], (ok, why))
-for bad, word in (("items", "reserved"), ("acme", "own name"), ("side", "side"), ("A", "not allowed"), ("a", "not allowed"), ("1ab", "not allowed"), ("x" * 33, "not allowed"), (7, "text")):
+for bad, word in (("items", "reserved"), ("acme", "own name"), ("barn", "barn"), ("A", "not allowed"), ("a", "not allowed"), ("1ab", "not allowed"), ("x" * 33, "not allowed"), (7, "text")):
     ok, why = bn.alias_problems([bad], "acme", held)
     check(f"aliases: {bad!r} is refused with its reason", ok == () and len(why) == 1 and word in why[0], (ok, why))
 ok, why = bn.alias_problems(["ac", "ac"], "acme", held)
@@ -230,7 +231,7 @@ try:
     check("alias: the own address is served as ever", redirect(acme, "/acme/items/7") == (200, None, ["/items/7"]), redirect(acme, "/acme/items/7"))
     check("alias: a machine route and a tricked path under the alias are not found", redirect(acme, "/ac/mcp")[0] == 404 and redirect(acme, "/ac/../items/7")[0] == 404 and redirect(acme, "//ac/items/7")[0] == 404 and redirect(acme, "/AC/items/7")[0] == 404)
     check("alias: a name that is neither the name nor an alias keeps its answer (not found)", redirect(acme, "/zed/items/7")[0] == 404 and redirect(acme, "/ac2/items/7")[0] == 404)
-    with_aliases("acme", ["items", "side-b", "ac"]); _cfg.CFG["board"]["aliases"] = ["items", "ac"]
+    with_aliases("acme", ["items", "barn-b", "ac"]); _cfg.CFG["board"]["aliases"] = ["items", "ac"]
     check("alias: a reserved word in the list is no alias, the others stand, and the notes say why", bn.aliases_of("acme") == ("ac",) and any("reserved" in n for n in bn.alias_notes()), bn.alias_notes())
     check("alias: the config notes (start, reload) carry the same line, and the front door's own_boards is the core one", any("reserved" in n for n in _cfg.notes()) and fdconf.own_boards is fc.own_boards)
     with_aliases("acme", ["acme", "ac"])
@@ -241,20 +242,20 @@ try:
     check("alias: a board with no name has no alias, so no id reads it", bn.id_names() == ("board",) and bn.canonical("ac") == "ac" and gh.norm("ac#7") == "")
 
     # another board's name in the list: held names are the config's backends and their addresses
-    with_aliases("acme", ["side", "ac"])
-    _cfg.CFG["frontdoor"] = door_cfg("main", "side")["frontdoor"]
-    check("alias: another board's name (a front door backend of the config) is no alias", bn.aliases_of("acme") == ("ac",) and any("side" in n for n in bn.alias_notes()), bn.alias_notes())
+    with_aliases("acme", ["barn", "ac"])
+    _cfg.CFG["frontdoor"] = door_cfg("main", "barn")["frontdoor"]
+    check("alias: another board's name (a front door backend of the config) is no alias", bn.aliases_of("acme") == ("ac",) and any("barn" in n for n in bn.alias_notes()), bn.alias_notes())
     del _cfg.CFG["frontdoor"]
 
     # the front door's `board` argument: an alias of this machine's own board names it
     from stackshot.frontdoor import provider as fdprov
     port = int(_cfg.get("server", "port"))
-    dcfg = door_cfg("main", "side"); be = dcfg["frontdoor"]["backends"]; be[0]["url"] = f"http://127.0.0.1:{port}/mcp"; be[0]["address"] = "acme"; be[1]["url"] = "http://127.0.0.1:1/mcp"
+    dcfg = door_cfg("main", "barn"); be = dcfg["frontdoor"]["backends"]; be[0]["url"] = f"http://127.0.0.1:{port}/mcp"; be[0]["address"] = "acme"; be[1]["url"] = "http://127.0.0.1:1/mcp"
     with_aliases("", ["ac"])      # the front door's own config carries no path prefix: the alias belongs to the one board of this machine
     door = fdprov.Door(fc.parse(dcfg)[0])
-    ids = ["main", "side"]
+    ids = ["main", "barn"]
     check("alias: the front door's board argument takes the name, the id and the alias", door.pick(ids, "acme") == "main" and door.pick(ids, "main") == "main" and door.pick(ids, "ac") == "main" and door.pick(ids, "AC") == "main", [door.pick(ids, x) for x in ("acme", "main", "ac", "AC")])
-    check("alias: the front door's board argument keeps today's answer for any other name", door.pick(ids, "side") == "side" and door.pick(ids, "zed") is None and door.pick(ids, "ac2") is None)
+    check("alias: the front door's board argument keeps today's answer for any other name", door.pick(ids, "barn") == "barn" and door.pick(ids, "zed") is None and door.pick(ids, "ac2") is None)
     with_aliases("", None)
     check("alias: with no alias set the argument 'ac' names no board", door.pick(ids, "ac") is None)
 finally:

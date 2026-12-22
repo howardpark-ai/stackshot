@@ -67,8 +67,8 @@ Covers:
 
     M = files.Member
     FILE = {
-        "alice@example.test": ["main", "side"],
-        "bob": ["side"],
+        "alice@example.test": ["main", "barn"],
+        "bob": ["barn"],
         "Pat": {"boards": ["main"], "aliases": ["PJ", " PJ ", "", "H"], "emails": ["Pat@Example.Test", "pat@example.test", "pat2@example.test"]},
         "dave@example.test": {"boards": ["main", 5, " "], "aliases": "no"},
         "eve@example.test": "main",
@@ -77,8 +77,8 @@ Covers:
     }
     p = write(FILE)
     recs = files.read_member_records(p)
-    check("records: an address key with a list is that one address", recs["alice@example.test"] == M(("main", "side"), (), ("alice@example.test",)), recs.get("alice@example.test"))
-    check("records: a key with a list is the address as written, whether or not it looks like one (the older form reads as before)", recs["bob"] == M(("side",), (), ("bob",)), recs.get("bob"))
+    check("records: an address key with a list is that one address", recs["alice@example.test"] == M(("main", "barn"), (), ("alice@example.test",)), recs.get("alice@example.test"))
+    check("records: a key with a list is the address as written, whether or not it looks like one (the older form reads as before)", recs["bob"] == M(("barn",), (), ("bob",)), recs.get("bob"))
     check("records: an object gives its boards, its aliases (trimmed, deduplicated, no empty one) and its addresses (lower case, deduplicated), replacing the key as the address",
           recs["Pat"] == M(("main",), ("PJ", "H"), ("pat@example.test", "pat2@example.test")), recs.get("Pat"))
     check("records: an object with an address key and no emails keeps the key as its address; a boards list drops what is no name; aliases that are no list are none",
@@ -86,7 +86,7 @@ Covers:
     check("records: a value that is neither a list nor an object is a member of nothing; so is a boards that is no list", recs["eve@example.test"].boards == () and recs["frank@example.test"].boards == (), recs)
     check("records: an empty key is left out", "" not in recs and list(recs) == ["alice@example.test", "bob", "Pat", "dave@example.test", "eve@example.test", "frank@example.test"], list(recs))
     check("records: the older reader answers the list form as it did and reads an object's boards",
-          files.read_members(p) == {"alice@example.test": ["main", "side"], "bob": ["side"], "Pat": ["main"], "dave@example.test": ["main"], "eve@example.test": [], "frank@example.test": []}, files.read_members(p))
+          files.read_members(p) == {"alice@example.test": ["main", "barn"], "bob": ["barn"], "Pat": ["main"], "dave@example.test": ["main"], "eve@example.test": [], "frank@example.test": []}, files.read_members(p))
     for label, text in (("not JSON", "{nope"), ("a list", "[1]"), ("a string", '"x"')):
         try:
             files.read_member_records(write(text)); ok = False
@@ -118,7 +118,7 @@ Covers:
     check("unique: an address that is another member's key is dropped from the first, even though the key comes later", r["ann"].emails == ("ann@x.test",) and r["bo@x.test"].emails == ("bo@x.test",) and files.member_of_address(r, "bo@x.test") == "bo@x.test" and len(said) == 1, (r, said))
     r, said = read({"ann": {"boards": ["main"], "emails": ["bo", "ann@x.test"]}, "bo": ["main"]})
     check("unique: an entry of emails with no @ is not read, and told", r["ann"].emails == ("ann@x.test",) and any("no @" in n for n in said), (r, said))
-    r, said = read({"ann": {"boards": ["side"], "aliases": ["Boss"], "emails": ["shared@x.test"]}, "cat": {"boards": ["main"], "aliases": ["boss", "kitty"], "emails": ["Shared@x.test", "cat@x.test"]}})
+    r, said = read({"ann": {"boards": ["barn"], "aliases": ["Boss"], "emails": ["shared@x.test"]}, "cat": {"boards": ["main"], "aliases": ["boss", "kitty"], "emails": ["Shared@x.test", "cat@x.test"]}})
     check("unique: an alias and an address an earlier member has (on any board) are dropped from the later one, in any case", r["cat"].aliases == ("kitty",) and r["cat"].emails == ("cat@x.test",) and r["ann"].emails == ("shared@x.test",) and len(said) == 2, (r, said))
     r, said = read({"Pat": {"boards": ["main"], "emails": ["p1@x.test"]}, "pat": {"boards": ["main"], "emails": ["p2@x.test"]}})
     check("unique: of two keys that differ only in case only the first is a member, so the second's address finds nobody", list(r) == ["Pat"] and files.member_of_address(r, "p2@x.test") == "" and len(said) == 1, (r, said))
@@ -137,7 +137,7 @@ Covers:
     check("fold: an alias an earlier member has but for its spacing is dropped from the later one", r["ann"].aliases == ("Jo Ann",) and r["cat"].aliases == ("kitty",) and len(said) == 1, (r, said))
     for label, first, second in (("repeated spaces and case", "Bob Lee", "bob  lee"), ("a sharp s spelled ss", SHARP, SS), ("surrounding spaces", "Bob Lee", " Bob Lee "),
                                  ("surrounding spaces and case on an address", "a@x.test", " A@X.test ")):
-        r, said = read({first: ["main"], second: ["side"]})
+        r, said = read({first: ["main"], second: ["barn"]})
         check(f"fold: two keys that differ only in {label} are one member, the first, with its boards alone", list(r) == [first] and r[first].boards == ("main",) and len(dropped(said)) == 1 and "only the first is a member" in dropped(said)[0], (r, said))
     street = "stra" + chr(223) + "e@x.test"
     r, said = read({street: ["main"], "strasse@x.test": ["main"]})
@@ -196,14 +196,14 @@ Covers:
     check("people: the board's members in the file's order, each with aliases and addresses",
           people == (("alice@example.test", (), ("alice@example.test",)), ("Pat", ("PJ", "H"), ("pat@example.test", "pat2@example.test")), ("dave@example.test", (), ("dave@example.test",))), people)
     check("people: members() is the names of people()", dmem.members(table(p)) == tuple(n for n, _a, _e in people))
-    check("people: another board reads the same file for itself", [n for n, _a, _e in dmem.people(table(p, "side"))] == ["alice@example.test", "bob"])
+    check("people: another board reads the same file for itself", [n for n, _a, _e in dmem.people(table(p, "barn"))] == ["alice@example.test", "bob"])
     check("people: a board that does not read its members from a front door is None", dmem.people(cfgd("[auth]\nmode = 'off'\n")) is None and dmem.members(cfgd("[auth]\nmode = 'off'\n")) is None)
     check("people: a file that cannot be read lists nobody", dmem.people(table(os.path.join(T, "none.json"))) == ())
     p_case = write({"Alice@x.test": ["main"], "alice@x.test": ["main"], "zed": ["main"]})
     check("people: two keys that differ only in case are one member, the first", [n for n, _a, _e in dmem.people(table(p_case))] == ["Alice@x.test", "zed"])
 
     # ---- the board's log says what was dropped
-    p_log = write({"ann": {"boards": ["main"], "aliases": ["Cat", ""], "emails": ["a@x.test", "nope"]}, "cat": ["main"], "CAT": ["side"]})
+    p_log = write({"ann": {"boards": ["main"], "aliases": ["Cat", ""], "emails": ["a@x.test", "nope"]}, "cat": ["main"], "CAT": ["barn"]})
     dlog._told.clear()
     err = io.StringIO()
     with contextlib.redirect_stderr(err):
@@ -344,7 +344,7 @@ Covers:
         plain = write("{}")
         unusable = [("not valid JSON", write("{broken")), ("an empty file", write("")), ("a JSON list", write("[]")), ("an empty object", write("{}")), ("a folder", folder),
                     ("a link to nothing", link), ("a path through a file", os.path.join(plain, "members.json")), ("a path through a link that loops", os.path.join(loop, "members.json")),
-                    ("members of another board only", write({"Robin": ["side"]}))]
+                    ("members of another board only", write({"Robin": ["barn"]}))]
         if os.geteuid() != 0:
             shut = write({"Robin": ["main"]}); os.chmod(shut, 0)
             hidden = os.path.join(T, "shut-folder"); os.mkdir(hidden); os.chmod(hidden, 0); locked.append(hidden)

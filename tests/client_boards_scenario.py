@@ -12,7 +12,7 @@ Covers:
   * the call carries the board's own address and token (get, `get answer`, message, post question), never the other board's, and neither $STACKSHOT_URL nor $STACKSHOT_CLIENT_PASS to another board; no token is printed;
   * a value that reads like the flag stays a value; s#N, capitals in an id or a board name, the flag with an own-board id, and a board that is down while an sN is probed;
   * a project held by another board: a post that names its project (`--project`, job-failed's fourth word, project-agent's first) and a message to a page key (projects/<slug>; a session's name asks no roster) goes to that board when no `--board` says otherwise; `--board` wins; a roster that is not reached, does not list the project or names a board this machine does not have leaves the call on the own board, with one `roster fallback: client <project>` line;
-  * `post job-gap open ... --repo R [--project P]`: the project, when given, picks the board as for any post (the body carries no project); with none the call stays on the own board; `post job-gap clear` that closes nothing on the own board is tried on each other board of this machine like `job-ok`, prints the ids closed there, and exits 0; `--board` makes either call go to that board only;
+  * `post job-gap open ... --repo R [--project P]`: the project, when given, picks the board as for any post (the body carries no project); with none the call stays on the own board; `post job-gap clear` that closes nothing on the own board is tried on each other board of this machine like `job-ok`, prints the ids closed there, and exits 0; a `job-ok` or a clear that closed nothing anywhere while another board is not reached or answers an error exits 1; `--board` makes either call go to that board only;
   * `post anchor-add -`: the JSON's project picks the board as for any post (the body goes unchanged); `--board` wins; a project the roster does not list, or a roster that is down, keeps the own board; `post question-close --request-id T` that answers "no question for that token" on the own board is tried on each other board (the first that knows the token answers); a closed or an already-closed answer, an error and `--board` stop at the board asked, and an error of another board is said on stderr and never fails the call;
   * a 400 or 404 names the board the call went to and the flag, and a library call (no command line) gets the server's text as it was.
 
@@ -54,6 +54,8 @@ calls: list[dict] = []
 roster_calls: list[dict] = []     # the reads of `get roster` a call makes to find a project's board: kept apart, so `calls` stays the call the command is about
 QCLOSE: dict[str, tuple] = {}     # what a question-close answers, by the host it is sent to: (status, document); a host not in it knows no such token
 CLEARED: dict[str, list] = {}   # the ids a job-gap clear closes, by the host it is sent to
+BROKEN: dict[str, int] = {}     # the hosts that fail a job-ok or a job-gap call: the status they answer, 0 = not reached
+UP: set[str] = set()     # down.invalid (the board zz-down) is not reached unless it is in here
 ROSTER = {"mode": "ok", "doc": {}, "only": ""}     # what the own board's roster read answers: ok (doc), down (not reached) or 503
 printed: list[str] = []      # everything the commands wrote, for the check that no token is among it
 
@@ -77,7 +79,7 @@ def fake_urlopen(req, timeout=0):
         if ROSTER["mode"] == "503": raise urllib.error.HTTPError(req.full_url, 503, "x", {}, io.BytesIO(b"the roster is not readable"))
         return _Resp(200, json.dumps(ROSTER["doc"]))
     calls.append({"host": u.hostname, "path": u.path, "key": key, "auth": hdr.get("authorization", ""), "body": body, "timeout": timeout})
-    if u.hostname == "down.invalid": raise urllib.error.URLError("connection refused")
+    if u.hostname == "down.invalid" and u.hostname not in UP: raise urllib.error.URLError("connection refused")
     kn = key.lower()
     if re.fullmatch(r"[a-z]#[0-9]+", kn): kn = kn.replace("#", "")      # the server reads any case, and s#5 as s5
     if u.path in ("/client/item-record", "/client/answer"):
@@ -85,6 +87,11 @@ def fake_urlopen(req, timeout=0):
         raise urllib.error.HTTPError(req.full_url, 404 if kn.startswith(("board#", "s", "g")) else 400, "x", {}, io.BytesIO((f"no item {key}" if key.startswith(("board#", "s", "g")) else "bad item id").encode()))
     if u.path == "/client/message": return _Resp(200, json.dumps({"result": "delivered"}))
     if u.path == "/client/question": return _Resp(200, json.dumps({"item": I("x", "1")}))
+    if u.path in ("/client/job-ok", "/client/job-gap") and u.hostname in BROKEN:
+        st = BROKEN[u.hostname]
+        if not st: raise urllib.error.URLError("connection refused")
+        raise urllib.error.HTTPError(req.full_url, st, "x", {}, io.BytesIO(json.dumps({"error": f"refused with {st}"}).encode()))
+    if u.path == "/client/job-ok": return _Resp(200, json.dumps({"unit": body["unit"], "host": body["host"], "closed": CLEARED.get(u.hostname, []), "note": ""}))
     if u.path == "/client/job-gap":
         if body and body.get("action") == "clear": return _Resp(200, json.dumps({"timer": body["timer"], "code": body["code"], "cleared": CLEARED.get(u.hostname, []), "note": ""}))
         return _Resp(200, json.dumps({"item": I("x", "3"), "timer": body["timer"], "code": body["code"]}))
@@ -353,6 +360,7 @@ check("job-gap open: an explicit --board wins over the project's board", rc == 0
 rc, out, err, c = run(*GAP, "--project", "projects/own", "--detail", "d", "--sender", "tester")
 check("job-gap open --project of an own-board project stays on the own board; detail and sender still go", rc == 0 and went(c, "main.invalid", MAIN_TOK) and c[0]["body"].get("detail") == "d" and c[0]["body"].get("sender") == "tester", (rc, c, err))
 CLR = ("post", "job-gap", "clear", "unit.timer", "no-lane")
+UP.add("down.invalid")     # every board that can be called answers, until the cases below say otherwise
 CLEARED.clear(); CLEARED["dev.invalid"] = [I("beta", "41")]
 rc, out, err, c = run(*CLR)
 check("job-gap clear that closes nothing on the own board is sent to beta too and prints the ids beta closed", rc == 0 and out.split() == [I("beta", "41")] and [x["host"] for x in c[:2]] == ["main.invalid", "dev.invalid"] and went(c[1:2], "dev.invalid", DEV_TOK), (rc, out, c, err))
@@ -368,6 +376,27 @@ rc, out, err, c = run(*CLR, "--board", "alpha")
 check("job-gap clear with --board alpha is that board only", rc == 0 and not out.strip() and len(c) == 1 and c[0]["host"] == "main.invalid", (rc, out, c))
 rc, out, err, c = run(*CLR, "--board", "beta")
 check("job-gap clear with --board beta is that board only", rc == 0 and out.split() == [I("beta", "41")] and len(c) == 1 and went(c, "dev.invalid", DEV_TOK), (rc, out, c))
+# ---- a job-gap clear or a job-ok that closed nothing anywhere while a board could not be asked fails, so the caller sends it again
+OK = ("job-ok", "nightly.service", "box1", "2026-11-23T02:15:00Z")
+for what, argv in (("job-gap clear", CLR), ("job-ok", OK)):
+    for st, word in ((0, "[0]"), (500, "[500]"), (403, "[403]")):
+        CLEARED.clear(); BROKEN.clear(); BROKEN["dev.invalid"] = st
+        rc, out, err, c = run(*argv)
+        check(f"{what} that closed nothing while beta answers {st} exits 1, naming the board and why", rc == 1 and not out.strip() and f"not {'cleared' if what == 'job-gap clear' else 'sent'} {word} board beta: " in err, (rc, out, err))
+    CLEARED["main.invalid"] = [I("alpha", "7")]
+    rc, out, err, c = run(*argv)
+    check(f"{what} that the own board closes does not ask the failing board and exits 0", rc == 0 and out.split() == [I("alpha", "7")] and len(c) == 1, (rc, out, c, err))
+    CLEARED.clear(); BROKEN.clear(); BROKEN["main.invalid"] = 503; BROKEN["dev.invalid"] = 500
+    rc, out, err, c = run(*argv)
+    check(f"{what} that the own board and beta both fail exits 1 with the own board's status", rc == 1 and "[503] refused with 503" in err, (rc, err))
+    BROKEN.clear()
+    rc, out, err, c = run(*argv)
+    check(f"{what} that closed nothing while every board answers 200 exits 0", rc == 0 and not out.strip(), (rc, out, err))
+UP.clear()
+CLEARED["dev.invalid"] = [I("beta", "41")]
+for what, argv in (("job-gap clear", CLR), ("job-ok", OK)):
+    rc, out, err, c = run(*argv)
+    check(f"{what} that beta closes while another board is down exits 0 with beta's ids", rc == 0 and out.split() == [I("beta", "41")] and "board zz-down [0]" in err, (rc, out, err))
 CLEARED.clear(); ROSTER["doc"] = {}
 
 # ---- anchor-add follows the JSON's project; question-close that found no token on the own board is tried on the other boards; --board wins

@@ -48,7 +48,7 @@ def _one_line(text: Any, limit: int = MANDATE_MAX) -> str:
 
 def fronts(project: str, reg: dict[str, dict[str, Any]] | None = None) -> dict[str, str]:
     """The user-facing agents of an item's project → {name: mandate line, one line}. With `reg` None they are the roster's (anchors.roster_fronts), plus the agents only the project record holds (their
-    page line still owed, projects.with_pending). Where the roster does not answer, and for a caller that hands in its own registry: the `agents:` entries outside `background:` of the project's page, of its
+    page line still owed, projects.with_pending). A project the roster lists no front agent for has none. For a retired project, which the roster does not list, and for a caller that hands in its own registry: the `agents:` entries outside `background:` of the project's page, of its
     top-level page and of its hub, as item_read._hub_sessions reads them, and those record-only agents. {} when the project names none."""
     from stackshot.projects import projects as _prj
     live = reg is None

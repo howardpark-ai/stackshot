@@ -9,9 +9,10 @@ own tables are laid over it key by key (the file wins; a list or an array of tab
 refused, and so is a base that is missing or not TOML (IncludeError, never a silent skip). A relative path is taken from the folder of the including file. signature() and the
 reload unit cover the base too, so an edit of the base alone reloads. Secrets stay in the file's own tables.
 
-The tables of INSTANCE_TABLES (the sala app's and the sessions relay's) are settings of the instance, not of a board: they are written once, in the instance config
-(INSTANCE_CONFIG, the main board's file), and every other board of the instance reads them from there; a copy in its own file is not read. A board is one of the instance's when
-it reads its members from the same front door members file as the instance config. signature() covers the instance config for a board behind a front door.
+The tables of INSTANCE_TABLES and the single keys of INSTANCE_KEYS are settings of the server, not of one board: they are written once, in the instance config
+(INSTANCE_CONFIG, the main board's file), and every other board of the instance reads them from there; a copy in its own file is not read, and board-create writes none.
+A board is one of the instance's when it reads its members from the same front door members file as the instance config. signature() covers the instance config for a
+board behind a front door.
 
     from stackshot.core.config import CFG, get, path, state, secrets
     get("instance", "title")            → "stackshot"
@@ -88,12 +89,19 @@ def _stat(p: Path) -> tuple | None:
 
 
 INSTANCE_CONFIG = "~/.config/stackshot/stackshot.toml"      # the instance config: the main board's own file
-INSTANCE_TABLES = ("sessions_proxy", "sala_app")           # read from the instance config on every board of the instance, never from another board's file
-
+INSTANCE_TABLES = (                                        # read from the instance config on every board of the instance, never from another board's file
+    "sessions_proxy", "sala_app",
+    "agents_box",            # the box this server's agents run on
+    "hosts",                 # how a `host:<role>` word is looked up, which the values here may be written as
+    "registry_database",     # the one database that holds the members and the board addresses
+    "said",                  # where transcripts are, and how the fleet tool marks the text it types
+    "consent",               # the days from which the consent rules apply
+)
+INSTANCE_KEYS = (("ui", "locale_dir"), ("router", "command"))      # the same rule for one key of a table whose other keys are the board's own: the language files, the signed-in model call
 
 class Loaded(dict):
     """A parsed config. On a board of the instance that is not the main one, `instance` is the instance config as read with it (None on the main board and on a board of
-    its own) and `ignored` names the INSTANCE_TABLES the board's own file held, which were not read."""
+    its own) and `ignored` names what the board's own file held of INSTANCE_TABLES (`table`) and INSTANCE_KEYS (`table.key`), which was not read."""
     instance: dict | None = None
     ignored: tuple[str, ...] = ()
 
@@ -162,7 +170,7 @@ def read(p: Path = PATH) -> Loaded:
     """The file `p` as the instance reads it before the defaults of board_defaults: its own tables laid over the base named by its top-level `include = "<path>"`
     (the board file wins key by key; a list or an array of tables is replaced whole; a relative path is taken from the folder of `p`). One level only. Raises IncludeError
     (a ValueError) for a base that is missing, unreadable or no TOML, a value that is no non-empty string, or an `include` inside the base; the key itself is not in the result.
-    When `p` is a board of the instance other than the main one, the INSTANCE_TABLES of the result are the instance config's (see Loaded); a board behind a front door
+    When `p` is a board of the instance other than the main one, the INSTANCE_TABLES and INSTANCE_KEYS of the result are the instance config's (see Loaded); a board behind a front door
     whose instance config cannot be read raises IncludeError."""
     out = Loaded(_read_file(p))
     door, ip = _members_file(out), _other_instance_file(p)
@@ -175,13 +183,21 @@ def read(p: Path = PATH) -> Loaded:
     if _members_file(main) != door:
         return out
     out.instance = main
-    out.ignored = tuple(t for t in INSTANCE_TABLES if t in out)
+    own = [t for t in INSTANCE_TABLES if out.get(t) not in (None, {})]
+    own += [f"{t}.{k}" for t, k in INSTANCE_KEYS if isinstance(out.get(t), dict) and k in out[t]]
+    out.ignored = tuple(own)
     for t in INSTANCE_TABLES:
         out.pop(t, None)
         if t in main:
             out[t] = main[t]
+    for t, k in INSTANCE_KEYS:
+        mine, theirs = out.get(t, {}), main.get(t, {})
+        if not isinstance(mine, dict) or not isinstance(theirs, dict):
+            continue
+        mine.pop(k, None)
+        if k in theirs:
+            out.setdefault(t, {})[k] = theirs[k]
     return out
-
 
 def signature(p: Path | None = None) -> tuple | None:
     """What identifies the config's content on disk: the resolved path and the device, inode, size and mtime of the file the path leads to (os.stat follows a link,
@@ -765,6 +781,11 @@ def _server_host_decision(cfg: dict[str, Any] | None = None) -> tuple[str, str]:
     if not h and server_box(cfg) is False:
         return "box_false", h
     return "", h
+
+
+def server_elsewhere(cfg: dict[str, Any] | None = None) -> bool:
+    """[release] deploy_ssh names another machine than this one. No host named, or a host word with no answer now, is not another machine."""
+    return _server_host_decision(cfg)[0] == "other"
 
 
 def server_host_refusal(cfg: dict[str, Any] | None = None) -> str:
@@ -1747,8 +1768,10 @@ if __name__ == "__main__":
         sys.exit(0)
     if a == ["check"]:                # a removed mode in the file already stopped the import above with its line; here: nothing to say
         sys.exit(0)
-    if a == ["server-box"]:           # [server] box as server_box() reads it: true, false, or nothing when unset or not a boolean (the SessionStart hook asks)
-        v = server_box(); print("" if v is None else "true" if v else "false"); sys.exit(0)
+    if a == ["server-box"]:           # [server] box as server_box() reads it: true, false, or nothing when unset or not a boolean (the SessionStart hook asks); unset with deploy_ssh naming another machine prints false too
+        v = server_box()
+        if v is None and server_elsewhere(): v = False
+        print("" if v is None else "true" if v else "false"); sys.exit(0)
     if len(a) < 2 or a[0] not in ("get", "path", "state", "secrets"):
         sys.exit("usage: config.py get a.b.c | path a.b | state <parts…> | secrets <parts…> | server-box | file | files | check")
     if a[0] == "get":

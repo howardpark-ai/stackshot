@@ -61,7 +61,7 @@ def setup(part):
         return str(p)
     paths = {"secret": secret("door.key", "door-secret-0123456789abcdef"), "members": str(T / "members.json")}
     if part == "on":
-        (T / "members.json").write_text(json.dumps({"alice@example.test": ["main", "side"], "bob@example.test": ["side"], "carol@example.test": ["main"]}))
+        (T / "members.json").write_text(json.dumps({"alice@example.test": ["main", "barn"], "bob@example.test": ["barn"], "carol@example.test": ["main"]}))
         toml += (f'\n[behind_frontdoor]\nidentity_secret_file = "{paths["secret"]}"\nidentity_max_age_seconds = 120\n'
                  f'members_file = "{paths["members"]}"\nboard_name = "main"\n')
     if part == "verify":
@@ -271,9 +271,9 @@ def part_on():
     check("members: the list of the board is the front door's: names and sign-in addresses are the identities", [(p.name, p.emails) for p in mem.members()] == [(ALICE, (ALICE,)), (CAROL, (CAROL,))], mem.members())
     check("members: person_of_email finds a listed member and nobody else", mem.person_of_email(ALICE) and mem.person_of_email(CAROL) and mem.person_of_email(BOB) is None and mem.person_of_email(DAVE) is None and mem.person_of_email("") is None)
     check("members: first() is the file's first member, emails() every address", mem.first().name == ALICE and mem.emails() == [ALICE, CAROL])
-    other_board = f'[behind_frontdoor]\nmembers_file = "{paths["members"]}"\nboard_name = "side"\n'
+    other_board = f'[behind_frontdoor]\nmembers_file = "{paths["members"]}"\nboard_name = "barn"\n'
     check("members: another board's name reads the same file for itself (member -> boards, read for one board)", listed(other_board) == (ALICE, BOB), listed(other_board))
-    check("members: a backend name the file does not know has no members", listed(other_board.replace('"side"', '"nope"')) == ())
+    check("members: a backend name the file does not know has no members", listed(other_board.replace('"barn"', '"nope"')) == ())
     check("members: the old list is set aside (a board with [[members]] and the front door's list has the door's)",
           [p.name for p in mem.build(cfgd(other_board + '[[members]]\nname = "Pat"\nemails = ["pat@example.test"]\n'))] == [ALICE, BOB])
     check("members: a board with no members_file keeps its own list exactly (the old keys here)",
@@ -303,7 +303,7 @@ def part_on():
     # the same modified time put back is told by the change time alone
     old_t = time.time() - 600
     def aged(text): mfile.write_text(text); os.utime(mfile, (old_t, old_t))
-    S1 = json.dumps({"alice@example.test": ["main"], "bob@example.test": ["main"]}); S2 = json.dumps({"alice@example.test": ["main"], "bob@example.test": ["side"]}); assert len(S1) == len(S2)
+    S1 = json.dumps({"alice@example.test": ["main"], "bob@example.test": ["main"]}); S2 = json.dumps({"alice@example.test": ["main"], "bob@example.test": ["barn"]}); assert len(S1) == len(S2)
     dmem._cache.clear(); aged(S1)
     r1 = list(dmem.members() or ()); kept = [c[1] for c in dmem._cache.values()]
     check("members: a file older than the racy window is read, and kept in the cache", r1 == [ALICE, BOB] and kept == [True], (r1, kept))
@@ -313,7 +313,7 @@ def part_on():
     time.sleep(0.05); aged(S1); r3 = list(dmem.members() or ())
     check("members: and added back, the member is there at the next call", r3 == [ALICE, BOB], r3)
     dmem._cache.clear()
-    for label, body in (("an empty file", ""), ("a file that is no JSON", "{not json"), ("a JSON list", '["alice@example.test"]'), ("a file that lists nobody for the board", '{"alice@example.test": ["side"]}')):
+    for label, body in (("an empty file", ""), ("a file that is no JSON", "{not json"), ("a JSON list", '["alice@example.test"]'), ("a file that lists nobody for the board", '{"alice@example.test": ["barn"]}')):
         mfile.write_text(body)
         check(f"members: {label} leaves nobody (the placeholder, which no address matches), never everybody",
               mem.person_of_email(ALICE) is None and mem.person_of_email(BOB) is None and mem.members()[0].placeholder and mem.emails() == [], (mem.members(), body))
@@ -324,11 +324,11 @@ def part_on():
     (T / "members.moved").rename(mfile)
     mfile.write_text("{}")
     check("sign-in start: a board that reads its members from a front door starts with auth on although the file lists nobody yet (the portal identity is empty then)", auth_start(oauth) == "started", auth_start(oauth))
-    mfile.write_text(json.dumps({"alice@example.test": ["main", "side"], "bob@example.test": ["side"], "carol@example.test": ["main"]}))
+    mfile.write_text(json.dumps({"alice@example.test": ["main", "barn"], "bob@example.test": ["barn"], "carol@example.test": ["main"]}))
     check("members: the file back as it was, the board's members are back", mem.emails() == [ALICE, CAROL])
     mfile.write_text(json.dumps({"x" * 70000: ["main"]}))
     check("members: a file over 64 KiB is not used (nobody)", mem.person_of_email(ALICE) is None)
-    mfile.write_text(json.dumps({"alice@example.test": ["main", "side"], "bob@example.test": ["side"], "carol@example.test": ["main"]}))
+    mfile.write_text(json.dumps({"alice@example.test": ["main", "barn"], "bob@example.test": ["barn"], "carol@example.test": ["main"]}))
     check("members: the identity matches as written (another case is another address, as a sign-in always was)", mem.person_of_email("ALICE@example.test") is None)
     mfile.write_text(json.dumps({"Alice@example.test": ["main"], "alice@example.test": ["main"], "carol@example.test": ["main"]}))
     check("members: two identities that differ only in case are one member, the first listed (names are unique without regard to case, and a name is looked up without it): never two people",
@@ -336,7 +336,7 @@ def part_on():
           (listed(), mem.emails()))
     mfile.write_text(json.dumps({"alice@example.test": ["main"], "Alice@example.test": ["main"], "carol@example.test": ["main"]}))
     check("members: ... and the first of the file is the one kept, whichever case it is in", listed() == (ALICE, CAROL) and mem.person_of_email("Alice@example.test") is None, listed())
-    mfile.write_text(json.dumps({"alice@example.test": ["main", "side"], "bob@example.test": ["side"], "carol@example.test": ["main"]}))
+    mfile.write_text(json.dumps({"alice@example.test": ["main", "barn"], "bob@example.test": ["barn"], "carol@example.test": ["main"]}))
 
     # ---- 4. the guard as an ASGI wrapper
     seen = []
@@ -468,7 +468,7 @@ def part_on():
         mfile.write_text("{broken")
         res = asyncio.run(session_calls({ident.HEADER: sig(ALICE)}, [None]))
         check("board: with the members file unreadable nobody is let in, a valid signature included", res[0].startswith("refused:"), res)
-        mfile.write_text(json.dumps({"alice@example.test": ["main", "side"], "bob@example.test": ["side"], "carol@example.test": ["main"]}))
+        mfile.write_text(json.dumps({"alice@example.test": ["main", "barn"], "bob@example.test": ["barn"], "carol@example.test": ["main"]}))
         res = asyncio.run(session_calls({ident.HEADER: sig(ALICE)}, [None]))
         check("board: and with the file back the member is let in again", not res[0].startswith("refused:"), res)
 

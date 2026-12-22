@@ -244,7 +244,7 @@ def agents_serving(project: str) -> list[str]:
     reg = _anc.registry()
     front, back = _agents_of(project, reg)
     root = agent_root(_anc.pilot_root(project) or "/".join(str(project or "").strip("/").split("/")[:2]), reg)
-    names = _anc.roster_fronts(root, reg, lambda: list(front), "agents_serving")
+    names = _anc.roster_fronts(root, reg, lambda: list(front), "agents_serving", or_pages=True)
     return [a for a in dict.fromkeys([*names, *back, builder(project)]) if a]
 
 

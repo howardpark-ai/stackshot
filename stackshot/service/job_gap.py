@@ -172,7 +172,7 @@ def _jobgap_open(found: list[str], rec: dict[str, Any], repo: str, timer: str, c
     key = rec["key"]
     front = _item_read._front_keepers(key, "job_gap")
     if not front:
-        return 409, {"error": f"no front agent is listed for {key} in {_item_read.FRONT_SRC}, so there is nobody to keep the item; " + _item_read.FRONT_FIX}
+        return 409, {"error": f"no front agent is listed for {key} in {_item_read.FRONT_SRC_OR_PAGE}, so there is nobody to keep the item; " + _item_read.FRONT_FIX}
     owner = front[0]
     builder = _admission.pick_for(key)      # the least-loaded builder of the project (service/admission.py)
     mover, as_ = (builder, "") if builder else _front_turn.mover_for(key, owner)

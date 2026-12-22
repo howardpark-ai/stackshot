@@ -183,10 +183,11 @@ The roster and the page lists differ in two ways here: the roster leaves an arch
 
   1  roster answers   an agent front on an archived page and background on an active one is background on the active one; an agent background on a page and front on a pageless project is front there;
                       a Slack agent the roster alone lists is front with its `surface`; no entry has a field the file did not have before
-  2  not listed       an agent only an archived page lists keeps the page's answer, with one `roster fallback: roles <agent>: not-listed` line over two passes
+  2  not listed       an agent only an archived page lists is in no board's roster: it has no entry, and nothing is printed
   3  gates            session_roles(), which the server's gates read, still answers from the pages
   4  renamed          the new name of a renamed agent gets what the roster says of the old one
-  5  no roster        a roster that cannot be built, or lists nobody, leaves the whole file as the pages give it, with one line over two passes
+  5  no roster        a roster that cannot be built leaves the file as it was, saying so at each pass; a roster that lists nobody removes no entry
+  6  other boards     an agent of another board takes that board's roster; one in no roster stays while some other board's roster was not read; an owed claim stays
 
     tests/run-suite roles_rosters      → exit 0 / 1"""
     import contextlib, io, json, logging, os, pathlib, re, sys, time
@@ -222,7 +223,6 @@ The roster and the page lists differ in two ways here: the roster leaves an arch
     from stackshot.projects import pages as p
     from stackshot.anchors import anchors as A
     from stackshot.projects import project_registry as PR
-    from stackshot.projects import roster_read as RD
     p.cmd_registry(quiet=True)
     (T / "store/project-record.json").write_text(json.dumps({"projects": {DESK: {"name": "demo-desk", "agents": {
         CLERK: {"role": "front", "mandate_line": "answers at the desk"},
@@ -235,7 +235,7 @@ The roster and the page lists differ in two ways here: the roster leaves an arch
         with contextlib.redirect_stderr(err):
             for x in at:
                 PR._roles_sync(now=x)
-        return json.loads(RJ.read_text())["sessions"], [l for l in err.getvalue().splitlines() if l.startswith("roster fallback: roles ")]
+        return json.loads(RJ.read_text())["sessions"], [l for l in err.getvalue().splitlines() if l.startswith(("roster fallback:", "roster unread:", "roles.json:"))]
 
     pages_say = A.file_roles()
     check("0: (setup) the pages call the mover front on the archived page, the clerk background, and do not know the chat agent",
@@ -247,8 +247,9 @@ The roster and the page lists differ in two ways here: the roster leaves an arch
     check("1: a Slack agent only the roster lists is front, with its surface", S.get(CHAT) == {"role": "front", "project": DESK, "surface": "slack"}, S.get(CHAT))
     check("1: an agent both agree on is as it was", S.get(MAIN) == {"role": "front", "project": "projects/shop"}, S.get(MAIN))
     check("1: no entry has a new field", all(set(e) <= {"role", "project", "surface", "keeper", "page_owed", "live", "renamed_to"} for e in S.values()), S)
-    check("2: an agent the roster does not list keeps the page's answer", S.get(ATTIC) == {"role": "front", "project": "projects/attic"}, S.get(ATTIC))
-    check("2: …with one line over two passes", lines == [f"roster fallback: roles {ATTIC}: not-listed"], lines)
+    check("2: an agent no roster lists has no entry", ATTIC not in S, S.get(ATTIC))
+    check("2: …and nothing is printed", lines == [], lines)
+    listed = S
     gates = A.session_roles()
     check("3: session_roles() is the pages' answer still", gates.get(MOVER) == pages_say[MOVER] and gates.get(CLERK) == pages_say[CLERK] and CHAT not in gates, gates)
 
@@ -263,16 +264,27 @@ The roster and the page lists differ in two ways here: the roster leaves an arch
     def broken(*a, **k): raise RuntimeError("no roster today")
     try:
         PR.roster_build = broken
-        RD._printed.clear()
         S, lines = passes(t + 40, t + 60)
-        check("5: a roster that cannot be built leaves the file as the pages give it", S == pages_say, S)
-        check("5: …with one line over two passes", lines == ["roster fallback: roles *: RuntimeError"], lines)
+        check("5: a roster that cannot be built leaves the file as it was", S == listed, S)
+        check("5: …and each pass says so", lines == ["roles.json: not rewritten, the roster cannot be built (RuntimeError)"] * 2, lines)
         PR.roster_build = lambda *a, **k: real({}, {}, {}, {})
-        RD._printed.clear()
-        S, lines = passes(t + 80, t + 100)
-        check("5: a roster that lists nobody leaves the file as the pages give it, with one line", S == pages_say and lines == ["roster fallback: roles *: no-roster"], (S, lines))
+        S, lines = passes(t + 4000, t + 4020)
+        check("5: a roster that lists nobody removes no entry: the file is as the pages give it", S == pages_say and lines == [], (S, lines))
     finally:
         PR.roster_build = real
+
+    mine = PR.roster_build(others={}, renames={})
+    theirs = {ATTIC: {"board": "dev", "projects": [{"project": "projects/shop", "id": DESK, "front": True}]}}
+    got = A.file_roles(None, None, {}, mine, others=(theirs, True))
+    check("6: an agent of another board takes front and the project from that board's roster", got.get(ATTIC) == {"role": "front", "project": "projects/shop"}, got.get(ATTIC))
+    got = A.file_roles(None, None, {}, mine, others=({}, False))
+    check("6: in no roster while another board's was not read: it stays as the pages offer it", got.get(ATTIC) == pages_say[ATTIC], got.get(ATTIC))
+    record = json.loads((T / "store/project-record.json").read_text())
+    record["pending_agents"] = {"prj_%08x" % 0x2b00000a: {"demo-shop-owed": {"front": True, "role": "front", "mandate_line": "new"}}}
+    record["ids"] = {"prj_%08x" % 0x2b00000a: "projects/shop"}
+    (T / "store/project-record.json").write_text(json.dumps(record), encoding="utf-8")
+    got = A.file_roles(None, None, {}, mine, others=({}, True))
+    check("6: an owed claim the roster does not list yet keeps its entry", (got.get("demo-shop-owed") or {}).get("page_owed") is True and ATTIC not in got, got)
 
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.exit(1 if fails else 0)
@@ -440,8 +452,9 @@ print(json.dumps({{"schema": 1, "sessions": [{{"id": "id-" + n, "name": n, "stat
     j = json.loads(RJ.read_text()); S = j["sessions"]
     check("roles.json: …each entry holds role, project and live; the live ones are the names sala lists", all({"role", "project", "live"} <= set(e) for e in S.values()) and {n for n, e in S.items() if e["live"]} == {"home-act", "home-served-main"},
           {n: e for n, e in S.items()})
-    check("roles.json: …entries minus live are what file_roles gives (nothing dropped)", {n: {k: v for k, v in e.items() if k not in ("live", "id")} for n, e in S.items()} == A.file_roles(R) and "retired" not in S["home-fin"],
-          S.get("home-fin"))
+    unrostered = {"home-fin", "home-gone"}                      # listed on finished pages only, which the board's roster leaves out
+    check("roles.json: …entries minus live are what file_roles gives, but for the agents no roster lists", {n: {k: v for k, v in e.items() if k not in ("live", "id")} for n, e in S.items()} == {n: e for n, e in A.file_roles(R).items() if n not in unrostered},
+          S)
     check("roles.json: …unchanged and fresh → not rewritten", _projects_registry._roles_sync(now=t1 + 60) is False)
     sala("ok", ["home-act", "home-served-main", "home-served-bg"])
     check("roles.json: …a session starting in sala rewrites it (live flips)", _projects_registry._roles_sync(now=t1 + 80) is True and json.loads(RJ.read_text())["sessions"]["home-served-bg"]["live"] is True)
@@ -483,4 +496,102 @@ print(json.dumps({{"schema": 1, "sessions": [{{"id": "id-" + n, "name": n, "stat
     sys.exit(1 if fails else 0)
 
 
-_parts.main(__file__, "roles_rosters", [("roles_all_boards", part_roles_all_boards, []), ("roles_file_roster", part_roles_file_roster, []), ("roles_match_sala", part_roles_match_sala, [])])
+def part_roster_pin():
+    """Characterization: what the front lookups answer and what roles.json holds, for agents of two boards, as it stood with the page lists behind the roster. Fixture data, no sala, no network, no server process.
+
+  1  front lookups    a project the roster lists a front agent of: every lookup answers that agent
+  2  two boards       roles.json holds this board's agents and the second board's (its roles-own.json, its roster.json and the stub page its projects-own.json fills), each as the pages offer it
+  3  front door       with `[front] back` set, a line for the board's front agent goes to the back session, any other agent's to itself
+  4  other unread     no roles-own.json of the second board, and its roster.json missing, over an hour old or not a roster: its agents keep their entries
+
+    tests/run-suite roles_rosters      → exit 0 / 1"""
+    import json, logging, os, pathlib, re, sys, time
+    SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+    import _scratch, _instance
+    tmp = _scratch.mkdtemp(prefix="rosterpin-"); T = pathlib.Path(tmp)       # removed, and locked while this runs, by _scratch
+    os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()
+    base = _instance.apply(_instance.base_toml(), owner=True)
+    base = base.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in base
+    def toml_of(root, extra=""):
+        t = base
+        for key, val in (("repo", root), ("store", f"{root}/store"), ("markdown", f"{root}/board.md"), ("brain", f"{root}/brain"),
+                         ("state", f"{root}/state"), ("secrets", f"{root}/secrets"), ("project_touch", f"{root}/touch"), ("rules", f"{root}/RULES.md"), ("timezone", "Asia/Dubai")):
+            t, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', t); assert n == 1, key
+        t, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', t); assert n == 1
+        return t + extra
+    main = T / "main"; dev = T / "boards/dev"
+    for root in (main, dev):
+        for d in ("store/a", "state", "brain/projects", "secrets", "touch"): (root / d).mkdir(parents=True)
+        (root / "store/next-id").write_text("10"); (root / "store/anchors.json").write_text("{}")
+    (main / "stackshot.toml").write_text(toml_of(main, f'\n[board_create]\nboards_dir = "{T / "boards"}"\n'), encoding="utf-8")
+    (dev / "stackshot.toml").write_text(toml_of(dev), encoding="utf-8")
+    (main / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+    (T / "fleet/a").mkdir(parents=True); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"})); (T / "fleet/a/sessions.json").write_text("{}")
+    os.environ.update(STACKSHOT_CONFIG=str(main / "stackshot.toml"), STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=str(T / "fleet"), STACKSHOT_SALA=str(T / "no-such-sala")); os.environ.pop("STACKSHOT_URL", None)
+    (main / "brain/projects/mine.md").write_text("---\ntype: project\ntitle: Mine\nagents:\n  home-desk: talks\n  background:\n    home-hand: builds\nstatus: active\n---\n\n# x\n", encoding="utf-8")
+    (main / "brain/projects/moved.md").write_text("---\ntype: project\ntitle: Moved\nstatus: active\n---\n\nmoved to the other board\n", encoding="utf-8")
+    PID = "prj_%08x" % 0x2c000001
+    def put(name, doc, age=0.0):
+        f = dev / "state" / name; f.write_text(doc if isinstance(doc, str) else json.dumps(doc)); os.utime(f, (time.time() - age,) * 2)
+    ROSTER = {"schema": 1, "board": "dev", "agents": {n: {"board": "dev", "kind": "session", "front": fr, "aliases": [], "projects": [{"project": "projects/moved", "id": PID, "front": fr, "roles": []}]}
+                                                     for n, fr in (("dev-desk", True), ("dev-hand", False))}}
+    DEV = {"dev-desk": {"role": "front", "project": "projects/moved"}, "dev-hand": {"role": "back", "project": "projects/moved"}}
+    put("projects-own.json", {"projects": {PID: {"id": PID, "key": "projects/moved", "agents": {"dev-desk": {"role": "front", "front": True, "mandate_line": "talks"}, "dev-hand": {"role": "builder", "front": False, "mandate_line": "builds"}}}}})
+    put("roles-own.json", {"generated": "2026-12-03T00:00:00Z", "sessions": DEV})
+    put("roster.json", ROSTER)
+
+    sys.path.insert(0, STACK); logging.disable(logging.INFO)
+    fails = []; ran = []
+    def check(name, cond, got=None):
+        ran.append(name)
+        if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
+    from stackshot.projects import pages as p
+    from stackshot.web import server  # noqa: F401  — installs the item readers' hooks
+    from stackshot.anchors import anchors as A
+    from stackshot.core import config as _cfg
+    from stackshot.fleet import front_door as FD
+    from stackshot.model import contact as C
+    from stackshot.projects import project_registry as PR
+    from stackshot.router import router as RT
+    from stackshot.service import item_read as IR
+    p.cmd_registry(quiet=True)
+    (main / "store/project-record.json").write_text(json.dumps({"projects": {"prj_%08x" % 0x2c000002: {"name": "home-mine", "page": "projects/mine", "agents": {
+        "home-desk": {"role": "front", "front": True, "mandate_line": "talks"}, "home-hand": {"role": "builder", "front": False, "mandate_line": "builds"}}}}}))
+    RJ = main / "state/roles.json"
+    t = time.time()
+    PR._roles_sync(now=t)
+
+    def lookups(key):
+        cx = RT.Context()
+        return {"contact_main": A.contact_main(key), "has_front": A.has_front(key), "fallback_main": A.fallback_main(key), "router agents": list(cx.agents(key)[0]),
+                "router has_front": cx.has_front(key), "contact fronts": list(C.fronts(key, A.registry())),
+                **{r: IR._front_keepers(key, r) for r in ("question", "job_alert", "item_open", "terminal_prompt")}}
+    def answers(front):
+        return {"contact_main": front, "has_front": True, "fallback_main": front, "router agents": [front], "router has_front": True, "contact fronts": [front],
+                **{r: [front] for r in ("question", "job_alert", "item_open", "terminal_prompt")}}
+    got = lookups("projects/mine")
+    check("1: every front lookup answers the front agent the roster lists", got == answers("home-desk"), got)
+
+    def sessions():
+        return {n: {k: v for k, v in e.items() if k != "id"} for n, e in json.loads(RJ.read_text())["sessions"].items()}
+    WANT = {"home-desk": {"role": "front", "project": "projects/mine"}, "home-hand": {"role": "back", "project": "projects/mine"}, **DEV}
+    check("2: the registry offers the second board's agents on the stub page", set(A.registry()["projects/moved"].get("agents") or {}) == {"dev-desk", "dev-hand"}, A.registry()["projects/moved"])
+    check("2: roles.json holds both boards' agents", sessions() == WANT, sessions())
+
+    _cfg.CFG.setdefault("front", {}).update(agent="home-desk", back="home-hand")
+    got = (FD.door_front(), FD.door_for("home-desk"), FD.door_for("dev-desk"), FD.door_for("home-hand"))
+    check("3: a line for the front agent goes to the back session, another agent's to itself", got == ("home-desk", "home-hand", "", ""), got)
+
+    at = t
+    (dev / "state/roles-own.json").unlink()      # so only the pages could give the second board's agents their entries
+    for name, doc, age in (("missing", None, 0), ("over an hour old", {**ROSTER, "agents": {}}, 2 * 3600), ("not JSON", "{ no", 0), ("no agents map", {"board": "dev"}, 0)):
+        (dev / "state/roster.json").unlink(missing_ok=True)
+        if doc is not None: put("roster.json", doc, age)
+        RJ.unlink(); at += 100; PR._roles_sync(now=at)
+        check(f"4: the second board's roster {name}: its agents keep their entries", sessions() == WANT, sessions())
+
+    print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+    sys.exit(1 if fails else 0)
+
+
+_parts.main(__file__, "roles_rosters", [("roles_all_boards", part_roles_all_boards, []), ("roles_file_roster", part_roles_file_roster, []), ("roles_match_sala", part_roles_match_sala, []), ("roster_pin", part_roster_pin, [])])

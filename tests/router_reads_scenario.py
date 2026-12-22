@@ -643,7 +643,14 @@ tool), not on a trivial one; the rubric no longer says "when unsure, archive it"
         res, pushed, ncalls = tick()
         item(2, "projects/alpha", "al-main")
         cxf = router.Context(); cxf.reg = {**cxf.reg, "projects/foxtrot": {**cxf.reg["projects/alpha"], "agents": {"fo-main": "contact", "fo-front": "the second contact", "fo-eng": "keeps the pages"}, "back_agents": {"fo-eng": "keeps the pages"}}}
-        DEAD6.clear(); DEAD6.add("fo-main"); contact_fb = cxf.contact("projects/foxtrot"); DEAD6.add("fo-front"); contact_none = cxf.contact("projects/foxtrot")
+        from stackshot.core import roster as R
+        from stackshot.projects import roster_read as RD
+        real_load = RD.load_roster          # the roster lists the fixture page's front agents: a front agent is the roster's, never the page's alone
+        RD.load_roster = lambda: R.build_roster("lab-home", {"prj_%08x" % 0x2c000032: {"name": "fo", "page": "projects/foxtrot", "agents": {n_: {"role": "front", "front": True, "mandate_line": "contact"} for n_ in ("fo-main", "fo-front")}}},
+                                                {"projects/foxtrot": {"agents": {}, "back_agents": {}}}, {})
+        try:
+            DEAD6.clear(); DEAD6.add("fo-main"); contact_fb = cxf.contact("projects/foxtrot"); DEAD6.add("fo-front"); contact_none = cxf.contact("projects/foxtrot")
+        finally: RD.load_roster = real_load
     finally: _sr.retired = _sr_ret2
     check("L-1: a message that needs the owner, with the page's only contact agent retired, goes to the page's live background agent, never to the retired contact", lv(nd["id"])["target"] != "al-main" and lv(nd["id"])["held_for"] in ("al-builder", "al-docs") and ("al-main", "person", nd["id"]) not in FYI and not any(t == "al-main" for t, _ in pushed), (lv(nd["id"]), FYI))
     check("L-1: a retired -main agent gives way to another live front agent of the page, and with every front agent gone there is none", contact_fb == "fo-front" and contact_none == "", (contact_fb, contact_none))

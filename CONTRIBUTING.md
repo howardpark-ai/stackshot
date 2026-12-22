@@ -97,7 +97,7 @@ It runs no test suite unless told to, and it ends by listing what ran and what i
 
 A check of your own goes in the environment variable `STACKSHOT_PREPUSH_EXTRA`, empty by default: a shell command run from the checkout's root with `PREPUSH_BASE` (the fork point), `PREPUSH_BODY_FILE` and `PREPUSH_TITLE` set; a non-zero exit fails `tools/prepush`.
 
-The `pre-push` hook of `.githooks/` (turned on as above) runs `tools/prepush --hook`, the retired-terms lint alone, when a pushed commit is the checked-out one. The lint reads the files of the checkout, untracked files that git does not ignore included, so for any other pushed commit the hook says that it did not run it.
+The `pre-push` hook of `.githooks/` (turned on as above) runs `tools/prepush --hook`, the retired-terms lint alone, when a pushed commit is the checked-out one. The lint reads the files of the checkout, untracked files that git does not ignore included, so for any other pushed commit the hook says that it did not run it. For each pushed branch but `main` the hook also runs the single-writer check (*Files one step writes*) against `origin/main`, on a temporary worktree of the pushed commit, so uncommitted files do not count. Only the check's refusal stops the push; where it cannot judge (no `origin/main`, or a generator's check that cannot run, such as the tool-text one with neither `fastmcp` nor `uv`, or with `uv` unable to download), CI is left to, and CI's job fails when the check cannot run. The refusal names the generator command, which writes the file from the branch's own sources.
 
 ## Where work is recorded
 
@@ -161,7 +161,7 @@ when one of the four old names is present at the root, and when a unit, script, 
 **Dependencies.** `pyproject.toml` lists them and `uv.lock` pins them; `uv lock` after an edit, and commit both. The base install has none. Extras: `server` (the MCP server, the publisher),
 `anchor-hub`, `icons`; the `tests` dependency group is what the suites run with. `exclude-newer` holds a release date: a newer upload is not resolved until someone moves the date.
 The units run the package: `uv run --project <checkout> --locked [--extra server|anchor-hub] stackshot <program>` for the server, anchor-hub and the audit (one project environment,
-`.venv` in the checkout, from `pyproject.toml` and `uv.lock`), and `/usr/bin/python3 <checkout>/stackshot/fleet/puller.py` for the puller. A script, hook or allow rule outside the package runs a module that needs only
+`.venv` in the checkout, from `pyproject.toml` and `uv.lock`), and `units/server-python.sh` for the puller and the splitter's start check: the same environment with the server extra, or `/usr/bin/python3` when uv cannot run it. A script, hook or allow rule outside the package runs a module that needs only
 the standard library (`client`, `puller`, `config`, `push`, `pages`, `connectors`) by its path, `python3 <checkout>/stackshot/<area>/<module>.py`, or any program as `<checkout>/bin/stackshot <program>`; Python that
 imports one writes `from stackshot.<area> import <module>` with the checkout on `sys.path`. `tests/package_layout_scenario.py` fails when a unit, script, hook or workflow of this repository runs a root script.
 No script carries inline metadata (a PEP 723 header) or a `<script>.lock` of its own: the dependency list is `pyproject.toml` and `uv.lock`, and the suite above fails on a header or a lock at the root or in `tools/`.

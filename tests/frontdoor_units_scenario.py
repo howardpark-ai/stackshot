@@ -52,6 +52,7 @@ CADDY = fake_caddy("caddy-new", "v2.11.8 h1:abcdef=")
 ENV = {k: v for k, v in os.environ.items() if k not in ("STACKSHOT_CONFIG", "BOARD_MCP_CONFIG")}
 ENV.update({"PATH": f"{T}/bin:" + os.environ.get("PATH", ""), "STACKSHOT_SYSTEM_UNIT_DIR": str(T / "etc-systemd")})
 ENV["UV_PROJECT_ENVIRONMENT"] = str(T / "uv-env"); ENV.pop("VIRTUAL_ENV", None)      # install.sh's `uv run` installs the project into its environment: a private one, never the shared test environment other runs on this box use at the same time
+UV = shutil.which("uv", path=ENV["PATH"]) or os.path.expanduser("~/.local/bin/uv")      # what install.sh writes into a unit's @UV@
 
 # ---------------------------------------------------------------- configs
 def conf(name, tables=(), server_port=18010, splitter_port=18020, door_port=18030, signin_port=18031, header="X-Forwarded-User", caddy=CADDY, path="/mcp", splitter_extra=""):
@@ -204,7 +205,7 @@ for n, module in (("stackshot-frontdoor.service", "stackshot.frontdoor"), ("stac
 sp_unit = udir(H1) / "stackshot-splitter.service"; rc, text, _ = render(on, "stackshot-splitter.service", home=H1); sp_unit.write_text(text)
 check("splitter unit: not part of the board's restarts, wanted by default.target only", lines(sp_unit, "PartOf") == [] and lines(sp_unit, "WantedBy") == ["default.target"], sp_unit.read_text())
 check("splitter unit: the check runs before every start, with the values it was rendered with", lines(sp_unit, "ExecStartPre") ==
-      [f"/usr/bin/python3 -m stackshot.frontdoor.splitter check --listen 18020 --board 127.0.0.1:18010 --door 127.0.0.1:18030 --signin 127.0.0.1:18031 --header x-forwarded-user --caddy {CADDY}"]
+      [f"/bin/sh {STACK}/units/server-python.sh {UV} {STACK} -m stackshot.frontdoor.splitter check --listen 18020 --board 127.0.0.1:18010 --door 127.0.0.1:18030 --signin 127.0.0.1:18031 --header x-forwarded-user --caddy {CADDY}"]
       and lines(sp_unit, "WorkingDirectory") == [STACK] and lines(sp_unit, "Environment") == [f"STACKSHOT_CONFIG={real_on}"], sp_unit.read_text())
 check("splitter unit: runs the configured Caddy with the rendered Caddyfile", lines(sp_unit, "ExecStart") == [f'{CADDY} run --config "{cfile(H1)}" --adapter caddyfile'] and lines(sp_unit, "Type") == ["notify"], lines(sp_unit, "ExecStart"))
 rc, ctext, _ = render(on, CADDYUNIT, home=H1)
@@ -244,11 +245,17 @@ rc, ctext2, _ = render(other, CADDYUNIT)
 check("Caddyfile: the configured identity header is removed from clients and is what the check's answer is copied into", "request_header -x-auth-email" in ctext2 and "copy_headers X-Verified-User>x-auth-email" in ctext2, ctext2)
 
 # ---------------------------------------------------------------- 6. the check before every start
-pre = shlex.split(lines(sp_unit, "ExecStartPre")[0])
+(T / "uv-none").write_text("#!/bin/sh\nexit 2\n"); (T / "uv-none").chmod(0o755)
+def without_uv(line):
+    """The rendered line with a uv that cannot run the project: the check then runs under the system's python3, quiet apart from one line that says so."""
+    return [str(T / "uv-none") if w == UV else w for w in shlex.split(line)]
+pre = without_uv(lines(sp_unit, "ExecStartPre")[0])
 def start_check(cfg, argv=None):
-    """The unit's own ExecStartPre line, run as systemd runs it: the system's python3, in the checkout, with the unit's environment and nothing of this process's Python."""
+    """The unit's own ExecStartPre line, run as systemd runs it: in the checkout, with the unit's environment and nothing of this process's Python."""
     env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(T / "rhome"), "STACKSHOT_CONFIG": cfg}
-    return subprocess.run(argv or pre, cwd=STACK, env=env, capture_output=True, text=True, timeout=60)
+    r = subprocess.run(argv or pre, cwd=STACK, env=env, capture_output=True, text=True, timeout=60)
+    r.stderr = "".join(l for l in r.stderr.splitlines(keepends=True) if not l.startswith("server-python: "))
+    return r
 r = start_check(on)
 check("start check: the rendered line passes with the config it was rendered from", r.returncode == 0 and "allows it to listen on port 18020" in r.stdout, (r.returncode, r.stdout, r.stderr[-600:]))
 def refused(name, cfg, why, argv=None):
@@ -343,7 +350,7 @@ def real_caddy(caddy):
     env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"), "XDG_DATA_HOME": str(root / "data")}
     v = subprocess.run([caddy, "validate", "--config", str(cfile(home)), "--adapter", "caddyfile"], env=env, capture_output=True, text=True, timeout=60)
     check("real Caddy: validates the rendered Caddyfile", v.returncode == 0, v.stderr[-900:])
-    r = subprocess.run(shlex.split(lines(udir(home) / "stackshot-splitter.service", "ExecStartPre")[0]), cwd=STACK, env={**env, "STACKSHOT_CONFIG": cfg}, capture_output=True, text=True, timeout=60)
+    r = subprocess.run(without_uv(lines(udir(home) / "stackshot-splitter.service", "ExecStartPre")[0]), cwd=STACK, env={**env, "STACKSHOT_CONFIG": cfg}, capture_output=True, text=True, timeout=60)
     check("real Caddy: the unit's start check passes with it", r.returncode == 0, r.stderr[-400:])
     stands = {n: StandIn(n, p) for n, p in (("board", bport), ("door", dport), ("signin", sport))}
     log = open(root / "caddy.log", "wb")

@@ -127,6 +127,7 @@ _STYLE = re.compile(r"<style>.*?</style>", re.S)
 _TITLE = re.compile(r"<title>(.*?)</title>", re.S)
 _SCRIPT = re.compile(r"<script>(.*?)</script>", re.S)
 _FRAME = re.compile(r'<div id="panel-edge".*?<div id="panel-scrim"></div>', re.S)
+_PANEL_OPEN = re.compile(r'<button\b[^>]*\bid="panel-open"[^>]*>.*?</button>', re.S)      # by its id: its labels are in the page's language
 
 
 def _shell_owned() -> tuple[str, ...]:
@@ -200,8 +201,8 @@ def to_fragment(page: str, lang: str | None = None, url: str | None = None) -> s
     for s in _shell_owned():
         body, tail = body.replace(s, ""), tail.replace(s, "")
     tail = re.sub(r"</body>\s*</html>\s*$", "", tail.rstrip())
-    from stackshot.web.ui import render_js as _js, render_chrome as _ch
-    body = body.replace(_ch._panel_btn(), "", 1)
+    from stackshot.web.ui import render_js as _js
+    body = _PANEL_OPEN.sub("", body, count=1)
     words = []
     lg = lang if isinstance(lang, str) and lang != _i18n.DEFAULT else None
     if lg:

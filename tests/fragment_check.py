@@ -133,7 +133,21 @@ check("the brief fragment is the item's brief", "agent job" in FRAG["brief"].tex
 check("the item fragment names the item", "agent job" in FRAG["item"].text, FRAG["item"].text[:300])
 print(f"drew {len(FRAG)} fragments: {[len(v.text) for v in FRAG.values()]}", flush=True)
 
-HOST = """<!doctype html><html><head><meta charset="utf-8"><title>host</title></head><body><a id="v3-board" href="/board/" data-at="/board/">Board</a><span id="shell-stamp" data-ts="yesterday">shell</span><div id="host"></div><script>
+# the same fragments for a person reading in a second language (made-up words): the panel button is labelled in that language and still belongs to the shell
+from stackshot.web import uiprefs as _uiprefs
+(T / "locale").mkdir()
+(T / "locale/ko.json").write_text(json.dumps({"panel.button": "Panel (ko)", "panel.hide": "Hide (ko)", "panel.show": "Show (ko)"}))
+_cfg.CFG.setdefault("ui", {})["locale_dir"] = str(T / "locale")
+KO = {}
+_uiprefs.set_lang(ADA, "ko")
+with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
+    c.cookies.set(_signin._UI_COOKIE, COOKIE)
+    for key, path in PATHS.items():
+        KO[f"ko-{key}"] = frag = c.get(path, headers=HDR, follow_redirects=False)
+        check(f"{key} in a second language: the fragment is in it and has no panel button", 'data-lang="ko"' in frag.text and 'id="panel-open"' not in frag.text, (frag.status_code, re.findall(r'data-lang="[^"]*"|<button[^>]*id="panel-open"[^>]*>', frag.text)))
+_uiprefs.set_lang(ADA, "en")
+
+HOST ="""<!doctype html><html><head><meta charset="utf-8"><title>host</title></head><body><a id="v3-board" href="/board/" data-at="/board/">Board</a><span id="shell-stamp" data-ts="yesterday">shell</span><div id="host"></div><script>
 window.__live = {}; window.__n = 0;
 (function(){var P=EventTarget.prototype,a=P.addEventListener,r=P.removeEventListener;
 function k(t,ty,f){return (t===document?'D':t===window?'W':'E')+'|'+ty+'|'+String(f)}
@@ -187,8 +201,8 @@ class H1(http.server.BaseHTTPRequestHandler):
         if p == "/host":
             HITS["host"] += 1
             body, ct = HOST, "text/html; charset=utf-8"
-        elif p.startswith("/frag/") and p[6:] in FRAG:
-            body, ct = FRAG[p[6:]].text, "text/plain; charset=utf-8"
+        elif p.startswith("/frag/") and p[6:] in {**FRAG, **KO}:
+            body, ct = {**FRAG, **KO}[p[6:]].text, "text/plain; charset=utf-8"
         else:
             self.send_response(404); self.end_headers(); return
         self.send_response(200); self.send_header("Content-Type", ct); self.end_headers(); self.wfile.write(body.encode("utf-8"))
@@ -264,6 +278,13 @@ try:
                 check(f"{label}: a boot of version 2 replaces an older one, tears it down once, and runs once more as a no-op ({old})", old["v"] == 2 and old["replaced"] and old["again"] and old["teardown"] == 1 and old["empty"] and old["nav"] == "function", old)
                 check(f"{label}: no script error ({errs[:2]})", not errs, errs)
                 ctx.close()
+        for key in KO:
+            ctx = br.new_context(); pg = ctx.new_page()
+            pg.goto(ORIGIN + "/host", wait_until="load")
+            pg.evaluate(MOUNT, key)
+            n = pg.evaluate("() => [document.querySelectorAll('#host header.top').length, document.querySelectorAll('#panel-open').length]")
+            check(f"{key}: swapped into the host, the header renders with no panel button ({n})", n == [1, 0], n)
+            ctx.close()
         # The Open items page, opened as a page: four tabs, the one asked marked, a tap on another changes the address and the rows.
         TABS = """() => { const q = Array.from(document.querySelectorAll('nav.otabs a.otab')), w = document.documentElement.clientWidth;
           return {n: q.length, inside: q.every(a => { const r = a.getBoundingClientRect(); return r.width > 20 && r.height > 20 && r.left >= -1 && r.right <= w + 1 }), noscroll: document.documentElement.scrollWidth <= w + 1,

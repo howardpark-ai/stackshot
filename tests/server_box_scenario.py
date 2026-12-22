@@ -222,6 +222,61 @@ for label, box in MODES:
         check(f"agent-listed, {label} with the checkout on the disk: the project record and the clone answer", rv in (0, 3) and "no brain mirror on this machine" not in o, (rv, o))
 setbox(None)
 
+# ---- the server left this box: the checkout and the store files stayed, [server] box is unset, and [release] deploy_ssh names another machine
+REL = cfg.CFG.setdefault("release", {}); setbox(None); REL["deploy_ssh"] = "elsewhere.invalid"
+CALLS.clear()
+check("server moved: the registry comes from the server, never the file left behind", not pg.reads_local() and list(pg.load_registry()) == ["projects/api-only"] and "registry" in CALLS, CALLS)
+check("server moved: a page only the server knows exists, one only the old file knows does not", pg.exists("projects/api-only") is True and pg.exists("projects/local-only") is False)
+check("server moved: a page's time is the server's", pg.page_ts("projects/local-only") == 4242)
+rv, _o, err = run_out(pg.cmd_registry)
+check("server moved: `registry` builds no registry from the files left behind", rv == 0 and "no brain mirror here" in err, err[-200:])
+api_was = pg._api
+entry = dict(ENTRY, session="sparrow")
+pg._api = lambda what, key="", timeout=6.0, **extra: json.dumps({"pages": {"projects/local-only": entry}}) if what == "registry" else None
+SHOWN.unlink(missing_ok=True)
+rv, o, _e = run_out(pg.cmd_keeper, stdin=json.dumps({"session_id": SID}))
+check("server moved: the keeper the server names still gets its page's Current state from the checkout", rv == 0 and "# Alpha" in o, o[:300])
+pg._api = lambda what, key="", timeout=6.0, **extra: None
+SHOWN.unlink(missing_ok=True)
+rv, o, _e = run_out(pg.cmd_keeper, stdin=json.dumps({"session_id": SID}))
+check("server moved, the server unreachable: the old file names no keeper, and the hook ends 0", rv == 0 and o == "" and pg.exists("projects/local-only") is None, o[:300])
+pg._api = api_was
+pg.LOCAL_ONLY = True
+check("server moved: the server process itself still reads its own files", pg.reads_local() and list(pg.load_registry()) == ["projects/local-only"])
+pg.LOCAL_ONLY = False
+setbox(True)
+check("server moved, box = true: the setting says it outright", pg.reads_local() and list(pg.load_registry()) == ["projects/local-only"])
+setbox(None)
+# a board write's page debt (a pilot agent's): the old file names another keeper, and an agent on a sub-page; neither may decide on a moved machine
+PILOT = cfg.CFG.setdefault("pilot", {}); pilot_was = dict(PILOT)
+SUB = f"{KEY}/sub"
+(T / "store/projects.json").write_text(json.dumps({"pages": {KEY: dict(ENTRY, session="oldkeeper", role="mark", agents={"oldkeeper": "the keeper"}), SUB: dict(ENTRY, session="oldagent", role="agent")}}))
+def debt(key, writer):
+    """The settle rule of the debt this pane records for a board write on `key` ("" for a debt with none), None when it records no debt."""
+    PILOT["writer_owes_page"] = writer; pg.save_state(SID, {"touches": {}})
+    pg._touch_mcp_record({"session_id": SID, "tool_response": f"updated s5 [x] project: {key}"}, {"item_id": "s5", "project": key, "next": "n"}, "update")
+    got = pg.load_state(SID)["touches"].get(key)
+    return None if got is None else got.get("settle", "")
+for writer in (True, False):
+    for what, key in (("another keeper", KEY), ("an agent on the sub-page", SUB)):
+        setbox(None); got = debt(key, writer)
+        check(f"server moved, writer_owes_page {writer}: the old file naming {what} decides nothing, the debt is recorded", got == "", got)
+        setbox(True); got = debt(key, writer); want = "any" if writer and key == KEY else None
+        check(f"…and on the server box, writer_owes_page {writer}, {what} still decides ({'no debt' if want is None else 'the writer owes it'})", got == want, got)
+        setbox(False); got = debt(key, writer)
+        check(f"box = false, writer_owes_page {writer}: the file naming {what} decides nothing either", got == "", got)
+PILOT.clear(); PILOT.update(pilot_was); pg.save_state(SID, {"touches": {}}); (T / "store/projects.json").write_text(REG_BASE); setbox(None)
+for label, host in (("this machine", "localhost"),("a host word with no answer", "host:nowhere"), ("no host", "")):
+    REL["deploy_ssh"] = host
+    check(f"deploy_ssh names {label}: the checkout is read, as before", pg.reads_local() and list(pg.load_registry()) == ["projects/local-only"])
+for host, want in (("elsewhere.invalid", "false"), ("localhost", "")):
+    p = T / "moved.toml"
+    body, n = re.subn(r'(?m)^deploy_ssh = [^\n]*', f'deploy_ssh = "{host}"', toml_plain, count=1); assert n == 1
+    p.write_text(body, encoding="utf-8")
+    r = subprocess.run([sys.executable, f"{STACK}/stackshot/core/config.py", "server-box"], capture_output=True, text=True, env={**os.environ, "STACKSHOT_CONFIG": str(p), "PYTHONPATH": STACK}, timeout=120)
+    check(f"config.py server-box with deploy_ssh {host}, box unset: the SessionStart hook reads {want or 'nothing'}", r.returncode == 0 and r.stdout.strip() == want, (r.stdout, r.stderr[-300:]))
+REL.pop("deploy_ssh", None)
+
 # ---- the publisher key of a server moved to a box the names table does not list
 from stackshot.fleet import fleet as flt, clients
 FL = cfg.CFG.setdefault("fleet", {})

@@ -176,7 +176,7 @@ def main(argv=None):
     lint = ("retired terms", "tools/retired_terms.py", "--root", ROOT, "--config", ROOT / "tests/retired_terms.toml")
     if a.hook:
         report.script(*lint)
-        print("prepush: the hook ran the retired-terms lint only; `tools/prepush --body-file <f>` runs the other checks", flush=True)
+        print("prepush: --hook runs the retired-terms lint only; `tools/prepush --body-file <f>` runs the other checks", flush=True)
         return 1 if report.bad else 0
 
     base = git("merge-base", a.base, "HEAD")

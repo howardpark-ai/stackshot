@@ -24,6 +24,7 @@ from stackshot.web.auth import signin as _signin
 from stackshot.web.auth.signin import _ui_guard, _ui_open
 from stackshot.web.publish import _publish
 from stackshot.web import send_log as _sendlog
+from stackshot.web import send_once as _sendonce
 from stackshot.web import ui as _ui_pkg
 from stackshot.web.ui import under
 
@@ -97,7 +98,8 @@ async def item_answer(request: Request):
     from stackshot.service import memo_files as _memo
     from stackshot.web.routes.memo_files import file_ids
     try:
-        code = await run_in_threadpool(_answer, gid, f("choice"), f("text"), f("act"), "board", None, who, f("ref"), file_ids(form.get("files") or []))      # ref: the question the form showed; a form drawn before it carried one sends none
+        said = (f("choice"), f("text"), f("act"), f("ref"), tuple(form.get("files") or []))
+        code = await _sendonce.once((gid, who, request.headers.get("x-send-once", ""), said), lambda: run_in_threadpool(_answer, gid, f("choice"), f("text"), f("act"), "board", None, who, f("ref"), file_ids(form.get("files") or [])))      # ref: the question the form showed; a form drawn before it carried one sends none
     except _memo.Refused as e:      # a bad list of files: nothing written, the files stay waiting; the sentence says why (the page's notice for it comes with the memo box)
         _sendlog.note(request, error="the attached files were refused")      # the sentence may name a file
         return PlainTextResponse(str(e), status_code=e.status, headers={"Cache-Control": "no-store"})
