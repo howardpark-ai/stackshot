@@ -1119,8 +1119,10 @@ STUB_CONFIG = ('import os, sys\n'      # what deploy.sh asks config.py: the port
                'from pathlib import Path\n'
                'def runner_process():\n    v = os.environ.get("RT_RUNNER") or "unit"\n    if v == "boom": raise RuntimeError("the config cannot be read")\n    return v\n'
                'def state(*parts):\n    c = os.environ.get("STACKSHOT_CONFIG")\n    if c and not Path(c).is_file(): raise RuntimeError("the config cannot be read")      # a config that is named but missing: no state, as the real one\n    return Path(os.environ["RT_STATE"], *parts)\n'
-               'if sys.argv[1:] == ["get", "server.port"]:\n'      # a board's own config (STACKSHOT_CONFIG names a file with a `port = N` line) answers its port, the main one "1"
-               '    f = os.environ.get("STACKSHOT_CONFIG", "")\n    print(Path(f).read_text().split("port =")[1].split()[0] if f and Path(f).is_file() else "1")\n')
+               'if sys.argv[1:] == ["get", "server.port"]:\n'      # a board's own config (STACKSHOT_CONFIG names a file with a `port = N` line) answers its port, one without it none, a "broken" one stops the read; the main one answers "1"
+               '    f = os.environ.get("STACKSHOT_CONFIG", "")\n    t = Path(f).read_text() if f and Path(f).is_file() else "port = 1"\n'
+               '    if "broken" in t: raise NameError("the config module broke")\n'
+               '    print(t.split("port =")[1].split()[0] if "port =" in t else "")\n')
 STUB_SCOPE = 'server_ctl() { echo "server_ctl $*" >> "${RT_LOG:-/dev/null}"; }\nxdg_repair() { :; }\nstandby() { [ "${RT_STANDBY:-}" = 1 ]; }\n'      # units/scope.sh without systemd: the server's control logs, and a standby is RT_STANDBY=1
 def stub_tree(b, template):
     """The files of a throwaway checkout that deploy.sh reads: its own deploy.sh, a config.py stub, the runner's file module (the real one: the heartbeat check reads what the runner writes through it) and a scope.sh and install.sh stub.
@@ -1213,7 +1215,7 @@ def real_deploy(files, home, rollback=False, tripped=False, runner="", standby=F
     """The real deploy.sh, run for real (not --dry-run) in a throwaway checkout, with systemctl, the server's control, install.sh, uv and curl stubs that log to one file → (rc, stdout, the log's lines).
     The home is a copy (the stub install.sh removes the minute unit's file there, as the real one does). `predates`: the rollback's target has no template of the minute unit and an older deploy.sh (a stub that only logs).
     The systemctl stub answers is-active for the minute unit with `active` ("active", "inactive", "failed"), its MainPID with `mainpid`, and writes its heartbeat (status.json under RT_STATE/minute) at its restart as `beat` says: "fresh", "none" or
-    "stale" (an hour old), as the process `beatpid` (the MainPID by default). `boards`: per-board units the stub lists, (name, state, port, own_config): the unit `stackshot-board-<name>.service` in `state` ("active" or "inactive"), whose config says `port = <port>` and which its unit
+    "stale" (an hour old), as the process `beatpid` (the MainPID by default). `boards`: per-board units the stub lists, (name, state, port, own_config): the unit `stackshot-board-<name>.service` in `state` ("active" or "inactive"), whose config says `port = <port>` (port None: it names no port; "broken": reading it fails) and which its unit
     names in its Environment (own_config) or leaves to the default place under ~/.config/stackshot/boards; `minutes`: board names whose hand-made per-board runner unit `stackshot-minute-<name>.service` the stub lists as active; `board_fail`: space-separated units (server or runner) whose restart fails; `curl_fail`: a port whose /healthz never answers. `old_fails`: the older deploy.sh of a `predates` rollback exits 1. A run that is not over in `timeout` seconds is stopped and returns rc -999 (a failed check, not a hung suite)."""
     d = pathlib.Path(_scratch.mkdtemp(prefix="releasetest-mdeploy-")); dirs.append(d)
     g("init", "-q", "--bare", "-b", "main", str(d / "origin.git")); g("clone", "-q", str(d / "origin.git"), str(d / "box")); b = d / "box"
@@ -1228,7 +1230,7 @@ def real_deploy(files, home, rollback=False, tripped=False, runner="", standby=F
     if not rollback: g("reset", "-q", "--hard", base, cwd=b)
     (d / "bin").mkdir(); h = d / "home"; shutil.copytree(home, h)
     for n_, st_, port_, own_ in boards:      # each board's config: where its unit names it (Environment) or the default place
-        cf_ = h / ("elsewhere" if own_ else ".config/stackshot/boards/" + n_) / ("%s.toml" % n_ if own_ else "stackshot.toml"); cf_.parent.mkdir(parents=True, exist_ok=True); cf_.write_text(f"[server]\nport = {port_}\n")
+        cf_ = h / ("elsewhere" if own_ else ".config/stackshot/boards/" + n_) / ("%s.toml" % n_ if own_ else "stackshot.toml"); cf_.parent.mkdir(parents=True, exist_ok=True); cf_.write_text("broken\n" if port_ == "broken" else "[server]\n" + (f"port = {port_}\n" if port_ else ""))
     # the start limit, as systemd keeps it: after it tripped (RT_TRIP exists) a restart of the minute unit is refused until reset-failed has cleared it, and reset-failed on a unit that is not failed exits 1, as the real one does
     # ("Unit ... not loaded"); a restart of the minute unit starts a runner that writes its heartbeat as RT_BEAT says
     systemctl = ('echo "systemctl $*" >> "$RT_LOG"\n'
@@ -1294,6 +1296,10 @@ check("deploy.sh, a board unit whose restart fails: one WARNING line as the fron
 rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_NONE, boards=(B2, BT_), curl_fail="8101")
 check("deploy.sh, a restarted board whose /healthz never answers: the deploy fails (exit 1) naming the unit and the port, and the other board is still checked",
       rc == 1 and f"{BS}: /healthz did not answer on port 8101 within 2 s" in out and f"{BT}: healthz ok" in out and "a board's health check failed after the deploy" in out, (rc, log, out[-500:]))
+for port_, why in (("broken", "NameError: the config module broke"), (None, "its config names no [server] port")):
+    rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_NONE, boards=(("second", "active", port_, True), BT_))
+    check(f"deploy.sh, a restarted board whose port cannot be read from its config ({why}): the deploy fails (exit 1) naming the unit and why, and the other board is still checked",
+          rc == 1 and f"{BS}: /healthz was not checked, no port from its config ({why}): systemctl --user status {BS}" in out and f"{BT}: healthz ok" in out and "a board's health check failed after the deploy" in out, (rc, log, out[-500:]))
 # a board's own minute runner (stackshot-minute-<board>.service, made by hand beside install.sh): in the plan and restarted (reset-failed first) after the board servers, a heartbeat waited for, a failure a WARNING only
 MD = "stackshot-minute-second.service"
 rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_MIN, boards=(B2, BT_), minutes=("second",))
