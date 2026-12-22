@@ -18,6 +18,8 @@ Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=/bin/sh @CHECKOUT@/units/server-python.sh @UV@ @CHECKOUT@ @CHECKOUT@/stackshot/fleet/puller.py
 Restart=always
 RestartSec=5
+# uv stays as the unit's main process and exits 143 on a stop's SIGTERM: that is a clean stop, not a failure
+SuccessExitStatus=143
 
 [Install]
 WantedBy=default.target
