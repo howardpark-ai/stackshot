@@ -783,4 +783,28 @@ check("rename: the lookup answers what the published file does", prj.ref(RN["rnp
 check("agent_prefix: a project whose record holds one publishes it", pre_rec.get("agent_prefix") == "rn-pre", pre_rec)
 check("agent_prefix: a project with none publishes no such key (its record is as it was)", "agent_prefix" not in bare_rec and "agent_prefix" not in pj()["projects"][A_ID] and set(pj()["projects"][A_ID]) == RECORD_FIELDS, bare_rec)
 
+# ---- 12. a sub-page's name is listed on its hub: the hub's map lists its sub-pages' agents, so their names are the hub's too
+page("projects/hx.md", "type: project\ntitle: Hx\ndisplay-name: hx\nagents:\n  home-outsider: keeps it\nstatus: active")
+page("projects/hx/docs.md", "type: note\ntitle: Docs\ndisplay-name: hx-docs")                   # under the hub's own prefix
+page("projects/hx/quill.md", "type: note\ntitle: Quill\ndisplay-name: quill")                  # under neither the hub's prefix nor the board's name
+page("ops/lantern.md", "type: note\ntitle: Lantern\ndisplay-name: lantern\nhub: projects/hx")  # a sub-page by its hub: line
+page("projects/hx/owl.md", "type: note\ntitle: Owl\ndisplay-name: vole")                        # a sub-page that names another project's name
+page("projects/vole.md", "type: project\ntitle: Vole\ndisplay-name: vole\nstatus: active")
+page("projects/mole.md", "type: project\ntitle: Mole\ndisplay-name: hx-mole\nstatus: active")   # another project under the hub's prefix
+p.cmd_registry(quiet=True); HX = reg()["projects/hx"]["id"]
+for name, role in (("hx-docs-main", "main"), ("quill-main", "main"), ("lantern-main", "main")):
+    st, out = post(HX, name, "home-outsider", role=role)
+    check(f"sub-page name {name} is listed on its hub", st == 200 and name in agents_of(HX), (st, out))
+    rc, line = p.agent_listed(name)
+    check(f"sub-page name {name}, listed on its hub, may start as an agent", rc == 0 and "listed on projects/hx" in line, (rc, line))
+    got = client_reads_svc._client_get("agent-name", {"key": HX, "names": name.replace("-main", "-two")})
+    check(f"get agent-name says a further name under {name}'s prefix is free on the hub", got[0] == 200 and json.loads(got[2])["results"][0]["valid"], got)
+for name in ("hx-mole-main", "vole-main"):
+    st, out = post(HX, name, "home-outsider")
+    check(f"another project's prefix on the hub still clashes: {name}", st == 409 and name not in agents_of(HX), (st, out))
+st, out = post(HX, "stray-main", "home-outsider")
+check("a name under no prefix of the hub or its sub-pages is refused", st == 400, (st, out))
+st, out = post(HX, "beta-main", "home-outsider")
+check("a name under the prefix of a project that is no sub-page of the hub is refused", st == 400, (st, out))
+
 print(("ok" if not fails else "FAILED") + f": project record scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
