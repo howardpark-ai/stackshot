@@ -463,7 +463,7 @@ A front agent that relays the owner's typed words passes `said` as plain text. s
 human-typed message of that agent's own transcript; the said gate then stores the entry checked, with relay=<agent>.
 Covers: a vouch by sala's pass is accepted and its quote stored checked (relay, a time, a message id that is spent once stored, and it counts for a long wait); a plain connector token vouches for nothing (403, nothing kept);
 a pass of another key is refused; a sender the key does not cover is refused; an agent no page lists as front, or a back agent, is refused; a quote the vouched text does not hold is not covered; an expired vouch is
-not covered; another session's write is not covered by a front agent's vouch; a vouch is of one agent; a vouch's id names the message (the same message vouched again is one row with the same id, and a second park on it is refused as used), the cap drops only the oldest, a quote under 8 non-space characters is refused, the route over HTTP; the transcript path is unchanged (a readable transcript still checks a plain quote, and refuses one it does not hold).
+not covered; another session's write is not covered by a front agent's vouch; a vouch is of one agent; a vouch's id names the message (the same message vouched again is one row with the same id, and a second park on it is refused as used), the cap drops only the oldest, a quote under 8 non-space characters is refused, the route over HTTP; a restart keeps the live vouches (one 0600 file in the state dir, rewritten as they expire, dropped when damaged); a refusal's reason is in the request log; the transcript path is unchanged (a readable transcript still checks a plain quote, and refuses one it does not hold).
 
     tests/run-suite said_lines        → exit 0 / 1"""
     import json, logging, os, pathlib, re, sys, time
@@ -641,6 +641,60 @@ not covered; another session's write is not covered by a front agent's vouch; a 
             check("http: a text over the limit is 400", r.status_code == 400, r.text[:200])
             r = c.post("/client/said-vouch", content="not json", headers={"Authorization": "Bearer " + SALA, "Content-Type": "application/json"})
             check("http: a body that is not JSON is 400", r.status_code == 400, r.text[:200])
+
+        # ---- a server restart: an accepted vouch is still there (sala never sends an accepted one again)
+        import importlib
+        def restart(): importlib.reload(vouches)        # the module's state starts over, as in a new server process
+        vouches.reset()
+        t6 = time.time() - 3 * 86400
+        st, o6 = call(SALA_M, ts=t6); before = said_for("front-a")
+        restart()
+        after = said_for("front-a")
+        check("after a restart an accepted vouch still covers the quote, under the same id and clock", st == 200 and checked(after) and after[0]["msg"] == before[0]["msg"] and after[0]["ts"] == before[0]["ts"], (before, after))
+        check("…so a message spent before the restart stays spent", checked(after) and renew(before, after) != "ok" and "pushed out" in renew(before, after), (before, after))
+
+        # ---- what is on disk: one private file in the state dir, which never outlives a vouch and never stops the server
+        kept = T / "state" / "said_vouches.json"
+        stored = lambda: kept.read_text(encoding="utf-8") if kept.exists() else ""
+        vouches.reset()
+        call(SALA_M)
+        check("the live vouch is in the state dir, mode 0600, with no temporary file left", QUOTE in stored() and kept.stat().st_mode & 0o777 == 0o600 and not list(kept.parent.glob(".said_vouches*")), (stored()[:80], list(kept.parent.iterdir())))
+        rows_ = json.loads(stored()); rows_[0]["at"] -= vouches.LIFE + 1; kept.write_text(json.dumps(rows_), encoding="utf-8")
+        restart(); vouches.load()
+        check("a vouch whose life ended while the server was down is not read back, and the start removes it from disk", not vouches._ROWS and not kept.exists() and not checked(said_for("front-a")), vouches._ROWS)
+        for label, junk in (("not JSON", "{half"), ("not a list", '{"id": 1}'), ("rows of another shape", '[1, {"id": "x"}, {"id": "a", "agent": "front-a", "text": "t", "ts": 1, "at": "now"}]')):
+            kept.write_text(junk, encoding="utf-8"); restart()
+            try: vouches.load(); got = said_for("front-a"); why = ""
+            except Exception as e: got, why = None, repr(e)
+            check(f"a stored file that is {label} is dropped and stops nothing", not why and not checked(got) and not vouches._ROWS and not kept.exists(), (why, vouches._ROWS))
+        check("…and the next vouch is kept as usual", call(SALA_M)[0] == 200 and checked(said_for("front-a")) and QUOTE in stored())
+        vouches.reset(); vouches.LIFE = 0.1
+        call(SALA_M); was_kept = QUOTE in stored()
+        for _ in range(100):
+            if not kept.exists(): break
+            time.sleep(0.05)
+        check("at the end of its life a vouch leaves the disk though nobody asks for it", was_kept and not kept.exists(), stored()[:80])
+        restart()       # LIFE back to its own value
+
+        # ---- a refused vouch says which check in the request log, and nothing that was sent
+        import types
+        from starlette.applications import Starlette
+        from starlette.routing import Route
+        from stackshot.web import requestlog as _web_log
+        lines: list = []
+        logged = _web_log.RequestLogMiddleware(Starlette(routes=[Route("/client/{what}", client_api.client_write, methods=["POST"])]), requests=types.SimpleNamespace(write=lines.append))
+        SECRET = "words nobody may log"
+        base = {"sender": "sala", "agent": "front-a", "text": SECRET}
+        cases = (("sender", {**base, "sender": ""}), ("agent", {**base, "agent": ""}), ("text", {**base, "text": SECRET * 400}), ("ts", {**base, "ts": "yesterday"}), ("not_front", {**base, "agent": "back-c"}), ("body", [SECRET]))
+        with TestClient(logged) as c:
+            for want, sent in cases:
+                del lines[:]
+                r = c.post("/client/said-vouch", json=sent, headers={"Authorization": "Bearer " + SALA})
+                line = lines[-1] if lines else {}
+                check(f"a 400 ({want}) is logged with its reason and none of the text", r.status_code == 400 and line.get("route") == "/client/said-vouch" and line.get("reason") == want and SECRET not in json.dumps(line), (r.status_code, line))
+            del lines[:]
+            c.post("/client/said-vouch", json=base, headers={"Authorization": "Bearer " + SALA})
+            check("an accepted vouch's line has no reason", lines and lines[-1].get("status") == 200 and "reason" not in lines[-1], lines)
 
         # ---- the transcript path is unchanged
         SESS = "00000000-0000-4000-8000-000000000001"
