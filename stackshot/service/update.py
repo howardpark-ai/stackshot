@@ -119,12 +119,12 @@ _STATE_GIVEN = frozenset({"needs", "clear_needs", "agent", "status", "mover", "t
 
 def _only_unnames(was: dict[str, Any], meta: dict[str, Any]) -> bool:
     """The write took a session out of needs and handed the item to nobody: the same mover and decision/external kinds, fewer of the sessions, and one still named (emptying needs
-    hands the item on, and keeps the step guard and its settling, step_settle.py)."""
+    hands the item on, and keeps the step guard and its settling, step_settle.py). The caller has seen that the call gave needs and nothing else."""
     nm = _anc.names()
     who = lambda needs: {x if x in _NEEDS_KINDS else _anc.canonical(x, nm) for x in needs}      # a stored name and its id are one session
     old, new = who(_needs_of(was)), who(_needs_of(meta))
     mover = lambda m: _anc.canonical(_model.pick_who(m.get("mover")), nm)
-    return new < old and bool(new - set(_NEEDS_KINDS)) and new & set(_NEEDS_KINDS) == old & set(_NEEDS_KINDS) and mover(meta) in (mover(was), "")
+    return new < old and bool(new - set(_NEEDS_KINDS)) and new & set(_NEEDS_KINDS) == old & set(_NEEDS_KINDS) and mover(meta) == mover(was)
 
 
 def _asks_alone(item: dict[str, Any], meta: dict[str, Any], was_needs: list[str], ask: str, opts: Any, given: dict[str, Any]) -> bool:
@@ -1318,7 +1318,7 @@ def update_unlocked(
         desc_note += mover_note
         fc.call(h.anchor_wait_gate, item_was.get("metadata") or {}, meta, gid)      # an anchor wait newly set or moved: its anchor must be on the project's list already (after the model guards)
         # A write that only takes a wrong name out of needs hides no step it did not already hide, so it lands by itself.
-        unnames = needs_set and not (next_touch or state_st or state_given.get("step") or agent.strip()) and _only_unnames(item_was.get("metadata") or {}, meta)
+        unnames = set(given) == {"needs"} and not until_wait and _only_unnames(item_was.get("metadata") or {}, meta)
         if (next_touch or state_st or state_given.get("step") or needs_set or clear_needs or agent.strip()) and not unnames:      # only a write that touches next, the state, needs or the step; any other keeps the note. After the model guards, so their more specific refusals (a command in his line) come first
             if not _writes.terminal_row():      # the terminal prompt's repair path (a script's own row, orphan case) is exempt as on create
                 try:

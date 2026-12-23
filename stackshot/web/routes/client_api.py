@@ -323,6 +323,7 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
         to, text, sender = (str(body.get(k) or "").strip() for k in ("to", "text", "sender"))
         if not (to and text and sender):
             return 400, {"error": "to, text and sender are required: the recipient, the message and the sending session"}
+        text = text[:4000]      # what the hook sends (pages.py handover): no caller makes the server read more
         if _messaging._only_informs(text):      # a SendMessage that says in a fixed phrase that nothing is needed (and asks nothing) hands nothing over
             return 200, {"result": ""}
         try:

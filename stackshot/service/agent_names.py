@@ -110,6 +110,9 @@ def _link_words(m: re.Match[str]) -> str:
     return m.group(1) if _ITEM_REF.search(m.group(1)) else m.group(2)
 
 
+_NEAR = 200      # how far before the ids a hand-over's opening words are looked for, so a long line is read in linear time
+
+
 def _handed_refs(text: str) -> list[str]:
     """The items a message hands to its recipient → their gids: those of _item_refs written in one of the hand-over forms above."""
     out: list[str] = []
@@ -123,10 +126,10 @@ def _handed_refs(text: str) -> list[str]:
             else:
                 groups.append([start, end, [m.group(0)]])
         for start, end, refs in groups:
-            before = line[:start]
-            if (_LINE_LEAD.fullmatch(before) and _LEAD_COLON.match(line, end)) or (_JOB_LEAD.fullmatch(before) and _JOB_END.match(line, end)) \
-                    or _ARE_YOURS.match(line, end) or _BEFORE.search(before) or (_BARE_WORK.search(before) and _PUNCT.match(line, end)) \
-                    or (_OPENS.search(before) and _YOUR_STEP.match(line, end)):
+            near, lead = max(0, start - _NEAR), start <= _NEAR      # a search from `near` still reads ^ as the line's own start
+            if (lead and _LINE_LEAD.fullmatch(line, 0, start) and _LEAD_COLON.match(line, end)) or (lead and _JOB_LEAD.fullmatch(line, 0, start) and _JOB_END.match(line, end)) \
+                    or _ARE_YOURS.match(line, end) or _BEFORE.search(line, near, start) or (_BARE_WORK.search(line, near, start) and _PUNCT.match(line, end)) \
+                    or (_OPENS.search(line, near, start) and _YOUR_STEP.match(line, end)):
                 out.extend(g for r in refs for g in _item_refs(r) if g not in out)
     return out
 
@@ -226,7 +229,7 @@ def _auto_name_save(gid: str, item: dict[str, Any], agent: str, writer: str, why
 
 
 def _not_handed(agent: str, text: str, nm: dict[str, str]) -> str:
-    """The reply line for a message that hands `agent` nothing over and mentions open items that do not name it yet (the sender may have meant one), else ""."""
+    """The reply line for a message that hands `agent` nothing over and mentions open items that do not name it yet (the sender may have meant one) and that a hand-over would name it on, else ""."""
     if _never_named(agent, nm):
         return ""
     me, missed = _anc.canonical(agent, nm), []
@@ -235,7 +238,10 @@ def _not_handed(agent: str, text: str, nm: dict[str, str]) -> str:
             it = _svcstore._load(g)
         except ToolError:
             continue
-        if it.get("status") == "open" and not any(_anc.canonical(s, nm) == me for s in _needs_sessions(it.get("metadata") or {})):
+        meta = it.get("metadata") or {}
+        if it.get("status") != "open" or any(_anc.canonical(s, nm) == me for s in _needs_sessions(meta)):
+            continue
+        if "decision" not in _needs_kinds(meta) and not _one_mover_clash(it, agent):      # else the words offered would name nobody (_auto_name_save)
             missed.append(_gh.shown(g))
     if not missed:
         return ""

@@ -412,6 +412,7 @@ DIFFERS = {   # a regex that reads the two differently, and why that is no misre
     "stackshot.model.step_commands._VALUE_LIKE_RX": "tells a token he is to paste (an id, a key) from a plain word: a # in it is a character of the token, no id or board word is read",
     "stackshot.model.bare_board_id.RX": "finds the old single-board form only (the word `board` before the #): a board name before the # is the form it asks for, so it is meant to match none",
     "stackshot.waits.event_waits._PR": "matched whole against a wait_event argument (owner/repo#n or #n), never searched in a text",
+    "stackshot.service.agent_names._LINE_LEAD": "its # is a markdown heading mark; it is only matched whole against the text before an id and can match nothing, so a search counts positions, which follow the name's length: no id is read",
 }
 mods = []
 for mi in pkgutil.walk_packages(stackshot.__path__, "stackshot."):
