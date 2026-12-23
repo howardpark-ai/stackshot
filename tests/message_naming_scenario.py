@@ -232,7 +232,7 @@ item(41, status="completed", needs=[BBUILD])
 check("41 a closed item: no line, as before", send(GBUILD, "a41 is done") == "" and needs(41) == [BBUILD])
 item(42, needs=[BBUILD])
 _cfg.CFG.setdefault("pilot", {})["never_named"] = [GBUILD]
-check("42 an agent listed in [pilot] never_named: no line, nothing named", send(GBUILD, "a42 release please") == "" and needs(42) == [BBUILD])
+check("42 an agent listed in [pilot] never_named: no line, nothing named", send(GBUILD, "a42: release please") == "" and needs(42) == [BBUILD])
 _cfg.CFG["pilot"]["never_named"] = []
 check("43 a message that names no item: no line", send(GBUILD, "just words, no id here") == "")
 check("44 an id in backticks names nothing: no line", send(GBUILD, "see `a42` for context") == "" and needs(42) == [BBUILD])
@@ -252,7 +252,7 @@ check("60 …and the mover's write on it passes", ok, why)
 
 # ---- 8. the other routes carry the same line
 item(70, needs=[BBUILD])
-st, res = _rt_client._client_post("testbox", "handover", {"to": GBUILD, "text": "SendMessage about a70", "sender": MAIN})
+st, res = _rt_client._client_post("testbox", "handover", {"to": GBUILD, "text": "a70: from SendMessage", "sender": MAIN})
 check("70 the SendMessage route (POST /client/handover): the same line, nothing named", st == 200 and "did not name" in res["result"] and f"update(mover={GBUILD})" in res["result"] and needs(70) == [BBUILD], (st, res, needs(70)))
 item(71, needs=[])
 st, res = _rt_client._client_post("testbox", "handover", {"to": GBUILD, "text": "SendMessage about a71", "sender": MAIN})
@@ -284,6 +284,37 @@ check("102 a stored mover of the legacy word `none` is nobody: the agent is name
 item(103, needs=[], mover=MAIN)               # control: another session stored as the mover still declines
 out = send(GBUILD, "a103 is yours: build it")
 check("103 control: another session stored as the mover still declines", not needs(103) and f"{MAIN} already moves it" in out, (needs(103), out))
+
+# ---- 9c. a wrong name comes off needs by itself, on a parked item whose first next line is a member's step
+def parked(i, **kw):
+    item(i, needs=[NOTES, BBUILD], mover=NOTES, until=day(3) + "T17:00", next=f"{HIM}: connect the monitor to the box", **kw)
+parked(130)
+ok, why = write_ok(130, NOTES, needs=[NOTES])
+check("130 a needs-only write that removes a wrong name lands on a parked item with a member's step first", ok and needs(130) == [NOTES], (needs(130), why))
+check("130 …and the step and the park are as they were", mt(130)["next"] == f"{HIM}: connect the monitor to the box" and mt(130).get("until") == day(3) + "T17:00", mt(130))
+parked(131)
+ok, why = write_ok(131, NOTES, needs=[NOTES, GBUILD])
+check("131 a needs write that adds a name to such an item is still refused, the item as it was", not ok and "sit hidden under it" in why and needs(131) == [NOTES, BBUILD], (ok, why, needs(131)))
+parked(132)
+ok, why = write_ok(132, NOTES, needs=[NOTES], next=f"{HIM}: connect the keyboard too")
+check("132 a removal that also writes next is still refused", not ok and "sit hidden under it" in why and needs(132) == [NOTES, BBUILD], (ok, why, needs(132)))
+
+# ---- 9d. a message that only mentions items names nobody; one that hands them over names the agent
+for i in (140, 141, 142, 143):
+    item(i, needs=[BBUILD])
+said = send(GBUILD, "For a140, the step that lists misfiled projects: I read the open items. Please cover the closed ones.\n"
+                    "Moves over:\n- a141 (open a folder from a link). I judged it by its title only.\n"
+                    "Stays:\n- the rest (a142, a143).\n- a140, which was moved here on purpose.\nTell me if a142 shows the same fault.")
+check("140 a message that only mentions items changes nobody's needs and says nothing about them", said == "" and all(needs(i) == [BBUILD] for i in (140, 141, 142, 143)), (said, [needs(i) for i in (140, 141, 142, 143)]))
+for i, text in ((144, "{g}: the design is done, build the export"), (145, "Two things.\n- {g} (export): build it"), (146, "The draft is ready, {g} is yours now."),
+                (147, "please take {g}"), (148, "Done on my side. Take over {g} from here."), (149, "**{g}**: build it")):
+    item(i, needs=[BBUILD])
+    said = send(GBUILD, text.format(g=f"a{i}"))
+    check(f"{i} a hand-off names the agent: {text!r}", f"(named {GBUILD} in a{i}'s needs" in said and needs(i) == [BBUILD, GBUILD], (said, needs(i)))
+for i in (150, 151, 152):
+    item(i, needs=[BBUILD])
+send(GBUILD, "a150, a151 and a152: build them")
+check("150 a list that opens a line hands over every item in it", all(needs(i) == [BBUILD, GBUILD] for i in (150, 151, 152)), [needs(i) for i in (150, 151, 152)])
 
 # ---- 10. the tool text and the notes say it
 check("90 the message tool's text says the naming can be declined for a second mover and what to do then", "second mover" in _wt_message._message_desc() and "update(mover=<agent>)" in _wt_message._message_desc(), _wt_message._message_desc()[:300])
