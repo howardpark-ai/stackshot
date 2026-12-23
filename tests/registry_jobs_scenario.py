@@ -255,12 +255,17 @@ try:
     status, d = post("bo", action="put", **{**mine, "name": "Nightly Backup Task"})
     check("a task name with spaces, as Windows has, is taken", status == 200 and d["job"]["name"] == "Nightly Backup Task", (status, d))
     post("bo", action="remove", name="Nightly Backup Task")
+    status, d = post("bo", action="put", **{**mine, "name": "Photo Import (on connect)"})
+    check("a task name with parentheses is taken", status == 200 and d["job"]["name"] == "Photo Import (on connect)", (status, d))
+    post("bo", action="remove", name="Photo Import (on connect)")
 
     # a schedule line that is no calendar expression is refused, never stored as one: a Windows trigger is no timer line
-    for bad in ("AtLogOn", "AtStartup", "LogonTrigger", "ONLOGON", "At log on", "OnCalendar=AtLogOn"):
+    for bad in ("AtLogOn", "AtStartup", "LogonTrigger", "ONLOGON", "At log on", "OnCalendar=AtLogOn",
+                "daily AtLogOn", "0 AtStartup", "OnBootSec=AtLogOn", "09:00 AtLogOn", "OnUnitActiveSec=5min AtStartup", "Mon AtStartup", "*-*-* 02:00 logon"):
         status, d = post("bo", action="put", **{**mine, "name": "windows-task", "schedule": [bad]})
-        check(f"the schedule line {bad!r} is refused", status == 400 and "calendar expression" in d["error"], (status, d))
-    good = ["weekly", "Mon..Fri 09:00", "Saturday", "*-*-* 02:00", "09:00", "OnCalendar=Daily Asia/Seoul"]
+        check(f"the schedule line {bad!r} is refused", status == 400 and "logon or startup trigger" in d["error"], (status, d))
+    good = ["weekly", "Mon..Fri 09:00", "Saturday", "*-*-* 02:00", "09:00", "OnCalendar=Daily Asia/Seoul",
+            "*-*-* *:00,15,30,45:00 Asia/Seoul", "Sun *-*-* 05:17:00 UTC", "*-*-03/3 08:40:00", "*:0/10", "OnBootSec=20s", "OnUnitActiveSec=1h 30min", "OnUnitActiveSec=3d"]
     status, d = post("bo", action="put", **{**mine, "name": "calendars", "schedule": good})
     check("calendar expressions are still taken", status == 200 and len(d["job"]["schedule"]) == len(good), (status, d))
     post("bo", action="remove", name="calendars")
@@ -385,6 +390,7 @@ try:
     user, system = T / "user", T / "system"
     user.mkdir(); system.mkdir(); (T / "repo").mkdir()
     job_drift.USER_DIR, job_drift.SYSTEM_DIR = str(user), str(system)
+    job_drift.windows_host = lambda: False      # the box that runs this suite may itself be a Windows one
     (T / "repo" / "nightly.timer").write_text("[Unit]\nDescription=x\n[Timer]\nOnCalendar=daily\nOnBootSec=5min\nPersistent=true\n")
     (user / "nightly.timer").symlink_to(T / "repo" / "nightly.timer")
     (system / "sys.timer").write_text("[Timer]\nOnCalendar=hourly\n")
@@ -404,6 +410,23 @@ try:
     lines = [x.split("\t")[:2] for x in out.splitlines()[:-1]]
     check("a hand-made timer, a dangling link, a changed schedule and a missing timer are drift",
           rc == 3 and sorted(lines) == sorted([["unrecorded", f"{me}/by-hand"], ["unrecorded", f"{me}/dangling"], ["schedule", f"{me}/nightly"], ["missing", "root/sys"]]), (rc, out, err))
+    job_drift.windows_host = lambda: True
+    rc, out, err = cli("get", "job-drift")
+    lines = [x.split("\t")[:2] for x in out.splitlines()[:-1]]
+    check("on a Windows machine a repeating job with no timer is shown as not checked, never as missing",
+          rc == 3 and ["not-checked", "root/sys"] in lines and not any(x[0] == "missing" for x in lines) and out.strip().endswith("3 drift, 1 not checked"), (rc, out, err))
+    rc, out, err = cli("get", "job-drift", "--json")
+    got = json.loads(out)
+    check("--json lists them apart from the drift", got["unread"] == [{"account": "root", "name": "sys"}] and "missing" not in {x["kind"] for x in got["drift"]}, (rc, out, err))
+    for f in ("by-hand.timer", "dangling.timer"):
+        (user / f).rename(T / f)
+    (user / "nightly.timer.d" / "later.conf").rename(T / "later.conf")
+    rc, out, err = cli("get", "job-drift")
+    check("jobs not checked are not drift: exit 0", rc == 0 and out.strip().endswith("0 drift, 1 not checked"), (rc, out, err))
+    for f in ("by-hand.timer", "dangling.timer"):
+        (T / f).rename(user / f)
+    (T / "later.conf").rename(user / "nightly.timer.d" / "later.conf")
+    job_drift.windows_host = lambda: False
     cli("post", "job", "put", "asked", "--class", "operations", "--trigger", "on-demand", "--job-board", "team", "--author", "ann", "--description", "run when asked")
     rc, out, err = cli("get", "job-drift")
     check("an on-demand job with no timer is no drift", "asked" not in out, (rc, out, err))
