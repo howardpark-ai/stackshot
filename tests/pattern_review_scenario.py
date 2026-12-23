@@ -224,7 +224,7 @@ import types
 reset(); _cfg.CFG["audit"]["max_calls"] = 5
 n_picked = []
 real_suspects, real_judge = AR.suspects, AR.judge
-AR.suspects = lambda items, at, e, judged=None, goal_seen=None, page_seen=None: ([{"id": f"board#{k}", "gid": f"a{k}", "project": ALPHA, "checks": ["next-done"], "evidence": {"next-done": "x"}, "write": 0.0, "priority": 0} for k in range(1, 11)], 0)
+AR.suspects = lambda items, at, e, judged=None, goal_seen=None, page_seen=None, page_deferred=None: ([{"id": f"board#{k}", "gid": f"a{k}", "project": ALPHA, "checks": ["next-done"], "evidence": {"next-done": "x"}, "write": 0.0, "priority": 0} for k in range(1, 11)], 0)
 def fake_judge(items, picked, at, e, rubric, t0=None): n_picked.append(len(picked)); return [], {}, {"made": len(picked), "failed": 0, "timed_out": False, "notes": []}
 AR.judge = fake_judge
 try:
