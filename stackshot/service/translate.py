@@ -84,6 +84,7 @@ _PLAIN_ENDINGS = ("\uC918", "\uD574", "\uC57C", "\uB77C", "\uC5B4", "\uC9C0", "\
 _POLITE_ENDINGS = ("\uB2C8\uB2E4", "\uB2C8\uAE4C", "\uC2DC\uB2E4")                                                  # -nida, -nikka, -sida (-hapsida): they end in -da and -kka too
 _PARTICLES = ("\uAE4C\uC9C0", "\uBD80\uD130", "\uBCF4\uB2E4")                                                      # until, from, than: a deadline label ends in one, and they end like -ji and -da
 _NOUNS = tuple("\uD398\uC774\uC9C0 \uBA54\uC2DC\uC9C0 \uC774\uBBF8\uC9C0 \uD574\uC9C0 \uC815\uC9C0 \uC911\uC9C0 \uD3D0\uC9C0 \uBC29\uC9C0 \uAE08\uC9C0 \uBD84\uC57C \uC2DC\uC57C \uCE74\uBA54\uB77C \uC778\uD504\uB77C \uC774\uD574 \uC62C\uD574 \uC190\uD574 \uD53C\uD574 \uC5B8\uC5B4 \uC601\uC5B4 \uAD6D\uC5B4 \uC6A9\uC5B4 \uB2E8\uC5B4 \uBCF8\uC5B4 \uC544\uC774\uB514\uC5B4 \uB9AC\uBDF0\uC5B4 \uC2A4\uD1A0\uB9AC\uC9C0 \uD328\uD0A4\uC9C0 \uC624\uD574 \uC7AC\uD574 \uC18C\uC7AC\uC9C0 \uBC14\uB2E4 \uB7EC\uC2DC\uC544 \uC544\uC2DC\uC544 \uB808\uC774\uC5B4 \uD50C\uB808\uC774\uC5B4 \uBBF8\uB514\uC5B4".split())   # nouns that end like a plain verb
+_QUOTED = re.compile(r'"[^"\n]+"|\u201C[^\u201D\n]+\u201D')       # one quotation on a line, in straight or curly quotes
 _HANGUL_WORD = re.compile(f"[{chr(0xAC00)}-{chr(0xD7A3)}]+")
 _SENTENCE_END = re.compile(r"(?<=[.!?\u3002])\s+|\n")
 _FENCE = re.compile(r"^\s*(```+|~~~+)")
@@ -139,6 +140,11 @@ def _plain(out: str) -> bool:
             continue
         return True
     return False
+
+
+def _unquoted(out: str, source: str) -> str:
+    """`out` without the quotations that `source` holds too: a person's own words stay as they were said, so their register is not the translation's."""
+    return _QUOTED.sub(lambda m: " " if m.group(0)[1:-1].rstrip(" .!?") in source else m.group(0), out)
 
 
 class Reply(NamedTuple):
@@ -514,7 +520,7 @@ class Prepared:
                 raise Rejected("a digit is lost")
             if commentary(text, out):
                 raise Rejected("the model's own words came with the translation")
-            if self.polite and _plain(out):
+            if self.polite and _plain(_unquoted(out, text)):
                 raise Rejected("plain register")
             for who in _PERSON_BOARD.findall(text):
                 if re.search(re.escape(who) + r"(?:\uC758|'s)?\s*(?:\uC791\uC5C5 |\uD0DC\uC2A4\uD06C )?(?:\uBCF4\uB4DC|\uAC8C\uC2DC\uD310)", out):

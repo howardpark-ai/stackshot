@@ -234,6 +234,8 @@ check("options: one card per option, three or more in the stored order and lette
 check("the form posts to the item's answer address with the token, under the Ask block",
       form1 is not None and 'method="post" action="/items/a1/answer"' in form1.group(0) and '<input type="hidden" name="token" value="TOKEN">' in form1.group(0)
       and p1.index('<div class="iask">') < p1.index('<form class="ianswer"') < p1.index("<h2>Next</h2>"), form1 and form1.group(0)[:300])
+_ask1 = re.search(r'<div class="iask">.*?</div>', p1, re.S).group(0)
+check("an ask whose By says there is no date draws no By row on the item's page", "no date" not in _ask1 and _ask1.count("<dt>") == 3, _ask1)
 _m1 = p1[p1.find('<div class="imain">'):]
 check("the item page's layout (GitHub's issue layout): the title, then the sidebar, then the main column with "
       "state line, Ask, the answer box, Next, Background and History in that order; the form is in the main column, not the sidebar",
