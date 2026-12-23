@@ -143,6 +143,27 @@ def _hands_on(gid: str, was: dict[str, Any], now_item: dict[str, Any], handed: A
         return True
 
 
+def _lost_sessions(was: dict[str, Any], meta: dict[str, Any]) -> dict[str, Any] | None:
+    """`was` with its needs as the ids a write stores, when `meta` has lost sessions from them and nothing else (a session left, the decision and external kinds as they were); else None."""
+    ids = lambda m: [x if x.lower() in _NEEDS_KINDS else _anc.canonical(x) for x in _needs_of(m)]      # noqa: E731
+    had, left = ids(was.get("metadata") or {}), ids(meta)
+    sessions_left = any(x.lower() not in _NEEDS_KINDS for x in left)
+    kinds_kept = [x for x in had if x.lower() in _NEEDS_KINDS] == [x for x in left if x.lower() in _NEEDS_KINDS]
+    if not (sessions_left and kinds_kept and len(left) < len(had) and left == [x for x in had if x in left]):
+        return None
+    return {**was, "metadata": {**was["metadata"], "needs": had}}
+
+
+def _only_drops_sessions(was: dict[str, Any], after: dict[str, Any], after_open: Any) -> bool:
+    """Is losing sessions from needs the one difference between the stored item `was` and `after`, the item as a save would leave it: every field and what the model derives from them (mover, state, wait)."""
+    named = _lost_sessions(was, after.get("metadata") or {})
+    if named is None:
+        return False
+    rest = lambda it: {**it, "metadata": {k: v for k, v in it["metadata"].items() if k != "needs"}}      # noqa: E731
+    now = time.time()
+    return rest(named) == rest(after) and _model.derive(named, now, after_open) == _model.derive(after, now, after_open)
+
+
 @_faults.collected
 def update_unlocked(
     item_id: str,
@@ -274,6 +295,8 @@ def update_unlocked(
         _name_read(gid, item)          # a close read from a bare number or #N says which item it is: its group and title's first words
     answered_note = _answered_since_note(gid, item, sender)      # read now: the write below is the sender's too
     had_hold = bool((item.get("metadata") or {}).get("hold"))      # read before the unfold, which stands a basis or the kind time in as a hold
+    as_filed = json.loads(json.dumps(item))              # the item as its file has it, before the unfold
+    held_step = None      # a refusal of his step on a write that drops names from needs: raised or let go by what the write would store, once that is complete
     was_until = _uw.unfold_item(item)                    # a stored until stands as the old working fields for this write's gates (until_write.py); it is folded back just before the save
     if was_until and clear_wake and _uw.kind_of(item["metadata"]) in ("", "time") and not had_hold:
         clear_hold = True                                # the date of a wait on the date alone is the whole wait: dropping it ends the wait, the hold it stands as goes with it
@@ -1313,9 +1336,12 @@ def update_unlocked(
                     _gates.gate_owner_step(item_now, gid, sender=next_writer, keeper=keeper_was)
                 except _gates.HisStepRefusal as e_step:
                     e_step.said = tuple(said_l)      # what this write stores as said: step_settle.py marks his step done only for a checked Acked-by among it
-                    if not fc.found:
+                    if fc.found:
+                        fc.add(e_step)               # beside other faults the write is refused whole: the writer sends it again with all of them fixed
+                    elif _lost_sessions(as_filed, meta):
+                        held_step = e_step
+                    else:
                         raise                        # alone it is the write's own settling (step_settle.py), which makes the write whole
-                    fc.add(e_step)                   # beside other faults the write is refused whole: the writer sends it again with all of them fixed
         elif "mover" in model_set or "mover" in model_drop or ask or clear_wake or clear_hold or clear_wait or set(model_drop) & set(_model.WAIT_GROUP):      # a write that hands the item to him, ends its park or asks a decision: the stored dated step may land on his move. Only the dated check (it reads the item as the write leaves it), not the owner step under an agent's state
             if not _writes.terminal_row():
                 fc.call(_gates.gate_step_ahead, item_now, gid)
@@ -1391,6 +1417,8 @@ def update_unlocked(
     from stackshot.service import consent_ask as _consent_ask      # at the call: that module reads the watchers, which read this one
     if line_ := _consent_ask.refusal({**item, "metadata": meta}, item_was, sender.strip() or own_for):      # a wait on a member's own account is given by that member or their agent (nothing while `[consent] enforce_from` is unset or the board has one member)
         fc.add(line_)
+    if held_step is not None and fc.found:
+        raise held_step
     fc.raise_now()                        # every gate has run: what was found is refused together, nothing is stored
     if (wait_reason.strip() or meta.get("wait_reason")) and item.get("status") == "open" and not closing:      # the reason a bare until was accepted with stands for that wait only: stored with it, gone with the wait or when the date or kind changes
         try:
@@ -1416,6 +1444,11 @@ def update_unlocked(
                 _timeline.add(meta, _park_step.line(timeline_by, w_now.kind, w_now.until, w_now.event, _model.clean(wait_reason) or _model.clean(wait_basis)), timeline_by, time.time())
         except Exception as e:  # noqa: BLE001  — the line is an extra: a failure in it never stops the write
             print(f"park line: {gid} not written: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    if held_step is not None:
+        would_be = _writes.settled(gid, {**item, "metadata": meta}, as_filed, debtor, save_ctx, next if next_touch else "")
+        if not _only_drops_sessions(as_filed, would_be, lambda i_: h.after_open(i_.get("metadata") or {})):
+            _park_step.set_pending(pending_)      # the write made again in its place (step_settle.py) still owes this line
+            raise held_step
     item["metadata"] = meta
     item["updated"] = time.time()          # the item's own clock (the renderer used to trust the file's mtime, which a migration rewrites)
     if state_change:

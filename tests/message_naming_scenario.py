@@ -474,6 +474,13 @@ for i, how, extra, kw in ((640, "of the name the mover is read from", {"mover": 
     good, got = refused(i, **kw)
     check(f"{i} a removal {how} is still refused, the item as it was", good, got)
 
+# a write that leaves needs alone never reaches the exception: it lands as before
+for i, how, kw in ((660, "a description edit", {"description": "- Another thing\n- It lives there\n- Done when done"}),
+                   (661, "a close", {"status": "completed", "outcome": "done", "reason": "finished", "outcome_text": "- All done"})):
+    parked(i)
+    ok, why = write_ok(i, NOTES, **kw)
+    check(f"{i} {how} with no needs on the parked item lands", ok, why)
+
 # ---- 10. the tool text and the notes say it
 check("90 the message tool's text says the naming can be declined for a second mover and what to do then", "second mover" in _wt_message._message_desc() and "update(mover=<agent>)" in _wt_message._message_desc(), _wt_message._message_desc()[:300])
 src = (pathlib.Path(STACK) / "docs" / "overview.md").read_text(encoding="utf-8")
