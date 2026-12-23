@@ -31,7 +31,7 @@ to `/`, and an owner's browser does not draw the board home at `/`: it is sent t
 the manager knows its pages are at the root; off, the header is never sent, and a value the browser sent is never passed on (it is not in FORWARD). Off, `/chat` and `/s/<name>` are the 302 to `/sessions/...` of routes/push_redirects.py, and every other of
 these addresses answers what the board's catch-all answers.
 
-While it is on, an item, a canvas, Closed or Projects opened by the owner's browser as a whole page (`Sec-Fetch-Dest: document`) is a 302 to `/board?<path>`, which draws it in the manager's frame under the navigation (`framed_open`); its load
+While it is on, a page of the board (an item, a canvas, Closed, Projects, a project's page, Search, Open, Runners, Audits, a board's own `/`) opened by the owner's browser as a whole page (`Sec-Fetch-Dest: document`) is a 302 to `/board?<path>`, which draws it in the manager's frame under the navigation (`framed_open`); its load
 inside that frame is served as before, and when the manager cannot be reached `/board?<path>` goes back to the path with `chat=down`.
 
 Standard shapes: an address that is no browser's (a dot segment, an empty part, a backslash, an encoded slash, dot or NUL) is a 404, as for a board's address (web/app.py BoardAddress).
@@ -54,10 +54,12 @@ from starlette.responses import PlainTextResponse, RedirectResponse, Response, S
 from starlette.routing import WebSocketRoute
 from starlette.websockets import WebSocket
 
+from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_files as _files
 from stackshot.core import members as _members
 from stackshot.core import readonly as _ro
 from stackshot.core import sessions_proxy_config as _conf
+from stackshot.model.ids import _ITEM_KEY
 from stackshot.web import sala_owner as _sala
 from stackshot.web.auth import render_cookie as _render
 from stackshot.web.auth import signin as _signin
@@ -83,9 +85,27 @@ CHAT_ROOT_HEADER = "X-Forwarded-Chat-Root"      # sent as `1` on every request o
 ROOT_PAGE = re.compile(r"/(?:chat|overview|machines|usage|new|side|find|harness|board|jobs(?:/[^/]+(?:/on/[^/]+)?)?|s/[^/]+|lane/[^/]+)")
 _RENAMED = {"/": "/chat", "/search": "/find", "/list": "/overview", "/schedules": "/jobs"}      # a page under /sessions/ whose address at the root has another name
 CHAT_DOWN = "chat=down"      # in the board home's query: the manager did not answer `/board`, so this address draws the board and is never sent back there
-_PAGE = r"/(?:items/[a-z]?\d+(?:/brief)?|canvas/\d+(?:/versions/[\w.-]+)?|closed|projects)/?"
-_FRAMED = re.compile(_PAGE)      # the pages `framed_open` draws in the frame, as the routes see them
-_FRAMED_AT = re.compile(r"(?:/[A-Za-z][\w-]*)?" + _PAGE)      # ... as the browser asks for them, under a board name or not
+_ITEM = r"/items/(?:" + _ITEM_KEY + ")"
+_CANVAS = r"/canvas/\d+(?:/versions/[\w.-]+)?"
+_HELD = re.compile(rf"((?:{_ITEM}(?=/answer-frame)|{_CANVAS}(?=/raw)))/(?:answer-frame|raw)/?$")      # a page that another page draws in a frame: opened whole, the page that holds it
+
+
+def _pages() -> str:
+    """The addresses of the board's own pages that have no navigation of their own, as one regex; the page dirs are read from the config on each call."""
+    return (rf"/(?:(?:{_ITEM[1:]}(?:/brief|/answer-frame)?|{_CANVAS[1:]}(?:/raw)?|closed|projects|search|open|runners|audits|index\.html)/?"
+            rf"|{_cfg.page_dirs_re()}/[\w./-]+)")
+
+
+def _framed(path: str, own_address: bool) -> bool:
+    """A page `framed_open` draws in the frame, as the routes see it (the board's name already off); `/` only on a board's own address (the unnamed `/` is `chat_first`'s)."""
+    return (own_address and path == "/") or bool(re.fullmatch(_pages(), path))
+
+
+def _framed_at(page: str) -> bool:
+    """The same page as the browser asks for it, under a board name or not."""
+    return bool(re.fullmatch(r"(?:/[A-Za-z][\w-]*)?" + _pages() + r"|/[A-Za-z][\w-]*/", page))
+
+
 GATEWAY_DOWN = (502, 503, 504)      # from a proxy in front of the manager: a `/board` page treats these as no answer
 BOARD_CONNECT_SECONDS = 5.0     # the longest `/board` waits to connect before the board is drawn instead (a machine that is off refuses nothing, it only stays silent)
 
@@ -193,19 +213,20 @@ def _board_at(query: str) -> str:
 
 
 async def framed_open(request: Request) -> Response | None:
-    """The answer of an item, a canvas, Closed or Projects opened as a whole page while the chat is at the root, or None where the page answers as it did: the owner's browser goes to the manager's `/board`, which draws the
-    same page in a frame under the navigation bars (`/board?<path>`, the query kept; a `#fragment` stays with the browser across the 302). The same readers as `chat_first` and no one else: never a frame's or a script's
+    """The answer of a board page opened as a whole page while the chat is at the root, or None where the page answers as it did: the owner's browser goes to the manager's `/board`, which draws the
+    same page in a frame under the navigation bars (`/board?<path>`, the query kept; a `#fragment` stays with the browser across the 302; a canvas's raw page and an item's answer frame: the canvas's and the item's page). The same readers as `chat_first` and no one else: never a frame's or a script's
     request, the render cookie, a standby copy, `?chat=down`, a member who is no owner or an owner with no usable key."""
     if not chat_at_root() or request.method not in ("GET", "HEAD") or request.scope.get(_render.MARK) or _ro.is_read_only():
         return None
     raw = request.scope.get("raw_path") or quote(request.url.path, safe="/%:@!$&'()*+,;=~-._").encode("latin-1")
     path = raw.decode("latin-1").split("?", 1)[0]
-    if not _FRAMED.fullmatch(path) or request.query_params.get("chat") == "down" or request.headers.get("sec-fetch-dest") != "document" or not _signin._ui_is_navigation(request):
+    if not _framed(path, bool(request.scope.get("board_own_address"))) or request.query_params.get("chat") == "down" or request.headers.get("sec-fetch-dest") != "document" or not _signin._ui_is_navigation(request):
         return None
     who, early = await proven_address(request, script=True)
     if early is not None or not is_owner(who) or not who.isprintable() or not KEY.get(_conf.settings().key_file):
         return None
-    query = request.url.query
+    held = _HELD.match(path)
+    path, query = (held.group(1), "") if held else (path, request.url.query)      # the frame's own query (`fit`, `lang`) is not the holding page's
     address = (request.scope.get("board_prefix") or "") + path + ("?" + query if query else "")
     return RedirectResponse(_board_at_page(address), status_code=302, headers=_NO_STORE)
 
@@ -244,7 +265,7 @@ def _board_without_manager(request: Request) -> Response | None:
         return None
     query = request.url.query
     page, _, rest = query.replace("%25", "%").partition("?")
-    if _FRAMED_AT.fullmatch(page):      # a page of `framed_open`: itself, and `?chat=down` keeps it from coming back here
+    if _framed_at(page):      # a page of `framed_open`: itself, and `?chat=down` keeps it from coming back here
         return RedirectResponse(page + "?" + (rest + "&" if rest else "") + CHAT_DOWN, status_code=302, headers=_NO_STORE)
     query = query[1:].replace("%25", "%") + "&" if query.startswith("?") else ""
     return RedirectResponse("/?" + query + CHAT_DOWN, status_code=302, headers=_NO_STORE)
