@@ -17,6 +17,7 @@ core/frontdoor_identity.py): on the board's own `/mcp` (direct) and through the 
   13 writer     every argument that names a writer (`tool_access.ARGS`: sender, owner, owner_name, the `agent` of `work` in each of its forms) and names another is refused before the tool body runs, the agent's own
                 name in any case is written as the agent's, an argument that names a target goes on as given, and a call with no key is as before; the real update leaves another agent's step untouched
   14 renamed    a key signs in the session it was issued to: once another session has the name, it is refused, at the sign-in and at the next call, and stays refused whatever later happens to the name; a key with no session of its own goes by the name
+  16 anchors    a signed-in agent of a personal board adds the account anchors (Gmail, Drive, Slack, GitHub notifications), with one access-log line; refused on a shared board, for an agent of another board or none, and for a stale, revoked or unsigned identity
   15 table      every parameter of every registered tool that can write, and every key of a structured one, is in one class of `tool_access.ARGS`; one that nobody classified fails here
   11 logs       every sign-in and refusal is one access-log line with event, agent, board, reason, none held back, and no line, anywhere, holds a key, a prefix of it or its hash
 
@@ -758,6 +759,78 @@ st, m = words(Whole("main", {"http://one/": NO, "http://two/": YES}, (("second",
 check("signin: a later board's answer that was not taken is what the log says", st == 401 and "wrong-board" in m and "refused by the board" not in m, (st, m))
 st, m = words(Whole("", {"http://one/": YES, "http://two/": YES}, (("main", "http://two/"),)))
 check("signin: an answer not taken does not end the search", st == 200, (st, m))
+
+# ---- 16 account anchors: a signed-in agent of a personal board adds its person's own-account anchors, as that person's agents do on the machine token
+from stackshot.web.tools import anchors as _wt_anchors
+_wt_anchors._publish = lambda: None
+ACCOUNT = ("gmail:q:from:pat", "drive:1AbCdEfGhIjKlMn", "slack:D0123ABCD", "github:acme/widgets@notifications")
+ANCHOR_EVENT, USERS = "agent_key_account_anchor", frozenset()
+real_set, real_req, real_tok, real_kind = _oauth._door_settings.settings, _dep.get_http_request, _dep.get_access_token, _cfg.CFG.get("board", {}).get("kind")
+
+def set_kind(kind):
+    board = _cfg.CFG.setdefault("board", {})
+    if kind is None: board.pop("kind", None)
+    else: board["kind"] = kind
+
+def roster(home, users=frozenset()):
+    ak.load_world = lambda: ak.World(board="main", board_of={"home-front": home}.get if home else {}.get, is_person=lambda w: False, user_agents=users)
+
+def add_as(*urls):
+    """The anchors tool through `_AgentKeys`, as the current request is signed in: ("" or the refusal, what got stored)"""
+    (T / "store/anchors.json").write_text("{}")
+    ctx = types.SimpleNamespace(message=types.SimpleNamespace(name="anchors", arguments={"project": "projects/alpha", "add": list(urls)}))
+    async def run(context): return _wt_anchors.stackshot_anchors(**context.message.arguments)
+    try: said, _ = "", asyncio.run(_mw._AgentKeys().on_call_tool(ctx, run))
+    except ToolError as e: said = str(e)
+    return said, [e["url"] for e in json.loads((T / "store/anchors.json").read_text()).get("projects/alpha", [])]
+
+try:
+    for MODE in ("observe", "enforce"):
+        set_mode(MODE); KEY = ks.issue("home-front"); claims = claims_of(KEY); signed_door = ident.agent(BOARD, "home-front", SID())
+        for path in ("direct", "door"):
+            if path == "door":
+                _oauth._door_settings.settings = lambda *a: dataclasses.replace(real_set(*a), identity=True)
+                put_door(signed_door)
+            else:
+                _oauth._door_settings.settings = real_set
+                put_claims(claims)
+            set_kind("personal"); roster("main"); reset_log(); n = n_of(ANCHOR_EVENT)
+            said, stored = add_as(*ACCOUNT)
+            check(f"{path}: a signed-in agent of a personal board adds Gmail, Drive, Slack and GitHub notifications anchors", not said and stored == list(ACCOUNT), (said, stored))
+            got = lines(ANCHOR_EVENT)[n:]
+            check(f"{path}: one access-log line names the agent, the board and the count, and no anchor", [(g["outcome"], g["actor"], g["board"], g["tool"], g.get("detail")) for g in got] == [("ok", "home-front", "main", "anchors", {"project": "projects/alpha", "count": 4})] and "gmail" not in json.dumps(got), got)
+            for kind in ("shared", None):
+                set_kind(kind); n = n_of(ANCHOR_EVENT)
+                said, stored = add_as(ACCOUNT[0])
+                check(f"{path}: the same agent is refused on a board of kind {kind!r}", "shared board: never" in said and not stored and reasons(ANCHOR_EVENT, n) == ["board-shared"], (said, stored, reasons(ANCHOR_EVENT, n)))
+            set_kind("personal")
+            for why, home, users in (("the roster lists on another board", "second", USERS), ("is another board's user agent", "second", frozenset({"home-front"})), ("the roster does not list", None, USERS)):
+                roster(home, users)
+                said, stored = add_as(ACCOUNT[0])
+                check(f"{path}: an agent that {why} is refused", said.startswith("Refused") and not stored, (said, stored))
+            def broken(): raise OSError("no roster")
+            ak.load_world = broken; n = n_of(ANCHOR_EVENT)
+            with contextlib.redirect_stderr(io.StringIO()):
+                said, stored = add_as(ACCOUNT[0])
+            check(f"{path}: a roster that cannot be read grants nothing", said.startswith("Refused") and not stored and reasons(ANCHOR_EVENT, n) == ["not-this-board"], (said, stored))
+        _oauth._door_settings.settings = real_set; set_kind("personal"); roster("main")
+        for why, bad in (("a stale stamp", {**claims, "sid": "1"}), ("a key of another board", {**claims, "agent": "other-bot"}), ("an identity that is no member and no agent", {"email": "agent:home-front", "via": "google"})):
+            put_claims(bad)
+            said, stored = add_as(ACCOUNT[0])
+            check(f"claims with {why} are refused", said.startswith("Refused") and not stored, (said, stored))
+        put_claims(claims); ks.revoke("home-front")
+        said, stored = add_as(ACCOUNT[0])
+        check("a revoked key adds nothing", "not accepted" in said and not stored, (said, stored))
+        n = n_of(ANCHOR_EVENT); put_claims({"email": "pat@example.org", "via": "google", "sub": "1"})
+        said, stored = add_as(*ACCOUNT)
+        check("the person's own sign-in (the Portal and the machine token) adds them as before, with no agent line", not said and stored == list(ACCOUNT) and n_of(ANCHOR_EVENT) == n, (said, stored))
+        (T / "store/anchors.json").write_text("{}")
+        try: _wt_anchors._anchors("projects/alpha", add=[ACCOUNT[0]], who="agent:home-front"); said = ""
+        except ToolError as e: said = str(e)
+        check("a caller that only writes the agent label, with no signed-in agent, is refused", said.startswith("Refused"), said)
+finally:
+    MODE = ""; set_mode("enforce"); set_kind(real_kind)
+    _oauth._door_settings.settings, _dep.get_http_request, _dep.get_access_token = real_set, real_req, real_tok
 
 # ---- 11 logs
 reset_log(); n_ok, n_no = n_of(ident.AGENT_SIGNIN_EVENT), n_of(ident.AGENT_REFUSED_EVENT)
