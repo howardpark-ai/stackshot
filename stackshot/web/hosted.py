@@ -22,6 +22,7 @@ from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.core import ghbudget as _gb
+from stackshot.web import ghfeed as _feed
 from stackshot.web import runners as _r
 
 LIVE = False
@@ -87,6 +88,23 @@ def _hosted(job: dict[str, Any]) -> bool:
     return "self-hosted" not in labels if labels else (not name or name.startswith("GitHub Actions"))
 
 
+def _add(out: dict[str, list[dict[str, Any]]], repo: str, run: dict[str, Any], job: dict[str, Any]) -> None:
+    """A queued or running hosted job's line."""
+    info = _r._job_info(repo, {"run": run, "job": job, "repo": repo})
+    info["shard"] = _shard(info["job"])
+    info["id"] = job.get("id")
+    if job.get("status") == "in_progress":
+        out["running"].append(info)
+    else:
+        info["created"] = _r._epoch(job.get("created_at")) or _r._epoch(run.get("created_at"))
+        out["queued"].append(info)
+
+
+def _sort(out: dict[str, list[dict[str, Any]]]) -> None:
+    out["running"].sort(key=lambda j: j["started"] or 1e18)
+    out["queued"].sort(key=lambda j: j["created"] or 1e18)
+
+
 def _read_jobs(repo: str) -> dict[str, Any]:
     """{running: [...], queued: [...], skipped}: the hosted jobs of the repo's in-progress and queued runs. A job: the run's PR, branch, event, workflow and links as the page's own job
     line has them (runners._job_info), the job's name and shard, `started` (running) or `created` (queued)."""
@@ -95,7 +113,7 @@ def _read_jobs(repo: str) -> dict[str, Any]:
     seen: set[Any] = set()
     out: dict[str, list[dict[str, Any]]] = {"running": [], "queued": []}
     for status in ("in_progress", "queued"):
-        d = _r._get(f"{api}/actions/runs?status={status}&per_page={RUNS_MAX}", min(CALL_S, _r._left(dl)))
+        d = _r._get(_r._runs_path(repo, status), min(CALL_S, _r._left(dl)))
         for run in ((d.get("workflow_runs") if isinstance(d, dict) else None) or [])[:RUNS_MAX]:
             if not isinstance(run, dict):
                 continue
@@ -109,15 +127,8 @@ def _read_jobs(repo: str) -> dict[str, Any]:
                 if job.get("id") in seen or st not in ("in_progress", "queued") or not _hosted(job):
                     continue
                 seen.add(job.get("id"))
-                info = _r._job_info(repo, {"run": run, "job": job, "repo": repo})
-                info["shard"] = _shard(info["job"])
-                if st == "in_progress":
-                    out["running"].append(info)
-                else:
-                    info["created"] = _r._epoch(job.get("created_at")) or _r._epoch(run.get("created_at"))
-                    out["queued"].append(info)
-    out["running"].sort(key=lambda j: j["started"] or 1e18)
-    out["queued"].sort(key=lambda j: j["created"] or 1e18)
+                _add(out, repo, run, job)
+    _sort(out)
     return {**out, "skipped": skipped}
 
 
@@ -240,7 +251,32 @@ def view() -> dict[str, dict[str, Any]]:
     """What a page draws: the last refresh, at once; {} before the first."""
     with _L:
         have = _TH.get("view")
-    return have[1] if have else {}
+    return _overlay(have[1]) if have else {}
+
+
+def _overlay(rows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """The last refresh with what webhook deliveries said since each repo's jobs were read (runners.delivered): a job that started, was queued or ended shows at once."""
+    if not _r._fed():
+        return rows
+    out = dict(rows)
+    for repo, row in rows.items():
+        if not row.get("jobs"):
+            continue
+        newer = [e for e in _feed.jobs(row["jobs"]["at"]) if e["repo"] == repo and _hosted(e["job"])]
+        if not newer:
+            continue
+        ids = {e["job"]["id"] for e in newer}
+        now_jobs = {k: [j for j in row["jobs"][k] if j.get("id") not in ids] for k in ("running", "queued")}
+        for e in newer:
+            if e["job"].get("status") in ("in_progress", "queued"):
+                _add(now_jobs, repo, _r._run_facts(repo, e, None), e["job"])
+        _sort(now_jobs)
+        out[repo] = {**row, "jobs": {**row["jobs"], **now_jobs}}
+    for repo, row in out.items():
+        if row.get("limit"):
+            running = sum(len(r["jobs"]["running"]) for r in out.values() if r.get("owner") == row.get("owner") and r.get("jobs"))
+            out[repo] = {**row, "limit": {**row["limit"], "running": running}}
+    return out
 
 
 def reset() -> None:
