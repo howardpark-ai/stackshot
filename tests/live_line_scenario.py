@@ -177,6 +177,12 @@ s1 = snap()
 for k in range(2): released_svc.released(PR, sha=M[41], checked=M[43])
 r = released_svc.released(PR, sha=M[41], checked=M[43])
 check("called again (and again): no item changes, and the answer says each was written already", not same(s1) and not any(x["action"] == "written" for x in r["live"]) and r["live"], r)
+live_at = {i: rd(i)["metadata"].get("live_at") for i in (1, 2, 3, 4, 6, 12, 13)}
+check("live_at keeps, per pull request, when its live line was written, on every tied item", all(list(v or {}) == [f"{REPO}#41"] and now - 60 < v[f"{REPO}#41"] <= time.time() for v in live_at.values()), live_at)
+for i in (1, 3):      # the marker lost (past the kept keys, a hand edit): the line is written again, the first time stands
+    d_ = rd(i); d_["metadata"].pop("live_seen", None); (T / f"store/a/{i}.json").write_text(json.dumps(d_))
+time.sleep(0.02); released_svc.released(PR, sha=M[41], checked=M[43])
+check("a re-run of the live pass moves no stamp already there", all(rd(i)["metadata"].get("live_at") == live_at[i] for i in (1, 2, 3, 4, 6, 12, 13)), {i: rd(i)["metadata"].get("live_at") for i in live_at})
 check("the marker is stored on the item: a restart keeps it", all(rd(i)["metadata"].get("live_seen") == [f"{REPO}#41"] for i in (1, 2, 3, 4, 6, 12, 13)))
 
 # ---- 6. a later live check of ANOTHER pull request on the same item adds its own line, once
@@ -293,6 +299,17 @@ body = rel[rel.index("live_line() {"):]
 body = body[:body.index("\n}\n")].split("\n", 1)[1]
 check("release.sh: live_line returns before the client call unless lc_passed is 1", len(guard) == 1 and 0 <= body.find('lc_passed:-0}" = 1') < body.find("client.py") and "|| return 0" in body.split("client.py")[0], body[:300])
 check("release.sh calls `released --checked` for each released PR after its live check, in every path that releases", rel.count('live_line "') >= 4 and "--checked" in rel, rel.count('live_line "'))
+
+# ---- the release's own order: it settles (closing an item whose only step was the release), then the live check, then the live line. The closed item gets its live_at all the same
+item(30, f"home-builder: release PR #41")
+a = json.loads((T / "store/anchors.json").read_text()); a["projects/alpha"][0]["items"].append("a30"); (T / "store/anchors.json").write_text(json.dumps(a))
+released_svc.released(PR, sha=M[41])
+check("the release closes the item before the live check", rd(30)["status"] == "completed" and "live_at" not in rd(30)["metadata"], rd(30))
+t0 = time.time(); released_svc.released(PR, sha=M[41], checked=M[43])
+at = (rd(30)["metadata"].get("live_at") or {}).get(f"{REPO}#41")
+check("…and the live pass after it records when that item's pull request went live", at is not None and t0 <= at <= time.time(), rd(30)["metadata"])
+time.sleep(0.02); released_svc.released(PR, sha=M[41], checked=M[43])
+check("…once: a re-run moves nothing", (rd(30)["metadata"].get("live_at") or {}).get(f"{REPO}#41") == at, rd(30)["metadata"])
 
 print(f"{len(ran) - len(fails)}/{len(ran)} passed" + (f" — FAILED: {', '.join(fails)}" if fails else ""))
 sys.exit(1 if fails else 0)

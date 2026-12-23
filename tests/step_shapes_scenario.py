@@ -1282,6 +1282,7 @@ function holds and why the order does not change what it does. A function whose 
     ORDER_FREE: dict[str, tuple[int, str]] = {
         "stackshot/web/ui/panel_timeline.py:rows": (1, "takes the finished steps and the decisions only, from the list drawn_order sorted by when they were marked; an open step is never a row"),
         # a bag, a set, a count or a lookup by text: what is found does not depend on which open step comes first
+        "stackshot/service/measure_stamps.py:_member_steps": (1, "a set of the open member steps, compared with the set before the save"),
         "stackshot/service/merge_progress.py:_merge_tied": (1, "the words of the open steps' tags joined as a bag to search for a pull request number"),
         "stackshot/service/item_sync.py:_itemsync_step_write": (1, "(position, key) pairs looked up by key, and counted"),
         "stackshot/service/wait_gates.py:_machine_note": (1, "the open steps' words searched as a bag for a machine name"),

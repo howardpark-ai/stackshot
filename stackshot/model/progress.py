@@ -18,6 +18,7 @@ DONE, DROPPED = "done", "dropped"
 MERGED = "merged "          # the prefix of an entry of `metadata.released_told` for a merge (a bare ref there is a release)
 TOLD = "released_told"
 SEEN = "merged_seen"        # metadata: the keys ("owner/repo#n") of the pull requests the hub saw merge that are tied to the item (the server's merge pass); a separate list from `released_told`, whose entries tell the mover and settle a step
+SETTLED = "settled_prs"      # metadata: the keys of the pull requests whose event ticked a step of the item or closed it (service/proofs.py): their merged_at and live_at are written whatever the item's status
 
 
 def _meta(item: dict[str, Any] | None) -> dict[str, Any]:

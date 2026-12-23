@@ -209,8 +209,15 @@ def dead_taps(br, scheme):
     pg.evaluate("f => { document.querySelector(f)._up = true; ssCards.sync(document.querySelector(f)) }", F); tap(pg, SEND)
     check(f"{scheme}: a tap while a file uploads says so", told(pg, F, "Your file is still uploading."))
     check(f"{scheme}: … and is logged", logged(pg, 3, "uploading"), lines(3))
-    pg.evaluate("f => { const q = document.querySelector(f); q._up = false; ssCards.sync(q); q._sent = Date.now() }", F); tap(pg, SEND)
-    check(f"{scheme}: a repeat within 8 s says so", told(pg, F, "You just pressed Send. Wait a moment."))
+    pg.evaluate("""f => { const q = document.querySelector(f); q._up = false; ssCards.sync(q); q._sent = Date.now()
+        const t0 = performance.now(), seen = window.__seen = []; let last = ''
+        const say = w => { const x = JSON.stringify(w); if (x !== last && seen.length < 40) { last = x; seen.push([Math.round(performance.now() - t0), w]) } }
+        document.addEventListener('stackshot:swapped', () => say('swapped'))
+        document.addEventListener('submit', e => say(['submit', e.target === q, Date.now() - (e.target._sent || 0)]), true)
+        new MutationObserver(() => { const n = document.querySelector(f), a = n && n.querySelector('.aerr'); say([n === q, a && a.textContent, a && a.hidden]) }).observe(document.body, {subtree: true, childList: true, attributes: true, characterData: true}) }""", F); tap(pg, SEND)
+    said = told(pg, F, "You just pressed Send. Wait a moment.")
+    check(f"{scheme}: a repeat within 8 s says so", said, None if said else pg.evaluate("""f => { const a = document.querySelector(f + ' .aerr'), r = a && a.getBoundingClientRect()
+        return {seen: window.__seen, line: a && a.outerHTML, box: r && [r.left, r.right, r.width, r.height], width: innerWidth} }""", F))
     check(f"{scheme}: … and is logged once, as a repeat", logged(pg, 3, "repeat") and not any(d.get("error") == "not-sent" for d in lines(3)), lines(3))
     check(f"{scheme}: none of these sent anything", posts == [], posts)
     pg.click(G + " .acard:has-text('Wait')")
