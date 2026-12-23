@@ -308,10 +308,24 @@ def id_fail_line(deploy_ssh, tag):
         if had_rel is None: _cfgmod.CFG.pop("release", None)
         else: _cfgmod.CFG["release"] = had_rel
     return rc, [l for l in out.splitlines() if "FAIL project id" in l]
-rc, lines = id_fail_line("record-host", "hint-off")
-check("id move FAIL off the server box: the hint is the ssh form of `projects rename`, not the local command", rc == 1 and len(lines) == 1 and "run: ssh record-host '~/stackshot/bin/stackshot projects rename projects/example/hint-off projects/hint-off'" in lines[0] and "projects.py" not in lines[0], (rc, lines))
-rc, lines = id_fail_line("host:nowhere", "hint-word")
-check("id move FAIL off the server box with a host word that does not resolve: the hint says on the server box and still names the command", rc == 1 and len(lines) == 1 and "on the server box" in lines[0] and "projects rename projects/example/hint-word projects/hint-word" in lines[0] and "ssh " not in lines[0], (rc, lines))
+# off the server box the record and the items here are an old copy: every step refuses before it reads a page or writes anything
+def state_files(): return {str(p.relative_to(T)): p.read_bytes() for p in sorted(T.rglob("*")) if p.is_file()}
+mk("projects/example/off", typ="note"); mv("copy", "projects/example/off=projects/off")
+had_rel = _cfgmod.CFG.get("release"); _cfgmod.CFG["release"] = dict(had_rel or {}, deploy_ssh="elsewhere.invalid")
+real_gb = rp.gb
+try:
+    for verb in ("plan", "copy", "stub"):
+        calls = []; rp.gb = lambda args, stdin=None: (calls.append(args), real_gb(args, stdin=stdin))[1]
+        left_as = state_files()
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said): rc, out = mv(verb, "projects/example/off=projects/off")
+        out += said.getvalue()
+        check(f"off the server box: {verb} refuses in one line naming the server host, exit 1, with no gbrain call and nothing written",
+              rc == 1 and out.strip().startswith("rename_page: ") and len(out.strip().splitlines()) == 1 and "not the server host" in out and "elsewhere.invalid" in out and calls == [] and state_files() == left_as, (rc, out, calls))
+finally:
+    rp.gb = real_gb
+    if had_rel is None: _cfgmod.CFG.pop("release", None)
+    else: _cfgmod.CFG["release"] = had_rel
 rc, lines = id_fail_line(__import__("socket").gethostname(), "hint-here")
 check("id move FAIL on the server host: the hint keeps the local command", rc == 1 and len(lines) == 1 and "projects/projects.py rename projects/example/hint-here projects/hint-here" in lines[0] and "ssh " not in lines[0], (rc, lines))
 rc, lines = id_fail_line("", "hint-one")

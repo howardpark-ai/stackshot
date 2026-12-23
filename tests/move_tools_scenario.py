@@ -28,6 +28,7 @@ written, no network, no server socket.
      between the issue and the board's own record of it
  12  a dry run into an issue-numbered board says in one line that the apply will need --create-issues (exit code unchanged, nothing written); no line when the flag is given or the target uses a counter
  13  --apply takes the item lock of each board: with the lock held by someone else it waits, writes nothing, and goes on when the lock is let go
+ 14  off the server box a dry run and an apply are refused and write nothing; on the server box the dry run runs
 
     tests/run-suite move_tools         -> exit 0 / 1"""
     import contextlib, io, json, os, pathlib, re, sys, time
@@ -320,6 +321,22 @@ written, no network, no server socket.
         th.join(30)
         check(f"lock: with the item lock of the {who} held elsewhere, --apply waits and writes nothing", waited, (box, th.is_alive()))
         check(f"lock: once the lock of the {who} is let go the move finishes", box.get("rc") == 0 and rd(A, gid)["metadata"].get("moved_to"), box)
+
+    # ---- 14 off the server box: the stores here are an old copy, so the tool refuses before it reads or writes them
+    import socket
+    def everything(): return {str(p.relative_to(BOARDS)): p.read_bytes() for p in sorted(BOARDS.rglob("*")) if p.is_file()}
+    put(43)
+    had_release = M._cfg.CFG.get("release")
+    M._cfg.CFG["release"] = dict(had_release or {}, deploy_ssh="elsewhere.invalid")
+    left_as = everything()
+    for mode in ([], ["--apply"]):
+        rc, out = run(*FB, "--item", "43", *mode)
+        check(f"off the server box: {'--apply' if mode else 'a dry run'} refuses in one line naming the server host, exit 1, and writes nothing",
+              rc == 1 and out.startswith("move_item: ") and out.count("\n") == 1 and "not the server host" in out and "elsewhere.invalid" in out and everything() == left_as, (rc, out))
+    M._cfg.CFG["release"] = dict(had_release or {}, deploy_ssh=socket.gethostname())
+    rc, out = run(*FB, "--item", "43")
+    check("on the server box: the dry run runs as before", rc == 0 and "DRY RUN" in out and "not the server host" not in out, (rc, out))
+    M._cfg.CFG["release"] = had_release or {}
 
     print(f"\n{len(ran)} checks, {len(fails)} failed")
     sys.exit(1 if fails else 0)
