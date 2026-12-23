@@ -52,6 +52,10 @@ _EN = re.compile(r"(?<![\w-])(?:post(?:s|ed|ing)?|send(?:s|ing)?(?!\s+(?:me|us|b
                  r"|share[sd]?(?!\s+(?:(?:your|the|my|our)\s+)?screen\b)|sharing(?!\s+(?:(?:your|the|my|our)\s+)?screen\b)"
                  r"|(?<!going )(?<!look )(?<!looking )(?<!moving )(?<!straight )forward(?:s|ed|ing)?|submit(?:s|ted|ting)?(?!\s+(?:(?:the|a|an)\s+)?(?:form|pr|pull request)\b))(?![\w-])", re.I)
 STEMS = "post, send, paste, reply, draft, message, email, share, forward, submit"      # what the refusal and the docs name (the English words; [keywords.draft] adds others)
+# A past form (submitted, sent) may only mention what was done ("approve the batch Alex submitted"). It asks for a text when it opens its sentence, or a word before it in that sentence asks for
+# the thing to be done ("get it submitted", "the note must be sent"); "have" right before it is the perfect ("they have sent"), which asks for nothing.
+_PAST = re.compile(r"ed$|^sent$", re.I)
+_ASKS = re.compile(r"\b(?:be|is|are|get(?:s|ting)?|have(?!\s+(?:\w+ed|sent)\b)|having|keep|make sure|ensure|needs?)\b", re.I)
 _CODE = re.compile(r"`[^`\n]*`|\]\([^)\s]*\)|https?://\S+")            # a command in backticks, a link's address and a bare URL are not prose
 _LINK = re.compile(r"https?://[^\s<>\"`)\]]+", re.I)
 # A link that cannot hold the text: a GitHub issue, pull request or commit (a discussion about work, not the document), and the board's own item pages (the configured public base URL).
@@ -247,8 +251,16 @@ def names_text(step: Any) -> str:
     ign = _cfg.kw_alt("draft", "ignore_phrases")
     if ign:
         t = _cfg.kw_rx("draft.ignore", lambda a: a, (("draft", "ignore_phrases"),), re.I).sub(" ", t)
-    m = _extra().search(t) or _EN.search(t)
+    m = _extra().search(t) or next((m for m in _EN.finditer(t) if not _mention(t, m)), None)
     return m.group(0) if m else ""
+
+
+def _mention(t: str, m: re.Match) -> bool:
+    """Is the English hit a past form that only tells what was done, not what the step asks for."""
+    if not _PAST.search(m.group(0)):
+        return False
+    lead = re.split(r"[.;:!?\n]", t[:m.start()])[-1]
+    return bool(re.search(r"\w", lead)) and not _ASKS.search(lead + t[m.start():m.end()])
 
 
 def has_link(*texts: Any) -> bool:
