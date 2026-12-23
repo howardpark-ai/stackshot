@@ -41,13 +41,13 @@ COMMIT_REF = re.compile(r"[0-9a-f]{7,64}|HEAD")      # what is taken for a commi
 
 
 def released_anchors() -> dict[str, set[str]]:
-    """{item id: the keys ("owner/repo#n") of the pull requests anchored to it}."""
+    """{item id: the keys ("owner/repo#n") of the pull requests anchored to it}: named by the entry's `items`, or by its `linked` (pr_link.py, on a project-wide anchor)."""
     out: dict[str, set[str]] = {}
     for entries in _anc.load().values():
         for e in entries:
             k = _hooks().pr_key(str(e.get("url") or ""))
             if k:
-                for g in e.get("items") or []:
+                for g in [*(e.get("items") or []), *(e.get("linked") or [])]:
                     try:
                         out.setdefault(_norm_id(g), set()).add(k)
                     except ToolError:
