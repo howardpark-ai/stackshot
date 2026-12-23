@@ -100,7 +100,9 @@ runs on every box.
                                 `scope` is the name of the subsection the home page lists that item under (one of the names in [project_scopes] order; the default one for an item with no project).
                                 `group` is the heading the home page draws over the list in each language, as the string table gives it; a language with no catalog on the install has the English text. Reads only.
                                 Exit 0 · 1 no token or not reached.
-  client.py post project-agent <project> <name> --role <role> (--front | --back) [--surface sala|slack] --mandate "<one line>" [--sender <session id | label>]
+  client.py post project-agent <project> <name> --role <role> (--front | --back) [--surface sala|slack] [--scoped] --mandate "<one line>" [--sender <session id | label>]
+                                --scoped: the agent works its own item(s) only and is never picked as builder or stand-in for another one (a mandate line that ends
+                                "(scoped to one item)" says the same).
                                 ask to list a new agent of a project (<project> = its id, page key or bare slug). --surface is where a front agent talks with him: sala (the
                                 default, a session of sala's list) or slack (an agent that answers his Slack app messages: a front agent that is never the project's keeper, a background
                                 agent or its -main agent, and that no router, audit or stall notice is addressed to); the role slack stands for it (`--role slack --front`), and

@@ -287,7 +287,7 @@ def run(a: argparse.Namespace) -> dict:
     if a.cmd == "reopen":
         return pv.reopen(a.project, **kw, **dry)
     if a.cmd == "agent-add":
-        return pv.agent_add(a.project, a.name, a.front, a.mandate, surface=a.surface, role=a.role, moving_from=a.moving_from, scoped=a.scoped, **kw, **dry)
+        return pv.agent_add(a.project, a.name, a.front, a.mandate, surface=a.surface, role=a.role, moving_from=a.moving_from, scoped=getattr(a, "scoped", False), **kw, **dry)
     if a.cmd == "agent-move":
         to = _board_config(a.to_board) if a.to_board else ""
         on_copy = bool(a.store or a.brain or a.state)
