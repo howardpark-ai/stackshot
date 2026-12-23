@@ -309,7 +309,8 @@ for i in (140, 141, 142, 143):
 said = send(NOTES, "For a140, the step that lists misfiled projects: I read the open items. Please cover the closed ones.\n"
                     "Moves over:\n- a141 (open a folder from a link). I judged it by its title only.\n"
                     "Stays:\n- the rest (a142, a143).\n- a140, which was moved here on purpose.\nTell me if a142 shows the same fault.")
-check("140 a message that only mentions items changes nobody's needs and says nothing about them", said == "" and all(needs(i) == [BBUILD] for i in (140, 141, 142, 143)), (said, [needs(i) for i in (140, 141, 142, 143)]))
+check("140 a message that only mentions items changes nobody's needs, and the reply says they were not handed over",
+      said == '\n(mentioned, not handed over: a140, a141, a142, a143; to hand one over, write "a140 is yours")' and all(needs(i) == [BBUILD] for i in (140, 141, 142, 143)), (said, [needs(i) for i in (140, 141, 142, 143)]))
 for i, text in ((144, "{g}: the design is done, build the export"), (145, "Two things.\n- {g} (export): build it"), (146, "The draft is ready, {g} is yours now."),
                 (147, "please take {g}"), (148, "Done on my side. Take over {g} from here."), (149, "**{g}**: build it"), (153, "Build job, {g}, from the plan.")):
     item(i, needs=[BBUILD])
@@ -319,6 +320,51 @@ for i in (150, 151, 152):
     item(i, needs=[BBUILD])
 send(NOTES, "a150, a151 and a152: build them")
 check("150 a list that opens a line hands over every item in it", all(needs(i) == [BBUILD, NOTES] for i in (150, 151, 152)), [needs(i) for i in (150, 151, 152)])
+
+# ---- 9e. the other shapes a hand-over is written in; what only looks like one; and the reply to a mention
+LINK = "https://board.example/alpha/items/"
+def fresh(i, **kw): item(i, **{"needs": [BBUILD], **kw})
+shapes = ("Job from home-sparrow-main for a{g} (export): build it", "Job for a{g}", "New item for you: a{g}", "New job for you: a{g}, from the plan.", "a{g} is new and yours.",
+          "a{g} is back with you.", "Please build a{g}.", "Can you fix a{g} today?", "Could you review a{g} when you can", "can you take a{g}", "could you pick up a{g} next",
+          "Please review a{g} when the run ends", "Build a{g}.", "Fix a{g}: the export drops a row.", "Done here. Review a{g}.", "a{g}, your step", "Your item is a{g}.",
+          "> a{g}: build it", "## a{g}: the export", "1. a{g}: build it", "> - **a{g}**: build it",
+          "[the export](" + LINK + "a{g}): build it", "[the export](" + LINK + "a{g}) is yours", "Please fix [the export](" + LINK + "a{g}).")
+for n, text in enumerate(shapes):
+    g = 200 + n; fresh(g)
+    said = send(NOTES, text.format(g=g))
+    check(f"{g} a hand-off names the agent: {text!r}", f"(named {NOTES} in a{g}'s needs" in said and "not handed over" not in said and needs(g) == [BBUILD, NOTES], (said, needs(g)))
+looks = ("do not take a{g}", "Do not build a{g}.", "Please don't fix a{g}.", "Build a{g} passed earlier and nothing is asked.", "The job for a{g} is done.", "I cannot build a{g} here.",
+         "a{g} is not yours.", "No new job for you: a{g} went elsewhere.", "See [the export](" + LINK + "a{g}) for the numbers.")
+for n, text in enumerate(looks):
+    g = 240 + n; fresh(g)
+    said = send(NOTES, text.format(g=g))
+    check(f"{g} no hand-off, and the reply says so: {text!r}", said == f'\n(mentioned, not handed over: a{g}; to hand one over, write "a{g} is yours")' and needs(g) == [BBUILD], (said, needs(g)))
+
+MISS = '(mentioned, not handed over: a260; to hand one over, write "a260 is yours")'
+fresh(260); fresh(261); fresh(262, needs=[NOTES]); item(263, status="completed", needs=[BBUILD])
+check("260 backticked and quoted ids: no line", send(NOTES, 'Does `a260` need the export? The log says "a261".') == "")
+said = send(NOTES, "a261 is yours. It builds on a260.")
+check("261 something named, another mentioned: the naming line alone", "named" in said and "not handed over" not in said and needs(261) == [BBUILD, NOTES] and needs(260) == [BBUILD], said)
+check("262 an item that already names the agent, and a closed one: no line", send(NOTES, "Does a262 build on a263?") == "")
+check("263 a front agent is never named: no line", send(MAIN, "Does a260 need the export?", NOTES) == "")
+_cfg.CFG.setdefault("pilot", {})["never_named"] = [NOTES]
+check("264 an agent listed in [pilot] never_named: no line", send(NOTES, "Does a260 need the export?") == "")
+_cfg.CFG["pilot"]["never_named"] = []
+out = _messaging._message(NOTES, "Does a260 need the export?", MAIN)
+check("265 the message tool's reply carries the line", "delivered" in out and "\n" + MISS in out and needs(260) == [BBUILD], out)
+out = _messaging._message(NOTES, "a260 is merged, FYI", MAIN)
+check("266 a note that only informs: no line", "not handed over" not in out, out)
+st, res = _rt_client._client_post("testbox", "handover", {"to": NOTES, "text": "Does a260 need the export?", "sender": MAIN})
+check("267 the SendMessage route returns the line", st == 200 and res["result"] == MISS, (st, res))
+_post = client.post
+client.post = lambda what, body, **kw: _rt_client._client_post("testbox", what, body)
+heard, _stdin = io.StringIO(), sys.stdin
+sys.stdin = io.StringIO(json.dumps({"tool_name": "SendMessage", "session_id": S["main"], "tool_input": {"to": NOTES, "message": "Does a260 need the export?"}}))
+try:
+    with contextlib.redirect_stdout(heard): p.cmd_touch()
+finally:
+    sys.stdin, client.post = _stdin, _post
+check("268 the SendMessage hook gives the sender the line", "[stackshot] " + MISS in (json.loads(heard.getvalue() or "{}").get("hookSpecificOutput") or {}).get("additionalContext", ""), heard.getvalue())
 
 # ---- 10. the tool text and the notes say it
 check("90 the message tool's text says the naming can be declined for a second mover and what to do then", "second mover" in _wt_message._message_desc() and "update(mover=<agent>)" in _wt_message._message_desc(), _wt_message._message_desc()[:300])
