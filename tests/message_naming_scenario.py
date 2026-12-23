@@ -474,6 +474,17 @@ for i, how, extra, kw in ((640, "of the name the mover is read from", {"mover": 
     good, got = refused(i, **kw)
     check(f"{i} a removal {how} is still refused, the item as it was", good, got)
 
+# step="none" (and clear, -) beside the removal still withdraws the member's step: the server settles it by dropping the line, for the mover, a sender with no name and another session alike
+for n, word in enumerate(("none", "clear", "-")):
+    for k, (who, sender) in enumerate((("the mover", NOTES), ("an unnamed sender", ""), ("another session", GBUILD))):
+        for j, (how, extra) in enumerate((("", {}), (" on an item that stores the step", {"state": "your-step", "step": "connect the monitor to the box"}))):
+            i = 670 + n * 6 + k * 2 + j
+            parked(i, **extra)
+            ok, why = write_ok(i, sender, needs=[NOTES], step=word)
+            left = [s["status"] for s in mt(i).get("steps") or [] if "connect the monitor" in s["text"]]
+            check(f"{i} a removal with step={word} by {who}{how} takes the name off and withdraws the step",
+                  ok and needs(i) == [NOTES] and "connect the monitor" not in str(mt(i).get("next") or "") and "open" not in left and not mt(i).get("step"), (ok, why, needs(i), mt(i)))
+
 # a write that leaves needs alone never reaches the exception: it lands as before
 for i, how, kw in ((660, "a description edit", {"description": "- Another thing\n- It lives there\n- Done when done"}),
                    (661, "a close", {"status": "completed", "outcome": "done", "reason": "finished", "outcome_text": "- All done"})):
