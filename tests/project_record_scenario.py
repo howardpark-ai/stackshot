@@ -797,8 +797,8 @@ check("rename: the lookup answers what the published file does", prj.ref(RN["rnp
 check("agent_prefix: a project whose record holds one publishes it", pre_rec.get("agent_prefix") == "rn-pre", pre_rec)
 check("agent_prefix: a project with none publishes no such key (its record is as it was)", "agent_prefix" not in bare_rec and "agent_prefix" not in pj()["projects"][A_ID] and set(pj()["projects"][A_ID]) == RECORD_FIELDS, bare_rec)
 
-# ---- 12. a sub-page's name is listed on its hub: the hub's map lists its sub-pages' agents, so their names are the hub's too
-page("projects/hx.md", "type: project\ntitle: Hx\ndisplay-name: hx\nagents:\n  home-outsider: keeps it\nstatus: active")
+# ---- 12. a sub-page's name is listed on its hub: the hub's record lists its sub-pages' agents, so their names are the hub's too
+page("projects/hx.md", "type: project\ntitle: Hx\ndisplay-name: hx\nstatus: active")
 page("projects/hx/docs.md", "type: note\ntitle: Docs\ndisplay-name: hx-docs")                   # under the hub's own prefix
 page("projects/hx/quill.md", "type: note\ntitle: Quill\ndisplay-name: quill")                  # under neither the hub's prefix nor the board's name
 page("ops/lantern.md", "type: note\ntitle: Lantern\ndisplay-name: lantern\nhub: projects/hx")  # a sub-page by its hub: line
@@ -806,6 +806,7 @@ page("projects/hx/owl.md", "type: note\ntitle: Owl\ndisplay-name: vole")        
 page("projects/vole.md", "type: project\ntitle: Vole\ndisplay-name: vole\nstatus: active")
 page("projects/mole.md", "type: project\ntitle: Mole\ndisplay-name: hx-mole\nstatus: active")   # another project under the hub's prefix
 p.cmd_registry(quiet=True); HX = reg()["projects/hx"]["id"]
+_stored_roles.write(T / "store", {"projects/hx": {"home-outsider": "front"}})      # the hub's front agent, who lists the others
 for name, role in (("hx-docs-main", "main"), ("quill-main", "main"), ("lantern-main", "main")):
     st, out = post(HX, name, "home-outsider", role=role)
     check(f"sub-page name {name} is listed on its hub", st == 200 and name in agents_of(HX), (st, out))
