@@ -296,7 +296,7 @@ MAIN.write_text(BASE + BEHIND + SESSIONS + SALA, encoding="utf-8")
 
 # part 9: keys a board may set for itself and otherwise takes from the instance config (config.INSTANCE_DEFAULTS)
 DEFAULTED = {"released.repos": {"acme/tool": {"checkout": "/srv/tool"}}, "keywords.dates.hour_suffix": ["oclock"], "keywords.dates.weekday_suffix": ["day"],
-             "client.mockup_hosts": ["mockup.example.invalid"], "front.turn_senders": ["nightly"], "front.request_item_senders": ["ada-front"], "front.to_background_senders": ["ada-front"]}
+             "client.mockup_hosts": ["mockup.example.invalid"], "ui.drive_scheme": "drive-open", "front.turn_senders": ["nightly"], "front.request_item_senders": ["ada-front"], "front.to_background_senders": ["ada-front"]}
 EMPTY = {k: type(v)() for k, v in DEFAULTED.items()}
 
 

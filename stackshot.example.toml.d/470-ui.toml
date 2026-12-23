@@ -3,4 +3,7 @@
 # locale_dir = "~/.config/stackshot/locales"        # a folder that holds a second language for the pages: `<code>.json` (e.g. ko.json), an object of string table key -> text, the keys of
                                                     # stackshot/web/i18n_catalog.json. Off by default: with no folder, or no file that loads, the pages are English and the side panel draws no language switch.
                                                     # A signed-in person with no saved language reads this folder's language (ko) by default; a saved choice, English too, wins. The folder is outside this repository (it holds no text in another language). A missing folder, file or key is English for what is missing, with one warning in the log. Live (a changed file is read again)
+# drive_scheme = "drive-open"                        # the URL scheme a program on a reader's Windows PC has registered to open a local folder; the Drive opener page (/drive, docs/canvas.md) then offers
+                                                    # "Open in Explorer on this PC" there, as <scheme>:open?id=..&p=... Unset (the default) or a value that is no scheme name: no such button. A board that
+                                                    # sets none takes the instance config's. Live
 
