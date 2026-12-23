@@ -3,7 +3,7 @@
 The same idea as merge_log.py (a file of the hub's own, one small line per event, nothing for a session to receive, no read of GitHub of its own), for the other events that are visible activity
 on a pull request: a CI result (a failure, or a new head that passes, after a failure or after a green head: what the hub already reports), a comment by a person, a review (a review or a review comment), a merge, a commit (a new head commit of the pull request) and a verification verdict. `Hub.emit`, the
 funnel every event passes, appends the line (and `Hub.record`, for a merge the receiver finds out late: an anchor first read on a pull request that merged within the last day). The merge log stays as it is and keeps its own readers; this is a second file, `events.jsonl`, so a server that predates it never reads a line of
-another kind as a merge.
+another kind as a merge. Each other board's server reads its own state folder, so the hub copies there the events of the pull requests that board anchors (`share`), and no other.
 
 One line per kind of event: {"ts": when the hub saw it, "repo": "owner/repo" as the anchor names it, "n": the pull request's number, "kind": ci_failed | ci_passed | comment | review | merged | opened | commit | verdict | verdict_fail,
 "refs": ["board#N", ...] the board ids the pull request's body names (at most 10), kept for a merge only}. The pass reads it from a byte offset it keeps and ties each line to the open items
@@ -192,6 +192,11 @@ def note(anchor: str, url: str, etype: Any, who: Any, body_refs: Any, now: float
     for row in rows:
         _ml.append(row, path())
     return len(rows)
+
+
+def share(to: Path, anchors: Iterable[str], since: float) -> int:
+    """merge_log.share for this log: `to`, another board's event log, gets the events of the pull requests that board anchors."""
+    return _ml.share(to, anchors, since, source=path(), read_as=normal, same=("repo", "n", "kind", "ts"))
 
 
 def normal(row: dict[str, Any]) -> dict[str, Any]:

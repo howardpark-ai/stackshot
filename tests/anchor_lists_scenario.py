@@ -155,6 +155,33 @@ that cannot be asked is one "skipped" line and never changes the answer.
     got = json.loads(item.read_text())["metadata"]
     check("merge: the other board's merge pass records it on its item (merged_seen, merged_at)", tick.returncode == 0 and got.get("merged_seen") == [f"acme/widgets#{DEV_ONLY}"] and got.get("merged_at") == {f"acme/widgets#{DEV_ONLY}": round(now, 3)}, (tick.stdout[-300:], tick.stderr[-900:], got))
 
+    # ---- 5c. the other events (event_log.py): each board's log gets those of the pull requests it anchors, and no other board's
+    from stackshot.anchors import event_log
+    def happened(n, etype, at): hub.record(AN(n), {"title": f"PR {n}", "who": "Dana", "text": "did it", "url": PR(n), "ts": at, "etype": etype, "vouched": "ci_failed+comment", "meta": {"refs": ["c1"]}}, merge_log=False)
+    events = lambda st: [event_log.normal(r) for r in merge_log.read(0, st / "events.jsonl")[0]]
+    seen = lambda st: sorted((r["n"], r["kind"]) for r in events(st))
+    for st in (main_state, dev_state): (st / "events.jsonl").unlink(missing_ok=True)      # the lines of 5b
+    now = time.time()
+    for n, etype in ((DEV_ONLY, "ci_failed"), (MAIN_ONLY, "ci_failed"), (BOTH, "comment"), (BOTH, "pr_merged")): happened(n, etype, now)
+    merge_log.append({"ts": now - 30 * 3600, "repo": "acme/widgets", "n": DEV_ONLY, "kind": "comment", "refs": []}, main_state / "events.jsonl")
+    hub.rescan()
+    check("events: this board's log holds every event the hub saw, as before", [r["n"] for r in events(main_state)] == [DEV_ONLY, MAIN_ONLY, BOTH, BOTH, DEV_ONLY], events(main_state))
+    theirs = [(DEV_ONLY, "ci_failed"), (BOTH, "comment"), (BOTH, "merged")]
+    check("events: the other board's log gets the events of the pull requests it anchors, not one only this board anchors, and not one older than a day", seen(dev_state) == sorted(theirs), events(dev_state))
+    check("events: …without the body's ids", all(r["refs"] == [] for r in events(dev_state)), events(dev_state))
+    happened(DEV_ONLY, "comment", now + 1); hub.rescan(); hub.rescan()
+    check("events: a later event of the same pull request is copied, and nothing twice", seen(dev_state) == sorted([*theirs, (DEV_ONLY, "comment")]), events(dev_state))
+    third, real_bindings, real_state = T / "third", hub.board_bindings, core._board_state
+    core._board_state = lambda name: third if name == "third" else real_state(name)
+    hub.board_bindings = {**real_bindings, "third": {AN(MAIN_ONLY): {B}}}
+    hub.share_logs(time.time())
+    hub.board_bindings, core._board_state = real_bindings, real_state
+    check("events: of two other boards each gets its own pull requests' events alone", seen(third) == [(MAIN_ONLY, "ci_failed")] and all(n != MAIN_ONLY for n, _ in seen(dev_state)), (events(third), events(dev_state)))
+    before = json.loads(item.read_text())["metadata"].get("last_activity")
+    tick = subprocess.run([sys.executable, "-c", "from stackshot.web import server\nfrom stackshot.service import event_activity as m\nprint(m._event_activity_tick())"], capture_output=True, text=True, cwd=STACK, env={**os.environ, "STACKSHOT_CONFIG": str(dev_root / "stackshot.toml")})
+    after = json.loads(item.read_text())["metadata"].get("last_activity")
+    check("events: the other board's last-activity pass records one on its item", tick.returncode == 0 and after != before and f"#{DEV_ONLY}" in str(after), (tick.stdout[-300:], tick.stderr[-900:], before, after))
+
     # ---- 6. the release lookup: the dev board's item is found, with the dev board's own token, and named
     class Srv(http.server.BaseHTTPRequestHandler):
         def do_POST(self):

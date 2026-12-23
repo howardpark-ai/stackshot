@@ -10,7 +10,7 @@ The server reads it from a byte offset it keeps and finishes a line only when it
 100 bytes: a year of merges is well under a megabyte); the server skips a line older than it counts.
 
 Other boards. One hub serves every board, and `note` writes the hub's own board's log. Each other board's server reads the log in its own state folder, so the hub copies there the merges of the pull
-requests that board anchors (`share`), and no other.
+requests that board anchors (`share`), and no other. The event log is copied the same way (event_log.share).
 
 Pure apart from the file: no server import, no clock read (the caller passes `now`)."""
 from __future__ import annotations
@@ -19,7 +19,7 @@ import json
 import re
 import reprlib
 from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any, Callable, Iterable, Iterator
 
 from stackshot.core import config as _cfg
 
@@ -158,25 +158,26 @@ def shown(x: Any, cap: int = 80) -> str:
         return f"<{type(x).__name__}>"[:cap]
 
 
-def _lines(file: Path) -> Iterator[dict[str, Any]]:
+def _lines(file: Path, read_as: Callable = normal) -> Iterator[dict[str, Any]]:
     for row in read(0, file)[0]:
         try:
-            yield normal(row)
+            yield read_as(row)
         except Exception:  # noqa: BLE001  — a line of the wrong shape is logged by the pass that reads this log, not by a copy of it
             continue
 
 
-def share(to: Path, anchors: Iterable[str], since: float) -> int:
+def share(to: Path, anchors: Iterable[str], since: float, *, source: Path | None = None, read_as: Callable = normal, same: tuple[str, ...] = ("repo", "n")) -> int:
     """Add to `to`, another board's merge log, the lines of this one seen at or after `since` whose pull request is among `anchors` (the anchor ids that board holds) and that `to` does not hold yet.
-    → how many. The body's ids are left out: the hub read them as its own board's, and `board#N` on another board is another item."""
+    → how many. The body's ids are left out: the hub read them as its own board's, and `board#N` on another board is another item.
+    `source`, `read_as`, `same`: another log of the same shape (event_log.py), its line reader, and the fields that make two of its lines one."""
     theirs = {pull_of(a) for a in anchors} - {("", 0)}
     if not theirs:
         return 0
-    have = {(r["repo"], r["n"]) for r in _lines(to)}
+    have = {tuple(r[k] for k in same) for r in _lines(to, read_as)}
     added = 0
-    for r in _lines(path()):
-        key = (r["repo"], r["n"])
-        if r["ts"] >= since and key in theirs and key not in have:
+    for r in _lines(source or path(), read_as):
+        key = tuple(r[k] for k in same)
+        if r["ts"] >= since and (r["repo"], r["n"]) in theirs and key not in have:
             append({**r, "refs": []}, to)
             have.add(key)
             added += 1
