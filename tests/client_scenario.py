@@ -175,6 +175,12 @@ def part_client():
     _d = client._clients(); _d["-h"] = dict(_d["box-help"]); client._write_private(client.CLIENTS, json.dumps(_d))
     rc, out = _cli("revoke", "--", "-h")
     check("revoke -- -h removes a token named -h", rc == 0 and out.strip() == "revoked" and "-h" not in client._clients() and "box-help" in client._clients(), (rc, out))
+    _st = _cs.load(); _st["machines"]["box-help"] = {"letter": "h", "fleet": "box-help"}; _cs._write(_cs.STATE, _st)
+    _before = _kept()
+    for verb in ("revoke", "forget"):
+        for flag in ("-h", "--help"):
+            rc, out = _cli(verb, "--", "box-help", flag)
+            check(f"{verb} -- <name> {flag} prints usage and removes nothing", rc == 0 and out.startswith(f"usage: client.py {verb} ") and _kept() == _before, (rc, out))
     for name in ("box-help", "box-help-jobs"): client.revoke(name)
 
     # ---- 3. the reads
