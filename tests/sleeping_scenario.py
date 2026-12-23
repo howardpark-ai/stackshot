@@ -15,7 +15,8 @@ the grace, refused a message after dead_after, and forgotten after the horizon. 
     tests/run-suite sleeping      → exit 0 / 1"""
 import contextlib, datetime as dt, io, json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="sleepingtest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = ""', f'session_links = "{tmp}/links"', 1); assert f'session_links = "{tmp}/links"' in toml        # the fixture store, never the host's
@@ -143,6 +144,7 @@ check("fleet.by_name: a name a sleeper and a gone namesake carry resolves to the
 page = lambda name, sess, **kw: {"title": name, "name": name, "org": "home", "tags": [], "type": "project", "session": sess, "status": "active", "board": [], "board_row": False, "updated": 1, "mirror": f"https://example.invalid/{name}", **kw}
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": page("Alpha", "work-osprey", role="name", agents={"work-osprey-main": "the contact", "work-osprey-old": "builds", "work-osprey-nap": "builds more"},
                                                                                     back_agents={"work-osprey-old": "builds", "work-osprey-nap": "builds more"})}}))
+_stored_roles.backfill(T / "store")
 (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
 _sr.TTL = 0
 (T / "fakepush.py").write_text("import sys\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nprint('delivered → ' + a[0])\n")

@@ -15,7 +15,8 @@ symptom gets one reply line that quotes it (never a refusal, none for a script's
     tests/run-suite goal_first        → exit 0 / 1"""
 import asyncio, contextlib, io, json, os, re, sys, pathlib, logging, time, types
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="goalfirst-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -43,6 +44,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
 
 from stackshot.projects import pages as p
+_stored_roles.follow(p, T / "store", T / "brain")
 p.cmd_registry(quiet=True)
 from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.model import bullet_text as BT; from stackshot.model import ids as _model_ids; from stackshot.service import create as create_svc
 from stackshot.web.routes import client_api as _rt_client

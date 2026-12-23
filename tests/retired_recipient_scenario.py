@@ -12,7 +12,8 @@ dropped, the rest readdressed or returned, one journal line each, the queue file
     tests/run-suite retired_recipient        → exit 0 / 1"""
 import io, json, os, re, sys, time, pathlib, logging, contextlib
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="retiredrecipienttest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = ""', f'session_links = "{tmp}/sala"', 1); assert f'session_links = "{tmp}/sala"' in toml   # the fixture registry, never the host's sala store
@@ -50,6 +51,7 @@ page = lambda name, sess, **kw: {"title": name, "name": name, "org": "home", "ta
     "projects/alpha": page("Alpha", "", name_line="work-osprey", agents={"work-osprey-main": "the contact", "work-osprey-x": "builds, merges and releases the code"}, back_agents={"work-osprey-x": "builds, merges and releases the code"}),
     "projects/solo": page("Solo", "", name_line="work-solo", agents={"work-solo-main": "the contact"}),
     "projects/beta": page("Beta", "home-beta")}}))
+_stored_roles.backfill(T / "store")
 (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 fails = []; ran = []

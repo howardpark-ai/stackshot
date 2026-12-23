@@ -8,7 +8,7 @@ another project as the new session).
     tests/run-suite one_front        → exit 0 / 1"""
 import contextlib, hashlib, io, json, logging, os, pathlib, re, subprocess, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="onefront-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
@@ -63,6 +63,7 @@ _web_page_debts._owing_note = lambda debtor: ""
 told = []                                              # every notice the server would send: recorded, never sent
 send = telling.tell_woken                              # the real sender, for the check of a push that fails
 telling.tell_woken = lambda *a, **k: told.append((a, k))
+_stored_roles.follow(pages, T / "store", T / "brain")
 pages.cmd_registry(quiet=True)
 IO = page_debt.PlainIO()
 pid = lambda key: anchors.registry()[key]["id"]

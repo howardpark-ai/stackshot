@@ -22,7 +22,7 @@ def part_front_pick():
     tests/run-suite front_agents            → exit 0 / 1"""
     import json, logging, os, pathlib, re, sys
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="frontpick-"); T = pathlib.Path(tmp)            # removed, and locked while this runs, by _scratch
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -55,6 +55,7 @@ def part_front_pick():
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
     from stackshot.projects import pages as p
+    _stored_roles.follow(p, T / "store", T / "brain")
     p.cmd_registry(quiet=True)
     from stackshot.web import server  # noqa: F401  — installs the item readers' hooks
     from stackshot.anchors import anchors as A
@@ -156,7 +157,7 @@ def part_front_roster():
     tests/run-suite front_agents   → exit 0 / 1"""
     import json, logging, os, pathlib, re, socket, sys, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="frontroster-"); T = pathlib.Path(tmp)            # removed, and locked while this runs, by _scratch
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -191,6 +192,7 @@ def part_front_roster():
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
     from stackshot.projects import pages as p
+    _stored_roles.follow(p, T / "store", T / "brain")
     p.cmd_registry(quiet=True)
     from stackshot.web import server  # noqa: F401  — installs the item readers' hooks
     from stackshot.anchors import anchors as A
@@ -376,7 +378,7 @@ moves can never fire. The create and update tools refuse a NEW or reworded open 
     tests/run-suite front_agents        → exit 0 / 1"""
     import contextlib, datetime, io, json, os, re, sys, pathlib, time, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="frontrefuse-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's fleet store
@@ -657,7 +659,7 @@ def part_live_registry():
     tests/run-suite front_agents            → exit 0 / 1"""
     import logging, os, pathlib, re, sys
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="livereg-"); T = pathlib.Path(tmp)            # removed, and locked while this runs, by _scratch
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -692,6 +694,7 @@ def part_live_registry():
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
     from stackshot.projects import pages as p
+    _stored_roles.follow(p, T / "store", T / "brain")
     p.cmd_registry(quiet=True)
     from stackshot.web import server  # noqa: F401  — installs the item readers' hooks
     from stackshot.anchors import anchors as A

@@ -8,7 +8,8 @@ content reads as unreadable (None, None).
     tests/run-suite rename        → exit 0 / 1"""
 import json, os, pathlib, re, sys, tempfile
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="renametest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -89,6 +90,7 @@ import contextlib, io
                                                                  "projects/foo": {"title": "Foo", "type": "project", "session": "foo", "role": "name", "agents": {"foo-main": "x"}},
                                                                  "projects/quarry-core": {"title": "Quarry core", "type": "project", "session": "quarry-core", "role": "name", "agents": {"quarry-core-main": "x"}},
                                                                  "projects/shared-alpha": {"title": "Shared Alpha", "type": "project", "session": "quartz-shared", "role": "name"}}}))   # the registry: a page a sub-page can stand under, and a project whose name other sessions carry
+_stored_roles.backfill(T / "store")
 PAGES = {}; PUTS = []; REV = [0]; PUT_ARGV = []
 TL_ROW = re.compile(r"(?m)^- \*\*\d{4}-\d\d-\d\d\*\*"); TL_HEAD = re.compile(r"(?m)^## Timeline")
 def fake_gb(args, stdin=None, slug=None):

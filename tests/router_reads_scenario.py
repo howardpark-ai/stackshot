@@ -29,7 +29,7 @@ tool), not on a trivial one; the rubric no longer says "when unsure, archive it"
     tests/run-suite router_reads        → exit 0 / 1"""
     import json, os, re, sys, time, pathlib, logging, types
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance, _notice_ids; _notice_ids.install()
+    import _scratch, _instance, _stored_roles, _notice_ids; _notice_ids.install()
     tmp = _scratch.mkdtemp(prefix="routergate-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), gbrain=True)
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -846,7 +846,7 @@ shown as `work by` when the mover is a front agent; the rubric says it.
     tests/run-suite router_reads        → exit 0 / 1"""
     import json, os, re, sys, time, pathlib, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance, _notice_ids; _notice_ids.install()
+    import _scratch, _instance, _stored_roles, _notice_ids; _notice_ids.install()
     tmp = _scratch.mkdtemp(prefix="routeritems-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), owner=True)
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml

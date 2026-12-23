@@ -20,7 +20,8 @@ the page-debt calls out.
     tests/run-suite page_debt        -> exit 0 / 1"""
 import json, os, re, sys, time, pathlib, tempfile, logging, subprocess, datetime as dt
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="pagedebttest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -55,6 +56,7 @@ ALPHA_AGENTS = {"work-osprey-main": "Oliver's point of contact", "work-osprey-x"
     "projects/epsilon": page("Epsilon", "work-epsilon", hub="projects/gamma"),
     # a project with a background agent that is no builder (its mandate has no build word) and no front agent
     "projects/theta": page("Theta", "", name_line="work-theta", agents={"work-theta-docs": "writes the chapters"}, back_agents={"work-theta-docs": "writes the chapters"})}}))
+_stored_roles.backfill(T / "store")
 FM = "---\ntitle: Alpha\ntype: project\n---\n"
 def alpha_page(vendor="- Vendor: the call is open, waiting on the quote."):
     return (FM + "# Alpha\n\n## Current state\n\n" + vendor + "\n- Docs: the draft is with Dana.\n- Docs: the draft is with Dana, second reading.\n\n"

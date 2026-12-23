@@ -9,7 +9,8 @@ the same through the retire and rename endpoints; a front agent of another proje
     tests/run-suite contact        → exit 0 / 1"""
 import json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _form_pass
+import _scratch, _instance, _stored_roles, _form_pass
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="contact-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's fleet store
@@ -35,6 +36,7 @@ REG = {"pages": {
     "projects/golf": page(title="Golf", name="Golf", agents={LONE: "builds golf"}, back_agents={LONE: "builds golf"}),
     "projects/nobody": page(title="Nobody", name="Nobody")}}      # no agent at all: no front agent and no lead
 (T / "store/projects.json").write_text(json.dumps(REG))
+_stored_roles.backfill(T / "store")
 (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 fails = []; ran = []
@@ -234,7 +236,8 @@ put(50, contact=SIDE); put(51, contact=SIDE, project="projects/delta/sub"); put(
 told.clear()
 st, out = _rt_client._client_post(RETIRE_PASS, "project-agent-retire", {"project": "projects/delta", "name": SIDE, "sender": "sala-retire"})
 check("endpoint retire: the page's line is removed (200) and the answer lists the items whose contact fell", st == 200 and out.get("result") == "line removed" and sorted(out.get("contact_moved", [])) == [sh("a50"), sh("a51")], (st, out))
-check("endpoint retire: …to the project's -main agent; another contact and a closed item stay", ct(50) == MAIN and ct(51) == MAIN and ct(52) == MAIN and ct(53) == SIDE and SIDE not in _psvc.PAGE_IO.pages["projects/delta"], (rd(50)["metadata"], rd(53)["metadata"]))
+check("endpoint retire: …to the project's -main agent; another contact and a closed item stay", ct(50) == MAIN and ct(51) == MAIN and ct(52) == MAIN and ct(53) == SIDE and _psvc.PAGE_IO.pages["projects/delta"] == DELTA_PAGE
+      and not any(SIDE in (e.get("agents") or {}) for e in json.loads((T / "store/project-record.json").read_text())["projects"].values() if e.get("page") == "projects/delta"), (rd(50)["metadata"], rd(53)["metadata"]))
 check("endpoint retire: nobody is told, and the filing write keeps both clocks", told == [] and rd(50)["state_updated"] == now0 - 60 and rd(50)["updated"] == now0 - 60, (told, rd(50)))
 put(54, contact=MAIN)
 st, out = _rt_client._client_post(RENAME_PASS, "project-agent-rename", {"project": "projects/delta", "old": MAIN, "new": "home-delta-lead", "sender": "fleet-web"})
@@ -244,6 +247,7 @@ st, out = _rt_client._client_post(RETIRE_PASS, "project-agent-retire", {"project
 check("endpoint retire: a name on no page → 200 'not listed', no contact_moved in the answer", st == 200 and out.get("result") == "not listed" and "contact_moved" not in out, (st, out))
 _psvc.PAGE_IO = None
 (T / "store" / "project-record.json").unlink(missing_ok=True)       # the endpoints above wrote the RECORD (an entry for projects/delta made from the page, then its renamed agents); the sections below read the REG fixture, so the record goes with the fake page
+_stored_roles.backfill(T / "store")                                # and is made again from the fixture's rows
 
 # ---- reading: a stored contact that is no front agent any more reads as the project's -main agent; get shows the line, the brief does not
 put(15, contact="home-delta-gone")
@@ -303,6 +307,7 @@ REG["pages"]["projects/hotel"] = page(title="Hotel", name="Hotel", session=ECHO,
 REG["pages"]["projects/india"] = page(title="India", name="India", session=ECHO, role="mark", agents={INDIA: "builds india", ECHO: "keeps india"},
                                       back_agents={INDIA: "builds india", ECHO: "keeps india"})      # the mark is on its own list too, as a background agent there
 (T / "store/projects.json").write_text(json.dumps(REG))
+_stored_roles.backfill(T / "store")
 for what, proj, builder in (("not on the page's list", "projects/hotel", HOTEL), ("listed there as background", "projects/india", INDIA)):
     case = f"a keeper mark that is a front agent elsewhere ({what})"
     check(f"{case}: the mark still keeps the project for every other reader of background_lead", _anc.background_lead(proj) == ECHO, _anc.background_lead(proj))
@@ -335,6 +340,7 @@ involved = {x["shown"] for x in json.loads(client_reads_svc._client_involved(LON
 check("never stored: item-facts and the lead's `involved` read show it too", {f["contact"] for f in facts.values()} == {LONE} and {sh("a60"), sh("a61"), sh("a62"), sh("a63"), sh("a64")} <= involved, (facts, involved))
 REG["pages"]["projects/echo"]["agents"][LONE] = "talks for echo as well"
 (T / "store/projects.json").write_text(json.dumps(REG))
+_stored_roles.backfill(T / "store")
 check("lead listed as a front agent elsewhere: the fixture's premise, it is one now", telling.front_sender(LONE))
 for what, i in paths.items():
     meta = rd(i)["metadata"]
@@ -346,6 +352,7 @@ for what, i in paths.items():
     check(f"{case}: …and contact= refuses it", msg.startswith("Refused:") and "is not a front agent" in msg, msg or rd(i)["metadata"])
 del REG["pages"]["projects/echo"]["agents"][LONE]
 (T / "store/projects.json").write_text(json.dumps(REG))
+_stored_roles.backfill(T / "store")
 
 # ---- the item page: the side column's second row, "Owner" (the Mover row is the first)
 from stackshot.web.ui import render as r2

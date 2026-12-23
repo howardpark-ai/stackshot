@@ -24,7 +24,8 @@ table; nothing starts `claude -p`. Covered:
     tests/run-suite migration        → exit 0 / 1"""
 import contextlib, datetime, importlib.util, io, json, os, re, shutil, subprocess, sys, pathlib, tempfile, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _midnight
+import _scratch, _instance, _stored_roles, _midnight
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="migrtest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"), owner=True)
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -51,6 +52,7 @@ ZONE_OFFSET = 4 * 3600.0                             # the instance timezone (th
                                                                                 "session": "home-stew", "status": "active", "board": [], "board_open": 0,
                                                                                 "agents": {"home-front": "the front", "team-back": "the back", "team-other": "the other"},
                                                                                 "back_agents": {"team-back": "the back", "team-other": "the other"}}}}))
+_stored_roles.backfill(T / "store")
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\ndisplay-name: home-stew\nagents:\n  home-front: the front\n  background:\n    team-back: the back\n    team-other: the other\n---\n\n# Alpha\n")
 (T / "store/next-id").write_text("900")
 AURL = "https://github.com/o/r/pull/5"

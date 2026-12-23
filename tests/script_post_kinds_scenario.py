@@ -50,7 +50,7 @@ with nothing filed; eight threads failing one job file one item; over HTTP (401 
 import contextlib, datetime, importlib, io, json, os, re, socket, sys, pathlib, logging, threading, time
 import _stored_roles
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
 tmp = _scratch.mkdtemp(prefix="scriptpostkindstest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = ""', f'session_links = "{tmp}/sala"', 1); assert f'session_links = "{tmp}/sala"' in toml   # the fixture registry, never the host's sala store
@@ -131,6 +131,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
 from stackshot.projects import pages as p
+_stored_roles.follow(p, T / "store", T / "brain")
 p.cmd_registry(quiet=True)
 _stored_roles.backfill(T / "store")
 from stackshot.fleet import sessions_registry as sr

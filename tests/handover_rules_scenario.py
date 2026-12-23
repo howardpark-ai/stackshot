@@ -159,7 +159,7 @@ same path as the project they belong to; the refusals of a front-only project na
     tests/run-suite handover_rules        → exit 0 / 1"""
     import json, os, re, sys, pathlib, time, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="builderless-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     assert 'session_links = ""' in toml   # the example config names no fleet store of the host
@@ -498,7 +498,7 @@ no model call.
     tests/run-suite handover_rules        -> exit 0 / 1"""
     import json, os, re, sys, pathlib, time, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="peerclock-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -905,7 +905,7 @@ Covers:
     import contextlib, dataclasses, io, json, logging, os, pathlib, re, sys, threading, time
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="requestitem-"); T = pathlib.Path(tmp)
     BOARD = "https://board.example.org"
     toml = _instance.apply(_instance.base_toml())

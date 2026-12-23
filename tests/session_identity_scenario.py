@@ -23,7 +23,7 @@ a rename and a retirement must not change who is called. Fixture registry, heart
     import json, os, pathlib, re, sys, time
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="waketaken-"); T = pathlib.Path(tmp)
     sys.path.insert(0, STACK)
 
@@ -173,7 +173,7 @@ form's prefix is read up to `{id}` too.
     import json, logging, os, pathlib, re, sys, time
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     sys.path.insert(0, STACK)
     tmp = _scratch.mkdtemp(prefix="sesslink-"); T = pathlib.Path(tmp)
     VIEW = "https://sala.example.org/s/{id}"
@@ -276,7 +276,7 @@ the session found under the OLD name, under the NEW name and under its id, and i
     tests/run-suite session_identity       → exit 0 / 1"""
     import json, logging, os, pathlib, re, sys, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="renametest-"); T = pathlib.Path(tmp)            # removed, and locked while this runs, by _scratch
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = ""', f'session_links = "{tmp}/sala"', 1); assert f'session_links = "{tmp}/sala"' in toml   # the fixture registry, never the host's sala store
@@ -316,6 +316,7 @@ the session found under the OLD name, under the NEW name and under its id, and i
     from stackshot.service import projects as psvc
     from stackshot.web import server  # noqa: F401  — installs the server's hooks (the registry's rename callback among them)
     from stackshot.projects import pages as p
+    _stored_roles.follow(p, T / "store", T / "brain")
     from stackshot.projects import project_verbs as pv
     from stackshot.router import page_debt
 
@@ -450,7 +451,7 @@ entry (`"id"`), left out whenever sala is not read, and never invented. Covered:
 A fake `sala` script stands in for the real one (STACKSHOT_SALA); fixture pages, no network.    tests/run-suite session_identity        → exit 0 / 1"""
     import importlib.util, json, os, re, sys, pathlib, logging, stat
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="rolesconvid-"); T = pathlib.Path(tmp)       # removed, and locked while this runs, by _scratch
     toml = _instance.apply(_instance.base_toml(), owner=True)
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -492,6 +493,7 @@ print(json.dumps({{"schema": 1, "sessions": json.load(open(d + "/rows.json"))}})
         ran.append(name)
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
     from stackshot.projects import pages as p; from stackshot.anchors import anchors as A; from stackshot.fleet import renamed_agents as RA
+    _stored_roles.follow(p, T / "store", T / "brain")
     from stackshot.fleet import clients as C
     C._links_dir = lambda: T / "links"
     from stackshot.projects import project_registry as PR

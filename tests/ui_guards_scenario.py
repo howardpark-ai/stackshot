@@ -98,7 +98,7 @@ PARTS = ("dark_default", "button_set", "rows_background", "orange", "archive_fol
 
 def _setup(prefix, *, owner=False, audit=False, rules=False, board=None, extra_dirs=()):
     """The scratch folder and the instance config of a part: every path inside the scratch folder, the fixtures' timezone and prefixes, the environment the config is read from, the folders every part's store needs. Returns (tmp, T)."""
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix=prefix); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -130,6 +130,8 @@ def _fleet_alpha(T, HERE, now):
     (T / "fleet/a/sessions.json").write_text(json.dumps({HERE: {"name": "home-here", "machine": "a", "seen": now}}))
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project",
                                                                                     "session": "home-here", "status": "active", "board": [], "board_open": 0}}}))
+    import _stored_roles
+    _stored_roles.backfill(T / "store")
 
 ASK = "Decide: whether to ship · Recommend: ship · Stakes: none either way · By: no date"
 OPTS = [{"label": "Ship", "line": "Ship it now", "recommended": True}, {"label": "Wait", "line": "Wait a week", "recommended": False}]
@@ -816,6 +818,8 @@ def part_home_step():
     (T / "fleet/a/sessions.json").write_text(json.dumps({OWNER: {"name": "home-here", "machine": "a", "seen": now}, AGENT: {"name": "home-agent", "machine": "a", "seen": now}}))
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project",
                                                                                     "session": "home-agent", "status": "active", "board": [], "board_open": 0}}}))
+    import _stored_roles
+    _stored_roles.backfill(T / "store")
     STEP = "Two lines in a shell on your laptop"
     def item(i, **meta):
         (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item a{i}", "description": "- A thing, finished when it works", "status": "open",

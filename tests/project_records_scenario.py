@@ -28,7 +28,7 @@ def part_project_activity():
     import contextlib, io, json, logging, os, pathlib, re, sys, time
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="pactivity-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), owner=True)
     toml, n = re.subn(r'(?m)^session_links = "[^"]*"', 'session_links = ""', toml); assert n == 1      # never the host's fleet store
@@ -214,6 +214,7 @@ def part_project_activity():
     finally: _anc.file_roles = _roles
     check("3l: roles that cannot be worked out, with stamps present, raise Unreadable", r_roles and "roles cannot be read" in r_roles, r_roles)
     def break_registry(): (T / "store/projects.json").write_text("{not json")
+    _stored_roles.backfill(T / "store")
     break_registry()
     r_empty = raises(pa.prompt_times, NOW)
     check("3m: an empty page registry (cannot be read) with stamps present raises Unreadable: no stamp is dropped silently", r_empty and "roles are empty" in r_empty, r_empty)
@@ -329,7 +330,7 @@ the order of an agents map surviving a rewrite of the file.
     tests/run-suite project_records        → exit 0 / 1"""
     import hashlib, io, json, logging, os, pathlib, re, shutil, subprocess, sys
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="prjregtest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -681,7 +682,7 @@ instance shows the plain name. What is stored is never touched: the page's `disp
     tests/run-suite project_records        → exit 0 / 1"""
     import json, os, re, sys, pathlib, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="scopelabel-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), owner=True)
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store

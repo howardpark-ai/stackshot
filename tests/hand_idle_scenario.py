@@ -23,7 +23,7 @@ Every rule is a probe that returns whether the rule held on a fixture, run twice
     tests/run-suite hand_idle       -> exit 0 / 1"""
 import io, json, os, re, sys, pathlib, time, logging, threading
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="handidle-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))

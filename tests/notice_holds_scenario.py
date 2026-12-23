@@ -24,7 +24,7 @@ dropped before anything is sent, the rest sent as one turn, a queue of stale lin
     import json, os, re, sys, pathlib, logging, time
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="stalenotice-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("fleet_names", f"{tmp}/names.tsv"),
@@ -261,7 +261,7 @@ readable; a route whose keeper was replaced on the page since the routes were ma
     tests/run-suite notice_holds        → exit 0 / 1"""
     import json, os, re, sys, pathlib, logging, types
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="pnheld-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = ""', f'session_links = "{tmp}/sala"', 1); assert f'session_links = "{tmp}/sala"' in toml   # the fixture registry, never the host's store
@@ -383,6 +383,8 @@ the record, so the sweep reads it again. The client sends a refused job-failed t
     pj = json.loads((T / "store/projects.json").read_text())
     pj["pages"]["projects/moved"] = {**pj["pages"]["projects/alpha"], "title": "Moved", "name": "Moved", "status": "archived"}
     (T / "store/projects.json").write_text(json.dumps(pj))
+    import _stored_roles
+    _stored_roles.backfill(T / "store")
     _cfg.CFG.setdefault("job_alert", {})["projects"] = {"sala/moved": "projects/moved", "sala/alpha": "projects/alpha"}
     _cfg.CFG["job_alert"]["intervals"] = {"once.service": "once"}      # this one's item opens at once; every other unit waits out its grace period, pending
     NOW = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())

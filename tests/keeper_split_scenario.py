@@ -13,7 +13,8 @@ of an `agent:` page that has a split line.
     tests/run-suite keeper_split        → exit 0 / 1"""
 import contextlib, io, json, logging, os, pathlib, re, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="keepersplit-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -88,6 +89,7 @@ REC = T / "store/project-record.json"
 from stackshot.projects import pages as p; from stackshot.projects import projects as prj; from stackshot.projects import project_registry as pr; from stackshot.projects import keeper as kp
 from stackshot.projects import project_verbs as pv
 from stackshot.anchors import anchors; from stackshot.router import router_live as rl; from stackshot.service import telling
+_stored_roles.follow(p, T / "store", T / "brain")
 p.cmd_registry(quiet=True)
 def raw(): return json.loads((T / "store/projects.json").read_text())["pages"]
 ids = {k: e["id"] for k, e in raw().items()}

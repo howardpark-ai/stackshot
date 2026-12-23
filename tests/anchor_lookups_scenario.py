@@ -23,7 +23,7 @@ and the guard pass (model_guards.report) read an anchor held by another page, th
     import json, os, pathlib, re, sys
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="anchcnt-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
@@ -154,6 +154,7 @@ and the guard pass (model_guards.report) read an anchor held by another page, th
     PAGE = lambda sess: {"title": "p", "name": "p", "org": "home", "tags": [], "type": "project", "session": sess, **({"role": "mark", "agents": {sess: "keeps it"}} if sess else {}), "status": "active", "board": [], "board_row": False, "updated": 1, "mirror": "https://example.invalid/p"}
     REG = {"pages": {A: PAGE("keep-alpha"), B: PAGE(""), C: PAGE("keep-gamma")}}
     (T / "store/projects.json").write_text(json.dumps(REG))
+    _stored_roles.backfill(T / "store")
     def item2(i, project, status="open", mover="mv-alpha", **meta):
         (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item a{i}", "description": "- A thing, finished when it works", "status": status, "updated": 1.0, "state_updated": 1.0,
                                                         "metadata": {"owner": "Oliver", "mover": mover, "project": project, **meta}}))
@@ -270,7 +271,7 @@ def part_anchor_roster():
     tests/run-suite anchor_lookups --table    → also prints front, lead and builder of every fixture project"""
     import contextlib, datetime, io, json, logging, os, pathlib, re, sys, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="anchorroster-"); T = pathlib.Path(tmp)            # removed, and locked while this runs, by _scratch
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -324,6 +325,8 @@ def part_anchor_roster():
 
     from stackshot.projects import pages as p
     p.cmd_registry(quiet=True)
+    _stored_roles.backfill(T / "store")          # the registry rows take their agents from the project record: this one lists what the pages above name
+    p.cmd_registry(quiet=True)                   # published again: a page's keeper mark is read against the agents the record lists
     from stackshot.web import server  # noqa: F401  — installs the item readers' hooks
     from stackshot.anchors import anchors as A
     from stackshot.core import roster as R
@@ -813,7 +816,7 @@ A create or an update that sets wait_kind=anchor with a wait_anchor that is not 
     tests/run-suite anchor_lookups        → exit 0 / 1"""
     import contextlib, io, json, logging, os, pathlib, re, sys, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="anchrefusal-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), keywords=True)
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -840,6 +843,7 @@ A create or an update that sets wait_kind=anchor with a wait_anchor that is not 
                                                                                     "back_agents": {"team-back": "the back", "home-other": "the other", "home-gone": "the third"}},
                                                               "projects/beta": {"title": "Beta", "name": "Beta", "org": "home", "tags": [], "type": "project",
                                                                                 "session": "", "status": "active", "board": [], "board_open": 0}}}))
+    _stored_roles.backfill(T / "store")
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\ndisplay-name: home-stew\nagents:\n  home-front: the front\n  background:\n    team-back: the back\n    home-other: the other\n    home-gone: the third\n---\n\n# Alpha\n")
     (T / "brain/projects/beta.md").write_text("---\ntitle: Beta\n---\n\n# Beta\n")
     (T / "store/next-id").write_text("900"); (T / "store/anchors.json").write_text("{}")
@@ -1019,7 +1023,7 @@ agent with the mark, a background agent without) and rules the notice.
     tests/run-suite anchor_lookups        → exit 0 / 1"""
     import json, logging, os, pathlib, re, sys, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="anchorwork-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
@@ -1075,6 +1079,9 @@ agent with the mark, a background agent without) and rules the notice.
 
     from stackshot.projects import pages as p
     p.cmd_registry(quiet=True)
+    import _stored_roles
+    _stored_roles.backfill(T / "store")          # the registry rows take their agents from the project record: this one lists what the pages above name
+    p.cmd_registry(quiet=True)                   # published again: a lead's named agents are read against the agents the record lists
     from stackshot.anchors import anchors as a; from stackshot.router import router; from stackshot.router import router_live; from stackshot.router import routing
 
     # ---- 1. the registry's lead_agents

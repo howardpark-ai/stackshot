@@ -29,7 +29,7 @@ for by the `<state>/roles-own.json` it would write. No sala is run (none is reac
     tests/run-suite roles_rosters       → exit 0 / 1"""
     import json, os, re, sys, pathlib, logging, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="rolesboards-"); T = pathlib.Path(tmp)       # removed, and locked while this runs, by _scratch (on a pass, a failing check or an exception)
     os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()                  # nothing of the host's boards folder
     base = _instance.apply(_instance.base_toml(), owner=True)
@@ -63,6 +63,7 @@ for by the `<state>/roles-own.json` it would write. No sala is run (none is reac
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
     from stackshot.projects import pages as p
+    _stored_roles.follow(p, T / "store", T / "brain")
     from stackshot.anchors import anchors as A
     from stackshot.projects import project_registry as PR
     from stackshot.core import boards as B
@@ -192,7 +193,7 @@ The roster and the page lists differ in two ways here: the roster leaves an arch
     tests/run-suite roles_rosters      → exit 0 / 1"""
     import contextlib, io, json, logging, os, pathlib, re, sys, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="rolesfileroster-"); T = pathlib.Path(tmp)       # removed, and locked while this runs, by _scratch
     os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()
     toml = _instance.apply(_instance.base_toml())
@@ -221,6 +222,7 @@ The roster and the page lists differ in two ways here: the roster leaves an arch
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
     from stackshot.projects import pages as p
+    _stored_roles.follow(p, T / "store", T / "brain")
     from stackshot.anchors import anchors as A
     from stackshot.projects import project_registry as PR
     p.cmd_registry(quiet=True)
@@ -304,7 +306,7 @@ def part_roles_match_sala():
 A fake `sala` script stands in for the real one (STACKSHOT_SALA); fixture pages, no network.    tests/run-suite roles_rosters        → exit 0 / 1"""
     import json, os, re, sys, pathlib, logging, stat, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="rolessala-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), owner=True)
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
@@ -369,6 +371,7 @@ print(json.dumps({{"schema": 1, "sessions": [{{"id": "id-" + n, "name": n, "stat
         ran.append(name)
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
     from stackshot.projects import pages as p
+    _stored_roles.follow(p, T / "store", T / "brain")
     from stackshot.anchors import anchors as A
     from stackshot.fleet import clients as C
     from stackshot.web import server
@@ -507,7 +510,7 @@ def part_roster_pin():
     tests/run-suite roles_rosters      → exit 0 / 1"""
     import json, logging, os, pathlib, re, sys, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="rosterpin-"); T = pathlib.Path(tmp)       # removed, and locked while this runs, by _scratch
     os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()
     base = _instance.apply(_instance.base_toml(), owner=True)
@@ -546,6 +549,7 @@ def part_roster_pin():
         ran.append(name)
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
     from stackshot.projects import pages as p
+    _stored_roles.follow(p, T / "store", T / "brain")
     from stackshot.web import server  # noqa: F401  — installs the item readers' hooks
     from stackshot.anchors import anchors as A
     from stackshot.core import config as _cfg

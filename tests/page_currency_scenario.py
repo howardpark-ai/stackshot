@@ -11,7 +11,8 @@ read it uses, and its question asked early at the turn's first write.
     tests/run-suite page_currency        → exit 0 / 1"""
 import json, os, re, shutil, subprocess, sys, time, pathlib, tempfile, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="page-currency-test-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), keywords=True)
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -30,6 +31,7 @@ for d in ("store/a", "fleet/a", "state", "secrets", "touch", "brain/projects"): 
 reg = lambda name, sess, status="active": {"title": name, "name": name, "session": sess, "name_line": sess, "status": status, "board": [], "updated": 1, "mirror": ""}
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": reg("Alpha", "work-osprey"), "projects/beta": reg("Beta", "home-beta"),
                                                              "projects/gamma": reg("Gamma", "work-osprey"), "projects/old": reg("Old", "work-osprey-main", "completed")}}))
+_stored_roles.backfill(T / "store")
 (T / "store/next-id").write_text("10")
 bullets = "\n".join(f"- **Point {i}:** " + ("状態の一行 state words here " * 9).strip() + "." for i in range(1, 27))       # ≈ 8 KB of Current state, 26 bullets
 def page(title, state): return f"---\ntype: project\ntitle: {title}\nsession: x\n---\n\n# {title}\n\n## Goal\n\nA goal.\n\n## Current state\n\n{state}\n\n## Decisions\n\n- none\n\n<!-- timeline -->\n\n## Timeline\n\n- **2026-01-01** | t — made\n"
@@ -1851,6 +1853,7 @@ check("keeper line: a sub-page inherits it; an `agent:` line on a sub-page is no
 check("keeper line: a name that is no agent of the page is ignored and reported; the name line keeps no one", not R4["projects/mk-bad"].get("session") and R4["projects/mk-bad"]["name_line"] == "m-bad" and len(R4["projects/mk-bad"]["keeper_problems"]) == 1, R4["projects/mk-bad"])
 check("no keeper line: the name line keeps no one and the derived keeper is the builder", not R4["projects/mk-none"].get("session") and R4["projects/mk-none"]["name_line"] == "m-none" and R4["projects/mk-none"]["keeper_agent"] == "m-none-eng" and R4["projects/mk-none"]["keeper_source"] == "derived" and not ({"keeper_problems"} & set(R4["projects/mk-none"])), R4["projects/mk-none"])
 check("keeper line: every page without one reads as before (the same session and role as the old keys alone)", all((R4[k].get("session"), R4[k].get("role")) == (R[k].get("session"), R[k].get("role")) for k in R if k in R4 and k not in ("projects/mk", "projects/mk/sub")))
+_stored_roles.follow(p, T / "store", T / "brain")
 p.cmd_registry(quiet=True)    # the registry file the keeper lookups read
 check("keeper_pages / keepers_any: the marked agent keeps its page and the page's sub-pages, the name line keeps nothing, and a derived keeper keeps nothing by it",
       p.keeper_pages(S, "m-proj-docs") == ["projects/mk", "projects/mk/own", "projects/mk/sub"] and p.keeper_pages(S, "m-proj") == [] and p.keeper_pages(S, "m-proj-main") == []

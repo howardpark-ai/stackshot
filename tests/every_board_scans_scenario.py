@@ -164,7 +164,7 @@ Same two real boards as roles_all_boards (this board and a second one in its boa
     tests/run-suite every_board_scans       → exit 0 / 1"""
     import contextlib, io, json, os, re, sys, pathlib, logging, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="prjboards-"); T = pathlib.Path(tmp)       # removed, and locked while this runs, by _scratch (on a pass, a failing check or an exception)
     os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()                  # nothing of the host's boards folder
     base = _instance.apply(_instance.base_toml(), owner=True)
@@ -199,6 +199,7 @@ Same two real boards as roles_all_boards (this board and a second one in its boa
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
     from stackshot.projects import pages as p
+    _stored_roles.follow(p, T / "store", T / "brain")
     from stackshot.projects import projects as P
     from stackshot.projects import project_registry as PR
     p.cmd_registry(quiet=True)
@@ -380,7 +381,7 @@ def part_roster_pages():
     tests/run-suite every_board_scans   -> exit 0 / 1"""
     import json, os, pathlib, re, sys, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="rosterpages-"); T = pathlib.Path(tmp)            # removed, and locked while this runs, by _scratch
     os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()
     toml = _instance.apply(_instance.base_toml(), owner=True)
@@ -580,6 +581,8 @@ Covers:
     import urllib.request
     urllib.request.urlopen = fake_urlopen
     from stackshot.projects import pages
+    import _stored_roles
+    _stored_roles.follow(pages, T / "store", T / "brain")
 
     DIRECT, PORTAL = "mcp__claude_ai_Stackshot__", "mcp__claude_ai_Portal__portal_codemode_execute"
 

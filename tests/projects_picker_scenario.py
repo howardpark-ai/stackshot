@@ -31,7 +31,8 @@ and that its key opens no rename, retire, mandate, For you or color call for a m
 import contextlib, io, json, os, re, shutil, socket, sys, pathlib, tempfile, logging, time, datetime
 BID_A = 9157
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _form_pass
+import _scratch, _instance, _stored_roles, _form_pass
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="pickertest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"), gbrain=True)
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -97,6 +98,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:500]}" if got is not None else ""))
 ID = re.compile(r"^prj_[0-9a-f]{8}$")
 from stackshot.projects import pages as p; from stackshot.projects import projects as prj
+_stored_roles.follow(p, T / "store", T / "brain")
 p.cmd_registry(quiet=True)
 from stackshot.web import server; from stackshot.service import projects as _psvc; from stackshot.service import audit_ticks as audit_ticks_svc
 from stackshot.web.routes import client_api as _rt_client
@@ -1797,6 +1799,7 @@ def make_board(name, page_status, entry_retired=False, own=True):
     (root / "brain/projects/xb-moved.md").write_text(f"---\ntype: project\ntitle: Xb moved\norg: home\ndisplay-name: home-xb\nagents:\n  home-xb-main: talks\nstatus: {page_status}\n---\n\n# x\n", encoding="utf-8")
     (root / "store/projects.json").write_text(json.dumps({"pages": {"projects/xb-moved": {"title": "Xb moved", "name": "home-xb", "org": "home", "tags": [], "type": "project", "session": "home-xb-main", "agents": {"home-xb-main": "talks"},
                                                                   "back_agents": {}, "status": page_status, "board": [], "board_open": 0}}}), encoding="utf-8")      # the registry its server would have written
+    _stored_roles.backfill(root / "store")
     (root / "state/projects-own.json").write_text(json.dumps({"projects": {f"prj_{name[-1]}0000001": {"key": "projects/xb-moved", **({"retired": "x"} if entry_retired else {})}}}), encoding="utf-8")
     return root
 def xb(*, board=None, page=None):

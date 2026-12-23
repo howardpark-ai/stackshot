@@ -13,7 +13,8 @@ and every API entry that takes a project taking its id (create, update, anchors,
     tests/run-suite project_record        → exit 0 / 1"""
 import contextlib, io, json, os, re, socket, subprocess, sys, pathlib, tempfile, logging, time, datetime
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="prjrectest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -53,6 +54,7 @@ RECORD_FIELDS = {"id", "key", "keeper", "keeper_agent", "keeper_source", "agents
 
 # ---- 1. minting: the registry's pages get an id, once
 from stackshot.projects import pages as p; from stackshot.projects import projects as prj
+_stored_roles.follow(p, T / "store", T / "brain")
 p.cmd_registry(quiet=True); R = reg()
 check("registry: every page has an id of the form prj_<8 hex>, all different", all(ID.match(e.get("id", "")) for e in R.values()) and len({e["id"] for e in R.values()}) == len(R) == 6, {k: e.get("id") for k, e in R.items()})
 check("registry: every page carries its key as a field", all(e.get("key") == k for k, e in R.items()))
@@ -87,6 +89,7 @@ stripped = json.loads((T / "store/projects.json").read_text())
 for e in stripped["pages"].values():
     for f in ("id", "key", "agent_records"): e.pop(f, None)
 (T / "store/projects.json").write_text(json.dumps(stripped))
+_stored_roles.backfill(T / "store")
 from stackshot.web import server; from stackshot.service import mover_steps as _mover_steps; from stackshot.service import projects as _psvc; from stackshot.web.tools import route as _wt_route; from stackshot.model import ids as _model_ids
 from stackshot.web.routes import client_api as _rt_client
 from stackshot.service import client_reads as client_reads_svc

@@ -43,7 +43,7 @@ SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 
 def _boot(prefix):
     """A temporary config and page store with no session in the fleet and the connector pointed at it. Returns (tmp, T)."""
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix=prefix); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -80,7 +80,7 @@ def _checker():
 # ================================================================ part keeper_mark
 def part_keeper_mark():
     import json, os, re, sys, pathlib, logging
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp, T = _boot("keepermark-")
     page = _pages(T)
 
@@ -110,6 +110,7 @@ def part_keeper_mark():
     def reg(): return json.loads((T / "store/projects.json").read_text())["pages"]
     REC = T / "store/project-record.json"
     from stackshot.projects import pages as p; from stackshot.projects import projects as prj; from stackshot.projects import project_registry as pr; from stackshot.projects import keeper as kp
+    _stored_roles.follow(p, T / "store", T / "brain")
     from stackshot.anchors import anchors
 
     # ---- 1. the two readers of a mark, on their own
@@ -348,7 +349,7 @@ def part_keeper_mark():
 # ================================================================ part keeper_gates
 def part_keeper_gates():
     import json, os, re, sys, pathlib, logging
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp, T = _boot("keepergates-")
     page = _pages(T)
 
@@ -385,6 +386,7 @@ def part_keeper_gates():
     ran, fails, check = _checker()
     REC = T / "store/project-record.json"
     from stackshot.projects import pages as p; from stackshot.projects import projects as prj; from stackshot.projects import project_registry as pr; from stackshot.projects import keeper as kp
+    _stored_roles.follow(p, T / "store", T / "brain")
     from stackshot.anchors import anchors; from stackshot.router import router_live as rl
     from stackshot.service import telling
     from stackshot.web import server      # installs the telling's hooks (web/wiring.py), as front_quiet does
@@ -688,7 +690,7 @@ def part_keeper_gates():
 # ================================================================ part keeper_verbs
 def part_keeper_verbs():
     import hashlib, json, logging, os, pathlib, re, shutil, subprocess, sys
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp, T = _boot("keeperverbs-")
     BRAIN = T / "brain"
     page = _pages(T)
@@ -731,6 +733,7 @@ def part_keeper_verbs():
         return r.returncode, r.stdout, r.stderr
 
     from stackshot.projects import pages as p; from stackshot.projects import projects as prj; from stackshot.projects import project_registry as pr; from stackshot.projects import project_verbs as pv
+    _stored_roles.follow(p, T / "store", T / "brain")
     from stackshot.projects import keeper as kp; from stackshot.router import page_debt; from stackshot.anchors import anchors; from stackshot.tools import registry_report as rr
     from stackshot.core import config as cfg
     p.cmd_registry(quiet=True)

@@ -21,7 +21,7 @@ and the project listing the picker reads is unchanged by the flag.
     tests/run-suite agent_views        → exit 0 / 1"""
     import json, os, re, sys, pathlib, logging, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="livetest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -52,6 +52,7 @@ and the project listing the picker reads is unchanged by the flag.
     page("projects/solo.md", "type: project\ntitle: Solo proj\ndisplay-name: work-solo\nagents:\n  work-solo: the only session\nstatus: active")
     page("projects/done.md", "type: project\ntitle: Done proj\ndisplay-name: work-done\nagents:\n  work-done-main: was the contact\n  work-done-docs: kept the docs\nstatus: archived")
     from stackshot.projects import pages as p; from stackshot.anchors import anchors as _A; from stackshot.projects import projects as prj
+    _stored_roles.follow(p, T / "store", T / "brain")
     from stackshot.web.ui import render as ui_render
     p.cmd_registry(quiet=True)
     now = time.time()
@@ -147,7 +148,7 @@ Same two real boards as roles_all_boards (this board and a second one in its boa
     tests/run-suite agent_views        -> exit 0 / 1"""
     import json, os, re, sys, pathlib, logging, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="rolesboards-"); T = pathlib.Path(tmp)       # removed, and locked while this runs, by _scratch (on a pass, a failing check or an exception)
     os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()                  # nothing of the host's boards folder
     base = _instance.apply(_instance.base_toml(), owner=True)
@@ -182,6 +183,7 @@ Same two real boards as roles_all_boards (this board and a second one in its boa
 
     from stackshot.core import boards
     from stackshot.projects import pages as p
+    _stored_roles.follow(p, T / "store", T / "brain")
     from stackshot.projects import project_verbs as pv
     p.cmd_registry(quiet=True)
     RECORD = main / "store/project-record.json"; DREC = dev / "store/project-record.json"
@@ -294,9 +296,9 @@ Same two real boards as roles_all_boards (this board and a second one in its boa
     p.cmd_registry(quiet=True)
     before = RK.read_bytes()
     st, msg = err(lambda: pv.adopt("projects/adoptme", io=page_debt.PlainIO()))
-    check("7: adopting a page that lists an agent of another board is refused with 409 and writes nothing", st == 409 and "shared-a-eng" in msg and RK.read_bytes() == before, (st, msg))
+    def listed_on(page): from stackshot.projects import project_registry as pr; return [n for e in pr.entries().values() if e.get("page") == page for n in (e.get("agents") or {})]
+    check("7: adopting a page whose list names an agent of another board passes: the page's list is not read, so the entry lists no agent", st is None and listed_on("projects/adoptme") == [], (st, msg, listed_on("projects/adoptme")))
     put_dev({})
-    check("7: …and is adopted once that board no longer lists it", err(lambda: pv.adopt("projects/adoptme", io=page_debt.PlainIO()))[0] is None)
 
     # ---- 8. the audit: an agent of this board that another board lists too is one finding, for the builder
     import types, inspect
@@ -346,9 +348,8 @@ Same two real boards as roles_all_boards (this board and a second one in its boa
     put_dev({"home-made-dup": {"role": "front", "mandate_line": "builds"}})
     before = RK.read_bytes()
     st, msg = err(lambda: pv.create("home-made", "home", "projects/made", io=page_debt.PlainIO()))
-    check("9: creating a project on an existing page whose agents map lists an agent of another board is refused with 409 and writes nothing", st == 409 and "HOME-MADE-DUP" in msg and "dev" in msg and RK.read_bytes() == before, (st, msg))
+    check("9: creating a project on an existing page whose list names an agent of another board passes: the page's list is not read, so the entry lists no agent", st is None and listed_on("projects/made") == [], (st, msg, listed_on("projects/made")))
     put_dev({})
-    check("9: …and is made once that board no longer lists it", err(lambda: pv.create("home-made", "home", "projects/made", io=page_debt.PlainIO()))[0] is None)
 
     # ---- 10. the audit: an agent of this board named off the board's convention is one finding, for the builder
     (dev / "stackshot.toml").write_text(dev_text, encoding="utf-8")      # the second board personal again (section 9 left it shared)
@@ -444,7 +445,7 @@ saying `slack agent`.
     tests/run-suite agent_views        → exit 0 / 1"""
     import json, logging, os, pathlib, re, sys
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance, _form_pass
+    import _scratch, _instance, _stored_roles, _form_pass
     tmp = _scratch.mkdtemp(prefix="agentsurf-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -479,6 +480,7 @@ saying `slack agent`.
 
     from stackshot.core import config as _cfg
     from stackshot.projects import pages as p; from stackshot.projects import projects as prj; from stackshot.projects import project_registry as pr; from stackshot.projects import project_verbs as pv
+    _stored_roles.follow(p, T / "store", T / "brain")
     from stackshot.projects import keeper as _kp; from stackshot.router import page_debt
     from stackshot.anchors import anchors; from stackshot.router import router, router_live; from stackshot.waits import successor as wsucc
     from stackshot.audit import audit_run
@@ -530,7 +532,7 @@ saying `slack agent`.
     r = pv.agent_add(D, "demo-slack", True, "answers his Slack messages", surface="slack", io=IO, by="demo-main")
     check("verb: a slack agent is listed with its surface on its entry, front, and not the keeper", entry(D)["agents"]["demo-slack"]["surface"] == "slack" and entry(D)["agents"]["demo-slack"]["role"] == "front"
           and "keeper" not in entry(D)["agents"]["demo-slack"] and r["surface"] == "slack" and r["changed"], entry(D)["agents"]["demo-slack"])
-    check("verb: …the page's agents block lists it as a front agent (the page has no surface line)", r["mirror"]["state"] == "written" and "demo-slack" in text("projects/demo") and "surface" not in text("projects/demo"), text("projects/demo"))
+    check("verb: …the page's `agents:` block is not written (the record alone lists the agent)", "demo-slack" not in text("projects/demo"), text("projects/demo"))
     check("verb: said again as it is, it changes nothing", not pv.agent_add(D, "demo-slack", True, "answers his Slack messages", surface="slack", io=IO)["changed"])
     check("verb: the same name listed with another surface (sala) is a 409 that names the surface", pv_err(lambda: pv.agent_add(D, "demo-slack", True, "answers his Slack messages", io=IO)) == 409
           and "slack" in pv_msg(lambda: pv.agent_add(D, "demo-slack", True, "answers his Slack messages", io=IO)))
@@ -729,7 +731,7 @@ projects/app-two (and below them, not a completed item or another page), the age
     tests/run-suite agent_views        -> exit 0 / 1"""
     import contextlib, io, json, os, re, sys, pathlib, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="leftover-"); T = pathlib.Path(tmp)
     os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()
     base = _instance.apply(_instance.base_toml(), owner=True)
@@ -836,7 +838,7 @@ Two real boards (this board and a second in its boards_dir). The second board's 
     tests/run-suite agent_views        -> exit 0 / 1"""
     import json, os, re, shutil, sys, pathlib, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="agentmove-"); T = pathlib.Path(tmp)       # removed, and locked while this runs, by _scratch
     os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()
     base = _instance.apply(_instance.base_toml(), owner=True)
@@ -868,6 +870,7 @@ Two real boards (this board and a second in its boards_dir). The second board's 
 
     from stackshot.core import boards
     from stackshot.projects import pages as p
+    _stored_roles.follow(p, T / "store", T / "brain")
     from stackshot.projects import project_registry as pr
     from stackshot.projects import project_verbs as pv
     from stackshot.service import projects as svc

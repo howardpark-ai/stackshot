@@ -49,7 +49,7 @@ PARTS = ("front_turn", "front_digest")
 # ================================================================ part front_turn: an inbound notice or message and the turn of a front agent
 def part_front_turn():
     import json, os, re, sys, threading, time, pathlib, logging, types
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="frontturn-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), gbrain=True)
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -77,6 +77,7 @@ def part_front_turn():
         "mirror": "https://example.invalid/alpha", "agents": AGENTS, "back_agents": {"team-back": AGENTS["team-back"]}},
         "projects/solo": {"title": "Solo", "name": "Solo", "org": "home", "tags": [], "type": "project", "session": "", "name_line": "home-name", "status": "active", "board": [], "board_row": False, "updated": 1,
         "mirror": "https://example.invalid/solo", "agents": {"solo-front": "Oliver's point of contact"}, "back_agents": {}}}}))      # a front-only project: its keeper is the front agent itself
+    _stored_roles.backfill(T / "store")
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n# Alpha\n\n## Current state\n\nThe vendor call is open.\n\n<!-- timeline -->\n- 2026-10-01 | old\n")
     def item(i, status="open", mover="team-back", **meta):
         (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": "A thing. It lives here. Done when done.", "status": status,
@@ -617,7 +618,7 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "d
 # ================================================================ part front_digest: the digest a pane is handed when it comes back
 def part_front_digest():
     import json, os, re, sys, time, pathlib, logging
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="frontdigest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), gbrain=True)
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -642,6 +643,7 @@ def part_front_digest():
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {
         "title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "session": "", "name_line": "home-front", "status": "active", "board": [], "board_row": False, "updated": 1,
         "mirror": "https://example.invalid/alpha", "agents": AGENTS, "back_agents": {"team-back": AGENTS["team-back"]}}}}))
+    _stored_roles.backfill(T / "store")
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n# Alpha\n\n## Current state\n\nThe vendor call is open.\n\n<!-- timeline -->\n- 2026-10-01 | old\n")
     def item(i, **meta):
         (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": "A thing. It lives here. Done when done.", "status": "open",

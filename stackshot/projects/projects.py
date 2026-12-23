@@ -472,7 +472,7 @@ def _owner_key(key: str, reg: dict) -> str:
 
 def _fields_row(key: str, rec: dict, reg: dict, entry: dict | None) -> dict:
     """One project's fields from the registry row the record is already laid over (`reg`), each with where it came from: "record" when the project's entry holds the
-    field, "page" when the page's own line answers, "" when neither has it."""
+    field, "page" when the page's own line answers, "" when neither has it. Agents are the record's alone."""
     row = reg.get(key) if isinstance(reg.get(key), dict) else {}
     entry = entry or {}
     name = _kp.name_line(row)                      # the project's name
@@ -482,14 +482,14 @@ def _fields_row(key: str, rec: dict, reg: dict, entry: dict | None) -> dict:
             "source": "record" if entry else "page",
             "display_name": name, "status": page_status(row) or "active", "retired": bool(rec.get("retired")), "hub": str(row.get("hub") or ""),
             "agents": agents, "main": main_of(agents),
-            "from": {"display_name": src(bool(entry.get("name")), bool(name)), "status": src("status" in entry, bool(row.get("status"))), "agents": src("agents" in entry, bool(agents))}}
+            "from": {"display_name": src(bool(entry.get("name")), bool(name)), "status": src("status" in entry, bool(row.get("status"))), "agents": "record" if "agents" in entry else ""}}
 
 
 def fields(x, reg: dict | None = None) -> dict | None:
-    """What a script reads of a project, so none reads the page's `display-name:`, `status:` and `agents:` lines itself: `x` is an id, a page key or a bare slug →
+    """What a script reads of a project, so none reads the page's `display-name:` and `status:` lines or the record's agents itself: `x` is an id, a page key or a bare slug →
     {id, key, owner_key, sub_page, source ("record" | "page"), display_name, status, retired, hub, agents {name: {front, role, mandate_line}}, main, from {display_name,
-    status, agents}} or None for a project nothing names. The project record's entry is read first, and the page's lines answer for a field the entry does not hold
-    (`from` says which) and for a project the record does not cover yet (`source` "page"), so nothing a reader needs is lost while the record fills. `owner_key` is the page
+    status, agents}} or None for a project nothing names. The project record's entry is read first, and the page's lines answer for a name or a status the entry does not hold
+    (`from` says which) and for a project the record does not cover yet (`source` "page"); such a project has no agents. `owner_key` is the page
     that names the project the page `x` belongs to (the page itself for a project's own page). A project the record says has no page is read from the record alone."""
     reg = with_made(registry() if reg is None else reg)
     recs = refs(x, reg)

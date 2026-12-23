@@ -27,7 +27,8 @@ Covers:
 import contextlib, datetime, json, logging, os, pathlib, re, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="frontreroute-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 toml = _instance.apply(_instance.base_toml())
@@ -62,6 +63,7 @@ DESK, BUILDS = "Oliver's point of contact", "builds, merges and releases the cod
     "projects/beta": page("Beta", {"other-front": DESK, "other-builder": BUILDS}, ("other-builder",)),
     "projects/solo": page("Solo", {"solo-front": DESK}, ()),
     "projects/quiet": page("Quiet", {"quiet-front": DESK}, ())}}))
+_stored_roles.backfill(T / "store")
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n# Alpha\n\n## Current state\n\nALPHA-STATE.\n\n<!-- timeline -->\n- 2026-10-01 | old\n")
 now0 = time.time()
 def item(i, owner="my-builder", status="open", project="projects/beta", **meta):

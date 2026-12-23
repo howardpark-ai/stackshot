@@ -48,7 +48,7 @@ M1, M2 = "5a1d1001-aaaa-4aaa-8aaa-000000000001", "5a1d1002-aaaa-4aaa-8aaa-000000
 
 # ================================================================ part gates: the write gates (service/gates.py)
 def part_gates():
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     MAIN = os.environ.get("GATES_MAIN") == "1"            # run against a checkout of main, where the gates still sit in server.py as `_gate_*`: print what each case gives there
     tmp = _scratch.mkdtemp(prefix="gates-"); T = pathlib.Path(tmp)
     sys.path.insert(0, STACK)
@@ -568,7 +568,7 @@ def part_gates():
 
 # ================================================================ part form: one refusal for the faults of a call
 def part_form():
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="formgatestest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -595,6 +595,7 @@ def part_form():
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
 
     from stackshot.projects import pages as p
+    _stored_roles.follow(p, T / "store", T / "brain")
     p.cmd_registry(quiet=True)
     from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route
     from stackshot.service import update as _update_svc

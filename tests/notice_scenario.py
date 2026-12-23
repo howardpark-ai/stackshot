@@ -12,7 +12,7 @@ projects' files and the live log's hint.
 import json, os, re, sys, time, pathlib, logging, datetime as dt
 BID_A = 9156
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="noticetest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())

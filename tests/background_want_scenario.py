@@ -18,7 +18,7 @@
 import contextlib, io, json, logging, os, pathlib, re, subprocess, sys, textwrap, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
 tmp = _scratch.mkdtemp(prefix="bgwant-"); T = pathlib.Path(tmp)
 EXAMPLE = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
 example_section = re.search(r"(?ms)^\[background_agent\].*?^(?=\[)", EXAMPLE).group(0)
@@ -69,9 +69,12 @@ def publish(pages=None, **changes):
     tp.write_text(json.dumps({"pages": pg})); os.replace(tp, p)
     for key, e in pg.items():
         f = T / f"brain/{key}.md"; f.parent.mkdir(parents=True, exist_ok=True); f.write_text(f"---\ntitle: {key}\n---\n# {key}\n\n## Current state\n\nx\n\n<!-- timeline -->\n")
+    if (T / "store/project-record.json").exists():
+        _stored_roles.backfill(T / "store")          # agents come from the record: it lists what these rows name
 publish()
 RECORD = {"schema": 1, "ids": {}, "pending_agents": {}, "marks": {}}
 (T / "store/project-record.json").write_text(json.dumps(RECORD))
+_stored_roles.backfill(T / "store")
 (T / "store/a/50.json").write_text(json.dumps({"id": "50", "subject": "[home] export page", "description": "A thing. It lives here. Done when done.", "status": "open", "metadata": {"owner": "home-beta", "then": "home-beta", "needs": "decision", "project": "projects/solo"}, "updated": 1.0}))      # an item that waits on his decision: a marked message must name one
 NAMES = ("solo-main", "other-main", "other-desk", "third-main", "alpha-main", "alpha-builder", "duo-main", "home-beta", "side-main", "comp-main", "slackonly-bot", "kept-main", "solo")
 U = {n: "%08x-0000-4000-8000-%012x" % (i, i) for i, n in enumerate(NAMES, 1)}

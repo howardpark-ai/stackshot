@@ -107,17 +107,15 @@ def set_status(content: str, status: str = STATUS) -> tuple[str | None, str]:
 
 
 def verdict(content: str, pending_left: int, items: list[str], need_map: bool = True) -> tuple[str, str]:
-    """What the rule says of a project now → (word, why). `content` is its page, `pending_left` the agents still pending for it in stackshot's record, `items` its
-    open items (open_items). The words: "archive" (no agent, no open item) · "wait" (no agent, open items: it archives when none is left) · "staffed" (the page
-    lists an agent or one is pending) · "never" (the page has no agents: key at all, so it was never staffed and a retire or a pending-only drop does not archive it; `need_map` False, for
+    """What the rule says of a project the record has no entry for → (word, why). `content` is its page (read for its status only: such a project lists no agent), `pending_left` the agents still pending for it in stackshot's record, `items` its
+    open items (open_items). The words: "archive" (no agent, no open item) · "wait" (no agent, open items: it archives when none is left) · "staffed" (an agent
+    is pending) · "never" (it was never staffed, so a retire or a pending-only drop does not archive it; `need_map` False, for
     the dry-run tool's --all, skips this) · "done" (the page's status already is a retired word) · "unset" ('archived' is not among the retired_statuses)."""
     fm = _pages.frontmatter_text(content)
     status = str(fm.get("status") or "").strip().lower()
     if status in _prj.retired_statuses(): return "done", f"already {status}"
     if STATUS not in _prj.retired_statuses(): return "unset", f"'{STATUS}' is not among the configured retired_statuses, so the page would not move to the Archived group"
-    if need_map and "agents" not in fm: return "never", "the page never had an agents: map"
-    flat, _back = _pages.split_agents(fm.get("agents"))
-    if flat: return "staffed", f"{len(flat)} agent(s) on the page"
+    if need_map: return "never", "the project record has no entry for it, so it never listed an agent"
     if pending_left: return "staffed", f"{pending_left} agent(s) pending"
     if items: return "wait", f"{len(items)} open item(s): " + ", ".join(items[:5]) + (" …" if len(items) > 5 else "")
     return "archive", ""

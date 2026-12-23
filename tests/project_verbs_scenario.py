@@ -28,7 +28,7 @@ type project, a bad display-name, a bad scope or name (400), a missing page (404
 import hashlib, json, logging, os, pathlib, re, shutil, subprocess, sys, threading
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
 _made = []      # the scratch folder of the part this process runs, removed in the finally of _run_part (and by _scratch at exit, whatever ends the process)
 
 
@@ -98,6 +98,7 @@ def part_project_verbs():
     def recsha(): return sha(REC.read_bytes()) if REC.exists() else ""
 
     from stackshot.projects import pages as p; from stackshot.projects import projects as prj; from stackshot.projects import project_registry as pr; from stackshot.projects import project_verbs as pv; from stackshot.router import page_debt
+    _stored_roles.follow(p, T / "store", T / "brain")
     p.cmd_registry(quiet=True)
     IO = page_debt.PlainIO()
     def reg(): return json.loads((T / "store/projects.json").read_text())["pages"]
@@ -781,6 +782,7 @@ def part_project_adopt():
     def recsha(): return sha(REC.read_bytes()) if REC.exists() else ""
 
     from stackshot.projects import pages as p; from stackshot.projects import projects as prj; from stackshot.projects import project_registry as pr; from stackshot.projects import project_verbs as pv; from stackshot.router import page_debt
+    _stored_roles.follow(p, T / "store", T / "brain")
     p.cmd_registry(quiet=True)
     IO = page_debt.PlainIO()
     def pv_err(fn):
