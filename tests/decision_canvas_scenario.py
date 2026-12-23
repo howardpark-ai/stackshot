@@ -3,7 +3,7 @@ board, drawn on one line right under the question ("Canvas <n> · <title>" in th
 no network, no server socket.
 
   1  the save check: a link to a canvas in the ask, an option's label or line, or a step is refused naming `canvas`; nothing is written
-  2  the field: create and update store it, get prints it, a canvas that is not on the board is refused, none / 0 / clear_canvas clear it, a close, an answer and clear_ask drop it
+  2  the field: create and update store it, get prints it, a canvas that is not on the board is refused, none / 0 / clear_canvas clear it, a close, an answer and clear_ask keep it
   3  the mover: canvas alone keeps the ask on his move; an options change still takes it off
   4  the drawing: item page, home row and brief draw the line once, directly under the question, in English and in Korean (a test locale), the title from the record, never in the ask
   5  the migration: the dry run lists each open decision's ask before and after and writes nothing; the apply sets the field and takes the link out; a ask left empty is manual
@@ -124,9 +124,9 @@ for how in ({"canvas": "none"}, {"canvas": 0}, {"clear_canvas": True}):
     upd(4, canvas=96); upd(4, **how)
     check(f"2 update: {how} clears", "canvas" not in mt(4), mt(4))
 refused_nw("2 update: clear_canvas with a number is refused", 4, lambda: upd(4, canvas=12, clear_canvas=True), "canvas")
-check("2 close: states.CLOSE_EXTRA lists canvas", "canvas" in _states.CLOSE_EXTRA, None)
+check("2 close: states.CLOSE_EXTRA does not list canvas", "canvas" not in _states.CLOSE_EXTRA, None)
 dec(5, canvas=96); upd(5, clear_ask=True)
-check("2 clear_ask: drops the canvas with the ask", "canvas" not in mt(5), mt(5))
+check("2 clear_ask: keeps the canvas, the ask goes", mt(5).get("canvas") == 96 and "ask" not in mt(5), mt(5))
 
 # ================================================================ 3. the mover
 from stackshot.model import ask_leaves as _askl_
@@ -158,8 +158,35 @@ for lang, label in (("en", "Canvas 96 · Jobs <page> shape"), ("ko", KO_WORD + "
         check(f"4 {lang} {where}: the title is escaped", "<page>" not in h, None)
     check(f"4 {lang}: an item with no canvas draws no line", 'class="askcanvas"' not in row11 + page11, None)
 check("4 the field adds no text to the ask: the brief and the row carry no canvas address in the question", "/canvas/96\">which" not in row, None)
-item(12, status="completed", mover=None, canvas=96, outcome="done", reason="x"); b = ui_render.Board(f"{tmp}/store")
-check("4 a completed item draws no line", 'class="askcanvas"' not in b.item_html("a12", answer=BOX), None)
+# the canvas stays: after an answer, after the server or a watcher takes the ask down, after a close, on a reopen; only a clear removes it
+from stackshot.service import asks as _asks, wait_gates as _wg
+def drawn(i, what):
+    b = ui_render.Board(f"{tmp}/store"); box = {**BOX, "action": f"/items/a{i}/answer"}
+    with i18n.use("en"):
+        for where, h in (("item page", b.item_html(f"a{i}", answer=box)), ("brief", ui_brief.article(b, f"a{i}", box)[0])):
+            got = line(h)
+            check(f"4 {what}: the {where} draws the canvas link once", len(got) == 1 and got[0][0].endswith("/canvas/96"), got)
+    check(f"4 {what}: get prints the canvas", "canvas: 96" in get(i), get(i))
+item(12, status="completed", mover=None, canvas=96, outcome="done", reason="x")
+drawn(12, "a completed item")
+dec(40, canvas=96); answer_svc._answer("a40", "Approve", "", "answer")
+check("2 answer: the ask goes, the canvas stays", "ask" not in mt(40) and mt(40).get("canvas") == 96, mt(40))
+drawn(40, "an answered item")
+upd(40, status="completed", outcome="done", reason="x", outcome_text="- y")
+check("2 close: the canvas stays", rd(40)["status"] == "completed" and mt(40).get("canvas") == 96, mt(40))
+drawn(40, "an answered and closed item")
+upd(40, status="open", next="team-back: again")
+check("2 reopen: the canvas stays", rd(40)["status"] == "open" and mt(40).get("canvas") == 96, mt(40))
+dec(41, canvas=96); _asks._ask_leave("a41", "its author said so", sender="home-front")
+check("2 the server takes the ask down: the canvas stays", "ask" not in mt(41) and mt(41).get("canvas") == 96, mt(41))
+m42 = {"ask": ASK, "options": OPTS, "canvas": 96, "project": "projects/alpha", "mover": "Oliver", "owner": U["home-front"], "then": "team-back", "watch": {"asked": "Oliver", "was": {}}}
+_wg._watch_answer({"gid": "a42", "status": "open", "metadata": m42}, m42, {"do": "words", "text": "not sure yet"}, now0)
+check("2 words on a watcher ask: the ask goes, the canvas stays", "ask" not in m42 and m42.get("canvas") == 96, m42)
+item(43, status="completed", mover=None, outcome="done", reason="x")
+upd(43, canvas=96)
+check("2 a completed item takes a canvas", rd(43)["status"] == "completed" and mt(43).get("canvas") == 96, mt(43))
+upd(43, clear_canvas=True)
+check("2 …and loses it only on a clear", "canvas" not in mt(43), mt(43))
 set_dir = _cfg.CFG.get("ui", {}).pop("locale_dir", None)
 # a typed link to the item's own canvas is the canvas line already: drawn once; a link to another canvas still shows
 put_canvas(330, "Own canvas"); put_canvas(328, "Other canvas")
