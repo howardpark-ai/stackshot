@@ -9,6 +9,7 @@ from typing import Any
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
+from stackshot.fleet import sessions_registry as _sr
 from stackshot.model import holders as _holders
 from stackshot.model.ids import _plain_text
 from stackshot.router import router_live as _router_live
@@ -99,12 +100,12 @@ def _builder_by_page() -> dict[str, str]:
 
 
 def _page_builder(project: str) -> str:
-    """The agent [handoff.builder_by_page] maps the page `project` to, by prefix (the key itself or a page under it, the longest key first), when that agent is a background agent of the item's project; "" when
-    the map names none for it. A hard override: an item of a mapped page goes to that builder like one with an explicit mover, and admission (service/admission.py) is not asked."""
+    """The agent [handoff.builder_by_page] maps the page `project` to, by prefix (the key itself or a page under it, the longest key first), when that agent is a background agent of the item's project and not a
+    retired session; "" when the map names none for it. A hard override: an item of a mapped page goes to that builder like one with an explicit mover, and admission (service/admission.py) is not asked."""
     key = str(project or "").strip().strip("/")
     tab = _builder_by_page() if key else {}
     for page in sorted((p for p in tab if key == p or key.startswith(p + "/")), key=len, reverse=True):
-        if _holders._is_background(tab[page], project):
+        if _holders._is_background(tab[page], project) and not _sr.retired(tab[page]):
             return tab[page]
     return ""
 
