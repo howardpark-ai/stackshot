@@ -479,6 +479,25 @@ try:
     tick(T5 + 80 * MIN)
     check("7 …and then is told as a hold", len(told(93, "held on purpose")) == 1, told(93, ""))
     HUB.prs.clear()
+
+    # ================================================================ 8  an anchored pull request of a repository nothing here releases
+    T6 = now0 + 12000 * MIN
+    UP = "upstream/proj#"
+    cfg_ = dict(_cfg.CFG["green_pr"]); _cfg.CFG["green_pr"] = {"repos": [], "minutes": 30}      # the anchors alone name the repository; acme/widgets is not listed
+    (T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": f"https://github.com/upstream/proj/pull/{n}", "items": [f"a{405 + n}"]} for n in range(95, 100)]}))
+    for n_, kw_ in ((95, {"state": "unstable"}), (96, {"state": "draft", "draft": True}), (97, {"state": "dirty", "mergeable": False}), (98, {"state": "blocked", "sha": "s98"}), (99, {})):
+        put(405 + n_); HUB.pr(n_, 405 + n_, **kw_)
+    HUB.runs["s98"] = ["failure"]
+    def skipped_told(n): return [p for p in pushes() if f"PR {UP}{n} has been skipped" in p[1]] + [h for h in history(405 + n) if "skipped by the release feeder" in h]
+    r0_ = len(HUB.reads); tick(T6); tick(T6 + 31 * MIN)
+    for n_, what_ in ((95, "a failed check"), (96, "a draft"), (97, "a conflict"), (98, "a blocked one with a failed check")):
+        check(f"8 {what_} in a repository nothing here releases: no 'skipped by the release feeder' notice, History line or record", not skipped_told(n_) and f"{UP}{n_}" not in skips(), (skipped_told(n_), skips()))
+    check("8 …and its check runs are not read", not any(r.endswith("/check-runs") for r in HUB.reads[r0_:]), HUB.reads[r0_:])
+    check("8 …while its green pull request is still told (that notice does not speak of the feeder)", any(f"PR {UP}99 has been green and mergeable" in p[1] for p in pushes()), pushes()[-5:])
+    _cfg.CFG["released"] = {"repos": {"upstream/proj": {"checkout": "/srv/proj"}}}
+    tick(T6 + 40 * MIN); tick(T6 + 72 * MIN)
+    check("8 a repository [released.repos] lists is one the feeder's notice is for: the failed check is told", len(skipped_told(95)) == 2, skipped_told(95))
+    _cfg.CFG.pop("released"); _cfg.CFG["green_pr"] = cfg_; (T / "store/anchors.json").write_text("{}"); HUB.prs.clear()
 finally:
     checks_svc.check_gh = _orig_gh; gt.time = time
 
