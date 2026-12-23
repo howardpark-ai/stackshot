@@ -216,7 +216,7 @@ def _itemsync_close(gid: str, marker: str, reason: str, sender: str, by: str) ->
     meta = _svcstore._load(gid).get("metadata") or {}
     steps = _steps.view(meta, keeper=str(meta.get("owner") or ""))
     own = _steps.key(_states.clean(meta.get(_ITEMSYNC_LEAD_KEY)))      # the lead's line as the route wrote it: with the condition gone it is dropped, not waited for. A reworded line is the lead's own
-    mine = [i for i, s in enumerate(steps) if own and s["status"] == _steps.OPEN and _steps.key(_steps.strip_opener(_steps.first_line(s["text"]))) == own]
+    mine = [i for i in _steps.open_order(steps) if own and _steps.key(_steps.strip_opener(_steps.first_line(steps[i]["text"]))) == own]
     if set(_steps.others_open(steps, lambda _w: False)) - set(mine):       # the same count the update's close makes, with no writer excused: a step opening with another name stays that session's, the item keeper's included
         return 200, {**_itemsync_answer(gid, marker, "left-open", False), "note": "left open: open steps of others remain"}
     reason = _fit(reason or f"the script saw the condition ({marker}) is gone", _close_reason_max())
