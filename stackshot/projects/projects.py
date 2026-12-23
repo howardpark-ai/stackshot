@@ -1199,22 +1199,25 @@ def _wins(own: dict | None, e: dict | None) -> bool:
 
 
 def _one_across(x, held: dict, view: dict) -> dict | None:
-    """`fields(x)` answered by the board that holds the project. An id or a slug may name it on the other board alone."""
+    """`fields(x)` answered by the board that holds the project. An id or a slug may name it on the other board alone. A bare slug may name more than one key: a live entry wins over a
+    retired one, then this board's, then match order."""
     x = str(x or "").strip().strip("/")
     if x.endswith(".md"): x = x[:-3]
     reg = with_made(registry())
     own = fields(x, reg)
     raw = registry_raw()
     if is_id(x):
-        key = own["key"] if own else next((k for k, e in held.items() if e["id"] == x), "")
+        keys = [own["key"] if own else next((k for k, e in held.items() if e["id"] == x), "")]
     else:
         pats = (_cfg.CFG.get("registries", {}).get("projects", {}) or {}).get("match") or ["{value}"]
-        key = next((k for k in (p.format(value=x) for p in pats) if k in held or isinstance(reg.get(k), dict)), "")
-    if not key:
-        return own
-    if own is None or own["key"] != key:
-        own = fields(key, reg) if isinstance(reg.get(key), dict) else None
-    return _published_row(held[key], view, raw) if _wins(own, held.get(key)) else own
+        keys = [k for k in dict.fromkeys(p.format(value=x) for p in pats) if k in held or isinstance(reg.get(k), dict)]
+    rows = []
+    for key in filter(None, keys):
+        mine = fields(key, reg) if isinstance(reg.get(key), dict) else None
+        rows.append(_published_row(held[key], view, raw) if _wins(mine, held.get(key)) else mine)
+    if own and not own["key"] and pageless(x):        # this board's project with no page is under no key; an empty key alone is also a former key or name, or a page the list lacks
+        rows.append(own)
+    return min(rows, key=lambda r: (r["retired"], r["source"] == "published"), default=own)
 
 
 def _all_across(held: dict, view: dict) -> list:
