@@ -388,6 +388,92 @@ fresh(285)
 st, res = _rt_client._client_post("testbox", "handover", {"to": NOTES, "text": cut_at("\nplease take a285, the export") + " and more", "sender": MAIN})
 check("285 a whole id before the cut is still named", st == 200 and needs(285) == [BBUILD, NOTES], (st, res, needs(285)))
 
+# ---- 9i. a wrong name comes off needs by itself, on a parked item whose first next line is a member's step. The server judges the result: the item as the write would store it differs in nothing
+# but the lost names (needs, the fields, the text and what is derived from them: the mover, the state, the wait)
+PARK_UNTIL, STEP = day(3) + "T17:00", f"{HIM}: connect the monitor to the box"
+def parked(i, **kw): item(i, **{"needs": [NOTES, BBUILD], "mover": NOTES, "until": PARK_UNTIL, "next": STEP, **kw})
+def whole(i): return json.loads((T / f"store/a/{i}.json").read_text())
+STAMPS = ("updated", "state_updated", "confirmed", "written_by", "written_at", "written_by_id", "activity", "mover_wrote_at")
+def same_item(i):
+    """The item with the clocks and writer stamps every save renews left out, and its needs as names."""
+    it = {k: v for k, v in whole(i).items() if k not in STAMPS}
+    it["metadata"] = {**{k: v for k, v in it["metadata"].items() if k not in STAMPS and k != "last_activity"}, "needs": needs(i)}
+    return {**it, "id": "", "subject": ""}
+def refused(i, sender=NOTES, **kw):
+    was = whole(i)
+    ok, why = write_ok(i, sender, **kw)
+    return not ok and "Refused" in why and whole(i) == was, (ok, why, mt(i))
+
+parked(630)
+ok, why = write_ok(630, NOTES, needs=[NOTES])
+check("630 a removal of a wrong name lands on a parked item with a member's step first", ok and needs(630) == [NOTES], (needs(630), why))
+check("630 …and the step, the mover and the park are as they were", (mt(630)["next"], mt(630).get("mover"), mt(630).get("until")) == (STEP, NOTES, PARK_UNTIL), mt(630))
+parked(631, mover="")
+ok, why = write_ok(631, NOTES, needs=[NOTES])
+check("631 …also with no stored mover, when the name taken off is not the one the mover is read from", ok and needs(631) == [NOTES] and not mt(631).get("mover") and mt(631).get("until") == PARK_UNTIL, (mt(631), why))
+parked(632, needs=[NOTES, BBUILD, GBUILD])
+ok, why = write_ok(632, NOTES, needs=[NOTES])
+check("632 …and two wrong names come off at once", ok and needs(632) == [NOTES], (needs(632), why))
+
+# every other parameter of the update beside the removal: (the item's extra fields, the value). Each pair is first shown to take the bare removal, so the parameter is what is refused
+A_STEP_KEY = "home-sparrow-notes: note it"
+LINK_ = {"label": "the plan", "url": "https://example.com/plan"}
+ASK_ = "Ship it now? Recommend: yes"
+BESIDE = {
+    "subject": ({}, "[home] a renamed thing"), "description": ({}, "- Another thing\n- It lives there\n- Done when done"), "status": ({}, "completed"),
+    "next": ({}, f"{HIM}: connect the keyboard too"), "priority": ({}, "high"), "due": ({}, day(20)), "anchors": ({}, ["https://example.com/x"]), "owner": ({}, GBUILD),
+    "owner_name": ({}, "someone-else"), "clear_needs": ({}, True), "project": ({}, "projects/beta"), "clear_due": ({"due": day(20)}, True), "wake": ({}, day(5)),
+    "clear_wake": ({}, True), "hold": ({}, True), "clear_hold": ({}, True), "ask": ({}, ASK_), "recycle": ({}, True), "clear_recycle": ({"recycle": True, "recycle_at": now0}, True),
+    "outcome": ({}, "done"), "reason": ({}, "not needed"), "superseded_by": ({}, "a630"), "options": ({}, [{"label": "yes"}, {"label": "no"}]), "agent": ({}, GBUILD),
+    "observers": ({}, [GBUILD]), "tell_him": ({}, [MAIN]), "after": ({}, ["a630"]), "work": ({}, {"text": "reading the log", "state": "doing", "agent": NOTES}),
+    "said": ({}, [{"tag": "Acked-by", "quote": "go on", "session": "cse_e1"}]), "check": ({}, "pr_merged o/r#7"), "clear_options": ({"options": [{"label": "yes"}]}, True),
+    "clear_ask": ({"ask": ASK_}, True), "clear_after": ({"after": ["a630"], "wait_kind": "item"}, True), "wait_basis": ({}, f"the box arrives {day(3)}"),
+    "clear_wait_basis": ({"wait_basis": {"text": "the box arrives", "wake": PARK_UNTIL}}, True), "step": ({}, "Connect the keyboard"), "supplies": ({}, "the cable"),
+    "goal": ({}, "a working box"), "mover": ({}, GBUILD), "then": ({}, GBUILD), "wait_kind": ({}, "relay"), "wait_anchor": ({}, "https://example.com/x"), "wait_event": ({}, "the box arrives"),
+    "ask_by": ({}, day(2)), "clear_goal": ({"goal": "a working box"}, True), "clear_mover": ({}, True), "clear_then": ({}, True), "clear_wait": ({}, True),
+    "draft": ({}, "A line to send"), "clear_draft": ({"draft": "A line to send", "draft_closed": []}, True), "links": ({}, [LINK_]), "canvas": ({}, 1), "clear_canvas": ({"canvas": 1}, True),
+    "draft_head": ({}, {"to": "someone@example.com"}), "brief": ({}, "The box needs its monitor."), "clear_brief": ({"brief": "The box needs its monitor."}, True),
+    "happened": ({}, "a wrong name was taken off"), "clear_next": ({}, True), "clear_check": ({"check": "pr_merged o/r#7"}, True), "done": ({}, [1]), "dropped": ({}, [1]),
+    "step_proof": ({}, [{"step": 1, "proof": "pr_merged o/r#7"}]), "wait_reason": ({}, "the monitor arrives that day, nothing before it"), "outcome_text": ({}, "- The box works"),
+    "contact": ({}, MAIN), "reword": ({}, {1: f"{HIM}: connect the screen to the box"}), "fixes": ({}, [("wait_reason", "kept", "kept as sent")]),
+    "waits": ({}, [{"kind": "time", "until": day(2)}, {"kind": "relay", "event": "the box arrives"}]), "wait_mode": ({}, "any"), "expected_by": ({}, day(2)),
+    "expected_reason": ({}, "the box arrives"), "watch_reason": ({}, "watching it"), "until_wait": ({}, True), "busy_note": ({}, "busy"), "route_record": ({}, {"own": STEP, "sent": STEP}),
+}
+# parameters the server stores nothing for on such an item (retired, a reason with no date of its own, a clear of what is not there, a flag or note read for the reply only, a `then` beside an agent, a basis
+# beside a date it does not set): what such a write stores is the bare removal, so it lands as one
+STORES_NOTHING = {"busy_note", "clear_needs", "clear_then", "expected_by", "expected_reason", "then", "until_wait", "wait_basis", "watch_reason"}
+# parameters that take the step itself out of the way, so no step is hidden: these writes land without this exception, as before
+TAKES_THE_STEP = {"clear_next", "done", "dropped", "step"}
+import inspect
+named = set(inspect.signature(_update_svc.update_unlocked).parameters) - {"item_id", "needs", "sender", "only_unneeds"}
+check("633 every parameter of the update is tried beside a removal", named == set(BESIDE), sorted(named ^ set(BESIDE)))
+for n, (name, (extra, value)) in enumerate(sorted(BESIDE.items())):
+    i = 400 + 3 * n
+    parked(i, **extra); parked(i + 1, **extra); parked(i + 2, **extra)
+    ok, why = write_ok(i, NOTES, needs=[NOTES])
+    check(f"{i} control for {name}: the bare removal lands on this item", ok, (why, mt(i)))
+    if name in TAKES_THE_STEP:
+        ok, why = write_ok(i + 1, NOTES, needs=[NOTES], **{name: value})
+        check(f"{i + 1} a removal with {name}, which takes the step out of the way, lands", ok and needs(i + 1) == [NOTES], (why, mt(i + 1)))
+    elif name in STORES_NOTHING:
+        ok, why = write_ok(i + 1, NOTES, needs=[NOTES], **{name: value})
+        check(f"{i + 1} a removal with {name}, which stores nothing here, stores what the bare removal stores", ok and same_item(i + 1) == same_item(i), (why, same_item(i + 1), same_item(i)))
+    else:
+        good, got = refused(i + 1, needs=[NOTES], **{name: value})
+        check(f"{i + 1} a removal with {name} is still refused, the item as it was", good, got)
+
+# a removal that moves the item, empties needs, adds a name or takes off a kind stays refused
+for i, how, extra, kw in ((640, "of the name the mover is read from", {"mover": ""}, {"needs": [BBUILD]}),
+                          (641, "of the stored mover's own name", {}, {"needs": [BBUILD]}),
+                          (642, "of every name", {}, {"needs": []}),
+                          (643, "of every session, a kind left", {"needs": [NOTES, "external"]}, {"needs": ["external"]}),
+                          (644, "that adds a name", {}, {"needs": [NOTES, BBUILD, GBUILD]}),
+                          (645, "that swaps a name", {}, {"needs": [NOTES, GBUILD]}),
+                          (646, "that takes a kind off too", {"needs": [NOTES, BBUILD, "external"]}, {"needs": [NOTES]})):
+    parked(i, **extra)
+    good, got = refused(i, **kw)
+    check(f"{i} a removal {how} is still refused, the item as it was", good, got)
+
 # ---- 10. the tool text and the notes say it
 check("90 the message tool's text says the naming can be declined for a second mover and what to do then", "second mover" in _wt_message._message_desc() and "update(mover=<agent>)" in _wt_message._message_desc(), _wt_message._message_desc()[:300])
 src = (pathlib.Path(STACK) / "docs" / "overview.md").read_text(encoding="utf-8")
