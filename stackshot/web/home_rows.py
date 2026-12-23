@@ -51,7 +51,7 @@ _ACTION = re.compile(r"(?:/[a-z0-9][a-z0-9-]*)?/(?:" + "items" + r"/[A-Za-z0-9._
 _NAME = re.compile(r"[A-Za-z0-9_.:-]{1,200}")
 _GID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 _BY_NAME = {"id": _NAME, "for": _NAME, "aria-controls": _NAME, "aria-describedby": _NAME, "aria-labelledby": _NAME, "data-xp": _NAME, "data-gid": _GID, "data-key": _NAME, "action": _ACTION,
-            "target": re.compile(r"_blank"), "rel": re.compile(r"noopener( noreferrer)?"), "method": re.compile(r"post"), "name": _NAME,
+            "target": re.compile(r"_blank|_top"), "rel": re.compile(r"noopener( noreferrer)?"), "method": re.compile(r"post"), "name": _NAME,
             "type": re.compile(r"hidden|radio|submit|button|checkbox"), "data-ts": re.compile(r"[0-9]{1,12}"), "data-at": re.compile(r"[0-9]{1,12}"), "data-b": re.compile(r"ok|warn|bad"), "data-l": re.compile(r"age\.label\.[a-z_]{1,20}"), "maxlength": re.compile(r"[0-9]{1,6}"), "rows": re.compile(r"[0-9]{1,3}"), "start": re.compile(r"[0-9]{1,4}"),
             "tabindex": re.compile(r"-?[0-9]"), "role": re.compile(r"[a-z]{1,20}"), "data-st": re.compile(r"[a-z-]{1,20}")}      # each held with fullmatch: `$` would take a value that ends in a newline
 
@@ -143,7 +143,7 @@ def _local(v: str) -> bool:
 
 
 def _own_host(v: str) -> bool:
-    """`v`, an https address, is on this server's own host ([instance] board_url): a link the board's renderer writes for its own pages is a same-tab link (web/render.py _a_html) and carries no target or rel."""
+    """`v`, an https address, is on this server's own host ([instance] board_url): a link the board's renderer writes for its own pages is a same-tab link (web/render.py _a_html) and carries no rel, and no target but the Drive opener's `_top`."""
     from urllib.parse import urlsplit
     from stackshot.core import config as _cfg
     try:
