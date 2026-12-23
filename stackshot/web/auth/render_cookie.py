@@ -45,6 +45,7 @@ PAGE_VIEWS = (
     r"/(?:favicon\.svg|favicon\.ico|robots\.txt|manifest\.webmanifest|icon-192\.png|icon-512\.png|icon-maskable-512\.png|apple-touch-icon\.png)",      # static files
     r"/fonts/[A-Za-z0-9_.-]+",
     r"/open",                                                                       # the Open items page (its count feed /open-counts.json is not a page and stays refused)
+    r"/render-stamp",                                                               # an open page's poll: when the home was drawn and its fingerprints, both in the home's own head
     r"/runners",                                                                    # the CI runners page: a GET changes nothing, and for a render cookie it is drawn with no switch button and no form token (ui_api._runners_token_maker); /runners.json, /runners/switch and any other /runners/... stay refused
 )
 _PAGE_RX = re.compile("|".join(f"(?:{p})" for p in PAGE_VIEWS))

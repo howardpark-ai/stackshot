@@ -268,7 +268,7 @@ What a browser enforces from these headers is tests/canvas_check.py (CI).
         check("reload bar: the current shell holds it, hidden, with the revision it was drawn with and the address to ask", len(bar) == 1 and " hidden " in bar[0] and f'data-rev="{cur}"' in bar[0] and 'data-url="/canvas/7/revision"' in bar[0], bar)
         check("reload bar: its words come from the catalog", "A newer version of this page is available." in bar[0] and ">Reload</button>" in bar[0], bar)
         check("reload bar: it follows the board's theme and has a finger-sized button", all(x in r.text for x in ("--nb:", "[data-theme=dark]", "prefers-color-scheme:dark")) and "min-height:44px" in r.text, r.text[:2500])
-        check("reload bar: the script asks every 30 s, only while visible, and never reloads except on the button", "setInterval(ask,30000)" in r.text and "visibilityState!=='visible'" in r.text and r.text.count("location.reload()") == 1 and "addEventListener('click',function(){location.reload()})" in r.text)
+        check("reload bar: the script holds the event stream of that address, on no timer, and never reloads except on the button", "ssWatch(url+'?live=1'" in r.text and "document.hidden" in r.text and "setInterval" not in r.text and r.text.count("location.reload()") == 1 and "addEventListener('click',function(){location.reload()})" in r.text)
         rv = get("/canvas/7/revision")
         check("revision: the current page's hash as plain text", rv.status_code == 200 and rv.text == cur and rv.headers["content-type"].startswith("text/plain"), (rv.status_code, rv.text))
         check("revision: HEAD answers", req("HEAD", "/canvas/7/revision").status_code == 200)

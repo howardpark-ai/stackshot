@@ -29,11 +29,13 @@ TOKENS = {n: f"token-{n}-" + "t" * 40 for n in ("barn", "lag", "bad", "nope", "g
 STAND = ("barn", "lag", "bad", "nope", "quiet", "hidden")      # boards a stand-in answers for; `gone` has a port nobody listens on, `ghost` no entry at all
 
 
-def free_port():
-    s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
+def bound_socket():
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); return s
 
 
-PORTS = {n: free_port() for n in (*STAND, "gone")}
+# Each port stays bound from the pick to the end of the run, so no two boards share one and no other process is handed one. `gone`'s socket never listens: a connect to it is refused.
+SOCKS = {n: bound_socket() for n in (*STAND, "gone")}
+PORTS = {n: s.getsockname()[1] for n, s in SOCKS.items()}
 MEMBERS.write_text(json.dumps({
     "ada": {"boards": ["main", "barn", "lag", "bad", "nope", "gone", "ghost"], "emails": [ADA]},
     "bea": {"boards": ["barn"], "emails": [BEA]},
@@ -185,7 +187,7 @@ def stand_in(name):
 class Stand:
     def __init__(self, name):
         self.server = uvicorn.Server(uvicorn.Config(stand_in(name), log_level="critical", lifespan="off"))
-        self.sock = socket.socket(); self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); self.sock.bind(("127.0.0.1", PORTS[name]))
+        self.sock = SOCKS[name]
         self.thread = threading.Thread(target=lambda: self.server.run(sockets=[self.sock]), daemon=True)
 
     def start(self):
@@ -1156,16 +1158,17 @@ try:
                 on_loop.append(False)
             return real_body(*a, **kw)
 
-        def counted(into, fn):
+        def counted(into, fn):      # the reads of the thread that draws: the arrival line of an earlier request reads the members on its own thread, at any moment
             def run(*a, **kw):
-                before = len(inputs_)
+                me = threading.get_ident()
+                before = inputs_.count(me)
                 out = fn(*a, **kw)
-                into.append(len(inputs_) - before)
+                into.append(inputs_.count(me) - before)
                 return out
             return run
 
         _view.body, _mb.page = body_, counted(in_page, real_page)
-        _members._inputs = lambda *a: (inputs_.append(1), real_inputs(*a))[1]
+        _members._inputs = lambda *a: (inputs_.append(threading.get_ident()), real_inputs(*a))[1]
         _mb._own = lambda n: (owns.append(n), real_own(n))[1]
         try:
             shown = req("/", ADA)

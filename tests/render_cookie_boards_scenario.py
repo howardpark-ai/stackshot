@@ -12,6 +12,7 @@ Covers, for each board X (served at `/<X>/...`, with the `/` shell on):
   * a cookie another board issued is refused 403 ("not known to this board", or "does not verify" with another key) on every one of those addresses, `/?board=X&canvas=<n>` and `/?item=X/<id>` included;
   * at the shell's own addresses (no `/<X>` in front: `/closed`, `/closed?board=...`, `/items/<id>`) the cookie gets the shell's answer, not the board's own page: the one 404 or the shell's Closed page, and `item_redirect` and
     `canvas_redirect` with the guard's mark on a root-address request answer as without it;
+  * `/<X>/render-stamp`, the poll of an open page, answers the board's own cookie 200;
   * the write, API, MCP, sign-in and attachment addresses are refused 403 for the board's own cookie; expiry and revocation refuse it 403 on the addresses above;
   * the same board with no `[web] path_prefix`: the cookie still reads an item from its older addresses and at `/<X>/items/<id>`, and nothing else under `/<X>/`.
 
@@ -148,6 +149,11 @@ def child(phase: str, board: str, root: pathlib.Path) -> int:
         for p in own_pages:
             r = get(p, own)
             check(f"own cookie: GET {p} is 200 and stays there", r.status_code == 200 and "location" not in r.headers, (r.status_code, r.headers.get("location"), r.text[:100]))
+        # an open page polls the stamp of the home the server holds (drawn above by `/<board>/`): refused, the page says the board cannot be reached
+        for p in (f"{pre}/render-stamp", f"{pre}/render-stamp?after=0"):
+            r = get(p, own)
+            body = r.json() if r.status_code == 200 else {}
+            check(f"own cookie: GET {p} is 200 with the stamp", isinstance(body.get("ts"), int) and set(body) <= {"ts", "v"}, (r.status_code, r.text[:100]))
         r = get(f"{pre}/canvas/1", own)
         check("own cookie: the canvas page holds its one frame at the raw address", r.status_code == 200 and f"{pre}/canvas/1/raw" in r.text, r.text[:200])
         for p in (f"{pre}/canvas/1/raw", f"{pre}/items/48/brief", f"{pre}/canvas/1/revision", shell_pages[0]):
@@ -193,10 +199,10 @@ def child(phase: str, board: str, root: pathlib.Path) -> int:
         r = get(f"{pre}/items/48", person)
         check(f"a person's session: GET {pre}/items/48 is the item's full view, no redirect", r.status_code == 200 and 'id="brief-page"' in r.text, (r.status_code, r.headers.get("location")))
         # what the cookie never does
-        for method, p in (("POST", f"{pre}/items/48/answer"), ("POST", f"{pre}/"), ("DELETE", f"{pre}/canvas/1"), ("PUT", f"{pre}/canvas/1")):
+        for method, p in (("POST", f"{pre}/items/48/answer"), ("POST", f"{pre}/"), ("POST", f"{pre}/render-stamp"), ("DELETE", f"{pre}/canvas/1"), ("PUT", f"{pre}/canvas/1")):
             r = get(p, own, method=method, content=b"{}")
             check(f"own cookie: {method} {p} is refused 403", r.status_code == 403, r.status_code)
-        for p in ("/mcp", f"{pre}/items/48/files/a/b", "/client/brief", "/ui/logout", "/token", f"{pre}/board.md", f"{pre}/runners.json"):
+        for p in ("/mcp", f"{pre}/answer-tokens", f"{pre}/items/48/files/a/b", "/client/brief", "/ui/logout", "/token", f"{pre}/board.md", f"{pre}/runners.json"):
             r = get(p, own)
             check(f"own cookie: GET {p} (not a page view) is refused 403", r.status_code == 403, (r.status_code, r.text[:80]))
         # a cookie another board issued, on every address the board answers
@@ -204,7 +210,7 @@ def child(phase: str, board: str, root: pathlib.Path) -> int:
             if other == board:
                 continue
             foreign = mine(other)
-            for p in (*own_pages, *shell_pages, f"{pre}/canvas/1/raw", f"{pre}/items/48/brief"):
+            for p in (*own_pages, *shell_pages, f"{pre}/render-stamp", f"{pre}/canvas/1/raw", f"{pre}/items/48/brief"):
                 r = get(p, foreign)
                 check(f"the cookie of {other}: GET {p} is refused 403", r.status_code == 403 and r.text.startswith("refused:") and "location" not in r.headers, (r.status_code, r.text[:80]))
         # expiry and revocation

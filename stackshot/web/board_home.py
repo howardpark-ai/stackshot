@@ -78,15 +78,19 @@ def _hold_leave(loop: Any, event: Any) -> None:
         _HOLDS.discard((loop, event))
 
 
+_STREAMS: "set[tuple[Any, Any]]" = set()        # (loop, event) of each open page's stream (web/live.py): woken with the held requests, not counted against HOLD_MAX
+
+
 def _board_home_changed() -> None:
     """Wake every held request: the kept home was dropped by a write, or a draw ended with a copy held. Safe from any thread."""
     with _HOLDS_LOCK:
-        held = list(_HOLDS)
+        held = list(_HOLDS) + list(_STREAMS)
     for loop, event in held:
         try:
             loop.call_soon_threadsafe(event.set)
         except RuntimeError:                    # that loop is closed: nothing waits on it
             _hold_leave(loop, event)
+            _STREAMS.discard((loop, event))
 
 
 def _board_home_drop() -> None:

@@ -314,7 +314,7 @@ with sync_playwright() as p:
             pg.on("pageerror", lambda e, errs=errs: errs.append(str(e))); pg.goto(card_page.as_uri()); pg.wait_for_timeout(200)
             if touch: pg.click("#panel-open"); pg.wait_for_timeout(350)
             def redraw(status):
-                pg.evaluate("s => { window.__AUDIT = s; document.dispatchEvent(new Event('stackshot:poll')); }", status); pg.wait_for_timeout(250)
+                pg.evaluate("s => { window.__AUDIT = s; document.dispatchEvent(new CustomEvent('stackshot:live', {detail: {audit: s}})); }", status); pg.wait_for_timeout(250)
             served = pg.evaluate(CARD)
             pg.evaluate("() => document.querySelector('#audit .a-txt').replaceChildren()"); redraw(card_status)
             check(f"{tag}: the script draws the card the server drew, its dashes included", served.count("a-none") == 2 and pg.evaluate(CARD) == served, (served[-700:], pg.evaluate(CARD)[-700:]))

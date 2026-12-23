@@ -17,6 +17,7 @@ from stackshot.core import readonly as _ro, store as _store
 from stackshot.service import autospawn as _autospawn
 from stackshot.service import caller_pass as _caller_pass
 from stackshot.service import landed as _ld
+from stackshot.web import live as _live
 from stackshot.web import i18n as _i18n, uiprefs as _uiprefs, runners as _runners, colorcombos as _colorcombos, requestlog as _requestlog
 from stackshot.web.app_origin import from_own_page as _from_own_page
 from stackshot.web.auth import admin as _admin, signin as _signin
@@ -485,14 +486,20 @@ async def fragment_routes(request: Request):
 
 
 async def site_runners_json(request: Request):
-    """The CI runners page's data (runners.data): the counts, the runners with their state, job and reason, and the table as HTML, which the page swaps in every 30 s.
-    The snapshot behind it is the last one, at once; a viewer finding it older than [runners] cache_s starts the one background rebuild, so many viewers make one set of GitHub calls."""
+    """The CI runners page's data (runners.data): the counts, the runners with their state, job and reason, and the table as HTML, which the page swaps in when its stream (`?live=1`, web/live.py) says it changed.
+    The snapshot behind it is the last one, at once; a view or a stream starts no read: the server reads on its own schedule (runners.loop), so more viewers make no more GitHub calls."""
     g = _admin.guard(request)
     if g is not None:
         return g
     from starlette.concurrency import run_in_threadpool
     token = _runners_token_maker(request)
     nmod = _ui_mods()[2]
+    if _live.wanted(request):      # the page's stream: one look at the snapshot for all the open pages, and an event only when what it shows changed
+        async def look():
+            if _admin.guard(request) is not None:
+                return None
+            return await _live.shared(("runners", _i18n.current()), _live.EVERY_S - 1, lambda: run_in_threadpool(lambda: nmod.live_state(_runners.serve_live())))
+        return _live.stream(look)
     return JSONResponse(await run_in_threadpool(lambda: nmod.data(_runners.serve_live(), token=token)), headers={"Cache-Control": "no-store"})
 
 

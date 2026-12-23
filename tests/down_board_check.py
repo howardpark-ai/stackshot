@@ -12,7 +12,7 @@ HTTP call is replaced, by rows this board's renderer drew from made-up items (a 
 import asyncio, json, logging, os, pathlib, re, subprocess, sys, threading, time, types
 import http.server
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _look_assets
+import _scratch, _look_assets, _live_stub
 tmp = _scratch.mkdtemp(prefix="downboardchk-"); T = pathlib.Path(tmp)
 toml = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
 toml, _n = re.subn(r'(?m)^session_links = "[^"]*"', 'session_links = ""', toml); assert _n == 1
@@ -40,7 +40,7 @@ item(3, "[work] blocked", 2 * 86400, after=["a1"], next="alpha-build: continue o
 git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
 git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
 sys.path.insert(0, STACK); logging.disable(logging.WARNING)
-from stackshot.web import all_boards as _ab, home_rows as _rows
+from stackshot.web import all_boards as _ab, home_rows as _rows, landing_live as _ll
 from stackshot.web.routes import my_boards as _mb, my_boards_links as _mbl
 
 WHO = "ada@example.invalid"
@@ -88,6 +88,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if path.endswith("/answer-tokens"):
             return self._send(200, b"{}", "application/json")
         if path in ("/", "/closed"):
+            if "live=1" in query.split("&"):      # what the page's event stream says (routes/my_boards.py _stream), read once per connection (_live_stub.py)
+                return self._send(200, json.dumps({"v": _ll.version(draw(path, query))}).encode("utf-8"), "application/json")
             return self._send(200, draw(path, query).encode("utf-8"), "text/html; charset=utf-8")
         self._send(404, b"", "text/plain")
 
@@ -115,11 +117,11 @@ def fits(tag, s):
 
 
 def update(pg, down):
-    """Take `down` away and let the page's own script fetch and swap, as it does when the window gets the focus again (it drops a second ask inside 2 s)."""
+    """Take `down` away and let the page's own script fetch and swap, as it does when its event stream says the page changed (a reconnect asks at once)."""
     mark = pg.evaluate(STATE)["mark"]
     DOWN.clear(); DOWN.update(down)
     pg.wait_for_timeout(2100)
-    pg.evaluate("() => window.dispatchEvent(new Event('focus'))")
+    pg.evaluate("() => window.dispatchEvent(new Event('online'))")
     try: pg.wait_for_function("m => document.querySelector('meta[name=\"stackshot-landing\"]').content !== m", arg=mark, timeout=8000)
     except Exception: pass      # no change drawn: the checks that follow say what is missing
     return pg.evaluate(STATE)
@@ -142,7 +144,7 @@ try:
     with sync_playwright() as p:
         br = p.chromium.launch()
         for width in (390, 1280):
-            ctx = br.new_context(viewport={"width": width, "height": 800})
+            ctx = br.new_context(viewport={"width": width, "height": 800}); ctx.add_init_script(_live_stub.ONE_SHOT)
 
             tag = f"{width} px, down after a good load"
             pg, errs = fresh(ctx, URL + "/?board=side", ())

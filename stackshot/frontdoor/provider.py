@@ -47,7 +47,7 @@ MISS_RECHECK_SECONDS = 5.0       # a call to a tool the caller's last listing di
 _ASKED = re.compile(r"[a-z0-9][a-z0-9-]{0,60}")      # the shape of a board name: the only text of a call's `board` that a log line keeps
 LIST_CACHE_MAX = 256             # callers kept; the oldest are dropped past it
 BOARD_PARAM = {"type": "string", "title": "Board",
-               "description": "The board this call is for, by its name (the name in its web address, or one of its aliases). Optional when you are on only one board. When you are on several it is still optional if the call names its board itself: an item id written <board>#N, a bare id in one board's form, or a `to` that only one of your boards has; otherwise required (the refusal names the boards and the fix). A board that does not answer, or an item id and a `to` of different boards, make it required too."}
+               "description": "The board this call is for, by its name (the name in its web address, or one of its aliases). Optional when you are on only one board. When you are on several it is still optional if the call names its board itself: an item id written <board>#N, a bare id in one board's form, or a `to` that only one of your boards has; otherwise required (the refusal names the boards and the fix). A board that does not answer, or an item id and a `to` of different boards, make it required too. An item id written <board>#N of another of your boards wins over this on get and get_file; a write is refused."}
 BRAIN_PARAM = {"type": "string", "title": "Board",
                "description": "The board whose brain this call is for, by its name (the name in its web address). Optional when you are on only one brain; required when you are on several (the refusal names them)."}
 
@@ -68,6 +68,16 @@ def no_brain_here(board: str, mine: list[str]) -> str:
 
 
 NOT_A_MEMBER = "you are not a member of any board."
+# The board tools that only read the item their `item_id` names: an id of another of the caller's boards takes them there. Any other tool with such an id is refused.
+READS_BY_ID = frozenset({"get", "get_file"})
+
+
+class BoardMismatch(ToolError):
+    """A write whose item id names one of the caller's boards and whose `board` names another."""
+
+
+def board_mismatch(item: str, right: str, asked: str) -> str:
+    return f'item "{item}" is on board "{right}", not "{asked}": pass board="{right}" or leave board out.'
 
 
 def actor_of(user: str | None) -> str:
@@ -254,17 +264,27 @@ class Door:
             raise ToolError(not_your_board(str(board)[:60], [self.name_of(n) for n in mine]))
         return name
 
-    async def route(self, user: str | None, args: dict[str, Any]) -> str:
-        """The board a call of a board tool goes to; takes `board` out of `args`. An explicit `board` wins; a caller on one board needs none; a caller on several gets it from the call's own words (infer.py:
-        a qualified item id, a bare id in one board's form, a recipient one board has), and is refused, the choices named, only when those leave it open."""
+    async def route(self, user: str | None, args: dict[str, Any], tool: str = "") -> str:
+        """The board a call of the board tool `tool` goes to; takes `board` out of `args`. An explicit `board` wins; a caller on one board needs none; a caller on several gets it from the call's own words
+        (infer.py: a qualified item id, a bare id in one board's form, a recipient one board has), and is refused, the choices named, only when those leave it open. One exception to the first: an item id that
+        names another of the caller's boards than `board` does takes a read (READS_BY_ID) to the id's board and refuses any other tool. Only the caller's own boards are compared, so an id of any other
+        board goes where `board` says, like an id of no board."""
         board = args.pop("board", None)
         mine = self.boards_of(user)
         if board in (None, "") and len(mine) > 1:
             return await _infer.infer(self, user, mine, args)
-        return self.resolve(user, board)
+        name = self.resolve(user, board)
+        item = args.get(_infer.ITEM_ARG)
+        word = _infer.split_id(item)[0] if isinstance(item, str) else ""
+        right = self.pick(mine, word) if word else None
+        if right is None or right == name:
+            return name
+        if tool in READS_BY_ID:
+            return right
+        raise BoardMismatch(board_mismatch(item.strip()[:80], self.name_of(right), self.name_of(name)))
 
-    def refused_call(self, user: str | None, tool: str, asked: Any, brain: bool) -> None:
-        """One access-log line (rate-limited: `access_log.refusal`) for a call that named no board of the caller's: the member (or the address that signed in), the tool and the reason, never
+    def refused_call(self, user: str | None, tool: str, asked: Any, brain: bool, mismatch: bool = False) -> None:
+        """One access-log line (rate-limited: `access_log.refusal`) for a call that could not be placed on a board: the member (or the address that signed in), the tool and the reason, never
         the board text the caller typed."""
         agent = _ident.agent_of(user)
         if agent and (asked not in (None, "") or not self.backends_of(user)):      # an agent that names a board that is not its own, or whose board this door does not serve: said in words (the same words as for any caller), and logged with the agent, its board and the tool
@@ -278,7 +298,7 @@ class Door:
         if barred:
             who, reason = "", "not_admitted"      # the address that signed in is never written: this is a refusal of a person who is no member
         else:
-            reason = ("not_member" if not self.backends_of(user) else "not_offered" if brain and not self.brains_of(user)
+            reason = ("board_mismatch" if mismatch else "not_member" if not self.backends_of(user) else "not_offered" if brain and not self.brains_of(user)
                       else "unknown_board" if asked not in (None, "") else "board_required")
         if "@" in who:
             who = ""      # an identity that is an address, not a member's key: no actor
@@ -306,13 +326,13 @@ class DoorTool(ProxyTool):
         asked = args.get("board")
         try:
             if self._brain is None:
-                name = await door.route(user, args)
+                name = await door.route(user, args, self.name)
             elif self._routed:
                 name = door.brain_for(user, args.pop("board", None), self.name)
             else:
                 name = door.brain_for(user, None, self.name)      # the tool's `board` is its own and goes to the one brain configured
-        except ToolError:
-            door.refused_call(user, self.name, asked, self._brain is not None)
+        except ToolError as e:
+            door.refused_call(user, self.name, asked, self._brain is not None, isinstance(e, BoardMismatch))
             raise
         note = None
         if self._brain is not None:

@@ -217,7 +217,7 @@ SHOWN.unlink(missing_ok=True); pg.UNREACHABLE.clear()
 for label, box in MODES:
     setbox(box); rv, o, _e = run_out(pg.main, ["pages.py", "agent-listed", "nobody-here"])
     if box is False:
-        check("agent-listed, box = false with the checkout on the disk: it cannot tell (exit 2), the clone is not read", rv == 2 and "no brain mirror on this machine" in o, (rv, o))
+        check("agent-listed, box = false with the checkout on the disk: it asks the server, and with no answer cannot tell (exit 2)", rv == 2 and o.startswith("cannot tell: the server"), (rv, o))
     else:
         check(f"agent-listed, {label} with the checkout on the disk: the project record and the clone answer", rv in (0, 3) and "no brain mirror on this machine" not in o, (rv, o))
 setbox(None)
@@ -231,6 +231,33 @@ check("server moved: a page's time is the server's", pg.page_ts("projects/local-
 rv, _o, err = run_out(pg.cmd_registry)
 check("server moved: `registry` builds no registry from the files left behind", rv == 0 and "no brain mirror here" in err, err[-200:])
 api_was = pg._api
+ASKED = []
+def answering(body):
+    def api(what, key="", timeout=6.0, **extra):
+        ASKED.append((what, key)); return body
+    return api
+for label, body, want in (("listed", json.dumps({"code": 0, "line": "listed on projects/p: chores"}), (0, "listed on projects/p: chores")),
+                          ("not listed", json.dumps({"code": 3, "line": "not listed: p-new"}), (3, "not listed: p-new")),
+                          ("cannot tell", json.dumps({"code": 2, "line": "cannot tell: the server's own record"}), (2, "cannot tell: the server's own record")),
+                          ("no answer", None, (2, "cannot tell: the server")), ("an exit code it never gives", json.dumps({"code": 1, "line": "x"}), (2, "cannot tell: the server")),
+                          ("no JSON", "<html>", (2, "cannot tell: the server")), ("no object", "[3]", (2, "cannot tell: the server"))):
+    pg._api = answering(body); ASKED.clear()
+    rv, o, _e = run_out(pg.main, ["pages.py", "agent-listed", "p-new"])
+    check(f"server moved, agent-listed, the server answers {label}: the command says what the server says, else exit 2", rv == want[0] and o.startswith(want[1]) and ASKED == [("agent-listed", "p-new")], (rv, o, ASKED))
+pg._api = api_was
+# the manual tools that read or write the project record refuse here: this box's copy of the record is the one the server left behind
+import importlib
+for name, argv in (("drop_renamed_pending", ["--name", "p-old"]), ("drop_renamed_pending", ["--name", "p-old", "--apply", "--run-dir", str(T / "runs")]),
+                   ("drop_renamed_pending", ["--undo", str(T / "no-undo.json")]), ("roles_migrate", []), ("roles_migrate", ["--apply"]),
+                   ("page_agent_report", ["--line"]), ("registry_report", ["--line"]),
+                   ("registry_agents_backfill", []), ("registry_agents_backfill", ["--apply"])):
+    tool = importlib.import_module("stackshot.tools." + name)
+    before = sorted((str(f.relative_to(T)), f.read_bytes()) for f in (T / "store").rglob("*") if f.is_file())
+    try: rv, o, err = run_out(tool.main, argv)
+    except Exception as e: rv, o, err = None, "", repr(e)
+    after = sorted((str(f.relative_to(T)), f.read_bytes()) for f in (T / "store").rglob("*") if f.is_file())
+    check(f"server moved: {name} {' '.join(a for a in argv if a.startswith('--'))} refuses, naming the server host, and writes nothing",
+          rv == 1 and o == "" and "not the server host" in err and "elsewhere.invalid" in err and before == after and not (T / "runs").exists(), (rv, o[:200], err[-300:]))
 entry = dict(ENTRY, session="sparrow")
 pg._api = lambda what, key="", timeout=6.0, **extra: json.dumps({"pages": {"projects/local-only": entry}}) if what == "registry" else None
 SHOWN.unlink(missing_ok=True)
