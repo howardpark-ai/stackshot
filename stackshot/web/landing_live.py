@@ -35,7 +35,7 @@ function check(){if(inflight)return inflight;
 inflight=fetch(location.pathname+location.search,{cache:'no-store',credentials:'same-origin',headers:sent?{'Accept':'text/html','X-Stackshot-Fresh':'1'}:{'Accept':'text/html'}})
 .then(function(r){if(r.status===401){out=true;throw 0}if(!r.ok||r.redirected)throw 0;return r.text()})
 .then(function(t){down=false;var k;try{k=apply(t)}catch(e){k='fail'}
-if(k==='fail'){if(ss(KF)!==H&&!busy()){ss(KF,H);reload()}else newer=true}else if(k==='busy')newer=true;else{newer=false;ss(KF,null)}})
+if(k==='fail'){if(ss(KF)!==H&&!busy()&&!(history.state&&history.state.brief)){ss(KF,H);reload()}else newer=true}else if(k==='busy')newer=true;else{newer=false;ss(KF,null)}})
 .then(function(){inflight=null},function(e){inflight=null;throw e});return inflight}
 function run(v){check().then(function(){down=false;if(!newer){tries=done===v?tries+1:1;done=v}},function(){if(out){if(w)w.stop()}else down=true}).then(draw)}
 function heard(d){down=false;if(d.audit)document.dispatchEvent(new CustomEvent('stackshot:live',{detail:d}));if(d.v&&d.v!==H&&(d.v!==done||tries<3))run(d.v);else{if(d.v===H)newer=false;draw()}}

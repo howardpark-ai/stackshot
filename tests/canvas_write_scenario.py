@@ -135,18 +135,18 @@ try:
 except ToolError as e:
     check("link: the refusal shows the link to write, with this board's address", f'href="{BOARD}/items/N"' in str(e) and "<board name>#N" in str(e), str(e))
 
-# a board with a name writes its item's address as `<site root>/?item=<board>/N` (ghsync.item_link): the refusal teaches that form, and a page that opens with it is saved (the old `<board>/items/N` stays accepted)
+# a board with a name writes its item's address as `<site root>/<board>/items/N` (ghsync.item_link): the refusal teaches that form, and a page that opens with it is saved (the older `?item=<board>/N` stays accepted)
 _real_prefix = _cfg.path_prefix
 _cfg.path_prefix = lambda cfg=None: "/north"
 try:
-    CANON = f"{BOARD}/?item=north/"
+    CANON = f"{BOARD}/north/items/"
     try:
         call(action="add", page="<p>x</p>")
         check("link (named board): the refusal is raised", False, "answered")
     except ToolError as e:
-        check("link (named board): the refusal teaches the canonical address, `<site root>/?item=<board>/N`, and not the `/items/N` page", f'href="{CANON}N"' in str(e) and "/items/N" not in str(e), str(e))
+        check("link (named board): the refusal teaches the canonical address, `<site root>/<board>/items/N`, and not the `?item=` one", f'href="{CANON}N"' in str(e) and "?item=" not in str(e), str(e))
     BARE9 = "north" + "#" + "9"      # the named form this board writes; built here so no id stands in this file
-    for what, href in (("a page that opens with the canonical address is saved, for its item", f"{CANON}9"), ("the old `<board>/items/N` form still passes", f"{BOARD}/north/items/9")):
+    for what, href in (("a page that opens with the canonical address is saved, for its item", f"{CANON}9"), ("the older `?item=<board>/N` form still passes", f"{BOARD}/?item=north/9")):
         try:
             out = call(action="add", page=f'<a href="{href}">{BARE9}</a><p>{what[:3]}</p>')
             check(f"link (named board): {what}", "canvas/" in out, out[:200])

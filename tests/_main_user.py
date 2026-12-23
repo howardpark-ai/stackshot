@@ -30,7 +30,7 @@ ACTIONS = (
     {"gid": "a9", "kind": STEP, "press": (("copy",), ("type", "A note for the step."), ("send", "note"))},      # a step with a command in a Copy box, then a note
 )
 
-OLD_LINK = {"gid": "a10", "board": "harbor"}      # the decision the old-link step opens at `/<board>/items/<id>` (the address a Slack message, a brain page or a bookmark holds); not in ACTIONS: it is answered from the panel, not from the home's row
+OLD_LINK = {"gid": "a10", "board": "harbor"}      # the decision the old-link step opens at `/<board>/items/<id>` (the address a Slack message, a brain page or a bookmark holds); not in ACTIONS: it is answered from its full view, not from the home's row
 
 CANVAS = {"number": 7, "board": "harbor", "item": "a1", "title": "Harbor plan", "word": "canvasframeword"}      # the canvas the old-canvas-link step opens at `/<board>/canvas/<n>`; its page holds `word`, which the step reads inside the frame
 

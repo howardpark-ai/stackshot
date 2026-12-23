@@ -1,7 +1,7 @@
 """bare_id_write.py: POST /client/bare-board-id, the write of tools/bare_board_id_report.py --apply: one open item, or one canvas, whose text writes an item in the old single-board id form
 (model/bare_board_id.py) gets each of them written with the board's name.
 
-Only an id that has one answer is corrected: the board a link's address names (`?item=<board>/N`, the same N), else this board's own name. The server computes the text itself, from what it holds now,
+Only an id that has one answer is corrected: the board a link's address names (`<board>/items/N` or the older `?item=<board>/N`, the same N), else this board's own name. The server computes the text itself, from what it holds now,
 so a write never rests on a stale copy. The caller's token must be a machine in [model] rebullet_machines (the server box, as for the other bulk passes); an item must be open (a closed one is left
 alone); a board with no name of its own corrects only what a link names. An item is saved as a filing edit (its state clock and confirm stay), as the author the script's sender names; a canvas is a
 revision of its page (canvas_write.update), so the page it replaces stays as a version; an old page with no item link in its first part is revised all the same, for the item its record has (the

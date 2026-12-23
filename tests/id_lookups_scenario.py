@@ -128,7 +128,7 @@ mention matcher of both render copies.
     BASE = "https://board.example.org"
     with named("zebra"):
         out = MW._link_ids(f"see zebra#7, {BW}#8 and other#9")
-        check("link: both forms are linked as written, another name is left", out == f"see [zebra#7]({BASE}/?item=zebra/7), [{BW}#8]({BASE}/?item=zebra/8) and other#9", out)
+        check("link: both forms are linked as written, another name is left", out == f"see [zebra#7]({BASE}/zebra/items/7), [{BW}#8]({BASE}/zebra/items/8) and other#9", out)
         check("unlink: a pasted [zebra#N] link unlinks to plain", MW._unlink_ids(f"a [zebra#7]({BASE}/items/7) b") == "a zebra#7 b", MW._unlink_ids(f"a [zebra#7]({BASE}/items/7) b"))
         check(f"unlink: a pasted [{BW}#N] link unlinks to plain", MW._unlink_ids(f"a [{BW}#7]({BASE}/items/7) b [{BW}#8]({BASE}/items/g8)") == f"a {BW}#7 b {BW}#8")
         check("unlink: another name's link and a number that differs stay", MW._unlink_ids(f"[other#7]({BASE}/items/7) [zebra#7]({BASE}/items/8)") == f"[other#7]({BASE}/items/7) [zebra#7]({BASE}/items/8)")
@@ -516,10 +516,10 @@ from it counts as the item's. A board with its own issues_letter, a GitHub mirro
     got = {f: reads(f) for f in forms}
     check("N, #N, <name>#N, the old <name>#sN, sN and #sN all read as the one stored id", all(v == sid for v in got.values()), got)
     link = G.item_link(_inst.BOARD_URL, sid)
-    check("the item's link starts at the public address and names the item by its number", link == f"{PUB}/?item={NAME}/{N}", link)
+    check("the item's link starts at the public address and names the item by its number", link == f"{PUB}/{NAME}/items/{N}", link)
     out = _mw._link_ids(f"done {sid} and {NAME}#{N}")
     check("a tool reply writes <name>#N, linked at the public address, and never #sN or a local address",
-          f"[{NAME}#{N}]({PUB}/?item={NAME}/{N})" in out and f"#s{N}" not in out and "127.0.0.1" not in out, out)
+          f"[{NAME}#{N}]({PUB}/{NAME}/items/{N})" in out and f"#s{N}" not in out and "127.0.0.1" not in out, out)
     check("the same text with the old form stored is unlinked to the id", _mw._unlink_ids(out).replace(f"{NAME}#{N}", sid) == f"done {sid} and {sid}", _mw._unlink_ids(out))
     page = f'<a href="{link}">{NAME}#{N}</a> text'
     check("a canvas whose first part links the item as the board writes it counts as that item's link", _cp.item_links(page, G.board_base(_inst.BOARD_URL)) == [N], _cp.item_links(page, G.board_base(_inst.BOARD_URL)))

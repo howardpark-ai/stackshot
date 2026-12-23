@@ -121,7 +121,8 @@ BARE = (
     "/index.html", "/landed", "/landed?page=2",
 )
 API = re.compile(r"/" + NAME + r"/(?:prefs|colors|audit|runners)\b")
-REFUSED = {"/items/a1", "/items/a1?sent=done"}
+# An item's address says where the item lives (`/<board>/items/<key>`) and filters nothing: its older spellings with no board in them go there.
+ITEM = {"/items/a1", "/items/a1.html", "/items/a1/", "/items/a1?sent=done", "/items/a1/brief"}
 HOPS = (301, 302, 303, 307, 308)
 
 
@@ -152,13 +153,14 @@ def sweep(label, req):
         chain, last, end = walk(req, path)
         locs = [c[2] for c in chain if c[2]]
         picked = [l for l in locs if names_board(l)]
+        if path in ITEM:
+            to = f"/{NAME}/items/a1" + (f"?{urlsplit(path).query}" if urlsplit(path).query else "")
+            check(f"[{label}] {path}: ends on the item's one address {to}, every Location a path", last.status_code == 200 and end == to and locs and all(l.startswith("/") and not l.startswith("//") for l in locs), chain)
+            continue
         check(f"[{label}] {path}: no redirect names a board the address did not ({locs})", not picked, chain)
         endp = urlsplit(end)
         if path.endswith(".json"):
             check(f"[{label}] {path}: the data answers as it is", last.status_code == 200 and not locs, chain)
-            continue
-        if path in REFUSED:      # an item's address with no board is malformed: the one 404, never a hop to this board's item, never the page of every board
-            check(f"[{label}] {path}: no board in the address, no item: the one 404 `not found`, no hop", last.status_code == 404 and last.text == "not found" and not locs, chain)
             continue
         ok = last.status_code == 200 and endp.path in (ALL_BOARDS | ACCOUNT) and not names_board(end)
         check(f"[{label}] {path}: ends on a page of every board or of the account ({endp.path}), not a board's", ok, chain)
@@ -198,9 +200,9 @@ try:
         r = req(f"/{NAME}/projects")
         check("the board's own address names it: /northwind/projects is one hop to the shell's address", r.status_code == 302 and r.headers.get("location") == f"/projects?board={NAME}", (r.status_code, r.headers.get("location")))
         r = req(f"/{NAME}/items/a1")
-        check("... and /northwind/items/a1 is one hop to the item in the shell", r.status_code == 302 and r.headers.get("location") == f"/?item={NAME}/a1", (r.status_code, r.headers.get("location")))
+        check("... and /northwind/items/a1 is the item's full view, where it is", r.status_code == 200 and 'id="brief-page"' in r.text, (r.status_code, r.headers.get("location")))
         r = req(f"/{NAME}?item={NAME}/a1")
-        check("... and /northwind?item=northwind/a1 (the canonical item address under the board's own address) opens the item: one hop to /?item=northwind/a1, no chip", r.status_code == 302 and r.headers.get("location") == f"/?item={NAME}/a1", (r.status_code, r.headers.get("location")))
+        check("... and /northwind?item=northwind/a1 (the canonical item address under the board's own address) opens the item: one hop to /northwind/items/a1, no chip", r.status_code == 302 and r.headers.get("location") == f"/{NAME}/items/a1", (r.status_code, r.headers.get("location")))
         r = req(f"/{NAME}?item=side/a1")
         check("... another board's name in `item` opens nothing of this one (no item kept)", r.status_code == 302 and "item" not in str(r.headers.get("location")), (r.status_code, r.headers.get("location")))
     _ui.PREFIX = ""

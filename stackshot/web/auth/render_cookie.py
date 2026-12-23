@@ -192,7 +192,12 @@ def is_page_view(method: str, path: str) -> str:
     if method not in ("GET", "HEAD"):
         return REFUSE_WRITE
     from stackshot.web import canvas_guard as _cg
-    return "" if _PAGE_RX.fullmatch(_cg.board_path(path)) else REFUSE_PATH
+    from stackshot.web.routes import my_boards_links as _mbl
+    page = _cg.board_path(path)
+    rest = _mbl.unprefixed_rest(page[1:])      # with no path prefix nothing takes `/<name>` off an item's address: the item's page alone is read there, as at `/items/<id>`
+    if re.fullmatch("items/" + _KEY, rest):
+        page = "/" + rest
+    return "" if _PAGE_RX.fullmatch(page) else REFUSE_PATH
 
 
 def _payload(raw: str) -> tuple[bool, dict[str, Any]]:

@@ -820,7 +820,7 @@ def _ipx_pages():
     finally: r2.issue_url = _iu
     bd_.item_log = lambda r, merge=True: ([], 0)          # an item whose store has no version of it yet: no History
     out[(201, "nolog")] = bd_.item_html("a201")
-    bq_ = r2.Board(f"{tmp}/store"); bq_.queue_map = lambda: {"a201": "a202"}          # an item queued behind its mover's other item (`[model] queued_behind`; the queue is the board's own, given here)
+    bq_ = r2.Board(f"{tmp}/store"); bq_.queued_behind = lambda r: "a202" if r["gid"] == "a201" else ""          # an item queued behind its mover's other item (`[model] queued_behind`; the answer is the board's own, given here)
     out[(201, "queued")] = bq_.item_html("a201")
     return out
 # item-page fixture end
