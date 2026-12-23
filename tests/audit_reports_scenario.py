@@ -734,6 +734,11 @@ def part_registry_report():
     check("no project: a page that is a project's former page is not flagged either (it has a history)", by(run(), rr.LINE_NO_PROJECT) == [])
     pr.update(lambda E: E[ID["home-twin"]]["former_keys"].remove("projects/beta"))
     check("no project: …and back again once it is not", pages_of(run(), rr.LINE_NO_PROJECT) == ["projects/beta"])
+    drill = {"type": "project", "status": "active", "title": "drill marker"}
+    marks = ["projects/demo-drill-20990101-000000-1", "projects/demo-drill-20990101-000000-12"]
+    near = ["projects/fire-drill", "projects/demo-drill-2", "projects/demo-drill-20990101-000000", "projects/demo-drill-20990101-000000-1-notes"]
+    check("no project: a drill's own marker page (…-drill-<run stamp>-<n>) is not flagged", pages_of(run(reg={**reg(), **{k: drill for k in marks}}), rr.LINE_NO_PROJECT) == ["projects/beta"])
+    check("no project: …a page that only looks like one is still flagged", pages_of(run(reg={**reg(), **{k: drill for k in near}}), rr.LINE_NO_PROJECT) == sorted(["projects/beta", *near]))
 
     # ---- 4. page lines that differ
     check("drift: a store that mirrors its record has none", by(run(), rr.LINE_DRIFT) == [], by(run(), rr.LINE_DRIFT))
