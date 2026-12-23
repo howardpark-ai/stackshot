@@ -14,7 +14,8 @@ store, a fake clock, the panes and the notices replaced by recordings, no networ
   10 the first run records `_pass.since` only
   11 --dry-run: the same decision, printed per item, with no wake, message, hand-over, raise, state write or board write; a quiet item has nothing to act on; a real pass still acts
   12 a parked item with an open step of a session: listed when its park has no basis (nothing stored says what it waits for) or its basis is already met (the items it waited after closed, the pull request it waited on merged); not listed with a live basis, an owner's step, or an owner's decision; nothing sent or written
-  13 a running job is not handed on: the mover's work line counts as progress (its own, not another session's); forgetting a look that changed nothing keeps when the mover was first seen; the call cannot reroute a mover that is owed its one wake"""
+  13 a running job is not handed on: the mover's work line counts as progress (its own, not another session's); forgetting a look that changed nothing keeps when the mover was first seen; the call cannot reroute a mover that is owed its one wake
+  14 a mover whose running subagent is tied to the item (the agent-state snapshot, the audit's own tie) is not woken, handed away or raised; a stale or missing snapshot and a gone pane change nothing"""
 import io, json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
@@ -549,5 +550,43 @@ check("13 ...and the time the mover was first seen is kept", hstate().get("_seen
 wipe(); put(1); seed(1); PANE.update(AWAKE_ALL); ANSWER[0] = json.dumps({"action": "reroute", "to": "ops", "text": "Please take over."})
 got = tick(0, judge="model")
 check("13 the call names a reroute for a mover owed its wake: the mover is woken and keeps the item", got.get("woke") == ["g1"] and not got.get("rerouted") and mt(1).get("mover") == "builder-a" and [t for _g, t, _x in SENT] == ["builder-a"] and "Please take over." not in SENT[-1][2], (got, mt(1), SENT))
+
+# ================================================================ 14. a mover whose subagent runs on the item has not stopped
+from stackshot.tools import next_report as _NR
+def snapshot(*subs, age=0, pane="idle", who="builder-a"):
+    """The fleet's last agent-state push as the board stores it: `who` at its prompt with `subs` (descriptions) running, so busy by the sender's rule."""
+    at = now0 - age * MIN
+    entry = {"state": "busy" if subs else "idle", "since": at, "why": "no turn", "pane": pane, "read": True,
+             "subagents": [{"id": f"a{i}", "description": d, "brief": "", "at": at} for i, d in enumerate(subs)]}
+    (T / "state/agent-state.json").write_text(json.dumps({"schema": 1, "written": at, "received": at, "agents": {who: entry}}))
+def unsnap(): (T / "state/agent-state.json").unlink(missing_ok=True)
+def on(i): return f"Build the fix of {_NR.shown(f'g{i}')}"
+def left(got, i=1): return not got.get("woke") and not got.get("rerouted") and not SENT and not CALLS and mt(i).get("mover") == "builder-a" and not health_lines(i) and not got.get("error")
+
+wipe(); put(1); seed(1); PANE.update(AWAKE_ALL); snapshot(on(1)); ANSWER[0] = json.dumps({"action": "wake", "to": "builder-a", "text": "Go on."})
+got = tick(0, judge="model")
+check("14 an idle pane with a subagent on the item is not woken or called idle, and no model call is made", got.get("A") == 1 and left(got) and "has a subagent running on it" in got.get("log", "") and "awake and idle" not in got.get("log", ""), (got, SENT))
+got = tick(0, dry_run=True)
+check("14 ...and a dry run says it would wait", any("would wait" in l and "subagent" in l for l in got.get("plan", [])), got)
+wipe(); put(1, stale_wake={"at": now0 - 31 * MIN}); seed(1); PANE.update(AWAKE_ALL); snapshot(on(1))
+got = tick(0)
+check("14 an unanswered wake does not hand the item away while the subagent runs", got.get("B") == 1 and left(got), (got, SENT))
+EPISODE = {"g1": {"trigger": "A", "mover": "builder-a", "since": now0 - 70 * MIN, "progress_at": now0 - 300 * MIN, "acts": [{"at": now0 - 70 * MIN, "kind": "wake", "to": "builder-a"}], "raised_at": 0.0, "checked_at": now0 - 70 * MIN}}
+wipe(); put(1, prog=300); seed(1, extra=EPISODE); PANE.update(AWAKE_ALL); snapshot(on(1))
+got = tick(0)
+check("14 a woken mover whose subagent runs on the item is not raised as a decision", got.get("raised") == [] and "decision" not in (mt(1).get("needs") or []) and mt(1).get("mover") == "builder-a" and "g1" not in hstate(), (got, mt(1), hstate()))
+wipe(); put(1); put(2, prog=5); seed(1, 2); PANE.update(AWAKE_ALL); snapshot(on(2))
+got = tick(0)
+check("14 a subagent on the mover's other item does not hold this one", got.get("woke") == ["g1"], (got, SENT))
+wipe(); put(1); seed(1); PANE.update(AWAKE_ALL); snapshot(on(1), age=20)
+got = tick(0)
+check("14 a stale snapshot says nothing: the mover is woken", got.get("woke") == ["g1"], (got, SENT))
+wipe(); put(1); seed(1); PANE.update(AWAKE_ALL); unsnap()
+got = tick(0)
+check("14 a missing snapshot says nothing: the mover is woken", got.get("woke") == ["g1"], (got, SENT))
+wipe(); put(1); seed(1); PANE.update({"builder-a": "gone", "ops": "idle"}); snapshot(on(1))
+got = tick(0)
+check("14 a gone pane hands the item on, whatever an older snapshot still lists", got.get("rerouted") == ["g1"], (got, SENT))
+unsnap()
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed"); sys.exit(1 if fails else 0)

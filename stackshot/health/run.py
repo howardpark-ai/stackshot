@@ -5,6 +5,8 @@
   parked(...)         the third look, no model: a parked item with an open step of a session and no basis left on its wait is listed (health/parked.py), nothing sent and nothing written to it
   raise_due(...)      the one raise to the owner, as a decision item, 60 minutes after the check's last act with no move
 
+An item whose mover has a running subagent tied to it (the hourly audit's reading and tie) is left alone: not woken, handed over or raised.
+
 What the run does for an item it found: it asks the seams for the mover's pane, makes the order of sessions to turn to (health/route.py) and decides (the model's answer when it is valid, else the code's order); it writes
 its mark (health.json and a History line "health: ...") BEFORE it sends anything, then wakes or hands over. The model never raises: raising is code, after `raise_after_minutes` with no move, once per stall episode.
 The first run on a board only records when it ran (`_pass.since`): no clock starts before it, so a deploy never raises an old item.
@@ -214,6 +216,12 @@ def _act(gid: str, why: str, trig: str, now: float, items: dict[str, dict[str, A
     project = str(meta.get("project") or "")
     mp = _seams.pane(mover) if not mover or _seams.usable(mover) else "gone"      # a retired mover is a gone pane
     _say(f"health: {gid} trigger {trig}: {why}, pane {mp or 'none'}")
+    if mover and mp != "gone" and _seams.subagent_on(items, gid, mover, now):      # nothing is stored: every run looks again
+        line = f"{mover} has a subagent running on it"
+        if opts.dry_run:
+            opts.plan.append(f"{gid} trigger {trig}: would wait: {line}")
+        _say(f"health: {gid} left alone: {line}")
+        return "wait"
     cands = _route.candidates(_seams.main_operator(), _seams.keeper(project), _seams.lead(project), _seams.board_operator(), _seams.front)
     progress = _tr.progress_at(it, now, mover)
     ep0 = _state.episode(st, gid)
@@ -370,6 +378,9 @@ def raise_due(items: dict[str, dict[str, Any]], now: float, st: dict[str, Any], 
             continue
         if _la.at(it, now) > last or prog > last:
             _state.forget(st, gid)      # it moved: the stall is over
+            continue
+        if mover and _seams.usable(mover) and _seams.subagent_on(items, gid, mover, now):
+            _state.forget(st, gid)      # it is being worked on: the stall is over
             continue
         if opts.mode != "on":
             _say(f"health: {gid} (shadow) would raise: {int((now - last) // 60)} min with no move")

@@ -381,6 +381,21 @@ def _mover_subagents(who: str, now: float | None = None, snap: Any = None) -> "l
     return subs
 
 
+def _subagent_on(items: "dict[str, dict[str, Any]]", gid: str, mover: str, now: float) -> bool:
+    """Is a running subagent of `mover` tied to the item `gid`: the hourly audit's own reading (`_mover_subagents`) and tie (audit/hourly.py `ties_of`), for the board health check. Raises `subagent_tie.Unreadable` when the mover's subagents cannot be told."""
+    subs = _mover_subagents(mover, now)
+    if not subs:
+        return False
+    _hourly = _hooks().audit_mod("hourly")
+    try:
+        anchored = _rlive.released_anchors()
+    except Exception as e:  # noqa: BLE001  — without the anchors a subagent is tied by the item's own id alone
+        anchored = {}
+        print(f"audit: anchors not read for a subagent's tie: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    mine = [g for g, *_rest in _hourly.mover_others(items, gid, mover, _handoff.ho_same)]
+    return any(gid in t for t in _hourly.ties_of(subs, [gid, *mine], anchored))
+
+
 def _queued_fresh(gt: Any, repo: str, n: int, now: float) -> bool:
     """Is `repo#n` queued by what the server holds, within `green_tick.MARKER_HOURS`: the marker its own queue entry wrote was touched in that time (the file's time is that pull request's own, so a neighbour's
     new entry never keeps it fresh). release.sh's queue file is not read: it lists numbers only, with no time per entry, so its file time moves with every entry of any pull request and could keep a stuck one
