@@ -1084,6 +1084,12 @@ def _held_here(key: str, hub: str) -> bool:
         return True
 
 
+def of_live_registry(name: str, work: Callable[[dict[str, dict[str, Any]]], Any], reg: dict[str, dict[str, Any]]) -> Any:
+    """`work(reg)` for the live registry `reg` (registry()), which reads every page of it: worked out once per pass (core/passmemo.py: a draw, a tick) while the two files registry() reads are as they were.
+    The value is shared by the pass: a caller that changes it copies it first."""
+    return _pm.once(name, lambda: work(reg), stamp=lambda: (str(REGISTRY), _fc.stamp(REGISTRY), _fc.stamp(_pr.record_path())))
+
+
 def _role_holder(project: str, role: str, worded: Callable[[], list[str]], reader: str, gone: Callable[[str], bool] | None = None, retired_too: bool = False) -> list[str]:
     """[the roster's lead or builder of `project`], [] where it stores none. A page that reads through a hub asks the roster for its own key, then its hub's,
     and a stored holder is passed over when it is a retired session (unless `retired_too`) or `gone`, or is a front agent of some project, as background_ranked passes one over: a front agent gets no hand-off notice.
@@ -1091,16 +1097,17 @@ def _role_holder(project: str, role: str, worded: Callable[[], list[str]], reade
     key = str(project or "").strip().strip("/")
     if not key:
         return worded()
-    if _kp.retired(key, registry()):           # as roster_fronts: a retired project is on no board of the roster
+    reg = registry()
+    if _kp.retired(key, reg):           # as roster_fronts: a retired project is on no board of the roster
         return worded()
-    hub = hub_of(key)
+    hub = hub_of(key, reg)
     if not _held_here(key, hub):
         return []
-    scoped = scoped_agents(registry())
+    scoped = of_live_registry("anchors.scoped_agents", scoped_agents, reg)
     def usable(n: str) -> bool:
         return n not in scoped and not (gone and gone(n)) and (retired_too or not _sr.retired(n)) and (session_roles().get(n) or {}).get("role") != "front"
     got = _roster_read.role_of(key, role, reader, usable=usable, load=_roster, then=hub if hub != key else "")
-    return got if got or not laid_from_other_board(key, registry()) else worded()      # as roster_fronts: where the roster does not answer for agents laid from another board's record, that record's page answers
+    return got if got or not laid_from_other_board(key, reg) else worded()      # as roster_fronts: where the roster does not answer for agents laid from another board's record, that record's page answers
 
 
 def _roster_background(project: str, reader: str, gone: Callable[[str], bool] | None = None) -> list[str]:

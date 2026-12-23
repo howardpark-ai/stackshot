@@ -94,5 +94,32 @@ finally:
 check("one draw works out the board's address once", once_in_a_draw == 1, once_in_a_draw)
 check("outside a draw it is worked out each time, and the next draw again", (outside, next_draw) == (2, 1), (outside, next_draw))
 
+# the scoped agents are read out of every page of the registry: once a draw, however many projects ask for their builder
+from stackshot.anchors import anchors as _anc
+read, real_scoped = [], _anc.scoped_agents
+_anc.scoped_agents = lambda reg: (read.append(1), real_scoped(reg))[1]
+
+
+def builders():
+    """(how often the registry's scoped agents were read) for three projects' builder."""
+    was = len(read)
+    for key in ("projects/alpha", "projects/beta", "projects/gamma"):
+        _anc.stored_builder(key, lambda: [], "test")
+    return len(read) - was
+
+
+try:
+    with one_read():
+        first = builders()
+        again = builders()
+        (T / "store/projects.json").write_text(json.dumps({"pages": {}, "written": "again"}))
+        written = builders()
+    with one_read():
+        next_draw = builders()
+finally:
+    _anc.scoped_agents = real_scoped
+check("one draw reads the scoped agents once", (first, again) == (1, 0), (first, again))
+check("a registry written in the middle of a pass is read again, and the next draw reads it too", (written, next_draw) == (1, 1), (written, next_draw))
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

@@ -294,10 +294,9 @@ def _defaults(m: dict[str, Any], today: str) -> tuple[str, str]:
     session in needs, else none: an item does not remember who created it as the one that takes it after the owner."""
     kinds, sess = _states.kinds_of(m), _states.sessions_of(m)
     then = sess[0] if sess else ""
-    after = then or fallback_mover(clean(m.get("project")))
     if "decision" in kinds or today in OWNER_STATES:
         return item_person(m).name, then
-    return after, then
+    return then or fallback_mover(clean(m.get("project"))), then
 
 
 def owner_state(m: dict[str, Any], today: str) -> bool:
