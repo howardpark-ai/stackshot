@@ -1,0 +1,125 @@
+"""decision_time.py: for each item completed with outcome done, the minutes from the moment nothing waits on a member to the last live deploy it needed. Read only: it reads the item files and the store's git, and writes nothing.
+
+  on the member's move   `model.derive(version, at).owner_moves`, the reading that puts an item in Your move, asked of each version of the item's History.
+  start                  the item's creation if it was not on a member's move then, else the first version where it was not. Every later stretch on a member's move, before the end, is subtracted; nothing restarts the clock.
+  end                    the last "PR <n> live HH:MM (...)" line the server wrote on the item (service/merge_progress.py `live_pass`), at the time the line itself stores; else the completion.
+  parked, outside        the stretches of the figure in the states `parked` and `outside`: they stay in it and are also given apart.
+
+The state between two versions is the earlier version's: a wait whose date passes with no write is seen at the next write."""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+from stackshot.core import config as _cfg
+from stackshot.core import instance as _inst
+from stackshot.core import legacy_owner as _lo
+from stackshot.core import store as _cstore
+from stackshot.github import ghsync as _gh
+from stackshot.model import last_activity_pass as _lap
+from stackshot.model import model as _model
+from stackshot.model import progress as _progress
+from stackshot.model import states as _states
+from stackshot.model import timeline as _timeline
+
+LIVE_LINE = re.compile(r"PR (?:\S+#|#)?\d+ live \d\d:\d\d \(")
+APART = ("parked", "outside")
+
+
+def _has_pr(item: dict[str, Any]) -> bool:
+    """Did the server record a pull request on the item: a merge, a live line, or any event of a tied pull request."""
+    meta = item.get("metadata") or {}
+    return bool(_progress.merges(item) or meta.get("live_seen") or meta.get("last_pr_event"))
+
+
+def _live_at(item: dict[str, Any]) -> float | None:
+    return max((e["at"] for e in _timeline.entries(item.get("metadata")) if e["by"] == _inst.NAME and LIVE_LINE.match(e["text"]) and e["at"] > 0), default=None)
+
+
+def measure(versions: list[tuple[float, dict[str, Any]]], now: float) -> dict[str, Any]:
+    """One item's figures from its History: `versions` as `last_activity_pass.git_versions` gives them, oldest first, the last one completed."""
+    stamps: list[float] = []
+    for commit_time, v in versions:
+        t = min(_lap.vtime(v) or commit_time, now)
+        stamps.append(max(t, stamps[-1]) if stamps else t)
+    last = versions[-1][1]
+    first_done = len(versions) - 1
+    while first_done > 0 and versions[first_done - 1][1].get("status") == "completed":
+        first_done -= 1
+    completed = stamps[first_done]
+    live = _live_at(last)
+    end = completed if live is None else live
+
+    his = [_model.derive(v, t).owner_moves for t, (_ct, v) in zip(stamps, versions)]
+    made = min(_lap._num(last.get("created")) or stamps[0], stamps[0])
+    stamps[0] = made
+    start_i = next(i for i, mine in enumerate(his) if not mine)      # the last version is completed, which is never on a member's move
+    start = stamps[start_i]
+
+    spent = {"on_member": 0.0, **{k: 0.0 for k in APART}}
+    for i in range(start_i, len(versions)):
+        lo, hi = stamps[i], min(stamps[i + 1] if i + 1 < len(stamps) else end, end)
+        if hi <= lo:
+            continue
+        kind = "on_member" if his[i] else _states.of(versions[i][1])[0]
+        if kind in spent:
+            spent[kind] += hi - lo
+
+    has_pr = live is not None or _has_pr(last)
+    flags = []
+    if has_pr and live is None:
+        flags.append("pr_without_live_line")
+    if versions[0][1].get("status") == "completed":
+        flags.append("no_open_history")
+    if isinstance((last.get("metadata") or {}).get("moved_from"), (str, dict)):
+        flags.append("moved_in")            # its History here starts at the move
+    if his[0] and start == completed:
+        flags.append("closed_from_member_move")
+    if live is not None and live < start:
+        flags.append("live_before_start")
+    return {"start": start, "end": end, "completed": completed, "end_source": "completion" if live is None else "live",
+            "minutes": (max(0.0, end - start) - spent["on_member"]) / 60, "on_member_minutes": spent["on_member"] / 60,
+            "parked_minutes": spent["parked"] / 60, "outside_minutes": spent["outside"] / 60, "has_pr": has_pr, "flags": flags}
+
+
+def collect(store: Path, now: float, days: float) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    """The rows of the items of `store` completed with outcome done in the last `days` days, oldest completion first, and the items left out because their History is not usable, each with why."""
+    store = Path(store)
+    log, why = _lap.store_log(store)
+    if why:
+        raise OSError(why)
+    legacy = _lo.name_from_owner(_cfg.owner())
+    since = now - days * 86400
+    rows: list[dict[str, Any]] = []
+    unread: list[dict[str, str]] = []
+    for p in sorted(store.glob("*/*.json")):
+        gid = p.parent.name + p.stem
+        try:
+            cur = json.loads(p.read_text(encoding="utf-8"))
+            meta = cur.get("metadata") or {}
+            if cur.get("status") != "completed" or meta.get("outcome") != "done" or meta.get("moved_to") or meta.get("superseded_by") or _cstore.is_test(cur):
+                continue
+            if 0 < _lap.vtime(cur) < since:      # the last write is never before the completion, so an older one needs no History
+                continue
+            versions, why = _lap.git_versions(store, p.relative_to(store).as_posix(), log)
+            if not why:
+                if not versions or versions[-1][1] != cur:      # the server commits on a debounce: the file on disk is the newest version when git has not seen it yet
+                    versions.append((_lap.vtime(cur) or p.stat().st_mtime, cur))
+                versions = [(t, _lo.history_version(v, legacy)) for t, v in versions]
+                _signals, why = _lap.replay(versions, now)      # the History's own test of whether it can be trusted
+            if why:
+                unread.append({"item": _gh.shown(gid), "why": why})
+                continue
+            row = measure(versions, now)
+            if row["completed"] < since:
+                continue
+            if "moved_in" in row["flags"] and "no_open_history" in row["flags"]:
+                unread.append({"item": _gh.shown(gid), "why": "moved here already closed: its open History is on the other board"})
+                continue
+            rows.append({"item": _gh.shown(gid), **row})
+        except Exception as e:  # noqa: BLE001  — one item that cannot be read never stops the report
+            unread.append({"item": _gh.shown(gid), "why": f"{e.__class__.__name__}: {str(e)[:200]}"})
+    rows.sort(key=lambda r: r["completed"])
+    return rows, unread
