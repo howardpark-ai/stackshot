@@ -270,7 +270,7 @@ the session found under the OLD name, under the NEW name and under its id, and i
   1  notice delivery     push.resolve finds the live pane by the new name and by the old one; the old name another live session holds now finds no pane of the renamed one
   2  the hub             anchors.session_hubs lists the project hub for the new name, the old name and the id, whether the page lists the old or the new name
   3  hold and release    a hold file written under the old name is honoured by push.paused and by inbox.take; a hold made under the old name and released under the new name (or the id) is cleared
-  4  the project record  the registry's rename (clients.register, follow_session_rename) and the agent_rename verb move the agent's record entry, its keeper mark and its page line to the new name
+  4  the project record  the registry's rename (clients.register, follow_session_rename) and the agent_rename verb move the agent's record entry and its keeper mark to the new name; the page's own lines are left as they are
   5  the message log     an item mover and a message sender written under the old name resolve to the renamed session (retired_recipient._sender_session, gone_why, messaging._idset)
 
     tests/run-suite session_identity       → exit 0 / 1"""
@@ -406,14 +406,14 @@ the session found under the OLD name, under the NEW name and under its id, and i
     reg_client(U, FRONT1); ag = rec()["projects"][PID]["agents"]
     check("4 registry rename: the agent's record entry, its role, its mandate and its keeper mark move to the new name, and the other agent stays",
           FRONT0 not in ag and ag.get(FRONT1, {}).get("keeper") is True and ag[FRONT1].get("role") == "front" and ag[FRONT1].get("mandate_line", "").startswith("talks to the member") and BUILD in ag, ag)
-    check("4 registry rename: the page's agents map follows, and another project's agent is as it was", "  " + FRONT1 + ":" in rd() and FRONT0 + ":" not in rd() and OTHER in rec()["projects"][PID_O]["agents"], rd())
+    check("4 registry rename: the page's own agents lines are not written, and another project's agent is as it was", "  " + FRONT0 + ":" in rd() and FRONT1 + ":" not in rd() and OTHER in rec()["projects"][PID_O]["agents"], rd())
     proj_world(FRONT0); r = pv.agent_rename(PID, FRONT0, FRONT1, io=IOP); ag = rec()["projects"][PID]["agents"]
-    check("4 agent_rename verb: the same move through the verb: entry, keeper mark and page line, with the keeper reported", r["result"] == "renamed" and r.get("keeper") == {"from": FRONT0, "to": FRONT1} and ag.get(FRONT1, {}).get("keeper") is True and FRONT0 not in ag and "  " + FRONT1 + ":" in rd(), (r, ag))
+    check("4 agent_rename verb: the same move through the verb: entry and keeper mark, the page's agents lines as they were, with the keeper reported", r["result"] == "renamed" and r.get("keeper") == {"from": FRONT0, "to": FRONT1} and ag.get(FRONT1, {}).get("keeper") is True and FRONT0 not in ag and "  " + FRONT0 + ":" in rd() and FRONT1 + ":" not in rd(), (r, ag))
     r2 = pv.agent_rename(PID, FRONT0, FRONT1, io=IOP)
     check("4 agent_rename verb: said again it is already renamed and nothing moves", r2["result"] == "already renamed" and rec()["projects"][PID]["agents"] == ag, r2)
     # the hub follows the project record's rename too: the page lists the new name, and the old name and the id still find the hub
     put_registry(reg_row(PERM, FRONT1, aliases=[FRONT0], tr=[TR]), reg_row(PERM_B, BYS, tr=[TR_B]))
-    check("4 session_hubs: after the page followed the rename, the old name and the new name give the same hub", A.session_hubs(FRONT0, {HUB: {"agents": {FRONT1: {}}}}, NM) == A.session_hubs(FRONT1, {HUB: {"agents": {FRONT1: {}}}}, NM) == [HUB])
+    check("4 session_hubs: after the record followed the rename, the old name and the new name give the same hub", A.session_hubs(FRONT0, {HUB: {"agents": {FRONT1: {}}}}, NM) == A.session_hubs(FRONT1, {HUB: {"agents": {FRONT1: {}}}}, NM) == [HUB])
     put_registry(reg_row(PERM, NEW, aliases=[OLD], tr=[TR]), reg_row(PERM_B, BYS, tr=[TR_B]))
 
     # ---- 5. an item mover and a message sender written under the old name

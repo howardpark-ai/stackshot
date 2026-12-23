@@ -1027,11 +1027,11 @@ b14d = batch(L40, L41, sender="home-beta"); live.tick()
 check("14: the same text from another sender is not the audit's: the thin call takes it", len(calls()) == calls14 + 1, (len(calls()), calls14))
 cfg()
 
-# ---- 15. the keeper of a page that lists two builders is the first one the PAGE lists, not the first in alphabet (the registry kept the agent maps sorted)
-# projects/example: the page listed falcon-engineer before falcon-aux-engineer (a second background agent whose
-# mandate says builds), and the registry, written with sorted keys, put "aux" first: the server named the aux builder the project's keeper.
+# ---- 15. the builder by mandate wording of a project with two builders is the first one the project RECORD lists, not the first in alphabet
+# The record lists ops-tide-engineer before ops-tide-aux-engineer (a second background agent whose mandate says builds); a registry written
+# with sorted keys would put "aux" first and name the aux builder the project's keeper. The page's own `agents:` map is not read.
 from stackshot.projects import pages as pg
-_stored_roles.follow(pg, T / "store", T / "brain")
+kept15 = (T / "store/project-record.json").read_bytes()       # put back after the section
 _stored_roles.forget(T / "store")      # this section reads its own page file: the earlier pages' stored roles are not its projects'
 OM = T / "omega-brain"; (OM / "projects").mkdir(parents=True)
 (OM / "projects/alpha.md").write_text("---\ntype: project\ntitle: Alpha\ndisplay-name: ops-tide\nagents:\n  background:\n    ops-tide-audit: 'keep the board fresh: the daily audit'\n"
@@ -1041,26 +1041,31 @@ OM = T / "omega-brain"; (OM / "projects").mkdir(parents=True)
 real = (pg.BRAIN, pg.REG, a.REGISTRY); pg.BRAIN, pg.REG, a.REGISTRY = str(OM), str(T / "omega-registry.json"), T / "omega-registry.json"
 try:
     pg.cmd_registry(quiet=True); omega = json.loads((T / "omega-registry.json").read_text())["pages"]["projects/alpha"]
+    check("15: the published row takes no agent from the page's own `agents:` map", not omega.get("agents") and not omega.get("back_agents"), (omega.get("agents"), omega.get("back_agents")))
+    rec15 = json.loads((T / "store/project-record.json").read_text())
+    rec15["projects"][omega["id"]] = {"page": "projects/alpha", "status": "active", "agents": {
+        "ops-tide-audit": {"mandate_line": "keep the board fresh: the daily audit"},
+        "ops-tide-engineer": {"mandate_line": "builds the project, via subagents"},
+        "ops-tide-aux-engineer": {"mandate_line": "builds the second target, no decisions"},
+        "ops-tide-main": {"mandate_line": "Oliver's contact, builds to -engineer", "role": "front"},
+        "ops-tide-aux": {"mandate_line": "the second target", "role": "front"}}}
+    (T / "store/project-record.json").write_text(json.dumps(rec15))
     cfg(live=True)
-    check("15: the registry keeps the page's order of its agents and background agents (not the alphabet's)",
-          list(omega["back_agents"]) == ["ops-tide-audit", "ops-tide-engineer", "ops-tide-aux-engineer"]
-          and list(omega["agents"]) == ["ops-tide-audit", "ops-tide-engineer", "ops-tide-aux-engineer", "ops-tide-main", "ops-tide-aux"], (list(omega["back_agents"]), list(omega["agents"])))
-    check("15: …while every other key of the file is still sorted", list(omega) == sorted(omega), list(omega))
+    laid = a.registry()["projects/alpha"]
+    check("15: the registry as read keeps the record's order of its agents and background agents (not the alphabet's)",
+          list(laid["back_agents"]) == ["ops-tide-audit", "ops-tide-engineer", "ops-tide-aux-engineer"]
+          and list(laid["agents"]) == ["ops-tide-audit", "ops-tide-engineer", "ops-tide-aux-engineer", "ops-tide-main", "ops-tide-aux"], (list(laid["back_agents"]), list(laid["agents"])))
+    from stackshot.projects import projects as prj
+    text = json.loads(prj.registry_json({"pages": {"projects/alpha": laid}}))["pages"]["projects/alpha"]
+    check("15: …a registry written as text keeps it too, while every other key is sorted", list(text["back_agents"]) == list(laid["back_agents"]) and list(text) == sorted(text), (list(text["back_agents"]), list(text)))
     r15 = a.registry()      # mandate wording answers only for a registry the caller hands in (and a retired project); the live lookups take the stored role
-    check("15: the builder by mandate wording is the first background agent the page lists whose mandate says build, whatever the alphabet says",
+    check("15: the builder by mandate wording is the first background agent the record lists whose mandate says build, whatever the alphabet says",
           live.builder("projects/alpha", r15) == "ops-tide-engineer" and live.stand_in("projects/alpha", r15) == "ops-tide-engineer", (live.builder("projects/alpha", r15), live.stand_in("projects/alpha", r15)))
     check("15: …so that registry's keeper of the project is that builder", telling.stand_in_keeper("projects/alpha", r15) == "ops-tide-engineer", telling.stand_in_keeper("projects/alpha", r15))
-    check("15: the other builder is still one of the page's own agents, and is no keeper", live.agent_root("projects/alpha", a.registry()) == "projects/alpha" and "ops-tide-aux-engineer" in a.registry()["projects/alpha"]["back_agents"], a.registry()["projects/alpha"].get("back_agents"))
-    # the one-time backfill rewrites the file when it adds fields: it must not sort the agents again
-    doc = json.loads((T / "omega-registry.json").read_text()); doc["pages"]["projects/alpha"].pop("agent_records", None); (T / "omega-registry.json").write_text(json.dumps(doc))
-    from stackshot.projects import projects as prj
-    real_rp = prj.registry_path; prj.registry_path = lambda: T / "omega-registry.json"
-    try: stamped = prj.stamp_registry()
-    finally: prj.registry_path = real_rp
-    after = json.loads((T / "omega-registry.json").read_text())["pages"]["projects/alpha"]
-    check("15: the registry backfill keeps the page's order too", stamped and list(after["back_agents"]) == ["ops-tide-audit", "ops-tide-engineer", "ops-tide-aux-engineer"] and "agent_records" in after, (stamped, list(after["back_agents"])))
+    check("15: the other builder is still one of the project's own agents, and is no keeper", live.agent_root("projects/alpha", a.registry()) == "projects/alpha" and "ops-tide-aux-engineer" in a.registry()["projects/alpha"]["back_agents"], a.registry()["projects/alpha"].get("back_agents"))
 finally:
     pg.BRAIN, pg.REG, a.REGISTRY = real
+    (T / "store/project-record.json").write_bytes(kept15)
     cfg()
     _stored_roles.backfill(T / "store")
 
