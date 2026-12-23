@@ -773,6 +773,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
                     "/jobs/{name}/on/{machine}", "/lane/{lane}", "/chat", "/chat/{rest:path}", "/s/{name}", "/s/{name:path}", "/sessions", "/sessions/{rest:path}"),
                 "signing in or out, or an invite for someone who is not in yet": ("/ui/login", "/ui/callback", "/ui/logout", "/join", "/app-signin", "/app-signin/{rest:path}", "/app-signin/start"),
                 "a redirect to a page that is framed": ("/boards", "/landed", "/routing/{key:path}"),
+                "the Drive opener, which only hands the tap on and refuses to be drawn in a frame": ("/drive",),
                 "data, a file or a script's answer, not a page": ("/render-stamp", "/canvas/{n}/revision", "/items/{key}/files/{id}/{name}", "/search.json", "/open-counts.json", "/runners.json", "/fragment-routes.json",
                     "/colors/combos", "/audit/status", "/audit/now", "/answer-tokens", "/api", "/api/{rest:path}", "/app-update", "/app-update/{rest:path}", "/.well-known/assetlinks.json")}
     listed = framed_routes | {p for paths in unframed.values() for p in paths}
