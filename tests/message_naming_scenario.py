@@ -255,7 +255,7 @@ item(70, needs=[BBUILD])
 st, res = _rt_client._client_post("testbox", "handover", {"to": GBUILD, "text": "a70: from SendMessage", "sender": MAIN})
 check("70 the SendMessage route (POST /client/handover): the same line, nothing named", st == 200 and "did not name" in res["result"] and f"update(mover={GBUILD})" in res["result"] and needs(70) == [BBUILD], (st, res, needs(70)))
 item(71, needs=[])
-st, res = _rt_client._client_post("testbox", "handover", {"to": GBUILD, "text": "SendMessage about a71", "sender": MAIN})
+st, res = _rt_client._client_post("testbox", "handover", {"to": GBUILD, "text": "a71: from SendMessage", "sender": MAIN})
 check("71 …and where it can name, the line it always had", st == 200 and res["result"].startswith(f"(named {GBUILD} in a71's needs: handover message from {MAIN} (SendMessage on testbox))") and needs(71) == [GBUILD], (st, res))
 item(72, needs=[BBUILD])
 settle(); pushed.clear()
@@ -299,6 +299,10 @@ parked(132)
 ok, why = write_ok(132, NOTES, needs=[NOTES], next=f"{HIM}: connect the keyboard too")
 check("132 a removal that also writes next is still refused", not ok and "sit hidden under it" in why and needs(132) == [NOTES, BBUILD], (ok, why, needs(132)))
 
+parked(133)
+ok, why = write_ok(133, NOTES, needs=[])
+check("133 a write that empties needs on such an item is still refused", not ok and "sit hidden under it" in why and needs(133) == [NOTES, BBUILD], (ok, why, needs(133)))
+
 # ---- 9d. a message that only mentions items names nobody; one that hands them over names the agent
 for i in (140, 141, 142, 143):
     item(i, needs=[BBUILD])
@@ -307,7 +311,7 @@ said = send(NOTES, "For a140, the step that lists misfiled projects: I read the 
                     "Stays:\n- the rest (a142, a143).\n- a140, which was moved here on purpose.\nTell me if a142 shows the same fault.")
 check("140 a message that only mentions items changes nobody's needs and says nothing about them", said == "" and all(needs(i) == [BBUILD] for i in (140, 141, 142, 143)), (said, [needs(i) for i in (140, 141, 142, 143)]))
 for i, text in ((144, "{g}: the design is done, build the export"), (145, "Two things.\n- {g} (export): build it"), (146, "The draft is ready, {g} is yours now."),
-                (147, "please take {g}"), (148, "Done on my side. Take over {g} from here."), (149, "**{g}**: build it")):
+                (147, "please take {g}"), (148, "Done on my side. Take over {g} from here."), (149, "**{g}**: build it"), (153, "Build job, {g}, from the plan.")):
     item(i, needs=[BBUILD])
     said = send(NOTES, text.format(g=f"a{i}"))
     check(f"{i} a hand-off names the agent: {text!r}", f"(named {NOTES} in a{i}'s needs" in said and needs(i) == [BBUILD, NOTES], (said, needs(i)))

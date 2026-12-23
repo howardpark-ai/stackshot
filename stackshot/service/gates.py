@@ -1256,7 +1256,7 @@ def gate_step_ahead(item: dict[str, Any], gid: str = "") -> None:
 def gate_owner_step(item: dict[str, Any], gid: str = "", create: bool = False, sender: str = "", keeper: str = "") -> None:
     """The owner's step hidden under an agent's state: refuse a create or update whose resulting item (open) has a first line of `next` that opens with a who-takes-it
     opener for him (states.next_names_owner: `<owner>:`, `<alias>:`, `you:`, "the owner to …") while its state, stored or derived, is doing, queued, blocked or verifying. The caller runs it only for a
-    write that touches next, the state, needs or the step, so a mover can fix an item step by step; any other write to an item already in that shape keeps the note (_state_check_notes). Writes nothing."""
+    write that touches next, the state, needs or the step (not one that only takes a wrong name out of needs, update._only_unnames), so a mover can fix an item step by step; any other write to an item already in that shape keeps the note (_state_check_notes). Writes nothing."""
     h = _hooks()
     if item.get("status") != "open":
         return

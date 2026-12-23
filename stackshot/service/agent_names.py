@@ -1,7 +1,7 @@
 """agent_names.py: the server names the working background agent in an item's needs.
 
 The server links a background agent to the item it works on, in code and at the moments it already sees: a handover message names the agent on the open items the text names (`_name_on_handover`, also for a
-SendMessage a box's hook reports), and a write by a background agent not yet named in the item's needs names it first (`_name_on_write`, which hands the caller the function that stores the naming, run just before
+SendMessage a box's hook reports; `_handed_refs` reads which ids the text hands over), and a write by a background agent not yet named in the item's needs names it first (`_name_on_write`, which hands the caller the function that stores the naming, run just before
 the write's own save). `_auto_name` is the one save both use, `_never_named` the [pilot] never_named list, `_one_mover_clash` the test that a naming never leaves an item with a second mover, `_back_agent` the test
 that a session is a background agent, `_item_refs` the reader of the items a text names as plain words, and `_router_delivered` the router's push told to the hand-off record.
 
@@ -11,6 +11,7 @@ service/save_hooks.py. A suite that replaces one of these sets it on this module
 Imports point down only: this module imports the domain, core and the services beside it, never web/ and never audit/."""
 from __future__ import annotations
 
+import re
 import sys
 from typing import Any, Callable
 
@@ -39,7 +40,7 @@ from stackshot.waits import held as _held
 # The server links a background agent to the item it works on, in code and at
 # the moments it already sees, so the item page shows what is in motion without a survey. (1) A handover: a message through the
 # message tool, or a SendMessage a box's PostToolUse hook reports (pages.py touch → POST /client/handover), that goes to a background
-# agent and names an open item names that agent in the item's needs. (2) Work on the item: an update or a close by a background agent
+# agent and hands it an open item (_handed_refs) names that agent in the item's needs. (2) Work on the item: an update or a close by a background agent
 # not named in its needs names it first, so the record shows the agent, then its change. Only background agents (a hub page's
 # `background:` entries, anchors.session_roles "back") are named: a front agent, a keeper or a session no page names never. The
 # needs rules hold: decision and external stay first (_canon_needs), so a needs=decision item keeps its lane; the named session's
@@ -75,6 +76,38 @@ def _item_refs(text: str) -> list[str]:
     return out
 
 
+
+
+# A message hands an item over only in these forms; an id anywhere else is a mention and changes nobody's needs. The ids may be a list ("#1, #2 and #3"):
+# (1) they open the message or a line, after a list marker or bold at most, and a colon follows, after one "(...)" note at most; (2) "<ids> is|are (now) yours";
+# (3) a sentence opens with "[please] take [over]" or "[please] pick up" and then the ids; (4) a line opens "[build ]job" or "hand-off [of]", then the ids. A hand-over missed here is named by the agent's first write (moment 2).
+_REF_JOIN = re.compile(r"(?:\*\*)?\s*(?:,\s*(?:and\s+)?|\band\s+|&\s*|\+\s*|/\s*)(?:\*\*)?")
+_LINE_LEAD = re.compile(r"\s*(?:(?:[-*\u2022]|\d+[.)])\s+)?(?:\*\*)?")
+_LEAD_COLON = re.compile(r"(?:\*\*)?(?:\s*\([^()\n]*\))?(?:\*\*)?\s*:(?!//)")
+_ARE_YOURS = re.compile(r"(?:\*\*)?\s+(?:is|are)\s+(?:now\s+)?yours\b", re.I)
+_TAKE = re.compile(r"(?:^|[.!;:]\s)\s*(?:(?:[-*\u2022]|\d+[.)])\s+)?(?:please\s+)?(?:take(?:\s+over)?|pick\s+up)\s+(?:\*\*)?$", re.I)
+_JOB_LEAD = re.compile(r"\s*(?:(?:[-*\u2022]|\d+[.)])\s+)?(?:\*\*)?(?:(?:build|fix|review|new)\s+)?(?:job|task|hand-?off)(?:\s+of)?[,:]?\s+(?:\*\*)?", re.I)
+_JOB_END = re.compile(r"(?:\*\*)?\s*(?:[,:]|\.?$)")
+_MD_LINK = re.compile(r"\[([^\]\n]*)\]\([^)\s]*\)")
+
+
+def _handed_refs(text: str) -> list[str]:
+    """The items a message hands to its recipient → their gids: those of _item_refs written in one of the hand-over forms above."""
+    out: list[str] = []
+    for line in _without_mq_groups(_plain_text(_MD_LINK.sub(r"\1", str(text or "")))).split("\n"):
+        groups: list[list[Any]] = []        # [start, end, [match, ...]] of each run of ids written as one list
+        for m in _ITEM_REF.finditer(line):
+            start, end = (m.start(1), m.end(1)) if m.group(1) else (line.rfind(" ", 0, m.start()) + 1, m.end(2))     # a link: the whole address
+            if groups and _REF_JOIN.fullmatch(line, groups[-1][1], start):
+                groups[-1][1] = end
+                groups[-1][2].append(m.group(0))
+            else:
+                groups.append([start, end, [m.group(0)]])
+        for start, end, refs in groups:
+            if (_LINE_LEAD.fullmatch(line, 0, start) and _LEAD_COLON.match(line, end)) or (_JOB_LEAD.fullmatch(line, 0, start) and _JOB_END.match(line, end)) \
+                    or _ARE_YOURS.match(line, end) or _TAKE.search(line[:start]):
+                out.extend(g for r in refs for g in _item_refs(r) if g not in out)
+    return out
 
 
 def _back_agent(who: str, idx: dict[str, dict[str, Any]] | None = None) -> str:
@@ -172,13 +205,13 @@ def _auto_name_save(gid: str, item: dict[str, Any], agent: str, writer: str, why
 
 
 def _name_on_handover(to: str, text: str, sender: str, idx: dict[str, dict[str, Any]] | None = None, via: str = "") -> str:
-    """Moment 1: a message to a background agent that names open items names the agent in their needs. `via` says the path when it
+    """Moment 1: a message to a background agent that hands it open items (_handed_refs) names the agent in their needs. `via` says the path when it
     is not the message tool ("SendMessage on the host"). → the reply lines, "" when nothing was named."""
     agent = _back_agent(to, idx)
     if not agent:
         return ""
     out, nm = "", _anc.names()
-    for g in _item_refs(text):
+    for g in _handed_refs(text):
         with _writes.ITEM_LOCK:         # read, named and saved under the item lock; the mover is told after it is let go
             try:
                 it = _svcstore._load(g)
