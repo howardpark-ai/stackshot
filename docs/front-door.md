@@ -278,6 +278,17 @@ UPDATE registry_state SET schema_version = 4 WHERE id = 1;
 COMMIT;
 ```
 
+**The projects table.** `0006_projects.sql` (schema 6) adds `projects`: each project's permanent `id` and the `board` it is on (required, a row of `boards`), and a foreign key from `agents (project, board)` to it, so **the database refuses a row that puts an agent on a project of another board**; an agent with no project is not checked. Every project of every board's record has a row, archived ones too. The migration seeds the rows from `agents` and fails as a whole when one project has agents on two boards; `registry_agents_backfill --apply` adds the projects with no agent, and each record save keeps its board's rows. A save that lists a project another board's row holds leaves that project and its agents as they are and names it in the log; a project in two boards' records is a backfill refusal. `agent-add`, `agent-rename` and a new project's page also refuse a name that another board holds with no project (read from the board's copy, so from the publish after that row is written). Release the code before running the migration: an earlier release writes no `projects` rows, so its save of a new project's agents is refused by the foreign key. To go back to such a release, run this as the `registry` role first:
+
+```sql
+BEGIN;
+ALTER TABLE agents DROP CONSTRAINT agents_project_board;
+DROP TABLE projects;
+DELETE FROM schema_migrations WHERE version = 6;
+UPDATE registry_state SET schema_version = 5 WHERE id = 1;
+COMMIT;
+```
+
 **Writing.** The four write paths go to the database first, in one transaction under the lock of the `registry_state` row: the invite tool's register and remove, the join that `board-create` makes, the record of a person's first sign-in (all through `core/invites.py` `_change`), and `board-rename` and `board-addresses --yes` (`core/board_addresses.py` `_under_lock`). Only after the commit are both files rewritten from the database, in one read of it, each as one rename under the file lock the file writers take (`registry/exchange.py`). A file that cannot be written does not fail the write: the database has it, and the failure is logged once, by its error class only (`registry export failed (PermissionError)`), never a path, an address or a password; the next write's export catches the files up. A write with the database not loaded (no import yet) is refused with the words to run the import, because exporting a registry of one entry would overwrite the files. The exported members file is in the canonical form: each entry an object (`boards`, then `aliases` and `emails` when there are some, then the entry's other keys), in the registry's order.
 
 **Going back** is a revert to an earlier release. An earlier release uses the database only where the table has `read_from_database = true` and `write_to_database = true`: with a table that lacks them it reads and writes only the files, and a member removed there is never removed from the database. So give every table that lacks both lines as `true` both lines before reverting: a table added after the release, and one whose lines were deleted or set false since (a deleted line gives no warning); best when the table is added. The files hold every write that was exported; compare them with the database first (`stackshot registry import` as a dry run says where they differ). Removing the table also makes the files the registry again.

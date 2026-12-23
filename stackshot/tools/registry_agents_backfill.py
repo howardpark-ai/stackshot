@@ -1,7 +1,7 @@
-"""tools/registry_agents_backfill.py: fill the registry's `agents` table (migration 0005) from each board's project record.
+"""tools/registry_agents_backfill.py: fill the registry's `agents` (migration 0005) and `projects` (0006) tables from each board's project record.
 
     uv run --extra server python -m stackshot.tools.registry_agents_backfill            DRY RUN (the default): reads the database and the boards' files, writes nothing
-    uv run --extra server python -m stackshot.tools.registry_agents_backfill --apply    inserts, updates and deletes rows of `agents` in one transaction
+    uv run --extra server python -m stackshot.tools.registry_agents_backfill --apply    inserts, updates and deletes rows of `agents` and `projects` in one transaction
     uv run --extra server python -m stackshot.tools.registry_agents_backfill --add NAME --board BOARD [--apply]    writes the row of a project-less agent
     uv run --extra server python -m stackshot.tools.registry_agents_backfill --remove NAME [--apply]               deletes that row
 
@@ -10,14 +10,14 @@ a record lists on a project, a name that has a row already (in any case of lette
 
 Run it under the front door's config, the one with the [frontdoor] table, which reaches every other board under [board_create] boards_dir; any other config is refused. A row is an agent that the record of a board lists on a project
 that is not archived: its name, that board (as `boards` names it: [behind_frontdoor] board_name, else `main`, or another board's folder) and that project's id. The table follows the
-records, so a row no record gives is deleted; a row of a board whose config was not read is left as it is, and a recorded name that differs only in case from such a row is a refusal.
+records, so a row no record gives is deleted. From migration 0006 every project of every record, archived ones too, gets a `projects` row on that record's board; a row of a board whose config was not read is left as it is, and a recorded name that differs only in case from such a row is a refusal.
 
 The dry run also builds each board's roster.json and roles.json twice, in memory, in a process under that board's config: once from the records alone, then with each record's agents cut to
 what the planned rows say. It compares board, project, role, front, keeper and surface of every agent, and prints how many cells differ. This is the proof that the rows hold what the
 records say.
 
 `--apply` refuses, and writes nothing, when: a board name has no `boards` row; a name is on two boards; an agent is on two projects (names are compared without case, as the table's index
-does); a board folder or record is missing or cannot be read; a cell differs; or the database has no `agents` table. Exit: 0 done (dry run, or applied), 1 refused, 2 the database or the config cannot be read.
+does); one project id is in two boards' records; a board folder or record is missing or cannot be read; a cell differs; or the database has no `agents` table. Exit: 0 done (dry run, or applied), 1 refused, 2 the database or the config cannot be read.
 The database password is never printed.
 """
 from __future__ import annotations
@@ -34,7 +34,7 @@ from typing import Any
 from stackshot import paths as _paths
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
-from stackshot.registry.agents import Plan, Row, Source, add, agents_of, has_table, name_of, overlay, plan, remove, rows_of, write
+from stackshot.registry.agents import Plan, Row, Source, add, agents_of, has_projects, has_table, name_of, overlay, plan, projects_of, remove, rows_of, write
 from stackshot.registry import connect as _connect
 from stackshot.registry import store as _store
 
@@ -44,8 +44,8 @@ class Refused(Exception):
     pass
 
 
-def record_agents(path: Path) -> list[tuple[str, str]]:
-    """(name, project id) of each agent of a project that is not archived; `Refused` when the file is missing, cannot be read or is not valid: an empty answer here would delete the board's rows."""
+def record_read(path: Path) -> tuple[list[tuple[str, str]], list[str]]:
+    """((name, project id) of each agent of a project that is not archived, every project id); `Refused` when the file is missing, cannot be read or is not valid: an empty answer here would delete the board's rows."""
     from stackshot.projects import project_registry as _pr
     try:
         entries = _pr.parse(json.loads(path.read_text(encoding="utf-8")))
@@ -53,7 +53,7 @@ def record_agents(path: Path) -> list[tuple[str, str]]:
         raise Refused(f"a board has no project record ({path})") from None
     except (OSError, ValueError) as e:
         raise Refused(f"{path} cannot be read ({e})") from None
-    return agents_of(entries)
+    return agents_of(entries), list(entries)
 
 
 def sources() -> list[Source]:
@@ -67,7 +67,7 @@ def sources() -> list[Source]:
         raise Refused("a board cannot be read: " + "; ".join(f"{n}: {why}" for n, why in skipped))
     out = []
     for b in listed:
-        out.append(Source(name_of(b), str(_cfg.PATH) if b.main else b.config, record_agents(b.store / "project-record.json")))
+        out.append(Source(name_of(b), str(_cfg.PATH) if b.main else b.config, *record_read(b.store / "project-record.json")))
     return out
 
 
@@ -124,6 +124,8 @@ def render(p: Plan) -> list[str]:
     out = [f"insert {n}: {b} {i}" for n, (b, i) in sorted(p.insert.items())]
     out += [f"update {n}: {b} {i}" for n, (b, i) in sorted(p.update.items())]
     out += [f"delete {n}" for n in sorted(p.delete)]
+    out += [f"project {i}: {b}" for i, b in sorted(p.projects.items())]
+    out += [f"drop project {i}" for i in p.drop]
     out += [f"left as it is, its board was not read: {n}" for n in sorted(p.left)]
     out += [f"left as it is, a project-less row holds the name: {n}" for n in p.kept]
     return out + [f"refusal: {x}" for x in p.problems]
@@ -194,11 +196,13 @@ def main(argv: list[str] | None = None) -> int:
                 table = has_table(conn)
                 current = rows_of(conn) if table else {}
                 boards = {n for n, in conn.execute("SELECT name FROM boards").fetchall()}
-                p = plan(found, current, boards)
+                projects = projects_of(conn) if has_projects(conn) else None
+                p = plan(found, current, boards, projects)
                 for line in render(p) + [f"changed: {c}" for c in changed]:
                     print(line)
                 print(f"records: {len(found)} boards, {len(p.rows)} agents; {seen} agent views compared, {without} shown agents have no row")
                 print(f"insert {len(p.insert)}, update {len(p.update)}, delete {len(p.delete)}, changed cells {len(changed)}, refusals {len(p.problems)}")
+                print("the database has no projects table (migration 0006)" if projects is None else f"projects to write {len(p.projects)}, to drop {len(p.drop)}")
                 if not a.apply:
                     if not table:
                         print("the database has no agents table yet: run tools/registry_provision.py --migrate before --apply")
