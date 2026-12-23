@@ -1004,6 +1004,7 @@ def part_client():
         "question-close -> _question_svc._question_close",
         "terminal-prompt -> _terminal_prompt_svc._terminal_prompt",
         "job-gap -> _job_gap._jobgap_post",
+        "job -> _jobs_svc.post",
         "catch -> _catches._catch_post",
         "anchor-add -> _client_anchor_add",
         "consent-verdict -> _consent_cross.cross, _i18n.t",

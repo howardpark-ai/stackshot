@@ -69,6 +69,17 @@ UPDATE registry_state SET schema_version = 7 WHERE id = 1;
 COMMIT;
 ```
 
+**The jobs record.** `0009_jobs.sql` (schema 9) adds `jobs`, one row for each scheduled job with its class, board, author, member, `runs_as` agent and what its timer is made from, and `job_machines`, one row for each machine a job is on (`docs/client-contract.md`, *The jobs record*; the rules are `registry/jobs.py`'s). `board` is a foreign key; author, member, `runs_as` and `switched_by` are names, so a write of members or agents is never refused by a job. To apply: back up the database; `tools/registry_provision.py --migrate`. The tables start empty. An earlier release runs against them unchanged. To drop them:
+
+```sql
+BEGIN;
+DROP TABLE job_machines;
+DROP TABLE jobs;
+DELETE FROM schema_migrations WHERE version = 9;
+UPDATE registry_state SET schema_version = (SELECT max(version) FROM schema_migrations) WHERE id = 1;
+COMMIT;
+```
+
 **Writing.** The four write paths go to the database first, in one transaction under the lock of the `registry_state` row: the invite tool's register and remove, the join that `board-create` makes, the record of a person's first sign-in (all through `core/invites.py` `_change`), and `board-rename` and `board-addresses --yes` (`core/board_addresses.py` `_under_lock`). Only after the commit are both files rewritten from the database, in one read of it, each as one rename under the file lock the file writers take (`registry/exchange.py`). A file that cannot be written does not fail the write: the database has it, and the failure is logged once, by its error class only (`registry export failed (PermissionError)`), never a path, an address or a password; the next write's export catches the files up. A write with the database not loaded (no import yet) is refused with the words to run the import, because exporting a registry of one entry would overwrite the files. The exported members file is in the canonical form: each entry an object (`boards`, then `aliases` and `emails` when there are some, then the entry's other keys), in the registry's order.
 
 **Going back** is a revert to an earlier release. An earlier release uses the database only where the table has `read_from_database = true` and `write_to_database = true`: with a table that lacks them it reads and writes only the files, and a member removed there is never removed from the database. So give every table that lacks both lines as `true` both lines before reverting: a table added after the release, and one whose lines were deleted or set false since (a deleted line gives no warning); best when the table is added. The files hold every write that was exported; compare them with the database first (`stackshot registry import` as a dry run says where they differ). Removing the table also makes the files the registry again.

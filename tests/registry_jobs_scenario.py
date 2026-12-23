@@ -1,0 +1,439 @@
+"""Scenario test for the jobs record (stackshot/registry/migrations/0009, registry/jobs.py, service/jobs.py) and the drift check (fleet/job_drift.py, `client.py post job`, `get jobs`, `get job-drift`).
+Only a THROWAWAY Postgres cluster: initdb in a scratch folder, a unix socket in that folder and no TCP, stopped and removed when the suite ends. No other cluster is ever connected to, and no unit is
+installed or started: the timers are files in a scratch folder.
+
+Covers: below 0009 both routes answer 503 with the command to run; the table's own constraints for each class and for a repeating job; the writer's rules (what a new job needs, the board, author, member,
+runs_as and sign-in rules, a later put changing only what it names, a change of class, archive); one job on two machines (its rows, a switch, a detach, a remove that takes both); the names a job may have; a renamed member and a member who is gone; which jobs each token reads; a member who left and an agent
+that moved are reported by a read; a member or agent rewrite is not stopped by a job; the client's verbs through the server's two dispatchers; the installed timers read from disk (package, snap and template
+timers left out, a drop-in applied, a link to nothing kept) and each kind of drift with its exit code.
+
+    tests/run-suite registry_jobs   -> exit 0 / 1
+Skipped, with the reason printed, where there are no Postgres server binaries (initdb, pg_ctl) or the suite runs as root (Postgres refuses to run as root)."""
+import asyncio, contextlib, getpass, glob, io, json, os, pathlib, re, shutil, socket, subprocess, sys, types
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+sys.path.insert(0, SCR); sys.path.insert(0, STACK)
+import _scratch, _instance
+
+fails, ran = [], []
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond:
+        fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""), flush=True)
+def finish():
+    print(("ok" if not fails else "FAILED") + f": registry jobs scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""), flush=True)
+    sys.exit(1 if fails else 0)
+
+def pg_bin():
+    for d in sorted(glob.glob("/usr/lib/postgresql/*/bin"), reverse=True) + [os.path.dirname(shutil.which("initdb") or "")]:
+        if d and os.access(os.path.join(d, "initdb"), os.X_OK) and os.access(os.path.join(d, "pg_ctl"), os.X_OK): return d
+    return None
+
+PG = pg_bin()
+if PG is None:
+    print("skipped: the registry jobs scenario (no Postgres server binaries: initdb and pg_ctl)", flush=True); sys.exit(0)
+if os.geteuid() == 0:
+    print("skipped: the registry jobs scenario (running as root, which Postgres refuses)", flush=True); sys.exit(0)
+
+import psycopg
+
+T = pathlib.Path(_scratch.mkdtemp(prefix="regjobs-", short=True))
+DATA, SOCK = T / "data", T / "sock"; SOCK.mkdir()
+CONFIG = T / "stackshot.toml"
+with socket.socket() as s:
+    s.bind(("127.0.0.1", 0)); PORT = s.getsockname()[1]
+ENV = {k: v for k, v in os.environ.items() if not k.startswith("PG")}
+PASSWORD = "-".join(["regjobs", "throwaway", "credential", "0123456789"])
+PWFILE = T / "registry.password"
+fd = os.open(PWFILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600); os.write(fd, (PASSWORD + "\n").encode()); os.close(fd)
+for d in ("store", "state", "home", "fleet"):
+    (T / d).mkdir()
+toml = _instance.apply(_instance.base_toml())
+for key, val in (("repo", T), ("store", T / "store"), ("markdown", T / "board.md"), ("brain", T / "pages"), ("state", T / "state"), ("secrets", T / "secrets"), ("project_touch", T / "touch"), ("rules", T / "RULES.md")):
+    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+assert not re.search(r"(?m)^\[registry_database\]", toml)
+CONFIG.write_text(toml + f'\n[registry_database]\nhost = "{SOCK}"\nport = {PORT}\npassword_file = "{PWFILE}"\ncache_seconds = 0\n', encoding="utf-8")
+os.environ.update(STACKSHOT_CONFIG=str(CONFIG), STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=str(T / "fleet")); os.environ.pop("STACKSHOT_URL", None)
+os.environ["HOME"] = str(T / "home")
+
+from stackshot.fleet import client, job_drift
+from stackshot.service import jobs as svc
+from stackshot.web.routes import client_api
+
+def provision(*extra):
+    return subprocess.run([sys.executable, os.path.join(STACK, "tools", "registry_provision.py"), "--admin-dsn", f"host={SOCK} port={PORT} dbname=postgres user=postgres",
+                           "--password-file", str(PWFILE), "--migrate", *extra], capture_output=True, text=True, env=ENV, timeout=300, stdin=subprocess.DEVNULL)
+
+def pg_ctl(*args):
+    return subprocess.run([f"{PG}/pg_ctl", "-D", str(DATA), "-w", "-t", "60", *args], capture_output=True, text=True, env=ENV, timeout=120)
+
+def sql(q, *args):
+    with psycopg.connect(f"host={SOCK} port={PORT} dbname=registry user=postgres", autocommit=True) as c:
+        cur = c.execute(q, args)
+        return cur.fetchall() if cur.description else []
+
+# the client tokens' record: what `mint --member [--operations]` writes. A call names its token; the default is Ann's operations token.
+svc._CLIENTS = T / "clients.json"
+def tokens(**more):
+    svc._CLIENTS.write_text(json.dumps({"box": {"member": "Ann", "operations": True}, "ann": {"member": "ann"}, "bo": {"member": "Bo"}, "bo-ops": {"member": "bo", "operations": True},
+                                        "cy": {"member": "Cy"}, "bare": {}, "ops-only": {"operations": True}, "stranger": {"member": "dee"}, **more}))
+tokens()
+def post(token="box", /, **body): return svc.post(token, body)
+def listed(machine="", token="box"):
+    status, _, text = svc.listing({"machine": machine}, token)
+    return status, (json.loads(text)["jobs"] if status == 200 else text)
+
+# the client's two server calls, answered by the server's own dispatchers in this process
+def via_post(what, body, timeout=20.0, raw=None): return client_api._client_post("box", what, body)
+def via_get(what, key="", timeout=10.0, **extra):
+    return read(what, "box", {**({"key": key} if key else {}), **extra})
+def read(what, token, params):      # the route's own read, under the token's name
+    resp = asyncio.run(client_api._client_api_read(types.SimpleNamespace(query_params=params), token, what))
+    return resp.status_code, resp.body.decode()
+
+def cli(*argv):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        rc = client.main(["client.py", *argv])
+    return rc, out.getvalue(), err.getvalue()
+
+HERE = {"machine": "box", "account": "dev"}
+NEW = {"name": "nightly", "class": "user", "trigger": "repeating", "board": "team", "author": "ann", "runs_as": "team-builder", "schedule": ["daily"], "description": "the nightly export", "here": HERE}
+KOREAN = "".join(chr(c) for c in (0xBC31, 0xC5C5))
+
+# the table's own rules, past the writer: each row is (what, the columns that differ from a good row of its class)
+GOOD = {"user": {"class": "user", "board": "team", "member": "Ann", "runs_as": "team-builder"}, "operations": {"class": "operations", "board": "team"}, "server": {"class": "server"}}
+BAD_ROWS = (("user with no board", "user", {"board": None}), ("user with no member", "user", {"member": None}), ("user with no runs_as", "user", {"runs_as": None}),
+            ("operations with no board", "operations", {"board": None}), ("operations with a member", "operations", {"member": "Ann"}),
+            ("server with a board", "server", {"board": "team"}), ("server with a member", "server", {"member": "Ann"}), ("server with runs_as", "server", {"runs_as": "team-builder"}),
+            ("an unknown class", "server", {"class": "guest"}), ("an unknown trigger", "server", {"trigger": "sometimes"}),
+            ("a repeating job with no schedule", "server", {"trigger": "repeating"}), ("a repeating job with an empty schedule", "server", {"trigger": "repeating", "schedule": []}))
+
+def insert(name, cls, **change):
+    """Whether the table takes the row."""
+    row = {"name": name, "description": "d", "trigger": "on-demand", "author": "Ann", **GOOD[cls], **change}
+    try:
+        sql(f"INSERT INTO jobs ({', '.join(row)}) VALUES ({', '.join(['%s'] * len(row))})", *row.values())
+        return True
+    except (psycopg.errors.CheckViolation, psycopg.errors.NotNullViolation):
+        return False
+
+started = False
+try:
+    init = subprocess.run([f"{PG}/initdb", "-D", str(DATA), "-U", "postgres", "--auth-local=trust", "-E", "UTF8", "--no-instructions"], capture_output=True, text=True, env=ENV, timeout=300)
+    check("initdb makes the throwaway cluster", init.returncode == 0, init.stderr[-400:])
+    if init.returncode != 0: finish()
+    (DATA / "pg_hba.conf").write_text("local all postgres trust\nlocal all all scram-sha-256\n")
+    st = pg_ctl("-l", str(T / "pg.log"), "-o", f"-c listen_addresses= -c unix_socket_directories={SOCK} -c port={PORT} -c fsync=off -c log_statement=none", "start"); started = st.returncode == 0
+    check("the throwaway cluster starts", started, st.stderr[-300:])
+    if not started: finish()
+    prov = provision("--through", "7")
+    check("--migrate --through 7 applies", prov.returncode == 0, prov.stderr[-300:])
+    sql("UPDATE registry_state SET loaded = true")
+    status, d = post(action="put", **NEW)
+    check("below 0009 a write is 503 and names the command", status == 503 and "registry_provision.py --migrate" in d["error"], (status, d))
+    status, text = listed()
+    check("below 0009 a read is 503 and names the command", status == 503 and "registry_provision.py --migrate" in text, (status, text))
+    prov = provision()
+    check("--migrate applies 9", prov.returncode == 0 and "9" in prov.stdout, (prov.stdout, prov.stderr[-300:]))
+    check("the schema version is 9", sql("SELECT schema_version FROM registry_state") == [(9,)])
+
+    sql("INSERT INTO boards (name, kind) VALUES ('ann', 'personal'), ('team', 'shared')")
+    for i, name in enumerate(("Ann", "Bo", "Cy")):
+        sql("INSERT INTO members (name, ord) VALUES (%s, %s)", name, i)
+    sql("INSERT INTO member_aliases (member_id, alias, ord) SELECT id, 'bobby', 0 FROM members WHERE name = 'Bo'")
+    with psycopg.connect(f"host={SOCK} port={PORT} dbname=registry user=postgres") as c:
+        for name, board, kind, role in (("Ann", "ann", "personal", "owner"), ("Ann", "team", "shared", "owner"), ("Bo", "team", "shared", "member")):
+            c.execute("INSERT INTO member_boards (member_id, board, ord, kind, role) SELECT id, %s, 0, %s, %s FROM members WHERE name = %s", (board, kind, role, name))
+    sql("INSERT INTO agents (name, board) VALUES ('team-builder', 'team'), ('ann-helper', 'ann')")
+
+    # ---------------------------------------------------------------- the table's own rules
+    for cls in GOOD:
+        check(f"the table takes a good {cls} row", insert(f"good-{cls}", cls))
+    for what, cls, change in BAD_ROWS:
+        check(f"the table refuses {what}", not insert("bad", cls, **change))
+    check("the table takes an operations row with runs_as", insert("ops-run", "operations", runs_as="team-builder"))
+    sql("DELETE FROM jobs")
+
+    # ---------------------------------------------------------------- the writer's rules
+    for missing in ("class", "trigger", "board", "runs_as", "schedule", "description"):
+        status, d = post(action="put", **{k: v for k, v in NEW.items() if k != missing})
+        check(f"a new job without {missing} is refused", status == 400 and missing in d["error"], (status, d))
+    status, d = post(action="put", **{k: v for k, v in NEW.items() if k != "here"})
+    check("a new job on no machine is refused", status == 400 and "machine" in d["error"], (status, d))
+    for what, change in (("an unknown board", {"board": "nowhere"}), ("another member as author", {"author": "bo"}), ("a member off the board", {"member": "cy"}),
+                         ("an agent of another board", {"runs_as": "ann-helper"}), ("a second line in the description", {"description": "a\nb"}), ("an unknown class", {"class": "guest"}),
+                         ("an unknown trigger", {"trigger": "sometimes"}), ("an unknown timer key", {"schedule": ["OnNever=daily"]}), ("a schedule that is no list", {"schedule": "daily"}),
+                         ("a machine with a dot", {"machine": "box.local"}), ("a switched_by nobody knows", {"enabled": False, "switched_by": "dee"}), ("enabled as a word", {"enabled": "no"}),
+                         ("a member on an operations job", {"class": "operations", "member": "ann"}), ("a board on a server job", {"class": "server", "runs_as": ""})):
+        status, d = post(action="put", **{**NEW, **change})
+        check(f"{what} is refused", status == 400 and d.get("error"), (status, d))
+    pasted = "Pasted" + "Value123"
+    status, d = post(action="put", **NEW, sign_ins=[pasted])
+    check("a sign-in that is no name is refused without repeating it", status == 400 and "names" in d["error"] and pasted not in d["error"], (status, d))
+    check("nothing was written by a refusal", sql("SELECT (SELECT count(*) FROM jobs), (SELECT count(*) FROM job_machines)") == [(0, 0)])
+
+    status, d = post("bo", action="put", **{**NEW, "author": "bobby", "runs_as": "Team-Builder", "schedule": ["daily", "OnBootSec=5min"], "description_ko": KOREAN, "sign_ins": ["github", "mail-box", "github"],
+                                            "here": {"machine": "BOX", "account": "dev"}})
+    job = d.get("job") or {}
+    check("a put records names as the registry writes them", status == 200 and d["created"] and (job["author"], job["member"], job["runs_as"]) == ("Bo", "Bo", "team-builder"), (status, d))
+    check("a new job is on the caller's machine, switched on and never switched", job.get("machines") == [{"machine": "box", "account": "dev", "enabled": True, "switched_by": None, "switched_at": None}], job)
+    check("a bare expression is an OnCalendar line, and sign-ins are kept once", job.get("schedule") == ["OnCalendar=daily", "OnBootSec=5min"] and job.get("sign_ins") == ["github", "mail-box"], job)
+    check("the other description is kept as written", job.get("description_ko") == KOREAN, job)
+    status, d = post("cy", action="put", **{**NEW, "name": "for-another", "author": "cy"})
+    check("a member off the board records no job on it", status == 400 and "no member of the board" in d["error"], (status, d))
+
+    # who writes: the token's record alone
+    before = sql("SELECT * FROM jobs ORDER BY name"), sql("SELECT * FROM job_machines ORDER BY job, machine")
+    mine = {k: v for k, v in NEW.items() if k not in ("author", "name")}
+    for what, token, body, why in (
+            ("a token with no member", "bare", {"action": "put", **NEW}, "no member's"),
+            ("an operations mark with no member", "ops-only", {"action": "put", **NEW}, "no member's"),
+            ("a token of no known member", "stranger", {"action": "put", **NEW}, "no member's"),
+            ("a token with no record", "gone", {"action": "put", **NEW}, "no member's"),
+            ("a remove by a token with no member", "bare", {"action": "remove", "name": "nightly"}, "no member's"),
+            ("a put on another member's record", "ann", {"action": "put", "name": "nightly", "description": "taken"}, "another member's"),
+            ("a put on another member's record by an operations token", "box", {"action": "put", "name": "nightly", "script": "/x"}, "another member's"),
+            ("a remove of another member's record", "ann", {"action": "remove", "name": "nightly"}, "another member's"),
+            ("a remove of another member's machine row", "ann", {"action": "remove", "name": "nightly", "machine": "box"}, "another member's"),
+            ("a switch of another member's record", "ann", {"action": "put", "name": "nightly", "enabled": False, "here": HERE}, "another member's"),
+            ("a change of member", "bo", {"action": "put", "name": "nightly", "member": "ann"}, "token's member"),
+            ("a new record naming another member", "ann", {"action": "put", "name": "theirs", **mine, "member": "bo"}, "token's member"),
+            ("another member as switched_by", "bo", {"action": "put", "name": "nightly", "enabled": False, "switched_by": "ann", "here": HERE}, "never another member"),
+            ("a new operations job from a member token", "ann", {"action": "put", "name": "ops", **mine, "class": "operations"}, "operations token"),
+            ("a padded class word from a member token", "ann", {"action": "put", "name": "ops", **mine, "class": " operations "}, "operations token"),
+            ("a new server job from a member token", "ann", {"action": "put", "name": "srv", **mine, "class": "server", "board": "", "runs_as": ""}, "operations token"),
+            ("a user job turned into an operations job", "bo-ops", {"action": "put", "name": "nightly", "class": "operations"}, "into or out of class user")):
+        status, d = post(token, **body)
+        check(f"{what} is refused", status == 400 and why in d.get("error", ""), (status, d))
+    status, d = post(action="put", **{**mine, "name": "ops", "class": "operations"})
+    check("an operations token records an operations job, with no member", status == 200 and d["job"]["member"] is None and d["job"]["author"] == "Ann", (status, d))
+    for what, body in (("put", {"action": "put", "name": "ops", "description": "taken"}), ("remove", {"action": "remove", "name": "ops"})):
+        status, d = post("ann", **body)
+        check(f"a member token's {what} of an operations job is refused", status == 400 and "operations token" in d["error"], (status, d))
+    status, d = post(action="put", name="ops", **{"class": "user"}, runs_as="team-builder")
+    check("an operations job is not turned into a user job", status == 400 and "into or out of class user" in d["error"], (status, d))
+    post(action="remove", name="ops")
+    check("no refusal changed a record", before == (sql("SELECT * FROM jobs ORDER BY name"), sql("SELECT * FROM job_machines ORDER BY job, machine")))
+
+    status, d = post("bo", action="put", name="nightly", member="bobby", here=HERE, description="the nightly export")
+    check("a later put by the member keeps the member and the author", status == 200 and not d["created"] and d["job"]["member"] == "Bo" and d["job"]["author"] == "Bo", (status, d))
+    status, d = post("bo", action="put", name="nightly", author="ann")
+    check("the author is never changed, and the answer says so", status == 200 and d["job"]["author"] == "Bo" and d["notes"], (status, d))
+
+    # one job on two machines
+    status, d = post("bo", action="put", name="nightly", machine="second", here=HERE)
+    check("naming another machine adds its row, under the caller's account", status == 200 and [(m["machine"], m["account"]) for m in d["job"]["machines"]] == [("box", "dev"), ("second", "dev")], (status, d))
+    status, d = post("bo", action="put", name="nightly", machine="second", account="root", enabled=False, switched_by="bobby", here=HERE)
+    rows_by = {m["machine"]: m for m in d["job"]["machines"]} if status == 200 else {}
+    check("a switch is one machine's, and says who and when", status == 200 and rows_by["second"]["enabled"] is False and rows_by["second"]["account"] == "root" and rows_by["second"]["switched_by"] == "Bo"
+          and rows_by["second"]["switched_at"] and rows_by["box"]["enabled"] is True and rows_by["box"]["switched_at"] is None, (status, d))
+    status, rows = listed("Second")
+    check("a read of one machine holds that machine's row alone", status == 200 and [r["name"] for r in rows] == ["nightly"] and [m["machine"] for m in rows[0]["machines"]] == ["second"], (status, rows))
+    status, rows = listed()
+    check("a read of all holds both rows", status == 200 and [len(r["machines"]) for r in rows] == [2], (status, rows))
+    status, d = post("bo", action="remove", name="nightly", machine="second")
+    status2, d2 = post("bo", action="remove", name="nightly", machine="box")
+    check("a remove with a machine takes that row, and never the last", (status, d) == (200, {"removed": True}) and status2 == 400 and "only machine" in d2["error"], (d, d2))
+    post("bo", action="put", name="nightly", machine="second", here=HERE)
+
+    # an empty machine name is never "every machine", and nothing is switched off where the job is not
+    status, d = post("bo", action="remove", name="nightly", machine="")
+    status2, d2 = post("bo", action="put", name="nightly", machine="", here=HERE)
+    check("an empty machine is refused, for a remove and for a put", status == 400 and status2 == 400 and "machine" in d["error"] and "machine" in d2["error"], (d, d2))
+    status, d = post("bo", action="put", name="nightly", machine="third", enabled=False, here=HERE)
+    check("switching off a machine the job is not on is refused", status == 400 and "not on third" in d["error"], (status, d))
+    check("and neither wrote a thing", sql("SELECT machine FROM job_machines ORDER BY machine") == [("box",), ("second",)])
+
+    # a job's name is a unit file's name
+    for bad in ("../nightly", "a/b", "-x", "a..b", ".hidden"):
+        status, d = post("bo", action="put", **{**mine, "name": bad})
+        status2, d2 = post("bo", action="remove", name=bad)
+        check(f"the name {bad!r} is refused", status == 400 and status2 == 400 and "unit file" in d["error"], (d, d2))
+    status, d = post("bo", action="put", **{**mine, "name": "backup@nas.daily:x_1"})
+    check("a unit file's name with `@`, `.` and `:` is taken", status == 200, (status, d))
+    post("bo", action="remove", name="backup@nas.daily:x_1")
+    status, d = post("bo", action="put", **{**mine, "name": "Nightly Backup Task"})
+    check("a task name with spaces, as Windows has, is taken", status == 200 and d["job"]["name"] == "Nightly Backup Task", (status, d))
+    post("bo", action="remove", name="Nightly Backup Task")
+
+    # a schedule line that is no calendar expression is refused, never stored as one: a Windows trigger is no timer line
+    for bad in ("AtLogOn", "AtStartup", "LogonTrigger", "ONLOGON", "At log on", "OnCalendar=AtLogOn"):
+        status, d = post("bo", action="put", **{**mine, "name": "windows-task", "schedule": [bad]})
+        check(f"the schedule line {bad!r} is refused", status == 400 and "calendar expression" in d["error"], (status, d))
+    good = ["weekly", "Mon..Fri 09:00", "Saturday", "*-*-* 02:00", "09:00", "OnCalendar=Daily Asia/Seoul"]
+    status, d = post("bo", action="put", **{**mine, "name": "calendars", "schedule": good})
+    check("calendar expressions are still taken", status == 200 and len(d["job"]["schedule"]) == len(good), (status, d))
+    post("bo", action="remove", name="calendars")
+
+    # a renamed member is the same member; the operations mark removes any job
+    post("bo", action="put", **{**mine, "name": "renamed"})
+    post("bo", action="put", **{**mine, "name": "renamed-too"})
+    sql("UPDATE members SET name = 'Robert' WHERE name = 'Bo'")
+    sql("INSERT INTO member_aliases (member_id, alias, ord) SELECT id, 'Bo', 1 FROM members WHERE name = 'Robert'")
+    status, d = post("bo", action="put", name="renamed", description="after the rename")
+    check("a renamed member still changes their job, which takes the new name", status == 200 and d["job"]["member"] == "Robert", (status, d))
+    status, d = post("bo", action="remove", name="renamed-too")
+    check("a renamed member still removes their job", (status, d) == (200, {"removed": True}), (status, d))
+    post("bo", action="remove", name="renamed")
+    sql("DELETE FROM member_aliases WHERE alias = 'Bo'")
+    sql("UPDATE members SET name = 'Bo' WHERE name = 'Robert'")
+    sql("INSERT INTO members (name, ord) VALUES ('Dee', 3)")
+    sql("INSERT INTO member_boards (member_id, board, ord, kind, role) SELECT id, 'team', 0, 'shared', 'member' FROM members WHERE name = 'Dee'")
+    post("stranger", action="put", **{**mine, "name": "orphan"})
+    sql("DELETE FROM member_boards WHERE member_id = (SELECT id FROM members WHERE name = 'Dee')")
+    sql("DELETE FROM members WHERE name = 'Dee'")
+    status, d = post("ann", action="remove", name="orphan")
+    check("a member token does not remove a job whose member is gone", status == 400 and "another member's" in d["error"], (status, d))
+    status, d = post(action="remove", name="orphan")
+    check("the operations mark removes a job whose member is gone", (status, d) == (200, {"removed": True}), (status, d))
+    post("bo", action="put", **{**mine, "name": "squat"})
+    status, d = post(action="remove", name="squat")
+    check("the operations mark removes another member's job", (status, d) == (200, {"removed": True}), (status, d))
+
+    # which jobs a token reads
+    post("ann", action="put", **{**mine, "name": "private", "board": "ann", "runs_as": "ann-helper", "args": "--mine"})
+    post(action="put", **{**mine, "name": "duty", "class": "operations"})
+    post(action="put", name="srv", **{"class": "server"}, trigger="on-demand", description="a server job", here=HERE)
+    for token, want in (("box", ["duty", "nightly", "private", "srv"]), ("bo-ops", ["duty", "nightly", "private", "srv"]), ("ann", ["duty", "nightly", "private"]), ("bo", ["duty", "nightly"]), ("cy", [])):
+        status, rows = listed(token=token)
+        check(f"the {token} token reads {want}", status == 200 and [r["name"] for r in rows] == want, (status, rows))
+    for token in ("bare", "ops-only", "gone"):
+        status, text = listed(token=token)
+        check(f"the {token} token reads nothing", status == 400 and "no member's" in text, (status, text))
+    status, text = read("jobs", "bo", {"machine": "box", "member": "ann", "operations": "1"})
+    check("the route reads by the token, never by the request's words", status == 200 and [r["name"] for r in json.loads(text)["jobs"]] == ["duty", "nightly"], (status, text))
+    for name in ("private", "duty", "srv"):
+        post(action="remove", name=name)
+
+    # class, board and archive
+    status, d = post("bo", action="put", name="nightly", board="ann", runs_as="ann-helper")
+    check("a move to a board the member is not on is refused, and the member stays", status == 400 and "no member of the board" in d["error"] and sql("SELECT member, board FROM jobs WHERE name = 'nightly'") == [("Bo", "team")], (status, d))
+    status, d = post(action="put", **{**mine, "name": "duty", "class": "operations", "board": "ann", "runs_as": "team-builder"})
+    check("an operations job takes only an agent of its board", status == 400 and "runs_as" in d["error"], (status, d))
+    post(action="put", **{**mine, "name": "duty", "class": "operations"})
+    status, d = post(action="put", name="duty", **{"class": "server"})
+    check("a change to server takes the board and the agent off and says so", status == 200 and (d["job"]["board"], d["job"]["runs_as"]) == (None, None) and d["notes"], (status, d))
+    post(action="remove", name="duty")
+    status, d = post("bo", action="put", name="nightly", trigger="one-off", schedule=[""])
+    check("a one-off may have no schedule", status == 200 and d["job"]["schedule"] is None, (status, d))
+    status, d = post("bo", action="put", name="nightly", archived=True)
+    check("an archived job keeps its row and says when", status == 200 and d["job"]["archived"] and len(d["job"]["machines"]) == 2, (status, d))
+    status, d = post("bo", action="put", name="nightly", archived=False)
+    check("an archived job can be brought back", status == 200 and d["job"]["archived"] is None, (status, d))
+    status, d = post("bo", action="put", name="nightly", trigger="repeating", schedule=["daily"], lane="bedrock", project="projects/x")
+    status, d = post("bo", action="put", name="nightly", lane="")
+    check("an empty value clears an optional field", status == 200 and d["job"]["lane"] is None and d["job"]["project"] == "projects/x", (status, d))
+    status, d = post("bo", action="put", name="nightly", description="")
+    check("an empty value of a needed field is refused", status == 400, (status, d))
+
+    sql("DELETE FROM member_boards WHERE board = 'team' AND member_id = (SELECT id FROM members WHERE name = 'Bo')")
+    sql("UPDATE agents SET board = 'ann' WHERE name = 'team-builder'")
+    status, rows = listed("Box")
+    one = next((r for r in rows if r["name"] == "nightly"), {}) if status == 200 else {}
+    check("a read reports a member who left, and who gets the failures", one.get("member") == "Bo" and one.get("member_left") is True and one.get("member_now") == "Ann", (status, rows))
+    check("a read reports a runs_as that left the board", one.get("runs_as_gone") is True, one)
+    status, d = post("bo", action="put", name="nightly", description="the nightly export, again")
+    check("a record that no longer holds can still be edited", status == 200, (status, d))
+    sql("DELETE FROM agents")
+    sql("DELETE FROM members")
+    check("a rewrite of members and agents is not stopped by a job", sql("SELECT count(*) FROM jobs") == [(1,)])
+    status, d = post("bo", action="remove", name="nightly")
+    check("a member who is gone writes no more", status == 400 and "no member's" in d["error"], (status, d))
+    sql("INSERT INTO members (name, ord) VALUES ('Bo', 9)")
+    status, d = post("bo", action="remove", name="nightly")
+    status2, d2 = post("bo", action="remove", name="nightly")
+    check("remove deletes once", (status, d, status2, d2) == (200, {"removed": True}, 200, {"removed": False}), (d, d2))
+    check("and takes every machine's row", sql("SELECT count(*) FROM job_machines WHERE job = 'nightly'") == [(0,)])
+    check("another action is refused", post("bo", action="drop", name="nightly")[0] == 400)
+    sql("DELETE FROM jobs")
+
+    # ---------------------------------------------------------------- the client's verbs
+    sql("INSERT INTO members (name, ord) VALUES ('Ann', 0)")
+    sql("INSERT INTO member_boards (member_id, board, ord, kind, role) SELECT id, 'team', 0, 'shared', 'owner' FROM members")
+    sql("INSERT INTO agents (name, board) VALUES ('team-builder', 'team')")
+    tokens()
+    client.post, client.get = via_post, via_get
+    me, host = getpass.getuser(), client._this_host()
+    USER = ("--class", "user", "--trigger", "repeating", "--job-board", "team", "--author", "ann", "--runs-as", "team-builder")
+    rc, out, err = cli("post", "job", "put", "nightly", *USER, "--schedule", "daily", "--schedule", "OnBootSec=5min", "--sign-in", "github",
+                       "--description", "the nightly export", "--project", "projects/x", "--args", "--fast --board team")
+    check("post job put records it for this host and account", rc == 0 and out.startswith(f"recorded nightly: class user, board team, member Ann, runs as team-builder, on {host}/{me}"), (rc, out, err))
+    check("an --args value that begins with -- is kept as typed", sql("SELECT args, sign_ins FROM jobs") == [("--fast --board team", ["github"])])
+    rc, out, err = cli("post", "job", "put", "sys", "--class", "server", "--trigger", "repeating", "--author", "ann", "--scope", "system", "--schedule", "hourly", "--description", "a system timer")
+    check("--scope system is the account root", rc == 0 and f"class server, on {host}/root" in out, (rc, out, err))
+    for what, argv in (("no name", ["put"]), ("a flag with no value", ["put", "x", "--member"]), ("an unknown flag", ["put", "x", "--nope", "y"]), ("put's flag on remove", ["remove", "x", "--member", "y"]),
+                       ("both --scope and --account", ["put", "x", "--scope", "system", "--account", "dev"]), ("--enabled that is neither", ["put", "x", "--enabled", "maybe"]),
+                       ("--switched-by with no switch", ["put", "x", "--switched-by", "ann"])):
+        rc, out, err = cli("post", "job", *argv)
+        check(f"post job with {what} is a usage error", rc == 1 and "usage:" in err, (rc, out, err))
+    rc, out, err = cli("post", "job", "put", "x", "--job-board", "team")
+    check("a refusal is exit 1 with the reason", rc == 1 and "a new job needs" in err, (rc, out, err))
+    cli("post", "job", "put", "nightly", "--machine", "second")
+    cli("post", "job", "put", "nightly", "--machine", "second", "--enabled", "no", "--switched-by", "team-builder")
+    rc, out, err = cli("get", "jobs")
+    check("get jobs lists this host's rows", rc == 0 and len(out.splitlines()) == 2 and f"{host}\t{me}\tnightly\tuser\trepeating\tteam\tAnn\tteam-builder" in out and f"{host}\troot\tsys\tserver\trepeating\t-\t-\t-" in out, (rc, out, err))
+    rc, out, err = cli("get", "jobs", "--all")
+    check("get jobs --all has a line for each machine of a job", rc == 0 and len(out.splitlines()) == 3 and f"second\t{me}\tnightly" in out and "\tdisabled\t" in out, (rc, out, err))
+    rc, out, err = cli("post", "job", "remove", "nightly", "--machine", "")
+    check("post job remove with an empty --machine is refused, and the job stays", rc == 1 and "--machine is empty" in err and sql("SELECT count(*) FROM job_machines WHERE job = 'nightly'") == [(2,)], (rc, out, err))
+    rc, out, err = cli("post", "job", "remove", "nightly", "--machine", "second")
+    check("post job remove --machine takes that row", rc == 0 and out.strip() == "removed nightly from second", (rc, out, err))
+    rc, out, err = cli("get", "jobs", "--machine", "second")
+    check("get jobs of a machine with none says so", rc == 0 and "no job is recorded" in out, (rc, out, err))
+
+    # ---------------------------------------------------------------- the timers on disk and the drift
+    user, system = T / "user", T / "system"
+    user.mkdir(); system.mkdir(); (T / "repo").mkdir()
+    job_drift.USER_DIR, job_drift.SYSTEM_DIR = str(user), str(system)
+    (T / "repo" / "nightly.timer").write_text("[Unit]\nDescription=x\n[Timer]\nOnCalendar=daily\nOnBootSec=5min\nPersistent=true\n")
+    (user / "nightly.timer").symlink_to(T / "repo" / "nightly.timer")
+    (system / "sys.timer").write_text("[Timer]\nOnCalendar=hourly\n")
+    (user / "snap.thing.timer").write_text("[Timer]\nOnCalendar=daily\n")
+    (user / "each@.timer").write_text("[Timer]\nOnCalendar=daily\n")
+    (system / "package.timer").symlink_to("/usr/lib/systemd/system/package.timer")
+    (system / "masked.timer").symlink_to("/dev/null")
+    rc, out, err = cli("get", "job-drift")
+    check("timers that match their records are no drift, package, snap, template and masked ones left out", rc == 0 and out.strip() == f"2 timers on {host}, 0 drift", (rc, out, err))
+    (user / "nightly.timer.d").mkdir()
+    (user / "nightly.timer.d" / "later.conf").write_text("[Timer]\nOnCalendar=\nOnCalendar=weekly\n")
+    check("a drop-in's empty line clears what came before", job_drift.installed(str(user), str(system), me)[(me, "nightly")] == ["OnCalendar=weekly"])
+    (user / "by-hand.timer").write_text("[Timer]\nOnCalendar=daily\n")
+    (user / "dangling.timer").symlink_to(T / "repo" / "gone.timer")
+    (system / "sys.timer").unlink()
+    rc, out, err = cli("get", "job-drift")
+    lines = [x.split("\t")[:2] for x in out.splitlines()[:-1]]
+    check("a hand-made timer, a dangling link, a changed schedule and a missing timer are drift",
+          rc == 3 and sorted(lines) == sorted([["unrecorded", f"{me}/by-hand"], ["unrecorded", f"{me}/dangling"], ["schedule", f"{me}/nightly"], ["missing", "root/sys"]]), (rc, out, err))
+    cli("post", "job", "put", "asked", "--class", "operations", "--trigger", "on-demand", "--job-board", "team", "--author", "ann", "--description", "run when asked")
+    rc, out, err = cli("get", "job-drift")
+    check("an on-demand job with no timer is no drift", "asked" not in out, (rc, out, err))
+    cli("post", "job", "put", "by-hand", "--class", "server", "--trigger", "one-off", "--author", "ann", "--description", "done", "--archived", "yes")
+    rc, out, err = cli("get", "job-drift")
+    check("a timer of an archived job is drift", f"archived\t{me}/by-hand" in out, (rc, out, err))
+    cli("post", "job", "put", "elsewhere", "--class", "server", "--trigger", "repeating", "--author", "ann", "--account", "other", "--schedule", "daily", "--description", "another account")
+    sql("DELETE FROM agents")
+    rc, out, err = cli("get", "job-drift", "--json")
+    got = json.loads(out)
+    check("--json says each drift, the record's own included, and which accounts were not checked",
+          rc == 3 and got["not_checked"] == ["other"] and {"runs-as-gone", "unrecorded", "missing", "schedule", "archived"} == {x["kind"] for x in got["drift"]}, (rc, out, err))
+    rc, out, err = cli("post", "job", "remove", "sys")
+    check("post job remove deletes the job", rc == 0 and out.strip() == "removed sys", (rc, out, err))
+    # the token's record is written by mint, on the server box
+    svc._CLIENTS = client.CLIENTS
+    rc, out, err = cli("mint", "laptop-ann", "--member", "Ann")
+    check("mint --member records whose token it is, with no operations mark", rc == 0 and svc._rights("laptop-ann") == ("Ann", False), (rc, out, err))
+    cli("mint", "laptop-ann", "--member", "Ann", "--operations")
+    check("mint --operations records the mark", svc._rights("laptop-ann") == ("Ann", True))
+    cli("mint", "laptop-ann")
+    check("a re-mint with no flags keeps neither", svc._rights("laptop-ann") == ("", False))
+    for argv in (("--operations",), ("--member",), ("--nope", "x")):
+        rc, out, err = cli("mint", "laptop-bo", *argv)
+        check(f"mint {' '.join(argv)} is refused and mints nothing", rc == 1 and svc._rights("laptop-bo") == ("", False) and "laptop-bo" not in pathlib.Path(client.CLIENTS).read_text(), (rc, out, err))
+    pg_ctl("-m", "immediate", "stop"); started = False
+    rc, out, err = cli("get", "job-drift")
+    check("a record that cannot be read is exit 1, never no drift", rc == 1 and "not checked" in err and "0 drift" not in out, (rc, out, err))
+finally:
+    if started:
+        subprocess.run([f"{PG}/pg_ctl", "-D", str(DATA), "-m", "immediate", "-w", "-t", "60", "stop"], capture_output=True, env=ENV, timeout=120)
+    shutil.rmtree(T, ignore_errors=True)
+finish()

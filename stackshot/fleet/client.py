@@ -1,10 +1,13 @@
 """client.py — one machine's half of stackshot (the design doc). Stdlib only, so it
 runs on every box.
 
-  client.py mint <machine>      on the server box: a new token for that machine. The server keeps only its SHA-256, in
+  client.py mint <machine> [--member <member> [--operations]]
+                                on the server box: a new token for that machine. The server keeps only its SHA-256, in
                                 <secrets>/clients.json; the token is written to <secrets>/client-tokens/<machine>.token (0600)
                                 for provisioning to carry to that box, and is never printed. Minting for the server box itself
-                                also installs it as <secrets>/client.token and points <secrets>/client.url at the local port.
+                                also installs it as <secrets>/client.token and points <secrets>/client.url at the local port. --member
+                                records whose token it is and --operations that it writes operations and server jobs: without them
+                                the token writes no job (`post job`). A re-mint keeps neither.
   client.py revoke <machine>    forget that machine's token, and its record in the server's client state (as `forget` does)
   client.py forget <machine>    delete that machine's record from the server's client state (<state>/clients/state.json) and nothing else:
                                 a retired box's stale record, whose old puller version would keep it in the provisioning notice. <machine> is the
@@ -317,6 +320,24 @@ runs on every box.
                                 "<label> via a script on <machine>". The row owes no page. The server runs the create tool's own checks (subject length, description and next gates,
                                 project page, GitHub mirror), except the guard on alarming words. Exit 0 · 1 and the reason on stderr when refused (400 a check, 409 no front agent
                                 is listed (the board's roster, else the page) to file under), not reached ([0]) or misused (usage).
+  client.py post job put <name> [--class user|operations|server] [--trigger repeating|on-demand|one-off] [--job-board <board>] [--author <member>] [--member <member>] [--runs-as <agent>]
+                            [--schedule <expr> ...] [--description <text>] [--description-ko <text>] [--lane <lane>] [--project <page>] [--repo <dir>] [--script <path>] [--args <text>] [--sign-in <name> ...]
+                            [--archived yes|no] [--machine <host>] [--scope user|system | --account <user>] [--enabled yes|no [--switched-by <name>]] [--board <name>]
+  client.py post job remove <name> [--machine <host>] [--board <name>]
+  client.py get jobs [--machine <host> | --all] [--board <name>]
+  client.py get job-drift [--json] [--board <name>]
+                                the jobs record: every scheduled job, one record per name, with one row for each machine it is on. put creates it or changes it: a new job needs --class, --trigger and
+                                --description, a repeating one --schedule; a later put changes only the fields it names (an empty value clears one). The author is fixed at the first put. Class user has --job-board,
+                                a member and --runs-as (an agent of that board); operations has --job-board, no member, --runs-as if wanted; server has none of the three. Who writes: the machine's token must be a member's
+                                (`mint --member`); a user job is written by its member's token alone, an operations or server job by an operations token alone, and no put moves a job into or out of class user. The member
+                                and a new job's author are the token's member (--member and --author, if given, must name them). --schedule repeats: an `On...=value` line of [Timer], or a bare expression for OnCalendar. --sign-in repeats: the NAME of a sign-in the
+                                job may use, never its value. --machine, the account, --enabled and --switched-by are the job's row on one machine: a new job is put on this host under the caller's account
+                                (--scope system is root) unless they are named, and a later put touches a machine only when one of them is given. --job-board is the job's board; --board, as on every verb, the
+                                board the call goes to (--project does not move it). remove deletes the job; with --machine only its row on that machine. get jobs lists this machine's jobs, one line for each job and
+                                machine, tab-separated (machine, account, name, class, trigger, board, member, runs as, schedule, enabled|disabled|archived, description; `-` = none). get job-drift holds the timers of
+                                ~/.config/systemd/user and /etc/systemd/system (not a package's, snapd's or a template) against them: unrecorded (a timer made by hand), missing (a repeating job with no timer),
+                                schedule, archived (a timer of an archived job), member-left, runs-as-gone. Exit 0 no drift · 3 drift · 1 not checked, refused or misused. It reads the caller's account and root;
+                                another account's jobs are checked as that account.
   client.py post catch (- | --hook <name> --id <id> --t <ISO time with offset> --pane <session> --kind <kind> [--sender <raw sender>] [--outcome <text>] [--first <text>])
                                 for a front agent's hook: a turn that signed off with a no-ask phrase after a turn a trigger started is one "catch" in the server's catch log. `-` reads the fields
                                 as one JSON object on stdin ({"hook","id","t","pane","kind","sender","outcome","first"}, all text; a flag given as well wins). hook = the hook's name, id = the catch's own id
@@ -613,7 +634,7 @@ CLIENTS = os.path.join(SECRETS, "clients.json")
 TOKENS = os.path.join(SECRETS, "client-tokens")
 TOKEN = os.path.join(SECRETS, "client.token")
 URLF = os.path.join(SECRETS, "client.url")
-READS = ("registry", "rules", "brief", "page-ts", "items", "involved", "item-facts", "asks-named", "item-record", "open-records", "consents", "anchors-record", "projects-record", "project-fields", "agent-listed", "roster", "holds", "whoami", "config", "recycle-wanted", "puller-lag", "background-wanted", "project-activity", "roles", "state-files", "project", "projects", "agent-name", "answer", "notice", "for-you", "your-move", "test-items", "inbox-holds", "inbox-waiting", "search")
+READS = ("registry", "rules", "brief", "page-ts", "items", "involved", "item-facts", "asks-named", "item-record", "open-records", "consents", "anchors-record", "projects-record", "project-fields", "agent-listed", "roster", "holds", "whoami", "config", "recycle-wanted", "puller-lag", "background-wanted", "project-activity", "roles", "state-files", "project", "projects", "agent-name", "answer", "notice", "for-you", "your-move", "test-items", "inbox-holds", "inbox-waiting", "search", "jobs")
 
 
 def _write_private(path: str, text: str) -> None:
@@ -629,12 +650,14 @@ def _clients() -> dict:
     except Exception: return {}
 
 
-def mint(machine: str) -> str:
-    """A fresh token for `machine` (replacing any earlier one). → the path of the file that holds it."""
+def mint(machine: str, member: str = "", operations: bool = False) -> str:
+    """A fresh token for `machine` (replacing any earlier one, and its member and operations mark). → the path of the file that holds it."""
     machine = machine.strip()
     if not machine or not all(c.isalnum() or c in "-_." for c in machine): raise ValueError("machine = its fleet name (letters, digits, - _ .)")
+    if operations and not member: raise ValueError("--operations goes with --member")
     tok = secrets.token_urlsafe(32)
-    d = _clients(); d[machine] = {"sha256": hashlib.sha256(tok.encode()).hexdigest(), "created": datetime.datetime.now(_cfg.tz()).isoformat(timespec="seconds")}
+    d = _clients(); d[machine] = {"sha256": hashlib.sha256(tok.encode()).hexdigest(), "created": datetime.datetime.now(_cfg.tz()).isoformat(timespec="seconds"),
+                               **({"member": member} if member else {}), **({"operations": True} if operations else {})}
     _write_private(CLIENTS, json.dumps(d, indent=1) + "\n")
     path = os.path.join(TOKENS, machine + ".token"); _write_private(path, tok + "\n")
     if machine == socket.gethostname():                 # the server box is its own first client
@@ -897,7 +920,7 @@ def _project_of(a: list[str]) -> str:
     if cmd == "message": return a[2].strip() if len(a) > 2 and "/" in a[2] and not a[2].startswith("--") else ""      # a page key (projects/<slug>) as the receiver; a session's name or id holds no `/`, so it asks no roster
     if cmd == "job-failed": return a[5].strip() if len(a) > 5 and a[5].strip() != "-" else ""
     if cmd == "get": return a[3].strip() if len(a) > 3 and a[2] in PROJECT_READS and not a[3].startswith("--") else ""
-    if cmd != "post" or len(a) < 3: return ""
+    if cmd != "post" or len(a) < 3 or a[2] == "job": return ""      # a job's record is on this machine's own board whatever its --project says
     if a[2] in PROJECT_FIRST: return a[3].strip() if len(a) > 3 and not a[3].startswith("--") else ""
     i = 3
     while i < len(a):
@@ -1807,6 +1830,96 @@ def job_gap(argv: list[str], timeout: float = 60.0) -> int:
     return 0
 
 
+JOB_USAGE = ('usage: client.py post job put <name> [--class user|operations|server] [--trigger repeating|on-demand|one-off] [--job-board <board>] [--author <member>] [--member <member>] [--runs-as <agent>]\n'
+             '                           [--schedule <expr> ...] [--description <text>] [--description-ko <text>] [--lane <lane>] [--project <page>] [--repo <dir>] [--script <path>] [--args <text>] [--sign-in <name> ...]\n'
+             '                           [--archived yes|no] [--machine <host>] [--scope user|system | --account <user>] [--enabled yes|no [--switched-by <name>]] [--board <name>]\n'
+             '       client.py post job remove <name> [--machine <host>] [--board <name>]\n'
+             '       client.py get jobs [--machine <host> | --all] [--board <name>]\n'
+             '       client.py get job-drift [--json] [--board <name>]')
+JOB_PUT_FLAGS = {"--class": "class", "--trigger": "trigger", "--job-board": "board", "--author": "author", "--member": "member", "--runs-as": "runs_as", "--description": "description",
+                 "--description-ko": "description_ko", "--lane": "lane", "--project": "project", "--repo": "repo", "--script": "script", "--args": "args", "--switched-by": "switched_by"}
+JOB_LIST_FLAGS = {"--schedule": "schedule", "--sign-in": "sign_ins"}
+JOB_BOOL_FLAGS = {"--archived": "archived", "--enabled": "enabled"}
+
+
+def _this_host() -> str:
+    return socket.gethostname().split(".")[0].lower()
+
+
+def job(argv: list[str], timeout: float = 20.0) -> int:
+    """`post job put|remove <name> ...`: write the record of one scheduled job (the server's rules: registry/jobs.py) -> exit 0 and one line per thing said; 1 and the reason on stderr when refused, not reached or misused.
+    `here` (this host, the caller's account) is where a new job goes when the call names no machine or account. --job-board is the job's board (--board is the board the call goes to)."""
+    verb = argv[0] if argv else ""
+    if verb not in ("put", "remove") or len(argv) < 2 or argv[1].startswith("--"): print(JOB_USAGE, file=sys.stderr); return 1
+    body: dict = {"action": verb, "name": argv[1]}
+    scope, flags = "", argv[2:]
+    for i in range(0, len(flags), 2):
+        flag, value = flags[i], flags[i + 1] if i + 1 < len(flags) else None
+        if value is None or (verb == "remove" and flag != "--machine"): print(JOB_USAGE, file=sys.stderr); return 1
+        if flag == "--machine" and not value.strip(): print("stackshot: --machine is empty; name a machine, or leave the flag out", file=sys.stderr); return 1
+        if flag in ("--machine", "--account"): body[flag[2:]] = value
+        elif flag == "--scope": scope = value
+        elif flag in JOB_LIST_FLAGS: body.setdefault(JOB_LIST_FLAGS[flag], []).append(value)
+        elif flag in JOB_BOOL_FLAGS and value in ("yes", "no"): body[JOB_BOOL_FLAGS[flag]] = value == "yes"
+        elif flag in JOB_PUT_FLAGS: body[JOB_PUT_FLAGS[flag]] = value
+        else: print(JOB_USAGE, file=sys.stderr); return 1
+    if scope not in ("", "user", "system") or (scope and "account" in body) or ("switched_by" in body and "enabled" not in body): print(JOB_USAGE, file=sys.stderr); return 1
+    if scope: body["account"] = "root" if scope == "system" else getpass.getuser()
+    if verb == "put": body["here"] = {"machine": _this_host(), "account": getpass.getuser()}
+    status, d = post("job", body, timeout)
+    if status != 200 or not isinstance(d, dict):
+        print(f"stackshot: job not {'recorded' if verb == 'put' else 'removed'} [{status}] {d.get('error') if isinstance(d, dict) else d}"[:1200], file=sys.stderr); return 1
+    on = f" from {body['machine'].lower()}" if "machine" in body else ""
+    if verb == "remove":
+        print(f"removed {argv[1]}{on}" if d.get("removed") else f"no record of {argv[1]}{on}"); return 0
+    r = d.get("job") or {}
+    said = [f"class {r.get('class')}", *(f"{word} {r[k]}" for word, k in (("board", "board"), ("member", "member"), ("runs as", "runs_as")) if r.get(k)),
+            "on " + " ".join(f"{m['machine']}/{m['account']}" for m in r.get("machines") or [])]
+    print(f"{'recorded' if d.get('created') else 'updated'} {r.get('name')}: {', '.join(said)}")
+    for note in d.get("notes") or []: print(note)
+    return 0
+
+
+def _job_records(machine: str) -> tuple[list | None, str]:
+    status, body = get("jobs", machine=machine)
+    if status != 200: return None, f"[{status}] {body}"
+    try: return list(json.loads(body)["jobs"]), ""
+    except (ValueError, KeyError, TypeError): return None, "the server's answer is not the jobs record"
+
+
+def jobs_list(argv: list[str]) -> int:
+    """`get jobs [--machine H | --all]`: the records of this machine (or of H, or of every machine), one line each."""
+    if argv not in ([], ["--all"]) and not (len(argv) == 2 and argv[0] == "--machine"): print(JOB_USAGE, file=sys.stderr); return 1
+    rows, why = _job_records("" if argv == ["--all"] else argv[1] if argv else _this_host())
+    if rows is None: print(f"stackshot: jobs not read {why}"[:1200], file=sys.stderr); return 1
+    for r in rows:
+        member = f"{r['member_now'] or 'nobody'} (was {r['member']})" if r.get("member_left") else r["member"]
+        runs_as = r["runs_as"] + " (not an agent of the board)" if r.get("runs_as_gone") else r["runs_as"]
+        for m in r["machines"]:
+            state = "archived" if r["archived"] else "enabled" if m["enabled"] else "disabled"
+            print("\t".join(x or "-" for x in (m["machine"], m["account"], r["name"], r["class"], r["trigger"], r["board"], member, runs_as, ", ".join(r["schedule"] or []), state, r["description"])))
+    if not rows: print("no job is recorded")
+    return 0
+
+
+def job_drift_check(argv: list[str]) -> int:
+    """`get job-drift [--json]`: this machine's installed timers (the caller's account and the system's) against the record -> exit 0 none, 3 drift (one line each), 1 not checked."""
+    if argv not in ([], ["--json"]): print(JOB_USAGE, file=sys.stderr); return 1
+    from stackshot.fleet import job_drift as _drift
+    machine, account = _this_host(), getpass.getuser()
+    rows, why = _job_records(machine)
+    if rows is None: print(f"stackshot: job drift not checked {why}"[:1200], file=sys.stderr); return 1
+    timers = _drift.installed(_drift.USER_DIR, _drift.SYSTEM_DIR, account)
+    found = _drift.drift(rows, timers, (account, "root"))
+    others = sorted({m["account"] for r in rows for m in r["machines"]} - {account, "root"})
+    if others: print(f"stackshot: not checked here: the jobs of {', '.join(others)} (run it as that account)", file=sys.stderr)
+    if argv: print(json.dumps({"machine": machine, "timers": len(timers), "drift": [dict(zip(("kind", "account", "name", "detail"), x)) for x in found], "not_checked": others}, ensure_ascii=False))
+    else:
+        for kind, who, name, detail in found: print(f"{kind}\t{who}/{name}\t{detail}")
+        print(f"{len(timers)} timers on {machine}, {len(found)} drift")
+    return 3 if found else 0
+
+
 CATCH_USAGE = ('usage: client.py post catch - < catch.json     (one JSON object: hook, id, t, pane, kind, and sender, outcome, first)\n'
                '       client.py post catch --hook <name> --id <id> --t <ISO time with offset> --pane <session> --kind <kind> [--sender <raw sender>] [--outcome <text>] [--first <text>]')
 
@@ -2494,6 +2607,12 @@ def main(argv: list[str]) -> int:
     if cmd == "post" and len(argv) > 2 and argv[2] == "job-gap":
         try: return job_gap(argv[3:])
         except Exception as e: print(f"stackshot: job gap not sent ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr); return 1
+    if cmd == "post" and len(argv) > 2 and argv[2] == "job":
+        try: return job(argv[3:])
+        except Exception as e: print(f"stackshot: job not sent ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr); return 1
+    if cmd == "get" and len(argv) > 2 and argv[2] in ("jobs", "job-drift"):
+        try: return (jobs_list if argv[2] == "jobs" else job_drift_check)(argv[3:])
+        except Exception as e: print(f"stackshot: jobs not read ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr); return 1
     if cmd == "post" and len(argv) > 2 and argv[2] == "catch":
         try: return catch(argv[3:])
         except Exception as e: print(f"stackshot: catch not sent ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr); return 1
@@ -2555,7 +2674,12 @@ def main(argv: list[str]) -> int:
         status, body = message(a[0], text, sender, release=opt["--release"], pr=opt["--pr"], fyi=fyi, question=asks, reply_to=opt["--reply-to"])
         print(body if status == 200 else f"[{status}] {body}"); return 0 if status == 200 else 1
     if cmd == "mint" and len(argv) > 2:
-        try: path = mint(argv[2])
+        rest, member, operations = argv[3:], "", False
+        while rest:
+            if rest[0] == "--operations": operations, rest = True, rest[1:]
+            elif rest[0] == "--member" and len(rest) > 1 and rest[1].strip(): member, rest = rest[1].strip(), rest[2:]
+            else: print("usage: client.py mint <machine> [--member <member> [--operations]]"); return 1
+        try: path = mint(argv[2], member, operations)
         except ValueError as e: print(e); return 1
         print(f"minted a token for {argv[2]} → {path} (0600; not shown). The server knows it at once."); return 0
     if cmd == "keys":
