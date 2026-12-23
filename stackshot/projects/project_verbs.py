@@ -59,6 +59,7 @@ from stackshot.projects import keeper as _kp
 from stackshot.projects import pages as _pg
 from stackshot.projects import project_registry as pr
 from stackshot.projects import projects as prj
+from stackshot.registry import agents as _ra
 
 NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 MIRROR_TRIES = 3
@@ -833,7 +834,7 @@ def create(name: str, scope: str, page: str = "", *, make_page: bool = False, ti
             if isinstance(row, dict) and str(row.get("type") or "").strip().lower() == "project":
                 raise VerbError(409, f"{key} is a project page that has no entry in the record yet: the migration makes its entry, a new project is not made over it")
             for n in (row.get("agents") or {}) if isinstance(row, dict) else ():       # an entry with no `agents` field reads the page's own map, so the agents of an existing page are listed on this board by the create
-                clash = _boards.one_board_refusal(n)
+                clash = _board_clash(n)
                 if clash:
                     raise VerbError(409, clash)
             pid = ctx.key_ids().get(key, "")                      # an id the table reserved for this key is reused: one id per key
@@ -965,7 +966,7 @@ def adopt(page: str, *, name: str = "", scope: str = "", by: str = "", io: Any =
             raise VerbError(409, f"{why}: a name belongs to one project; give the project another with --name (the page's display-name: line follows it)")
         if ent["status"] != "archived":
             for n in ent.get("agents") or {}:                         # the page's agents are listed on this board now: one that another board lists refuses here, as agent_add does
-                clash = _boards.one_board_refusal(n)
+                clash = _board_clash(n)
                 if clash:
                     raise VerbError(409, clash)
         if ent["status"] != "archived":
@@ -1087,7 +1088,7 @@ def reopen(project: str, *, by: str = "", io: Any = None, now: str | None = None
         if e.get("status") != "archived":
             return {"pid": pid}
         for n in ctx.agents(pid):                                      # the project's agents are listed on this board again: one that another board lists refuses here, as agent_add does
-            clash = _boards.one_board_refusal(n)
+            clash = _board_clash(n)
             if clash:
                 raise VerbError(409, clash)
         e["status"] = "active"; e.pop("retired", None)
@@ -1195,6 +1196,11 @@ def _role_taken(ag: dict, name: str, role: str) -> str:
 DOOR_REFUSAL: "Callable[[str, list[str]], str]" = lambda field, names: ""
 
 
+def _board_clash(name: str, skip: tuple = ()) -> str:
+    """Why `name` cannot be listed on a project of this board: another board lists it, or holds it as a project-less agent; "" when neither."""
+    return _boards.one_board_refusal(name, skip) or _ra.loose_refusal(name)
+
+
 def _door_refuse(field: str, name: str) -> None:
     """While `[front] back` is set, the board's front agent takes no background place (a background entry of an agents map, its `lead` or `builder` role, the board's builder or audit agent): refused 400 with the way out, name the back session
     (front_turn.door_refusal, the text the item fields give). Its own front entry, its keeper mark and its `front` board field stand. A failed read lets the write through (front_turn answers "")."""
@@ -1242,7 +1248,7 @@ def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: st
                                  "to change its mandate line use agent_mandate; to change its side or its surface, retire it or rename it, then list it again")
         if not front:
             _door_refuse("background agents", name)
-        clash = _boards.one_board_refusal(name, skip)                           # an agent belongs to exactly one board: another board's record that lists it refuses here, at write time
+        clash = _board_clash(name, skip)                           # an agent belongs to exactly one board: another board's record that lists it refuses here, at write time
         if clash:
             raise VerbError(409, clash)
         held = _role_taken(ag, name, role)
@@ -1778,7 +1784,7 @@ def agent_rename(project: str, old: str, new: str, *, by: str = "", io: Any = No
             raise VerbError(400, f"{o} cannot be renamed {new}: {why[len('agent ' + new + ' '):]}")
         was = _kp.effective_mark(ag, _page_row(ctx, e))            # the mark as the readers see it: a flag in the record, or only the page's `keeper:` line
         retired = e.get("status") == "archived"                    # a retired project's mark is not moved by a verb (the `keeper` verb refuses it): a flag on the entry stays with it, a page-only mark is not written
-        clash = _boards.one_board_refusal(new)                     # the new name is a place on this board: another board's record that lists it refuses, as agent_add does
+        clash = _board_clash(new)                     # the new name is a place on this board: another board's record that lists it refuses, as agent_add does
         if clash:
             raise VerbError(409, clash)
         if not pr.agent_is_front(ag[o]):

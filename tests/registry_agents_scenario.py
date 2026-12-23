@@ -2,7 +2,8 @@
 Only a THROWAWAY Postgres cluster: initdb in a scratch folder, a unix socket in that folder and no TCP, stopped and removed when the suite ends. No other cluster is ever connected to.
 
 Covers: a dry run below 0005 lists the rows and writes nothing, and --apply is refused there; migration 0005 and its checks (a board `boards` does not hold, a name that differs only in case, a padded name, a project that is no id);
-a dry run, --apply and a second dry run with nothing left to do and no changed cell; an archived project's agents get no row; a moved, a renamed and a removed agent are updated, inserted and deleted, a row of a board that was not read is left;
+a dry run, --apply and a second dry run with nothing left to do and no changed cell;
+migration 0006: every project gets a board, an agent on another board's project is refused by the database and by agent-add, a project in two records is left and refused; an archived project's agents get no row; a moved, a renamed and a removed agent are updated, inserted and deleted, a row of a board that was not read is left;
 --apply is refused, with nothing written, for a board with no `boards` row, a name on two boards, an agent on two projects, a record that cannot be read and a run under another board's config; the registry writer works beside the table.
 A publish of the roster reads the table: the roster and roles take board and project from it, a difference or a failed read is one line, and the record answers without a usable copy.
 A project-less agent: --add and --remove write and delete its row, a record save and the backfill keep it, and the next publish lists it. The reader writes a difference once across a failed read, starts once for publishes at once,
@@ -195,8 +196,42 @@ try:
     rc, out, err = run()
     check("a second dry run has nothing to do", rc == 0 and "insert 0, update 0, delete 0, changed cells 0, refusals 0" in out, (rc, out, err))
 
+    # ---------------------------------------------------------------- 0006: every project has a board
+    def projects_rows(): return sql("SELECT id, board FROM projects ORDER BY id")
+    def schema(): return sql("SELECT schema_version FROM registry_state")[0][0]
+    with admin("registry") as c:
+        c.execute("INSERT INTO agents (name, board, project) VALUES ('split', 'elsewhere', %s)", (ALPHA,))
+    prov = provision("--through", "6")
+    check("0006 fails as a whole when one project has agents on two boards", prov.returncode != 0 and schema() == 5 and sql("SELECT to_regclass('public.projects') IS NULL") == [(True,)], (prov.stdout, prov.stderr[-300:]))
+    with admin("registry") as c:
+        c.execute("DELETE FROM agents WHERE name = 'split'")
+    prov = provision("--through", "6")
+    check("0006 applies and gives each project with an agent its board", prov.returncode == 0 and schema() == 6 and projects_rows() == [(ALPHA, "main"), (BETA, "main"), (DEV, "dev")], (prov.stderr[-300:], projects_rows()))
+    check("an agent on a project of another board is refused", isinstance(refused(ins + f"('a', 'dev', '{ALPHA}')"), psycopg.errors.ForeignKeyViolation))
+    check("and an update to one", isinstance(refused(f"UPDATE agents SET board = 'dev' WHERE name = 'alpha-main'"), psycopg.errors.ForeignKeyViolation))
+    check("a project that is on no board is refused", isinstance(refused(ins + f"('a', 'main', '{EXTRA}')"), psycopg.errors.ForeignKeyViolation))
+    check("a project is on one board", isinstance(refused(f"INSERT INTO projects (id, board) VALUES ('{ALPHA}', 'dev')"), psycopg.errors.UniqueViolation))
+    check("an agent on its own board's project, or on none, passes", refused(ins + f"('a', 'main', '{ALPHA}'), ('b', 'dev', NULL)") is None)
+    rc, out, err = run()
+    check("the dry run lists the project that has no row, an archived one", rc == 0 and f"project {GONE}: main" in out and "projects to write 1, to drop 0" in out and len(projects_rows()) == 3, (rc, out, err))
+    rc, out, err = run("--apply")
+    every = [(ALPHA, "main"), (BETA, "main"), (GONE, "main"), (DEV, "dev")]
+    check("--apply gives every project its board", rc == 0 and projects_rows() == every and rows() == FIRST, (rc, out, err, projects_rows()))
+    rc, _took, err = save(CONFIG, {**HOME_RECORD, EXTRA: project({})})
+    check("a save gives a new project its board", rc == 0 and said(err) == [] and (EXTRA, "main") in projects_rows(), (rc, err, projects_rows()))
+    rc, _took, err = save(CONFIG, HOME_RECORD)
+    check("and a project that leaves the record loses its row", rc == 0 and said(err) == [] and projects_rows() == every, (rc, err, projects_rows()))
+    rc, _took, err = save(CONFIG, {**HOME_RECORD, DEV: project({"wrong-board": {}})})
+    check("a save that lists another board's project leaves it and its agent, and says so", rc == 0 and len(said(err)) == 1 and f"project {DEV} is on board dev" in said(err)[0]
+          and rows() == FIRST and projects_rows() == every, (rc, err, rows()))
+    record(HOME_STORE, {**HOME_RECORD, DEV: project({})})
+    rc, out, err = run("--apply")
+    check("and the backfill refuses a project in two records", rc == 1 and f"a project on two boards: {DEV} on dev, main" in out and projects_rows() == every, (rc, out, err))
+    save(CONFIG, HOME_RECORD)
+
     # ---------------------------------------------------------------- the records change
     with admin("registry") as c:
+        c.execute("INSERT INTO projects (id, board) VALUES (%s, 'elsewhere')", (EXTRA,))
         c.execute("INSERT INTO agents (name, board, project) VALUES ('far-main', 'elsewhere', %s)", (EXTRA,))
     moved = json.loads(json.dumps(HOME_RECORD))
     moved[BETA]["agents"] = {"Alpha-Builder": {"role": "builder"}}
@@ -328,6 +363,13 @@ try:
     # one naming rule: the backfill and a record save give a board the same name, where it is not its folder's too
     named.write_text(plain + '\n[behind_frontdoor]\nboard_name = "elsewhere"\n', encoding="utf-8")
     record(HOME_STORE, HOME_RECORD); record(dev_store, DEV_RECORD)
+    before = rows()
+    rc, out, err = run("--apply")
+    check("a project is not moved while a row of an unread board is on it", rc != 0 and f"a project on two boards: {DEV} on dev, elsewhere" in out + err and rows() == before, (rc, out, err, rows()))
+    named.write_text(plain, encoding="utf-8")
+    save(named, with_agents(DEV_RECORD, DEV, {**DEV_RECORD[DEV]["agents"], "Shared-One": {}}))
+    save(named, DEV_RECORD)
+    named.write_text(plain + '\n[behind_frontdoor]\nboard_name = "elsewhere"\n', encoding="utf-8")
     rc, out, err = run("--apply")
     check("the backfill names a board by its board_name", rc == 0 and row("dev-main") == [("dev-main", "elsewhere", DEV)], (rc, out, err, rows()))
     named.write_text(plain, encoding="utf-8")
@@ -457,7 +499,7 @@ try:
     ros, roles = built()
     check("a recorded agent whose row is lost keeps the record's answer in both", ros.get("beta-helper") == [BETA] and roles.get("beta-helper") == keys["beta-helper"], (ros, roles))
     with admin("registry") as c:
-        c.execute("INSERT INTO agents (name, board, project) VALUES ('beta-helper', 'elsewhere', %s)", (ALPHA,))
+        c.execute("INSERT INTO agents (name, board, project) VALUES ('beta-helper', 'elsewhere', NULL)")
     publish(CONFIG, 1)
     ros, roles = built()
     check("an agent the table places on another board is not on this one", "beta-helper" not in ros and "beta-helper" not in roles, (ros, roles))
@@ -515,6 +557,20 @@ try:
     rc, out, err = run("--remove", "loose-one", "--apply")
     lines, got, listed = publish(CONFIG, 3)
     check("--remove deletes the row and the publish after a read drops the agent", rc == 0 and loose_row not in rows() and listed == mine, (rc, err, lines, listed))
+
+    run("--add", "loose-two", "--board", "dev", "--apply")
+    publish(CONFIG, 1)
+    def list_on_beta(name):
+        return subprocess.run([sys.executable, "-m", "stackshot.tools.project", "--board", str(CONFIG), "--json", "agent-add", BETA, name, "--back", "--mandate", "helps"], capture_output=True, text=True, cwd=STACK,
+                              env={**ENV, "STACKSHOT_CONFIG": str(CONFIG), "PYTHONPATH": STACK}, timeout=300, stdin=subprocess.DEVNULL)
+    done = list_on_beta("Loose-Two")
+    check("agent-add refuses an agent that another board holds with no project", done.returncode != 0 and "an agent of the board dev with no project" in done.stdout + done.stderr
+          and "Loose-Two" not in stored(HOME_STORE)[BETA]["agents"], (done.returncode, done.stdout, done.stderr))
+    run("--remove", "loose-two", "--apply")
+    publish(CONFIG, 1)
+    done = list_on_beta("Loose-Two")
+    check("and lists it once that row is gone", done.returncode == 0 and ("Loose-Two", "main", BETA) in rows(), (done.returncode, done.stdout, done.stderr, rows()))
+    save(CONFIG, HOME_RECORD)
 
     # ---------------------------------------------------------------- the reader's four faults, one process each
     READER = """import json, os, pathlib, socket, sys, threading, time
@@ -600,10 +656,15 @@ print(pass_(empty), pass_(empty))
 
     # ---------------------------------------------------------------- the documented way back
     part = (pathlib.Path(STACK) / "docs/front-door/130-the-registry-database.md").read_text(encoding="utf-8")
-    block = part.split("**The agents table.**", 1)[1].split("**Writing.**", 1)[0]
-    back = block.split("```sql\n", 1)[1].split("```", 1)[0] if "```sql\n" in block else "SELECT 1"
+    def documented(head):
+        block = part.split(head, 1)[1].split("**Writing.**", 1)[0]
+        return block.split("```sql\n", 1)[1].split("```", 1)[0] if "```sql\n" in block else "SELECT 1"
     with as_registry() as c:
-        c.execute(back)
+        c.execute(documented("**The projects table.**"))
+    check("the documented SQL takes the database back to schema 5", sql("SELECT to_regclass('public.projects') IS NULL, schema_version FROM registry_state") == [(True, 5)]
+          and sql("SELECT count(*) FROM schema_migrations WHERE version = 6") == [(0,)])
+    with as_registry() as c:
+        c.execute(documented("**The agents table.**"))
     check("the documented SQL takes the database back to schema 4", sql("SELECT to_regclass('public.agents') IS NULL, schema_version FROM registry_state") == [(True, 4)]
           and sql("SELECT count(*) FROM schema_migrations WHERE version = 5") == [(0,)])
     prov = provision("--through", "5")
