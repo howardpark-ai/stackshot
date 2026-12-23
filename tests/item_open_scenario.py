@@ -462,7 +462,7 @@ ns1 = len(items())
 for name, kw, needle in (("no marker", dict(marker=""), "marker is required"), ("a marker with no kind", dict(marker="alpha"), "marker ="), ("a marker with a space", dict(marker="a:b c"), "marker ="), ("a marker that is not text", dict(marker=7), "marker is text"),
                          ("no project", dict(project=""), "project is required"), ("no subject", dict(subject=""), "subject is required"),
                          ("no step", dict(step=""), "step is required"), ("no mover", dict(mover=""), "mover is required"), ("no then", dict(then=""), "then is required"),
-                         ("a mover that is an agent", dict(mover="home-sparrow-builder"), "mover is Oliver"), ("a then that is not listed", dict(then="no-such-agent"), "not an agent listed"),
+                         ("a mover that is an agent other than the lead", dict(mover="home-sparrow-notes"), "mover is Oliver"), ("a then that is not listed", dict(then="no-such-agent"), "not an agent listed"),
                          ("a then of another project", dict(then="heron-engineer"), "not an agent listed"), ("a step with a line break", dict(step="a\nb"), "one line"), ("a step that is only his name", dict(step="Oliver: "), "step is empty"),
                          ("a subject with a line break", dict(subject="a\nb"), "one line"), ("a subject that is only a prefix", dict(subject="[work] "), "only a tag"),
                          ("a sender with a space", dict(sender="a b"), "sender ="), ("a sender that is the person", dict(sender="Oliver"), "Only the board writes as"),
@@ -556,6 +556,36 @@ from stackshot.model.field_gates import _close_reason_max
 def steps_of(gid): return [(named_line(x["text"]), x["status"]) for x in _steps_mod.view(item(gid)["metadata"])]
 def add_step(gid, who, text): _update_svc._update(_model_ids._norm_id(gid), next=f"{who}: {text}", sender=who)
 def mark(gid, who, text): _update_svc._update(_model_ids._norm_id(gid), done=[text], sender=who)
+
+# an approval request goes to the project's lead, who reads the document and then asks him. The caller's step and lines have the shape a watch of approval mail sends (the real shape, names and amounts left out)
+READ = "Read the approval request and ask Oliver to approve it, with amount, payee and a recommendation"
+APPR = dict(marker="mail_approval:alpha-1", mover="home-sparrow-builder", subject="Decide the approval request from the expense system", step=READ,
+            description=["- An approval request waits in the expense system", "- Mail subject: [Approval request] Expense report"], sender="mail-watch")
+def approval(action="open", **kw): return isy(action, **{**APPR, **kw})
+ns2 = len(items()); settle(); pushed.clear()
+st, a1 = approval(); settle()
+am = item(a1["item"])["metadata"] if st == 200 else {}
+check("item-sync open with the lead as mover: opened, the lead is the mover and is in needs, no then, nothing asks him", st == 200 and a1["action"] == "opened" and a1["mover"] == "home-sparrow-builder" and a1["then"] == "" and len(items()) == ns2 + 1
+      and [sr._session_label(x) for x in am.get("needs") or []] == ["home-sparrow-builder"] and am.get("state") != "your-step" and not am.get("step"), (st, a1, am))
+check("…the step is the lead's, and the lead alone is told, once", st == 200 and [named_line(x["text"]) for x in _steps_mod.view(am)] == [f"home-sparrow-builder: {READ}"] and len(pushed) == 1 and pushed[0][0] in ("home-sparrow-builder", S["build"]), (st, pushed))
+if st == 200:
+    st, a2 = approval(step="Read it again", description=["- Still waiting"])
+    check("…a repeat open rewrites the description and sets no step", st == 200 and a2["action"] == "refreshed" and [named_line(x["text"]) for x in _steps_mod.view(item(a1["item"])["metadata"])] == [f"home-sparrow-builder: {READ}"] and "- Still waiting" in item(a1["item"])["description"], (st, a2))
+    st, a3 = approval(mover="Oliver")
+    check("…a repeat open that names him gives him no step on the lead's item", st == 200 and a3["mover"] == "home-sparrow-builder" and not item(a1["item"])["metadata"].get("step") and len(_steps_mod.view(item(a1["item"])["metadata"])) == 1, (st, a3))
+    st, a4 = approval("close", mover=None, subject=None, step=None, description=None, project=None, then=None)
+    check("…a close while only the route's step is open drops it and completes the item", st == 200 and a4["action"] == "closed" and item(a1["item"])["status"] == "completed" and [x["status"] for x in _steps_mod.view(item(a1["item"])["metadata"], True)] == ["dropped"], (st, a4))
+    st, a5 = approval(marker="mail_approval:alpha-2", step=f"home-sparrow-builder: {READ}")
+    add_step(a5["item"], "home-sparrow-notes", "file the receipt")
+    st, a6 = approval("close", marker="mail_approval:alpha-2", mover=None, subject=None, step=None, description=None, project=None, then=None)
+    check("…a step that opens with the lead's name is not doubled, and another writer's open step still leaves the item open", st == 200 and a6["action"] == "left-open" and steps_of(a5["item"]) == [(f"home-sparrow-builder: {READ}", "open"), ("home-sparrow-notes: file the receipt", "open")], (st, a6, steps_of(a5["item"])))
+    mark(a5["item"], "home-sparrow-notes", "home-sparrow-notes: file the receipt"); approval("close", marker="mail_approval:alpha-2", mover=None, subject=None, step=None, description=None, project=None, then=None)
+    # an item already open on him takes no step from a later call for the lead
+    st, h1 = isy("open", marker="mail_approval:alpha-3")
+    st, h2 = isy("open", marker="mail_approval:alpha-3", mover="home-sparrow-builder", step=READ)
+    check("a repeat open for the lead on an item open on him leaves his step as it was", st == 200 and h2["mover"] == "Oliver" and len(_steps_mod.view(item(h1["item"])["metadata"])) == 1, (st, h2)); isy("close", marker="mail_approval:alpha-3")
+    settle()
+
 
 # a close never settles another writer's step: nothing is ticked, the item stays open, the answer says so in one line (the board lets only his answer tick his step, so a script leaves it be)
 st, o8 = isy("open", marker="plugin_sync:others"); g8 = o8["item"]; pushed.clear()
