@@ -121,5 +121,47 @@ finally:
 check("one draw reads the scoped agents once", (first, again) == (1, 0), (first, again))
 check("a registry written in the middle of a pass is read again, and the next draw reads it too", (written, next_draw) == (1, 1), (written, next_draw))
 
+
+# what a pass keeps of the registry is read after the files' stamps are taken, and a read that failed is not kept
+def scoped_page(name):
+    (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/zed": {"agents": {name: "Fixes one thing (scoped to one item)."}}}}))
+
+
+def scoped_seen(stand_in):
+    """The scoped agents a pass holds after three projects' builder were asked for twice, anchors.registry replaced by `stand_in(the real one)` for the first time."""
+    found, real_scoped, real = [], _anc.scoped_agents, _anc.registry
+    _anc.scoped_agents = lambda reg: found.append(real_scoped(reg)) or found[-1]
+    try:
+        with one_read():
+            _anc.registry = stand_in(real)
+            try: builders()
+            finally: _anc.registry = real
+            builders()
+    finally:
+        _anc.scoped_agents = real_scoped
+    return found[-1]
+
+
+def written_after_first_read(real):
+    done = []
+
+    def read():
+        got = real()
+        if not done: done.append(scoped_page("late-scoped"))
+        return got
+    return read
+
+
+def failing(_real):
+    return lambda: {}          # what registry() gives for a read that failed
+
+
+scoped_page("early-scoped")
+kept = scoped_seen(written_after_first_read)
+check("a registry written between a pass's read and its stamp is read again", kept == {"late-scoped"}, kept)
+scoped_page("read-scoped")
+kept = scoped_seen(failing)
+check("a failed registry read is not kept for the pass", kept == {"read-scoped"}, kept)
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

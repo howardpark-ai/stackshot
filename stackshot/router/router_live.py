@@ -226,7 +226,7 @@ def builder(project: str, reg: dict[str, dict[str, Any]] | None = None) -> str:
         if reg is not None:
             return _builder_in(project, reg)
         pages = _anc.registry()
-        surface = _anc.of_live_registry("router.surface_names", _router.surface_names, pages)
+        surface = _anc.of_live_registry("router.surface_names", _router.surface_names)
         def gone(n: str) -> bool:
             return _router.agent_gone(n, surface)
         def worded() -> list[str]:

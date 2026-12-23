@@ -1084,10 +1084,23 @@ def _held_here(key: str, hub: str) -> bool:
         return True
 
 
-def of_live_registry(name: str, work: Callable[[dict[str, dict[str, Any]]], Any], reg: dict[str, dict[str, Any]]) -> Any:
-    """`work(reg)` for the live registry `reg` (registry()), which reads every page of it: worked out once per pass (core/passmemo.py: a draw, a tick) while the two files registry() reads are as they were.
-    The value is shared by the pass: a caller that changes it copies it first."""
-    return _pm.once(name, lambda: work(reg), stamp=lambda: (str(REGISTRY), _fc.stamp(REGISTRY), _fc.stamp(_pr.record_path())))
+class _Unread(Exception):
+    """registry() could not read: raised out of a pass memo's build, so that the memo keeps nothing."""
+
+
+def of_live_registry(name: str, work: Callable[[dict[str, dict[str, Any]]], Any]) -> Any:
+    """`work(registry())`, which reads every page of the registry: worked out once per pass (core/passmemo.py: a draw, a tick) while the two files registry() reads are as they were. The registry is read
+    after the files' stamps are taken, so a write in between is read again by the next call, and a read that failed gives `work({})` and is not kept. The value is shared by the pass: a caller that
+    changes it copies it first."""
+    def build() -> Any:
+        reg = registry()
+        if not isinstance(reg, LiveRegistry):      # registry() gives a plain {} for a read that failed
+            raise _Unread
+        return work(reg)
+    try:
+        return _pm.once(name, build, stamp=lambda: (str(REGISTRY), _fc.stamp(REGISTRY), _fc.stamp(_pr.record_path())))
+    except _Unread:
+        return work({})
 
 
 def _role_holder(project: str, role: str, worded: Callable[[], list[str]], reader: str, gone: Callable[[str], bool] | None = None, retired_too: bool = False) -> list[str]:
@@ -1103,7 +1116,7 @@ def _role_holder(project: str, role: str, worded: Callable[[], list[str]], reade
     hub = hub_of(key, reg)
     if not _held_here(key, hub):
         return []
-    scoped = of_live_registry("anchors.scoped_agents", scoped_agents, reg)
+    scoped = of_live_registry("anchors.scoped_agents", scoped_agents)
     def usable(n: str) -> bool:
         return n not in scoped and not (gone and gone(n)) and (retired_too or not _sr.retired(n)) and (session_roles().get(n) or {}).get("role") != "front"
     got = _roster_read.role_of(key, role, reader, usable=usable, load=_roster, then=hub if hub != key else "")
