@@ -593,6 +593,7 @@ with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=F
         ("routes/memo_files.py", "register"): "the route table", ("routes/answer_frame.py", "register"): "the route table",
         ("app.py", ""): "_UI_WRITES: the path as the routes see it (the prefix is off)",
         ("ui/fragment.py", ""): "PAGES: the routes of the fragment pages as the route list gives them, under the board's own mount (the shell puts the prefix in front)",
+        ("routes/sessions_proxy.py", ""): "_ITEM: a pattern of the addresses to frame, matched with the prefix taken off (_framed, _HELD) or behind an optional board name (_framed_at)",
         ("legacy_redirect.py", "refused"): "reads the old root item address, to leave it unmoved: the one 404",
         ("auth/render_cookie.py", ""): "PAGE_VIEWS: matched against the path with the board's prefix taken off first (is_page_view)",
     }
