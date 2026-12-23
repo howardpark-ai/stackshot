@@ -17,7 +17,7 @@ import html as _html, json, logging, os, pathlib, re, shutil, subprocess, sys, t
 from urllib.parse import quote, urlsplit
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch
+import _page_files, _scratch
 tmp = _scratch.mkdtemp(prefix="boardtest-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 EMAIL = "user@example.org"
@@ -133,7 +133,7 @@ def addresses(h):
         out += [m.group(2) for m in re.finditer(r"""(?:fetch|open|assign|replace)\(\s*(["'`])([^"'`]+)\1""", s) if m.group(2) not in ("GET", "POST")]      # xhr.open("POST", url): the method is no address (the attachment module's upload)
         out += [m.group(2) for m in re.finditer(r"""location(?:\.href)?\s*=\s*(["'`])([^"'`]+)\1""", s)]
     return out
-with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
+with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD)) as c:
     def get(path, cookie=COOKIE, headers=None):
         c.cookies.clear()
         if cookie: c.cookies.set(_signin._UI_COOKIE, cookie)

@@ -38,7 +38,7 @@ Part 2, the order of the sections (panel_order):
 import datetime, json, logging, os, pathlib, re, shutil, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch
+import _page_files, _scratch
 tmp = _scratch.mkdtemp(prefix="ppref-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 MINA, NOOR = "mina@example.org", "noor@example.org"
@@ -201,7 +201,7 @@ def part_open():
     def same_but_panel(a, b):
         """a (drawn open) and b (drawn closed) are the same page apart from the body tag and the button."""
         return norm(r2.apply_panel_open(a, False)) == norm(b)
-    with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
+    with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD)) as c:
         def get(path, who=MINA):
             c.cookies.clear()
             if who: c.cookies.set(_signin._UI_COOKIE, COOKIE[who])
@@ -515,7 +515,7 @@ def part_order():
         """The page with the sections taken out, in a fixed order: what must not change when only the order does."""
         secs = {m.group(1): m.group(0) for m in r2._PSEC_RX.finditer(h)}
         return r2._PSEC_RX.sub("", h), secs
-    with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
+    with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD)) as c:
         def get(path, who=MINA):
             c.cookies.clear()
             if who: c.cookies.set(_signin._UI_COOKIE, COOKIE[who])

@@ -18,7 +18,7 @@ Covers:
 import asyncio, json, logging, os, pathlib, re, socket, subprocess, sys, threading, time, types
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _page_files, _scratch, _instance
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="all-boards-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.invalid"
@@ -314,7 +314,7 @@ def actions(markup):
 
 
 try:
-    with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
+    with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=False)) as c:
         def req(path, who=None, **kw):
             c.cookies.clear()
             if who: c.cookies.set(_signin._UI_COOKIE, COOKIE[who])
@@ -961,7 +961,7 @@ try:
         class _NoAuth:
             async def verify_token(self, token): return None
         class _Mcp: auth = _NoAuth()
-        with TestClient(Starlette(routes=[Route(P, _dh.make(_Mcp()))])) as c2:
+        with _page_files.whole(TestClient(Starlette(routes=[Route(P, _dh.make(_Mcp()))]))) as c2:
             r = c2.get(P, headers=sign("ada"))
             check("the board's route with a sign-in on: no bearer is 401 invalid_token and holds nothing of the board", r.status_code == 401 and r.json() == {"error": "invalid_token"} and "decision" not in r.text, r.text[:200])
             r = c2.get(P, headers={**sign("ada"), "Authorization": "Bearer not-a-token"})
@@ -973,7 +973,7 @@ try:
         for n in STAND: HITS[n].clear()
         _ui.PREFIX = "/main"      # this server's board named: its page is /main (and /main/), as in production
         try:
-            with TestClient(_webapp.BoardAddress(app, "/main"), base_url=BOARD, raise_server_exceptions=False) as pc:
+            with _page_files.whole(TestClient(_webapp.BoardAddress(app, "/main"), base_url=BOARD, raise_server_exceptions=False)) as pc:
                 def preq(path, who=None, **kw):
                     pc.cookies.clear()
                     if who: pc.cookies.set(_signin._UI_COOKIE, COOKIE[who])

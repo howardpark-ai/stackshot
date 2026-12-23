@@ -14,7 +14,7 @@ byte-for-byte what the fixture left, and the state directory was never made.
 import asyncio, atexit, hashlib, http.client, json, logging, os, pathlib, re, socket, subprocess, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _page_files, _scratch, _instance
 BOARD = "https://board.example.org"
 
 if len(sys.argv) > 2 and sys.argv[1] == "--normal-child":
@@ -30,7 +30,7 @@ if len(sys.argv) > 2 and sys.argv[1] == "--normal-child":
     for r in app.routes:
         if hasattr(getattr(r, "endpoint", None), "__wrapped__"): routes.setdefault(r.path, set()).update(r.methods)
     out = {"ro": readonly.is_read_only(), "hooked": readonly_backstop._HOOKED, "routes": {k: sorted(v) for k, v in routes.items()}}
-    with TestClient(app, base_url=BOARD) as c:
+    with _page_files.whole(TestClient(app, base_url=BOARD)) as c:
         h = c.get("/")
         out["home"] = [h.status_code, h.text]
         hz = c.get("/healthz"); out["healthz"] = hz.text
@@ -199,7 +199,7 @@ check("_start_background starts nothing: no name returned, no thread more", star
 from starlette.testclient import TestClient
 app = server.mcp.http_app()
 post_routes = sorted({(r.path, tuple(sorted(r.methods))) for r in app.routes if hasattr(r, "methods") and hasattr(getattr(r, "endpoint", None), "__wrapped__")})
-with TestClient(app, base_url=BOARD) as c:
+with _page_files.whole(TestClient(app, base_url=BOARD)) as c:
     home = c.get("/")
     check("the home page is served from the copy, in memory (no <state>/site file), with the banner", home.status_code == 200 and "ro-banner" in home.text
           and "Read-only standby copy" in home.text and "data as of" in home.text and "standby test item" in home.text, (home.status_code, home.text[:200]))
@@ -253,7 +253,7 @@ with TestClient(app, base_url=BOARD) as c:
     seen_req, seen_arr = _Sink(), _Sink()
     check("the standby's served app is not the request-log wrapper", not isinstance(app, _wr.RequestLogMiddleware), type(app))
     wrapper = _wr.RequestLogMiddleware(server.mcp.http_app(), requests=seen_req, arrivals=seen_arr)
-    with TestClient(wrapper, base_url=BOARD) as wc:
+    with TestClient(wrapper, base_url=BOARD) as wc:      # not _page_files.whole: its file requests would be lines of this log
         got = wc.get("/items/a1", headers={"User-Agent": "Mozilla/5.0", "Referer": BOARD + "/"}).status_code
         for _ in range(100):                                    # the arrival line, if any, is written on a thread: wait until none is pending
             if wrapper._pending == 0: break
@@ -339,7 +339,7 @@ final = tree(*ROOTS)
 check("at the very end every directory of the instance is what the fixture left", final == before and not (T / "state").exists(), [k for k in final if final[k] != before.get(k)][:5])
 # ---- 6. the live instance (switch off) is as it was (last: the live instance may make its own directories)
 readonly._reload_for_test(False)
-with TestClient(app, base_url=BOARD) as c:
+with _page_files.whole(TestClient(app, base_url=BOARD)) as c:
     hz = c.get("/healthz")
     check("normal mode: /healthz is plain `ok` (no read-only line)", hz.status_code == 200 and hz.text.splitlines()[0] == "ok" and "read-only" not in hz.text, hz.text)
     hj = c.get("/healthz?format=json").json()
@@ -362,7 +362,7 @@ write_toml("stackshot.toml", root=str(N))
 src = pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8")
 declared = {}
 signin_src = pathlib.Path(STACK, "stackshot/web/auth/signin.py").read_text(encoding="utf-8")      # the sign-in's three routes are registered there, by signin.register(mcp)
-routes_src = "\n".join(f.read_text(encoding="utf-8") for f in sorted(pathlib.Path(STACK, "stackshot/web/routes").glob("*.py")))      # the rest of the routes are registered by the modules of web/routes/, each by its register(mcp)
+routes_src = "\n".join(f.read_text(encoding="utf-8") for f in sorted(pathlib.Path(STACK, "stackshot/web/routes").glob("*.py")) + [pathlib.Path(STACK, "stackshot/web/page_assets.py")])      # the rest of the routes are registered by the modules of web/routes/, each by its register(mcp)
 for path, m in re.findall(r'(?m)^@mcp\.custom_route\("([^"]+)",\s*methods=(\[[^\]]*\]|\w+)\)', src) + re.findall(r'(?m)^    mcp\.custom_route\("([^"]+)",\s*methods=(\[[^\]]*\]|\w+)\)\(', signin_src + "\n" + routes_src):
     if not m.startswith("["):
         m = re.search(rf'(?m)^{m} = (\[.*\])\s*$', src + "\n" + routes_src).group(1)

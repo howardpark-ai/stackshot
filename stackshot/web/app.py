@@ -45,6 +45,7 @@ from stackshot.web.routes import memo_files as _routes_memo_files
 from stackshot.web.routes import door_home as _routes_door_home, door_owns as _routes_door_owns, door_verify as _routes_door_verify
 from stackshot.web.routes import search_json as _routes_search_json
 from stackshot.web import page_notes as _page_notes
+from stackshot.web import page_assets as _page_assets
 from stackshot.web.routes import join as _routes_join
 from stackshot.web.routes import github_hook as _routes_github_hook
 from stackshot.web.routes import my_boards as _routes_my_boards
@@ -238,7 +239,7 @@ def _custom_route_ro(path, methods, **kw):
                         resp = await fn(request)
                 finally:
                     _i18n.reset_current(tok)
-                resp = _gzipped(request, _app_root.finish(_ui_renewed(request, _android_links(request, _board_menu(request, _panel_ordered(request, _fragment(request, resp))))), request, grant, cookie))
+                resp = _gzipped(request, _page_assets.externalize(request, _app_root.finish(_ui_renewed(request, _android_links(request, _board_menu(request, _panel_ordered(request, _fragment(request, resp))))), request, grant, cookie)))
                 if request.method == "POST" and path.startswith(_UI_WRITES) and not path.startswith(_UI_WRITES_KEEP_HOME) and not path.endswith("/send-report"):      # a write from a page of the board: the home is drawn again on its next read
                     _board_home_drop()
                 return resp
@@ -252,7 +253,7 @@ def _custom_route_ro(path, methods, **kw):
                     resp = await fn(request)
             finally:
                 _i18n.reset_current(tok)
-            return _gzipped(request, _ui_renewed(request, _ro_with_banner(_android_links(request, _board_menu(request, _panel_ordered(request, _fragment(request, resp)))))))
+            return _gzipped(request, _page_assets.externalize(request, _ui_renewed(request, _ro_with_banner(_android_links(request, _board_menu(request, _panel_ordered(request, _fragment(request, resp))))))))
         deco(guarded)
         return fn
     return wrap
@@ -589,6 +590,7 @@ def build(
     _routes_push_redirects.register(mcp)      # `GET /chat` and `GET /s/<name>`: a push url's two addresses, redirected into /sessions/ (web/routes/push_redirects.py); before the catch-all
     _routes_answer_frame.register(mcp)      # before the catch-all of board_pages, which answers the address for a person with no origin set
     _routes_canvas.register(mcp)      # before the catch-all too
+    _page_assets.register(mcp)      # `GET /static/<hash>.js|css`, the pages' scripts and styles (web/page_assets.py); before the catch-all too
     _routes_app_links.register(mcp)      # `GET /.well-known/assetlinks.json`: Android's App Links check, no sign-in (web/routes/app_links.py); before the catch-all too
     _routes_brief.register(mcp, contact_label=contact_label)      # /items/<key>/brief, before the catch-all too
     _routes_board_pages.register(mcp, contact_label=contact_label)

@@ -21,7 +21,7 @@ Covers:
     tests/run-suite signin_cookies         -> exit 0 / 1"""
     import base64, contextlib, io, json, logging, os, pathlib, re, stat, subprocess, sys
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _page_files, _scratch, _instance
     sys.path.insert(0, STACK)      # (no logging.disable: the check reads the access log's INFO lines)
     fails = []; ran = []
     def check(name, cond, got=None):
@@ -113,7 +113,7 @@ Covers:
 
     HDR = {"Cookie": f"stackshot_ui={value}"}
     app = server.mcp.http_app()
-    with TestClient(app) as c:
+    with _page_files.whole(TestClient(app)) as c:
         # ============================================================= 2. what it serves
         for path in ("/", "/index.html", "/favicon.svg", "/items/a1", "/canvas/1", "/boards", "/open", "/runners"):
             r = c.get(path, headers={**HDR, **NAV}, follow_redirects=False)
@@ -258,7 +258,7 @@ Covers:
     from urllib.parse import parse_qs, urlparse
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _page_files, _scratch, _instance
     tmp = _scratch.mkdtemp(prefix="uisessiontest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("fleet_names", f"{tmp}/names.tsv"),
@@ -307,7 +307,7 @@ Covers:
         return json.loads(_signin._ui_unsign(ls[0].split(";")[0].split("=", 1)[1].strip('"')))["exp"] if ls else None
 
     app = server.mcp.http_app()
-    with TestClient(app) as c:
+    with _page_files.whole(TestClient(app)) as c:
         # ============================================================= 1. a visit renews the session
         check("the session is 30 days by default (the test reads the setting, not a number)", DAYS == 30, DAYS)
         old = cookie(exp=T0 + 20 * DAY)                      # signed in 10 days ago

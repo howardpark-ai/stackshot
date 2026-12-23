@@ -20,7 +20,7 @@ Covers:
 import json, logging, os, pathlib, re, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _page_files, _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="landedtest-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 EMAIL = "oliver@example.org"
@@ -380,7 +380,7 @@ check("(cleanup of the mixed-scope fixtures) the page is back to the six lines: 
 # ---- 5. clear: opening the page clears nothing; Clear; Clear all
 COOKIE = _signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600}))
 SAME = {"Origin": BOARD}
-with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
+with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD)) as c:
     def get(path, cookie=COOKIE):
         c.cookies.clear()
         if cookie: c.cookies.set(_signin._UI_COOKIE, cookie)

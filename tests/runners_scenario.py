@@ -20,7 +20,7 @@ a button machine without being in the fleet's names, and a box in neither is ref
     tests/run-suite runners        → exit 0 / 1"""
 import base64, datetime as dt, http.client, json, os, re, sys, pathlib, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _page_files, _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="runnerstest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
@@ -377,7 +377,7 @@ from stackshot.web.ui import render as ui_render
 from starlette.testclient import TestClient
 fresh(); setfiles(mode="on\n", hold="", gate="")
 SSH_OUT.update({"box-b": wsl("off"), "box-c": wsl("on", "salamander")})
-with TestClient(server.mcp.http_app()) as c:
+with _page_files.whole(TestClient(server.mcp.http_app())) as c:
     r = get_settled(c, "/runners")
     check("GET /runners: 200 HTML, not cached", r.status_code == 200 and r.headers["content-type"].startswith("text/html") and r.headers.get("cache-control") == "no-store", (r.status_code, r.headers))
     h = r.text
@@ -460,7 +460,7 @@ try:
     check("the page: each row lists the right number of runners (3, 2, 3, 1)", rows_of(html) == want, rows_of(html))
     check("the page: box-b-salamander-3 is in the box-b row and not in the box-a row", "box-b-salamander-3</b>" in row(html, "box-b") and "box-b-salamander-3</b>" not in row(html, "box-a"))
     check("the page counts them: 9 runners", tcard(html, "Runners") == 9, html[:600])
-    with TestClient(server.mcp.http_app()) as c:
+    with _page_files.whole(TestClient(server.mcp.http_app())) as c:
         R.reset(); CALLS.clear()
         d = get_settled(c, "/runners.json").json()
         counts = {}
@@ -503,7 +503,7 @@ class Hostile:                                       # GitHub's error for the se
         if "/stackshot/actions/runners" in path: raise RunnersError(EVIL)
         return fake_get(path, timeout)
 fresh(); R._get = Hostile(); setfiles(mode="on\n", hold="", gate="")
-with TestClient(server.mcp.http_app()) as c:
+with _page_files.whole(TestClient(server.mcp.http_app())) as c:
     h = get_settled(c, "/runners").text; j = c.get("/runners.json").json()
     check("hostile texts: no raw <img or onerror= tag in /runners", not evil_in(h) and "&lt;img src=x" in h, [m for m in re.findall(r".{40}<img.{40}", h)][:2])
     check("…nor in /runners.json html", not evil_in(j["html"]) and "&lt;img src=x" in j["html"], j["html"][:300])
@@ -1353,7 +1353,7 @@ try:
     _cfg.CFG["members"][0]["emails"] = [EMAIL]; _cfg.CFG["auth"]["ui_open"] = False; _signin._auth_mode = lambda: "google"
     CFGR["switch_timeout_s"] = 60
     try:
-        with TestClient(server.mcp.http_app(), base_url=BOARD12) as c:
+        with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD12)) as c:
             def post(data, headers=SAME, cookie=COOKIE):
                 c.cookies.clear()
                 if cookie: c.cookies.set(_signin._UI_COOKIE, cookie)
@@ -1438,7 +1438,7 @@ try:
             CFGR["switch_script"] = str(FAKE)
         # the board open (auth off, as in the other suites): the switch still needs a real signed-in address, as /answer does, so an anonymous viewer is refused and no button is drawn
         _cfg.CFG["auth"]["ui_open"] = True; _signin._auth_mode = lambda: "off"
-        with TestClient(server.mcp.http_app(), base_url=BOARD12) as c:
+        with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD12)) as c:
             n0 = ncalls()
             r = c.post("/runners/switch", data={"box": "box-b", "act": "off", "token": _rt_ui._runners_switch_token("", "box-b")}, headers=JSONH)
             r2 = c.post("/runners/switch", data={"box": "box-b", "act": "off", "token": _rt_ui._runners_switch_token("", "box-b")}, headers={"Origin": "https://evil.example.net"})
@@ -1586,7 +1586,7 @@ finally:
     clean_state(); R._get = fake_get; fresh()
 
 # 13f. over HTTP: /runners, /runners.json draw at once on a stale snapshot
-with TestClient(server.mcp.http_app()) as c:
+with _page_files.whole(TestClient(server.mcp.http_app())) as c:
     for path in ("/runners", "/runners.json", "/runners", "/runners.json"):
         fresh(); R._get = fake_get; R.snapshot(); R.vars_live(); CLOCK[0] = T0 + 40; R._get = slow_fake      # the router variables were read 40 s ago: the page draws them at once and reads them again behind
         R.refresh_if_due(); t0 = time.monotonic(); r = c.get(path); took_s = time.monotonic() - t0
@@ -1907,7 +1907,7 @@ def off_is_silent(label, line):
         check(f"{label}: a saved panel order still applies (five markers, in that order)", re.findall(r"<!--ps:([a-z0-9-]+)-->", moved) == order, re.findall(r"<!--ps:([a-z0-9-]+)-->", moved))
         check(f"{label}: no GitHub call, no ssh, no thread, and the saved file is left as it was", CALLS == [] and OWNER_CALLS == [] and SSH == [] and R._SERVE["thread"] is None
               and (T / "state" / R.SNAP_FILE).read_text() == json.dumps(OLD_FAULT), (CALLS, SSH))
-        with TestClient(server.mcp.http_app()) as c:
+        with _page_files.whole(TestClient(server.mcp.http_app())) as c:
             r = c.get("/runners"); j = c.get("/runners.json")
             body = r.text.split('id="rn-body"', 1)[1].split("</main>", 1)[0] if 'id="rn-body"' in r.text else ""
             check(f"{label}: GET /runners is a 200 page with the plain line, no subtitle about machines, no error", r.status_code == 200 and line in body and "GitHub Actions runners on each machine" not in r.text

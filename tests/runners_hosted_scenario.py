@@ -10,7 +10,7 @@ the page and /runners.json over HTTP in-process, on the standby copy (read-only)
     tests/run-suite runners_hosted         → exit 0 / 1"""
 import datetime as dt, json, os, re, sys, pathlib, logging, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _page_files, _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="runnershosted-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -177,7 +177,7 @@ def paths_ok(): return all(re.match(r"/(repos|orgs|organizations)/", c) for c in
 for ro in (False, True):
     fresh(); R.reset(); _ro._reload_for_test(ro)
     try:
-        with TestClient(server.mcp.http_app()) as c:
+        with _page_files.whole(TestClient(server.mcp.http_app())) as c:
             if ro:
                 r = c.get("/runners"); j = c.get("/runners.json")
                 check("the page (standby copy, read-only): refused (503), and not one GitHub call made", r.status_code == 503 and j.status_code == 503 and not CALLS, (r.status_code, j.status_code, CALLS))
