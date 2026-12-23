@@ -996,6 +996,10 @@ check('words: "at once" means immediately, so it is no wait word; a plain once s
       W_("home-front: restart it at once\nhome-front: At once, fix what the last merge broke") == ([], [])
       and W_("home-front: restart it once")[1] == ["once"] and W_("home-front: restart it once it lands")[0] and W_("home-front: look at the log once it lands")[0],
       [W_("home-front: restart it at once"), W_("home-front: At once, fix what the last merge broke")])
+from stackshot.model import work as _work      # noqa: E402
+ex_ = re.search(r'A PR past review is not "waiting for release": write "([^"]+)"', pathlib.Path(STACK, "stackshot/web/tools/text/update.md").read_text(encoding="utf-8"))
+check("words: the update tool's example work line for a reviewed PR is stored whole and reads as no wait",
+      ex_ and len(ex_.group(1)) <= _work.TEXT_MAX and mg.work_wait(ex_.group(1)) == ("", ""), ex_ and (len(ex_.group(1)), mg.work_wait(ex_.group(1))))
 check("words: an aside in parentheses is not read by the until-date and once patterns (the cancel line passes)",
       not W_("Oliver: cancel the plan before Wed Jan 14th (a cancellation keeps the service until Jan 20th)")[0] and not W_("home-front: merge it (once it lands the site updates)")[0], None)
 check("words: …but wait for / waiting on / blocked on / on hold stay precise inside parentheses", all(W_(l)[0] for l in ("home-front: ship it (waiting on Robin)", "home-front: ship it (wait for CI)", "home-front: ship it (blocked on board#5)", "home-front: ship it (on hold)")), None)
