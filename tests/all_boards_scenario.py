@@ -1180,6 +1180,24 @@ try:
         check("... and each board's own address once, not once for each row", bool(owns) and len(owns) == len(set(owns)), (len(owns), sorted(set(owns))))
         check("the board's own rows are drawn with one read of the members", in_draw == [1], in_draw)
 
+        # ---- `/` loads the store once: the Board the shared rows are drawn from draws the page around them (web/home_rows.py keep_board)
+        from stackshot.web.ui import render as _R
+        real_init, real_viewer, real_kept, made = _R.Board.__init__, _rows.viewer_of, _rows.kept_board, []
+        def counting_init(self, *a, **k):
+            made.append(k.get("open_only", False)); real_init(self, *a, **k)
+        def drawn_once():
+            made.clear(); _ab.clear(); _rows.clear()
+            return re.sub(r"data-ts=\"\d+\"|\d\d:\d\d", "T", req("/", ADA).text), len(made)
+        _R.Board.__init__, _rows.viewer_of = counting_init, lambda address: ""      # the shared page: what a board of one member draws
+        try:
+            reused, n_reused = drawn_once()
+            _rows.kept_board = lambda: None
+            again, n_again = drawn_once()
+        finally:
+            _R.Board.__init__, _rows.viewer_of, _rows.kept_board = real_init, real_viewer, real_kept
+        check("`/` builds one Board less (the header's), and the page is the same", n_again == n_reused + 1 and reused == again,
+              (n_reused, n_again, [(x, y) for x, y in zip(reused.split("<"), again.split("<")) if x != y][:3]))
+
         # ============================================================ the landing page inside the app shell (web/ui/fragment.py SHELL_SAFE)
         frag = req("/", ADA, headers={**LIST, "X-Sala-Shell": "1"}).text
         own = re.findall(r"fetch\((?:SSI_url\(\)|SSI_loc\(\)\.|location\.).*?\)\s*\.then", frag)      # each fetch of the page's own address: the live update and the brief's row refresh

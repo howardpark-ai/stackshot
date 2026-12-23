@@ -50,10 +50,10 @@ def receiver_state(v):
     """A receiver's status as (word, class): ("healthy ✓", "ok"), ("unreachable ✗", "warn") or ("error ✗", "bad")."""
     if v.get("ok"): return _t("js.rcv.ok"), "ok"
     return (_t("js.rcv.warn"), "warn") if re.search(_NET_ERR, str(v.get("error") or ""), re.I) else (_t("js.rcv.bad"), "bad")
-def load_dir(d, test=False):
-    """Every item file of a letter folder by id; a test item (metadata.test) is left out unless `test` is True, so no board list, count or page of the board reads it."""
+def load_dir(d, test=False, skip_status=""):
+    """Every item file of a letter folder by id; a test item (metadata.test) is left out unless `test` is True, so no board list, count or page of the board reads it. `skip_status`: items of that status are left out too."""
     out = {}
-    for p, t in _filecache.read_json_dir(d):     # parsed once per written file; each call gets its own dicts, which the Board writes into
+    for p, t in _filecache.read_json_dir(d, skip_status):     # parsed once per written file; each call gets its own dicts, which the Board writes into
         if not isinstance(t, dict) or "id" not in t: continue      # not a task file
         if not test and _cstore.is_test(t): continue
         t["_path"] = p; out[str(t.get("id"))] = t

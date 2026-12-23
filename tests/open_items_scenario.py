@@ -14,6 +14,7 @@ Covers, at each mount:
   * a page signed out with the header is the bare 401 at the root; the names `open` and `open-counts.json` are reserved and the old root address of the page moves under the prefix.
 
     tests/run-suite open_items -> exit 0 / 1"""
+import gc
 import asyncio, json, logging, os, pathlib, re, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
@@ -271,6 +272,21 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check(f"{label} a removed file leaves the next render", "3" not in subjects() and req(FEED).json()["total"] == total - 1)
     (T / "store/a/3.moved").rename(T / "store/a/3.json")
     check(f"{label} and is back with the file", "3" in subjects() and req(FEED).json()["total"] == total)
+
+    # ---- the feed loads the open items alone (Board open_only): the same counts, and a status change is seen
+    full, only = _render.Board(f"{tmp}/store"), _render.Board(f"{tmp}/store", open_only=True)
+    check(f"{label} a Board of the open items alone counts as the whole Board ({only.open_counts()} / {full.open_counts()})",
+          only.open_counts() == full.open_counts() and not only.done and all(r["status"] != "completed" for r in only.rows))
+    check(f"{label} the collector is on again after a load", gc.isenabled())
+    was = (T / "store/a/2.json").read_text()
+    (T / "store/a/2.json").write_text(json.dumps({**json.loads(was), "status": "completed"}))
+    check(f"{label} a closed item leaves the feed", req(FEED).json()["total"] == total - 1, req(FEED).json())
+    time.sleep(0.3)
+    req(FEED)      # the closed file is kept now: it is skipped without being unpacked, and the whole board still reads it
+    check(f"{label} and stays out once its parse is kept, while a whole load has it", req(FEED).json()["total"] == total - 1 and "2" in subjects()
+          and "2" not in _render.load_dir(f"{tmp}/store/a", skip_status="completed"))
+    (T / "store/a/2.json").write_text(was)
+    check(f"{label} and is back when it is open again", req(FEED).json()["total"] == total)
 
     # ---- the item and project pages are built off the event loop
     on_loop = {}
