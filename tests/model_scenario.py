@@ -513,5 +513,37 @@ _cap = _wt_brief.stackshot_brief(completed_since="7d")
 check("completed_since: at most 100 rows, and the head line says the rest was cut",
       len([x for x in _cap.splitlines() if x.startswith("a")]) == _wt_brief.COMPLETED_MAX and _cap.splitlines()[0].startswith(f"Completed since") and f"the newest {_wt_brief.COMPLETED_MAX} shown" in _cap.splitlines()[0], _cap.splitlines()[0])
 
+# ================================================================ an anchor wait moved to a dated check (the item's own anchor is scoped to it)
+MAIL = "https://github.com/acme/widgets/issues/7"
+for _i in range(460, 468):
+    item(_i, needs=[BACK], subject=f"[home] mail wait {_i}", wait_kind="anchor", wait_anchor=MAIL, wait_event="Acme's answer", until=day(6), mover="team-back")
+_wt_anchors.stackshot_anchors("projects/alpha", add=[MAIL], items=[f"a{_i}" for _i in range(460, 468)])
+WHY = "Acme's answer is due on that day"
+def tu(i, **kw): return _wt_update.stackshot_update(f"a{i}", sender="team-back", **kw)      # the tool itself (until is its parameter), by the item's own mover
+dated = lambda i, d: mt(i).get("until") == d and mt(i).get("wait_kind") in (None, "time") and "wait_anchor" not in mt(i) and "wait_event" not in mt(i)
+def tried(f):
+    try: return f()
+    except Exception as e: return str(e)
+r = tried(lambda: tu(460, wait_anchor="none", until=day(4), wait_reason=WHY))
+check("dated: wait_anchor=none with a new until turns an anchor wait into a dated check", dated(460, day(4)), (mt(460), r))
+r = tried(lambda: tu(461, wait_event="none", until=day(4), wait_reason=WHY))
+check("dated: wait_event=none with a new until does too", dated(461, day(4)), (mt(461), r))
+r = tried(lambda: tu(462, wait_kind="none", until=day(4), wait_reason=WHY))
+check("dated: wait_kind=none with a new until does too", dated(462, day(4)), (mt(462), r))
+for _i, _k in ((463, "wait_event"),):
+    was = raw(_i); r = tried(lambda: tu(_i, **{_k: "none"}))
+    check(f"dated: {_k}=none alone on an anchor wait is still refused, names what is missing and how to send it, with no empty item",
+          raw(_i) == was and re.search(r"input is missing: (?!and )", r) is not None and 'until=<YYYY-MM-DD>' in r and 'wait_kind="none"' in r and "clear_wait=true" in r, r)
+tu(465, clear_wait=True)
+r = tried(lambda: tu(465, until=day(4), wait_reason=WHY))
+check("dated: after clear_wait, until and wait_reason make a dated check", dated(465, day(4)), (mt(465), r))
+r = tried(lambda: tu(465, needs=["external"]))
+check("dated: …and needs=external goes on it", "external" in mt(465)["needs"] and dated(465, day(4)), (mt(465), r))
+tu(466, clear_wait=True)
+r = tried(lambda: tu(466, until=day(4), wait_reason=WHY, needs=["external"]))
+check("dated: after clear_wait, until and needs=external go in one call", "external" in mt(466)["needs"] and dated(466, day(4)), (mt(466), r))
+r = tried(lambda: tu(467, wait_kind="none", until=day(4), wait_reason=WHY, needs=["external"]))
+check("dated: an anchor wait becomes a dated outside check in one call", "external" in mt(467)["needs"] and dated(467, day(4)), (mt(467), r))
+
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": model scenario,{len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
