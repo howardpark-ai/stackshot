@@ -134,11 +134,11 @@ def _read(gid: str) -> tuple[dict[str, Any], str]:
 
 
 def item_block(gid: str, fit: bool = False) -> tuple[str, str]:
-    """(the canvases of the item `gid` drawn for the brief and the item page, the earlier question's canvas in a fold of its own under its own label; each "" when there is none). The earlier question's canvas (model/canvas_field.py PAST) never decides; its fold is open while the item asks nothing. Every canvas that names the item is drawn, whatever the item's state (service/canvas.py for_item):
+    """(the canvases of the item `gid` drawn for the brief and the item page, the earlier question's canvas in a fold of its own under its own label; each "" when there is none). The earlier question's canvas (model/canvas_field.py PAST) is set apart, and never decides, only while a newer decision is asked; with none it is drawn as any canvas of the item. Every canvas that names the item is drawn, whatever the item's state (service/canvas.py for_item):
     the one its ask links (else the newest) in a frame of its own raw address, in the same sandboxed frame the shell uses (`allow-scripts` and nothing else), with a link under it to its page (its versions, the way back); the
     older ones in one fold under it, each the same way (the frames in the fold load only when it is opened). The frame's address carries the page's hash, so a revised canvas is a different block. `fit` (the board's panel) adds `&fit=1` to each address, so the page reports its height and the panel sizes the frame to it (service/canvas_page.py)."""
     meta, text = _read(gid)
-    old = _cfield.past(meta)
+    old = _cfield.superseded(meta)
     try:
         every = _canvas.for_item(gid, _canvas.field_lead(meta, text), linked=True)
     except Exception:      # noqa: BLE001  (a store that cannot be read: the item is drawn without a canvas)
@@ -157,8 +157,7 @@ def item_block(gid: str, fit: bool = False) -> tuple[str, str]:
     before = ""
     if len(recs) < len(every):
         rec = next(r for r in every if r["number"] == old)
-        shut = _cfield.decides(meta)
-        before = (f'<details class="bcanvas-older bcanvas-past"{"" if shut else " open"}><summary>{_esc(_t("item.canvas_past_untitled", n=old))}</summary>' + one(rec, True) + "</details>")
+        before = (f'<details class="bcanvas-older bcanvas-past"><summary>{_esc(_t("item.canvas_past_untitled", n=old))}</summary>' + one(rec, True) + "</details>")
     if not recs:
         return "", before
     out = one(recs[0], False)
@@ -219,7 +218,7 @@ def decision_for(rec: dict[str, Any], text: str) -> dict[str, Any] | None:
         item = _load(gid)
     except Exception:      # noqa: BLE001  (an item that cannot be read: the block is drawn read-only)
         item = {}
-    if _cfield.past(item.get("metadata")) == rec.get("number") and _cfield.decides(item["metadata"]):
+    if _cfield.superseded(item.get("metadata")) == rec.get("number") is not None:
         return None      # an earlier question's canvas while a new one is asked: a pick here would answer the new question
     needs = (item.get("metadata") or {}).get("needs")
     needs = needs if isinstance(needs, list) else [needs]

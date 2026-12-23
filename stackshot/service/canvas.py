@@ -197,9 +197,9 @@ def for_item(gid: str, ask: str | None = None, linked: bool = False) -> list[dic
 
 
 def standing_for_item(gid: str, meta: dict[str, Any] | None, text: str | None, linked: bool = False) -> list[dict[str, Any]]:
-    """`for_item` for the question the item stands on: `field_lead` puts the item's canvas first, and an earlier question's canvas is left out."""
+    """`for_item` for the question the item stands on: `field_lead` puts the item's canvas first, and an earlier question's canvas is left out while a newer decision is asked."""
     from stackshot.model import canvas_field as _cf
-    old = _cf.past(meta)
+    old = _cf.superseded(meta)
     return [r for r in for_item(gid, field_lead(meta, text), linked) if r["number"] != old]
 
 

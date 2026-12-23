@@ -65,6 +65,11 @@ def decides(meta: dict[str, Any]) -> bool:
     return "decision" in [str(x).strip().lower() for x in (needs if isinstance(needs, list) else [needs])]
 
 
+def superseded(meta: dict[str, Any] | None) -> int | None:
+    """The canvas number that must not serve as the page of the question the item asks now: the earlier question's, while a newer decision is asked; None otherwise, so an answered item's canvas is drawn as its own, the chosen option marked."""
+    return past(meta) if meta and decides(meta) else None
+
+
 def settle(meta: dict[str, Any], before: dict[str, Any] | None) -> None:
     """Keep PAST true to the change from `before` to `meta`, on every save: a write that names a canvas makes it the standing one; taking the ask or the decision off makes a kept canvas the earlier question's."""
     written = meta.pop(WRITTEN, False)

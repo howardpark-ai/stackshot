@@ -230,7 +230,7 @@ with i18n.use("en"):
     art = ui_brief.article(ui_render.Board(f"{tmp}/store"), g, None)[0]
 for where, h in (("item page", page), ("brief", art)):
     decide = [n for n, q in re.findall(r'src="[^"]*/canvas/(\d+)/raw\?([^"]*)"', h) if "decide=1" in q]
-    check(f"6 answered: on the {where} the canvas may draw its decision", decide == ["601"] or (where == "item page" and decide == []), decide)
+    check(f"6 answered: on the {where} the canvas may draw its decision", decide == ["601"], decide)
 rec_ = _canvas_store.read(601)
 conf = _ui_canvas.decision_for(rec_, (pathlib.Path(_canvas_store.root()) / "601" / f"{rec_['current']['sha256']}.html").read_text())
 check("6 answered: the canvas is read-only with the chosen option marked", bool(conf) and [(x["open"], x["chosen"]) for x in conf["items"].values()] == [(False, 0)], conf)
