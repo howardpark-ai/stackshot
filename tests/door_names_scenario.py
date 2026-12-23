@@ -271,13 +271,60 @@ naming the choices and the one-line fix; a board that does not answer claims not
             return "", str(e)
 
 
-    # explicit board wins
-    got, e = route("pat", board="board-a", item_id="board-b#5", to="beta-main")
-    check("an explicit board wins over a qualified id and a recipient of the other board", got == "board-a" and not asked, (got, e, asked))
+    # explicit board wins, except over an item id that names another of the caller's boards (below)
+    got, e = route("pat", board="board-a", item_id="g7", to="beta-main")
+    check("an explicit board wins over a bare id and a recipient of the other board", got == "board-a" and not asked, (got, e, asked))
     got, e = route("pat", board="board-b")
     check("an explicit board with nothing else is that board", got == "board-b", (got, e))
     got, e = route("pat", board="board-c", item_id="s12")
     check("an explicit board the caller is not on is refused as before", not got and "not one of your boards" in e and "board-a, board-b" in e, (got, e))
+
+    # an item id that names another of the caller's boards than `board` does: driven through the tool itself, since what happens depends on the tool
+    async def landed(self, arguments, context=None):
+        return door.backend.get(), arguments
+    prov.ProxyTool.run, real_run = landed, prov.ProxyTool.run
+    logged = []
+    prov._access.refusal, real_refusal = lambda event, **kw: logged.append(kw.get("reason")), prov._access.refusal
+    prov._access.call, real_call = lambda *a, **kw: None, prov._access.call
+
+    def called(tool, user="pat", **args):
+        """(the board id the call reached, "") or ("", the refusal text) of a call of the board tool `tool`."""
+        door.caller = lambda: user
+        t = prov.DoorTool.model_construct(name=tool)
+        t._door = door
+        try:
+            got, sent = asyncio.run(t.run(dict(args)))
+            return (got if "board" not in sent else "board not taken out"), ""
+        except prov.ToolError as ex:
+            return "", str(ex)
+
+    other = "board-b" + chr(35) + "5"
+    for tool in ("get", "get_file"):
+        got, e = called(tool, board="board-a", item_id=other)
+        check(f"{tool}: an id of another of the caller's boards goes to that board, whatever `board` says", got == "board-b", (got, e))
+        got, e = called(tool, board="board-b", item_id=other)
+        check(f"{tool}: an id and a `board` that agree are that board", got == "board-b", (got, e))
+    for tool in ("update", "confirm", "complete", "some_later_write"):
+        logged.clear()
+        got, e = called(tool, board="board-a", item_id=other)
+        check(f"{tool}: an id of another board than `board` names is refused, never resolved silently",
+              not got and e == f'item "{other}" is on board "board-b", not "board-a": pass board="board-b" or leave board out.', (got, e))
+        check(f"{tool}: ... and the access log says why", logged == ["board_mismatch"], logged)
+        got, e = called(tool, board="board-b", item_id=other)
+        check(f"{tool}: an id and a `board` that agree are that board", got == "board-b", (got, e))
+        got, e = called(tool, item_id=other)
+        check(f"{tool}: an id with no `board` names its board", got == "board-b", (got, e))
+    # a board the caller is not on: the answer is what it is for a name that does not exist, so nothing tells that the board is there
+    for tool in ("get", "update"):
+        theirs = called(tool, board="board-a", item_id="board-c" + chr(35) + "5")
+        nowhere = called(tool, board="board-a", item_id="nowhere" + chr(35) + "5")
+        check(f"{tool}: an id of a board the caller is not on goes where `board` says, as an id of no board does", theirs == nowhere == ("board-a", ""), (theirs, nowhere))
+        got, e = called(tool, board="board-c", item_id=other)
+        check(f"{tool}: a `board` the caller is not on is refused as before, whatever the id", not got and e == prov.not_your_board("board-c", ["board-a", "board-b"]), (got, e))
+        got, e = called(tool, user="lee", board="board-c", item_id=other)
+        check(f"{tool}: a caller on one board stays on it, told nothing about the id's board", (got, e) == ("board-c", ""), (got, e))
+    prov.ProxyTool.run, prov._access.refusal, prov._access.call = real_run, real_refusal, real_call
+    del door.caller
 
     # a qualified id names the board
     got, e = route("pat", item_id="board-b#2386")
