@@ -344,6 +344,14 @@ def part_keeper_mark():
     check("… the one-session project made explicit (its session listed as the front agent and marked): the mark names it, the name line sits beside it, and its keeper is that session",
           lr["session"] == "lone-session" and lr["role"] == "mark" and lr["name_line"] == "lone-session" and lr["keeper_agent"] == "lone-session" and lr["keeper_source"] == "mark" and prj.name_line(lr) == "lone-session", lr)
 
+    # ---- the fixture helper: it takes away only the entries it made. A project id is random, so a real one can look like one of the helper's
+    other = T / "helper-check"; other.mkdir(); kept = {"projects": {"prj_7e-not-ours": {"page": "projects/x/y", "status": "active"}}}
+    for keep_changed in (False, True):
+        (other / "project-record.json").write_text(json.dumps(kept), encoding="utf-8")
+        _stored_roles.forget(other, keep_changed=keep_changed)
+        got = json.loads((other / "project-record.json").read_text(encoding="utf-8"))
+        check(f"_stored_roles.forget(keep_changed={keep_changed}) keeps an entry it did not make, whatever its id", got == kept, got)
+
     # ---- 9. nothing here raises on a damaged record
     REC.write_text("{not json", encoding="utf-8"); pr._CACHE["sig"] = None
     check("a record that cannot be read: the pages answer, and the marks of the pages still apply", prj.registry()["projects/orchard"]["session"] == "team-orchard-docs" and prj.registry()["projects/forge"].get("session", "") == "")
