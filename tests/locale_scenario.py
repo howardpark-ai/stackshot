@@ -748,7 +748,7 @@ ix(237, "Project missing", mover="alpha-main", project="projects/nowhere", next=
 ix(238, "Handed to a session", mover="alpha-late", next="alpha-late: x", handoff={"to": "alpha-late", "from": "alpha-main", "at": now0 - 600, "delivered_at": now0 - 590, "taken_at": None})
 ix(239, "Handed to the owner", mover=OWN, next=f"{OWN}: do it", handoff={"to": OWN, "from": "alpha-main", "at": now0 - 600, "delivered_at": None, "taken_at": None, "no_clock": True})
 ix(240, "Your step", mover=OWN, state="your-step", step="open the drawer and say done", next="alpha-main: check it")
-ix(241, "Open question", mover=OWN, needs=["decision"], ask=ASKX, next=f"{OWN}: decide")
+ix(241, "Open question", mover=OWN, needs=["decision"], ask=ASKX.replace("no date", "2099-01-05"), next=f"{OWN}: decide")
 ix(242, "Verifying", state="verifying", proof="the drawer opens", end="2099-01-01", needs=["alpha-helper"], mover="alpha-helper", next="alpha-helper: check it")
 ix(243, "Observers", mover="alpha-main", observers=["alpha-helper"], next="alpha-main: x", after=["a201", "a210"])
 ix(244, "Stale", mover="alpha-main", next="alpha-main: x", confirmed=now0 - 90 * DY, su=now0 - 90 * DY, due="2099-01-05")

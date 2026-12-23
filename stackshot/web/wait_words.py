@@ -100,15 +100,17 @@ def woke(ask: Any, what: str) -> str:
 
 
 def parts(ask: Any, pa: dict[str, str] | None, what: Any = "") -> dict[str, str] | None:
-    """The four parts of an ask (render.parse_ask) as a page draws them: a wait-ended question in the reader's language, its By empty when it only says there is no date; any other ask as it was.
+    """The four parts of an ask (render.parse_ask) as a page draws them: a wait-ended question in the reader's language, any other ask as it was. In both, By is empty when it only says there is no date.
     `what` is the whole reason the item keeps (metadata.woke), used when the ask had to cut it."""
     item = _watch.read_ended(ask)
+    if pa and pa["by"].rstrip(".").lower() == _watch.END_NO_DATE:
+        pa = {**pa, "by": ""}
     if not (item and pa):
         return pa
     stakes, whole = pa["stakes"], str(what or "")
     if stakes.endswith(" …") and whole.startswith(stakes[:-2]):
         stakes = whole
-    return {"decide": _t("wait_ask.end.q", item=item), "recommend": label(ask, pa["recommend"]), "stakes": why(stakes), "by": "" if pa["by"] == _watch.END_NO_DATE else pa["by"]}
+    return {"decide": _t("wait_ask.end.q", item=item), "recommend": label(ask, pa["recommend"]), "stakes": why(stakes), "by": pa["by"]}
 
 
 def question(ask: Any) -> tuple[str, str] | None:

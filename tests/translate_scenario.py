@@ -303,6 +303,16 @@ MARKED = "Open `translate.py` and look at the column"
 check("register: a mark (code) is set aside before the check", rejected(MARKED, lambda r: joined([(1, MARK.search(r[0][1]).group() + " \uB97C \uC5F4\uC5B4 \uCE7C\uB7FC\uC744 \uBCF8\uB2E4")])) == "plain register")
 check("register: ... and a polite line with a mark passes", rejected(MARKED, lambda r: joined([(1, MARK.search(r[0][1]).group() + " \uB97C \uC5F4\uC5B4 \uCE7C\uB7FC\uC744 \uBCF4\uC138\uC694")])) == "")
 
+# a reader's own words, quoted in the source, are kept in whatever register they were said
+SAID = "\uBE4C\uB4DC \uC18D\uB3C4\uB97C \uBCF4\uACE0 \uC2F6\uC5B4."          # a plain (-eo) sentence, as a person says it
+QUOTING = f'Dana asked on Monday: "{SAID}" before the meeting'
+for name, quote in (("as the source has it", f'"{SAID}"'), ("without its period, in curly quotes", chr(0x201C) + SAID[:-1] + chr(0x201D))):
+    answer = lambda r, q=quote: joined([(1, "\uC6D4\uC694\uC77C\uC5D0 " + q + " \uB77C\uACE0 \uBB3C\uC5C8\uC2B5\uB2C8\uB2E4")])
+    tail = lambda r, q=quote: joined([(1, "\uC6D4\uC694\uC77C\uC758 \uC9C8\uBB38: " + q)])
+    check(f"register: a quoted plain sentence of the source, {name}, is taken", rejected(QUOTING, answer) == "" and rejected(QUOTING, tail) == "", (rejected(QUOTING, answer), rejected(QUOTING, tail)))
+check("register: ... a plain sentence around the quote is still rejected", rejected(QUOTING, lambda r: joined([(1, f'"{SAID}" \uB77C\uACE0 \uBB3C\uC5C8\uB2E4')])) == "plain register")
+check("register: ... and so is a plain quote the source does not hold", rejected(QUOTING, lambda r: joined([(1, '\uC9C8\uBB38: "\uB2E4\uC2DC \uD574\uC918"')])) == "plain register")
+
 # a model that answers plain and then polite: the first answer is a failed try, the second is stored
 reset()
 one = put(1, STEP)
