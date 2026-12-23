@@ -107,6 +107,13 @@ data, no live store, no network, no server socket.
     for w, hit in (("Approve it, then send the reply to Alex", "send"), ("Approve the batch Alex submitted, then send the reply", "send"), ("Submit the text Alex sent", "Submit"), ("Submitted copy goes to Kim", "Submitted"),
                    ("Get the report submitted today", "submitted"), ("Have the note sent to Kim", "sent"), ("Make sure the summary is posted", "posted"), ("The notice needs to be emailed", "emailed")):
         check(f"3 past: {w!r} still asks for the text", D.names_text(w) == hit, D.names_text(w))
+    for w in ("Could someone share feedback", "Let's share feedback with Kim", "Do share feedback with Kim", "Go share minutes with Kim", "Before Monday share feedback with Kim", "Afterwards share feedback with Kim",
+              "Review, then quickly share the notes", "By Friday share these with Kim", "By Friday share that with Kim", "By Friday share results with Kim", "Review the notes & share feedback",
+              "Review the notes / share feedback", "1) share feedback with Kim", "Kim shares minutes of the call", "Before Dec 24 share feedback with Kim", "Have her share feedback",
+              "議事録 share お願い", "チームに資料を share してください", "報告書 submitted 対応", "We want the report submitted by Friday", "I'd like the summary emailed to Kim", "Kim wants the deck shared",
+              "Return the signed NDA, scanned and emailed to Kim", "Sign the letter and return it emailed to Kim", "Due Friday: signed NDA emailed to legal",
+              "The signed consent should go to the bank emailed by Friday", "Have sent to Kim the signed copy"):
+        check(f"3 request: {w!r} still asks for the text", D.names_text(w) != "", D.names_text(w))
     for w in ("Sign the prior written consent for Acme's preferred share issuance, and the notice-period waiver", "Approve the share transfer", "Sign for 500 shares", "Confirm Kim's share of the round",
               "Check the common share price"):
         check(f"3 noun: {w!r} names shares, not an act of sharing", D.names_text(w) == "", D.names_text(w))
