@@ -1828,9 +1828,10 @@ try:
             if had is None: _cfg.CFG.pop("behind_frontdoor")
             else: _cfg.CFG["behind_frontdoor"] = had
     (T / "members.json").write_text("{}"); (T / "board-addresses.json").write_text(json.dumps({"main": "falcon-home"}))
-    for bf, name in (({"board_name": "acme-founder"}, "acme-founder"), ({"board_name": "beta-dev"}, "beta-dev"), ({"board_name": "main", "members_file": f"{tmp}/members.json"}, "falcon-home")):
+    for bf, name in (({"board_name": "acme-founder"}, "acme-founder"), ({"board_name": "beta-dev"}, "beta-dev"), ({"board_name": "main", "members_file": f"{tmp}/members.json"}, "falcon-home"),
+                     ({"members_file": f"{tmp}/members.json"}, "falcon-home"), ({}, "main")):    # no board_name: the stored address of the main board, else its id
         got = summary_of(bf)
-        check(f"the summary names its board: {name}", len(got) == 1 and f" (script) · board {name}: " in got[0], got)
+        check(f"the summary names its board: {name} ({', '.join(bf) or 'nothing set'})", len(got) == 1 and f" (script) · board {name}: " in got[0], got)
     def rg_boom(items, at): raise RuntimeError("registry exploded")
     rec_clear(); rec = go(f33, env_=rg_env(rg_boom))
     check("registry, a check that raises is a check not made: the run goes on and finishes its record", rec["finished"] is not None and rec["registry"]["checked"] is False and "failed" in rec["registry"]["note"], rec["registry"])
