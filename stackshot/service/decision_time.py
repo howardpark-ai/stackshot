@@ -1,9 +1,9 @@
 """decision_time.py: for each item completed with outcome done, the minutes from the moment nothing waits on a member to the last live deploy it needed. Read only: it reads the item files and the store's git, and writes nothing.
 
-  on the member's move   `model.derive(version, at).owner_moves`, the reading that puts an item in Your move, asked of each version of the item's History.
+  on the member's move   `model.derive(version, at).owner_moves`, the reading that puts an item in Your move, or, on a version not completed, an open consent question (`consent_step.asks`), asked of each version of the item's History.
   start                  the item's creation if it was not on a member's move then, else the first version where it was not. Every later stretch on a member's move, before the end, is subtracted; nothing restarts the clock.
   end                    the last "PR <n> live HH:MM (...)" line the server wrote on the item (service/merge_progress.py `live_pass`), at the time the line itself stores; else the completion.
-  parked, outside        the stretches of the figure in the states `parked` and `outside`: they stay in it and are also given apart.
+  parked, outside        the stretches of the figure the board draws as parked (`waiting.is_parked`: on hold, or a wait on a date alone) and, of the rest, those in the state `outside`: they stay in it and are also given apart.
 
 The state between two versions is the earlier version's: a wait whose date passes with no write is seen at the next write."""
 from __future__ import annotations
@@ -18,14 +18,15 @@ from stackshot.core import instance as _inst
 from stackshot.core import legacy_owner as _lo
 from stackshot.core import store as _cstore
 from stackshot.github import ghsync as _gh
+from stackshot.model import consent_step as _consent_step
 from stackshot.model import last_activity_pass as _lap
 from stackshot.model import model as _model
 from stackshot.model import progress as _progress
 from stackshot.model import states as _states
 from stackshot.model import timeline as _timeline
+from stackshot.waits import waiting as _wt
 
 LIVE_LINE = re.compile(r"PR (?:\S+#|#)?\d+ live \d\d:\d\d \(")
-APART = ("parked", "outside")
 
 
 def _has_pr(item: dict[str, Any]) -> bool:
@@ -52,18 +53,19 @@ def measure(versions: list[tuple[float, dict[str, Any]]], now: float) -> dict[st
     live = _live_at(last)
     end = completed if live is None else live
 
-    his = [_model.derive(v, t).owner_moves for t, (_ct, v) in zip(stamps, versions)]
+    his = [_model.derive(v, t).owner_moves or v.get("status") != "completed" and _consent_step.asks(v.get("metadata")) for t, (_ct, v) in zip(stamps, versions)]
     made = min(_lap._num(last.get("created")) or stamps[0], stamps[0])
     stamps[0] = made
     start_i = next(i for i, mine in enumerate(his) if not mine)      # the last version is completed, which is never on a member's move
     start = stamps[start_i]
 
-    spent = {"on_member": 0.0, **{k: 0.0 for k in APART}}
+    spent = {"on_member": 0.0, "parked": 0.0, "outside": 0.0}
     for i in range(start_i, len(versions)):
         lo, hi = stamps[i], min(stamps[i + 1] if i + 1 < len(stamps) else end, end)
         if hi <= lo:
             continue
-        kind = "on_member" if his[i] else _states.of(versions[i][1])[0]
+        v = versions[i][1]
+        kind = "on_member" if his[i] else "parked" if _wt.is_parked(v) else "outside" if _states.of(v)[0] == "outside" else ""
         if kind in spent:
             spent[kind] += hi - lo
 
