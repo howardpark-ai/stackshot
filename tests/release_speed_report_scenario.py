@@ -102,9 +102,15 @@ else:
 NO_GH = T / "no-gh-bin"; NO_GH.mkdir()
 CLIENT_LOG = T / "client.log"; CLIENT_MODE = T / "client.mode"
 CLIENT = T / "fake-client"
+FIGURE = T / "figure.json"
 CLIENT.write_text(f'''#!{sys.executable}
 import json, os, sys
 mode = open({str(CLIENT_MODE)!r}).read().split()[0] if os.path.exists({str(CLIENT_MODE)!r}) else "ok"
+if sys.argv[1:] == ["get", "decision-time"]:      # the report's read of the server's figure: not one of the item calls the log counts
+    figure = {str(FIGURE)!r}
+    if os.path.exists(figure):
+        print(open(figure).read()); sys.exit(0)
+    print("[503] not counted yet"); sys.exit(1)
 open({str(CLIENT_LOG)!r}, "a").write(json.dumps(sys.argv[1:]) + "\\n")
 if mode == "ok":
     print("item-4242")
@@ -819,6 +825,29 @@ g = RS.green_times([gr("tests", T15, "failure", T15 + mins(15)), gr("tests", T15
 check("green_times: a failed first run and a green re-run on the same head is green at the re-run's finish", g == {"h": T15 + mins(45)}, g)
 g = RS.green_times([gr("tests", T15, "success", T15 + mins(15)), gr("clean-text", T15, None, T15 + mins(1))])
 check("green_times: a workflow still running keeps the head not green", g == {}, g)
+
+
+# ---- the decision-to-live figure: read from the server through the client, never computed here
+client_reset()
+w20 = stats_world("figure")
+CONF.write_text("")
+FIGURE.write_text(json.dumps({"generated": NOW.timestamp() - 3600, "days": 14, "unread": ["notes: its store is no readable folder"], "unrecorded": ["dark"],
+    "repos": [{"repo": "acme/widgets", "name": "widgets", "n": 756, "median_text": "2h 23m", "p90_text": "14h 46m", "per_day": 29},
+              {"repo": "acme/other", "name": "other", "n": 3, "median_text": "8m", "p90_text": "8h 02m", "per_day": None}],
+    "open": [{"board": "widgets-dev", "n": 74, "median_text": "1d", "oldest_text": "22d"}]}))
+r = run(w20, "--client", str(CLIENT))
+lines = r.stdout.splitlines()
+check("the report carries the figure as lines", r.returncode == 0 and "decision to live, last 14 days" in lines
+      and any(x.split() == ["widgets", "756", "2h", "23m", "14h", "46m"] for x in lines) and any(x.split() == ["other", "3", "8m", "8h", "02m"] for x in lines)
+      and "no live times recorded: dark" in lines and "PRs live/day (median day): widgets 29" in lines and "open: widgets-dev 74 (median 1d, oldest 22d)" in lines
+      and "not read, so not counted: notes" in lines and client_calls() == [], (r.returncode, r.stdout, r.stderr))
+FIGURE.write_text(json.dumps({"generated": NOW.timestamp() - 3 * 86400, "days": 14, "repos": [], "unrecorded": [], "open": [], "unread": []}))
+r = run(w20, "--client", str(CLIENT))
+check("an old figure says its age", "note: the decision-to-live figure was counted 3 days ago" in r.stdout and "no item with a live pull request" in r.stdout, r.stdout)
+FIGURE.unlink()
+r = run(w20, "--client", str(CLIENT))
+check("a server that gives no figure is a note, and the report stands", r.returncode == 0 and r.stderr == "" and "note: decision to live was not read: [503] not counted yet" in r.stdout
+      and "open -> live" in r.stdout, (r.returncode, r.stdout, r.stderr))
 
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")

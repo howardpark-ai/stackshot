@@ -634,7 +634,7 @@ CLIENTS = os.path.join(SECRETS, "clients.json")
 TOKENS = os.path.join(SECRETS, "client-tokens")
 TOKEN = os.path.join(SECRETS, "client.token")
 URLF = os.path.join(SECRETS, "client.url")
-READS = ("registry", "rules", "brief", "page-ts", "items", "involved", "item-facts", "asks-named", "item-record", "open-records", "consents", "anchors-record", "projects-record", "project-fields", "agent-listed", "roster", "holds", "whoami", "config", "recycle-wanted", "puller-lag", "background-wanted", "project-activity", "roles", "state-files", "project", "projects", "agent-name", "answer", "notice", "for-you", "your-move", "test-items", "inbox-holds", "inbox-waiting", "search", "jobs")
+READS = ("registry", "rules", "brief", "page-ts", "items", "involved", "item-facts", "asks-named", "item-record", "open-records", "consents", "anchors-record", "projects-record", "project-fields", "agent-listed", "roster", "holds", "whoami", "config", "recycle-wanted", "puller-lag", "background-wanted", "project-activity", "roles", "state-files", "project", "projects", "agent-name", "answer", "notice", "for-you", "your-move", "test-items", "inbox-holds", "inbox-waiting", "search", "jobs", "decision-time")
 
 
 def _write_private(path: str, text: str) -> None:

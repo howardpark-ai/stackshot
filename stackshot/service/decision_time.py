@@ -3,6 +3,8 @@
   on the member's move   `model.derive(version, at).owner_moves`, the reading that puts an item in Your move, or, on a version not completed, an open consent question (`consent_step.asks`), asked of each version of the item's History.
   start                  the item's creation if it was not on a member's move then, else the first version where it was not. Every later stretch on a member's move, before the end, is subtracted; nothing restarts the clock.
   end                    the last "PR <n> live HH:MM (...)" line the server wrote on the item (service/merge_progress.py `live_pass`), at the time the line itself stores; else the completion.
+  repos                  per repository with such a line, the same figure ending at that repository's own last line ("PR owner/repo#<n>", and a bare "PR #<n>" is this checkout's repository).
+                         merged_repos is the repositories the item records a merge in (metadata.merged_seen), with a live line or not.
   parked, outside        the stretches of the figure the board draws as parked (`waiting.is_parked`: on hold, or a wait on a date alone) and, of the rest, those in the state `outside`: they stay in it and are also given apart.
 
 The state between two versions is the earlier version's: a wait whose date passes with no write is seen at the next write."""
@@ -19,6 +21,7 @@ from stackshot.core import legacy_owner as _lo
 from stackshot.core import store as _cstore
 from stackshot.github import ghsync as _gh
 from stackshot.model import consent_step as _consent_step
+from stackshot.service import item_times as _item_times
 from stackshot.model import last_activity_pass as _lap
 from stackshot.model import model as _model
 from stackshot.model import progress as _progress
@@ -26,7 +29,7 @@ from stackshot.model import states as _states
 from stackshot.model import timeline as _timeline
 from stackshot.waits import waiting as _wt
 
-LIVE_LINE = re.compile(r"PR (?:\S+#|#)?\d+ live \d\d:\d\d \(")
+LIVE_LINE = re.compile(r"PR (?:(\S+?)#|#)?\d+ live \d\d:\d\d \(")
 
 
 def _has_pr(item: dict[str, Any]) -> bool:
@@ -35,11 +38,27 @@ def _has_pr(item: dict[str, Any]) -> bool:
     return bool(_progress.merges(item) or meta.get("live_seen") or meta.get("last_pr_event"))
 
 
-def _live_at(item: dict[str, Any]) -> float | None:
-    return max((e["at"] for e in _timeline.entries(item.get("metadata")) if e["by"] == _inst.NAME and LIVE_LINE.match(e["text"]) and e["at"] > 0), default=None)
+def _live(item: dict[str, Any], own: str) -> tuple[float | None, dict[str, float]]:
+    """(the time of the item's last live line, {repository: the time of its last one}). A bare "PR #n" is `own`; with `own` unknown it counts for the first figure only."""
+    last: float | None = None
+    repos: dict[str, float] = {}
+    for e in _timeline.entries(item.get("metadata")):
+        m = LIVE_LINE.match(e["text"]) if e["by"] == _inst.NAME and e["at"] > 0 else None
+        if not m:
+            continue
+        last = e["at"] if last is None else max(last, e["at"])
+        repo = _cfg.canon_repo((m.group(1) or own).lower())
+        if repo:
+            repos[repo] = max(repos.get(repo, 0.0), e["at"])
+    return last, repos
 
 
-def measure(versions: list[tuple[float, dict[str, Any]]], now: float) -> dict[str, Any]:
+def _merged_repos(item: dict[str, Any]) -> list[str]:
+    seen = (item.get("metadata") or {}).get(_progress.SEEN)
+    return sorted({_cfg.canon_repo(str(x).rpartition("#")[0].lower()) for x in (seen if isinstance(seen, list) else []) if "/" in str(x).rpartition("#")[0]})
+
+
+def measure(versions: list[tuple[float, dict[str, Any]]], now: float, own: str = "") -> dict[str, Any]:
     """One item's figures from its History: `versions` as `last_activity_pass.git_versions` gives them, oldest first, the last one completed."""
     stamps: list[float] = []
     for commit_time, v in versions:
@@ -50,7 +69,7 @@ def measure(versions: list[tuple[float, dict[str, Any]]], now: float) -> dict[st
     while first_done > 0 and versions[first_done - 1][1].get("status") == "completed":
         first_done -= 1
     completed = stamps[first_done]
-    live = _live_at(last)
+    live, live_repos = _live(last, own)
     end = completed if live is None else live
 
     his = [_model.derive(v, t).owner_moves or v.get("status") != "completed" and _consent_step.asks(v.get("metadata")) for t, (_ct, v) in zip(stamps, versions)]
@@ -59,15 +78,22 @@ def measure(versions: list[tuple[float, dict[str, Any]]], now: float) -> dict[st
     start_i = next(i for i, mine in enumerate(his) if not mine)      # the last version is completed, which is never on a member's move
     start = stamps[start_i]
 
-    spent = {"on_member": 0.0, "parked": 0.0, "outside": 0.0}
-    for i in range(start_i, len(versions)):
-        lo, hi = stamps[i], min(stamps[i + 1] if i + 1 < len(stamps) else end, end)
-        if hi <= lo:
-            continue
-        v = versions[i][1]
-        kind = "on_member" if his[i] else "parked" if _wt.is_parked(v) else "outside" if _states.of(v)[0] == "outside" else ""
-        if kind in spent:
-            spent[kind] += hi - lo
+    def stretches(until: float) -> dict[str, float]:
+        spent = {"on_member": 0.0, "parked": 0.0, "outside": 0.0}
+        for i in range(start_i, len(versions)):
+            lo, hi = stamps[i], min(stamps[i + 1] if i + 1 < len(stamps) else until, until)
+            if hi <= lo:
+                continue
+            v = versions[i][1]
+            kind = "on_member" if his[i] else "parked" if _wt.is_parked(v) else "outside" if _states.of(v)[0] == "outside" else ""
+            if kind in spent:
+                spent[kind] += hi - lo
+        return spent
+
+    def minutes(until: float, spent: dict[str, float]) -> float:
+        return (max(0.0, until - start) - spent["on_member"]) / 60
+
+    spent = stretches(end)
 
     has_pr = live is not None or _has_pr(last)
     flags = []
@@ -82,11 +108,12 @@ def measure(versions: list[tuple[float, dict[str, Any]]], now: float) -> dict[st
     if live is not None and live < start:
         flags.append("live_before_start")
     return {"start": start, "end": end, "completed": completed, "end_source": "completion" if live is None else "live",
-            "minutes": (max(0.0, end - start) - spent["on_member"]) / 60, "on_member_minutes": spent["on_member"] / 60,
+            "minutes": minutes(end, spent), "on_member_minutes": spent["on_member"] / 60,
+            "repos": {repo: minutes(at, stretches(at)) for repo, at in live_repos.items()}, "merged_repos": _merged_repos(last),
             "parked_minutes": spent["parked"] / 60, "outside_minutes": spent["outside"] / 60, "has_pr": has_pr, "flags": flags}
 
 
-def collect(store: Path, now: float, days: float) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+def collect(store: Path, now: float, days: float, own: str = "") -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
     """The rows of the items of `store` completed with outcome done in the last `days` days, oldest completion first, and the items left out because their History is not usable, each with why."""
     store = Path(store)
     log, why = _lap.store_log(store)
@@ -114,7 +141,7 @@ def collect(store: Path, now: float, days: float) -> tuple[list[dict[str, Any]],
             if why:
                 unread.append({"item": _gh.shown(gid), "why": why})
                 continue
-            row = measure(versions, now)
+            row = measure(versions, now, own)
             if row["completed"] < since:
                 continue
             if "moved_in" in row["flags"] and "no_open_history" in row["flags"]:
@@ -125,3 +152,18 @@ def collect(store: Path, now: float, days: float) -> tuple[list[dict[str, Any]],
             unread.append({"item": _gh.shown(gid), "why": f"{e.__class__.__name__}: {str(e)[:200]}"})
     rows.sort(key=lambda r: r["completed"])
     return rows, unread
+
+
+def open_ages(store: Path, now: float) -> list[float | None]:
+    """The age in seconds, from the day it was made (service/item_times.py), of each item of `store` that is not completed; None where it cannot be told."""
+    out: list[float | None] = []
+    for p in sorted(Path(store).glob("*/*.json")):
+        try:
+            cur = json.loads(p.read_text(encoding="utf-8"))
+            if cur.get("status") == "completed" or _cstore.is_test(cur):
+                continue
+        except (OSError, ValueError, AttributeError):
+            continue
+        made = _item_times.of(p.parent.name + p.stem, now, Path(store)).created
+        out.append(None if made is None else max(0.0, now - made))
+    return out

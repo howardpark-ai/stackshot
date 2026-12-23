@@ -44,6 +44,7 @@ from stackshot.service import catches as _catches
 from stackshot.service import consent_cross as _consent_cross
 from stackshot.service import consent_end as _consent_end
 from stackshot.service import consent_twin as _consent_twin
+from stackshot.service import decision_figure as _decision_figure
 from stackshot.service import canvas_migrate as _canvas_migrate
 from stackshot.service import contacts as _contacts
 from stackshot.service import event_waits as _evwaits
@@ -731,6 +732,10 @@ async def _client_api_read(request: Request, machine: str, what: str):
     if what == "jobs":     # the jobs record (client.py get jobs and get job-drift); which jobs, by the token's member (registry/jobs.py)
         from starlette.concurrency import run_in_threadpool
         status, ctype, body = await run_in_threadpool(_jobs_svc.listing, dict(request.query_params), machine)
+        return PlainTextResponse(body, status_code=status, media_type=ctype, headers={"Cache-Control": "no-store"})
+    if what == "decision-time":    # the decision-to-live figure the server last counted (client.py get decision-time; the weekly release-speed report reads it)
+        from starlette.concurrency import run_in_threadpool
+        status, ctype, body = await run_in_threadpool(_decision_figure.client_read, machine)
         return PlainTextResponse(body, status_code=status, media_type=ctype, headers={"Cache-Control": "no-store"})
     if what == "whoami":
         return JSONResponse({"machine": machine}, headers={"Cache-Control": "no-store"})
