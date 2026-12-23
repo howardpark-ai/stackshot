@@ -429,7 +429,7 @@ def deliver(name: str, text: str, sender: str = "") -> int:
 
 
 def hold_for_back(name: str, text: str, sender: str, ref: str) -> int:
-    """A line for the front agent's back session (`[front] back`) that it cannot take now waits for that session: it is not retired_recipient's to hand on, not refused and never the front agent's. exit 1, as any waiting line.
+    """A line for the front agent's back session (the board's `back` field) that it cannot take now waits for that session: it is not retired_recipient's to hand on, not refused and never the front agent's. exit 1, as any waiting line.
     It waits in the server's inbox, which hands it to whichever machine's puller next reports the session live (by its permanent id), when the queue here could never reach the session or a puller serves this box; else in this
     box's queue, which anchor-hub flushes when the session's pane is up."""
     away = unflushable(name)

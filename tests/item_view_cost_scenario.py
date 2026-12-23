@@ -1,10 +1,10 @@
-"""Scenario test for what one item's full view reads (stackshot/web/routes/brief.py `drawn` and `counts`, web/ui/brief.py `_COUNTS_JS`, web/ui/render_home.py `queued_behind`): one made-up board in the `/`
+"""Scenario test for what one item's full view reads (stackshot/web/routes/brief.py `drawn` and `counts`, web/ui/brief.py `_COUNTS_JS`, routes/my_boards.py `root`, web/ui/render_home.py `queued_behind`): one made-up board in the `/`
 shell, its one member, a temp folder, the routes through Starlette's test client, no network.
 
 Covers:
   * an item's page classifies the item it shows and no other (model.derive is watched), so its cost does not grow with the board; with `[model] queued_behind` on, the same for an item that cannot be queued;
   * the page is sent with its count cards not yet read, never as 0, and the script that asks for them;
-  * the counts it then asks for (`?part=counts`) are the numbers `/` shows.
+  * the counts it then asks for (`/?part=counts`) are the numbers `/` shows.
 
     tests/run-suite item_view_cost        -> exit 0 / 1"""
 import json, logging, os, pathlib, re, subprocess, sys, time
@@ -139,17 +139,17 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
                 on = f"queued_behind {'on' if rule else 'off'}: {what}"
                 check(f"{on}: its page is the full view of the item", r.status_code == 200 and '<article class="bitem"' in r.text and 'id="brief-page"' in r.text, (path, r.status_code))
                 check(f"{on}: the view classifies no item but the one shown", len(seen) <= 1 and seen <= {key, key[1:]}, sorted(seen))
-                check(f"{on}: the five count cards are sent not yet read, never 0, with the script that reads them", cards(r.text) == ["\u2026"] * 5 and "?part=counts" in r.text, cards(r.text))
+                check(f"{on}: the five count cards are sent not yet read, never 0, with the script that reads them", cards(r.text) == ["\u2026"] * 5 and "/?part=counts" in r.text, cards(r.text))
         _cfg.CFG["model"]["queued_behind"] = False
         _rows.clear(); _ab.clear()
         path, _r, _seen = view(DECISION)
         derived.clear()
-        counts = c.get(f"{path}?part=counts")
+        counts = c.get("/?part=counts")
         check("the watch is not vacuous: reading the counts classifies the board", len(derived) > 10, len(derived))
         home = c.get("/", headers=NAV)
         check("the counts the view asks for are the ones `/` shows", counts.status_code == 200 and len(cards(home.text)) == 5 and cards(counts.text) == cards(home.text) and cards(home.text)[0] == "10", (counts.status_code, cards(counts.text), cards(home.text)))
         c.cookies.clear()
-        r = c.get(f"{path}?part=counts", follow_redirects=False)
+        r = c.get("/?part=counts", follow_redirects=False)
         check("signed out, the counts are not given", r.status_code != 200 and 'id="counts"' not in r.text, (r.status_code, r.text[:80]))
     finally:
         _model.derive = real_derive

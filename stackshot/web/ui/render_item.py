@@ -21,7 +21,7 @@ from stackshot.model import (bullet_text as _bt, member_gates as _mgates, model 
     steps as _steps, title_label as _tl, work as _work)
 from stackshot.web.i18n import t as _t
 from stackshot.model import consent_step as _cstep
-from stackshot.web.ui.render_state import (_vtime, after_of, after_open, answers_of, ask_of, confirmed_at, due_of, id_href, is_held, list_word, mockup_link, needs_kind,
+from stackshot.web.ui.render_state import (one_read, _vtime, after_of, after_open, answers_of, ask_of, confirmed_at, due_of, id_href, is_held, list_word, mockup_link, needs_kind,
     needs_of, needs_sessions, observers_of, open_ask, open_options, options_of, outcome_of, canvas_line, outcome_ui, parse_ask, proj_key, proj_top, ref_links, rid, same_ref, shown,
     shown_ref, stale_tip, wait_date_of, waits_recycle, wake_of, yesno_options)
 from stackshot.web.ui import item_words as _words
@@ -431,6 +431,7 @@ class ItemMixin:
         if name and not _members.is_member(name): return ("", "")      # a session that created it is no row a member reads (actor_names)
         val = self.sess_html(name, arrow=True) if name else f'<span class="dim">{_t("item.unknown")}</span>'
         return (f'<span title="{esc(_t("item.creator_tip"))}">{_t("item.creator")}</span>', val)
+    @one_read()
     def item_html(self, gid, answer=None, contact=None, parts=None, chips: str = "") -> str:
         """The item page, with the server's own wait questions drawn in the language the item's project is marked with (wait_words.in_language); the routes read this signature (board_pages), so it is spelled out."""
         with _ww.in_language(self.words_language(gid)), _words.drawing(self.item(gid)):

@@ -340,5 +340,24 @@ set_record({BCK: BROW}, {"front": FRC, "front_agent": FA})
 r = pv.archive("projects/cosp", by="cli")
 check("11: archiving by hand the project the front agent is laid on warns that its roster row names no project", "front agent" in r.get("warning", "") and FRC in r.get("warning", "") and front_row()[1] == [], (r.get("warning"), front_row()))
 
+# 12. one front on a personal board: the verbs refuse a second one, and `back` never names a front
+ONE = "home-cosp-front-two"
+set_record({FRC: FROW, BCK: BROW}, {"front": FRC})
+d12 = record(); d12["projects"][COSID]["status"] = "active"; d12["projects"][COSID].pop("retired", None); REC.write_text(json.dumps(d12), encoding="utf-8")      # section 11 ended with it archived
+def personal(fn): return with_settings({("board", "kind"): "personal"}, fn)
+was = REC.read_bytes()
+e = personal(lambda: refused(lambda: pv.agent_add("projects/fore", ONE, True, MAN, by="cli")))
+check("12: personal: a second front beside the board's front is refused (409), nothing written", e is not None and e.status == 409 and "one front agent" in e.message and REC.read_bytes() == was, e and e.message)
+e = personal(lambda: refused(lambda: pv.board_set("front", "home-cosp-other", by="cli")))
+check("12: personal: board-set front naming another than the listed front agent is refused (409)", e is not None and e.status == 409 and FRC in e.message and REC.read_bytes() == was, e and e.message)
+e = personal(lambda: refused(lambda: pv.board_set("back", FRC.upper(), by="cli")))
+check("12: board-set back naming a listed front agent, in another case, is refused (400)", e is not None and e.status == 400 and REC.read_bytes() == was, e and e.message)
+r = personal(lambda: pv.board_set("back", BCK, by="cli"))
+check("12: board-set back stores a back agent's name", r["changed"] and record()["board"] == {"front": FRC, "back": BCK}, record()["board"])
+e = with_settings({("board", "kind"): "shared"}, lambda: refused(lambda: pv.board_set("front", BCK, by="cli")))
+check("12: board-set front naming the board's back is refused (400)", e is not None and e.status == 400, e and e.message)
+r = with_settings({("board", "kind"): "shared"}, lambda: pv.agent_add("projects/fore", ONE, True, MAN, by="cli"))
+check("12: a shared board may list a second front", pr.agent_is_front(record()["projects"][r["project"]]["agents"][ONE]) if r.get("project") in record()["projects"] else ONE in REC.read_text(), r)
+
 print(f"board_fields: {len(ran) - len(fails)} of {len(ran)} checks passed")
 sys.exit(1 if fails else 0)

@@ -46,13 +46,26 @@ UPDATE registry_state SET schema_version = 5 WHERE id = 1;
 COMMIT;
 ```
 
-**Role, keeper flag and kept pages.** `0007_agent_fields.sql` (schema 7) adds to `agents`: `role` (`front`, `lead`, `builder` or none; `front` is the front mark), `keeper` (the project keeper flag) and `keeper_pages` (the sub-pages whose `page_keepers` mark names the agent). Each record save and the backfill write them from the record, and the roster, `roles.json` and the sub-page keeper marks take them from the table, through the same copy and under the same rules as board and project. `keeper` empty means no writer has written the row: the record answers for it. The project records keep their `agents` maps and `page_keepers`, which the writers read and every other reader still uses. A page the table names for an agent and no record entry lists stays unmarked. To apply: back up the database; `tools/registry_provision.py --migrate --through 7`, then the backfill's dry run (no changed cell, no refusal), `--apply`, and a last dry run with no facts left to write. An earlier release runs against schema 7 unchanged but does not keep these columns up to date, so after returning from one run the backfill with `--apply` before the facts are trusted. To drop the columns:
+**Role, keeper flag and kept pages.** `0007_agent_fields.sql` (schema 7) adds to `agents`: `role` (`front`, `lead`, `builder` or none; `front` is the front mark), `keeper` (the project keeper flag) and `keeper_pages` (the sub-pages whose `page_keepers` mark names the agent). Each record save and the backfill write them from the record, and the roster, `roles.json` and the sub-page keeper marks take them from the table, through the same copy and under the same rules as board and project. `keeper` empty means no writer has written the row: the record answers for it. The project records keep their `agents` maps and `page_keepers`, which the writers read and every other reader still uses. A page the table names for an agent and no record entry lists stays unmarked. To apply: back up the database; `tools/registry_provision.py --migrate --through 7`, then the backfill's dry run (no changed cell, no refusal), `--apply`, and a last dry run with no facts left to write. An earlier release runs against schema 7 unchanged but does not keep these columns up to date, so after returning from one run the backfill with `--apply` before the facts are trusted. To drop the columns (at schema 8, undo `0008` first, below):
 
 ```sql
 BEGIN;
 ALTER TABLE agents DROP CONSTRAINT agents_facts_written, DROP COLUMN role, DROP COLUMN keeper, DROP COLUMN keeper_pages;
 DELETE FROM schema_migrations WHERE version = 7;
 UPDATE registry_state SET schema_version = 6 WHERE id = 1;
+COMMIT;
+```
+
+**Front or back, and one front.** `0008_agent_side.sql` (schema 8) adds `side` to `agents` (`front` or `back`). The database works it out from `role`, so no writer stores it and a row with no role reads `back`. The migration also adds two constraint triggers: a personal board holds one `front` row, checked at commit, so one save may move the front from one agent to another. The record verbs refuse a second front before the save (409), because the table's copy of a record never fails the save. The front's own back agent is no column: it is the board record's `back` field (`project.py board-set back NAME`). To apply: back up the database; `tools/registry_provision.py --migrate --through 8`. It stops, changing nothing, when a personal board holds two fronts already. An earlier release runs against schema 8 unchanged; take the record's `back` field off first (`board-set back ""`), because an earlier release reads a record section that holds it as damaged. To drop the column and the rule:
+
+```sql
+BEGIN;
+DROP TRIGGER agents_one_front ON agents;
+DROP TRIGGER boards_one_front ON boards;
+DROP FUNCTION agents_one_front();
+ALTER TABLE agents DROP COLUMN side;
+DELETE FROM schema_migrations WHERE version = 8;
+UPDATE registry_state SET schema_version = 7 WHERE id = 1;
 COMMIT;
 ```
 

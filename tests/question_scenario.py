@@ -63,6 +63,7 @@ from stackshot.github import ghsync as G
 from stackshot.web import page_debts as _pdebts
 from stackshot.service import store as _service_store
 from stackshot.core import config as _cfg
+import _door
 from stackshot.fleet import sessions_registry as _fleet_sessions_registry
 from fastmcp.exceptions import ToolError
 from stackshot.web import publish as _web_publish
@@ -115,15 +116,15 @@ st, out7 = q(sender=None); check("no sender: the script is called client.py", st
 filed = len(items()) - n0
 check("every successful filing wrote one item", filed == 7, filed)
 
-# ---- 1b. the door: with `[front] back` set the front agent takes no item, so the back session is the item's then
+# ---- 1b. the door: with the board's `back` field set the front agent takes no item, so the back session is the item's then
 _front_was = dict(_cfg.CFG.get("front") or {})
-_cfg.CFG["front"] = {**_front_was, "agent": "home-sparrow-main", "back": "home-sparrow-engineer"}
+_door.front({**_front_was, "agent": "home-sparrow-main", "back": "home-sparrow-engineer"})
 try:
     st, outd = q(project="alpha")
     md = item(outd["item"])["metadata"] if st == 200 else {}
     check("a door board: the question is filed (not refused), its then is the back session", st == 200 and _fleet_sessions_registry._session_label(md.get("then") or "") == "home-sparrow-engineer", (st, outd, md.get("then")))
 finally:
-    _cfg.CFG["front"] = _front_was
+    _door.front(_front_was)
 st, outn = q(project="alpha")
 check("no door set: the then is still the project's front agent", st == 200 and _fleet_sessions_registry._session_label(item(outn["item"])["metadata"].get("then") or "") == "home-sparrow-main", (st, outn))
 n0 += 2
@@ -584,6 +585,7 @@ check("…ids are expanded before the cut: the subject is at most 80 characters 
 
 # ---- 9. a board of several members: the decision is a member's, so the filing names one (the first, or the one the ask's Decide part names)
 from stackshot.core import members as _members, config as _config
+import _door
 _cfg_one = _config.CFG["members"]      # members are restart-only, so the running config is patched, not the file
 try:
     _config.CFG["members"] = [*_cfg_one, {"name": "Pat", "emails": ["pat@example.com"]}]

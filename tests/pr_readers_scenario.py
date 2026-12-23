@@ -62,9 +62,9 @@ GitHub is a fake client; the scratch folder is the suite's own (tests/_scratch.p
 
     from stackshot.service import checks as checks_svc, green_tick as gt, pr_link
     from stackshot.model import pr_ref
-    from stackshot.anchors import anchors as _anc
+    from stackshot.anchors import anchors as _anc, event_log as EL
     from stackshot.web.tools import get as _get
-    from stackshot.service import merge_progress as _mp
+    from stackshot.service import event_activity, merge_progress as _mp, released_live as _released_live
     MIN = 60.0
     def put(i, status="open", **meta):
         base = {"owner": U["home-front"], "project": "projects/alpha", "next": "home-peer: do the thing", "state": "doing", "needs": ["home-peer"], "mover": "home-peer"}
@@ -134,6 +134,18 @@ GitHub is a fake client; the scratch folder is the suite's own (tests/_scratch.p
         check("a branch that ends `/<name>` names the item", tick() == ["a4"] and linked(27), stored())
         HUB.pr(28, f"  {N5.upper()}  \n\nWhy: x\n")
         check("the name alone on a trimmed line, in any case, counts", tick() == ["a5"] and linked(28), stored())
+        # ---- a pull request someone already anchored project-wide
+        put(6); N6 = pr_link.name_of("a6")
+        st = _anc.load(); _anc.add(st, "projects/alpha", [URL + "31"], None, by="home-front"); _anc.save(st)
+        def at31(): return [e for e in stored()["projects/alpha"] if e["url"] == URL + "31"]
+        HUB.pr(31, f"Ref: {N6}\n")
+        first, second = tick(), tick()
+        check("a pull request already anchored project-wide is linked once: a second pass adds nothing", first == ["a6"] and second == [] and len(history(6)) == 1, (first, second, history(6)))
+        check("…and the project's watch on it stays project-wide", len(at31()) == 1 and at31()[0]["items"] is None and at31()[0]["by"] == "home-front", at31())
+        EL.note("github:acme/widgets#31", URL + "31", "pr_merged", "alice", [], time.time(), vouched=frozenset())
+        event_activity._event_activity_tick(time.time())
+        check("…and its merge is the item's last progress", (rd(6)["metadata"].get("last_pr_event") or {}).get("what") == "PR 31 merged", rd(6)["metadata"].get("last_pr_event"))
+        check("…and the release reads count the pull request as the item's", "acme/widgets#31" in _released_live.released_anchors().get("a6", set()), _released_live.released_anchors())
         # ---- the key file
         kf = T / "secrets/pr-ref.key"
         good = kf.read_text()

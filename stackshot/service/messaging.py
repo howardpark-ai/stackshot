@@ -511,7 +511,7 @@ class _Pass:
     """What _gate_front returns for a message that is not for the owner and goes to the project's background agent `to` instead of the front agent `front` (a refusal before): `_message` sends it there and tells the sender so.
     `refusal` is the refusal that stands when the agent cannot take it and no hold can (a `Refused`, not raised here).
     `lead` makes it a reroute (`[front] to_background_senders`): the sender's reply starts with it, a retired agent is one that cannot take the message (it does not go to the project instead),
-    `door` is the front agent's door (`[front] back`): the back session is sent to whether or not it can take the message now, and the message never goes to the front agent.
+    `door` is the front agent's door (the board's `back` field): the back session is sent to whether or not it can take the message now, and the message never goes to the front agent.
     and then `hold` is what becomes of the message; with none (nothing can be held for the front agent) the call is handled again as with the switch off (`_AsSwitchedOff`), so a reroute has no refusal of its own."""
     def __init__(self, to: str, front: str, project: str, refusal: "Refused | None" = None, lead: str = "", hold: "_Hold | None" = None, door: bool = False) -> None:
         self.to, self.front, self.project, self.refusal = to, front, project, refusal
@@ -843,7 +843,7 @@ def _reroute_pass(sname: str, front: str, project: str, back: str, hold: "_Hold 
 
 
 def _door_back(to: str, text: str, sender: str) -> str:
-    """The back session a message for `to` goes to (`[front] back`, front_turn.door_for) when `to` is the board's front agent and that session is named, else "". The door lets a message through to the front agent only when who sent it is known from the call: the person himself
+    """The back session a message for `to` goes to (the board's `back` field, front_turn.door_for) when `to` is the board's front agent and that session is named, else "". The door lets a message through to the front agent only when who sent it is known from the call: the person himself
     (a member) or the back session itself. A back session that cannot take it now keeps the message waiting for it. No other session reaches it: an answer to the front agent's own question and the result of work it handed over go to the back session too.
     What the text says about itself (a first-line mark, `[answer]`) is no proof of who sent it and opens nothing.
     The answer is the back session's name (the caller sends the message there, with `_door_pass`'s lead) or "" (the message goes on to `to` as sent). Callers: the send path (the redirect and its lead), and the fyi paths, which ask it so that an fyi the door would redirect is not skipped as a front-agent fyi."""
@@ -864,7 +864,7 @@ def router_door(front: str, who: str, raw: str) -> tuple[str, bool]:
 
 
 def _door_pass(sender: str, front: str, project: str, back: str) -> "_Pass":
-    """The pass of a message for the board's front agent `front` to its back session `back` (`[front] back`). The reply starts with the lead; a back session that cannot take it sends the call again as with the switches off, to the front agent."""
+    """The pass of a message for the board's front agent `front` to its back session `back` (the board's `back` field). The reply starts with the lead; a back session that cannot take it sends the call again as with the switches off, to the front agent."""
     who = _front_person(front)
     return _Pass(back, front, project, None, f"Sent to {back}, {front}'s back session, instead of {front}: everything for {front} goes to its back session, and only {who} and that session reach {front} directly", None, door=True)
 
@@ -1094,7 +1094,7 @@ def router_result(front: str, who: str, raw: str, nid: str = "") -> bool:
 def _gate_front(to: str, text: str, idx: dict[str, dict[str, Any]], sender: str = "", script: str = "", fyi: bool = False) -> "str | _Hold | _Pass | _Turn | None":
     """(the owner's decision): a front agent, a session he talks to, hears a peer's message with a turn only when it needs him. A message addressed to a project page goes to the
     project (the router rules it) and never reaches this gate. What the gate cannot give a turn it handles another way and tells the sender (`_handled`), and it refuses only what nothing can carry. In order:
-      to an agent this board lists in no front role that is behind the door all the same (`[front] back`, _door_back): a listed script's turn_senders message as below, any other that the door does not let through to the back session, else None;
+      to an agent this board lists in no front role that is behind the door all the same (the board's `back` field, _door_back): a listed script's turn_senders message as below, any other that the door does not let through to the back session, else None;
       before everything else, from a front agent that `[front] to_background_senders` lists (none by default), to any front agent, marked or not, fyi or not: passed to the target project's background agent (_Pass, a reroute), else held for the
         target's next turn (_Hold); a decision or step for him that names no open item of his is refused first (`_refuse_unseen_decision`); when neither can carry it (no live background agent, and nothing can be held for the target, `_holdable`) the call is handled as with the switch off (_AsSwitchedOff);
       next, a message from a script that `[front] turn_senders` lists (none by default; the script's bare name, case-insensitive, and only a message that came in as a script's, never a session's, whatever it calls itself; not an fyi; at most `[front] turn_sender_cap_per_hour` an hour per script and
@@ -1142,7 +1142,7 @@ def _gate_front(to: str, text: str, idx: dict[str, dict[str, Any]], sender: str 
     goes = (f"the project's background agent, {back} (message(to={back!r}, …))" if back and not same else f"the project, where the router rules it (to={project!r})")
     if script.strip() and not sender.strip() and script_turn(name, script, idx, fyi):          # a named script's message starts the turn (`[front] turn_senders`, none by default): `script` is set only for a message that came in as a script's (a machine's token), never for a session
         return _Turn(script=True)
-    if door := _door_back(to, text, sender):          # the board's front agent has one door, its back session (`[front] back`, none by default): what is not for the person goes there, after the listed scripts above
+    if door := _door_back(to, text, sender):          # the board's front agent has one door, its back session (the board's `back` field, none by default): what is not for the person goes there, after the listed scripts above
         return _door_pass(sender, name, project, door)
     if sender.strip() and result_turn(name, sender, text, idx, roles, fyi):          # the work the agent handed over comes back: a turn, however late (off unless the agent is listed in [front] result_turn_agents)
         return _Turn()
@@ -1613,7 +1613,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
                     _refuse_unseen_decision(lsender, to, raw, sender)
                     reported = _reroute_front(lsender, tname, page, _live_background(page), _holdable(tname, idx), tname)      # None: nothing can carry it, so it goes the way it goes without the switch
                     reported = _reroute_at_door(reported, tname, raw, sender, tname, page)
-                if reported is None and not _FORWARDING.get() and (door_ := _door_back(tname, raw, sender)):      # the board's front agent has one door (`[front] back`)
+                if reported is None and not _FORWARDING.get() and (door_ := _door_back(tname, raw, sender)):      # the board's front agent has one door (the board's `back` field)
                     reported = _door_pass(sender, tname, page, door_)
                 if reported is None:
                     reported = _builder_report(tname, raw, sender, idx, roles_, via=to.rstrip("/"))

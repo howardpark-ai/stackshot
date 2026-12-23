@@ -226,6 +226,8 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
             ok = False
         if not ok:
             out.append(f"[presence] minutes = {pm!r} is not a number above 0, so 30 minutes is used: set a number of minutes above 0")
+    if _c.get("front", "back", cfg=cfg) is not None:
+        out.append("[front] back is retired and read by nothing: the board's record holds the front's back agent; store it with `project.py board-set back NAME` and drop the line")
     fa = _c.get("front", "result_turn_agents", cfg=cfg)
     if fa is not None and not isinstance(fa, list):
         out.append(f"[front] result_turn_agents = {repr(fa)[:60]} is not a list of front agent names, so no agent is listed and nothing changes: write result_turn_agents = [\"my-front-agent\"]")

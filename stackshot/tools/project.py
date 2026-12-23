@@ -14,7 +14,7 @@
                                                                                           an extra engineer is added with no --role (its role is the part of its name after the project's); --role builder is set only after the current builder is given another role (agent-role), a project has one
     tools/project.py agent-mandate PROJECT NAME --mandate "one line"                      the mandate line of an agent already on the map changed (in the record)
     tools/project.py agent-role PROJECT NAME (front|lead|builder)                         the stored role of an agent already on the map (a front agent holds front, a background agent lead or builder; one lead and one builder a project); the record only
-    tools/project.py board-set (front|audit_agent|builder) NAME                           the agent the board itself names (its front, the session that runs its audit, the builder the audit's findings go to), stored in the project record and published in the roster; an empty NAME takes it off
+    tools/project.py board-set (front|back|audit_agent|builder) NAME                           the agent the board itself names (its front, the session that runs its audit, the builder the audit's findings go to), stored in the project record and published in the roster; an empty NAME takes it off
     tools/project.py board-set front_agent NAME --mandate-line TEXT [--keeper]            the front's own entry (NAME is the board's front, set first): its mandate line and keeper flag, which stand for its line on the map of the project it serves
     tools/project.py agent-background PROJECT NAME                                        a listed front agent turned background in place: its keeper mark and the project's status stay
     tools/project.py agent-retire PROJECT NAME                                            the agent off the map; then the archive rule: a project left with no agent and no open item is ARCHIVED (the answer says `project KEY archived (its last agent retired)`, the record keeps the reason); a project the board's front agent is laid on is never archived by it; the front agent keeps the mark
@@ -106,7 +106,7 @@ def _parser() -> argparse.ArgumentParser:
     mv.add_argument("--from", dest="project", required=True, metavar="PROJECT", help="the project that lists the agent now"); mv.add_argument("--to", dest="to_project", required=True, metavar="PROJECT", help="the project that takes it")
     mv.add_argument("--from-board", default="", metavar="NAME|CONFIG", help="the board that lists the agent now (the same as --board)"); mv.add_argument("--to-board", default="", metavar="NAME|CONFIG", help="the board that takes the agent (default: the same board)")
     ao = sub.add_parser("agent-role"); ao.add_argument("project"); ao.add_argument("name"); ao.add_argument("role", choices=["front", "lead", "builder"])
-    bs = sub.add_parser("board-set", description="store the agent the board itself names: front, audit_agent or builder (an empty NAME takes the field off); front_agent stores the front's own entry: NAME is the front, with --mandate-line (required) and --keeper"); bs.add_argument("field", choices=["front", "audit_agent", "builder", "front_agent"]); bs.add_argument("name")
+    bs = sub.add_parser("board-set", description="store the agent the board itself names: front, back (the front's own back agent), audit_agent or builder (an empty NAME takes the field off); front_agent stores the front's own entry: NAME is the front, with --mandate-line (required) and --keeper"); bs.add_argument("field", choices=["front", "back", "audit_agent", "builder", "front_agent"]); bs.add_argument("name")
     bs.add_argument("--mandate-line", default="", help="front_agent only: the front's mandate line"); bs.add_argument("--keeper", action="store_true", help="front_agent only: the front is its project's keeper")
     ab = sub.add_parser("agent-background"); ab.add_argument("project"); ab.add_argument("name")
     an = sub.add_parser("agent-rename"); an.add_argument("project"); an.add_argument("old"); an.add_argument("new")
@@ -262,7 +262,7 @@ def archived_refusal(a: argparse.Namespace) -> str:
 def run(a: argparse.Namespace) -> dict:
     from stackshot.projects import project_verbs as pv
     from stackshot.service import front_turn
-    front_turn.install_door()   # the verbs below refuse the front agent a background place while [front] back is set
+    front_turn.install_door()   # the verbs below refuse the front agent a background place while the board's `back` field is set
     from stackshot.router import page_debt
     io = None
     if a.cmd in ("create", "adopt", "rename", "language", "archive", "reopen", "agent-add", "agent-mandate", "agent-role", "agent-background", "agent-retire", "agent-move", "agent-rename", "keeper", "page-keeper", "mirror", "move-page"):
