@@ -19,7 +19,7 @@ log line and the others are read; a board that cannot be read once keeps the rou
 that cannot be asked is one "skipped" line and never changes the answer.
 
     tests/run-suite anchor_lists        → exit 0 / 1"""
-    import contextlib, shutil, http.server, io, json, logging, os, re, sys, threading
+    import contextlib, shutil, http.server, io, json, logging, os, re, sys, threading, time
     import _scratch, _instance, _stored_roles
     from pathlib import Path
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
@@ -135,6 +135,25 @@ that cannot be asked is one "skipped" line and never changes the answer.
     check("a failed read of one board: its last bindings stay (a read position is not dropped for a minute's failure)", AN(DEV_ONLY) in b2 and AN(DEV_ONLY) in core._BOARD_BINDINGS["dev"], core._BOARD_BINDINGS)
     check("…it is said once, naming the board and the reason, and this board is read as ever", any("board dev skipped" in x and "the child failed" in x for x in logs) and AN(MAIN_ONLY) in core._MAIN_BINDINGS, logs)
     core._read_routes = real_read
+
+    # ---- 5b. a merge: the hub logs it for this board, and each other board's merge pass must get it, for the pull requests that board anchors and no other
+    import subprocess
+    from stackshot.anchors import merge_log
+    def merged(n, at): hub.record(AN(n), {"title": f"PR {n}", "who": "Dana", "text": "merged it", "url": PR(n), "ts": "1", "etype": "pr_merged", "meta": {"refs": ["c1"]}}, kind="github-state", at=at)
+    lines = lambda st: [merge_log.normal(r) for r in merge_log.read(0, st / "merges.jsonl")[0]]
+    item = dev_root / "store/a/1.json"
+    item.write_text(json.dumps({**json.loads(item.read_text()), "description": f"- Ships with {PR(DEV_ONLY)}"}))
+    now = time.time()
+    for n, at in ((DEV_ONLY, now), (MAIN_ONLY, now), (BOTH, now - 30 * 3600)): merged(n, at)
+    hub.rescan()
+    check("merge: this board's log holds every merge the hub saw, as before", [r["n"] for r in lines(main_state)] == [DEV_ONLY, MAIN_ONLY, BOTH], lines(main_state))
+    check("merge: the other board's log gets the merge of a pull request it anchors, not one only this board anchors, and not one older than a day", [r["n"] for r in lines(dev_state)] == [DEV_ONLY], lines(dev_state))
+    check("merge: …at the time it merged, without the body's ids (the hub reads them as this board's ids)", [(r["ts"], r["refs"]) for r in lines(dev_state)] == [(round(now, 3), [])], lines(dev_state))
+    hub.rescan()
+    check("merge: a second pass writes nothing twice", [r["n"] for r in lines(dev_state)] == [DEV_ONLY], lines(dev_state))
+    tick = subprocess.run([sys.executable, "-c", "from stackshot.web import server\nfrom stackshot.service import merge_progress as m\nprint(m._merge_progress_tick())"], capture_output=True, text=True, cwd=STACK, env={**os.environ, "STACKSHOT_CONFIG": str(dev_root / "stackshot.toml")})
+    got = json.loads(item.read_text())["metadata"]
+    check("merge: the other board's merge pass records it on its item (merged_seen, merged_at)", tick.returncode == 0 and got.get("merged_seen") == [f"acme/widgets#{DEV_ONLY}"] and got.get("merged_at") == {f"acme/widgets#{DEV_ONLY}": round(now, 3)}, (tick.stdout[-300:], tick.stderr[-900:], got))
 
     # ---- 6. the release lookup: the dev board's item is found, with the dev board's own token, and named
     class Srv(http.server.BaseHTTPRequestHandler):
