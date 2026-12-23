@@ -2,13 +2,17 @@
 
     installed(user_dir, system_dir, account)  -> {(account, name): sorted trigger lines} of the timers that are not a package's
     drift(records, timers, accounts)          -> [(kind, account, name, detail)], in a stable order
+    windows_host()                            -> whether this is a Windows machine, WSL included
 
 A timer file (or the file it links to) under /usr/ or /lib/ is a package's, as is one snapd writes (`snap.*`); a template (`@`) is not a job. A system timer's account is `root`. The trigger lines are the `On...=`
 lines of [Timer], drop-ins applied in name order (an empty assignment clears the list, as systemd reads it). Kinds: unrecorded (a timer with no record: made by hand), missing (a repeating job with no timer),
-schedule (the two differ), archived (an archived job's timer is still here), member-left and runs-as-gone (what the record itself says no longer holds)."""
+schedule (the two differ), archived (an archived job's timer is still here), member-left and runs-as-gone (what the record itself says no longer holds).
+A Windows machine's scheduled tasks are not read, so there a repeating job with no timer is `not-checked` instead of missing; it is not drift."""
 from __future__ import annotations
 
 import os
+import platform
+import sys
 from pathlib import Path
 from typing import Iterable
 
@@ -16,6 +20,10 @@ USER_DIR = "~/.config/systemd/user"
 SYSTEM_DIR = "/etc/systemd/system"
 PACKAGED = ("/usr/", "/lib/")
 TRIGGERS = ("OnCalendar", "OnBootSec", "OnStartupSec", "OnActiveSec", "OnUnitActiveSec", "OnUnitInactiveSec")
+
+
+def windows_host() -> bool:
+    return sys.platform == "win32" or "microsoft" in platform.uname().release.lower()
 
 
 def _triggers(timer: Path) -> list[str]:
@@ -71,7 +79,7 @@ def drift(records: Iterable[dict], timers: dict[tuple[str, str], list[str]], acc
         schedule = sorted(r.get("schedule") or [])
         if key not in timers:
             if r["trigger"] == "repeating":
-                out.append(("missing", *key, "the record has no timer here"))
+                out.append(("not-checked", *key, "a Windows machine: its scheduled tasks are not read") if windows_host() else ("missing", *key, "the record has no timer here"))
         elif schedule != timers[key]:
             out.append(("schedule", *key, f"record {', '.join(schedule) or 'none'}; timer {', '.join(timers[key]) or 'none'}"))
         if r.get("member_left"):

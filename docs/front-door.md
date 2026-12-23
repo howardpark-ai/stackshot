@@ -299,7 +299,18 @@ UPDATE registry_state SET schema_version = 6 WHERE id = 1;
 COMMIT;
 ```
 
-**Front or back, and one front.** `0008_agent_side.sql` (schema 8) adds `side` to `agents` (`front` or `back`). The database works it out from `role`, so no writer stores it and a row with no role reads `back`. The migration also adds two constraint triggers: a personal board holds one `front` row, checked at commit, so one save may move the front from one agent to another. The record verbs refuse a second front before the save (409), because the table's copy of a record never fails the save. The front's own back agent is no column: it is the board record's `back` field (`project.py board-set back NAME`). To apply: back up the database; `tools/registry_provision.py --migrate --through 8`. It stops, changing nothing, when a personal board holds two fronts already. An earlier release runs against schema 8 unchanged; take the record's `back` field off first (`board-set back ""`), because an earlier release reads a record section that holds it as damaged. To drop the column and the rule:
+**Front or back, and one front.** `0008_agent_side.sql` (schema 8) adds `side` to `agents` (`front` or `back`). The database works it out from `role`, so no writer stores it and a row with no role reads `back`. The migration also adds two constraint triggers: a personal board holds one `front` row, checked at commit, so one save may move the front from one agent to another. The record verbs refuse a second front before the save (409), because the table's copy of a record never fails the save. The front's own back agent is no column: it is the board record's `back` field (`project.py board-set back NAME`). To apply: back up the database; `tools/registry_provision.py --migrate --through 8`. It stops, changing nothing, when a personal board holds two fronts already. An earlier release runs against schema 8 unchanged; take the record's `back` field off first (`board-set back ""`), because an earlier release reads a record section that holds it as damaged. The rollback of 0008 alone is unsafe once 0009 is applied: it sets `schema_version` to 7 while version 9 stays applied. Roll 0009 back first, which drops the jobs record:
+
+```sql
+BEGIN;
+DROP TABLE job_machines;
+DROP TABLE jobs;
+DELETE FROM schema_migrations WHERE version = 9;
+UPDATE registry_state SET schema_version = (SELECT max(version) FROM schema_migrations) WHERE id = 1;
+COMMIT;
+```
+
+Then, to drop the column and the rule:
 
 ```sql
 BEGIN;
@@ -312,16 +323,7 @@ UPDATE registry_state SET schema_version = 7 WHERE id = 1;
 COMMIT;
 ```
 
-**The jobs record.** `0009_jobs.sql` (schema 9) adds `jobs`, one row for each scheduled job with its class, board, author, member, `runs_as` agent and what its timer is made from, and `job_machines`, one row for each machine a job is on (`docs/client-contract.md`, *The jobs record*; the rules are `registry/jobs.py`'s). `board` is a foreign key; author, member, `runs_as` and `switched_by` are names, so a write of members or agents is never refused by a job. To apply: back up the database; `tools/registry_provision.py --migrate`. The tables start empty. An earlier release runs against them unchanged. To drop them:
-
-```sql
-BEGIN;
-DROP TABLE job_machines;
-DROP TABLE jobs;
-DELETE FROM schema_migrations WHERE version = 9;
-UPDATE registry_state SET schema_version = (SELECT max(version) FROM schema_migrations) WHERE id = 1;
-COMMIT;
-```
+**The jobs record.** `0009_jobs.sql` (schema 9) adds `jobs`, one row for each scheduled job with its class, board, author, member, `runs_as` agent and what its timer is made from, and `job_machines`, one row for each machine a job is on (`docs/client-contract.md`, *The jobs record*; the rules are `registry/jobs.py`'s). `board` is a foreign key; author, member, `runs_as` and `switched_by` are names, so a write of members or agents is never refused by a job. To apply: back up the database; `tools/registry_provision.py --migrate`. The tables start empty. An earlier release runs against them unchanged. To drop them, run the first block of the 0008 rollback above.
 
 **Writing.** The four write paths go to the database first, in one transaction under the lock of the `registry_state` row: the invite tool's register and remove, the join that `board-create` makes, the record of a person's first sign-in (all through `core/invites.py` `_change`), and `board-rename` and `board-addresses --yes` (`core/board_addresses.py` `_under_lock`). Only after the commit are both files rewritten from the database, in one read of it, each as one rename under the file lock the file writers take (`registry/exchange.py`). A file that cannot be written does not fail the write: the database has it, and the failure is logged once, by its error class only (`registry export failed (PermissionError)`), never a path, an address or a password; the next write's export catches the files up. A write with the database not loaded (no import yet) is refused with the words to run the import, because exporting a registry of one entry would overwrite the files. The exported members file is in the canonical form: each entry an object (`boards`, then `aliases` and `emails` when there are some, then the entry's other keys), in the registry's order.
 
