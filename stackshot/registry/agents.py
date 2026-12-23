@@ -1,12 +1,13 @@
-"""agents.py: the rows of the registry's `agents` table (migration 0005): the one rule that derives them from a project record, the two writers of them and the roster's reader.
+"""agents.py: the rows of the registry's `agents` (migration 0005) and `projects` (0006) tables: the one rule that derives them from a project record, their two writers and the roster's reader.
 
     agents_of(entries)     (name, project id) of each agent of a project that is not archived
-    plan(found, current, boards)
-                           the change from the table's rows to what the records of `found` give; write(conn, plan) makes it in the caller's transaction
+    plan(found, current, boards, projects)
+                           the change from the tables' rows to what the records of `found` give; write(conn, plan) makes it in the caller's transaction
     add(conn, name, board), remove(conn, name)
                            the writer of a project-less row (tools/registry_agents_backfill.py --add, --remove)
     laid()                 (this board's rows, its project-less agents, the names other boards' rows hold) from the local copy of the table, for the next roster
     overlay(entries, rows) the record's entries with each agents map made what `rows` place there
+    loose_refusal(name)    why a verb must not list `name` on this board: another board holds it as a project-less agent
     name_of(b)             the name `boards` has for a board, for both writers
     mirror(record, read)   what a board's record save does (projects/projects.py write_atomic): that board's rows are made what its record gives, in one transaction
     check(record, read)    what a publish of the roster does (projects/project_registry.py _roster_sync): that board's rows are read and held against its record
@@ -15,6 +16,9 @@ The backfill (tools/registry_agents_backfill.py) takes every board at once and r
 board holds, or one the record lists on two projects, is left as the table has it. A record with no project entries changes nothing. A project-less row (`project` NULL) comes from no record: neither writer deletes or changes it, whatever a record lists. A name that leaves this board's record goes to the one other board whose record lists it (that board's own save left it
 alone while this one held the row). It never raises and never holds the save longer than WAIT_SECONDS. A name left as it is, and a failure, is one log line and one `registry_agents_mirror` line in the
 access log (core/access_log.py), and `python -m stackshot.tools.registry_agents_backfill --apply` repairs the table.
+
+`projects` holds every project of every record, archived ones too, with the board whose record holds it; a foreign key keeps an agent's project on the agent's board. A project another board's row holds is
+left as the table has it, and so are its agents.
 
 The roster and roles files take each agent's board and project from the table; role, front, keeper and surface stay the record's. No build asks the database: the mirror and the reader keep this
 board's rows, its project-less agents and the names other boards' rows hold in `<state>/registry-agents.json`, and a build reads that copy. A recorded name with no row on any board stays where the record has it.
@@ -62,6 +66,7 @@ class Source:
     board: str                               # as `boards` names it
     config: str                              # the toml the board runs with
     agents: list[tuple[str, str]]            # (name, project id) in the record's order
+    projects: list[str] = field(default_factory=list)      # every project id of the record
 
 
 @dataclass
@@ -73,6 +78,8 @@ class Plan:
     left: list[str] = field(default_factory=list)          # rows of a board that was not read
     problems: list[str] = field(default_factory=list)
     kept: list[str] = field(default_factory=list)          # recorded names a project-less row holds
+    projects: dict[str, str] = field(default_factory=dict)  # project id -> board, new or moved rows of `projects`
+    drop: list[str] = field(default_factory=list)          # project rows of a board that was read, which no record holds
 
 
 def agents_of(entries: dict) -> list[tuple[str, str]]:
@@ -104,13 +111,13 @@ def unheld(entries: dict, rows: dict[str, str], loose: list[str], away: list[str
     return frozenset(n for n in listed if n.lower() not in held or n.lower() in lone or folded.count(n.lower()) > 1 or n != n.strip() or not n)
 
 
-def plan(found: list[Source], current: dict[str, Row], boards: set[str]) -> Plan:
-    """The change from `current` (the table's rows) to what `found` gives; `boards` are the names `boards` holds."""
+def plan(found: list[Source], current: dict[str, Row], boards: set[str], projects: dict[str, str] | None = None) -> Plan:
+    """The change from `current` (the rows of `agents`) and `projects` ({id: board}, None below migration 0006) to what `found` gives; `boards` are the names `boards` holds."""
     p = Plan({})
     held: dict[str, list[tuple[str, str, str]]] = {}            # folded name -> (name, board, project) of each place a record lists it
     for s in found:
-        if s.agents and s.board not in boards:
-            p.problems.append(f"board {s.board!r} has agents and no row in `boards`")
+        if (s.agents or (projects is not None and s.projects)) and s.board not in boards:
+            p.problems.append(f"board {s.board!r} has {'agents' if s.agents else 'projects'} and no row in `boards`")
         for name, project in s.agents:
             held.setdefault(name.lower(), []).append((name, s.board, project))
     for places in held.values():
@@ -141,7 +148,24 @@ def plan(found: list[Source], current: dict[str, Row], boards: set[str]) -> Plan
             p.insert[name] = row
         elif current[name] != row:
             p.update[name] = row
+    if projects is not None:
+        _plan_projects(p, found, projects, {current[n][1] for n in p.left})
     return p
+
+
+def _plan_projects(p: Plan, found: list[Source], current: dict[str, str], stuck: set) -> None:
+    on: dict[str, list[str]] = {}
+    for s in found:
+        for i in s.projects:
+            on.setdefault(i, []).append(s.board)
+    read = {s.board for s in found}
+    for i, at in on.items():
+        held = current.get(i)
+        if len(set(at)) > 1 or (i in stuck and held not in read and held != at[0]):
+            p.problems.append(f"a project on two boards: {i} on {', '.join(sorted({*at, *([held] if held else [])}))}")
+        elif held != at[0]:
+            p.projects[i] = at[0]
+    p.drop = sorted(i for i, board in current.items() if board in read and i not in on)
 
 
 def has_table(conn) -> bool:
@@ -152,10 +176,22 @@ def rows_of(conn) -> dict[str, Row]:
     return {n: (b, i) for n, b, i in conn.execute("SELECT name, board, project FROM agents").fetchall()}
 
 
+def has_projects(conn) -> bool:
+    return conn.execute("SELECT to_regclass('public.projects')").fetchone()[0] is not None
+
+
+def projects_of(conn) -> dict[str, str]:
+    return dict(conn.execute("SELECT id, board FROM projects").fetchall())
+
+
 def write(conn, p: Plan) -> None:
     """The plan's rows, in the transaction `conn` is in. What changes is deleted first, so a name that differs only in case from the row it replaces is no clash."""
     for name in [*p.delete, *p.update]:
         conn.execute("DELETE FROM agents WHERE name = %s", (name,))
+    for i in p.drop:                                        # a row left as it was keeps its project's row
+        conn.execute("DELETE FROM projects WHERE id = %s AND NOT EXISTS (SELECT 1 FROM agents WHERE project = %s)", (i, i))
+    for i, board in p.projects.items():
+        conn.execute("INSERT INTO projects (id, board) VALUES (%s, %s) ON CONFLICT (id) DO UPDATE SET board = EXCLUDED.board", (i, board))
     for name, (board, project) in [*p.insert.items(), *p.update.items()]:
         conn.execute("INSERT INTO agents (name, board, project) VALUES (%s, %s, %s)", (name, board, project))
 
@@ -229,8 +265,9 @@ def sync_board(conn, board: str, record: Path, read: Callable[[Path], dict]) -> 
         agents = agents_of(entries)
         current = rows_of(conn)
         boards = {n for n, in conn.execute("SELECT name FROM boards").fetchall()}
+        held = projects_of(conn) if has_projects(conn) else None
         if board not in boards:
-            if agents:
+            if agents or (held is not None and entries):
                 raise _store.NotReady(f"board {board!r} has no row in `boards`")
             return []
         if not entries:                         # a lost record file, then a save that only mints ids: not the removal of every agent
@@ -238,9 +275,13 @@ def sync_board(conn, board: str, record: Path, read: Callable[[Path], dict]) -> 
         elsewhere = {n.lower() for n, (b, i) in current.items() if b != board or i is None}
         listed = [n.lower() for n, _i in agents]
         skip = elsewhere | {n.lower() for n, _i in agents if listed.count(n.lower()) > 1 or n != n.strip() or not n}
+        foreign = {i: b for i, b in (held or {}).items() if i in entries and b != board}
+        skip |= {n.lower() for n, i in agents if i in foreign}
         mine = {n: row for n, row in current.items() if row[0] == board and n.lower() not in skip}
-        undone = [f"{n} is left as it is (on another board, listed twice, or held by a project-less row)" for n in sorted({n for n, _i in agents if n.lower() in skip})]
-        p = plan([Source(board, "", [(n, i) for n, i in agents if n.lower() not in skip])], mine, {board})
+        undone = [f"{n} is left as it is (on another board, listed twice, held by a project-less row, or on a project of another board)" for n in sorted({n for n, _i in agents if n.lower() in skip})]
+        undone += [f"project {i} is on board {b}, not on this one: {REPAIR}" for i, b in sorted(foreign.items())]
+        p = plan([Source(board, "", [(n, i) for n, i in agents if n.lower() not in skip], [i for i in entries if i not in foreign])], mine, {board},
+                 None if held is None else {i: b for i, b in held.items() if b == board})
         gone = {n.lower() for n in mine if n.lower() not in listed}
         if gone:
             found, unread = listed_elsewhere(gone, read)
@@ -248,7 +289,12 @@ def sync_board(conn, board: str, record: Path, read: Callable[[Path], dict]) -> 
                 places = found.get(low, [])
                 if len(places) == 1 and places[0][1] in boards and places[0][0] == places[0][0].strip():
                     name, other, project = places[0]
+                    if held is not None and held.get(project, other) != other:
+                        undone.append(f"{low} has no row (project {project} of board {other} is on board {held[project]})")
+                        continue
                     p.insert[name] = (other, project)
+                    if held is not None and project not in held:
+                        p.projects[project] = other
                 elif places:
                     undone.append(f"{low} has no row (listed by {', '.join(f'{b}/{i}' for _n, b, i in places)})")
                 elif unread:
@@ -293,8 +339,7 @@ def _run(s: _connect.Settings, board: str, record: Path, read: Callable[[Path], 
             undone = sync_board(conn, board, record, read)
             before = _text()
             if not undone and has_table(conn):
-                mine, loose, away = _of(rows_of(conn), board)
-                if not _keep(board, before, mine, loose, away, agreed=True):
+                if not _keep(board, before, *_of(rows_of(conn), board), agreed=True):
                     _mark(board)        # another writer was here: which rows are newer is not known
             else:
                 _mark(board)
@@ -347,6 +392,24 @@ def laid() -> tuple[dict[str, str], list[str], list[str]]:
         return {}, [], []
 
 
+def loose_refusal(name: str) -> str:
+    """The refusal text for listing `name` on a project of this board when another board holds it as a project-less agent, which no record shows (`boards.one_board_refusal` reads records), else "". Read from the copy, never the
+    database; a copy older than the maximum age says nothing. A personal board's user agent is never refused."""
+    try:
+        if _connect.settings() is None:
+            return ""
+        doc = _doc(_text(), own_board())
+        if not doc or time.time() - float(doc["saved_at"]) > _snapshot.max_age():
+            return ""
+        at = next((b for n, b in doc.get("far", {}).items() if n.lower() == name.strip().lower()), "")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return ""
+    if not at or name.strip().casefold() in _boards.user_agents():
+        return ""
+    return (f"{name} is an agent of the board {at} with no project (a row of the registry), and an agent's project is on its own board: remove that row first "
+            f"(`registry_agents_backfill --remove {name} --apply` under the front door's config), or pick another name")
+
+
 @contextlib.contextmanager
 def _locked():
     """The copy's path, held against another writer: only file work is done under it, never a wait for the database."""
@@ -373,19 +436,20 @@ def _mark(board: str) -> None:
         _put(path, {**doc, "behind": time.time_ns()})
 
 
-def _of(rows: dict[str, Row], board: str) -> tuple[dict[str, str], list[str], list[str]]:
-    """(the rows of `board` on a project, its project-less names, the names other boards' rows hold)."""
+def _of(rows: dict[str, Row], board: str) -> tuple[dict[str, str], list[str], list[str], dict[str, str]]:
+    """(the rows of `board` on a project, its project-less names, the names other boards' rows hold, {name: board} of the project-less among those)."""
     return ({n: i for n, (b, i) in rows.items() if b == board and i is not None}, sorted(n for n, (b, i) in rows.items() if b == board and i is None),
-            sorted(n for n, (b, _i) in rows.items() if b != board))
+            sorted(n for n, (b, _i) in rows.items() if b != board),
+            {n: b for n, (b, i) in rows.items() if b != board and i is None})
 
 
-def _keep(board: str, before: str, rows: dict[str, str], loose: list[str], away: list[str], agreed: bool) -> bool:
+def _keep(board: str, before: str, rows: dict[str, str], loose: list[str], away: list[str], far: dict[str, str], agreed: bool) -> bool:
     """Write the copy of `board` unless it changed since `before` was read (→ False). `agreed` clears the behind mark. A board with nothing to hold gets no file."""
     with _locked() as path:
         if _text() != before:
             return False
         old = _doc(before, board)
-        doc = {"board": board, "agents": loose, "rows": rows, "away": away, "saved_at": time.time()}
+        doc = {"board": board, "agents": loose, "rows": rows, "away": away, "far": far, "saved_at": time.time()}
         if not agreed and old.get("behind"):
             doc["behind"] = old["behind"]
         same = old and {**old, "saved_at": None} == {**doc, "saved_at": None} and 0 <= doc["saved_at"] - float(old.get("saved_at") or 0) < _snapshot.RESTAMP_SECONDS
@@ -461,10 +525,10 @@ def _compare(s: _connect.Settings, board: str, record: Path, read: Callable[[Pat
         before = _text()                    # a save that writes the copy while this reads wins
         rows = _read_rows(s)
         if rows is None:                    # below migration 0005: the record answers
-            _keep(board, before, {}, _doc(before, board).get("agents", []), [], agreed=False)
+            _keep(board, before, {}, _doc(before, board).get("agents", []), [], {}, agreed=False)
             return
-        mine, loose, away = _of(rows, board)
-        current = _keep(board, before, mine, loose, away, agreed=False)
+        of = _of(rows, board)
+        current = _keep(board, before, *of, agreed=False)
         before = _text()
         try:
             entries = read(record)
@@ -472,7 +536,7 @@ def _compare(s: _connect.Settings, board: str, record: Path, read: Callable[[Pat
             entries = {}
         found = differences(rows, board, entries)
         if current and not found:
-            _keep(board, before, mine, loose, away, agreed=True)
+            _keep(board, before, *of, agreed=True)
     except Exception as e:      # noqa: BLE001  (the class only, as in `_run`)
         _twice(_failed, [f"not read ({_store.why(e)})"], board, "error", "failed")
         return

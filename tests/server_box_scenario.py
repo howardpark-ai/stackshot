@@ -250,7 +250,8 @@ import importlib
 for name, argv in (("drop_renamed_pending", ["--name", "p-old"]), ("drop_renamed_pending", ["--name", "p-old", "--apply", "--run-dir", str(T / "runs")]),
                    ("drop_renamed_pending", ["--undo", str(T / "no-undo.json")]), ("roles_migrate", []), ("roles_migrate", ["--apply"]),
                    ("page_agent_report", ["--line"]), ("registry_report", ["--line"]),
-                   ("registry_agents_backfill", []), ("registry_agents_backfill", ["--apply"])):
+                   ("registry_agents_backfill", []), ("registry_agents_backfill", ["--apply"]),
+                   ("slack_channel_dryrun", []), ("drop_front_flag", []), ("drop_front_flag", ["--apply"])):
     tool = importlib.import_module("stackshot.tools." + name)
     before = sorted((str(f.relative_to(T)), f.read_bytes()) for f in (T / "store").rglob("*") if f.is_file())
     try: rv, o, err = run_out(tool.main, argv)
@@ -258,6 +259,30 @@ for name, argv in (("drop_renamed_pending", ["--name", "p-old"]), ("drop_renamed
     after = sorted((str(f.relative_to(T)), f.read_bytes()) for f in (T / "store").rglob("*") if f.is_file())
     check(f"server moved: {name} {' '.join(a for a in argv if a.startswith('--'))} refuses, naming the server host, and writes nothing",
           rv == 1 and o == "" and "not the server host" in err and "elsewhere.invalid" in err and before == after and not (T / "runs").exists(), (rv, o[:200], err[-300:]))
+# the anchors command line: its own copy of anchors.json is the one left behind too, and `migrate` would write it
+import runpy
+def anchors_cli(*a):
+    was = sys.argv; sys.argv = ["anchors.py", *a]
+    try: runpy.run_path(f"{STACK}/stackshot/anchors/anchors.py", run_name="__main__"); return 0
+    except SystemExit as e: return e.code
+    finally: sys.argv = was
+OLD_URL = "https://github.com/acme/widgets/pull/1"
+ANCHORS = T / "store/anchors.json"
+ANCHORS.write_text(json.dumps({KEY: [{"url": OLD_URL, "items": None, "added": 1, "by": "sparrow"}]}, separators=(",", ":")))
+left = ANCHORS.read_bytes()
+for a in (["list"], [], ["bindings"], ["migrate"]):
+    rv, o, err = run_out(anchors_cli, *a)
+    check(f"server moved: anchors {' '.join(a) or '(no argument)'} refuses, naming the server host, shows nothing and writes nothing",
+          rv == 1 and o == "" and "anchors: " in err and "not the server host" in err and "elsewhere.invalid" in err and ANCHORS.read_bytes() == left, (rv, o[:200], err[-300:]))
+rv, o, err = run_out(anchors_cli, "routes-json")
+check("server moved: anchors routes-json answers as before (the anchors service reads another board through it)", rv == 0 and isinstance(json.loads(o or "null"), dict) and "not the server host" not in err, (rv, o[:200], err[-300:]))
+tool = importlib.import_module("stackshot.tools.slack_channel_dryrun")
+rv, o, err = run_out(tool.main, ["--anchors", str(ANCHORS)])
+check("server moved: slack_channel_dryrun --anchors FILE reads the copy it was pointed at", rv == 0 and "not the server host" not in err, (rv, o[:200], err[-300:]))
+REL["deploy_ssh"] = "localhost"
+rv, o, err = run_out(anchors_cli, "list")
+check("on the server box: anchors list shows the stored anchors", rv == 0 and OLD_URL in o, (rv, o[:200], err[-300:]))
+REL["deploy_ssh"] = "elsewhere.invalid"; ANCHORS.unlink()
 entry = dict(ENTRY, session="sparrow")
 pg._api = lambda what, key="", timeout=6.0, **extra: json.dumps({"pages": {"projects/local-only": entry}}) if what == "registry" else None
 SHOWN.unlink(missing_ok=True)

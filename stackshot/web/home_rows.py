@@ -13,6 +13,7 @@ burst of page loads draws the board once. Read only: nothing is written.
 `parse(row)` reads one row into its tokens, the one reading both that check and the page that places a row (all_boards_view.place) use."""
 from __future__ import annotations
 
+import contextvars
 import html
 import logging
 import re
@@ -182,6 +183,20 @@ _gen = 0      # moved by clear(): a draw begun before it is not kept
 _kept: dict[tuple[str, str, int], tuple[float, dict[str, Any]]] = {}      # (language, viewer, page) -> (when, rows)
 
 
+_made: contextvars.ContextVar[list | None] = contextvars.ContextVar("stackshot_home_board", default=None)      # the request's place for the Board its rows were drawn from
+
+
+def keep_board() -> None:
+    """This request also draws the page around the rows (web/routes/my_boards.py): the Board the shared rows are drawn from is kept for it (`kept_board`), so the page does not load the store a second time."""
+    _made.set([])
+
+
+def kept_board():
+    """The Board `read("")` drew rows from in this request since `keep_board`, else None (rows from the copy kept here, a viewer's own rows, no `keep_board`)."""
+    have = _made.get()
+    return have.pop() if have else None
+
+
 def viewer_of(address: str) -> str:
     """The member the home is drawn for when `address` (a sign-in address) is signed in: the member's name on a board of several members, "" otherwise (the page every member shares), as a request's home is."""
     from stackshot.core import members as _members
@@ -218,6 +233,8 @@ def _lists(viewer: str, page: int) -> dict[str, Any]:
     out["lists"][CLOSED] = [board.done_row(r, named=True) for r in board.done[(page - 1) * CLOSED_ROWS:page * CLOSED_ROWS]]
     out["new"] = board.landed_count()      # the closes of agents not cleared yet: the "N new" of the Closed card
     out["lists"][LANDED] = [board.landed_line(rec, r) for rec, r in board.landed_rows()[:ROWS_MAX]]      # the rows of the New section, newest first: the page that shows several boards' closed rows places them and posts each Clear to this board
+    if not viewer and (have := _made.get()) is not None:
+        have[:] = [board]      # drawn: nothing here touches it again
     return out
 
 

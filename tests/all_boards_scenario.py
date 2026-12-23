@@ -18,7 +18,7 @@ Covers:
 import asyncio, json, logging, os, pathlib, re, socket, subprocess, sys, threading, time, types
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _page_files, _scratch, _instance
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="all-boards-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.invalid"
@@ -314,7 +314,7 @@ def actions(markup):
 
 
 try:
-    with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
+    with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=False)) as c:
         def req(path, who=None, **kw):
             c.cookies.clear()
             if who: c.cookies.set(_signin._UI_COOKIE, COOKIE[who])
@@ -961,7 +961,7 @@ try:
         class _NoAuth:
             async def verify_token(self, token): return None
         class _Mcp: auth = _NoAuth()
-        with TestClient(Starlette(routes=[Route(P, _dh.make(_Mcp()))])) as c2:
+        with _page_files.whole(TestClient(Starlette(routes=[Route(P, _dh.make(_Mcp()))]))) as c2:
             r = c2.get(P, headers=sign("ada"))
             check("the board's route with a sign-in on: no bearer is 401 invalid_token and holds nothing of the board", r.status_code == 401 and r.json() == {"error": "invalid_token"} and "decision" not in r.text, r.text[:200])
             r = c2.get(P, headers={**sign("ada"), "Authorization": "Bearer not-a-token"})
@@ -973,7 +973,7 @@ try:
         for n in STAND: HITS[n].clear()
         _ui.PREFIX = "/main"      # this server's board named: its page is /main (and /main/), as in production
         try:
-            with TestClient(_webapp.BoardAddress(app, "/main"), base_url=BOARD, raise_server_exceptions=False) as pc:
+            with _page_files.whole(TestClient(_webapp.BoardAddress(app, "/main"), base_url=BOARD, raise_server_exceptions=False)) as pc:
                 def preq(path, who=None, **kw):
                     pc.cookies.clear()
                     if who: pc.cookies.set(_signin._UI_COOKIE, COOKIE[who])
@@ -1179,6 +1179,24 @@ try:
         check("... it reads the members once for the whole page", in_page == [1], in_page)
         check("... and each board's own address once, not once for each row", bool(owns) and len(owns) == len(set(owns)), (len(owns), sorted(set(owns))))
         check("the board's own rows are drawn with one read of the members", in_draw == [1], in_draw)
+
+        # ---- `/` loads the store once: the Board the shared rows are drawn from draws the page around them (web/home_rows.py keep_board)
+        from stackshot.web.ui import render as _R
+        real_init, real_viewer, real_kept, made = _R.Board.__init__, _rows.viewer_of, _rows.kept_board, []
+        def counting_init(self, *a, **k):
+            made.append(k.get("open_only", False)); real_init(self, *a, **k)
+        def drawn_once():
+            made.clear(); _ab.clear(); _rows.clear()
+            return re.sub(r"data-ts=\"\d+\"|\d\d:\d\d", "T", req("/", ADA).text), len(made)
+        _R.Board.__init__, _rows.viewer_of = counting_init, lambda address: ""      # the shared page: what a board of one member draws
+        try:
+            reused, n_reused = drawn_once()
+            _rows.kept_board = lambda: None
+            again, n_again = drawn_once()
+        finally:
+            _R.Board.__init__, _rows.viewer_of, _rows.kept_board = real_init, real_viewer, real_kept
+        check("`/` builds one Board less (the header's), and the page is the same", n_again == n_reused + 1 and reused == again,
+              (n_reused, n_again, [(x, y) for x, y in zip(reused.split("<"), again.split("<")) if x != y][:3]))
 
         # ============================================================ the landing page inside the app shell (web/ui/fragment.py SHELL_SAFE)
         frag = req("/", ADA, headers={**LIST, "X-Sala-Shell": "1"}).text

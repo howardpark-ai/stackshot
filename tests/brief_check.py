@@ -1198,7 +1198,7 @@ def play(br, scenario, patch=None):
     said, errs, found = [], [], []
     if patch:
         def serve(route):
-            if route.request.resource_type != "document" or route.request.method != "GET": return route.fallback()
+            if route.request.resource_type not in ("document", "script", "stylesheet") or route.request.method != "GET": return route.fallback()      # the script lives in the page or in a /static file it links
             res = route.fetch(); body = res.text()
             if patch[0] in body: found.append(True)
             route.fulfill(response=res, body=body.replace(patch[0], patch[1]))

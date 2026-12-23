@@ -173,6 +173,11 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--apply", action="store_true", help="back the record up, drop the flag through the record's own save path, and read it back")
     ap.add_argument("--undo-dir", default="", metavar="DIR", help="keep the undo copy in this directory (made when missing) instead of beside the record; the default copy lands beside the record, in the store's git checkout, which the publisher commits with `add -A`, so a directory outside the store is advised")
     a = ap.parse_args(argv)
+    from stackshot.core import config as _cfg  # noqa: PLC0415
+    why = _cfg.record_host_refusal("python3 ~/stackshot/stackshot/tools/drop_front_flag.py", argv)
+    if why:
+        print(f"drop-front-flag: {why}", file=_sys.stderr)
+        return 1
     from stackshot.projects import projects as prj
     path = pr.record_path()
     print(f"record: {path}")

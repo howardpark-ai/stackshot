@@ -29,7 +29,7 @@ Covers:
     import json, logging, os, pathlib, re, subprocess, sys, time
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _page_files, _scratch, _instance
     sys.path.insert(0, STACK)
     tmp = _scratch.mkdtemp(prefix="my-boards-"); T = pathlib.Path(tmp)
     BOARD = "https://board.example.invalid"
@@ -174,7 +174,7 @@ title = "Extra room"
         return len(re.findall(r'<details class="bsw"', page))
 
 
-    with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
+    with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=False)) as c:
         def req(method, path, who=None, **kw):
             c.cookies.clear()
             if who: c.cookies.set(_signin._UI_COOKIE, COOKIE[who])
@@ -473,7 +473,7 @@ title = "Extra room"
         from stackshot.web import app as _webapp
         _ui.PREFIX = "/main"
         try:
-            with TestClient(_webapp.BoardAddress(app, "/main"), base_url=BOARD, raise_server_exceptions=False) as pc:
+            with _page_files.whole(TestClient(_webapp.BoardAddress(app, "/main"), base_url=BOARD, raise_server_exceptions=False)) as pc:
                 def preq(path, who):
                     pc.cookies.clear(); pc.cookies.set(_signin._UI_COOKIE, COOKIE[who])
                     return pc.get(path, follow_redirects=False)
@@ -679,7 +679,7 @@ Covers:
     from urllib.parse import urlsplit
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _page_files, _scratch, _instance
     sys.path.insert(0, STACK)
     tmp = _scratch.mkdtemp(prefix="one-shell-links-"); T = pathlib.Path(tmp)
     BOARD = "https://board.example.invalid"
@@ -840,7 +840,7 @@ token_file = "{tmp}/secrets/main-token"
     COOKIE_BEA = _signin._ui_sign(json.dumps({"email": BEA, "exp": time.time() + 3600}))
     try:
         _ui.PREFIX = "/main"
-        with TestClient(_webapp.BoardAddress(app, "/main"), base_url=BOARD, raise_server_exceptions=False) as c:
+        with _page_files.whole(TestClient(_webapp.BoardAddress(app, "/main"), base_url=BOARD, raise_server_exceptions=False)) as c:
             def req(path, **kw):
                 c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE)
                 return c.get(path, follow_redirects=False, **kw)
@@ -1097,7 +1097,7 @@ token_file = "{tmp}/secrets/main-token"
         # a board served at the root (no path prefix) has the item's own page at /items/<key> (nothing moves it to the shell's home): it draws the same header
         _ui.PREFIX = ""
         try:
-            with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c3:
+            with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=False)) as c3:
                 c3.cookies.set(_signin._UI_COOKIE, COOKIE)
                 pg = c3.get("/items/a1", follow_redirects=False)
                 check("on a server with no path prefix /items/<key> goes to the item's one address too", pg.status_code == 302 and pg.headers.get("location") == "/main/items/a1", (pg.status_code, pg.headers.get("location")))
@@ -1110,8 +1110,10 @@ token_file = "{tmp}/secrets/main-token"
         from stackshot.web.routes import my_boards as _mb, my_boards_links as _mbl
         real = _mb.enabled
         _mb.enabled = _mbl.enabled = lambda: False      # both: the link helpers and the redirects read `enabled` of their own module
+        from stackshot.web.ui import render_chrome as _rc      # the audit script is filled with the prefix at import: as a server under /main has it
+        filled, _rc.PREFIX, _rc._AUDIT_JS = (_rc.PREFIX, _rc._AUDIT_JS), "/main", _rc._AUDIT_JS.replace(_rc.PREFIX + "/audit/", "/main/audit/")
         try:
-            with TestClient(_webapp.BoardAddress(app, "/main"), base_url=BOARD, raise_server_exceptions=False) as c2:
+            with _page_files.whole(TestClient(_webapp.BoardAddress(app, "/main"), base_url=BOARD, raise_server_exceptions=False)) as c2:
                 c2.cookies.set(_signin._UI_COOKIE, COOKIE)
                 r = c2.get("/main/audits", follow_redirects=False)
                 check("with no shell, /main/audits is the page itself and the sidebar's link is /main/audits", r.status_code == 200 and "location" not in r.headers, (r.status_code, r.headers.get("location")))
@@ -1135,6 +1137,7 @@ token_file = "{tmp}/secrets/main-token"
                 check("with no shell, an item's page is the page itself at /main/items/a1 (no redirect), and the home links it there", ri.status_code == 200 and "location" not in ri.headers and 'href="/main/items/a1"' in home.text.replace("&amp;", "&") + c2.get("/main/", follow_redirects=False).text, (ri.status_code, ri.headers.get("location")))
         finally:
             _mb.enabled = _mbl.enabled = real
+            _rc.PREFIX, _rc._AUDIT_JS = filled
     finally:
         _ui.PREFIX = ""
 
@@ -1163,7 +1166,7 @@ Covers:
     from urllib.parse import urlsplit
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _page_files, _scratch, _instance
     sys.path.insert(0, STACK)
     tmp = _scratch.mkdtemp(prefix="one-shell-canvas-"); T = pathlib.Path(tmp)
     BOARD = "https://board.example.invalid"
@@ -1298,7 +1301,7 @@ token_file = "{tmp}/secrets/main-token"
     unesc = lambda s: s.replace("&amp;", "&")
     try:
         _ui.PREFIX = "/main"
-        with TestClient(_webapp.BoardAddress(app, "/main"), base_url=BOARD, raise_server_exceptions=False) as c:
+        with _page_files.whole(TestClient(_webapp.BoardAddress(app, "/main"), base_url=BOARD, raise_server_exceptions=False)) as c:
             def req(path, who=COOKIE, method="GET", **kw):
                 c.cookies.clear()
                 if who:
@@ -1411,8 +1414,10 @@ token_file = "{tmp}/secrets/main-token"
         # a server that offers no shell keeps the canvas page at its old address
         real = _mb.enabled
         _mb.enabled = _mbl.enabled = lambda: False      # both: the link helpers and the redirects read `enabled` of their own module
+        from stackshot.web.ui import render_chrome as _rc      # the audit script is filled with the prefix at import: as a server under /main has it
+        filled, _rc.PREFIX, _rc._AUDIT_JS = (_rc.PREFIX, _rc._AUDIT_JS), "/main", _rc._AUDIT_JS.replace(_rc.PREFIX + "/audit/", "/main/audit/")
         try:
-            with TestClient(_webapp.BoardAddress(app, "/main"), base_url=BOARD, raise_server_exceptions=False) as c2:
+            with _page_files.whole(TestClient(_webapp.BoardAddress(app, "/main"), base_url=BOARD, raise_server_exceptions=False)) as c2:
                 c2.cookies.set(_signin._UI_COOKIE, COOKIE)
                 r = c2.get("/main/canvas/7", follow_redirects=False)
                 fr = re.findall(r"<iframe\b[^>]*>", r.text)
@@ -1422,6 +1427,7 @@ token_file = "{tmp}/secrets/main-token"
                 check("... and the brief's link is /main/canvas/7", 'class="bcanvas-open" href="/main/canvas/7"' in b.text, re.findall(r'class="bcanvas-open" href="[^"]*"', b.text))
         finally:
             _mb.enabled = _mbl.enabled = real
+            _rc.PREFIX, _rc._AUDIT_JS = filled
     finally:
         _ui.PREFIX = ""
 

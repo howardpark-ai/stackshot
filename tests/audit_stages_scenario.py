@@ -21,7 +21,7 @@ Fixture items, no live store, no network, no model call.
     import datetime as dt, json, os, pathlib, re, sys, time
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _page_files, _scratch, _instance
     tmp = _scratch.mkdtemp(prefix="dates-"); T = pathlib.Path(tmp)
     sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
 
@@ -164,7 +164,7 @@ Covers, from the findings log and the run records the audits already write (audi
     tests/run-suite audit_stages        → exit 0 / 1"""
     import html as _html, json, os, pathlib, re, sys, time, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _page_files, _scratch, _instance
     tmp = _scratch.mkdtemp(prefix="audpage-test-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -252,7 +252,7 @@ Covers, from the findings log and the run records the audits already write (audi
     (D / "run-2026-02-23.json").write_text(json.dumps({"started": NOW - 5000, "finished": NOW - 4300, "items_read": 41, "findings": [{"id": "a"}, {"id": "b"}], "calls": {"made": 6}}))
     check("counts: per group in the last 24 hours, the older finding and the row without an id left out, None for the two groups with no log",
           ov.counts(NOW) == {"silence": 1, "filing": 3, "wording": 2, "dates": 1, "proof": 1, "pages": 1, "fleet": None, "text": None}, ov.counts(NOW))
-    with TestClient(server.mcp.http_app()) as c:
+    with _page_files.whole(TestClient(server.mcp.http_app())) as c:
         r = c.get("/audits")
         h = r.text; w = text_of(h)
         check("GET /audits: 200 as HTML, not cached", r.status_code == 200 and r.headers["content-type"].startswith("text/html") and r.headers.get("cache-control") == "no-store", (r.status_code, r.headers))

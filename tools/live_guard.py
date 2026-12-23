@@ -44,6 +44,7 @@ PAGES = ("/", "/closed")        # at the site root; the pages of the web app tha
 REVERT_SUBJECT = re.compile(r"revert: PR #\d+ failed the live check")
 HEX = re.compile(r"#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})(?![0-9A-Za-z_-])")
 COPY_TABLE = "<script>window.SSD="     # web/ui/render_js.py _SST_HEAD; a person's text is escaped, so it cannot write this tag
+LINKED = re.compile(r'<script(?: id="ssi")? src="((?:/[a-z0-9-]+)?/static/[0-9a-f]{12}\.js)"></script>|<link rel="stylesheet" href="((?:/[a-z0-9-]+)?/static/[0-9a-f]{12}\.css)">')
 HTTP_TIMEOUT, GIT_TIMEOUT, PAUSE = 15, 120, 3
 IDENT = ["-c", "user.name=stackshot release", "-c", "user.email=release@stackshot.invalid"]   # used only when the repo has no identity of its own
 PLACEHOLDER_HOSTS = ("example.com", "example.org", "example.net")
@@ -209,13 +210,26 @@ def site_root(board_url):
     return f"{u.scheme}://{u.netloc}"
 
 
+def with_files(board_url, cookie, page, notes):
+    """`page` with each script and stylesheet it links under /static/ put back between tags (web/page_assets.py serves the pages' own that way): the copy table and the theme are read from the page's text.
+    A file that does not answer 200 is named in `notes` and its link stays."""
+    def put(m):
+        path = m.group(1) or m.group(2)
+        status, body = fetch(site_root(board_url) + path, cookie)
+        if status != 200:
+            notes[path] = status
+            return m.group(0)
+        return f"<script>{body}</script>" if m.group(1) else f"<style>{body}</style>"
+    return LINKED.sub(put, page)
+
+
 def read_pages(board_url, cookie):
     """({page: HTML} of every page that answered 200, a note for each that did not)."""
     got, refused = {}, {}
     for path in PAGES:
         status, body = fetch(site_root(board_url) + path, cookie)
         if status == 200:
-            got[path] = body
+            got[path] = with_files(board_url, cookie, body, refused)
         else:
             refused[path] = status
     if not got:

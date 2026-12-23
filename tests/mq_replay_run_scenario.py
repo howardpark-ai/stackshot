@@ -721,11 +721,22 @@ try:
     try: p.wait(60)
     except subprocess.TimeoutExpired: p.kill(); p.wait()
     st = runjson("term1")["cases"]
-    check("SIGTERM: exit 143, the case is interrupted, the next one never started", p.returncode == 143 and st["t10"]["status"] == "interrupted" and st["t11"]["status"] == "pending", (p.returncode, {k: v["status"] for k, v in st.items()}))
+    check("SIGTERM: exit 143, the case is interrupted, the next one never started", p.returncode == 143 and st["t10"]["status"] == "interrupted" and st["t11"]["status"] == "pending", (p.returncode, {k: v["status"] for k, v in st.items()}, (ROOT / "term1.err").read_text()[-600:]))
     check("SIGTERM: practice refs and case folders are gone, the CI run was cancelled", practice_refs() == [] and case_dirs("term1") == [] and "4242" in (FAKE / "gh.log").read_text())
     check("SIGTERM: a driver that does not leave when its PRs are dropped is stopped by its unit name, not killed",
           "mq-acme-org__stackshot-term1-t10.service" in (FAKE / "stopped.log").read_text(), (FAKE / "stopped.log").read_text() if (FAKE / "stopped.log").exists() else None)
-    (FAKE / "hold-t10").unlink(); (FAKE / "stubborn-t10").unlink()
+    (FAKE / "stubborn-t10").unlink()
+    # a signal sent to the process may be taken by any of its threads: os.kill on a thread's id hands it to that thread, so this is the case the plain SIGTERM above meets only by chance
+    p = popen("term2", "--profile", "full", "--concurrency", "1", "--cases", "t10")
+    check("SIGTERM on a case thread: the case is in flight", wait_for(lambda: "refs/heads/queue/practice/term2/t10/g1" in practice_refs(), 40), (practice_refs(), (ROOT / "term2.err").read_text()[-400:]))
+    tids = [int(t) for t in os.listdir(f"/proc/{p.pid}/task") if int(t) != p.pid]
+    check("SIGTERM on a case thread: the tool has a thread besides its main one", tids, tids)
+    os.kill(tids[0] if tids else p.pid, signal.SIGTERM)
+    try: p.wait(30)
+    except subprocess.TimeoutExpired: p.kill(); p.wait()
+    st = runjson("term2")["cases"]
+    check("SIGTERM on a case thread: exit 143 and the case is interrupted", p.returncode == 143 and st["t10"]["status"] == "interrupted", (p.returncode, {k: v["status"] for k, v in st.items()}))
+    (FAKE / "hold-t10").unlink()
 
     # ============================================================ --keep, --detach, owner
     r = run_tool("keep1", "--cases", "t01", "--keep")

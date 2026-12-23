@@ -17,7 +17,7 @@ is told of once, by code:
     job_ok <name>                     a failing scheduled job's next run succeeded: the job-ok report that closes its failure alert (client.py job-ok <unit> <host> <time>). The name is the job's unit with or
                                       without `.service`. Wait on this one to come back when a job's alert closes
     job_run <name>                    NOT REPORTED: nothing posts a run of a job, so this wait turns only on its backstop day. Still read, for the waits already stored; wait on `job_ok <name>` instead
-    box_online <machine>              the machine is online: its puller checked in within [client] online_minutes (liveness.puller_online). A state the server reads for itself, like the PR kinds
+    box_online <machine>              the machine is online: its puller checked in within [client] online_minutes (liveness.puller_online), not proof ssh reaches it. A state the server reads for itself, like the PR kinds
     item_answered <item>              the owner answered the decision item (a pick or his words on its ask): the server tells itself of it when the answer is saved (service/answer.py), so no machine reports it. The item must
                                       ask a decision now. This is how a wait on a decision is stored: a relay wait in free words ("he approves the design") is refused, since nothing could end it
 

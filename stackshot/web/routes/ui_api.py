@@ -388,7 +388,7 @@ async def open_counts(request: Request):
 
     from stackshot.web.ui import render as r2
 
-    return JSONResponse(await run_in_threadpool(lambda: r2.Board(str(_store.STORE)).open_counts()), headers={"Cache-Control": "no-store", "Vary": _fragment.VARY})
+    return JSONResponse(await run_in_threadpool(lambda: r2.Board(str(_store.STORE), open_only=True).open_counts()), headers={"Cache-Control": "no-store", "Vary": _fragment.VARY})
 
 
 async def _landed_change(request: Request, change):

@@ -32,6 +32,7 @@ from stackshot.core import members as _core_members
 from stackshot.web import i18n as _i18n
 from stackshot.web import all_boards as _all_boards
 from stackshot.web import all_boards_view as _view
+from stackshot.web import home_rows as _rows
 from stackshot.web import landing_live as _live
 from stackshot.web import live as _push
 from stackshot.web import legacy_redirect as _legacy
@@ -200,7 +201,7 @@ def _head(title: str | None, brief: bool = False):
     width script too (ui/brief_assets.py HEAD), for a page that draws the brief's panel."""
     from stackshot.core import config as _cfg, store as _store
     from stackshot.web.ui import render as R
-    board = R.Board(str(_store.STORE))
+    board = _rows.kept_board() or R.Board(str(_store.STORE))      # `/` has just loaded the store for its own rows: the same Board draws the page around them
     if title is None:
         title = html.escape(board.title)
     font_css = str(_cfg.get("instance", "font_css") or "")
@@ -261,6 +262,7 @@ async def root(request: Request) -> Response:
     if "canvas" in request.query_params and "sent" not in request.query_params:      # a canvas opened in the shell: its bar and its one frame, no list of boards
         return canvas_view(request, scope)
     ids = {n: i for i, n in (_door_members.board_ids_of(who) or ())}
+    _rows.keep_board()
     reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, fresh=_fresh(request)) if boards else None      # the boards of the scope, read at once; a board that fails is its own grey section
     drawn = await run_in_threadpool(page, boards, member=member, reads=reads, scope=scope)      # off the event loop: the server answers its other requests while the page is built
     return HTMLResponse(drawn, headers=_HEADERS)
@@ -288,6 +290,7 @@ def _stream(request: Request, closed: bool) -> Response:
         ids = {n: i for i, n in (_door_members.board_ids_of(who) or ())}
 
         async def drawn():
+            _rows.keep_board()
             reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, number) if boards else None
             return _live.version(await run_in_threadpool(page, boards, member=member, reads=reads, scope=scope, closed=closed))      # off the event loop, as for a page view
 

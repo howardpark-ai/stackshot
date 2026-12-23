@@ -30,7 +30,7 @@ MAX_FILES = 2048                # the most files kept; past it the oldest keep g
 _LOCK = threading.Lock()
 _KEPT: dict[str, tuple[tuple[int, int, int], Any]] = {}
 _DERIVED: dict[Hashable, tuple[Hashable, tuple, Any]] = {}     # name -> (token, the files' stamps, the value built under them)
-_DIRS: dict[str, dict[str, tuple[tuple[int, int, int, int], bytes]]] = {}     # folder -> file -> (its stamp, its parse as marshal bytes)
+_DIRS: dict[str, dict[str, tuple[tuple[int, int, int, int], bytes, Any]]] = {}     # folder -> file -> (its stamp, its parse as marshal bytes, its top-level "status")
 _GEN = [0]                                                     # counts the drops: a value built while one happened is not kept
 
 
@@ -62,13 +62,14 @@ def read_json(path: "str | os.PathLike[str]") -> Any:
     return val
 
 
-def read_json_dir(folder: "str | os.PathLike[str]") -> "list[tuple[str, Any]]":
+def read_json_dir(folder: "str | os.PathLike[str]", skip_status: str = "") -> "list[tuple[str, Any]]":
     """(path, parsed JSON) of each `*.json` file of a folder, hidden files left out, in the order of the sorted paths; a file that cannot be read or parsed is left out. Each value is the caller's own (see the
-    module text). A file written since the last call, by any process, is parsed again."""
+    module text). A file written since the last call, by any process, is parsed again. `skip_status`: a file whose top-level "status" is this word is left out too, and a kept one is not even unpacked (it is
+    still looked at, so a change of its status is seen)."""
     key = os.fspath(folder)
     with _LOCK:
         kept = _DIRS.get(key, {})
-    keep: dict[str, tuple[tuple[int, int, int, int], bytes]] = {}
+    keep: dict[str, tuple[tuple[int, int, int, int], bytes, Any]] = {}
     out: "list[tuple[str, Any]]" = []
     for p in sorted(glob.glob(os.path.join(key, "*.json"))):
         try:
@@ -77,16 +78,19 @@ def read_json_dir(folder: "str | os.PathLike[str]") -> "list[tuple[str, Any]]":
             hit = kept.get(p)
             if hit is not None and hit[0] == now:
                 keep[p] = hit
-                out.append((p, marshal.loads(hit[1])))
+                if not (skip_status and hit[2] == skip_status):
+                    out.append((p, marshal.loads(hit[1])))
                 continue
             with open(p, encoding="utf-8") as f:
                 val = json.load(f)
+            status = val.get("status") if isinstance(val, dict) else None
             st = os.stat(p)
             if (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino) == now and time.time_ns() - max(now[0], now[1]) > FRESH_NS:      # the rule of `read_json`
-                keep[p] = (now, marshal.dumps(val))
+                keep[p] = (now, marshal.dumps(val), status)
         except Exception:  # noqa: BLE001  — as a page always read the folder: a file that fails is not on it
             continue
-        out.append((p, val))
+        if not (skip_status and status == skip_status):
+            out.append((p, val))
     with _LOCK:
         _DIRS[key] = keep
     return out

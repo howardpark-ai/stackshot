@@ -48,6 +48,11 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description="List the Slack channel anchors the shared-board rule would affect. Reads only.")
     ap.add_argument("--anchors", metavar="FILE", help="a copy of the anchors file to read instead of this instance's own")
     a = ap.parse_args(argv)
+    if not a.anchors:      # this instance's own anchors files; a file named with --anchors is read on purpose
+        why = _cfg.record_host_refusal("python3 ~/stackshot/stackshot/tools/slack_channel_dryrun.py", argv)
+        if why:
+            print(f"slack-channel-dryrun: {why}", file=sys.stderr)
+            return 1
     try:
         if a.anchors:
             with open(a.anchors, encoding="utf-8") as f:

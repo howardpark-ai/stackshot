@@ -5,7 +5,7 @@ with a fake page. No live store, no network.
     tests/run-suite send_log     → exit 0 / 1"""
 import json, logging, os, pathlib, re, shutil, socket, subprocess, sys, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _page_files, _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="sendlog-"); T = pathlib.Path(tmp)
 EMAIL = "oliver@example.org"
 with socket.socket() as s:
@@ -166,15 +166,19 @@ try:
 
     # every page that can send carries the script, once
     from stackshot.web.ui import send_js
-    for path in ("/", "/items/a3", "/items/a3/brief", "/items/a3/answer-frame"):
+
+    def page(path):      # the status and the page with its linked scripts put back
         r = httpx.get(BASE + path, headers={"Cookie": COOKIE}, timeout=30, follow_redirects=True)
-        check(f"page {path} carries the send script once", r.status_code == 200 and r.text.count(send_js.SEND_JS) == 1, (r.status_code, r.text.count(send_js.SEND_JS)))
+        return r.status_code, _page_files.inline(r.text, lambda f: httpx.get(BASE + f, headers={"Cookie": COOKIE}, timeout=30).raise_for_status().text)
+    for path in ("/", "/items/a3", "/items/a3/brief", "/items/a3/answer-frame"):
+        status, text = page(path)
+        check(f"page {path} carries the send script once", status == 200 and text.count(send_js.SEND_JS) == 1, (status, text.count(send_js.SEND_JS)))
     from stackshot.web.ui import canvas as ui_canvas
     real_carries = ui_canvas.carries
     ui_canvas.carries = lambda gid, labels: True      # the item's canvas draws its options
-    r = httpx.get(BASE + "/items/a3", headers={"Cookie": COOKIE}, timeout=30, follow_redirects=True)
+    status, text = page("/items/a3")
     ui_canvas.carries = real_carries
-    check("an item page whose canvas carries the decision has the send script once", "ianswer cvcarried" in r.text and r.text.count(send_js.SEND_JS) == 1, (r.status_code, "ianswer cvcarried" in r.text, r.text.count(send_js.SEND_JS)))
+    check("an item page whose canvas carries the decision has the send script once", "ianswer cvcarried" in text and text.count(send_js.SEND_JS) == 1, (status, "ianswer cvcarried" in text, text.count(send_js.SEND_JS)))
 finally:
     srv.should_exit = True; th.join(15)
 
