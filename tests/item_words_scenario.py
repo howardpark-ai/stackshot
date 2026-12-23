@@ -12,9 +12,10 @@ before every line, no network.
   9  each list (home, the rows sent to the all-boards page, the Closed page's two sections, a project page, search) is in Korean, in the original where nothing is stored, and in English as before
   10 a new translation redraws the kept Korean home at once; search still matches the original
   11 the History, on the item page and in a search hit, stays as written; the Korean panel and lists say a step as often as the English ones
+  12 an item's canvas (its title line and its page) and its reference link labels are in Korean, and as written with the switch to the original
 
     tests/run-suite item_words  -> exit 0 / 1"""
-import html, json, logging, os, pathlib, re, subprocess, sys, time
+import hashlib, html, json, logging, os, pathlib, re, subprocess, sys, time
 from decimal import Decimal
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
@@ -312,6 +313,29 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     translate_all()
     after = words(get("/items/a1"))
     check("the step the answer leaves reads in Korean once translated, its name as written", f"Oliver: {KO} {DECIDE}" in after, after[after.find("Next"):][:600])
+
+    # an item with a canvas and a reference link: everything the page draws of them is in the reader's language
+    CT, CBODY, LABEL = "Keep the sign-ins of two people apart", "Every person gets a wall of their own", "All scheduled jobs by category"
+    cpage = (f'<!doctype html><html lang="en"><head><title>{CT}</title></head><body><h1>{CBODY}</h1><div data-decision="8"><div data-option="Ship">{OPTS[0]["line"]}</div></div>'
+             f'<a href="{BOARD}/canvas/9">{LABEL}</a></body></html>').encode()
+    sha = hashlib.sha256(cpage).hexdigest()
+    cdir = T / "state/canvas/7"; cdir.mkdir(parents=True, exist_ok=True); (cdir / f"{sha}.html").write_bytes(cpage)
+    entry = {"id": "20261203T000000.000000Z", "sha256": sha, "bytes": len(cpage), "modified": now - 100, "session": "home-here"}
+    (cdir / "canvas.json").write_text(json.dumps({"schema": 1, "number": 7, "title": CT, "item": "a8", "current": {k: v for k, v in entry.items() if k != "id"}, "versions": [entry]}))
+    item(8, subject="Keep the work of two people apart", needs=["decision"], ask=ASK, options=OPTS, canvas=7, links=[{"label": LABEL, "url": f"{BOARD}/reports/jobs"}])
+    t = tr.Translator(model, kind="daily", cap=lambda: Decimal(100), model_id=tr.DEFAULT_MODEL)
+    t.item("a8", json.loads((T / "store/a/8.json").read_text())); t.canvas(7)
+    chip = lambda m: re.findall(r'<a class="reflink"[^>]*>([^<]*)</a>', m)
+    line = lambda m: re.findall(r'<a class="askcanvas-link"[^>]*>([^<]*)</a>', m)
+    frames = lambda m: [html.unescape(x) for x in re.findall(r'<iframe [^>]*src="([^"]*)"', m)]
+    for label, shown in zip(("page", "panel"), draw(8)):
+        check(f"links, {label}: the label is in Korean", chip(shown) and all(x == f"{ko(LABEL)} \u2197" for x in chip(shown)), chip(shown))
+        check(f"canvas line, {label}: the title is in Korean", line(shown) and all(ko(CT) in x for x in line(shown)), line(shown))
+        check(f"canvas frame, {label}: the page is asked in the reader's language", frames(shown) and not any("lang=en" in x for x in frames(shown)), frames(shown))
+    raw = get("/canvas/7/raw")
+    check("canvas page declared English: a Korean reader gets it in Korean, its tags and marks kept", ko(CBODY) in raw and ko(LABEL) in raw and 'data-option="Ship"' in raw and 'data-decision="8"' in raw and f'href="{BOARD}/canvas/9"' in raw, raw[-700:])
+    for label, shown in zip(("page", "panel"), draw(8, original=("a8",))):
+        check(f"original, {label}: the link label and canvas title as written, and the frame asks for the stored page", all(x.startswith(LABEL) for x in chip(shown)) and all(CT in x and KO not in x for x in line(shown)) and frames(shown) and all("lang=en" in x for x in frames(shown)), (chip(shown), line(shown), frames(shown)))
 
 print(("ok" if not FAILS else f"FAILED {len(FAILS)}") + ": item words")
 sys.exit(1 if FAILS else 0)

@@ -87,7 +87,7 @@ def _forms(translated: tuple[tuple[str, str], ...], stepped: frozenset[str]) -> 
 def drawing(item: dict[str, Any]) -> Iterator[None]:
     """Draw this item: on a Korean page `tr` knows its translations, unless the reader asked for its original. Nothing is read for any other language."""
     words: Mapping[str, str] = {}
-    if _i18n.current() == _translate.LANG and str(item.get("gid") or "") not in _ORIGINALS.get():
+    if translated(str(item.get("gid") or "")):
         words = _index(item)
     tok = _WORDS.set(words)
     try:
@@ -144,6 +144,11 @@ def tr(text: Any) -> Any:
             return text
         out.append(got)
     return "\n".join(out)
+
+
+def translated(gid: str) -> bool:
+    """Is item `gid` read in Korean: a Korean page, and no switch of this browser to the item's original?"""
+    return _i18n.current() == _translate.LANG and str(gid or "") not in _ORIGINALS.get()
 
 
 def options(opts: list[dict[str, Any]]) -> list[dict[str, Any]]:

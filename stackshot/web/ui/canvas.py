@@ -15,8 +15,10 @@ from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
 from stackshot.service import canvas as _canvas
 from stackshot.service import decision_block as _decision
+from stackshot.service import translate as _translate
 from stackshot.web import canvas_bar as _bar
 from stackshot.web import i18n as _i18n
+from stackshot.web.ui import item_words as _iw
 from stackshot.web.ui import under
 
 _CSS = """
@@ -147,10 +149,11 @@ def item_block(gid: str, fit: bool = False) -> tuple[str, str]:
         return "", ""
     recs = [r for r in every if r["number"] != old]
     _t = _i18n.t
+    original = "&lang=en" if _i18n.current() == _translate.LANG and not _iw.translated(gid) else ""      # the item's switch to its original covers its canvases
 
     def one(rec: dict[str, Any], older: bool) -> str:
         n = rec["number"]
-        src = f'{address(n)}/raw?v={rec["current"]["sha256"][:12]}' + ("&fit=1" if fit else "") + ("&decide=1" if fit and not older else "")      # only the newest canvas may decide: an older one is read
+        src = f'{address(n)}/raw?v={rec["current"]["sha256"][:12]}' + ("&fit=1" if fit else "") + ("&decide=1" if fit and not older else "") + original      # only the newest canvas may decide: an older one is read
         title = _t("brief.canvas") + (f" {n}" if older else "")
         return (f'<section class="bcanvas"><iframe sandbox="allow-scripts" src="{_esc(src)}" data-items="{_esc(under(_gh.item_page("")))}" data-canvases="{_esc(under(_canvas.PATH + "/"))}" title="{_esc(title)}" loading="{"lazy" if older else "eager"}"></iframe>'
                 f'<a class="bcanvas-open" href="{_esc(link(n))}">{_esc(_t("brief.canvas_open"))}</a></section>')

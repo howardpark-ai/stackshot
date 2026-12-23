@@ -16,6 +16,7 @@ The type scale: five sizes (12 tags, 13 who line and age and labels, 15 row titl
 capitals, monospace only for code. `type_scale` puts the stylesheet the pages carry on that scale rule by rule (the side panel and the Runners page keep their own)."""
 from __future__ import annotations
 
+import functools
 import html as H
 import re
 
@@ -194,6 +195,7 @@ def _declarations(sel: str, dec: str) -> str:
     return dec.lstrip(";")
 
 
+@functools.lru_cache(maxsize=64)      # a pure function of the text, and every page asks it for the same few stylesheets
 def type_scale(css: str) -> str:
     """The stylesheet `css` on the type scale, rule by rule. A rule whose selector names the side panel or its cards (_KEEP) is left as written; every other rule: font sizes snapped to
     SIZES, weights to two, letter spacing and capitals dropped, monospace dropped. The Runners page and the machine cards draw their own style (not passed through here)."""

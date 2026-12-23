@@ -252,6 +252,8 @@ with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD)) as c:
     rf = c.get("/", headers={"Accept-Encoding": "gzip", "X-Sala-Shell": "1"}, cookies={_signin._UI_COOKIE: COOKIE}, follow_redirects=False)
     vary = rf.headers.get("vary", "").lower()
     check("the shell's fragment is gzipped too and Vary names both headers", rf.status_code == 200 and "x-sala-shell" in vary and "accept-encoding" in vary, dict(rf.headers))
+    site_title = re.compile(r'<(?:h1|p) class="site[" ]')
+    check("the shell's home fragment opens on its counts, with no site title; the full home keeps it", bool(site_title.search(ri.text)) and not site_title.search(rf.text) and '<header class="top bare">' in rf.text, site_title.findall(rf.text))
     from stackshot.web import compress as _cmp
     check("compress.accepts: gzip, x-gzip and a q above 0 yes; q=0, identity and nothing no", _cmp.accepts("gzip, br") and _cmp.accepts("x-gzip") and _cmp.accepts("deflate, gzip;q=0.5") and not _cmp.accepts("gzip;q=0") and not _cmp.accepts("identity") and not _cmp.accepts(None))
 

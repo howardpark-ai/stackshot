@@ -5,6 +5,7 @@ network beyond this machine), and a second server on another port, which is anot
   - the shell's frame shows the imported page, and a version opens from the history control, at 390 px with nothing scrolling sideways;
   - an open tab of the current page shows the reload bar once a poll finds a newer revision (never before, and never by reloading itself), the bar's button reloads to the newer page, and the bar is
     readable at 390 px and in the board's chosen theme and the device's;
+  - a canvas's link to the Drive opener (/drive) opens it in the whole window, query and fragment kept, and the page offers the folder and Drive on Windows and goes to Drive elsewhere, at 390 px;
   - the page, in the frame and opened as a tab of its own, has an opaque origin: no cookie, no storage, no reach into the shell, and no request to the board (fetch, XHR, beacon, socket, image, form,
     popup), so the item it aims at is unchanged;
   - the frame cannot send itself or the shell's window to another origin: the other server gets nothing;
@@ -19,6 +20,7 @@ network beyond this machine), and a second server on another port, which is anot
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
     CANVAS_SHOTS=<folder> also saves screenshots there."""
 import base64, hashlib, http.server, json, logging, os, pathlib, re, socket, ssl, subprocess, sys, threading, time
+from urllib.parse import quote
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="canvaschk-"); T = pathlib.Path(tmp)
@@ -60,7 +62,7 @@ for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/
 toml = _instance.set_person(toml)
 for pat, rep in ((r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                  (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{EMAIL}"]'), (r'(?m)^ui_open = true', 'ui_open = false'),
-                 (r'(?m)^import = false', 'import = true')):
+                 (r'(?m)^import = false', 'import = true'), (r'(?m)^# drive_scheme = ', 'drive_scheme = ')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
@@ -138,6 +140,12 @@ put(SCHEME, number=3)
 BAR1 = '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>bar</title><body><p><a href="__BOARD__/items/a1">board#a1</a></p><h1 id="v">first revision</h1></body>'.replace("__BOARD__", BOARD)
 BAR2 = BAR1.replace("first revision", "second revision")
 put(BAR1, number=4)
+# links to the Drive opener (web/routes/drive.py): one as written, one with a path longer than the 2048 characters another link may have, and two addresses beside it that are not the page
+FOLDER = "C:\\Users\\demo\\Shared files\\A+B report & notes " + chr(0xD55C) + chr(0xAE00)
+OPENER = f"/drive?id=abc123&u=reader%40example.com#p={quote(FOLDER, safe='')}"
+LONG = f"/drive?id=abc123#p={quote('C:' + chr(92) + 'd' * 3000, safe='')}"
+put('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>files</title><body style="font-size:20px"><p><a id="file" href="' + OPENER.replace("&", "&amp;") + '">file</a></p>'
+    f'<p><a id="long" href="{LONG}">long</a></p><p><a id="near" href="/drivex?id=abc123">near</a></p><p><a id="under" href="/drive/x?id=abc123">under</a></p></body>', number=5)
 
 fails, ran = [], []
 def check(name, cond, got=None):
@@ -383,6 +391,47 @@ def run(br):
     for path in ("/items/a1/brief", "/items/a1"):
         g = wide(path, 390)
         check(f"phone {path}: the page is the screen's width, the canvas frame inside it", g["scroll"] <= 390 and g["frame"][1] <= 390 and g["frame"][2] > 250, g)
+
+    # ---- 6e. a canvas's link to the Drive opener, and the page on a Windows PC and on another device
+    def device(windows):
+        c5 = br.new_context(viewport={"width": 390, "height": 800}, ignore_https_errors=True); c5.add_cookies([cookie()])
+        c5.route("https://drive.google.com/**", lambda route: route.fulfill(status=200, content_type="text/html", body="<!doctype html><title>Drive</title>"))
+        if windows:
+            c5.add_init_script("Object.defineProperty(navigator,'userAgentData',{get:()=>({platform:'Windows'})})")
+        return c5, c5.new_page()
+
+    def files(p5):
+        p5.goto(BOARD + "/canvas/5"); p5.wait_for_load_state("load")
+        f5 = p5.query_selector("iframe").content_frame(); f5.wait_for_selector("#file")
+        return f5
+
+    c5, p5 = device(True)
+    for ident in ("near", "under"):
+        files(p5).click(f"#{ident}"); p5.wait_for_timeout(1200)
+        check(f"drive link: an address beside the opener ({ident}) does not leave the frame", p5.url == BOARD + "/canvas/5", p5.url)
+    files(p5).click("#file"); p5.wait_for_url("**/drive?**"); p5.wait_for_selector("#local", state="visible")
+    check("drive link: the opener opens in the whole window with its query and fragment", p5.url == BOARD + OPENER, p5.url)
+    local = p5.get_attribute("#local", "href")
+    check("opener on Windows: the folder link holds the scheme, the id and the path", local == "drive-open:open?id=abc123&p=" + quote(FOLDER, safe=""), local)
+    check("opener on Windows: the Drive link, and the path as text", p5.get_attribute("#drive", "href") == "https://drive.google.com/open?id=abc123&authuser=reader%40example.com"
+          and p5.inner_text("#path") == FOLDER and not p5.is_visible("#none"), p5.inner_text("body"))
+    check("opener: the path never reached the server", not [g for g in GOT if "demo" in g[1]], [g for g in GOT if "drive" in g[1]])
+    boxes = [p5.query_selector(q).bounding_box() for q in ("#local", "#drive")]
+    check("opener at 390 px: both links a finger's size, nothing scrolls sideways", all(b["height"] >= 44 and b["x"] >= 0 and b["x"] + b["width"] <= 390 for b in boxes)
+          and p5.evaluate("() => document.documentElement.scrollWidth <= 390"), boxes)
+    shot(p5, "06-drive-windows")
+    files(p5).click("#long"); p5.wait_for_url("**/drive?**"); p5.wait_for_selector("#local", state="visible")
+    check("drive link: a long path passes too", p5.url == BOARD + LONG and p5.evaluate("() => document.documentElement.scrollWidth <= 390"), p5.url[:200])
+    p5.goto(BOARD + "/drive#p=" + quote(FOLDER, safe="")); p5.wait_for_selector("#local", state="visible")
+    check("opener on Windows with a path only: the folder link alone", p5.get_attribute("#local", "href") == "drive-open:open?p=" + quote(FOLDER, safe="") and p5.query_selector("#drive") is None, p5.inner_text("body"))
+    c5.close()
+    c5, p5 = device(False)
+    p5.goto(BOARD + OPENER); p5.wait_for_url("https://drive.google.com/**")
+    check("opener elsewhere: straight to Drive, without the path", p5.url == "https://drive.google.com/open?id=abc123&authuser=reader%40example.com" or p5.url.startswith("https://drive.google.com/open?id=abc123&authuser=reader%40example.com#"), p5.url)
+    p5.goto(BOARD + "/drive#p=" + quote(FOLDER, safe="")); p5.wait_for_selector("#none", state="visible")
+    check("opener elsewhere with no file id: says there is nothing to open", p5.is_visible("#none") and not p5.is_visible("#local"), p5.inner_text("body"))
+    shot(p5, "07-drive-nothing")
+    c5.close()
 
     # ---- 7. signed out
     out = br.new_context(viewport={"width": 390, "height": 800}, ignore_https_errors=True)
