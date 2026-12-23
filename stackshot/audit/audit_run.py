@@ -15,7 +15,7 @@ The checks (category names as the audit agent's brief has them; one finding = {"
                           activity is not a finding of any pass: the hourly audit line (audit/hourly.py) writes it a History line and the idle hand-over (audit/hand_idle.py) hands it on. The passes
                           send their findings to the same recipient through the same `deliver_findings`, with the same text and send stamps (`merged_sent` joins the records), so a finding reaches its
                           mover once whichever pass finds it; they stand still while a run is in progress. Not counted in this run's `by_category`, the unmoved digest, the threshold or the 20% tightening share.
-  one model call each     next-done · wrong-needs · older-than-page (the project page, written after the item, has lines that name the item or its steps and differ from the lines last judged: the record's `page_judged`) · goal-unclear (an open item whose subject and `Goal:` bullet are new or reworded since the last judgment: does the subject name the work that closes it, as a task, and the Goal the finished outcome that work reaches, neither of them a symptom, a cause or a trigger? Items with no Goal bullet are the one-time pass's, tools/goal_pass.py; at most `GOAL_MAX` a run; the stamps judged are the record's `goal_judged`). Retired, no model call: ask-missing (an ask that no longer fits), unneeded-escalation, obsolete-wait, why-not-now; docs/audit.md ("Turning a check back on") says how each comes back. A suspect is an item a heuristic picks for one or more of
+  one model call each     next-done · wrong-needs · older-than-page (the project page, written after the item, has lines that name the item or its steps and differ from the lines last judged: the record's `page_judged`; a page written less than 30 minutes before the run waits one run: the record's `page_deferred`) · goal-unclear (an open item whose subject and `Goal:` bullet are new or reworded since the last judgment: does the subject name the work that closes it, as a task, and the Goal the finished outcome that work reaches, neither of them a symptom, a cause or a trigger? Items with no Goal bullet are the one-time pass's, tools/goal_pass.py; at most `GOAL_MAX` a run; the stamps judged are the record's `goal_judged`). Retired, no model call: ask-missing (an ask that no longer fits), unneeded-escalation, obsolete-wait, why-not-now; docs/audit.md ("Turning a check back on") says how each comes back. A suspect is an item a heuristic picks for one or more of
                           these (`suspects`); the call returns {"finding": "yes"|"no", "check", "reason", "fix"}. At most `[audit] max_calls` calls, one at a time; an item judged "no" or "yes" is not
                           judged again until it is written; a call that fails is not counted as a "no" (the item is tried again next run), and three failures in a row end the calls.
   the orphan hand-over    the first stage of a run, before the board is read (`orphan_stage`; the server does the work, `POST /client/orphan-handover`, because the item lock and the fleet's heartbeat are its): an open item whose
@@ -415,6 +415,7 @@ def goal_evidence(item: dict[str, Any], goal_seen: dict[str, str], sid: str) -> 
 
 
 
+PAGE_FRESH_S = 30 * 60      # a page written less than this before the run is often a turn still in progress (the page first, then the item): older-than-page is skipped once
 PAGE_LINE_MIN = 24         # an open step names itself on a page with at least this many characters of its first line (a short step line would match any page)
 
 
@@ -433,12 +434,13 @@ def page_news(text: str, sid: str, steps: list[str]) -> list[str]:
 
 
 def suspects(items: dict[str, dict[str, Any]], now: float, env: Env, judged: dict[str, Any] | None = None, goal_seen: dict[str, str] | None = None,
-             page_seen: dict[str, str] | None = None) -> tuple[list[dict[str, Any]], int]:
+             page_seen: dict[str, str] | None = None, page_deferred: dict[str, float] | None = None) -> tuple[list[dict[str, Any]], int]:
     """(suspects, how many were skipped as unchanged since a verdict): the open items a cheap heuristic picks for one or more judgment checks (CHECKS_MODEL), each {id, gid, project, checks, evidence: {check: line},
     write, priority, psig, gsig}, strongest first, then by item number. An open step that cites a closed item is a suspect for next-done. An item with an ask that no open step of the owner's backs, or an ask without
     needs: decision, is one for wrong-needs. An item that is not held is a suspect for older-than-page when its project's page was written after the item's last write and lines of the page name the item (page_news:
     its id, or the text of one of its open steps); `page_seen` ({shown id: stamp}, kept on the record) holds the stamp of the lines each item was judged on, so the same lines are never judged twice, whatever else
-    is written to the item or the page. An open item whose description opens with a Goal bullet is a suspect for goal-unclear (goal_evidence) when its (subject, Goal sentence) pair is not the one `goal_seen` holds
+    is written to the item or the page. A page written less than PAGE_FRESH_S before `now` is not judged yet: `page_deferred` ({shown id: the page's write time}, kept on the record, updated here
+    in place) holds the item, and a held item is judged on the next run however fresh the page is by then, unless the item has been written since (the hold is then dropped). An open item whose description opens with a Goal bullet is a suspect for goal-unclear (goal_evidence) when its (subject, Goal sentence) pair is not the one `goal_seen` holds
     for it, held or not and whatever else is written to the item; it ranks with the other priority-3 checks, at most GOAL_MAX a run, and the pair's stamp `gsig` goes with the suspect."""
     from stackshot.tools import board_report as _br  # noqa: PLC0415
     from stackshot.tools import next_report as _nr  # noqa: PLC0415
@@ -452,6 +454,7 @@ def suspects(items: dict[str, dict[str, Any]], now: float, env: Env, judged: dic
     goal_n = 0
     goal_seen = goal_seen or {}
     page_seen = page_seen or {}
+    page_deferred = {} if page_deferred is None else page_deferred
     for gid in sorted(items, key=_num):
         it = items[gid]
         if it.get("status") != "open":
@@ -463,6 +466,7 @@ def suspects(items: dict[str, dict[str, Any]], now: float, env: Env, judged: dic
         parked = _wt.is_parked(it)                   # a hold or a wait on one date: it keeps its ask, so the ask checks leave it alone
         ev: dict[str, str] = {}
         psig = ""
+        held_at = page_deferred.pop(sid, None)       # put back below only while the item still waits for its verdict
         view = _steps.view(meta, keeper=str(meta.get("owner") or ""))
         for s in _steps.open_in_line_order(view):
             for n in _BOARD_RX.findall(_steps.first_line(s["text"])):
@@ -489,7 +493,11 @@ def suspects(items: dict[str, dict[str, Any]], now: float, env: Env, judged: dic
                     if lines:
                         psig = hashlib.sha1("|".join(lines).encode("utf-8")).hexdigest()[:12]
                         if page_seen.get(sid) != psig:
-                            ev["older-than-page"] = f"the project page ({_stamp(float(pts))}) is newer than the item's last write ({_stamp(last)}) and names the item or its steps: " + " | ".join(lines)
+                            waited = held_at is not None and last <= held_at
+                            if waited or now - float(pts) >= PAGE_FRESH_S:
+                                ev["older-than-page"] = f"the project page ({_stamp(float(pts))}) is newer than the item's last write ({_stamp(last)}) and names the item or its steps: " + " | ".join(lines)
+                            if waited or "older-than-page" not in ev:
+                                page_deferred[sid] = held_at if waited else float(pts)
         gline, gsig = goal_evidence(it, goal_seen, sid)
         if gline:
             ev["goal-unclear"] = gline
@@ -1602,7 +1610,8 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
 
     findings, passes, n_open = field_findings(items, anchors, now, env)
     page_prev = _now_keys(next((h["page_judged"] for h in hist if isinstance(h.get("page_judged"), dict)), {}))    # {shown id: stamp of the page lines judged}, from the newest record that has it
-    sus, skipped = suspects(items, now, env, prev_judged, goal_prev, page_prev)
+    page_deferred = _now_keys(next((h["page_deferred"] for h in hist if isinstance(h.get("page_deferred"), dict)), {}))    # {shown id: write time of the fresh page it was skipped for}; a record without the field holds nothing
+    sus, skipped = suspects(items, now, env, prev_judged, goal_prev, page_prev, page_deferred)
     cap = _cfg.audit_max_calls()
     reserve = 1 if cap >= 2 and _cfg.audit_pattern_review() != "off" else 0     # the pattern review's one call keeps one of the calls of the cap
     picked = sus[:cap - reserve]
@@ -1651,6 +1660,7 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
     goal_judged.update({sid: e["gsig"] for sid, e in entries.items() if e.get("gsig")})
     page_judged = {sid: g for sid, g in page_prev.items() if by_shown.get(sid) and items[by_shown[sid]].get("status") == "open"}
     page_judged.update({sid: e["psig"] for sid, e in entries.items() if e.get("psig")})
+    page_deferred = {sid: t for sid, t in page_deferred.items() if by_shown.get(sid) and items[by_shown[sid]].get("status") == "open" and not entries.get(sid, {}).get("psig")}     # a verdict on the page ends the hold
     model_ids = {(f["id"], f["category"]) for f in model_found}
     findings += model_found + [f for f in again if (f["id"], f["category"]) not in model_ids] + pw_found
 
@@ -1777,7 +1787,7 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
            "findings": [{k: f[k] for k in ("id", "project", "owner", "category", "mover", "detail", "source", "sent", "sending_from", "run_started", "tries", "lvl") if k in f} for f in findings],
            "sending_from": sending_from,
            "repeats": len(repeats),
-           "by_session": by_ses, "by_category": by_cat, "stuck": stuck, "idle_pass": passes, "judged": judged, "goal_judged": goal_judged, "page_judged": page_judged,
+           "by_session": by_ses, "by_category": by_cat, "stuck": stuck, "idle_pass": passes, "judged": judged, "goal_judged": goal_judged, "page_judged": page_judged, "page_deferred": page_deferred,
            "calls": {"made": calls["made"], "failed": calls["failed"], "cap": cap, "max_minutes": _cfg.audit_max_minutes(), "timed_out": bool(calls.get("timed_out")), "suspects": len(sus), "unchanged": skipped, "notes": calls["notes"]},
            "pages": pg, "proof_waits": pw, **({"folded_open": [{k: f[k] for k in ("id", "kind", "other_id", "other_state", "mover")} for f in fo_found]} if fo_found else {}), **({"orphans": orph} if orph["mode"] != "off" else {}), **({"pattern_review": pr} if pr["mode"] != "off" else {}), **({"front_step_count": fsc} if fsc else {}),
            **({"rechecked": rechecked} if rechecked else {}),
