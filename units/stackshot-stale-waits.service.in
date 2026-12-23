@@ -1,6 +1,6 @@
 # stackshot-stale-waits.service — one run of the stale-waits check over every board of the registry (`python -m stackshot.audit.stale_waits_boards`: `python -m stackshot.audit.stale_waits` once per board, each as a process of its own
 # with that board's config; there is no unit per board). It finds waiting or parked items whose wait no longer stands, with one model call per item whose evidence changed (at most [stale_waits] max_calls (10) a run).
-# Each board's own `[stale_waits] mode` decides what its run does: "report" (the default) logs the verdicts and sends the keeper one digest, "close" also closes an item judged defunct on two runs. Started by stackshot-stale-waits.timer.
+# Each board's own `[stale_waits] mode` decides what its run does: "report" (the default) logs the verdicts and sends one digest, "close" also closes an item judged defunct on two runs. Started by stackshot-stale-waits.timer.
 # Install: ./install.sh units (an install run with STACKSHOT_READ_ONLY=1 leaves it out: a standby's copy of the data is the server's to change)
 [Unit]
 Description=stackshot — run the stale-waits check now

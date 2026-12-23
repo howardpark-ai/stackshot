@@ -4,7 +4,7 @@ The way health/all_boards.py runs the health check: each run reads `boards.listi
 set to that board's toml (the main board keeps the environment's), one board after the other. A board with no store of its own is skipped; one board's failure never stops the next. Each board's own
 `[stale_waits] mode` decides what its run does (the default "report" closes nothing).
 
-  python -m stackshot.audit.stale_waits_boards [--dry-run]     -> 0 once every board was run (a board that failed is named on stderr); 1 when the board list cannot be read or holds no board; 2 for usage
+  python -m stackshot.audit.stale_waits_boards [--dry-run]     -> 0 when every board was run and exited 0; 1 when a board failed or could not be read (named on stderr, after every other board was run), or the board list cannot be read or holds no board; 2 for usage
 """
 from __future__ import annotations
 
@@ -82,7 +82,7 @@ def main(argv: list[str]) -> int:
             failed.append(name)
             print(f"stale waits: board {name} FAILED ({'did not finish' if code is None else 'exit ' + str(code)})", file=sys.stderr)
     print(f"stale waits: {len(results)} boards run, {len(results) - len(failed)} ok, {len(failed)} failed" + (f" ({', '.join(failed)})" if failed else ""))
-    return 0
+    return 1 if failed or skipped else 0
 
 
 if __name__ == "__main__":
