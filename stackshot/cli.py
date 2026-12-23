@@ -1382,6 +1382,9 @@ from stackshot.fleet import client
 name, rotate = sys.argv[1].strip(), sys.argv[2] == "1"
 path = os.path.join(client.TOKENS, name + ".token")
 had = name in client._clients() or os.path.isfile(path)
+if client._clients().get(name, {}).get("jobs_only"):    # this command takes no --jobs-only: name the one that does
+    sys.exit(f"{name} has a jobs-only token, which `stackshot client mint` does not re-mint: run `python3 {client.__file__} mint {name} --jobs-only` "
+             f"(give --member and --operations again, a re-mint keeps neither), or `stackshot client revoke {name}` first")
 if had and not rotate:
     print(json.dumps({"refused": path})); sys.exit(0)
 try: print(json.dumps({"path": client.mint(name), "rotated": had}))
