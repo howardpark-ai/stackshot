@@ -639,6 +639,13 @@ Covers:
     check("live: a route that does not reach and an all-boards error are each a line, a registered usable brain none",
           [w for w, _, _ in live] == ["route /client/*", "all-boards view"], live)
     check("live: nothing is skipped when the probes ran", live_skips == [], live_skips)
+    tried: list[str] = []
+    real_record = (SECRETS / "clients.json").read_text()
+    (SECRETS / "clients.json").write_text(json.dumps({"host-a": {"sha256": "x"}, "host-a-jobs": {"sha256": "y", "jobs_only": True}}))
+    (SECRETS / "client-tokens" / "host-a-jobs.token").write_text("tok-jobs\n")     # sorts before host-a.token
+    chk.live_problems(URL, "demo-board", main_config=MAIN, route=lambda url, token: tried.append(token) or "")
+    check("live: the route is probed with a machine's own token, never a jobs-only one", tried == ["tok-demo"], tried)
+    (SECRETS / "client-tokens" / "host-a-jobs.token").unlink(); (SECRETS / "clients.json").write_text(real_record)
     nourl, _ = chk.live_problems(cfg | {"client": {"url": ""}}, "demo-board", main_config=MAIN)
     check("live: an empty [client] url is a FAIL route line with a fix, not a skip",
           any(w == "route /client/*" and "[client] url is empty" in what and fix for w, what, fix in nourl), nourl)
