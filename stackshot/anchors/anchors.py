@@ -1624,6 +1624,13 @@ def migrate() -> str:
 if __name__ == "__main__":
     import sys
     cmd = sys.argv[1] if len(sys.argv) > 1 else "bindings"
+    # every subcommand but `routes-json` reads or writes anchors.json: off the server box that is an old copy.
+    # `routes-json` prints the routes of whatever config it is given (another board's server calls it that way).
+    if cmd != "routes-json":
+        why = _cfg.record_host_refusal("~/stackshot/bin/stackshot anchors", sys.argv[1:])
+        if why:
+            print(f"anchors: {why}", file=sys.stderr)
+            sys.exit(1)
     if cmd == "migrate":
         print(migrate())
     elif cmd == "list":
