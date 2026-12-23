@@ -124,7 +124,28 @@ RECORD.write_text(json.dumps({"projects_schema": 1, "projects": {LOOSE: {"name":
 side(entry(THERE, "projects/loose", legacy_session="loose-there"))
 rc, d, err = cli("loose")
 check("a bare slug: this board's live project with no page wins over another board's page", rc == 0 and (d["id"], d["key"]) == (LOOSE, ""), (rc, d, err[:300]))
+
+# projects of this board that HAVE a page: one renamed (old key and old name kept), one whose page the page list lacks, one whose page is a link elsewhere
+RENAMED, GONE, LINKED, *OTHERS = ("prj_%08x" % (0x5c0000c0 + i) for i in range(7))
+RECORD.write_text(json.dumps({"projects_schema": 1, "projects": {
+    RENAMED: {"name": "renamed-now", "page": "projects/renamed", "former_keys": ["projects/oldslug"], "former_names": ["oldname"]},
+    GONE: {"name": "gone-now", "page": "projects/gonepage"},
+    LINKED: {"name": "linked-now", "page": "https://example.com/wiki", "former_names": ["linkedname"]}}}), encoding="utf-8")
+LOCAL = (T / "store/projects.json").read_text(encoding="utf-8")
+local = json.loads(LOCAL); local["pages"]["projects/renamed"] = page("Renamed", "active", "renamed-page")
+(T / "store/projects.json").write_text(json.dumps(local), encoding="utf-8")
+FORMER = ("projects/oldslug", "oldslug", "oldname")
+side()
+for x in FORMER:
+    rc, d, err = cli(x)
+    check(f"by {x}, no other board's page of it: this board's renamed project answers", rc == 0 and (d["id"], d["display_name"]) == (RENAMED, "renamed-now"), (rc, d, err[:300]))
+side(*(entry(pid, f"projects/{s}", legacy_session=f"{s}-there") for pid, s in zip(OTHERS, ("oldslug", "oldname", "gonepage", "linkedname"))))
+for x in (*FORMER, "projects/gonepage", "gonepage", "linkedname"):
+    rc, d, err = cli(x)
+    s = x.split("/")[-1]
+    check(f"by {x}: another board's page answers, not this board's project that has a page", rc == 0 and (d["key"], d["display_name"], d["source"]) == (f"projects/{s}", f"{s}-there", "published"), (rc, d, err[:300]))
 RECORD.unlink()
+(T / "store/projects.json").write_text(LOCAL, encoding="utf-8")
 
 
 def unread(label):
