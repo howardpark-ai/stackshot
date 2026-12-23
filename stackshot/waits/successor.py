@@ -52,7 +52,8 @@ def agents_of(entry: dict[str, Any] | None) -> list[tuple[str, str]]:
     e = entry if isinstance(entry, dict) else {}
     front = _anc.front_agents(e)
     main = _anc.main_of(e)
-    back = [str(k) for k in (e.get("back_agents") or {}) if str(k) not in front]
+    one = _anc.scoped_agents({"": e})
+    back = [str(k) for k in (e.get("back_agents") or {}) if str(k) not in front and str(k) not in one]
     mandate = lambda n: str((e.get("agents") or {}).get(n) or "")
     ranked = sorted(enumerate(back), key=lambda ib: (0 if _BUILD.search(mandate(ib[1])) else 1 if _MAINTAIN.search(mandate(ib[1])) else 2, ib[0]))
     out: list[tuple[str, str]] = ([(main, "main")] if main else []) + [(n, "front") for n in front if n != main] + [(ib[1], "back") for ib in ranked]
