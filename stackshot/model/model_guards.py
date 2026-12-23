@@ -182,6 +182,7 @@ _MONTH = r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul
 _WEEKDAY = r"(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)"      # the names and their abbreviations only: never monitor, thumbs, satisfied, money, thus
 _DATE = (rf"(?:\d{{4}}-\d{{2}}-\d{{2}}|{_MONTH}\.?\s+\d{{1,2}}(?:st|nd|rd|th)?\b|\d{{1,2}}(?:st|nd|rd|th)?\s+{_MONTH}\b|\b{_WEEKDAY}\b|"
          rf"tomorrow|next\s+(?:week|month)|<B>#\d+|#\d+)")
+_ONCE = r"(?<!\bat\s)\bonce\b"      # "at once" means immediately, so it waits for nothing
 _PRECISE: tuple[tuple[str, Any], ...] = (
     ("wait for / on / until", re.compile(r"\bwait\s+(?:for|on|until|till)\b|\bwait(?:s|ed)\s+(?:on|until|till)\b", re.I)),      # "waits for" is below: a verb of code and tests as often as of a person, so it has an entry of its own
     ("waiting on / for / until / to hear", re.compile(r"\bwaiting\s+(?:on|for|until|till|to\s+hear)\b", re.I)),
@@ -190,7 +191,7 @@ _PRECISE: tuple[tuple[str, Any], ...] = (
     ("after X merges / releases", re.compile(r"\bafter\s+(?:(?:the|this|that|its|our)\s+)?(?:(?:pr|pull request)\s*#?\d*|release|merge|item|step|change|[\w./-]*#\d+)\b[^.\n]{0,30}?\b(?:merges|releases|(?:is|are|gets?|has\s+been)\s+(?:merged|released))\b", re.I)),
     ("blocked on / by", re.compile(r"\bblocked\s+(?:on|by)\b", re.I)),
     ("until a date or item", _gh.NamedRx(rf"\b(?:until|till)\s+{_DATE}", re.I)),
-    ("once X lands / merges / replies", re.compile(r"\bonce\b[^.\n]{0,80}?\b(?:lands?|landed|merges?|merged|replies|replied|reply)\b", re.I)),
+    ("once X lands / merges / replies", re.compile(_ONCE + r"[^.\n]{0,80}?\b(?:lands?|landed|merges?|merged|replies|replied|reply)\b", re.I)),
     ("\"on hold\" in next", re.compile(r"\bon\s+hold\b", re.I)),
 )
 
@@ -199,7 +200,7 @@ def _precise() -> "tuple[tuple[str, re.Pattern[str]], ...]":
     """The precise wait patterns, with the instance's own wait words ([keywords.model_guards] wait_words) as one more."""
     extra = _cfg.kw_alt("model_guards", "wait_words")
     return _PRECISE + ((("wait word (configured)", _cfg.kw_rx("mg.wait", lambda a: a, (("model_guards", "wait_words"),), re.I)),) if extra else ())
-_BROAD = (("when", re.compile(r"\bwhen\b", re.I)), ("once", re.compile(r"\bonce\b", re.I)), ("after", re.compile(r"\bafter\b", re.I)), ("until", re.compile(r"\b(?:until|till)\b", re.I)))
+_BROAD = (("when", re.compile(r"\bwhen\b", re.I)), ("once", re.compile(_ONCE, re.I)), ("after", re.compile(r"\bafter\b", re.I)), ("until", re.compile(r"\b(?:until|till)\b", re.I)))
 _NEG_RX = re.compile(r"\b(?:no|not|never|without|nothing|none|nor|cannot)\b|n't\b|\b(?:can't|cant|don't|dont|doesn't|isn't|aren't|won't)\b", re.I)
 _NEG_WINDOW = 4          # words before the match that may carry the negation ("no need to wait for", "not blocked on")
 _CLAUSE_RX = re.compile(r"[,;:.]|\sbut\s", re.I)
