@@ -1903,20 +1903,22 @@ def jobs_list(argv: list[str]) -> int:
 
 
 def job_drift_check(argv: list[str]) -> int:
-    """`get job-drift [--json]`: this machine's installed timers (the caller's account and the system's) against the record -> exit 0 none, 3 drift (one line each), 1 not checked."""
+    """`get job-drift [--json]`: this machine's installed timers (the caller's account and the system's) against the record -> exit 0 none, 3 drift (one line each), 1 not checked.
+    A job this machine cannot check (`not-checked`) is listed and is not drift."""
     if argv not in ([], ["--json"]): print(JOB_USAGE, file=sys.stderr); return 1
     from stackshot.fleet import job_drift as _drift
     machine, account = _this_host(), getpass.getuser()
     rows, why = _job_records(machine)
     if rows is None: print(f"stackshot: job drift not checked {why}"[:1200], file=sys.stderr); return 1
     timers = _drift.installed(_drift.USER_DIR, _drift.SYSTEM_DIR, account)
-    found = _drift.drift(rows, timers, (account, "root"))
+    every = _drift.drift(rows, timers, (account, "root"))
+    found, unread = [x for x in every if x[0] != "not-checked"], [x for x in every if x[0] == "not-checked"]
     others = sorted({m["account"] for r in rows for m in r["machines"]} - {account, "root"})
     if others: print(f"stackshot: not checked here: the jobs of {', '.join(others)} (run it as that account)", file=sys.stderr)
-    if argv: print(json.dumps({"machine": machine, "timers": len(timers), "drift": [dict(zip(("kind", "account", "name", "detail"), x)) for x in found], "not_checked": others}, ensure_ascii=False))
+    if argv: print(json.dumps({"machine": machine, "timers": len(timers), "drift": [dict(zip(("kind", "account", "name", "detail"), x)) for x in found], "not_checked": others, "unread": [{"account": who, "name": name} for _, who, name, _ in unread]}, ensure_ascii=False))
     else:
-        for kind, who, name, detail in found: print(f"{kind}\t{who}/{name}\t{detail}")
-        print(f"{len(timers)} timers on {machine}, {len(found)} drift")
+        for kind, who, name, detail in every: print(f"{kind}\t{who}/{name}\t{detail}")
+        print(f"{len(timers)} timers on {machine}, {len(found)} drift" + (f", {len(unread)} not checked" if unread else ""))
     return 3 if found else 0
 
 

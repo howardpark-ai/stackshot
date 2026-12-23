@@ -749,10 +749,14 @@ print(pass_(empty), pass_(empty))
     # ---------------------------------------------------------------- the documented way back
     part = (pathlib.Path(STACK) / "docs/front-door/130-the-registry-database.md").read_text(encoding="utf-8")
     def documented(head):
-        block = part.split(head, 1)[1].split("**Writing.**", 1)[0]
-        return block.split("```sql\n", 1)[1].split("```", 1)[0] if "```sql\n" in block else "SELECT 1"
+        block = part.split(head, 1)[1].split("\n**", 1)[0]      # up to the next part's bold opening
+        return "".join(x.split("```", 1)[0] for x in block.split("```sql\n")[1:]) or "SELECT 1"      # every block of the part, in the page's order
+    prov = provision()
+    check("0009 applies on top, for the way back to start from it", prov.returncode == 0 and schema() == 9, (schema(), prov.stderr[-300:]))
     with as_registry() as c:
         c.execute(documented("**Front or back, and one front.**"))
+    check("with 0009 applied the documented SQL drops the jobs record first", sql("SELECT to_regclass('public.jobs') IS NULL AND to_regclass('public.job_machines') IS NULL") == [(True,)]
+          and sql("SELECT count(*) FROM schema_migrations WHERE version = 9") == [(0,)])
     check("the documented SQL takes the database back to schema 7", schema() == 7 and sql("SELECT count(*) FROM schema_migrations WHERE version = 8") == [(0,)]
           and sql("SELECT count(*) FROM information_schema.columns WHERE table_name = 'agents' AND column_name = 'side'") == [(0,)]
           and sql("SELECT count(*) FROM pg_proc WHERE proname = 'agents_one_front'") == [(0,)])
