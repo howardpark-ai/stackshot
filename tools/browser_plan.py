@@ -28,7 +28,7 @@ FILTERS = {
     "pending_buttons": ("stackshot/web/**", "stackshot/service/**", "shared/**", "tests/pending_buttons_check.py") + COMMON,
     "release_stage": ("stackshot/web/**", "stackshot/core/**", "stackshot/audit/busy_hold.py", "shared/**", "tests/release_stage_check.py") + COMMON,      # a Queued for release row's stage, at 390 and 1280 px, light and dark
 }
-ALL_TRIGGERS = (".github/workflows/browser.yml", ".github/actions/browser-setup/**", "tools/browser_plan.py")   # a change to the workflow itself runs every check
+ALL_TRIGGERS = (".github/workflows/browser.yml", ".github/actions/browser-setup/**", "tools/browser_plan.py", "tools/browser_lanes.py")   # a change to the workflow itself runs every check
 API_FILE_CAP = 3000      # the pull request files API lists at most this many; a list that long may be cut, so every check runs
 
 
