@@ -16,6 +16,7 @@ from stackshot.core import board_addresses as _addresses
 from stackshot.core import board_names as _names
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_files as _files
+from stackshot.core import passmemo as _passmemo
 from stackshot.registry import connect as _regdb
 
 RACY_SECONDS = 2.0                           # a members file younger than this when it was read is read again next time, whatever its stamp says (a rewrite inside the clock's tick)
@@ -111,7 +112,14 @@ def members(cfg: dict[str, Any] | None = None) -> tuple[str, ...] | None:
 
 def own_address(cfg: dict[str, Any] | None = None) -> str:
     """The address this board has been given ("" when none): the entry of `board-addresses.json` beside the members file, else the `address` of this board's `[[frontdoor.backends]]` table in this
-    config. A board with neither (or one that reads no members file) has none, so it keeps the root address: its id alone is never turned into one. Never raises."""
+    config. A board with neither (or one that reads no members file) has none, so it keeps the root address: its id alone is never turned into one. Never raises.
+    A page draw asks it for every row: inside a memo scope (core/passmemo.py) it is worked out once for the running config."""
+    if cfg is None:
+        return _passmemo.once("own-address", lambda: _own_address(None))
+    return _own_address(cfg)
+
+
+def _own_address(cfg: dict[str, Any] | None) -> str:
     try:
         from stackshot.core import frontdoor_config as _fc
         s = _door.settings(cfg)

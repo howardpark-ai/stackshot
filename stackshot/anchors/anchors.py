@@ -1270,7 +1270,7 @@ def _general_resolve(value: str, reg: dict[str, dict[str, Any]], back: bool = Fa
         if not main and back and e:
             main = background_lead(value)      # the lead step names a page where it used to name the lead: the page's keeper, else the lead the roster stores, else its builder by wording
         return (main, value) if main else ("", "")
-    hits = sorted((bool(e.get("hub")), k.count("/"), k) for k, e in reg.items() if value in front_agents(e))
+    hits = sorted((bool(e.get("hub")), k.count("/"), k) for k, e in reg.items() if value in (e.get("agents") or ()) and value in front_agents(e))      # the first test spares 1,000+ pages a list each
     if not hits and back:
         hits = sorted((bool(e.get("hub")), k.count("/"), k) for k, e in reg.items() if value in (e.get("back_agents") or {}) and value not in surface_agents(e))
     if hits:

@@ -202,7 +202,7 @@ def _clean(s: Any, n: int = 300) -> str:
 
 def surface_names(reg: dict[str, dict[str, Any]]) -> set[str]:
     """The surface agents of every page: no session of the fleet, so no hook of theirs reads held lines."""
-    return {n for e in reg.values() if isinstance(e, dict) for n in _anc.surface_agents(e)}
+    return {n for e in reg.values() if isinstance(e, dict) and "surface_agents" in e for n in _anc.surface_agents(e)}
 
 
 def agent_gone(name: str, surface: set[str]) -> bool:

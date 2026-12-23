@@ -30,6 +30,8 @@ def item(n, subject):
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 from stackshot.web.ui import render as ui_render
 from stackshot.model import actor_names as _actors
+from stackshot.core import behind_door_members as _own
+from stackshot.web.ui.render_state import one_read
 
 fails = []; ran = []
 
@@ -74,6 +76,23 @@ p.write_text(json.dumps(d))
 page, _n = draw()
 check("the next draw shows an item another process wrote", "goal filed elsewhere" in page)
 check("the next read knows the new session name", _actors.is_agent("late-joiner"))
+
+# this board's own address is asked for every row: a draw works it out once
+asked, real_own = [], _own._own_address
+_own._own_address = lambda cfg: (asked.append(cfg), real_own(cfg))[1]
+try:
+    with one_read():
+        for _ in range(5): _own.own_address()
+    once_in_a_draw = len(asked)
+    _own.own_address(); _own.own_address()
+    outside = len(asked) - once_in_a_draw
+    with one_read():
+        _own.own_address()
+    next_draw = len(asked) - once_in_a_draw - outside
+finally:
+    _own._own_address = real_own
+check("one draw works out the board's address once", once_in_a_draw == 1, once_in_a_draw)
+check("outside a draw it is worked out each time, and the next draw again", (outside, next_draw) == (2, 1), (outside, next_draw))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
