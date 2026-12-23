@@ -1186,6 +1186,10 @@ for p in (asked, closed):
 ko = {tr.key(s): f"{KO} {s}" for s in tr.item_strings(item_of(asked)) if s != CHIP}
 check("chips: an open decision whose chip label has no Korean is held in English", tr.held("a1", item_of(asked), ko))
 check("chips: ... and is read in Korean once it has", not tr.held("a1", item_of(asked), {**ko, tr.key(CHIP): KO}))
+named = item_of(put(6, "Plan the FHE School 2027 program", options=opts, links=[{"label": "FHE School 2027", "url": "https://example.com/school"}]))
+have = {tr.key(s): f"{KO} {s}" for s in tr.item_strings(named) if s != "FHE School 2027"}
+check("chips: a label that is only an event name of the subject is never sent, so it holds nothing back", not tr.held("a6", named, have))
+(T / "store/a/6.json").unlink()
 fake = Fake()
 tr.Watcher(make_model=lambda s: fake).run_once()
 check("chips: the watcher translates the label of an open item nobody changed", tr.key(CHIP) in cache_of("a1").get("strings", {}), cache_of("a1"))

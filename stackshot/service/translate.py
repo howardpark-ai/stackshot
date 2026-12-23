@@ -322,7 +322,7 @@ def held(gid: str, item: dict[str, Any], have: dict[str, str] | None = None) -> 
     for source in item_strings(shown):
         if (not wants(source) and source not in labels) or kept(have, source) is not None:
             continue
-        names = item_names(item) if names is None else names
+        names = item_names(item) + event_names(item) if names is None else names      # what `Translator.item` protects: a string that is only such a name is never sent
         if prepare(source, names, names_map()).sent:
             return True
     return False
