@@ -472,6 +472,10 @@ write, `POST /client/job-gap`, `Authorization: Bearer <machine token>`, body `{"
 - **The row owes no page.** It sets `TERMINAL_ROW` as the terminal prompt does (no page debt for the script, the builder or the keeper, no router notice, a close told to no one) and the guard on alarming words does not judge the
   watcher's text; the builder's notice at the create is the one thing sent. `tool-text`: a client call only, no MCP tool changes.
 
+## The decision-to-live figure
+
+- `GET /client/decision-time` (`client.py get decision-time`; `stackshot/service/decision_figure.py`; `tests/runners_scenario.py`) returns the record the CI runners page draws as cards: `{"generated": <epoch>, "days": 14, "repos": [{"repo", "name", "n", "median", "p90", "median_text", "p90_text", "per_day"}], "unrecorded": [<name>], "open": [{"board", "n", "median_text", "oldest_text", ...}], "unread": ["<board>: <why>"], "left_out": <n items not counted>}`. The server counts it with `tools/decision_time_report.py --all-boards`, on a thread of its own, once an hour, and only where [runners] is on; a read counts nothing. It covers every board of the machine, so only a site admin's token or an operations token reads it (403); before the first count it answers 503. The page adds the figures up again over the boards its viewer is a member of, and shows nothing of the others. `tools/release_speed_report.py` reads it for its lines.
+
 ## The jobs record
 
 The registry database keeps one record per scheduled job, keyed by its name (migration `0009_jobs.sql`): table `jobs` holds the job, table `job_machines` one row for each machine it is on. The record is what a timer is made from; a timer with no record was made by hand.

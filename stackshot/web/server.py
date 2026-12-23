@@ -127,6 +127,7 @@ from stackshot.service import handoff as _handoff  # noqa: E402  — the hand-of
 from stackshot.service import stall as _stallsvc  # noqa: E402  — the stall pass' pause, read at the start and at a reload (service/stall.py)
 from stackshot.service import stamp as _stamp_svc  # noqa: E402  — the stored phase sweep the start and a reload run (service/stamp.py)
 from stackshot.service import migrations as _migrations  # noqa: E402  — the start-up migrations (service/migrations.py)
+from stackshot.service import decision_figure as _decision_figure  # noqa: E402  — the decision-to-live figure's schedule (service/decision_figure.py)
 from stackshot.service import wait_fixes as _wait_fixes  # noqa: E402  — the one warning for a missing [model] wait_alias_until (service/wait_fixes.py)
 from stackshot.web import runners as _runners  # noqa: E402  — the Runners page: its snapshot and its rebuild are set up by `_start_background` (runners.py)
 from stackshot.web import hosted as _hosted  # noqa: E402  — the Runners page's GitHub-hosted section (hosted.py)
@@ -362,6 +363,9 @@ def _start_background() -> list[str]:
     _runners.AUTOSTART = True           # the CI runners' schedule reads GitHub (runners.loop); a page view reads nothing. Never at import, so a test that renders the board makes no GitHub call
     _runners.ON_CHANGE = _publish_if_idle   # …and when a rebuild ends with other counts, the debounced publish (5 s) refreshes the home that is kept (False while a publish is running: runners.py asks again every 10 s for 2 min); one per panel_refresh_s
     threading.Thread(target=_runners.loop, name="runners-schedule", daemon=True).start()
+    if _runners.enabled():              # the CI runners page's decision-to-live cards: counted on a thread of their own, never on a page draw
+        _decision_figure.ACTIVE = True
+        threading.Thread(target=_decision_figure.loop, name="decision-figure", daemon=True).start()
     threading.Thread(target=_search.loop, daemon=True).start()      # step 3: the search index's first build and its passes after a save, in a thread of its own
     threading.Thread(target=_gh.worker_loop, daemon=True).start()   # the GitHub mirror's worker; it idles while [github] sync is off (the default), so a reload can turn the mirror on
     threading.Thread(target=_gh.comments_loop, daemon=True).start() # phase 3: the reader of the owner's comments on the issues, beside the worker; idles the same way

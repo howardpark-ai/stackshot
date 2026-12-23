@@ -49,6 +49,10 @@ report's: no flag, no call; the call is made once and never retried; a failed ca
 is `release_speed:<repo>/<median|flakes>`: the same flags give the same marker, so an item still open is answered, not filed again. `--no-open` (and
 `--dry-run`) prints what would be sent and calls nothing; `--client PROGRAM` names another client program.
 
+After the stages, the report prints the decision-to-live figure per repository (tools/decision_time_report.py, over the server's last 14 days): the item store is on the server's machine, so the
+report reads the server's record (`client.py get decision-time`, with this machine's token, which must be an admin's or an operations token) and computes none of it. A read that fails is a
+`note:` line.
+
 State file: `${XDG_STATE_HOME:-~/.local/state}/stackshot/release-speed/<repo>.json` (--state-dir replaces the folder), written atomically; it is
 what the next run compares with (the open -> live median and the flake count of the previous run). A previous record that cannot be used is started
 over from with a one-line note. A window with no release in it leaves the previous record as it was, with one exception: an owed item that is paid in
@@ -563,6 +567,39 @@ def render(rec: dict, prev: dict | None, days: float | None, notes: list[str]) -
     return "\n".join(L)
 
 
+def decision_time(client: str | None, now: dt.datetime) -> tuple[dict | None, list[str]]:
+    """(the server's record, its lines): the decision-to-live figure, per repository. The item store is on the server's machine, so this reads what the server counted (`client.py get
+    decision-time`) and computes none of it. A read that fails is one note line; the report stands."""
+    try:
+        r = subprocess.run(TR.client_command(client) + ["get", "decision-time"], capture_output=True, text=True, timeout=30)
+        got = json.loads(r.stdout) if r.returncode == 0 else None
+        if not isinstance(got, dict):
+            raise ValueError(((r.stdout.strip() or r.stderr.strip()).splitlines() or [f"exit {r.returncode}"])[-1][:200])
+        out = [f"decision to live, last {got['days']:g} days"]
+        if got["repos"]:
+            out.append(f"{'repo':26} {'items':>5} {'median':>9} {'p90':>9}")
+            out += [f"{x['name']:26} {x['n']:>5} {x['median_text']:>9} {x['p90_text']:>9}" for x in got["repos"]]
+        else:
+            out.append("no figure: the items could not be read" if got.get("left_out") or got["unread"] else "no item with a live pull request")
+        if got["unrecorded"]:
+            out.append("no live times recorded: " + ", ".join(got["unrecorded"]))
+        merged = ", ".join(f"{x['name']} {x['per_day']:g}" for x in got["repos"] if x.get("per_day") is not None)
+        if merged:
+            out.append("PRs live/day (median day): " + merged)
+        if got["open"]:
+            out.append("open: " + ", ".join(f"{o['board']} {o['n']} (median {o['median_text']}, oldest {o['oldest_text']})" for o in got["open"]))
+        if got["unread"]:
+            out.append("not read, so not counted: " + ", ".join(x.split(":")[0] for x in got["unread"]))
+        if got.get("left_out"):
+            out.append(f"items left out, their History not usable: {got['left_out']}")
+        age = (now.timestamp() - got["generated"]) / 86400
+        if age >= 1:
+            out.append(f"note: the decision-to-live figure was counted {int(age)} days ago")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError, TR.Fail) as e:
+        return None, [f"note: decision to live was not read: {e}"[:300]]
+    return got, out
+
+
 def build(args, now: dt.datetime) -> tuple[str, dict, str]:
     slug = args.github or TR.github_slug(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     repo = re.sub(r"[^\w.-]", "_", args.repo or (slug.split("/")[-1] if slug else "")) or ""
@@ -628,7 +665,8 @@ def build(args, now: dt.datetime) -> tuple[str, dict, str]:
     days = max(0.0, (now - when(prev["generated"])).total_seconds() / 86400) if prev else None
     text = render(rec, prev, days, notes)
     rec["notes"] = notes
-    return text, rec, state_file
+    rec["decision_time"], lines = decision_time(args.client, now)
+    return "\n".join([text, *lines]), rec, state_file
 
 
 def owed_flags(prev: dict | None) -> list[dict]:

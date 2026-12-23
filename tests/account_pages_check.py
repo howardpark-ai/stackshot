@@ -127,6 +127,12 @@ RECENT = {repo: {"ok": True, "runs": 50, "at": now, "skipped": 0, "local": dict(
 _runners.serve = lambda: {"hosted": HOSTED, "ts": time.time(), "runners": [{"name": "r1", "box": "box-a", "repo": "o/r", "state": "idle", "disabled": False, "kind": "", "reason": "", "job": None},
                                                        _busy("r2", f"gh-readonly-queue/main/pr-705-{SHA}"), _busy("r3", LONG_REF), _idle("r4"), _idle("r5"), _idle("r6")], "failed": [], "errors": {},
                           "switch": {"box-a": {"ok": True, "mode": "on"}}, "route": {}, "recent": RECENT}
+from stackshot.service import decision_figure as _figure      # the decision-to-live cards at the top of Runners, from a record handed here (nothing counts it)
+def _went(name, n, minutes, slow):
+    return [{"repos": {f"o/{name}": slow if i >= n * 85 // 100 else minutes}, "merged_repos": ["o/ai-hub", "o/gbrain"]} for i in range(n)]
+_figure.DATA = {"generated": time.time(), "days": 14, "unreadable": [], "per_day": {"o/stackshot": 29, "o/salamander": 30},
+                "boards": [{"config": "", "board": "stackshot-dev", "left_out": 0, "open": {"n": 74, "median_text": "1d", "oldest_text": "22d"}, "items": _went("stackshot", 756, 143, 886)},
+                           {"config": "", "board": "a-board-with-a-long-name", "left_out": 2, "open": {"n": 14, "median_text": "26d", "oldest_text": "74d"}, "items": _went("salamander", 212, 2879, 31680)}]}
 
 PAGES = {}
 ACCOUNT = ("/runners", "/audits")      # the pages of the account: no board's counts, chips or search
@@ -253,6 +259,13 @@ try:
                         check(f"{label}: the title ends before the first icon starts", bool(t) and all("l" in i and t["r"] <= i["l"] + 0.5 for i in m["icons"]), (t, m["icons"]))
                         check(f"{label}: the panel button keeps its 44 px touch size", all(i.get("w", 0) >= 44 and i.get("h", 0) >= 44 for i in m["icons"]), m["icons"])
                     if path == "/runners":
+                        fig = pg.evaluate("""() => { const b = e => e.getBoundingClientRect();
+                            return {cards: Array.from(document.querySelectorAll('.dcards .rcard')).map(c => ({l: b(c).left, r: b(c).right, b: b(c).bottom, over: c.scrollWidth > c.clientWidth})),
+                                    counts: b(document.querySelector('.rcards')).top, ref: b(document.querySelector('.dref')).right,
+                                    tip: document.getElementById('xp-runners-decision').hidden} }""")
+                        cards = fig["cards"]
+                        check(f"{label}: a big card per repository, above the runner counts, inside the window", len(cards) == 2 and all(c["l"] >= 0 and c["r"] <= width + 0.5 and c["b"] <= fig["counts"] and not c["over"] for c in cards) and fig["ref"] <= width + 0.5, fig)
+                        check(f"{label}: the definition is closed until it is tapped", fig["tip"], fig)
                         rows = pg.evaluate(COLS)
                         busy = [r for r in rows if r["items"]]      # a configured machine with no runners is a row too, with nothing to lay out
                         check(f"{label}: our machines and the GitHub-hosted row are rows of one table", [r["hosted"] for r in rows] == [False] * (len(rows) - 1) + [True] and [len(r["items"]) for r in busy] == [6, 5], rows)

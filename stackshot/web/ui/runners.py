@@ -5,6 +5,7 @@ The snapshot, the switch and the settings (snapshot, peek, switch_box, switch_bo
 markup, the style and the script are here."""
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import html as _html
 import json
@@ -13,6 +14,7 @@ import urllib.parse
 from typing import Any
 
 from stackshot.core import config as _cfg
+from stackshot.service import decision_figure as _figure
 from stackshot.web import i18n as _i18n
 from stackshot.web.runners import LOST_WARN_S, ORG_MARK, ROUTER_VARS, SWITCH_ACTIONS, _columns, _machines, dur as _dur, _now, asof_html, conf, enabled, pending_html, since, switch_boxes, switch_enabled, unused, with_since
 from stackshot.web import live as _live
@@ -280,19 +282,64 @@ def recent_html(snap: dict[str, Any], now: float | None = None) -> str:
             + f'<table class="rrec"><thead><tr><th scope="col"><span class="sr">{_e(_i18n.t("runners.recent.col.where"))}</span></th>{cols}</tr></thead><tbody>{"".join(body)}</tbody></table>' + note)
 
 
-def table_html(snap: dict[str, Any], now: float | None = None, token: Any = None) -> str:
-    """Everything the page swaps when it changes: the as-of line, the errors, the count cards, the machines' table. `token` (server.py) makes a box's form token; None draws no button.
-    Escapes everything it draws."""
+def figure_html(viewer: str, now: float) -> str:
+    """The decision-to-live cards at the top of the page, one per repository, from the record the server last counted (service/decision_figure.py), over the boards `viewer` (their sign-in
+    address) is a member of; nothing is counted here. "" when the server counts none, or the viewer is on none of the counted boards."""
+    kept = _figure.read()
+    if kept is None and not _figure.ACTIVE:
+        return ""
+    d = None
+    if kept is not None:
+        d = _figure.seen_by(kept, viewer)
+        if d is None:
+            return ""
+    days = f"{d['days']:g}" if d else "14"
+    tip = _xp.explain("runners-decision", _i18n.t("runners.decision.about"), _i18n.t("runners.decision.heading", days=days))
+    head = _xp.head(f'<h2>{_e(_i18n.t("runners.decision.heading", days=days))}</h2>', tip)
+    if d is None:
+        return head + f'<p class="sub" role="status">{_e(_i18n.t("runners.decision.counting"))}</p>'
+    if _figure.stale(d, now):
+        when = dt.datetime.fromtimestamp(d["generated"], _cfg.tz()).strftime("%Y-%m-%d %H:%M")
+        head += f'<p class="sub rstale" role="status">{_e(_i18n.t("runners.stale", when=when))}</p>'
+    cards = []
+    for r in d["repos"]:
+        second = _i18n.t("runners.decision.p90_one", p90=r["p90_text"], n=r["n"]) if r["n"] == 1 else _i18n.t("runners.decision.p90_many", p90=r["p90_text"], n=r["n"])
+        cards.append(f'<div class="rcard"><span>{_e(_i18n.t("runners.decision.card", repo=r["name"]))}</span><b>{_e(r["median_text"])}</b><span>{_e(second)}</span></div>')
+    empty = "runners.decision.unreadable" if d["left_out"] or d["unread"] else "runners.decision.none"
+    out = [head, f'<div class="dcards">{"".join(cards)}</div>' if cards else f'<p class="sub">{_e(_i18n.t(empty))}</p>']
+    if d["unrecorded"]:
+        out.append(f'<p class="sub dref">{_e(_i18n.t("runners.decision.unrecorded", repos=", ".join(d["unrecorded"])))}</p>')
+    lines = []
+    merged = " · ".join(f"{r['name']} {r['per_day']:g}" for r in d["repos"] if r.get("per_day") is not None)
+    if merged:
+        lines.append(_i18n.t("runners.decision.per_day", list=merged))
+    opened = " · ".join(_i18n.t("runners.decision.open_board", board=o["board"], n=o["n"], median=o["median_text"], oldest=o["oldest_text"]) for o in d["open"])
+    if opened:
+        lines.append(_i18n.t("runners.decision.open", list=opened))
+    if lines:
+        ref = _xp.explain("runners-decision-ref", _i18n.t("runners.decision.ref_about"), _i18n.t("runners.decision.ref_what"))
+        out.append(f'<div class="dref"><p class="sub">{"<br>".join(_e(x) for x in lines)}</p>{ref}</div>')
+    if d["unread"]:     # the names alone: a reason can carry a path of the machine
+        out.append(f'<p class="sub dref">{_e(_i18n.t("runners.decision.unread", boards=", ".join(x.split(":")[0] for x in d["unread"])))}</p>')
+    if d["left_out"]:
+        out.append(f'<p class="sub dref">{_e(_i18n.t("runners.decision.left_out", n=d["left_out"]))}</p>')
+    return "".join(out)
+
+
+def table_html(snap: dict[str, Any], now: float | None = None, token: Any = None, viewer: str | None = None) -> str:
+    """Everything the page swaps when it changes: the decision-to-live cards, the as-of line, the errors, the count cards, the machines' table. `token` (server.py) makes a box's form token; None draws no button.
+    `viewer` is the sign-in address the cards are drawn for; None draws no cards. Escapes everything it draws."""
     now = _now() if now is None else now
+    top = "" if viewer is None else figure_html(viewer, now)
     note = not_used_html(snap)
     if note:
-        return note
+        return top + note
     if snap.get("pending"):
-        return pending_html()
+        return top + pending_html()
     cols = _columns(snap)
     boxes = _machines(snap["runners"])
     swm = snap.get("switch") or {}
-    out = [asof_html(snap, now)]
+    out = [top, asof_html(snap, now)]
     for key, msg in snap["errors"].items():
         if key == "held":
             out.append(f'<p class="rhold rstale" role="status">{_e(_i18n.t("runners.held"))}</p>')
@@ -320,12 +367,12 @@ def table_html(snap: dict[str, Any], now: float | None = None, token: Any = None
     return "".join(out)
 
 
-def data(snap: dict[str, Any], now: float | None = None, token: Any = None) -> dict[str, Any]:
+def data(snap: dict[str, Any], now: float | None = None, token: Any = None, viewer: str | None = None) -> dict[str, Any]:
     now = _now() if now is None else now
     rs = [{"name": x["name"], "repo": x["repo"], "box": x["box"], "state": x["state"], "reason": x["reason"], "kind": x["kind"], "disabled": bool(x.get("disabled")),
            "job": None if not x["job"] else {**x["job"], "elapsed_s": int(now - x["job"]["started"]) if x["job"]["started"] else None}} for x in snap["runners"]]
     sw = {b: ({"mode": s["mode"]} if s.get("ok") else {"mode": ""}) for b, s in (snap.get("switch") or {}).items()}
-    return {"ts": int(snap["ts"]), "stale": bool(snap.get("stale")), "refreshing": bool(snap.get("refreshing")), "pending": bool(snap.get("pending")), "errors": snap["errors"], "counts": tally(snap), "switch": sw, "runners": rs, "route": snap.get("route") or {}, "vars": snap.get("vars") or {}, "recent": snap.get("recent") or {}, **({"hosted": snap["hosted"]} if snap.get("hosted") else {}), "v": version(snap), "html": table_html(snap, now, token)}
+    return {"ts": int(snap["ts"]), "stale": bool(snap.get("stale")), "refreshing": bool(snap.get("refreshing")), "pending": bool(snap.get("pending")), "errors": snap["errors"], "counts": tally(snap), "switch": sw, "runners": rs, "route": snap.get("route") or {}, "vars": snap.get("vars") or {}, "recent": snap.get("recent") or {}, **({"hosted": snap["hosted"]} if snap.get("hosted") else {}), "v": version(snap), "html": table_html(snap, now, token, viewer)}
 
 
 # What moves on its own in the drawn table: the as-of line, a counted age, an age written into a stored reason or error line. The rest is what a change is told from.
@@ -336,7 +383,9 @@ _MOVING = (re.compile(r'<p class="sub rasof"[^>]*>.*?</p>', re.S), re.compile(r'
 
 def version(snap: dict[str, Any]) -> str:
     """A short name for what the table shows: the same while only the clock and the time of the read have moved."""
-    s = table_html(snap, snap.get("ts") or 0)
+    s = table_html(snap, snap.get("ts") or 0)      # no viewer: the stream is one for every open page, so the figure is told by its count's time
+    kept = _figure.read()
+    s += f'{kept["generated"]}{_figure.stale(kept, _now())}' if kept else str(_figure.ACTIVE)
     for rx in _MOVING:
         s = rx.sub("", s)
     return hashlib.sha256((s + ("!" if snap.get("stale") else "")).encode("utf-8", "replace")).hexdigest()[:16]
@@ -355,6 +404,8 @@ _CSS = """
 .rcard{display:flex;flex-direction:column;min-width:0;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
 .rcard b{font-size:24px;line-height:1.1;font-variant-numeric:tabular-nums}.rcard span{font-size:12px;color:var(--mut);margin-top:2px}
 .rcard.zero b{color:var(--mut)}.rcard.run b{color:var(--run)}.rcard.idle b{color:var(--ok)}.rcard.off b{color:var(--warn)}.rcard.bad{border-color:var(--p1)}.rcard.bad b,.rcard.bad span{color:var(--p1)}
+.dcards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0 8px}.dcards .rcard b{font-size:32px;margin-top:4px}.dcards span{overflow-wrap:anywhere}
+.dref{display:flex;align-items:flex-start;gap:4px;margin:0 0 8px;overflow-wrap:anywhere}.dref p{margin:0}p.dref{display:block}
 .rtab{width:100%;table-layout:fixed;border-collapse:collapse;margin:0 0 12px;font-size:14px}.rtab th,.rtab td{border:1px solid var(--line);padding:10px 12px;text-align:left;vertical-align:top}
 .rtab thead th{background:var(--card);font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--mut);font-weight:600}.rtab col.m{width:168px}
 .rtab tbody th{background:var(--card);font-weight:400}.mname{font-weight:700;font-size:15px;overflow-wrap:anywhere}
@@ -408,7 +459,7 @@ def script(json_at: str, live_at: str) -> str:
     return _JS.replace("@RUNNERS_JSON@", json_at).replace("@LIVE@", live_at) % (json.dumps(str(_cfg.get("instance", "timezone") or "UTC")), json.dumps(_cfg.tz_abbr()))
 
 
-def page_html(board: Any, snap: dict[str, Any], token: Any = None) -> str:
+def page_html(board: Any, snap: dict[str, Any], token: Any = None, viewer: str | None = None) -> str:
     """The CI runners page in the board's chrome (as the search page draws it): the side panel, the table and the refresh script, under the account's header (title, no board's count cards, no chips: it is an account page that belongs to no board;
     a server with no shell keeps the board's own header)."""
     from stackshot.web.ui import render as R
@@ -424,7 +475,7 @@ def page_html(board: Any, snap: dict[str, Any], token: Any = None) -> str:
             + R._THEME_HEAD + R._FOLD_HEAD + R._APP_HEAD + f'<style>{board._css()}{_CSS}{_hosted_css()}</style></head>{R._PANEL_BODY}<div id="layout"><main id="top">{board.account_header()}'
             f'{heading}'
             f'<p id="rn-note" class="rstale-js" role="status"></p><p id="rn-result" role="status" aria-live="polite"></p>'
-            f'<div id="rn-body" data-v="{version(snap)}" data-now="{int(_now())}" data-ts="{int(snap["ts"])}"{" data-stale=\"1\"" if snap.get("stale") else ""}>{table_html(snap, token=token)}</div></main>' + board.panel_tail()
+            f'<div id="rn-body" data-v="{version(snap)}" data-now="{int(_now())}" data-ts="{int(snap["ts"])}"{" data-stale=\"1\"" if snap.get("stale") else ""}>{table_html(snap, token=token, viewer=viewer)}</div></main>' + board.panel_tail()
             + script(R._at("/runners.json"), R._at("/runners.json?live=1")) + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + '</body></html>')
 
 

@@ -176,6 +176,77 @@ check("the count cards: 10 runners, 2 running, 3 idle, 3 disabled, 2 offline (a 
       [tcard(html, w) for w in ("Runners", "Running", "Idle", "Disabled", "Offline")] == [10, 2, 3, 3, 2], html[:900])
 check("the page dates its read, and says nothing of GitHub calls", f"Updated {CLK}:00 {ABBR}" in html and "github calls" not in html.lower(), html[:300])
 
+# ---- the decision-to-live cards above the runner counts
+from stackshot.service import decision_figure as F, decision_time as D
+me = F._members.admins()[0].emails[0]      # an admin of the board this server serves
+other_conf = T / "other-board.toml"; other_conf.write_text('[[members]]\nname = "Someone"\nemails = ["someone@example.invalid"]\n', encoding="utf-8")
+
+
+def board(config, name, repos, merged=(), left_out=0):
+    return {"config": config, "board": name, "items": [{"repos": r, "merged_repos": list(merged)} for r in repos], "left_out": left_out,
+            "open": {"n": 74, "median_text": "1d", "oldest_text": "22d"}}
+
+
+def figure(boards, unreadable=(), per_day=None):
+    per_day = per_day or {}
+    return {"generated": T0 - 600, "days": 14, "boards": boards, "unreadable": list(unreadable), "per_day": per_day, **D.combine(boards, list(unreadable), per_day)}
+
+
+def page(viewer=me):
+    return R2.table_html(snap, T0, viewer=viewer)
+
+
+fresh(); snap = R.snapshot()
+check("no figure and no schedule: the page is as before", "Decision to live" not in page())
+F.ACTIVE = True
+check("before the first count the page says it is counting", "Counting the finished items" in page())
+MINE = board("", "stackshot-dev", [{"o/stackshot": 143}] * 756, merged=["o/dark"])
+FIG = figure([MINE], per_day={"o/stackshot": 29})
+fake = T / "fake_figure.py"; say = T / "fake_figure.json"
+fake.write_text("import pathlib, sys\nassert sys.argv[1:] == ['--all-boards']\nprint(pathlib.Path(%r).read_text())\n" % str(say))
+tool, F.TOOL = F.TOOL, fake
+say.write_text(json.dumps(FIG))
+check("a refresh runs the report tool once and keeps what it prints", F.refresh() is True and F.read() == FIG and json.loads(F.path().read_text()) == FIG)
+before = R2.version(snap)
+html = page()
+check("one big card per repository, above the runner counts", html.index("stackshot · median") < html.index('class="rcards"') and "<b>2h 23m</b>" in html
+      and "p90 2h 23m · 756 items" in html and "not refreshed" not in html.split('class="rcards"')[0], html[:1500])
+check("a repository without live times gets no card and a line of small text", "No live times recorded: dark" in html and "dark · median" not in html)
+check("the reference lines", "PRs live / day: stackshot 29<" in html and "Open: stackshot-dev 74 (median 1d, oldest 22d)" in html)
+check("the definitions are in click tooltips only", 'data-xp="runners-decision"' in html and 'data-xp="runners-decision-ref"' in html and "waits on you" in html.split('id="xp-runners-decision"')[1].split("</span>")[0])
+say.write_text("not json")
+check("a count that fails keeps the last figure", F.refresh() is False and F.read() == FIG)
+check("and the figure says when it was counted", "not refreshed since 2026-10-27 15:50" in page() and R2.version(snap) != before, page()[:900])
+# the access cut: an admin of this board who is not on another board sees none of its names or counts
+SECRET = board(str(other_conf), "secret-board", [{"o/stackshot": 5000}, {"o/secretrepo": 7}], merged=["o/secretdark"], left_out=4)
+say.write_text(json.dumps(figure([MINE, SECRET], [{"config": str(other_conf), "board": "secret-broken", "why": "no store"}], {"o/stackshot": 29, "o/secretrepo": 3})))
+F.refresh(); html = page()
+check("an admin of this board sees no name of a board they are not on", "secret" not in html.lower(), html[:2000])
+check("and none of its counts: a repository of both boards counts this viewer's alone", "756 items" in html and "757 items" not in html and "not usable" not in html, html[:2000])
+html = page("someone@example.invalid")
+check("that board's member sees it and not this one", "secretrepo · median" in html and "secret-broken" in html and "Items left out, their History not usable: 4" in html
+      and "stackshot-dev" not in html and "756" not in html and "dark ·" not in html, html[:2000])
+check("a person on no counted board sees no figure; neither does a draw with no viewer", "Decision to live" not in page("nobody@example.invalid") and "Decision to live" not in R2.table_html(snap, T0))
+say.write_text(json.dumps(figure([board("", "stackshot-dev", [], left_out=3)], [{"config": "", "board": "notes", "why": "its store is no readable folder"}])))
+F.refresh(); html = page()
+check("nothing readable is said as that, with how many were left out, and a board is named without its reason", "The items could not be read" in html and "No item with a live pull request" not in html
+      and "Items left out, their History not usable: 3" in html and "Not read, so not counted: notes<" in html and "readable folder" not in html, html[:1500])
+F.DATA = None
+check("a restart draws the kept figure", F.read() is not None and F.read()["repos"] == [])
+F.TOOL = tool
+# who may read it through the client API: every board, so a site admin's or an operations token only
+from stackshot.service import jobs as _jobs_svc
+clients = T / "figure-clients.json"
+admin = F._members.admins()[0].name
+clients.write_text(json.dumps({"admin-box": {"member": admin}, "ops-box": {"member": "nobody", "operations": True}, "other-box": {"member": "Someone"}}))
+was, _jobs_svc._CLIENTS = _jobs_svc._CLIENTS, str(clients)
+check("a site admin's and an operations token read the figure; another member's does not", [F.client_read(m)[0] for m in ("admin-box", "ops-box", "other-box", "unknown")] == [200, 200, 403, 403])
+check("the read carries the figures and none of the boards' own rows", sorted(json.loads(F.client_read("ops-box")[2])) == sorted(F.SHOWN))
+F.DATA = None; F.path().unlink()
+check("with nothing counted the read says so", F.client_read("ops-box")[::2] == (503, "not counted yet"))
+_jobs_svc._CLIENTS = was
+F.ACTIVE = False
+
 # ---- 2. the cache
 fresh(); R.snapshot(); n1 = len(CALLS); R.snapshot(); R.snapshot()
 check("two more requests inside cache_s make no GitHub call and no ssh", len(CALLS) == n1 > 0 and sorted(SSH) == ["box-b", "box-c"], (n1, len(CALLS), SSH))   # the switch of every remote machine is read once, offline runner or not

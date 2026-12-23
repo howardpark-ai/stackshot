@@ -9,6 +9,8 @@
   7 dropped, superseded, moved and older items are left out, by completion time and not by last write; an unreadable History is named
   8 the medians, the p90s and the text and --json output; the store is left as it was
   9 an open consent question waits on the member
+  10 each repository of an item ends at its own last live line, the member's later time taken out up to there; a repository with merges and no live line is named, not figured
+  11 --all-boards reads every board of the boards folder once, figures each repository over them all, with the median day's merges of its live checkout and each board's open items
 
     tests/run-suite decision_time      -> exit 0 / 1"""
 import json, os, pathlib, subprocess, sys, time
@@ -119,6 +121,80 @@ check("8 the text report has the rows and both summaries", r.returncode == 0 and
 check("8 the store is left as it was", snapshot() == before and not (T / "state").exists(), sorted(set(snapshot()) ^ set(before)))
 r = run("--store", str(T / "home"))
 check("a store that is not a git repository: exit 2, one line", r.returncode == 2 and r.stderr.startswith("decision_time_report: cannot read ") and not r.stdout, (r.returncode, r.stderr))
+
+# ---------------------------------------------------------------- 10, 11: per repository, over two boards
+import datetime as dt
+from zoneinfo import ZoneInfo
+B2 = T / "boards" / "second"; S2 = B2 / "store"; (S2 / "a").mkdir(parents=True); (B2 / "state").mkdir()
+CO = T / "other-checkout"; CO.mkdir()
+ONE = T / "one"; (ONE / "a").mkdir(parents=True)
+
+
+def cgit(*a, when=None):
+    env = dict(os.environ, **({"GIT_COMMITTER_DATE": f"{int(when)} +0000", "GIT_AUTHOR_DATE": f"{int(when)} +0000"} if when else {}))
+    subprocess.run(["git", "-C", str(CO), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True, env=env)
+
+
+cgit("init", "-q", "-b", "main"); cgit("commit", "-q", "--allow-empty", "-m", "base", when=time.time() - 30 * 86400)
+n = 0
+tz = ZoneInfo(re.search(r'(?m)^timezone = "([^"]+)"', toml).group(1)) if re.search(r'(?m)^timezone = "', toml) else dt.timezone.utc
+today = dt.datetime.now(tz).replace(hour=12, minute=0, second=0, microsecond=0)
+for back in range(14, 0, -1):
+    for _ in range(2):
+        n += 1; when = (today - dt.timedelta(days=back)).timestamp()
+        cgit("checkout", "-q", "-b", f"p{n}"); cgit("commit", "-q", "--allow-empty", "-m", f"work {n}", when=when)
+        cgit("checkout", "-q", "main"); cgit("merge", "-q", "--no-ff", f"p{n}", "-m", f"Merge pull request #{n} from x/p{n}", when=when)
+
+
+def line(ref, minute):
+    return {"at": at(minute), "by": "stackshot", "text": f"{ref} live 10:00 (deployed at abc1234)"}
+
+
+def use(store):
+    global STORE
+    STORE = store
+    if not (store / ".git").exists():
+        git("init", "-q")
+
+
+use(ONE)
+both = [line("PR #7", 50), line("PR acme/other#8", 80)]
+ver(15, 0); ver(15, 50, timeline=both[:1]); ver(15, 60, HIS, timeline=both[:1]); ver(15, 70, timeline=both[:1]); ver(15, 80, timeline=both)
+done(15, 100, timeline=both, merged_seen=["acme/own#7", "acme/other#8"])
+ver(16, 0); done(16, 40, merged_seen=["acme/dark#3"])
+r = subprocess.run([sys.executable, TOOL, "--config", str(CONFIG), "--store", str(ONE), "--repo", "Acme/Own", "--json"], capture_output=True, text=True,
+                   env={**os.environ, "HOME": str(T / "home")}, timeout=120)
+check("10 the run with two repositories exits 0", r.returncode == 0, r.stderr)
+rec = json.loads(r.stdout or "{}")
+row = {x["item"].rpartition("#")[2].lstrip("a"): x for x in rec.get("items", [])}
+got = {k: round(v, 3) for k, v in row.get("15", {}).get("repos", {}).items()}
+check("10 each repository ends at its own last live line, the member's time taken out up to there", got == {"acme/own": 50, "acme/other": 70}, row.get("15"))
+check("10 an item with no live line counts in no repository", row.get("16", {}).get("repos") == {}, row.get("16"))
+rs = {k: (v["n"], round(v["median"], 3)) for k, v in rec.get("by_repo", {}).items()}
+check("10 the figures per repository", rs == {"acme/own": (1, 50), "acme/other": (1, 70)}, rec.get("by_repo"))
+
+use(S2)
+two = [line("PR acme/other#9", 30)]
+ver(17, 0); ver(17, 30, timeline=two); done(17, 40, timeline=two, merged_seen=["acme/other#9"])
+ver(18, -2 * 1440)
+boards_toml = toml + f'\n[board_create]\nboards_dir = "{T / "boards"}"\n[released.repos]\n"acme/other" = {{ checkout = "{CO}" }}\n'
+MAINCONF = T / "all.toml"; MAINCONF.write_text(boards_toml.replace(f'store = "{tmp}/store"', f'store = "{ONE}"'), encoding="utf-8")
+second = toml.replace(f'store = "{tmp}/store"', f'store = "{S2}"').replace(f'state = "{tmp}/state"', f'state = "{B2 / "state"}"')
+(B2 / "stackshot.toml").write_text(second + '\n[behind_frontdoor]\nboard_name = "second-board"\n', encoding="utf-8")
+r = subprocess.run([sys.executable, TOOL, "--config", str(MAINCONF), "--all-boards", "--repo", "acme/own", "--json"], capture_output=True, text=True,
+                   env={**os.environ, "HOME": str(T / "home")}, timeout=300)
+check("11 --all-boards exits 0", r.returncode == 0, r.stderr)
+rec = json.loads(r.stdout or "{}")
+repos = {x["repo"]: x for x in rec.get("repos", [])}
+check("11 one row per repository over both boards", {k: v["n"] for k, v in repos.items()} == {"acme/own": 1, "acme/other": 2} and round(repos["acme/other"]["median"], 3) == 50, rec)
+check("11 the durations are written out", repos.get("acme/own", {}).get("median_text") == "50m" and repos["acme/own"]["p90_text"] == "50m", repos)
+check("11 the median day's merges of the live checkout", repos.get("acme/other", {}).get("per_day") == 2, repos)
+check("11 a repository with merges and no live time is named", rec.get("unrecorded") == ["dark"] and repos.get("acme/own", {}).get("name") == "own", rec.get("unrecorded"))
+opened = {x["board"]: x for x in rec.get("open", [])}
+check("11 each board's open items and their age", opened.get("second-board", {}).get("n") == 1 and opened["second-board"]["oldest_text"] == "5d" and rec.get("unread") == [], rec.get("open"))
+r = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); from stackshot.service.decision_time import duration; print([duration(x) for x in (0, 59.4, 143, 886, 2879, 2880, 31680)])",
+                    STACK], capture_output=True, text=True, env={**os.environ, "STACKSHOT_CONFIG": str(CONFIG), "HOME": str(T / "home")})
+check("11 how a duration reads", r.stdout.strip() == "['0m', '59m', '2h 23m', '14h 46m', '47h 59m', '2d', '22d']", r.stdout + r.stderr)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} passed")
 sys.exit(1 if fails else 0)
