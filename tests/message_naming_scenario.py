@@ -369,6 +369,25 @@ began = time.monotonic()
 st, res = _rt_client._client_post("testbox", "handover", {"to": NOTES, "text": "x " * 3000 + "\na280 is yours", "sender": MAIN})
 check("281 the SendMessage route reads the first 4000 characters only", st == 200 and res["result"] == "" and needs(280) == [BBUILD] and time.monotonic() - began < 3.0, (st, res, needs(280)))
 
+# ---- 9h. a cut at the limit never leaves part of an id, which would read as another item's
+def cut_at(tail):      # a text whose first 4000 characters end with `tail`
+    return ("x " * 2000)[:4000 - len(tail)] + tail
+fresh(283)
+long = cut_at("\nplease take a283") + "0 when you can"
+for n, how, text in ((282, "longer than the limit", long), (283, "cut by an older hook", long[:4000])):
+    st, res = _rt_client._client_post("testbox", "handover", {"to": NOTES, "text": text, "sender": MAIN})
+    check(f"{n} the SendMessage route, a text {how}: the half of an id at the cut names nothing", st == 200 and res["result"] == "" and needs(283) == [BBUILD], (st, res, needs(283)))
+sent = []
+client.post = lambda what, body, **kw: (sent.append(body["text"]), (200, {"result": ""}))[1]
+try:
+    p.handover({"session_id": S["main"], "tool_input": {"to": NOTES, "message": long}})
+finally:
+    client.post = _post
+check("284 the SendMessage hook sends no half of an id", len(sent) == 1 and len(sent[0]) <= 4000 and "a283" not in sent[0] and sent[0].endswith("please take "), sent and sent[0][-30:])
+fresh(285)
+st, res = _rt_client._client_post("testbox", "handover", {"to": NOTES, "text": cut_at("\nplease take a285, the export") + " and more", "sender": MAIN})
+check("285 a whole id before the cut is still named", st == 200 and needs(285) == [BBUILD, NOTES], (st, res, needs(285)))
+
 # ---- 10. the tool text and the notes say it
 check("90 the message tool's text says the naming can be declined for a second mover and what to do then", "second mover" in _wt_message._message_desc() and "update(mover=<agent>)" in _wt_message._message_desc(), _wt_message._message_desc()[:300])
 src = (pathlib.Path(STACK) / "docs" / "overview.md").read_text(encoding="utf-8")
