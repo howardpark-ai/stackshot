@@ -991,7 +991,12 @@ def _run_locked(a, root: Path, run_id: str, resume: str | None) -> int:
                         rp.trip("release", busy[0])
                         return
                     rp.run_case(cid)
-                for f in [pool.submit(work, cid) for cid in todo]:
+                futures = [pool.submit(work, cid) for cid in todo]
+                # Python runs a signal handler only on the main thread, and the kernel may give the signal to any thread: then nothing wakes a main thread that waits on a
+                # result with no timeout, and the stop is seen only when the case ends by itself. So the wait comes back often.
+                while concurrent.futures.wait(futures, timeout=0.5).not_done:
+                    pass
+                for f in futures:
                     f.result()
     finally:
         if rp.stop.is_set() and rp.stop_kind == "signal":
