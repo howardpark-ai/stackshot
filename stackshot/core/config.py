@@ -103,6 +103,7 @@ INSTANCE_DEFAULTS = (                                      # (table, ..., key): 
     ("released", "repos"),
     ("keywords", "dates", "hour_suffix"), ("keywords", "dates", "weekday_suffix"),
     ("client", "mockup_hosts"),
+    ("ui", "drive_scheme"),
     ("front", "turn_senders"), ("front", "request_item_senders"), ("front", "to_background_senders"),
 )      # [fleet] retired_letters is not one: each board has its own names table and assigns its own letters
 

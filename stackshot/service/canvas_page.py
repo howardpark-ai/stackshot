@@ -534,13 +534,13 @@ var t=e.target,a=t&&t.closest?t.closest('a[href],area[href]'):null;
 if(!a)return;
 var u;try{u=new URL(String(a.href||''))}catch(x){return}
 if(u.origin!==O)return;
-var n=u.pathname,ok=n.indexOf(P)===0&&/^[A-Za-z0-9][A-Za-z0-9_-]*\\/?$/.test(n.slice(P.length))||C&&n.indexOf(C)===0&&/^[1-9][0-9]{0,9}(\\/versions\\/[0-9]{8}T[0-9]{6}\\.[0-9]{6}Z)?\\/?$/.test(n.slice(C.length));
+var n=u.pathname,ok=n.indexOf(P)===0&&/^[A-Za-z0-9][A-Za-z0-9_-]*\\/?$/.test(n.slice(P.length))||C&&n.indexOf(C)===0&&/^[1-9][0-9]{0,9}(\\/versions\\/[0-9]{8}T[0-9]{6}\\.[0-9]{6}Z)?\\/?$/.test(n.slice(C.length))||C&&n===C.replace(/canvas\\/$/,'drive');
 if(!ok)return;
 e.preventDefault();parent.postMessage({canvasLink:u.href},'*');
 },true);
 })();
 </script>"""
-# A click on a link to an item of this board (the board's item address `items`, then a plain id) or to a canvas of it (`canvases`, the board's canvas address, then a number and perhaps `/versions/<id>`) is never loaded in the frame (the frame has no session of the board's, so the board would answer "signed out"):
+# A click on a link to an item of this board (the board's item address `items`, then a plain id) or to a canvas of it (`canvases`, the board's canvas address, then a number and perhaps `/versions/<id>`) or to the board's Drive opener (`drive` beside `canvases`, web/routes/drive.py, with its query and fragment) is never loaded in the frame (the frame has no session of the board's, so the board would answer "signed out"):
 # the page sends the address, as the browser resolved it, to the window that holds the frame, which opens the item in the board (web/canvas_bar.py LINK_FN). Every other link, a page opened on its own (no frame)
 # and an address inside the page keep the browser's own behavior: nothing new is opened or sent.
 _ITEMS = re.compile(r"/(?:[A-Za-z0-9_.-]+/)*")

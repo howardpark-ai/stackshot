@@ -14,7 +14,7 @@ from typing import Any
 from stackshot.model.ids import _ITEM_KEY
 
 # The first segment of a root GET address that is a board page: it answers under the prefix too, so it moves there. (`/for-you` and `/mockup` have no GET route: a new one is added here with it.)
-REDIRECTED = frozenset({"items", "closed", "projects", "search", "runners", "audits", "open", "landed", "routing", "canvas", "index.html"})
+REDIRECTED = frozenset({"items", "closed", "projects", "search", "runners", "audits", "open", "landed", "routing", "canvas", "drive", "index.html"})
 
 # The first segment of a root GET address that is not a board page, and why it stays where it is.
 EXEMPT = {
