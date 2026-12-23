@@ -44,6 +44,8 @@ The page is the answer block alone, as the home page's Your move draws it: the q
 
 `changed` is a reading against the question first drawn, so only a frame that is already showing reaches it. A first load shows the question as it stands.
 
+With [item translation](item-translation.md) on, the item's own words are in the frame's language (`lang`, else the person's), as on the item's page: the question, the option labels and lines, the reference links' labels and canvas title, and in `answered` the question that was answered, the card and the note. Nothing is sent to be translated by loading the frame: a string with no stored translation shows as written, and so does the whole of an open decision that is not translated yet. A button posts the stored label, the text to paste stays as written, and an item switched to its original on its page (*Show original*) is read so in the frame too.
+
 ## Messages to the page that holds it
 
 The frame posts this to `window.parent`, on load and whenever a field changes:

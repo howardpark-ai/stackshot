@@ -81,7 +81,7 @@ def _since(v: str) -> float | None:
 
 def _draw(raw: str, email: str, lang: str, theme: str, origins: list[str], was: str, since: str) -> tuple[str, int, str]:
     """(the page, its status, its state). The route answers only a signed-in person with a setting of their own."""
-    from stackshot.web.ui import answer_frame as frame, render
+    from stackshot.web.ui import answer_frame as frame, item_words, render
     common = {"key": raw, "origins": origins, "lang": lang, "theme": theme, "drawn": time.time()}      # the time is taken before the store is read: an answer recorded after it is newer than this drawing
     with _i18n.use(lang):
         gid = _item_gid(raw)
@@ -93,8 +93,10 @@ def _draw(raw: str, email: str, lang: str, theme: str, origins: list[str], was: 
         if r is None:
             home = under("/")
             return frame.page(frame.closed_body(home), state="closed", href=home, **common), 404, "closed"
-        state, what = frame.state_of(board, r, _answer_token(email, gid), was, _since(since), member=_viewer())
-        return frame.page(frame.item_body(board, r, state, what), state=state, href=render.id_href(gid), ref=render.question_ref(r) if state == "open" else "", channel=gid, **common), 200, state
+        with item_words.drawing(r):      # the item's words in the frame's language, as its page draws them
+            state, what = frame.state_of(board, r, _answer_token(email, gid), was, _since(since), member=_viewer())
+            body = frame.item_body(board, r, state, what)
+        return frame.page(body, state=state, href=render.id_href(gid), ref=render.question_ref(r) if state == "open" else "", channel=gid, **common), 200, state
 
 
 async def answer_frame(request: Request):
@@ -112,7 +114,9 @@ async def answer_frame(request: Request):
     lang = str(q.get("lang") or "")
     if lang not in _i18n.available():
         lang = _i18n.current()
-    page, status, state = await run_in_threadpool(_draw, raw, email, lang, str(q.get("theme") or ""), origins, str(q.get("was") or ""), str(q.get("since") or ""))
+    from stackshot.web.ui import item_words
+    with item_words.reading(request.cookies):      # an item switched to its original on its page is read so here too; the thread takes the context along
+        page, status, state = await run_in_threadpool(_draw, raw, email, lang, str(q.get("theme") or ""), origins, str(q.get("was") or ""), str(q.get("since") or ""))
     _log(raw, state, request)
     return Response(page, status_code=status, media_type="text/html", headers=_headers(origins))
 

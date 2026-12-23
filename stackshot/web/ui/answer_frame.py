@@ -17,11 +17,12 @@ import json
 from typing import Any
 
 from stackshot.core import config as _cfg, members as _members
+from stackshot.core.keep_span import unkeep
 from stackshot.model import ask_leaves as _askl, consent_step as _consent_step, member_gates as _mgates, model as _model, option_labels as _ol
 from stackshot.web import home as _home
 from stackshot.web import wait_words as _ww
 from stackshot.web.i18n import t as _t
-from stackshot.web.ui import render as _r
+from stackshot.web.ui import item_words as _words, render as _r
 
 esc = _r.esc
 _QUIET = ("empty", "emptynote", "toolong", "nomover")      # the answer path's codes that record nothing and leave the question standing: the frame stays open with the notice
@@ -71,17 +72,20 @@ def _board_link(href: str, key: str) -> str:
 def _answered_html(board: Any, r: dict[str, Any], a: dict[str, Any]) -> str:
     """The recorded answer: the question he answered, who answered and when, the card he picked and his note. Nothing in it can be pressed."""
     word = lambda k: str(a.get(k) or "").strip()
+    said = lambda s: unkeep(_words.tr(s))      # the item's words in the frame's language (ui/item_words.py), else as stored
     out = []
-    if word("ask"):
-        out.append(f'<div class="ir-det"><span class="hnext hq">{board.question_html(_r.decide_words(word("ask")), r["gid"])}</span></div>')
-    ts = _when_ts(a)
-    out.append(f'<p class="afwho">{esc(_t("frame.answered_by", who=_members.recorded_by(a), when=board.when(ts) if ts > 0 else ""))}</p>')
-    if word("choice"):
-        line = _ww.line(word("ask"), word("choice_line"))
-        out.append('<div class="acards"><div class="acard afpick"><span class="adot" aria-hidden="true"></span><span class="abody">'
-                   f'<span class="alab">{esc(_ol.pick_words(_ww.label(word("ask"), word("choice")), word("letter")))}</span>' + (f'<span class="adesc">{esc(line)}</span>' if line else "") + '</span></div></div>')
-    if word("text"):
-        out.append(f'<p class="aftext">{esc(word("text"))}</p>')
+    # the item no longer holds the ask he answered: it is drawn as the item that asked it, so that the question's stored Korean is found
+    with _words.drawing({**r, "metadata": {**(r.get("metadata") or {}), "ask": word("ask")}}):
+        if word("ask"):
+            out.append(f'<div class="ir-det"><span class="hnext hq">{board.question_html(_r.decide_words(word("ask")), r["gid"])}</span></div>')
+        ts = _when_ts(a)
+        out.append(f'<p class="afwho">{esc(_t("frame.answered_by", who=_members.recorded_by(a), when=board.when(ts) if ts > 0 else ""))}</p>')
+        if word("choice"):
+            line = said(_ww.line(word("ask"), word("choice_line")))
+            out.append('<div class="acards"><div class="acard afpick"><span class="adot" aria-hidden="true"></span><span class="abody">'
+                       f'<span class="alab">{esc(_ol.pick_words(said(_ww.label(word("ask"), word("choice"))), word("letter")))}</span>' + (f'<span class="adesc">{esc(line)}</span>' if line else "") + '</span></div></div>')
+        if word("text"):
+            out.append(f'<p class="aftext">{esc(said(word("text")))}</p>')
     return "".join(out)
 
 
