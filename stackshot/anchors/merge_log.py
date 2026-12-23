@@ -9,6 +9,9 @@ One line per merge: {"ts": when the hub saw it, "repo": "owner/repo" as the anch
 The server reads it from a byte offset it keeps and finishes a line only when its newline is there, so a line the hub is still writing is read next time. The file only grows (a line is about
 100 bytes: a year of merges is well under a megabyte); the server skips a line older than it counts.
 
+Other boards. One hub serves every board, and `note` writes the hub's own board's log. Each other board's server reads the log in its own state folder, so the hub copies there the merges of the pull
+requests that board anchors (`share`), and no other.
+
 Pure apart from the file: no server import, no clock read (the caller passes `now`)."""
 from __future__ import annotations
 
@@ -16,7 +19,7 @@ import json
 import re
 import reprlib
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable, Iterator
 
 from stackshot.core import config as _cfg
 
@@ -153,6 +156,31 @@ def shown(x: Any, cap: int = 80) -> str:
         return reprlib.repr(x)[:cap]
     except Exception:  # noqa: BLE001  — RecursionError and a hostile __repr__ included
         return f"<{type(x).__name__}>"[:cap]
+
+
+def _lines(file: Path) -> Iterator[dict[str, Any]]:
+    for row in read(0, file)[0]:
+        try:
+            yield normal(row)
+        except Exception:  # noqa: BLE001  — a line of the wrong shape is logged by the pass that reads this log, not by a copy of it
+            continue
+
+
+def share(to: Path, anchors: Iterable[str], since: float) -> int:
+    """Add to `to`, another board's merge log, the lines of this one seen at or after `since` whose pull request is among `anchors` (the anchor ids that board holds) and that `to` does not hold yet.
+    → how many. The body's ids are left out: the hub read them as its own board's, and `board#N` on another board is another item."""
+    theirs = {pull_of(a) for a in anchors} - {("", 0)}
+    if not theirs:
+        return 0
+    have = {(r["repo"], r["n"]) for r in _lines(to)}
+    added = 0
+    for r in _lines(path()):
+        key = (r["repo"], r["n"])
+        if r["ts"] >= since and key in theirs and key not in have:
+            append({**r, "refs": []}, to)
+            have.add(key)
+            added += 1
+    return added
 
 
 def read(offset: int = 0, file: Path | None = None) -> tuple[list[dict[str, Any]], int]:
