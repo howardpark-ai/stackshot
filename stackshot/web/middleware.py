@@ -386,8 +386,8 @@ _LINK_RX = _gh.NamedRx(_LINK_SKIP + r"|(?<![\w\-/#.:@])(?P<tid>board-tmp-[a-z0-9
 
 def _link_ids(text: str) -> str:
     """Tool text → the same, each item id that names an item in the store written as it is shown, linked to its page:
-    [board#N](<site root>/?item=<board name>/<n>) for g7 or board#N (or <this board's name>#N, read the same), [board-tmp-<machine>#3](<site root>/?item=<board name>/board-tmp-<machine>-3) for a
-    temporary id (l3), [s5](<site root>/?item=<board name>/s5) for a letter id (a session copied the store id g7 to the owner)."""
+    [board#N](<site root>/<board name>/items/<n>) for g7 or board#N (or <this board's name>#N, read the same), [board-tmp-<machine>#3](<site root>/<board name>/items/board-tmp-<machine>-3) for a
+    temporary id (l3), [s5](<site root>/<board name>/items/s5) for a letter id (a session copied the store id g7 to the owner)."""
     if not text or not _inst.BOARD_URL:
         return text
     if text.lstrip()[:1] in "{[":
@@ -411,7 +411,7 @@ def _link_ids(text: str) -> str:
 
 
 def _unlink_ids(text: str) -> str:
-    """The reverse, for what a write stores: [s1](<site root>/?item=<board name>/s1) or the old [s1](<board_url>/items/s1) → s1, so a reply copied back into a subject,
+    """The reverse, for what a write stores: [s1](<site root>/<board name>/items/s1) or the old [s1](<board_url>/items/s1) → s1, so a reply copied back into a subject,
     description, next or reason keeps the store plain (the board links ids itself). The link may start at the board's
     address ([instance] board_url, with its name in the path when it has one) or at the bare origin (the old form)."""
     base = _inst.BOARD_URL.rstrip("/")

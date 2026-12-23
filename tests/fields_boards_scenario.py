@@ -1,0 +1,123 @@
+"""Scenario test for `stackshot projects fields` where a project is held by another board than the one that answers — fixture data, no live store, no network.
+
+Two boards in one scratch folder: this one (the process's own config), which keeps an archived leftover of projects that moved away, and `side-board` (a folder of boards_dir with its own projects-own.json),
+which holds them live. Covers: `fields` by key, by bare slug and by id, and `fields --all`, answer each project from the live entry (every field from it); this board's live entry wins over another's; a
+project only the other board holds is found; with two archived entries this board's answers; a board whose published file cannot be read, is missing or is stale is never read as "no such project" (exit 2).
+
+    tests/run-suite fields_boards      -> exit 0 / 1"""
+import json, os, pathlib, re, subprocess, sys, time
+
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+import _scratch, _instance
+
+tmp = _scratch.mkdtemp(prefix="fieldsboards-"); T = pathlib.Path(tmp)
+toml = _instance.apply(_instance.base_toml())
+toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
+for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
+    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+toml += f'\n[board_create]\nboards_dir = "{tmp}/boards"\n'
+(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+SIDE = T / "boards" / "side-board"
+for d in (T / "store", T / "state", SIDE / "store", SIDE / "state"): d.mkdir(parents=True)
+(SIDE / "stackshot.toml").write_text(f'[paths]\nstore = "{SIDE}/store"\nstate = "{SIDE}/state"\n', encoding="utf-8")
+(SIDE / "store/projects.json").write_text('{"pages": {"projects/moved": {}}}', encoding="utf-8")
+
+
+def page(title, status="", name="", agents=()):
+    row = {"title": title, "name": "", "type": "project", "session": "", "status": status, "board": [], "agents": {a: {"front": True, "role": "front", "mandate_line": "the front"} for a in agents}}
+    if name: row["name_line"] = name
+    return row
+
+
+# this board: two projects that moved away left an archived page, one project is live here, one is retired on both boards
+(T / "store/projects.json").write_text(json.dumps({"pages": {
+    "projects/moved": page("Moved", "archived", "moved-old"),
+    "projects/named": page("Named", "archived", "named-page"),
+    "projects/here": page("Here", "active", "here", ("here-main",)),
+    "projects/done": page("Done", "done", "done-here")}}), encoding="utf-8")
+
+OWN = SIDE / "state" / "projects-own.json"
+AGENTS = {"moved-main": {"front": True, "role": "front", "mandate_line": "runs it"}, "moved-eng": {"front": False, "role": "eng", "mandate_line": "builds"}}
+
+
+def entry(pid, key, status="active", agents=None, **more):
+    return {"id": pid, "key": key, "status": status, "retired": status in ("archived", "done"), "hub": "", "sub_page": False, "agents": AGENTS if agents is None else agents, **more}
+
+
+def side(*entries):
+    OWN.write_text(json.dumps({"projects": {e["id"]: e for e in entries}, "by_key": {e["key"]: e["id"] for e in entries}}), encoding="utf-8")
+
+
+IDS = ["prj_%08x" % (0x5c0000a0 + i) for i in range(6)]
+MOVED = entry(IDS[0], "projects/moved", legacy_session="moved-new")
+NAMED = entry(IDS[1], "projects/named")
+HERE = entry(IDS[2], "projects/here", legacy_session="here-there")
+DONE = entry(IDS[3], "projects/done", "done", {}, legacy_session="done-there")
+AWAY = entry(IDS[4], "projects/away", legacy_session="away")
+BARE = entry(IDS[5], "projects/bare", agents={})
+side(MOVED, NAMED, HERE, DONE, AWAY, BARE)
+
+fails, ran = [], []
+
+
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:600]}" if got is not None else ""))
+
+
+def cli(*a):
+    r = subprocess.run([sys.executable, f"{STACK}/stackshot/projects/projects.py", "fields", *a], capture_output=True, text=True, cwd=str(T),
+                       env={**os.environ, "STACKSHOT_CONFIG": str(T / "stackshot.toml")})
+    return r.returncode, (json.loads(r.stdout) if r.returncode == 0 else None), r.stderr
+
+
+def is_moved(d):
+    return bool(d) and (d["id"], d["status"], d["retired"], d["display_name"], d["owner_key"], d["main"], sorted(d["agents"])) == (
+        IDS[0], "active", False, "moved-new", "projects/moved", "moved-main", ["moved-eng", "moved-main"])
+
+
+for x in ("projects/moved", "moved", IDS[0]):
+    rc, d, err = cli(x)
+    check(f"one project by {x}: the live entry of the other board answers, every field from it", rc == 0 and is_moved(d), (rc, d, err[:300]))
+rc, d, err = cli("projects/moved")
+old = cli(subprocess.run([sys.executable, "-c", "from stackshot.projects import projects as p; print(p.ref('projects/moved')['id'])"], capture_output=True, text=True, cwd=str(T),
+                         env={**os.environ, "STACKSHOT_CONFIG": str(T / "stackshot.toml"), "PYTHONPATH": STACK}).stdout.strip())
+check("by the leftover's own id: the same live entry", old[0] == 0 and is_moved(old[1]), old)
+rc, d, err = cli("projects/named")
+check("an entry that publishes no name: this board's page line names it", rc == 0 and (d["id"], d["retired"], d["display_name"]) == (IDS[1], False, "named-page"), (rc, d, err[:300]))
+rc, d, err = cli("projects/here")
+check("live on both boards: this board's entry answers", rc == 0 and (d["display_name"], d["main"]) == ("here", "here-main") and d["id"] != IDS[2], (rc, d, err[:300]))
+rc, d, err = cli("projects/done")
+check("retired on both boards: this board's entry answers", rc == 0 and d["retired"] and d["display_name"] == "done-here", (rc, d, err[:300]))
+rc, d, err = cli("away")
+check("a project only the other board holds is found", rc == 0 and (d["id"], d["display_name"], d["main"]) == (IDS[4], "away", "moved-main"), (rc, d, err[:300]))
+rc, d, err = cli("projects/nowhere")
+check("a project no board holds exits 1", rc == 1 and "no project" in err, (rc, err[:300]))
+
+rc, rows, err = cli("--all")
+by = {r["key"]: r for r in rows or []}
+check("--all: exit 0, one row per project, sorted", rc == 0 and [r["key"] for r in rows] == ["projects/away", "projects/done", "projects/here", "projects/moved", "projects/named"], (rc, sorted(by), err[:300]))
+check("--all: the moved project is the live entry", is_moved(by.get("projects/moved")), by.get("projects/moved"))
+check("--all: this board's live entry stays", by.get("projects/here", {}).get("display_name") == "here", by.get("projects/here"))
+
+
+def unread(label):
+    for x in ("projects/nowhere", "projects/moved", "--all"):
+        rc, _, err = cli(x)
+        check(f"a board whose published file is {label}: {x} exits 2, neither 'no such project' nor the archived leftover", rc == 2 and "board" in err and "no project" not in err, (rc, err[:300]))
+    rc, d, err = cli("projects/here")
+    check(f"a board whose published file is {label}: a project live here still answers", rc == 0 and d["display_name"] == "here", (rc, err[:300]))
+
+
+OWN.write_text("{ not json", encoding="utf-8"); unread("malformed")
+OWN.unlink(); unread("missing")
+side(MOVED); past = time.time() - 7200; os.utime(OWN, (past, past)); unread("stale")
+side(MOVED); (SIDE / "stackshot.toml").write_text("[paths\n", encoding="utf-8"); unread("behind a config that does not parse")
+(SIDE / "stackshot.toml").write_text(f'[paths]\nstore = "{SIDE}/store"\nstate = "{SIDE}/state"\n', encoding="utf-8")
+OWN.unlink(); (SIDE / "store/projects.json").unlink()
+rc, _, err = cli("projects/nowhere")
+check("a board with no page registry publishes nothing: it is not unread", rc == 1, (rc, err[:300]))
+
+print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+sys.exit(1 if fails else 0)

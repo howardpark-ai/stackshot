@@ -98,6 +98,12 @@ def reason(behind: str, shown: Callable[[str], str] = str) -> str:
     return f"queued behind {shown(behind)}"
 
 
+def eligible(row: dict[str, Any], mod: "_model.Model") -> bool:
+    """Can this row be queued at all: open, on an agent, and its mover no member. `mod` is the reading before this rule. A reader of one item asks this first: a row that is not eligible is queued behind
+    nothing, so the rest of the board need not be read for it."""
+    return row.get("status") != "completed" and mod.state == _model.ALIVE and bool(mod.mover) and not _members.is_member(mod.mover)
+
+
 def board_queue(rows: Iterable[dict[str, Any]], base: Callable[[dict[str, Any]], "_model.Model"], now: float, is_front: Callable[[str, str], bool] | None = None, *, name_of: Callable[[str], str]) -> dict[str, str]:
     """The queue over the board's open rows (each a dict with `gid`, `metadata`, `last_activity` in its metadata) as the page reads them: `base(row)` is the reading before this rule. {} when the rule is off.
     The candidates are the rows `base` reads alive with a session as the mover, the very rows the home page puts under On agent. `is_front(mover, project)` says who is a front agent (the caller's: the model reads no role map).
@@ -112,6 +118,6 @@ def board_queue(rows: Iterable[dict[str, Any]], base: Callable[[dict[str, Any]],
             mod = base(r)
         except Exception:  # noqa: BLE001  (an item that cannot be read is no candidate)
             continue
-        if mod.state == _model.ALIVE and mod.mover and not _members.is_member(mod.mover):
+        if eligible(r, mod):
             cands.append(candidate(str(r.get("gid") or ""), r, name_of(mod.mover), now))
     return queue(cands, now, is_front)

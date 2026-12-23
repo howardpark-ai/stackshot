@@ -26,6 +26,8 @@ t, a, b = bbi.fix(f"[{OLD(12)}]({BOARD}/?item={OTHER}/12) and {OLD(3)}", OWN)
 check("fix: a link names the board; the rest takes the own name", t == f"[{OTHER}#12]({BOARD}/?item={OTHER}/12) and {OWN}#3" and (a, b) == (1, 1), t)
 t, a, b = bbi.fix(f'<a href="{BOARD}/?item={OTHER}/12">{OLD(12)}</a> {OLD(4)}', "")
 check("fix: an anchor's words too; no own name leaves the plain id", t == f'<a href="{BOARD}/?item={OTHER}/12">{OTHER}#12</a> {OLD(4)}' and (a, b) == (1, 0), t)
+t, a, b = bbi.fix(f"[{OLD(12)}]({BOARD}/{OTHER}/items/12) and {OLD(3)}", OWN)
+check("fix: an item's own address names the board too", t == f"[{OTHER}#12]({BOARD}/{OTHER}/items/12) and {OWN}#3" and (a, b) == (1, 1), t)
 t, a, b = bbi.fix(f"[{OLD(12)}]({BOARD}/?item={OTHER}/13)", OWN)
 check("fix: a link to another number names nothing, the own name stands", t.startswith(f"[{OWN}#12]") and (a, b) == (0, 1), t)
 

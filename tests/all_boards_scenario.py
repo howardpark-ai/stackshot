@@ -557,24 +557,24 @@ try:
         # each row kind, drawn by the board
         check("a decision row is drawn by the board's own renderer: decision cards, a note box with Send, the question",
               'class="hanswer" data-cards' in main_s and 'class="abox"' in main_s and 'name="act" value="answer"' in main_s and "decide the main thing" in main_s, main_s[:300])
-        # every item title link on the home names its board, whose row it is: `?item=<board>/<id>`, never `?item=<id>` (two boards each have a `7`). One pass over every row kind (Your move, On agent, Waiting, a decision, a step),
+        # every item title link on the home names its board, whose row it is: `/<board>/items/<id>`, the item's one address (two boards each have a `7`). One pass over every row kind (Your move, On agent, Waiting, a decision, a step),
         # this server's own board's and a placed board's, the all-boards page and its one-board view, and the Closed review's New and Last 14 days
-        item_urls = lambda html: re.findall(r'href="(/\?(?:[^"]*&amp;|[^"]*&)?item=[^"]*)"', html)
-        unboarded = lambda html: [u for u in item_urls(html) if not re.search(r"item=[a-z][a-z0-9-]{1,31}(?:/|%2F)(?:[a-z][0-9]+|[1-9][0-9]*|board-tmp-[a-z0-9-]*[a-z0-9]-[1-9][0-9]*)(?:&|$)", u)]
+        item_urls = lambda html: re.findall(r'href="/([a-z][a-z0-9-]{1,31})/items/(?:[a-z][0-9]+|[1-9][0-9]*|board-tmp-[a-z0-9-]*[a-z0-9]-[1-9][0-9]*)"', html)
+        other_form = lambda html: re.findall(r'href="(?:/items/[^"/]*|/\?(?:[^"]*&amp;|[^"]*&)?item=[^"]*)"', html)
         every_page = {"/": page, "/?board=main": req("/?board=main", ADA).text, "/?board=barn": req("/?board=barn", ADA).text, "/closed": req("/closed", ADA).text, "/closed?board=main": req("/closed?board=main", ADA).text}
-        check("every item title link on every list names its board: no ?item=<id> without <board>/ on any row kind or tab, own board or placed", all(item_urls(h) and not unboarded(h) for h in every_page.values()) and {"main", "barn"} <= {m for h in every_page.values() for m in re.findall(r"item=([a-z]+)/", "".join(item_urls(h)))},
-              {k: unboarded(h)[:3] for k, h in every_page.items() if unboarded(h)} or {k: len(item_urls(h)) for k, h in every_page.items()})
+        check("every item title link on every list is the item's one address, `/<board>/items/<id>`, on every row kind and tab, own board or placed", all(item_urls(h) and not other_form(h) for h in every_page.values()) and {"main", "barn"} <= {m for h in every_page.values() for m in item_urls(h)},
+              {k: other_form(h)[:3] for k, h in every_page.items() if other_form(h)} or {k: len(item_urls(h)) for k, h in every_page.items()})
         page_shell = '<aside id="brief" role="dialog" tabindex="-1" hidden></aside><a href="/items/a2">x</a>'
         named = _view.item_links(page_shell, "main", "")
-        check("a whole page run through item_links tells its side panel the board its links name (a search page's panel reads `?item=main/a2` as its own item)", 'id="brief" role="dialog" tabindex="-1" data-own="main" hidden>' in named and 'href="/?item=main/a2"' in named and named.count("data-own=") == 1, named)
+        check("a whole page run through item_links tells its side panel the board its links name (a search page's panel reads `main/a2` as its own item)", 'id="brief" role="dialog" tabindex="-1" data-own="main" hidden>' in named and 'href="/main/items/a2"' in named and named.count("data-own=") == 1, named)
         check("... and a panel that already names its board keeps it, and a fragment without a panel is untouched", _view.item_links(named, "main", "").count("data-own=") == 1 and "data-own" not in _view.item_links('<a href="/items/a2">x</a>', "main", ""))
         check("a step row carries the note box with its Send and the Done chip", 'class="hanswer hstep"' in main_s and 'name="act" value="done"' in main_s and 'name="act" value="note"' in main_s, "hstep" in main_s)
         check("an On agent row and a Waiting row are drawn (their words are the board's)", "main agent job" in main_s and "main blocked" in main_s and 'data-st="agent"' in main_s and 'data-st="wait"' in main_s, None)
         # the row keeps its board's own addresses on this server
-        check("this server's own board: its forms keep their addresses (/items/<id>/answer), its item link opens the item in the shell and names the board (/?item=main/<id>), no data-base, and the id reads main#<n>",
-              'action="/items/a2/answer"' in main_s and 'href="/?item=main/a2"' in main_s and 'href="/?item=a2"' not in main_s and 'href="/items/a2"' not in main_s and "data-base" not in main_s and 'class="ir-id">main#a2<' in main_s, re.findall(r'action="[^"]*"', main_s))
+        check("this server's own board: its forms keep their addresses (/items/<id>/answer), its item link is the item's one address (/main/items/<id>), no data-base, and the id reads main#<n>",
+              'action="/items/a2/answer"' in main_s and 'href="/main/items/a2"' in main_s and 'item=' not in main_s and 'href="/items/a2"' not in main_s and "data-base" not in main_s and 'class="ir-id">main#a2<' in main_s, re.findall(r'action="[^"]*"', main_s))
         # a row of another board: addresses at /barn/...
-        check("another board's rows: the item link is /?item=barn/<id> (the panel's key for another board's item), the id reads barn#<n>", 'href="/?item=barn/a2"' in side_s and 'href="/barn/items/a2"' not in side_s and 'class="ir-id">barn#a2<' in side_s and 'href="/items/' not in side_s, re.findall(r'href="[^"]*"', side_s)[:6])
+        check("another board's rows: the item link is /barn/items/<id>, the id reads barn#<n>", 'href="/barn/items/a2"' in side_s and 'item=' not in side_s and 'class="ir-id">barn#a2<' in side_s and 'href="/items/' not in side_s, re.findall(r'href="[^"]*"', side_s)[:6])
         sa = actions(side_s)
         check("an action on a row of another board posts to its own board: every form's address is /barn/items/<id>/answer and names its board, none is this server's",
               sa and all(re.fullmatch(r"/barn/items/a\d+/answer", x) for x in sa) and forms(side_s) and all('data-base="/barn"' in f and 'data-board="barn"' in f for f in forms(side_s)) and all("data-base" not in f for f in forms(main_s)), (sa, forms(side_s)[:1]))
@@ -716,7 +716,7 @@ try:
             got_b = _rows.checked({**one, "lists": {**one["lists"], "waiting": [big]}}, "barn")
             br = got_b["lists"]["waiting"][0] if got_b else ""
             check("an oversize row is a one-line row that links the item", got_b is not None and _rows.valid(got_b) and 'href="/items/21"' in br and "could not be drawn" in br and len(br) < 400, br[:300])
-            check("the placed fallback rows still name their board and keep their words", "decide" in _view.place(ym[1], "zz", "", True) and 'href="/?item=zz/7"' in _view.place(br.replace("21", "7"), "zz", "", True), _view.place(ym[1], "zz", "", True))
+            check("the placed fallback rows still name their board and keep their words", "decide" in _view.place(ym[1], "zz", "", True) and 'href="/zz/items/7"' in _view.place(br.replace("21", "7"), "zz", "", True), _view.place(ym[1], "zz", "", True))
             check("an answer whose whole shape is wrong is still None (unread): a wrong version, a count smaller than its rows, a prefix off the board, a missing list, not a dict",
                   _rows.checked({**mix, "v": 1}) is None and _rows.checked({**mix, "counts": {**mix["counts"], "your-move": 1}}) is None and _rows.checked({**mix, "prefix": "http://x"}) is None
                   and _rows.checked({**mix, "lists": {k: v for k, v in mix["lists"].items() if k != "waiting"}}) is None and _rows.checked("x") is None and _rows.checked(None) is None)
@@ -742,19 +742,19 @@ try:
             _hl.removeHandler(_cap)
         # a board's markup is placed, never trusted whole
         placed = _view.place('<li><a class="ir-link" href="/items/7"><span class="ir-id">#7</span></a><form class="hanswer" method="post" action="/items/7/answer"><textarea id="atext-7"></textarea></form><a href="#task-7">x</a></li>', "zz", "", True)
-        check("place: a foreign row's item link, form and anchors name its board, with unique ids", 'href="/?item=zz/7"' in placed and 'action="/zz/items/7/answer"' in placed and 'id="zz--atext-7"' in placed and 'href="#zz--task-7"' in placed and "zz#7" in placed and 'data-base="/zz"' in placed, placed)
+        check("place: a foreign row's item link, form and anchors name its board, with unique ids", 'href="/zz/items/7"' in placed and 'action="/zz/items/7/answer"' in placed and 'id="zz--atext-7"' in placed and 'href="#zz--task-7"' in placed and "zz#7" in placed and 'data-base="/zz"' in placed, placed)
         _li = '<li class="irow hrow"><a class="ir-link" href="/items/7" target="_blank" rel="noopener"><span class="ir-id">#7</span></a><a href="https://example.com/x" target="_blank" rel="noopener">x</a></li>'
         placed = _view.place(_li, "zz", "", True)
         check("place: a foreign row names its board for the side panel (data-bd), its item title opens in place (no target, no rel) and a link off this host keeps its tab",
-              placed.startswith('<li class="irow hrow" data-bd="zz">')and '<a class="ir-link" href="/?item=zz/7">' in placed and placed.count('target="_blank"') == 1 and 'href="https://example.com/x" target="_blank"' in placed
-              and _view.place(_li.replace("<li ", '<li data-bd="main" '), "zz", "", True) == "" and _view.place(_li, "zz", "", False) == _li.replace("#7", "zz#7").replace('href="/items/7"', 'href="/?item=zz/7"'), placed)
+              placed.startswith('<li class="irow hrow" data-bd="zz">')and '<a class="ir-link" href="/zz/items/7">' in placed and placed.count('target="_blank"') == 1 and 'href="https://example.com/x" target="_blank"' in placed
+              and _view.place(_li.replace("<li ", '<li data-bd="main" '), "zz", "", True) == "" and _view.place(_li, "zz", "", False) == _li.replace("#7", "zz#7").replace('href="/items/7"', 'href="/zz/items/7"'), placed)
         def _idrow(text): return f'<li><a class="ir-link" href="/items/7"><span class="ir-id">{text}</span> <span class="hgoal">t</span></a></li>'
         for _name in ("alpha", "zz"):      # a board with a name of its own draws alpha#7, a board with none #7 (the id as the board drew it); the page writes the name once either way
             for _foreign in (False, True):
                 _got = {t: _view.place(_idrow(t), _name, "", _foreign) for t in (f"#7", f"{_name}#7", "7")}
                 check(f"place: {'a foreign' if _foreign else 'this'} board's id reads {_name}#7 once, whether the row drew #7, {_name}#7 or 7", all(f'<span class="ir-id">{_name}#7</span>' in v and f"{_name}#{_name}#" not in v for v in _got.values()), _got)
         placed = _view.place('<li><a href="/zz/items/7">x</a></li>', "zz", "/zz", True) + _view.place('<li><a href="//evil.invalid/x">y</a></li>', "zz", "/zz", True)
-        check("place: a prefixed board's own prefix is not doubled, and a row with a protocol-relative address is not placed", 'href="/?item=zz/7"' in placed and "//evil" not in placed and "y</a>" not in placed, placed)
+        check("place: a prefixed board's own prefix is not doubled, and a row with a protocol-relative address is not placed", 'href="/zz/items/7"' in placed and "//evil" not in placed and "y</a>" not in placed, placed)
         placed = _view.place('<li><form class="hanswer" action="/items/1/answer"></form><form action="/items/2/answer"></form></li>', "zz", "", True)
         check("place: every form is told its board by the server, ahead of whatever a row said, and a row that says one itself is not placed",
               placed.count('<form data-base="/zz" data-board="zz" ') == 2 and _view.place('<li><form data-base="/other" class="hanswer" action="/items/1/answer"></form></li>', "zz", "", True) == "", placed)
@@ -819,11 +819,11 @@ try:
             for tg, at in _decoded(y):      # what a browser reads of the placed row, entities undone
                 if tg == "form" and not (at.get("data-base") == "/zz" and at.get("action", "").startswith("/zz/") and not at["action"].startswith("//")):
                     bad.append((tg, at))
-                if tg == "a" and not re.match(r"(/zz/|#|https?://|/\?item=zz/)", at.get("href", "")):      # an item's page link is the shell's address
+                if tg == "a" and not re.match(r"(/zz/|#|https?://)", at.get("href", "")):      # an item's page link is the shell's address
                     bad.append((tg, at))
             forms = re.findall(r"<form\b[^>]*>", y)
             bad += [t for t in forms if 'data-base="/zz"' not in t or not re.search(r'action="/zz/', t)]
-            bad += [t for t in re.findall(r"<a\b[^>]*>", y) if not re.search(r'href="(/zz/|#|https?://|/\?item=zz/)', t)]
+            bad += [t for t in re.findall(r"<a\b[^>]*>", y) if not re.search(r'href="(/zz/|#|https?://)', t)]
         check("placing every row the check takes leaves each form told its board with an address under it, and each link under it too", len(corpus) >= 2 and not bad, bad[:3])
         real = [x for k in ALL5 for x in got["lists"][k]]
         check("... and takes every row the board's real renderer drew (decision cards, note box, step, Done chip)", len(real) >= 4 and all(_rows.valid(_row(x)) for x in real) and any("<textarea" in x for x in real), len(real))
@@ -861,7 +861,7 @@ try:
                 for k, v in at:
                     if title and k in ("target", "rel"): continue
                     if v is not None and k in ("href", "action") and v[:1] == "#": v = f"#{nm}--{v[1:]}"
-                    elif v is not None and k == "href" and tg == "a" and re.fullmatch(r"/items/[A-Za-z0-9_.-]+", v) and re.fullmatch(_ITEM_KEY, v[7:]): v = f"/?item={nm}/{v[7:]}"      # a link to an item's page opens it in the shell
+                    elif v is not None and k == "href" and tg == "a" and re.fullmatch(r"/items/[A-Za-z0-9_.-]+", v) and re.fullmatch(_ITEM_KEY, v[7:]): v = f"/{nm}/items/{v[7:]}"      # a link to an item's page is its one address
                     elif v is not None and k in ("href", "action") and v[:1] == "/" and not _view._SHARED.match(v): v = f"/{nm}{v}"
                     elif v is not None and k in IDREF: v = f"{nm}--{v}"
                     new.append((k, v))
@@ -997,8 +997,8 @@ try:
                 check("... the chips are plain links to /?board=<board> for each board the person is on, this one marked, and `all` links to /", links_of(one) == [("/", "all")] + [(f"/?board={n}", n) for n in ("main", "barn", "lag", "bad", "nope", "gone", "ghost")]
                       and 'href="/?board=main" aria-current="page">main' in one and one.count('class="bchip"') == 8 and one.count("aria-current") >= 1, links_of(one))
                 check("... and none for a board the person is not on", "/hidden" not in one and ">hidden<" not in one and "/quiet" not in one and ">quiet<" not in one)
-                check("... its item links open the item in the shell and its posts stay under /main/: an item at /?item=main/<id>, a form posting to /main/items/<id>/answer, no data-base, nothing under another board",
-                      'href="/?item=main/a2"' in one and 'href="/?item=a2"' not in one and 'href="/main/items/a2"' not in one and [a for a in actions(one) if "/items/" in a] and all(re.fullmatch(r"/main/items/a\d+/answer", a) for a in actions(one) if "/items/" in a) and 'data-base="/' not in one and not re.search(r'(?:href|action)="/(?:side|lag|bad|nope|gone|ghost)/items', one), actions(one)[:4])
+                check("... its item links open the item in the shell and its posts stay under /main/: an item at /main/items/<id>, a form posting to /main/items/<id>/answer, no data-base, nothing under another board",
+                      'href="/main/items/a2"' in one and 'href="/?item=' not in one and [a for a in actions(one) if "/items/" in a] and all(re.fullmatch(r"/main/items/a\d+/answer", a) for a in actions(one) if "/items/" in a) and 'data-base="/' not in one and not re.search(r'(?:href|action)="/(?:side|lag|bad|nope|gone|ghost)/items', one), actions(one)[:4])
                 check("... an answer from it comes back to this page (the row script returns to location.pathname, and the combination it was showing)", "bb&&m2?location.pathname" in one and "pageScope(" in one and "answer-tokens" in one)
                 from stackshot.web.ui import render as _R
                 _js = _R._ANSWER_JS; _sub = _js[_js.index("fetch(F.action"):]

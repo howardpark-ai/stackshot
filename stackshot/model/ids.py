@@ -132,11 +132,11 @@ def _link_starts(base: str) -> str:
 
 
 def item_head(base: str) -> str:
-    """The regex for what stands before an item's id in a link to its page, either form: `<base>/items/` (the page, as every link was written) or `<base>/?item=[<this board's name>/]` (`ghsync.item_link`)."""
+    """The regex for what stands before an item's id in a link to its page, either form: `<base>/items/` (the page, `ghsync.item_link`'s form) or the older `<base>/?item=[<this board's name>/]`."""
     name = _gh.board_name(base)
     return "(?:" + _link_starts(base) + r"(?:/items/|/\?item=" + (f"(?:{re.escape(name)}/)?" if name else "") + "))"
 
 
 def _item_url(gid: str) -> str:
-    """An item's address, the one ghsync.item_link writes: <site root>/?item=<board name>/<id>, the id an issue-numbered item's number, a temporary one's board-tmp-<machine>-<n> (ghsync.href_id)."""
+    """An item's address, the one ghsync.item_link writes: <site root>/<board name>/items/<id>, the id an issue-numbered item's number, a temporary one's board-tmp-<machine>-<n> (ghsync.href_id)."""
     return _gh.item_link(_inst.BOARD_URL, gid)

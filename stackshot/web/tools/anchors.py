@@ -8,8 +8,9 @@ from fastmcp.exceptions import ToolError
 from pydantic import Field
 
 from stackshot.anchors import anchors as _anc, machine_anchor as _ma
-from stackshot.core import config as _cfg
+from stackshot.core import access_log as _access, config as _cfg
 from stackshot.model.ids import _norm_id
+from stackshot.service import agent_keys as _agent_keys
 from stackshot.service import pr_anchor_auto as _pr_auto
 from stackshot.service import telling as _telling
 from stackshot.web.auth import oauth as _oauth
@@ -123,6 +124,19 @@ def _machine_listing(entries: list[dict[str, Any]]) -> str:
     return "\nmachine anchors (the item's mover is told each time the machine checks in again):\n" + _ma.fmt(entries, online)
 
 
+ACCOUNT_EVENT = "agent_key_account_anchor"      # the access-log line of an agent signed in by its key that asks for an own-account anchor: `ok` when it is stored, `refused` with the reason
+
+
+def _signed_agent(who: str) -> str:
+    """The agent signed in by its key that the caller `who` is, "" for anyone else. Read from this request's sign-in, so a caller that only writes the label is nobody."""
+    agent = _oauth._agent() if who.startswith(_oauth.AGENT_LABEL) else ""
+    return agent if agent and who == _oauth.AGENT_LABEL + agent else ""
+
+
+def _account_line(outcome: str, agent: str, reason: str, detail: dict[str, Any]) -> None:
+    _access.event(ACCOUNT_EVENT, outcome, actor=agent, board=_agent_keys.board(), reason=reason, tool="anchors", detail=detail)
+
+
 def _anchors(project: str, add: list[str] | None = None, items: list[str] | None = None, remove: list[str] | None = None, who: str = "") -> str:
     value = project.strip().strip("/")
     hits = _gates.registry_hits("projects", value)
@@ -166,7 +180,15 @@ def _anchors(project: str, add: list[str] | None = None, items: list[str] | None
         base, _ = _anc.split_fragment(u)
         if not _anc.anchor_id(base):
             raise ToolError(f"Refused: {u!r} is not an anchor shape ({_ANCHOR_SHAPES})")
-    if any(_anc.reads_own_account(_anc.anchor_id(_anc.split_fragment(u)[0]) or "") for u in add or []) and not _cfg.personal_owner_ok(who):
+    account = [u for u in add or [] if _anc.reads_own_account(_anc.anchor_id(_anc.split_fragment(u)[0]) or "")]
+    agent = _signed_agent(who) if account else ""
+    line = {"project": key, "count": len(account)}
+    # the person's own caller, else an agent of this personal board signed in by its key: it acts for that person as the board's agents on the machine token do
+    why = "" if not agent else "board-shared" if _cfg.board_kind() != "personal" else "" if _agent_keys.of_this_board(agent) else "not-this-board"
+    allowed = not why if agent else _cfg.personal_owner_ok(who)
+    if account and not allowed:
+        if agent:
+            _account_line("refused", agent, why, line)
         raise ToolError("Refused: a Gmail, Drive, Slack channel or direct-message, or GitHub notifications anchor reads a person's own account or a channel directly. Personal board: that person and their agents; shared board: never. "
                         + ("This board is shared (or has no kind, which counts as shared)" if _cfg.board_kind() != "personal" else "You are not this board's person or one of their agents" if who else "No signed-in caller is known here")
                         + ". To allow it on a one-person board, set kind = \"personal\" under [board] in that board's stackshot.toml")
@@ -177,11 +199,13 @@ def _anchors(project: str, add: list[str] | None = None, items: list[str] | None
         with _anc.LOCK:            # read again under the lock the sweep and the anchor wait take (anchors.LOCK, across processes): another writer's entry or removal since the read above is kept
             store = _anc.load()
             if add:
-                _anc.add(store, key, add, scope, by=who, account_ok=_cfg.personal_owner_ok(who))
+                _anc.add(store, key, add, scope, by=who, account_ok=allowed)
             if remove:
                 _anc.remove(store, key, remove)
             _anc.save(store)
         _publish()
+        if agent:
+            _account_line("ok", agent, "", line)
     with _ma.LOCK:
         mstore = _ma.load()
         if mach_add or mach_rm:

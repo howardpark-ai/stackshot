@@ -349,6 +349,9 @@ The records are copies of real shapes with generic names: a calendar wait to del
   5  keeper board    a board whose record one session keeps: DEFUNCT is messaged, never closed, and the server refuses a close there
   6  judge failure   an error, a timeout and junk are logged, the run finishes the other items and the command exits 0
   7  boards          the all-boards runner runs each board once, skips one with no store, and one board's failure does not stop the next
+  8  recipient       with no keeper the digest goes to a live agent of this board that the project record names, never a retired or unlisted name from a setting or a default
+  9  redelivery      a digest that was not delivered is sent on the next run, with no new model call
+ 10  exit codes      an undelivered digest, a crashed board and a failed board in the all-boards runner exit non-zero
 
     tests/run-suite stale_passes          → exit 0 / 1"""
     import json, logging, os, pathlib, re, subprocess, sys, time
@@ -374,7 +377,7 @@ The records are copies of real shapes with generic names: a calendar wait to del
     (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
     (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a"} for n, u in U.items()}))
     def proj(session, agents, back):
-        return {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": session, **({"role": "mark"} if session else {}), "status": "active", "board": [], "board_open": 0, "agents": agents, "background": back}
+        return {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": session, **({"role": "mark"} if session else {}), "status": "active", "board": [], "board_open": 0, "agents": agents, "background": back, "back_agents": back}
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": proj("home-front", {"home-front": "the front", "team-back": "the back"}, {"team-back": "the back"})}}))
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\ndisplay-name: home-owner\nkeeper: home-front\nagents:\n  home-front: the front\n  background:\n    team-back: the back\n---\n\n## Current state\n\n- Alpha runs.\n")
     (T / "store/next-id").write_text("900"); (T / "store/anchors.json").write_text("{}")
@@ -433,14 +436,15 @@ The records are copies of real shapes with generic names: a calendar wait to del
             if isinstance(a, Exception): raise a
             return a
     def ok(verdict, quote="", reason="r"): return {"status": "ok", "text": json.dumps({"verdict": verdict, "quote": quote, "reason": reason})}
-    def env(call, sent=None, clock=None, close=None):
+    def env(call, sent=None, clock=None, close=None, send_ok=True):
         s = sent if sent is not None else []
-        return sw.Env(page_of=lambda p: PAGE, call=call, send=lambda to, text: (s.append((to, text)), (True, "ok"))[1], close=close or (lambda g, r: (False, "no close here")), allow=lambda: True, clock=clock or (lambda: now0))
+        return sw.Env(page_of=lambda p: PAGE, call=call, send=lambda to, text: (s.append((to, text)), (send_ok, "ok" if send_ok else "[400] not passed on"))[1], close=close or (lambda g, r: (False, "no close here")), allow=lambda: True, clock=clock or (lambda: now0))
     def real_close(gid, row):
         st, d = swc.close_post("testbox", {"item": _gh.shown(gid), **row, "sender": "x"})
         return st == 200, str(d)
     def item_in(message): return re.findall(r"ITEM (\S+):", message)
 
+    AUDIT = _cfg.CFG.setdefault("audit", {}); AUDIT["builder"] = "team-back"; AUDIT["project"] = "projects/alpha"      # a live agent of this board's page
     try:
         # ---- 1. REWORD with a quote from the evidence: listed once, nothing closed
         clear(); waiting(10, "[home] Delete the old cloud snapshot", "home-front: Delete the cloud snapshot after the retention date", done=("home-front: Copy the snapshot", "home-front: Verify the copy"))
@@ -604,6 +608,75 @@ The records are copies of real shapes with generic names: a calendar wait to del
         cmd, e = swb._child(bs[1], False)
         check("7 each board runs as a process of its own with its own config", cmd[-1] == "stackshot.audit.stale_waits" and e["STACKSHOT_CONFIG"] == str(T / "two.toml"), (cmd, e.get("STACKSHOT_CONFIG")))
         check("7 the main board keeps the environment's config", "STACKSHOT_CONFIG" in swb._child(bs[0], False)[1] and swb._child(bs[0], False)[1]["STACKSHOT_CONFIG"] == os.environ["STACKSHOT_CONFIG"])
+
+        # ---- 8. who the digest goes to when no keeper is configured
+        import _stored_roles
+        def finding():
+            clear(); waiting(10, "[home] Delete the old cloud snapshot", "home-front: Delete the cloud snapshot after the retention date", done=("home-front: Copy the snapshot",))
+            return Judge(ok("REWORD", "Delete the cloud snapshot after the retention date", "only the dated delete is left"))
+        def told_to():
+            sent = []; r = sw.run(env(finding(), sent))
+            return [to for to, _text in sent], r
+        def record_board(**fields):
+            path = T / "store/project-record.json"
+            doc = json.loads(path.read_text()) if path.exists() else {"projects": {}}
+            doc.pop("board", None)
+            if fields: doc["board"] = fields
+            path.write_text(json.dumps(doc))
+        AUDIT["builder"] = "gone-engineer"; record_board(builder="team-back")
+        got, r = told_to()
+        check("8 a setting that names no agent of this board is passed over for the record's builder", got == ["team-back"], (got, r))
+        AUDIT["builder"] = ""; record_board(builder="gone-engineer"); _stored_roles.write(T / "store", {"projects/alpha": {"team-back": "builder"}})
+        got, r = told_to()
+        check("8 a retired builder in the record is passed over for the builder of the audit's project", got == ["team-back"], (got, r))
+        record_board(); _stored_roles.forget(T / "store")
+        got, r = told_to()
+        check("8 with no agent to name, nothing is sent to a default name", got == [] and r["told"] == 0 and r.get("undelivered") == 1 and log()[-1]["verdict"] == "digest-failed", (got, r, log()[-1:]))
+
+        # ---- 9. a digest that was not delivered is sent again
+        AUDIT["builder"] = "team-back"
+        j = finding(); sent = []; r = sw.run(env(j, sent, send_ok=False))
+        check("9 a refused digest is counted as undelivered", len(sent) == 1 and r["told"] == 0 and r.get("undelivered") == 1, (sent, r))
+        sent = []; r = sw.run(env(j, sent, clock=lambda: now0 + HOUR))
+        check("9 the next run sends the finding again, without asking the model again", len(sent) == 1 and SH(10) in sent[0][1] and r["told"] == 1 and r["calls"] == 0 and len(j.packs) == 1, (sent, r))
+        sent = []; r = sw.run(env(j, sent, clock=lambda: now0 + 2 * HOUR))
+        check("9 a delivered finding is not sent again", not sent and r["told"] == 0, (sent, r))
+        clear(); conf(keeper="keeper-session", max_calls=30)
+        for k in range(30):
+            waiting(100 + k, f"[home] Delete the old cloud snapshot number {k} " + "x" * 60, "home-front: Delete the cloud snapshot after the retention date")
+        j = Judge(ok("REWORD", "Delete the cloud snapshot after the retention date", "only the dated delete is left " * 8))
+        sent = []; rounds = []
+        for k in range(8):
+            before = len(sent); r = sw.run(env(j, sent, clock=lambda k=k: now0 + k * 60))
+            if len(sent) == before: break
+            rounds.append(r["told"])
+        named = [n for n in range(30) if sum(f"- {SH(100 + n)} " in text for _to, text in sent) == 1]
+        check("9 many findings go in digests a message holds, each named once", all(len(text) <= 4000 for _to, text in sent) and len(named) == 30 and sum(rounds) == 30, (rounds, [len(text) for _to, text in sent], len(named)))
+
+        # ---- 10. exit codes
+        real_env, real_run = sw.Env, sw.run
+        try:
+            j = finding(); sw.Env = lambda: env_of(j, False)
+            def env_of(judge, delivered): sw.Env = real_env; return env(judge, [], send_ok=delivered)
+            code = sw.main([])
+            check("10 an undelivered digest exits non-zero", code == 1, code)
+            sw.run = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom"))
+            code = sw.main([])
+            check("10 a crashed board exits non-zero", code == 1, code)
+        finally: sw.Env, sw.run = real_env, real_run
+        real_listing, real_one = swb._boards.listing, swb._run_one
+        try:
+            swb._boards.listing = lambda *a, **k: ([bs[0], bs[1]], [])
+            swb._run_one = lambda b, dry=False: (1, "failed") if b.name == "two" else (0, "ran")
+            code = swb.main([])
+            check("10 the all-boards runner exits non-zero when a board failed", code == 1, code)
+            swb._boards.listing = lambda *a, **k: ([bs[0]], [("five", "no toml")])
+            code = swb.main([])
+            check("10 and when a board cannot be read", code == 1, code)
+            swb._boards.listing = lambda *a, **k: ([bs[0]], [])
+            code = swb.main([])
+            check("10 and 0 when every board ran", code == 0, code)
+        finally: swb._boards.listing, swb._run_one = real_listing, real_one
     finally:
         import _scratch as _s; _s.cleanup()
 

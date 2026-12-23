@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import html
 import re
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse, RedirectResponse, Response
@@ -163,23 +163,42 @@ def page_at(request: Request, key: str) -> str:
 _SENT = re.compile(r"[A-Za-z0-9_-]{1,40}")      # an answer's notice code (`decision`, `done`, ...)
 
 
-def item_at(key: str, sent: str = "") -> str:
-    """Where this server's board's item `key` is in the shell: `/?item=<name>/<key>`, the page of every board with that board's item open in its brief panel on load. It names the board in the item, never in `board=`, so
-    following it leaves the home page's board chip as it was (the chip is the person's click or a `?board=` they wrote). With the `sent` code of an answer it is where an answer sent from a row returns to,
-    `/?sent=<code>&item=<key>&scope=<name>`: the page keeps the board it was sent from as its scope and names the item in its notice (`asked` reads `scope` once a `sent` is there)."""
-    n = quote(own_name(), safe="")
-    return f"/?sent={quote(sent, safe='')}&item={quote(key, safe='')}&scope={n}" if sent else f"/?item={n}/{quote(key, safe='')}"
+def item_at(key: str) -> str:
+    """Where this server's board's item `key` is: `/<name>/items/<key>`, its full view. The board in the path says where the item lives and nothing else: following it leaves the home page's board chip as it was
+    (the chip is the person's click or a `?board=` they wrote)."""
+    return f"/{quote(own_name(), safe='')}{_gh.item_page(quote(key, safe=''))}"
 
 
-def item_open(key: str, sent: str = "") -> str:
-    """Where an old item link `/<board>/items/<key>` (or the root's `/items/<key>`) goes: `item_at`, and with the `sent` code of an answer its notice, `/?sent=<code>&item=<name>/<key>`, with no `scope`: an address someone
-    opens sets no board chip."""
-    n = quote(own_name(), safe="")
-    return f"/?sent={quote(sent, safe='')}&item={n}/{quote(key, safe='')}" if sent else item_at(key)
+def unprefixed_item(request: Request, name: str) -> str:
+    """The path `name` of a catch-all request as the page routes read it. A server with the shell and no `[web] path_prefix` has no BoardAddress, so `<board>/items/...`, the address the links carry, is
+    served here: `items/...`, the request marked as BoardAddress marks it. Every other path is `name` as it is."""
+    rest = unprefixed_rest(name)
+    if not rest:
+        return name
+    request.scope["board_own_address"] = True
+    return rest
+
+
+def unprefixed_rest(name: str) -> str:
+    """`items/...` for the path `<board>/items/...` of this server's board, on a server with the shell and no `[web] path_prefix`; else "" (`unprefixed_item`, and the render cookie's check of the same address)."""
+    head, _, rest = name.partition("/")
+    if _ui.PREFIX or not f"/{rest}".startswith(_gh.item_page("")) or not enabled() or head != own_name():
+        return ""
+    return rest
+
+
+def shell_item(request: Request, names: set[str]) -> str:
+    """Where the older address `/?item=<name>/<key>` goes: `/<name>/items/<key>`, for a board `name` of the person's (`names`); "" where `/` itself answers it: an answer's `sent` marker, a board that is not
+    theirs, a key that is none, and a script's fetch (Sec-Fetch-Dest: empty): the home's live update reads the address the side panel wrote and needs the home back."""
+    q = request.query_params
+    name, _, key = (q.get("item") or "").partition("/")
+    if "sent" in q or name not in names or not re.fullmatch(_ITEM_KEY, key) or request.headers.get("sec-fetch-dest") == "empty":
+        return ""
+    return f"/{quote(name, safe='')}{_gh.item_page(quote(key, safe=''))}"
 
 
 def own_item(request: Request) -> str:
-    """Where `/<name>?item=<name>/<key>` (the canonical item address, its path the board's) goes: `item_at(key)`, `/?item=<name>/<key>`, which opens the item and sets no board chip; "" for any other `item` (a bare key is `_item_query`'s),
+    """Where `/<name>?item=<name>/<key>` (an older item address, its path the board's) goes: `item_at(key)`, `/<name>/items/<key>`, which sets no board chip; "" for any other `item` (a bare key is `_item_query`'s),
     another board's name, a key the panel would not take, or an answer's `sent` marker (the panel opens no item then)."""
     q = request.query_params
     name, _, key = (q.get("item") or "").partition("/")
@@ -196,17 +215,18 @@ def bare_item(request: Request) -> bool:
 
 
 def sent_at(request: Request, key: str, sent: str) -> str:
-    """Where an answer sent from no page of the shell returns to: the item's notice in the shell with the board kept as the chip (`item_at`) when the request named the board, else `/?sent=<code>&item=<key>`: every board, none kept (a notice, no item opens; the page's script names the board in the link it draws)."""
+    """Where an answer sent from no page of the shell returns to: the item's full view with its notice (`/<name>/items/<key>?sent=<code>`) when the request named the board, else `/?sent=<code>&item=<key>`: every
+    board (a notice, no item opens; the page's script names the board in the link it draws)."""
     if resolve_board(request):
-        return item_at(key, sent)
+        return item_at(key) + "?sent=" + quote(sent, safe="")
     return f"/?sent={quote(sent, safe='')}&item={quote(key, safe='')}"      # a notice, not an item address: it opens nothing, and the redirect names no board the request did not (the page's script links the item through its own board's name, `data-own`)
 
 
 def item_page_at(request: Request, key: str) -> str:
-    """Where item page `key` is for a request: its address in the shell where it is offered and the request named the board, plain `/` (every board) where it did not, else under the board's prefix."""
+    """Where item page `key` is for a request: `item_at` where the shell is offered, else under the board's prefix."""
     if not enabled():
         return _ui.under(_gh.item_page(key))
-    return item_at(key) if resolve_board(request) else ROOT
+    return item_at(key)
 
 
 def elsewhere(scope) -> bool:
@@ -224,20 +244,20 @@ def own_home() -> str:
     return _scope_href(own_name())
 
 
+def full_redirect(request: Request, key: str) -> Response:
+    """`/items/<key>/brief`, the full view's older address, goes to `/<board>/items/<key>`, its query kept but `board`; another board's name is the one 404. A path, never absolute."""
+    if named_boards(request) - {own_name()}:
+        return PlainTextResponse("not found", status_code=404)
+    q = urlencode([(k, v) for k, v in request.query_params.multi_items() if k != "board"])
+    return RedirectResponse(item_at(key) + (f"?{q}" if q else ""), status_code=302, headers=_HEADERS)
+
+
 def item_redirect(request: Request, key: str) -> Response | None:
-    """The answer of an item's page on a server that offers the shell: a 302 to `item_open` (its `?sent=<code>`, an answer's notice, kept), one hop, to a page that carries no mark and so never comes back, and sets no board chip.
-    `/<board>/items/<key>` moves; the root's `/items/<key>` names no board and is the one 404 (a bare number is never this server's own board's). None where the page is drawn: no shell, `/items/<key>?board=<name>`
-    (the item's own page, for the board it names; any other name is the one 404). On a board with its own address the same path moves to `/<board>/items/<key>` and then to the side panel `/?item=<board>/<key>`. Only a GET gets here; the item's `/brief`, `/answer-frame` and every POST are other routes and are never moved."""
-    if not enabled():
+    """An item's one address on a server that offers the shell is `/<board>/items/<key>`. None there (the page is drawn) and on a server with no shell. `/items/<key>` with no board folder is a 302 to this server's
+    board's address, its query kept but `board`; a `board=` naming another board is the one 404. The `Location` is a path, never absolute: an app that rewrites item links for its own host must stay on that host."""
+    if not enabled() or request.scope.get("board_own_address"):
         return None
-    if not request.scope.get("board_own_address"):
-        if not named_boards(request):
-            return PlainTextResponse("not found", status_code=404)      # the root's `/items/<key>` names no board: malformed, as `/?item=<key>` is, never this server's own board's
-        return needs_board(request)      # `/items/<key>?board=<name>`: drawn for that board, another name is a 404
-    if render_read(request):      # a render cookie reads the item's page at the board's own address (my_boards_links.render_read)
-        return None
-    sent = request.query_params.get("sent") or ""
-    return RedirectResponse(item_open(key, sent if _SENT.fullmatch(sent) else ""), status_code=302, headers=_HEADERS)
+    return full_redirect(request, key)
 
 
 def canvas_at(number: int | str, version: str | None = None) -> str:

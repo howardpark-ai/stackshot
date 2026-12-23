@@ -57,8 +57,12 @@ class HomeMixin:
     def mod_of(self, r):
         """The item as the board shows it: base_mod, then the queue rule (an item behind its mover's other item reads waiting, queued behind it), once per row."""
         m = r.get("_mod")
-        if m is None: m = r["_mod"] = _queued.overlay(self.base_mod(r), self.queue_map().get(str(r.get("gid") or ""), ""))
+        if m is None: m = r["_mod"] = _queued.overlay(self.base_mod(r), self.queued_behind(r))
         return m
+    def queued_behind(self, r):
+        """The item this one is queued behind, "" for none. The queue map reads every open row, so it is asked only for a row that can be queued (queued.eligible): an item view of any other reads that item alone."""
+        if not _queued.enabled() or not _queued.eligible(r, self.base_mod(r)): return ""
+        return self.queue_map().get(str(r.get("gid") or ""), "")
     def scoped_urls(self, gid=None):
         """The anchors scoped to items, from every project's page in the anchors file (anchor_scope.scoped_map, the rule the server reads too): {item id: [url, …]} in the order they were added
         (an `added` that is no number sorts as the oldest); with a gid, that item's list. An `outside` item with one is an anchor wait, else a relay, and it is where such a wait's anchor is: the
