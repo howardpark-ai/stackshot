@@ -382,7 +382,7 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
         return _consent_end.end_twins(machine, body, lambda project, anchor, who: _anchors_tool._anchors(project, None, None, [anchor], who), lambda key, **f: _i18n.t(key, "en", **f))
     if what == "item-open":     # a script opens one board item for a background agent of a project, once per marker while it is open (client.py post item-open)
         return _item_open._itemopen_post(machine, body)
-    if what == "item-sync":     # a script keeps one item for the person in step with a condition: open, refresh, close by its marker (client.py post item-sync)
+    if what == "item-sync":     # a script keeps one item (the person's, or the project lead's) in step with a condition: open, refresh, close by its marker (client.py post item-sync)
         return _item_sync._itemsync_post(machine, body)
     if what == "job-failed":    # a scheduled job's run failed on a machine: one item per (unit, host) for the project's builder, a repeat adds the run's time (client.py job-failed)
         return _job_alert._jobalert_failed_post(machine, body)
