@@ -15,7 +15,7 @@ request in sala's own auto-spawn shape (`--auto --item <board>#N`), under the ca
   8  an engineer with no live session after 30 minutes gives up its place; a live one, a young one and one whose liveness cannot be read keep it
 
     tests/run-suite autospawn        → exit 0 / 1"""
-import json, os, re, sys, pathlib, time, logging, datetime as dt
+import json, os, re, shutil, sys, pathlib, time, logging, datetime as dt
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _stored_roles
 import _stored_roles
@@ -431,9 +431,18 @@ def no_rows(): SESS.unlink()
 for label, spoil in (("a machine's sessions file is torn", torn), ("the lead's machine is not checking in", offline), ("the lead has no row", no_lead), ("the sessions file is missing", no_rows)):
     start(); spoil(); tick(122)
     check(f"8 liveness cannot be read ({label}): still counted", rec(1)["active"] and len(calls()) == 1, (rec(1), calls()))
-    (T / "fleet/c/sessions.json").unlink(missing_ok=True)
-start(0); d = json.loads((T / "state/autospawn.json").read_text()); d["items"]["a1"].pop("name"); (T / "state/autospawn.json").write_text(json.dumps(d)); tick(122)
-check("8 a record with no engineer name cannot be checked: still counted", rec(1)["active"], rec(1))
+    shutil.rmtree(T / "fleet/c", ignore_errors=True)      # an empty machine folder still reads as an unread sessions file
+def unname():
+    """The first record as it was saved before the engineer's name was read."""
+    d = json.loads((T / "state/autospawn.json").read_text()); d["items"]["a1"].pop("name", None); (T / "state/autospawn.json").write_text(json.dumps(d))
+start(0); unname(); tick(90)
+check("8 a record with no engineer name, younger than 30 minutes: still counted", rec(1)["active"] and running() == 1, rec(1))
+tick(91)
+check("8 ...after 30 minutes it stops counting, by the same rule and log", not rec(1)["active"] and rec(1).get("ended") == "no_session" and running() == 0 and events() == ["spawn", "cap_reached", "no_session"], (rec(1), events()))
+tick(122)
+check("8 ...and its item is not asked about again", len(calls()) == 2 and f"--item {BD}#2 " in calls()[1] + " ", calls())
+start(0); unname(); offline(); tick(122)
+check("8 a record with no engineer name, the lead's machine not checking in: still counted", rec(1)["active"] and len(calls()) == 1, (rec(1), calls()))
 SESS.write_text(BASE_SESS); MACH.write_text(BASE_MACH)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")

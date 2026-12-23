@@ -181,14 +181,15 @@ QUEUED = re.compile(r"^queued op \S+: salamander spawn (\S+)", re.M)      # sala
 
 
 def session_alive(name: str, lead: str, now: float) -> bool | None:
-    """Is the engineer `name` live (present in the sessions index: running, asleep, or gone within the grace)? None when that cannot be told: no name, a machine's sessions file unread, or no
-    live row of `lead` on a machine whose puller is checking in (the engineer starts beside its lead, so a silent or unknown box may hold it unseen)."""
+    """Is the engineer `name` live (present in the sessions index: running, asleep, or gone within the grace)? None when that cannot be told: a machine's sessions file unread, or no
+    live row of `lead` on a machine whose puller is checking in (the engineer starts beside its lead, so a silent or unknown box may hold it unseen). A record with no name (saved before the name was read, or one sala
+    named none for) matches no row, so the same two conditions decide it."""
     try:
         idx = _sr._sessions_index()
-        if not name or idx.unreadable:
+        if idx.unreadable:
             return None
         rows = [r for r in idx.values() if isinstance(r, dict)]
-        if any(_handoff.ho_same(r.get("name"), name) and _lv.present(r, now) for r in rows):
+        if name and any(_handoff.ho_same(r.get("name"), name) and _lv.present(r, now) for r in rows):
             return True
         boxes = {str(r.get("machine") or "") for r in rows if _handoff.ho_same(r.get("name"), lead) and _lv.running(r)}
         return False if boxes and all(_lv.machine_online_ok(_fleet.read(b, "machine")) for b in boxes) else None
