@@ -290,7 +290,7 @@ def figure_html(viewer: str, now: float) -> str:
         return ""
     d = None
     if kept is not None:
-        d = _figure.view(kept, viewer)
+        d = _figure.seen_by(kept, viewer)
         if d is None:
             return ""
     days = f"{d['days']:g}" if d else "14"

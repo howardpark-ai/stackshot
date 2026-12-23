@@ -92,7 +92,7 @@ def _member_of(config: str, viewer: str) -> bool:
     return not config or any(set(own[0].emails) & set(p.emails) or p.name == own[0].name for p in people)
 
 
-def view(record: dict[str, Any], viewer: str) -> dict[str, Any] | None:
+def seen_by(record: dict[str, Any], viewer: str) -> dict[str, Any] | None:
     """The record over the boards `viewer` is a member of, added up from those alone; None when they are on none of them."""
     boards = [b for b in record["boards"] if _member_of(b["config"], viewer)]
     unreadable = [u for u in record["unreadable"] if _member_of(u["config"], viewer)]
