@@ -22,7 +22,7 @@ Covers:
 import contextlib, datetime, io, json, logging, os, pathlib, re, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch
+import _page_files, _scratch
 tmp = _scratch.mkdtemp(prefix="locale-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 MINA, NOOR = "mina@example.org", "noor@example.org"
@@ -477,7 +477,7 @@ def attr_english(h):
     return out
 def lang_toggle(h):
     m = re.search(r'<div id="panel-lang".*?</div>', h, re.S); return m.group(0) if m else ""
-with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
+with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD)) as c:
     def get(path, who=MINA):
         c.cookies.clear()
         if who: c.cookies.set(_signin._UI_COOKIE, COOKIE[who])

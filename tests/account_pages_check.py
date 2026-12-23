@@ -23,7 +23,7 @@ folder, no live store, no network) and served from a loopback server that answer
     ACCOUNT_PAGES_SHOTS=<folder> also saves a screenshot of each page there."""
 import http.server, json, logging, os, pathlib, re, subprocess, sys, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _look_assets
+import _page_files, _scratch, _instance, _look_assets
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="account-pages-"); T = pathlib.Path(tmp)
 SHOTS = os.environ.get("ACCOUNT_PAGES_SHOTS", "")
@@ -131,7 +131,7 @@ ACCOUNT = ("/runners", "/audits")      # the pages of the account: no board's co
 BOARD_PAGES = ("/", "/closed")      # the shell's board pages (the fixture serves no board-prefixed address): their counts stay in the top bar, the chips on `/`; the all-boards pages draw no search box on main either
 app = server.mcp.http_app()
 COOKIE = _signin._ui_sign(json.dumps({"email": ADA, "exp": time.time() + 3600}))
-with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
+with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=False)) as c:
     for path in ACCOUNT + BOARD_PAGES:
         c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE)
         r = c.get(path, follow_redirects=False)

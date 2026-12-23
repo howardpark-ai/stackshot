@@ -14,7 +14,7 @@ page as before. The board root and an item page are drawn by the real app (a mad
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)"""
 import html, http.server, json, logging, os, pathlib, re, subprocess, sys, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _look_assets
+import _page_files, _scratch, _instance, _look_assets
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="fragment-check-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.invalid"
@@ -92,7 +92,7 @@ NAV = re.compile(r"location\.(?:reload|assign|replace)\(|location\.href\s*=[^=]|
 FRAME_MARKS = ("<html", "<head>", "<body", "</body", 'id="layout"', 'id="panel"', 'id="panel-open"', 'id="panel-edge"', 'id="panel-scrim"', 'sbtn', 'id="reload"', 'id="totop"')
 app = server.mcp.http_app()
 COOKIE = _signin._ui_sign(json.dumps({"email": ADA, "exp": time.time() + 3600}))
-with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
+with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=False)) as c:
     for key, path in PATHS.items():
         c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE)
         full = c.get(path, follow_redirects=False)
@@ -140,7 +140,7 @@ from stackshot.web import uiprefs as _uiprefs
 _cfg.CFG.setdefault("ui", {})["locale_dir"] = str(T / "locale")
 KO = {}
 _uiprefs.set_lang(ADA, "ko")
-with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
+with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=False)) as c:
     c.cookies.set(_signin._UI_COOKIE, COOKIE)
     for key, path in PATHS.items():
         KO[f"ko-{key}"] = frag = c.get(path, headers=HDR, follow_redirects=False)
