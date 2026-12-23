@@ -150,11 +150,12 @@ def put_anew(item: dict[str, Any], was: dict[str, Any] | None = None) -> bool:
 
 # A decision a session puts to him names the searches it made of his earlier decisions first (a Searched: part). The server cannot see that a search ran: it checks the part is there and has a minimum shape.
 SEARCHED = "searched"
+# The minimum shape: none found, or a place his earlier decisions are written (items, the search, a page, a timeline) named in SEARCHED_MIN_WORDS words or more.
 # The line is written in English or Korean. An English word is whole when no letter or digit touches it, but a Korean particle may (\b would not do: Hangul is a word character).
 # The Korean words are \uXXXX escapes, as elsewhere in this repo; they match with their endings attached.
 _EN_HEAD, _EN_TAIL = r"(?<![^\W\uac00-\ud7a3])", r"(?![^\W\uac00-\ud7a3])"
-_SEARCH_NAME = re.compile(_EN_HEAD + r"(?:items?|search(?:es|ed)?)" + _EN_TAIL
-                          + r"|\uac80\uc0c9|\ud56d\ubaa9|\uc544\uc774\ud15c", re.I)      # search, item (two words for it)
+_SEARCH_NAME = re.compile(_EN_HEAD + r"(?:items?|pages?|timelines?|search(?:es|ed)?)" + _EN_TAIL
+                          + r"|\uac80\uc0c9|\ud56d\ubaa9|\uc544\uc774\ud15c|\ud398\uc774\uc9c0|\ud0c0\uc784\ub77c\uc778", re.I)      # search, item (two words for it), page, timeline
 _NONE_FOUND = re.compile(
     _EN_HEAD + r"none found" + _EN_TAIL
     + r"|\uac80\uc0c9\s*\uacb0\uacfc(?:\ub294|\uac00|\ub3c4)?[\s:]*(?:\uc5c6|0\s*\uac74)"      # no search result, or 0 of them
@@ -168,19 +169,33 @@ _NONE_FOUND = re.compile(
     + r"(?:\uc5c6|\uc548\s*\ub428|\ub418\uc9c0\s*\uc54a|\ud558\uc9c0\s*\ubabb|\ubabb\s*[\ud558\ud568\ud588\ud55c])",      # none discovered
     re.I)
 SEARCHED_MIN_WORDS = 4                         # a value that names a search and what it found takes at least this many words
-SEARCHED_WANT = ("a Searched: line in the brief that names the searches you made of his earlier decisions (the board's items or search) and what they found, e.g. "
+SEARCHED_WANT = ("a Searched: line in the brief that names where you searched his earlier decisions (the board's items or search, a page, a timeline) and what you found, e.g. "
                  "Searched: items for \"export queue\", found one closed decision on the nightly run that does not settle this; or Searched: none found")
-SEARCHED_REFUSAL = ("Refused: {what} needs " + SEARCHED_WANT + ". Add it to the brief in this same call (a bare \"Searched: nothing\" or an empty line is refused). If an earlier decision of his already "
+SEARCHED_REFUSAL = ("Refused: {what} needs " + SEARCHED_WANT + ". {lacks} Add or fix it in the brief in this same call. If an earlier decision of his already "
                     "settles the question, raise no new ask. Nothing was written.")
 SEARCHED_CITE = ("Refused: {what} asks a question that closed decision(s) {ids} may already have settled, and its Searched: line does not name {each}. Open {each} and name {each} in the Searched: line with what "
                  "it settled, e.g. Searched: {first} settles the order, so no new ask; or Searched: {first} does not settle this because ... . If one settles the question, raise no new ask. Nothing was written.")
-SEARCHED_ALSO = " This call also needs " + SEARCHED_WANT + "; add it to the brief."
+SEARCHED_ALSO = " This call also needs " + SEARCHED_WANT + ". {lacks}"
+
+
+def searched_lacks(text: str) -> str:
+    """What the brief's Searched part lacks of the minimum shape, as a sentence for the refusal; "" when it has it: it says none found, or it names a place searched (_SEARCH_NAME) in at least SEARCHED_MIN_WORDS words."""
+    v = " ".join(t for k, t in parts(text) if k == SEARCHED).strip()
+    if not v:
+        return "The brief has no Searched: line with text after it (it starts its own line)."
+    if _NONE_FOUND.search(v):
+        return ""
+    lacks, words = [], len(re.findall(r"\w+", v))
+    if not _SEARCH_NAME.search(v):
+        lacks.append("names no place searched (write items, search, page or timeline)")
+    if words < SEARCHED_MIN_WORDS:
+        lacks.append(f"has {words} word{'' if words == 1 else 's'} of the {SEARCHED_MIN_WORDS} it needs to say what was found")
+    return f"Its Searched: line {' and '.join(lacks)}." if lacks else ""
 
 
 def searched_ok(text: str) -> bool:
-    """Does the brief carry a Searched part of the minimum shape: it says none found, or it names a search (items or search) and what it found (at least SEARCHED_MIN_WORDS words)?"""
-    v = " ".join(t for k, t in parts(text) if k == SEARCHED).strip()
-    return bool(_NONE_FOUND.search(v)) or (bool(_SEARCH_NAME.search(v)) and len(re.findall(r"\w+", v)) >= SEARCHED_MIN_WORDS)
+    """Does the brief carry a Searched part of the minimum shape (searched_lacks)?"""
+    return not searched_lacks(text)
 
 
 def cited(text: str, gid: str) -> bool:

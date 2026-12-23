@@ -675,17 +675,18 @@ def _brief_judged(writer: str) -> bool:
 
 def gate_brief_owed(item: dict[str, Any], was: dict[str, Any] | None = None, writer: str = "", happened: bool = False) -> None:
     """A session's write (the create and update tools' own call) that newly puts a decision or a step to the owner carries its brief (brief_text.owed), a timeline sentence (`happened`: the call
-    passes one) and, for a decision, a Searched: line (brief_text.searched_ok): refused with what to add and how, all named in one refusal, nothing written. The router's and the server's own writes are not judged, nor those _brief_judged leaves out."""
+    passes one) and, for a decision, a Searched: line (brief_text.searched_lacks): refused with what to add and how, all named in one refusal, nothing written. The router's and the server's own writes are not judged, nor those _brief_judged leaves out."""
     if not _writes.session_next() or not _brief_judged(writer) or not _brief_text.put_anew(item, was):
         return
-    unsearched = _brief_text.decision_anew(item, was) and not _brief_text.searched_ok(_brief_text.kept(item))      # a decision's ask is new or changed and its brief names no search of his earlier ones
+    lacks = _brief_text.searched_lacks(_brief_text.kept(item)) if _brief_text.decision_anew(item, was) else ""      # a decision's ask is new or changed and its brief names no search of his earlier ones
+    searched = _brief_text.SEARCHED_ALSO.format(lacks=lacks) if lacks else ""
     also = _timeline.ALSO if not happened else ""
     if _brief_text.owed(item, was):
-        why = _brief_text.REFUSAL.format(what=_brief_text.what(item), max=_brief_text.MAX) + also + (_brief_text.SEARCHED_ALSO if unsearched else "")
+        why = _brief_text.REFUSAL.format(what=_brief_text.what(item), max=_brief_text.MAX) + also + searched
     elif not happened:
-        why = _timeline.REFUSAL.format(what=_brief_text.what(item)) + (_brief_text.SEARCHED_ALSO if unsearched else "")
-    elif unsearched:
-        why = _brief_text.SEARCHED_REFUSAL.format(what=_brief_text.what(item))
+        why = _timeline.REFUSAL.format(what=_brief_text.what(item)) + searched
+    elif lacks:
+        why = _brief_text.SEARCHED_REFUSAL.format(what=_brief_text.what(item), lacks=lacks)
     else:
         why = _uncited_refusal(item, was)
         if not why:
