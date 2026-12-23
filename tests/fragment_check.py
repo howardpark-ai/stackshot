@@ -8,6 +8,8 @@ page as before. The board root and an item page are drawn by the real app (a mad
   - the pages proved here are the pages of the registry the route list is drawn from (ui/fragment.py PAGES; tests/fragment_routes_scenario.py proves the list itself);
   - the Open items page (`/open`, four tabs, one per state) is swapped in like the others; opened as a page at 1280, 800 and 390 px its four tabs render inside the screen, the tab asked is marked, and a tap on another tab changes the address and the rows;
   - the item's page and its brief page pin one line under the header (the id with its board name as a link to the item, the subject cut with an ellipsis, whole in a click tip), in view while the page scrolls, at 1280 and 390 px, light and dark;
+  - on a phone, the home mounted inside a shell's own elements: a row's tap opens the item's sheet, a tap inside it acts, a tap closes it and a row takes a tap again; a click tip opens
+    inside the wrapper; a shell that drops the fragment with the sheet open leaves nothing inert;
   - `window.SSI_init(root)` called two and three times leaves the same listeners on document and window, and one click runs one handler (one registered by a part of the fragment itself).
 
     tests/run-suite fragment_check     -> exit 0 / 1
@@ -196,7 +198,9 @@ class H1(http.server.BaseHTTPRequestHandler):
             self.send_response(200); self.send_header("Content-Type", icon[0]); self.end_headers(); self.wfile.write(icon[1]); return
         if p.startswith("/full/") and p[6:] in ("item", "brief"):      # the item's page and its brief page, whole, as the app drew them (the pinned line check below)
             self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.end_headers(); self.wfile.write(FULL[p[6:]].text.encode("utf-8")); return
-        if p == "/host":
+        if p == "/host-phone":      # the same host with a phone's layout width
+            body, ct = HOST.replace("<head>", '<head><meta name="viewport" content="width=device-width, initial-scale=1">', 1), "text/html; charset=utf-8"
+        elif p == "/host":
             HITS["host"] += 1
             body, ct = HOST, "text/html; charset=utf-8"
         elif p.startswith("/frag/") and p[6:] in {**FRAG, **KO}:
@@ -381,6 +385,54 @@ try:
                     tip = pg.evaluate("() => Array.from(document.querySelectorAll('.xt-pop')).map(n => n.textContent.slice(0, 40))")
                     check(f"{label}: a click on the subject opens its whole title ({tip})", len(tip) == 1 and tip[0].startswith("A long subject"), tip)
                     ctx.close()
+        # A phone and a touch screen, the home mounted inside the shell's own elements: the sheet's modal state must not reach them (an ancestor made inert takes every touch, the sheet's own included).
+        ctx = br.new_context(viewport={"width": 390, "height": 800}, has_touch=True, is_mobile=True)
+        pg = ctx.new_page(); errs, asked = [], []
+        pg.on("pageerror", lambda e: errs.append(str(e)[:200]))
+        pg.route("**/brief", lambda r: (asked.append(r.request.url), r.fulfill(status=200, content_type="text/html; charset=utf-8", body=FULL["brief"].text)))
+        pg.goto(ORIGIN + "/host-phone", wait_until="load")
+        pg.evaluate("() => { const app = document.createElement('div'), m = document.createElement('main'), h = document.getElementById('host'); app.id = 'app'; h.before(app); app.appendChild(m); m.appendChild(h) }")
+        SHEET = """() => { const s = document.getElementById('brief'), w = document.querySelector('#host [data-ss-fragment]');
+          let up = []; for (let n = s; n; n = n.parentElement) if (n.inert) up.push(n.tagName + '#' + n.id);
+          return {open: !!s && !s.hidden, article: !!document.querySelector('#brief article.bitem'), inertAncestors: up, inert: document.querySelectorAll('[inert]').length, wrapper: !!w}; }"""
+        def mount():
+            pg.evaluate(MOUNT, "home"); pg.evaluate("() => window.SSI_init(document.getElementById('host'))")
+        def tap(what, sel):
+            try:
+                pg.locator(sel).first.tap(timeout=4000); pg.wait_for_timeout(300); ok, why = True, None
+            except Exception as e:
+                ok, why = False, str(e)[-600:]
+            check(f"shell, phone touch: {what} takes a tap", ok, why)
+        ROW_LINK = "#host li.irow a.ir-link"
+        mount()
+        tap("a row", ROW_LINK)
+        st = pg.evaluate(SHEET)
+        check(f"shell, phone touch: the tap opens the sheet and it draws the item ({st})", st["open"] and st["article"], st)
+        check(f"shell, phone touch: nothing that holds the sheet is inert ({st['inertAncestors']})", not st["inertAncestors"], st)
+        check(f"shell, phone touch: what stands beside the sheet in the fragment is inert ({st['inert']})", st["inert"] > 0, st)
+        n = len(asked)
+        tap("the sheet's next button", "#brief [data-bact=next]")
+        check(f"shell, phone touch: that tap asks for the next item's brief ({n} then {len(asked)})", len(asked) > n, asked)
+        tap("the sheet's close button", "#brief [data-bact=close]")
+        st = pg.evaluate(SHEET)
+        check(f"shell, phone touch: closed, the sheet leaves nothing inert ({st})", not st["open"] and st["inert"] == 0, st)
+        tap("a row after the sheet closed", ROW_LINK)
+        st = pg.evaluate(SHEET)
+        check(f"shell, phone touch: that row opens the sheet again ({st})", st["open"], st)
+        # the shell navigates away with the sheet open: it drops the fragment and runs the teardown
+        pg.evaluate("() => { const h = document.getElementById('host'); h.replaceChildren(); window.SSI_init(h) }")
+        left = pg.evaluate("() => document.querySelectorAll('[inert]').length")
+        check(f"shell, phone touch: a fragment dropped with the sheet open leaves nothing inert ({left})", left == 0, left)
+        mount()
+        pg.evaluate("() => document.querySelector('#host main').insertAdjacentHTML('afterbegin', '<span id=\"own-tip\" style=\"display:block;margin-top:80px;padding:16px\" data-tip=\"tip words\">tip here</span>')")
+        tap("an explained word", "#own-tip")      # set clear of the shell's link: a finger's tap snaps to a link near by
+        tips = pg.evaluate("() => Array.from(document.querySelectorAll('.xt-pop')).map(n => !!n.closest('[data-ss-fragment]'))")
+        check(f"shell, phone touch: its popup opens inside the wrapper, where the fragment's styles reach it ({tips})", tips == [True], tips)
+        tap("a row after the remount", ROW_LINK)
+        st = pg.evaluate(SHEET)
+        check(f"shell, phone touch: after a remount a row opens the sheet with nothing above it inert ({st})", st["open"] and not st["inertAncestors"], st)
+        check(f"shell, phone touch: no script error ({errs[:2]})", not errs, errs)
+        ctx.close()
         MODE["v"] = "none"
         ctx = br.new_context(); pg = ctx.new_page(); pg.goto(ORIGIN + "/host", wait_until="load")
         ctx.close()

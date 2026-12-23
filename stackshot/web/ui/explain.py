@@ -38,7 +38,7 @@ def head(heading: str, tip: str) -> str:
 
 # `word-break:keep-all` keeps a word of a language written with spaces between words whole (Korean breaks inside a word without it); a word wider than the popup
 # still breaks (`overflow-wrap:anywhere`).
-# The popup a tap opens on an explanation in an attribute (.xt-pop) is fixed to the screen at the end of <body>, so no panel or table clips it. On a screen with a
+# The popup a tap opens on an explanation in an attribute (.xt-pop) is fixed to the screen at the end of <body> (in a fragment, of its wrapper), so no panel or table clips it. On a screen with a
 # finger the words say they take a tap (iOS sends a click only to an element with a pointer cursor), the CSS tooltip of a hover is off where there is no hover, and
 # the two marks too small for a finger (the stale sign in a list, the box of a waiting line) get a larger target.
 # The button is a 28 px target (44 px for a finger) round an 18 px circle, and it takes its own room: a line that holds one grows, so the target never lies over the words or
@@ -109,7 +109,7 @@ p.style.maxWidth=Math.max(0,Math.min(320,W-16))+'px';p.style.left='0px';p.style.
 var w=p.offsetWidth,t=p.offsetHeight,y=r.bottom+4;if(y+t>H-8)y=r.top-4-t>=8?r.top-4-t:Math.max(8,H-8-t);
 p.style.left=Math.max(8,Math.min(r.left+r.width/2-w/2,W-8-w))+'px';p.style.top=y+'px'}
 function lift(h){shut();hide();var p=document.createElement('span');p.setAttribute('class','xp-pop xt-pop');p.setAttribute('role','tooltip');p.textContent=words(h);
-var q={h:h,p:p,tag:h.tagName,c:h.getAttribute('class')||'',t:words(h)};q.i=alike(q).indexOf(h);P=q;h.setAttribute('data-xt-open','');document.body.appendChild(p);put()}
+var q={h:h,p:p,tag:h.tagName,c:h.getAttribute('class')||'',t:words(h)};q.i=alike(q).indexOf(h);P=q;h.setAttribute('data-xt-open','');(h.closest('[data-ss-fragment]')||document.body).appendChild(p);put()}
 function redrawn(){if(!P)return;if(!P.h.isConnected){var n=alike(P)[P.i];if(!n){shut();return}P.h=n;n.setAttribute('data-xt-open','')}
 if(!words(P.h)){shut();return}P.p.textContent=words(P.h);put()}
 document.addEventListener('click',function(e){var w=wrap(e.target);if(!w||!e.target.closest('.xp-b'))return;e.preventDefault();if(is(w)&&O.h==='pin')hide();else show(w,'pin')});

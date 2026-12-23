@@ -66,6 +66,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -234,6 +235,22 @@ _TOKEN: tuple[str, float] = ("", 0.0)      # that token and when it was asked fo
 _TOKEN_LOCK = threading.Lock()
 
 
+def _cli_token() -> str:
+    """What `gh auth token` gives, '' when no gh gives one. The gh on PATH is asked first, then ~/.local/bin/gh: a unit written with no PATH of its own (a board's)
+    finds only the system's gh there, which has no login."""
+    local = os.path.expanduser("~/.local/bin/gh")
+    for exe in dict.fromkeys((shutil.which("gh"), local if os.access(local, os.X_OK) else None)):
+        if not exe:
+            continue
+        try:
+            r = subprocess.run([exe, "auth", "token"], capture_output=True, text=True, timeout=20)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.strip()
+    return ""
+
+
 def token(token_file: str = "") -> str:
     """The token the mirror writes with: [github] token_file (one line) when set, else the gh CLI's login (`gh auth token`,
     the account every session on the box already uses). The file is read at each call; the CLI's token is reused for CLI_TOKEN_S, and kept
@@ -250,11 +267,7 @@ def token(token_file: str = "") -> str:
         now = time.monotonic()
         if held and now - asked < CLI_TOKEN_S:
             return held
-        try:
-            r = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True, timeout=20)
-            t = r.stdout.strip() if r.returncode == 0 else ""
-        except (OSError, subprocess.SubprocessError):
-            t = ""
+        t = _cli_token()
         if not t:
             return held
         if held and t != held:
@@ -808,6 +821,8 @@ class GitHub:
         t = self.tok()
         if t:
             headers["Authorization"] = f"Bearer {t}"
+        elif self.api == API_DEFAULT:      # unsigned, GitHub allows 60 calls an hour for the whole address: not sent. GitHubDown, so a queued write waits
+            raise GitHubDown(0, "no GitHub token (gh auth login, or [github] token_file): not sent")
         if data is not None:
             headers["Content-Type"] = "application/json"
         is_write = method in ("POST", "PATCH", "PUT", "DELETE") and not read
