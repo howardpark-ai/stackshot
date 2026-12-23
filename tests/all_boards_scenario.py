@@ -1186,18 +1186,22 @@ try:
         real_init, real_viewer, real_kept, made = _R.Board.__init__, _rows.viewer_of, _rows.kept_board, []
         def counting_init(self, *a, **k):
             made.append(k.get("open_only", False)); real_init(self, *a, **k)
-        def drawn_once():
+        def drawn_once(where="/"):
             made.clear(); _ab.clear(); _rows.clear()
-            return re.sub(r"data-ts=\"\d+\"|\d\d:\d\d", "T", req("/", ADA).text), len(made)
+            return re.sub(r"data-ts=\"\d+\"|\d\d:\d\d", "T", req(where, ADA).text), len(made)
         _R.Board.__init__, _rows.viewer_of = counting_init, lambda address: ""      # the shared page: what a board of one member draws
         try:
             reused, n_reused = drawn_once()
+            closed, n_closed = drawn_once("/closed")
             _rows.kept_board = lambda: None
             again, n_again = drawn_once()
+            closed_again, n_closed_again = drawn_once("/closed")
         finally:
             _R.Board.__init__, _rows.viewer_of, _rows.kept_board = real_init, real_viewer, real_kept
         check("`/` builds one Board less (the header's), and the page is the same", n_again == n_reused + 1 and reused == again,
               (n_reused, n_again, [(x, y) for x, y in zip(reused.split("<"), again.split("<")) if x != y][:3]))
+        check("`/closed` builds one Board less too, and the page is the same", n_closed_again == n_closed + 1 and closed == closed_again,
+              (n_closed, n_closed_again, [(x, y) for x, y in zip(closed.split("<"), closed_again.split("<")) if x != y][:3]))
 
         # ============================================================ the landing page inside the app shell (web/ui/fragment.py SHELL_SAFE)
         frag = req("/", ADA, headers={**LIST, "X-Sala-Shell": "1"}).text
