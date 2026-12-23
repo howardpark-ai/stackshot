@@ -1338,8 +1338,8 @@ def update_unlocked(
                     e_step.said = tuple(said_l)      # what this write stores as said: step_settle.py marks his step done only for a checked Acked-by among it
                     if fc.found:
                         fc.add(e_step)               # beside other faults the write is refused whole: the writer sends it again with all of them fixed
-                    elif _lost_sessions(as_filed, meta):
-                        held_step = e_step
+                    elif _lost_sessions(as_filed, meta) and _settle.settle(e_step, {"step": step, "needs": needs, "clear_needs": clear_needs, "mover": mover, "agent": agent, "next": next, "done": done, "dropped": dropped}) is None:
+                        held_step = e_step           # a write step_settle.py answers (step="none", say) is raised to it instead: held here, its step would never be settled
                     else:
                         raise                        # alone it is the write's own settling (step_settle.py), which makes the write whole
         elif "mover" in model_set or "mover" in model_drop or ask or clear_wake or clear_hold or clear_wait or set(model_drop) & set(_model.WAIT_GROUP):      # a write that hands the item to him, ends its park or asks a decision: the stored dated step may land on his move. Only the dated check (it reads the item as the write leaves it), not the owner step under an agent's state
