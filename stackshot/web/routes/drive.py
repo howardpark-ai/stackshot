@@ -68,4 +68,4 @@ async def drive(request: Request) -> Response:
 
 
 def register(mcp) -> None:
-    mcp.custom_route(_drive.PATH, methods=["GET"])(drive)
+    mcp.custom_route("/drive", methods=["GET"])(drive)

@@ -9,7 +9,6 @@ from urllib.parse import urlencode
 
 from stackshot.core import config as _cfg
 
-PATH = "/drive"                              # the page's address on a board
 OPEN = "https://drive.google.com/open"
 
 _ID = re.compile(r"[A-Za-z0-9_-]{1,200}")
