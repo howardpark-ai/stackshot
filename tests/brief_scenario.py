@@ -1144,7 +1144,7 @@ def part_item_brief():
                  "Searched: the timelines of closed decisions on release speed, nothing settles it"):
         out = sess(lambda: screate(subject="[home] place named", needs=["decision"], ask=ASK, brief=NOSRCH + "\n" + good, happened=H))
         check(f"11 create: a line that names the place searched passes ({good[10:40]!r})", out.startswith("created"), out[:400])
-    for bad, lacks in (("", "has no Searched: line"), ("Searched:", "is empty"), ("Searched: I looked around a lot", "names no place searched"),
+    for bad, lacks in (("", "no Searched: line with text"), ("Searched:", "no Searched: line with text"), ("Searched: I looked around a lot", "names no place searched"),
                        ("Searched: items", "has 1 word"), ("Searched: nothing", "names no place searched")):
         try:
             sess(lambda: screate(subject="[home] lacking line", needs=["decision"], ask=ASK, brief=NOSRCH + "\n" + bad, happened=H)); m = "not refused"

@@ -180,12 +180,9 @@ SEARCHED_ALSO = " This call also needs " + SEARCHED_WANT + ". {lacks}"
 
 def searched_lacks(text: str) -> str:
     """What the brief's Searched part lacks of the minimum shape, as a sentence for the refusal; "" when it has it: it says none found, or it names a place searched (_SEARCH_NAME) in at least SEARCHED_MIN_WORDS words."""
-    found = [t for k, t in parts(text) if k == SEARCHED]
-    if not found:
-        return "The brief has no Searched: line (it starts its own line)."
-    v = " ".join(found).strip()
+    v = " ".join(t for k, t in parts(text) if k == SEARCHED).strip()
     if not v:
-        return "Its Searched: line is empty."
+        return "The brief has no Searched: line with text after it (it starts its own line)."
     if _NONE_FOUND.search(v):
         return ""
     lacks, words = [], len(re.findall(r"\w+", v))
