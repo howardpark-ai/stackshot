@@ -30,7 +30,7 @@ Covers:
 import datetime as dt, html as _html, json, logging, os, pathlib, re, shutil, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _page_files, _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="localepages-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 MINA, NOOR = "mina@example.org", "noor@example.org"
@@ -295,7 +295,7 @@ def settle(limit=10):
             if R._SERVE["thread"] is None and R._CACHE.get("snap") is not None: return True
         time.sleep(0.01)
     return False
-with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
+with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD)) as c:
     def get(path, who=MINA):
         c.cookies.clear()
         if who: c.cookies.set(_signin._UI_COOKIE, COOKIE[who])
@@ -485,7 +485,7 @@ def locale_audits_part():
         for _a in _g["audits"]: DATA |= set(re.findall(r"[a-z']{3,}", str(_a[0]).lower()))
     for _r in rows_: DATA |= set(re.findall(r"[a-z']{3,}", " ".join(str(v) for v in _r.values()).lower()))
 
-    with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
+    with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD)) as c:
         def get(path, who=MINA):
             c.cookies.clear()
             if who: c.cookies.set(_signin._UI_COOKIE, COOKIE[who])

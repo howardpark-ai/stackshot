@@ -20,7 +20,7 @@ import contextlib, datetime, html, json, logging, os, pathlib, re, shutil, subpr
 from html.parser import HTMLParser
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch
+import _page_files, _scratch
 tmp = _scratch.mkdtemp(prefix="xpl-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 MINA = "mina@example.org"
@@ -121,7 +121,7 @@ check("the line takes the heading's level, a heading with a class too", xp.head(
 PAGES = [("home", "/"), ("item", "/items/a1"), ("project", "/projects/alpha"), ("projects", "/projects"), ("closed", "/closed"), ("audits", "/audits"), ("search", "/search?q=item"),
          ("runners", "/runners")]
 pages = {}
-with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
+with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD)) as c:
     for n, p in PAGES:
         r = c.get(p, headers={"host": "board.example.org"})
         pages[n] = r.text

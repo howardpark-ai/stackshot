@@ -20,7 +20,7 @@ import ast, asyncio, html, json, logging, os, pathlib, re, subprocess, sys, time
 from urllib.parse import quote
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _page_files, _scratch, _instance
 sys.path.insert(0, STACK)
 MODE = os.environ.get("BOARD_ADDRESS_MODE", "prefix")
 PRE = "/bd" if MODE in ("prefix", "ro") else ""      # "ro": the prefix on, in a read-only standby copy (a child of the prefix run)
@@ -123,7 +123,7 @@ def inventory(page):
     return sorted(set(re.findall(r"""(?:href|action|src|formaction|data-[a-z-]+)=["'](/[^"'#?\s]*)""", page)) | set(re.findall(r"""['"]((?:/bd)?/(?:items|closed|projects|search|runners|audits|for-you|landed|prefs|answer-tokens|canvas)[^'"\s?#]*)""", page)))
 
 
-with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
+with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=False)) as c:
     def req(method, path, who=None, **kw):
         c.cookies.clear()
         if who: c.cookies.set(_signin._UI_COOKIE, COOKIE[who])

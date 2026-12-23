@@ -29,7 +29,7 @@ Fixture data, no live store, no network, no server socket.
 import hashlib, html.parser, json, logging, os, pathlib, re, shutil, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _page_files, _scratch, _instance
 sys.path.insert(0, STACK)
 _made = []      # the scratch folder of the part this process runs, removed in the finally of _run_part (and by _scratch at exit, whatever ends the process)
 
@@ -265,7 +265,7 @@ def part_brief():
         return out, git("log", "--format=%H").stdout, len(G.pending()), len(delivered)
 
 
-    with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
+    with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD)) as c:
         def get(path, cookie=ME, headers=None):
             c.cookies.clear()
             if cookie: c.cookies.set(_signin._UI_COOKIE, cookie)

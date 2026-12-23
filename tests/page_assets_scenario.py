@@ -12,7 +12,7 @@ Covers, on the real app with Google sign-in on, a path prefix and the `/` shell:
 import hashlib, json, logging, os, pathlib, re, subprocess, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, STACK); sys.path.insert(0, SCR); sys.path.insert(0, os.path.join(STACK, "tools"))
-import _scratch, _instance, live_guard  # noqa: E402
+import _page_files, _scratch, _instance, live_guard  # noqa: E402
 
 tmp = _scratch.mkdtemp(prefix="page-assets-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.invalid"
@@ -198,12 +198,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False, follow_redir
                 page(c, path)
                 before, after = (b.decode() for b in turned[-1])
 
-                def inlined(m):
-                    url = m.group(1) or m.group(2)
-                    text = seen[url].decode()
-                    return ('<script id="ssi">' if 'id="ssi"' in m.group(0) else "<script>") + text + "</script>" if m.group(1) else f"<style>{text}</style>"
-
-                back = LINK.sub(inlined, after)
+                back = _page_files.inline(after, lambda url: seen[url].decode())
                 # a style block split in two (the site's sheet, then the page's own rules) reads as one sheet, then the other: the same cascade
                 norm = lambda s: s.replace("</style><style>", "")
                 check(before != after and norm(back) == norm(before), f"{path}: with the files put back, the page is the page as drawn")
