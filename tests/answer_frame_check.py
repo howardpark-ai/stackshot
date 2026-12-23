@@ -441,13 +441,15 @@ def run(br):
     (T / "locale").mkdir()
     (T / "locale/ko.json").write_text(json.dumps({"item.show_original": KO}), encoding="utf-8")
     cfg.CFG.setdefault("ui", {})["locale_dir"] = str(T / "locale")      # from here on: with a Korean catalog the board's own default is Korean
-    item(18)
+    opts = [{**o, "line": "Ship it to everyone now"} if o["label"] == "Ship" else o for o in OPTS]      # the translator sends no line under 12 Latin letters (docs/item-translation.md), so every line here is longer
+    item(18, opts=opts)
     translate.Translator(model, kind="daily", cap=lambda: Decimal(100), model_id=translate.DEFAULT_MODEL).item("a18", rd(18))
     reads_korean = lambda words, text: [w for w in words if f"{KO} {w}".lower() not in text.lower()]      # the words that are not in Korean
     korean = context(has_touch=True)
     pg = parent(korean, ("f", "/items/a18/answer-frame?lang=ko")); wait_state(pg, "open")
     t = body_text(pg)
-    words = ["whether to ship zebraword", *[o["label"] for o in OPTS], *[o["line"] for o in OPTS]]
+    words = ["whether to ship zebraword", *[o["label"] for o in opts], *[o["line"] for o in opts]]
+    assert all(translate.wants(o["line"]) for o in opts), opts      # a line the translator does not send would read in English by design
     check("a Korean frame, open: the question, the option labels and their lines read in Korean", reads_korean(words, t) == [], (reads_korean(words, t), t))
     fits("a Korean frame, open", pg); shot(pg, "12-korean-open")
     inner(pg).tap("form.hanswer .acard:has-text('Wait')"); inner(pg).tap("form.hanswer button[name=act]"); wait_state(pg, "answered")
