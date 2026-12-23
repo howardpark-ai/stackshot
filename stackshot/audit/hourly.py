@@ -236,6 +236,29 @@ def text(now: float, what: list[str], recorded: list[str] | None = None, why: li
     return f"{PREFIX}{hm}: verified " + ", ".join(what) + ("" if recorded else LIVE_ONLY)
 
 
+def mover_others(items: dict[str, dict[str, Any]], gid: str, mover: str, same: Any = None) -> list[tuple[str, dict[str, Any], Any, str]]:
+    """[(id, item, after_open, mover)] of the mover's other open items (any state): with `gid`, the items a running subagent of the mover may be at work on."""
+    eq = same or (lambda a, b: str(a or "").casefold() == str(b or "").casefold())
+    out = []
+    for g in items:
+        if g == gid or items[g].get("status") != "open":
+            continue
+        try:
+            it2, _m2, after2, mover2 = _ac._item_view(items, g)
+            if mover2 and eq(mover2, mover):
+                out.append((g, it2, after2, mover2))
+        except Exception:  # noqa: BLE001  (an item that cannot be read is no other item of the mover's)
+            continue
+    return out
+
+
+def ties_of(subs: list[dict[str, Any]], gids: list[str], anchored: dict[str, Any] | None) -> list[set[str]]:
+    """For each running subagent, the items among `gids` (the mover's) it is tied to (audit/subagent_tie.py `tied_to`: its description first, its brief only when the description names none of them)."""
+    from stackshot.tools import next_report as _nr  # noqa: PLC0415
+    cands = {g: (_nr.shown(g), (anchored or {}).get(g, ())) for g in gids}
+    return [_tie.tied_to(s, cands) for s in subs]
+
+
 def due(items: dict[str, dict[str, Any]], gid: str, now: float, env: Any = None, pane: Callable[[str], str] | None = None, same: Any = None,
         subagents: Callable[[str], list[dict[str, Any]]] | None = None, anchored: dict[str, Any] | None = None, queue: dict[str, str] | None = None,
         wait_hint: Callable[[str, dict[str, Any], str], str] | None = None, merging: Callable[[str, Any], str] | None = None) -> dict[str, Any] | None:
@@ -268,21 +291,14 @@ def due(items: dict[str, dict[str, Any]], gid: str, now: float, env: Any = None,
     prior = last_line(meta, now)
     if prior is not None and now - prior["at"] < (SLOW_EVERY - SLACK if now - last >= LONG_AFTER else FAST_GAP):
         return None      # a line was written lately, within the gap (a clock that went backwards lands here too: the next line is only delayed)
-    from stackshot.tools import next_report as _nr  # noqa: PLC0415
-    eq = same or (lambda a, b: str(a or "").casefold() == str(b or "").casefold())
-    mine: list[str] = []          # the mover's other open items (any state): what a running subagent may be tied to
+    mine: list[str] = []          # the mover's other open items
     elsewhere = 0                 # …and how many of them are on an agent as the board shows it (then a busy pane says nothing of this item)
-    for g in items:
-        if g == gid or items[g].get("status") != "open":
-            continue
+    for g, it2, after2, mover2 in mover_others(items, gid, mover, same):
+        mine.append(g)
         try:
-            it2, _m2, after2, mover2 = _ac._item_view(items, g)
-            if not (mover2 and eq(mover2, mover)):
-                continue
-            mine.append(g)
             if _silence.reading(it2, mover2, after2, now, queue.get(g, "")) and not _wt.is_parked(it2):
                 elsewhere += 1
-        except Exception:  # noqa: BLE001  (an item that cannot be read is no other item of the mover's)
+        except Exception:  # noqa: BLE001
             continue
     is_front = front(mover, str(meta.get("project") or ""))
     subs: list[dict[str, Any]] = []
@@ -295,8 +311,7 @@ def due(items: dict[str, dict[str, Any]], gid: str, now: float, env: Any = None,
             readable = False
             unread = " ".join(str(e).split())[:200] or e.__class__.__name__
     anch = anchored or {}
-    cands = {g: (_nr.shown(g), anch.get(g, ())) for g in [gid, *mine]}      # the items a running subagent of the mover may be at work on
-    ties = [_tie.tied_to(s, cands) for s in subs]      # each by its description first, its brief only when the description names none of them
+    ties = ties_of(subs, [gid, *mine], anch)
     tied_here = readable and any(gid in t for t in ties)
     # a busy pane verifies the item when it is the mover's one item on an agent, or the mover is a front agent (the owner's own session: its items are never handed on, and its pane in a turn is the old, honest claim)
     what, recorded = verified(it, meta, mover, now, pane, same, lambda: tied_here, lambda: is_front or not elsewhere, (lambda: merging(gid, anch.get(gid, ()))) if merging is not None else None)

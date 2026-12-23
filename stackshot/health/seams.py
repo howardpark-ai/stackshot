@@ -4,6 +4,7 @@ passes changes how it tells a pane is awake, how it sends a notice or whom it fa
   pane(who)                  busy | idle | shell | asleep | gone | none | remote: what the session's pane is doing now
   awake(who)                 the pane is awake and a turn is running or ready for one (busy, idle, shell, or a pane of another machine the heartbeat shows running): a sleeping or gone pane is not
   taken(who)                 the pane is working now (busy): a session that is awake but idle has not taken the item
+  subagent_on(items, gid, mover, now)   a running subagent of the mover is tied to the item, as the hourly audit reads it
   tell(gid, to, text)        one notice to `to` through the notice path that wakes a sleeping pane → (sent, why)
   keeper(project)            the project's keeper session (the page's keeper)
   lead(project)              the project's lead session
@@ -18,6 +19,7 @@ passes changes how it tells a pane is awake, how it sends a notice or whom it fa
 from __future__ import annotations
 
 import os
+import sys
 import threading
 import time
 import tomllib
@@ -89,6 +91,17 @@ def join_unwaited(seconds: float) -> int:
     for th in sending:
         th.join(timeout=max(0.0, end - time.monotonic()))
     return sum(th.is_alive() for th in sending)
+
+
+def subagent_on(items: dict[str, dict[str, Any]], gid: str, mover: str, now: float) -> bool:
+    """A subagent leaves its mover's pane at the prompt, so the pane alone reads idle. False when the agent-state snapshot cannot say (none, stale, the mover not read): the pane then decides alone."""
+    from stackshot.service import audit_ticks as _at
+    try:
+        return _at._subagent_on(items, gid, mover, now)
+    except Exception as e:  # noqa: BLE001
+        if e.__class__.__name__ != "Unreadable":
+            print(f"health: {gid} subagents of {mover} not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return False
 
 
 def tell(gid: str, to: str, text: str, wait: bool = True) -> tuple[bool, str]:
