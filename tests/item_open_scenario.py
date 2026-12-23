@@ -19,7 +19,6 @@ through client.py (one line on stdout, usage on misuse).
 import contextlib, datetime, io, json, os, re, socket, sys, pathlib, logging, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _stored_roles
-import _stored_roles
 tmp = _scratch.mkdtemp(prefix="itemopentest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = ""', f'session_links = "{tmp}/sala"', 1); assert f'session_links = "{tmp}/sala"' in toml   # the fixture registry, never the host's sala store
@@ -505,7 +504,8 @@ page("projects/hubz/one.md", "type: project\ntitle: Hubz one\ndisplay-name: home
 page("projects/hubz/two.md", "type: project\ntitle: Hubz two\ndisplay-name: home-hubz-two\nstatus: active")
 for pg_ in ("projects/hubz.md", "projects/hubz/one.md", "projects/hubz/two.md"): os.utime(T / "brain" / pg_, (time.time() - 8 * 3600, time.time() - 8 * 3600))
 p.cmd_registry(quiet=True)
-_stored_roles.backfill(T / "store")
+_stored_roles.write(T / "store", {"projects/hubz/one": {}}, rows={"projects/hubz/one": {"back_agents": {"home-hubz-cron": "runs the jobs"}}})     # backfill records no sub-page without a builder
+p.cmd_registry(quiet=True)
 st, o_ = isy("open", marker="plugin_sync:sibling", project="projects/hubz/two", then="home-hubz-cron")
 check("a lead found on a sibling page is taken as then and keeps the item", st == 200 and o_["owner"] == "home-hubz-cron" and o_["then"] == "home-hubz-cron", (st, o_)); isy("close", marker="plugin_sync:sibling")
 ns1 = len(items())
