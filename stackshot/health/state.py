@@ -93,9 +93,10 @@ def add_act(ep: dict[str, Any], now: float, kind: str, to: str) -> None:
 
 
 def forget(st: dict[str, Any], gid: str) -> bool:
+    """Drop an item's episode. When the check first saw its mover (`_seen`) stays: without it the item's clock would fall back to its old progress."""
     had = gid in st and not gid.startswith("_")
-    st.pop(gid, None)
-    (st.get("_seen") or {}).pop(gid, None)
+    if had:
+        del st[gid]
     return had
 
 
