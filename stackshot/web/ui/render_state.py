@@ -1,8 +1,10 @@
 """The item and row state helpers of ui/render.py: the fields an item stores (needs, after, holds, wakes, recycle, asks, options, outcome, freshness), the ids and links a row writes, the receiver and machine alerts.
 Reads rows and their metadata; draws no page. render.py imports every name below back, so `render.needs_kind` and the rest keep working. This module imports render_text and never render.py."""
-import os, datetime, re
+import contextlib, os, datetime, re
 from stackshot.web.i18n import t as _t
 from stackshot.core import filecache as _filecache
+from stackshot.core import members as _members
+from stackshot.core import passmemo as _passmemo
 from stackshot.core import store as _cstore   # is_test: a test item is read by no list
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
 from stackshot.fleet import sessions_registry as _sr   # the permanent session id: a stored id is shown as the session's name now, and two forms of one session read as one
@@ -28,6 +30,14 @@ from stackshot.web.ui import item_words as _iw
 
 
 RELEASE_LIST = "release"   # the home page's fourth list, beside home.py's three: the agents' items whose pull request is in the release queue (Board.home_lists)
+
+
+@contextlib.contextmanager
+def one_read():
+    """What a draw asks for row by row and that no row changes (the members, the board roster, the session names) is read once for the whole of it. Every Board method that draws is wrapped in it
+    (`@one_read()`); it ends with the draw, so a write by any process is seen by the next one."""
+    with _passmemo.scope(), _members.held():
+        yield
 
 
 def receiver_type(st, k):

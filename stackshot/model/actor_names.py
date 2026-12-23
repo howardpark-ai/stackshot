@@ -11,6 +11,7 @@ import re
 from typing import Any
 
 from stackshot.core import members as _members
+from stackshot.core import passmemo as _passmemo
 from stackshot.fleet import fleet as _fleet
 from stackshot.fleet import sessions_registry as _sr
 
@@ -28,7 +29,9 @@ def is_agent(name: Any) -> bool:
 
 def _fleet_names() -> set[str]:
     """The names of the sessions the fleet view holds (a board with no registry still knows its panes by these)."""
-    try: return {" ".join(str(x.get("name") or "").split()) for x in _fleet.sessions().values() if isinstance(x, dict)} - {""}
+    try:
+        view = _fleet.view()                  # built again only when a sessions file was written
+        return _passmemo.once("actor_names.fleet", lambda: {" ".join(n.split()) for n in view.names.values()} - {""}, stamp=lambda: view)
     except Exception: return set()
 
 
