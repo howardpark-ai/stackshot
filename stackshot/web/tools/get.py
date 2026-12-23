@@ -68,6 +68,8 @@ _NEXT_NAMES_MAX = 8      # how many items next names get a line in get (the firs
 _BOARD_REF_RX = _gh.NamedRx(r"(?<![\w#/&-])<B>#([1-9]\d*)(?!\d)", re.I)      # <board name>#N or <this board's name>#N
 
 
+_EARLIER = " (the earlier question's)"      # after the number: the canvas was written for a question the item no longer asks
+
 def _next_names_lines(item: dict[str, Any]) -> list[str]:
     """(a closed item must not be reported as waiting): the lines get shows under next, one per
     <board name>#N that next names, in the order it names them, with that item's live state: `<board name>#N: closed Tue Feb 3rd 2099 14:10 (done)`, `<board name>#N: open, mover my-engineer`, `<board name>#N: open,
@@ -161,7 +163,7 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
         if ls_:
             out.append("links:\n" + "\n".join(f"{x['label']}: {x['url']}" for x in ls_))
         if (cv_ := _cfield.of(item.get("metadata"))):      # the item's canvas, kept after the answer and the close: its number as stored (the board writes the line in the reader's language)
-            out.append(f"canvas: {cv_}")
+            out.append(f"canvas: {cv_}" + _EARLIER * bool(_cfield.past(item.get("metadata"))))
         dh_ = _draft_head.of(item.get("metadata")) if _draft.of(item) else {}    # the draft's header facts, shown above its box and never copied, one per line
         if dh_:
             rows_ = [f"{k}: {', '.join(dh_[k]) if isinstance(dh_[k], list) else dh_[k]}" for k in (*_draft_head.LINES, "attachments") if dh_.get(k)]
@@ -177,7 +179,7 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
                 out.append(f"draft: retired, its step is closed ({size_} stored, offered nowhere; pass draft= to show a text)")
         out.extend(_mover_steps._state_check_notes(item))            # next names the owner under an agent's state; next may be stale (the owner-step and stale-next checks)
     elif (cv_ := _cfield.of(m)):             # a closed item keeps its canvas
-        out.append(f"canvas: {cv_}")
+        out.append(f"canvas: {cv_}" + _EARLIER * bool(_cfield.past(m)))
     out.extend(_notes._model_lines(item, brief))                   # dead, alive or waiting, with the mover and the wait
     if not brief:
         out.extend(_handoff.handoff_lines(item))                    # step 2: handed to X, not yet taken | taken | returned

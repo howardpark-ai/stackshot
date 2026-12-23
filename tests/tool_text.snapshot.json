@@ -401,7 +401,7 @@
         },
         "canvas": {
           "default": null,
-          "description": "The canvas of a decision: the number of a canvas of this board (the number the canvas tool returned), canvas=12. The board draws it on one line of its own right under the question, as \"Canvas 12 · <the canvas's title>\" in the reader's language (the title is read from the canvas, never translated), on the item page, the home row, the brief and the panel. Never write the canvas as a link or a number in the ask, an option or a step: a markdown link to a /canvas/<n> address there is refused, naming this field, and the ask's character limit no longer counts it. The number must be a canvas of this board, or the write is refused. A write that does not pass canvas keeps the stored one; only canvas=\"none\" or 0, or update clear_canvas=true, removes it: an answer, a clear_ask and a close keep it, and the item page and brief keep its link; a completed item takes canvas too. Setting only canvas does not take the ask off his move.",
+          "description": "The canvas of a decision: the number of a canvas of this board (the number the canvas tool returned), canvas=12. The board draws it on one line of its own right under the question, as \"Canvas 12 · <the canvas's title>\" in the reader's language (the title is read from the canvas, never translated), on the item page, the home row, the brief and the panel. Never write the canvas as a link or a number in the ask, an option or a step: a markdown link to a /canvas/<n> address there is refused, naming this field, and the ask's character limit no longer counts it. The number must be a canvas of this board, or the write is refused. A write that does not pass canvas keeps the stored one; only canvas=\"none\" or 0, or update clear_canvas=true, removes it: an answer, a clear_ask and a close keep it, and the item page and brief keep its link as the earlier question's canvas: a later ask has none until a write passes canvas. A completed item takes canvas too. Setting only canvas does not take the ask off his move.",
           "required": false,
           "type": "integer | string | null"
         },
@@ -909,7 +909,7 @@
         },
         "canvas": {
           "default": null,
-          "description": "The canvas of a decision: the number of a canvas of this board (the number the canvas tool returned), canvas=12. The board draws it on one line of its own right under the question, as \"Canvas 12 · <the canvas's title>\" in the reader's language (the title is read from the canvas, never translated), on the item page, the home row, the brief and the panel. Never write the canvas as a link or a number in the ask, an option or a step: a markdown link to a /canvas/<n> address there is refused, naming this field, and the ask's character limit no longer counts it. The number must be a canvas of this board, or the write is refused. A write that does not pass canvas keeps the stored one; only canvas=\"none\" or 0, or update clear_canvas=true, removes it: an answer, a clear_ask and a close keep it, and the item page and brief keep its link; a completed item takes canvas too. Setting only canvas does not take the ask off his move.",
+          "description": "The canvas of a decision: the number of a canvas of this board (the number the canvas tool returned), canvas=12. The board draws it on one line of its own right under the question, as \"Canvas 12 · <the canvas's title>\" in the reader's language (the title is read from the canvas, never translated), on the item page, the home row, the brief and the panel. Never write the canvas as a link or a number in the ask, an option or a step: a markdown link to a /canvas/<n> address there is refused, naming this field, and the ask's character limit no longer counts it. The number must be a canvas of this board, or the write is refused. A write that does not pass canvas keeps the stored one; only canvas=\"none\" or 0, or update clear_canvas=true, removes it: an answer, a clear_ask and a close keep it, and the item page and brief keep its link as the earlier question's canvas: a later ask has none until a write passes canvas. A completed item takes canvas too. Setting only canvas does not take the ask off his move.",
           "required": false,
           "type": "integer | string | null"
         },
@@ -939,7 +939,7 @@
         },
         "clear_canvas": {
           "default": false,
-          "description": "Remove the item's canvas (the field); the same as canvas=\"none\". The only way a stored canvas goes: an answer, clear_ask and a close keep it. Does not go with a canvas number. The ask and its options stay.",
+          "description": "Remove the item's canvas (the field); the same as canvas=\"none\". The only way a stored canvas goes: an answer, clear_ask and a close keep it, as the earlier question's canvas, until a write passes canvas. Does not go with a canvas number. The ask and its options stay.",
           "required": false,
           "type": "boolean"
         },

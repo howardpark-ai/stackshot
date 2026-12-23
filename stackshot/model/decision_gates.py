@@ -101,7 +101,7 @@ _MD_LINK_RX = re.compile(r"\[[^\]]*\]\([^)]*\)|`[^`\n]*`")      # a markdown lin
 
 def _gate_mockup(meta: dict[str, Any], description: str) -> None:
     """Refuse a needs=decision item whose description, next or options name a mockup link (a claude.ai artifact page a /mockup/<n> page or the board's /canvas/<n> page) while its ask names none."""
-    if "decision" not in _needs_kinds(meta) or _rmod.mockup_hit(meta.get("ask")) or _cf.of(meta):      # the canvas field is the decision's page: drawn on its own line under the question
+    if "decision" not in _needs_kinds(meta) or _rmod.mockup_hit(meta.get("ask")) or _cf.current(meta):      # the canvas field is the decision's page: drawn on its own line under the question
         return
     opts = " ".join(f'{o.get("label") or ""} {o.get("line") or ""}' for o in meta.get("options") or [] if isinstance(o, dict))
     for where, text in (("description", description), ("next", str(meta.get("next") or "")), ("options", opts)):

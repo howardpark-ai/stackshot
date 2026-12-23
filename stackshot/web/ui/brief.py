@@ -19,6 +19,7 @@ from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
+from stackshot.model import canvas_field as _cfield
 from stackshot.model import brief_text as _bt, bullet_text as _bullets
 from stackshot.web import home as _home
 from stackshot.web.i18n import t as _t
@@ -40,8 +41,8 @@ def _facts(board: Any, gid: str, pa: dict[str, str] | None) -> str:
     return f'<p class="bfacts">{" · ".join(bits)}</p>' if bits else ""
 
 
-def _decision_block(gid: str) -> tuple[str, bool]:
-    """(the item's canvases drawn in the brief, whether there is one): ui/canvas.py item_block, the drawing the item page has too (the panel's frames also ask for the page's height, `fit`), so a canvas stays with its item whatever the item's state."""
+def _decision_block(gid: str) -> tuple[str, str]:
+    """(the item's canvases drawn in the brief, the earlier question's apart): ui/canvas.py item_block, the drawing the item page has too (the panel's frames also ask for the page's height, `fit`), so a canvas stays with its item whatever the item's state."""
     return _ui_canvas.item_block(gid, fit=True)
 
 
@@ -263,14 +264,20 @@ def _article(board: Any, gid: str, answer: dict[str, Any] | None, heading: str) 
     head = drawn_head(board.stamp(since, "ir-age") if since else "")
     asks = bool(p["step"] or p["ask"] or " data-cards " in p["box"])
     mine, after, background = _sorted_brief(_bt.kept(r), p["closed"], asks)
-    canvas, has = _decision_block(r["gid"])
+    canvas, earlier = _decision_block(r["gid"])
+    has = bool(canvas)
     form = _box(p["box"], key)
     foot = form if "data-comment-only" in form else ""      # a comment box answers nothing: it stays at the foot of the panel, outside the box
     folded = canvas if has and not asks and not p["closed"] and _ui_canvas.asks_decision(r["gid"]) else ""
-    box = _result(board, r, p, canvas) if p["closed"] else _now_box(board, r, p, mine, "" if foot else form, "" if folded else canvas, has)
-    cline = _r.canvas_line(r)      # the item keeps its canvas after the answer and the close: a box that draws no link to it gets one
+    box = _result(board, r, p, canvas + earlier) if p["closed"] else _now_box(board, r, p, mine, "" if foot else form, "" if folded else canvas, has)
+    if not p["closed"]: folded += earlier      # an open item's earlier canvas is background, never inside the box that asks
+    cline = _r.canvas_line(r, record=True)      # the item keeps its canvas after the answer and the close: a box that draws no link to it gets one
     if cline and "askcanvas-link" not in box:
-        box = box.removesuffix("</div>") + f'<p class="bq nq">{cline}</p></div>'
+        line = f'<p class="bq nq">{cline}</p>'
+        if _cfield.past(r.get("metadata")) and (p["ask"] or " data-cards " in p["box"]):
+            folded = line + folded      # a new question stands: the earlier one's canvas is not drawn under it
+        else:
+            box = box.removesuffix("</div>") + line + "</div>"
     goal = f'<div class="nwhat"><p class="ng"><b class="nl">{esc(_t("brief.goal"))}</b>{p["goal"]}</p></div>' if p["goal"] else ""
     drawn = goal + _timeline(board, r, p, box, after) + _background(board, r["gid"], background, folded) + foot
     code = str((answer or {}).get("sent") or "")

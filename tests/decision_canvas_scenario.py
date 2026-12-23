@@ -241,8 +241,8 @@ for where, h in (("item page", page), ("brief", art)):
     check(f"6 new ask: on the {where} the earlier canvas is folded under its own label", bool(fold) and html.unescape(fold.group(1)) == "Earlier question's canvas 601" and "/canvas/602/" not in fold.group(2), fold and fold.group(0)[:300])
     got = [(u, html.unescape(t)) for u, t in line(h)]
     check(f"6 new ask: the {where} keeps one link to the earlier canvas, labeled", [t for u, t in got] == ["Earlier question's canvas 601 · Old strip"], got)
-    at = h.find("which footer to build")
-    check(f"6 new ask: the {where} shows the new question", at >= 0, None)
+    # the new canvas carries the decision, so the question and its options are in its frame and not drawn a second time
+    check(f"6 new ask: the {where} asks the new question", "cvcarried" in h or "which footer to build" in h, None)
 check("6 new ask: the new canvas carries the decision", _ui_canvas.carries(g, ["Approve", "Decline"]) and _ui_canvas._newest_page(g).count("New strip") == 1, _ui_canvas._newest_page(g))
 check("6 new ask: the earlier canvas's block takes no pick", _ui_canvas.decision_for(_canvas_store.read(601), (pathlib.Path(_canvas_store.root()) / "601" / f"{_canvas_store.read(601)['current']['sha256']}.html").read_text()) is None, None)
 g = numbered(61, canvas=611)
@@ -251,6 +251,10 @@ said(g, clear_ask=True)
 check("6 clear_ask marks the canvas", rd(g)["metadata"].get("canvas_past") is True, rd(g)["metadata"])
 said(g, needs=["decision"], ask=ASK2, options=OPTS, mover="Oliver", then="team-back", brief="Question: which footer\nRecommendation: short\nNext: build\nSearched: none found", happened="Asked about the footer")
 check("6 only an earlier canvas: it does not carry the new question", not _ui_canvas.carries(g, ["Approve", "Decline"]), None)
+art = ui_brief.article(ui_render.Board(f"{tmp}/store"), g, {**BOX, "action": f"/items/{g}/answer"})[0]
+box = art.split('<div class="nbox', 1)[-1].split('class="bfold', 1)[0]
+check("6 only an earlier canvas: the brief asks the new question itself", "which footer to build" in art and "cvcarried" not in art, None)
+check("6 only an earlier canvas: the brief keeps its link, labeled", [html.unescape(t) for _u, t in line(art)] == ["Earlier question's canvas 611 · Only strip"], line(art))
 check("6 only an earlier canvas: the ask-page note fires, the earlier canvas is no page of this ask", "nothing to open" in _apn.note(g), _apn.note(g))
 check("6 field_lead does not promote an earlier canvas", _canvas_store.field_lead({"canvas": 96, "canvas_past": True}, "x") == "x" and _canvas_store.field_lead({"canvas": 96}, "x") == "/canvas/96\nx", None)
 said(g, canvas=611)

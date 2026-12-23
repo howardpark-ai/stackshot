@@ -13,6 +13,8 @@ import re
 from typing import Any
 
 KEY = "canvas"
+PAST = "canvas_past"      # metadata: True once the question the canvas was written for is gone; the canvas is then the item's record, never the page of a later question
+WRITTEN = "canvas_set"    # metadata, for one save: this write passed `canvas`, the same number too (`settle` takes it off)
 NONE = ("none", "clear", "-", "0")
 FORM = "canvas=<number of a canvas of this board>, for example canvas=12 (clear_canvas=true removes it)"
 
@@ -46,6 +48,35 @@ def of(meta: dict[str, Any] | None) -> int | None:
     """The canvas number the item holds, None when it holds none (a damaged value reads as none)."""
     v = (meta or {}).get(KEY)
     return v if isinstance(v, int) and not isinstance(v, bool) and v >= 1 else None
+
+
+def past(meta: dict[str, Any] | None) -> int | None:
+    """The canvas number when it is an earlier question's (PAST), else None."""
+    return of(meta) if (meta or {}).get(PAST) else None
+
+
+def current(meta: dict[str, Any] | None) -> int | None:
+    """The canvas number that serves the item as it stands: None when it holds none, and when the one it holds is an earlier question's."""
+    return None if (meta or {}).get(PAST) else of(meta)
+
+
+def decides(meta: dict[str, Any]) -> bool:
+    needs = meta.get("needs")
+    return "decision" in [str(x).strip().lower() for x in (needs if isinstance(needs, list) else [needs])]
+
+
+def settle(meta: dict[str, Any], before: dict[str, Any] | None) -> None:
+    """Keep PAST true to the change from `before` to `meta`, on every save: a write that names a canvas makes it the standing one; taking the ask or the decision off makes a kept canvas the earlier question's."""
+    written = meta.pop(WRITTEN, False)
+    if of(meta) is None:
+        meta.pop(PAST, None)
+        return
+    if before is None:
+        return
+    if written or of(before) != of(meta):
+        meta.pop(PAST, None)
+    elif (before.get("ask") and not meta.get("ask")) or (decides(before) and not decides(meta)):
+        meta[PAST] = True
 
 
 def first_link(text: Any) -> tuple[str, int] | None:

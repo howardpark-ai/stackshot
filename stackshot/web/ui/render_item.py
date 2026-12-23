@@ -623,8 +623,8 @@ class ItemMixin:
         dsc = f'<div class="desc md">{self.md_html(desc, r["gid"])}</div>' if desc and desc != r["subject"] else f'<p class="empty">{_t("item.none")}</p>'
         outcome_text = str(m.get("outcome_text") or "").strip() if done else ""      # how a closed item ended, in bullets, kept apart from the description (a close leaves that as it was); an open item, or a close with no outcome text, has no block
         outcome_html = fold("outcome", _t("item.outcome"), f'<div class="desc md">{self.md_html(outcome_text, r["gid"])}</div>', True, "ioutcome") if outcome_text else ""
-        canvas_html = "" if parts is not None else (lambda b: b[0] + _ui_canvas.ITEM_FIT if b[1] else "")(_ui_canvas.item_block(r["gid"], fit=True))      # every canvas of the item, whatever its state (the brief draws its own, ui/brief.py)
-        cline = canvas_line(r)      # the item keeps its canvas after the answer and the close: where no question above draws the link, the page draws it on its own
+        canvas_html = "" if parts is not None else (lambda b: b + _ui_canvas.ITEM_FIT if b else "")("".join(_ui_canvas.item_block(r["gid"], fit=True)))      # every canvas of the item, whatever its state (the brief draws its own, ui/brief.py)
+        cline = canvas_line(r, record=True)      # the item keeps its canvas after the answer and the close: where no question above draws the link, the page draws it on its own
         drawn = sb_html + draft_html + ("" if "ianswer cvcarried" in form else ask_html) + ("" if sb_html else (form or cform))
         cline_html = f"<p>{cline}</p>" if cline and "askcanvas-link" not in drawn else ""
         if parts is not None:      # what the brief draws (ui/brief.py): the goal, what happened, what the item holds now and what comes next

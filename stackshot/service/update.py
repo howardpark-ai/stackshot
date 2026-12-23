@@ -34,6 +34,7 @@ from stackshot.core import members as _members
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.fleet.sessions_registry import _role_name, _session_label
 from stackshot.github import ghsync as _gh
+from stackshot.model import canvas_field as _cf
 from stackshot.model import activity as _activity
 from stackshot.model import brief_text as _brief_text
 from stackshot.model import decision_gates as _dg
@@ -1055,8 +1056,11 @@ def update_unlocked(
     if canvas_set is not None:                                                 # the canvas: a filing edit like the draft; it is not one of the question's own fields (ask_leaves.fields_changed), so setting it alone keeps the ask on his move
         if canvas_set:
             meta["canvas"] = canvas_set
+            meta.pop(_cf.PAST, None)              # named by this write: this question's, so the checks below read it
+            meta[_cf.WRITTEN] = True
         else:
             meta.pop("canvas", None)
+            meta.pop(_cf.PAST, None)
     if (needs_set or agent.strip()) and "mover" not in model_set and "mover" not in model_drop and _old_holder_goes(meta):    # a hand-off by needs moves the item: a stored mover that is not among the sessions now named is the old holder, so it goes
         meta.pop("mover", None)
     needs_replaced: list[str] = []      # the session this write put into `needs` in place of the mover it came from: it hears the hand-off notice, not a second "now needs you"

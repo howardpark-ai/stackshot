@@ -73,6 +73,7 @@ from stackshot.core import board_names as _bn          # noqa: E402
 from stackshot.core import config as _cfg              # noqa: E402
 from stackshot.core import store as _cstore            # noqa: E402
 from stackshot.core import members as _members        # noqa: E402
+from stackshot.model import canvas_field as _cfield   # noqa: E402
 from stackshot.model import nextlines as _nl          # noqa: E402
 from stackshot.model import steps as _steps           # noqa: E402
 
@@ -564,6 +565,7 @@ def build_copy(src: Board, tgt: Board, job: Job, mapping: dict[str, str], pages:
     meta["project"] = page
     meta.pop("project_id", None)               # the permanent id belongs to the old board's project record; the target stamps its own at the next write
     meta.pop(_cstore.TEST_KEY, None)
+    meta.pop(_cfield.PAST, None)
     canvas = meta.pop("canvas", None)          # a canvas number names a canvas of its own board: the stub keeps it, the copy would point at another one
     meta["moved_from"] = {"board": src.name, "gid": job.gid, "id": src.shown(job.gid).split("#", 1)[1], "url": src.link(job.gid), "created": job.created, "moved": now}
     log = [x for x in (meta.get("stall") or {}).get("log", []) if isinstance(x, dict)] if isinstance(meta.get("stall"), dict) else []
@@ -583,8 +585,10 @@ def stub_of(src: Board, tgt: Board, job: Job, now: float) -> dict[str, Any]:
     if it.get("status") != "completed":
         if meta.get("steps") or meta.get("next"):
             meta["steps"] = _steps.stored(_steps.mark_open(_steps.view(meta, closed=False), "moved", BY, now))
+    was = dict(meta)
     for k in CLOSE_KEYS:
         meta.pop(k, None)
+    _cfield.settle(meta, was)      # the stub keeps its canvas: the record of the question it no longer asks
     meta["outcome"], meta["reason"], meta["outcome_text"] = "moved", line, line
     meta["moved_to"] = {"board": tgt.name, "gid": job.new_gid, "id": tgt.shown(job.new_gid).split("#", 1)[1], "url": tgt.link(job.new_gid), "moved": now}
     it["status"] = "completed"

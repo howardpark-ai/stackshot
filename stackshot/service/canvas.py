@@ -170,9 +170,9 @@ def asked_numbers(ask: str | None, own: str | None = None) -> list[int]:
 
 
 def field_lead(meta: dict[str, Any] | None, text: str | None) -> str:
-    """`text` (the item's own words, the `ask` of for_item) with the canvas the item's `canvas` field names put first as this board's bare address, so that canvas leads: the field is the link the ask no longer carries."""
+    """`text` (the item's own words, the `ask` of for_item) with the canvas the item's `canvas` field names put first as this board's bare address, so that canvas leads: the field is the link the ask no longer carries. An earlier question's canvas is not put first."""
     from stackshot.model import canvas_field as _cf
-    n = _cf.of(meta)
+    n = _cf.current(meta)
     return (f"/canvas/{n}\n" if n else "") + (text or "")
 
 
@@ -194,6 +194,13 @@ def for_item(gid: str, ask: str | None = None, linked: bool = False) -> list[dic
         if hit and hit[0] not in lead:
             lead.append(hit[0])
     return lead + [r for r in recs if r not in lead]
+
+
+def standing_for_item(gid: str, meta: dict[str, Any] | None, text: str | None, linked: bool = False) -> list[dict[str, Any]]:
+    """`for_item` for the question the item stands on: `field_lead` puts the item's canvas first, and an earlier question's canvas is left out."""
+    from stackshot.model import canvas_field as _cf
+    old = _cf.past(meta)
+    return [r for r in for_item(gid, field_lead(meta, text), linked) if r["number"] != old]
 
 
 def all_for_item(gid: str) -> list[dict[str, Any]]:

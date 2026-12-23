@@ -10,6 +10,7 @@ from __future__ import annotations
 import html
 from typing import Any
 
+from stackshot.model import canvas_field as _cfield
 from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
 from stackshot.service import canvas as _canvas
@@ -121,27 +122,30 @@ LINKS_JS = _bar.LINK_FN + "window.addEventListener('message',function(e){canvasL
 ITEM_FIT = "<script>(function(){" + FIT_JS + LINKS_JS + "function ssToItem(k,p){location.href=p+k}function t(){fitIn(document)}t();if(window.MutationObserver)new MutationObserver(t).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']})})()</script>"
 
 
-def _ask_of(gid: str) -> str:
-    """The text the item itself writes (its ask, brief, description and next), "" when it has none or cannot be read: the canvases it links are drawn, the first link leading (service/canvas.py for_item)."""
+def _read(gid: str) -> tuple[dict[str, Any], str]:
+    """(the item's metadata, the text the item itself writes: its ask, brief, description and next); empty when it cannot be read. The canvases the text links are drawn, the first link leading (service/canvas.py for_item)."""
     try:
         from stackshot.service.store import _load
         it = _load(gid)
         meta = it.get("metadata") or {}
-        return _canvas.field_lead(meta, "\n".join(str(x) for x in (meta.get("ask"), meta.get("brief"), it.get("description"), meta.get("next")) if x))
+        return meta, "\n".join(str(x) for x in (meta.get("ask"), meta.get("brief"), it.get("description"), meta.get("next")) if x)
     except Exception:      # noqa: BLE001  (an item that cannot be read: the newest canvas leads)
-        return ""
+        return {}, ""
 
 
-def item_block(gid: str, fit: bool = False) -> tuple[str, bool]:
-    """(the canvases of the item `gid` drawn for the brief and the item page, whether it has any). Every canvas that names the item is drawn, whatever the item's state (service/canvas.py for_item):
+def item_block(gid: str, fit: bool = False) -> tuple[str, str]:
+    """(the canvases of the item `gid` drawn for the brief and the item page, the earlier question's canvas in a fold of its own under its own label; each "" when there is none). The earlier question's canvas (model/canvas_field.py PAST) never decides; its fold is open while the item asks nothing. Every canvas that names the item is drawn, whatever the item's state (service/canvas.py for_item):
     the one its ask links (else the newest) in a frame of its own raw address, in the same sandboxed frame the shell uses (`allow-scripts` and nothing else), with a link under it to its page (its versions, the way back); the
     older ones in one fold under it, each the same way (the frames in the fold load only when it is opened). The frame's address carries the page's hash, so a revised canvas is a different block. `fit` (the board's panel) adds `&fit=1` to each address, so the page reports its height and the panel sizes the frame to it (service/canvas_page.py)."""
+    meta, text = _read(gid)
+    old = _cfield.past(meta)
     try:
-        recs = _canvas.for_item(gid, _ask_of(gid), linked=True)
+        every = _canvas.for_item(gid, _canvas.field_lead(meta, text), linked=True)
     except Exception:      # noqa: BLE001  (a store that cannot be read: the item is drawn without a canvas)
-        recs = []
-    if not recs:
-        return "", False
+        every = []
+    if not every:
+        return "", ""
+    recs = [r for r in every if r["number"] != old]
     _t = _i18n.t
 
     def one(rec: dict[str, Any], older: bool) -> str:
@@ -150,11 +154,18 @@ def item_block(gid: str, fit: bool = False) -> tuple[str, bool]:
         title = _t("brief.canvas") + (f" {n}" if older else "")
         return (f'<section class="bcanvas"><iframe sandbox="allow-scripts" src="{_esc(src)}" data-items="{_esc(under(_gh.item_page("")))}" data-canvases="{_esc(under(_canvas.PATH + "/"))}" title="{_esc(title)}" loading="{"lazy" if older else "eager"}"></iframe>'
                 f'<a class="bcanvas-open" href="{_esc(link(n))}">{_esc(_t("brief.canvas_open"))}</a></section>')
+    before = ""
+    if len(recs) < len(every):
+        rec = next(r for r in every if r["number"] == old)
+        shut = _cfield.decides(meta)
+        before = (f'<details class="bcanvas-older bcanvas-past"{"" if shut else " open"}><summary>{_esc(_t("item.canvas_past_untitled", n=old))}</summary>' + one(rec, True) + "</details>")
+    if not recs:
+        return "", before
     out = one(recs[0], False)
     if len(recs) > 1:
         head = _t("brief.canvas_older_one") if len(recs) == 2 else _t("brief.canvas_older", n=len(recs) - 1)
         out += f'<details class="bcanvas-older"><summary>{_esc(head)}</summary>' + "".join(one(r, True) for r in recs[1:]) + "</details>"
-    return out, True
+    return out, before
 
 
 CARRIED_CSS = "form.ianswer.cvcarried.cvadopted>b,form.ianswer.cvcarried.cvadopted .acards{display:none!important}"      # a canvas whose script adopted the block draws the options, so the form's own cards are not drawn again; its note box, Send and notices stay as on every decision
@@ -162,8 +173,9 @@ CARRIED_CSS = "form.ianswer.cvcarried.cvadopted>b,form.ianswer.cvcarried.cvadopt
 
 def _newest_page(gid: str) -> str | None:
     """The current page's text of the newest canvas that names the item `gid`; None when there is none or it cannot be read."""
+    meta, text = _read(gid)
     try:
-        recs = _canvas.for_item(gid, _ask_of(gid), linked=True)
+        recs = _canvas.standing_for_item(gid, meta, text, linked=True)
         raw = _canvas.page(int(recs[0]["number"]), recs[0]["current"]) if recs else None
     except Exception:      # noqa: BLE001  (a store that cannot be read: the item has no canvas to carry its decision)
         return None
@@ -207,6 +219,8 @@ def decision_for(rec: dict[str, Any], text: str) -> dict[str, Any] | None:
         item = _load(gid)
     except Exception:      # noqa: BLE001  (an item that cannot be read: the block is drawn read-only)
         item = {}
+    if _cfield.past(item.get("metadata")) == rec.get("number") and _cfield.decides(item["metadata"]):
+        return None      # an earlier question's canvas while a new one is asked: a pick here would answer the new question
     needs = (item.get("metadata") or {}).get("needs")
     needs = needs if isinstance(needs, list) else [needs]
     is_open = item.get("status") not in (None, "completed") and "decision" in [str(x).strip().lower() for x in needs]
