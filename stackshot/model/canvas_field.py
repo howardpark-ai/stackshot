@@ -3,6 +3,7 @@
 An item can carry `metadata.canvas`: the number of one canvas of its own board. The ask then holds no link to it: the item page, the home row, the brief and the panel draw the canvas on one line of
 their own right under the question, as "Canvas <n> · <title>" in the reader's language, the title read from the canvas record (ui/render_state.py `canvas_line`), never from the ask and never translated.
 `canvas=0`, "none", "clear" or "-" clears the field on an update (so does `clear_canvas=true`).
+Nothing else drops it: an answer, a taken-down ask and a close keep it, so the item keeps a link to its canvas.
 
 The save check refuses a link to a canvas written as text inside the ask, an option or a step (`link_faults`): the number goes in this field.
 """

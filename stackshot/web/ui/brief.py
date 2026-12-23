@@ -268,6 +268,9 @@ def _article(board: Any, gid: str, answer: dict[str, Any] | None, heading: str) 
     foot = form if "data-comment-only" in form else ""      # a comment box answers nothing: it stays at the foot of the panel, outside the box
     folded = canvas if has and not asks and not p["closed"] and _ui_canvas.asks_decision(r["gid"]) else ""
     box = _result(board, r, p, canvas) if p["closed"] else _now_box(board, r, p, mine, "" if foot else form, "" if folded else canvas, has)
+    cline = _r.canvas_line(r)      # the item keeps its canvas after the answer and the close: a box that draws no link to it gets one
+    if cline and "askcanvas-link" not in box:
+        box = box.removesuffix("</div>") + f'<p class="bq nq">{cline}</p></div>'
     goal = f'<div class="nwhat"><p class="ng"><b class="nl">{esc(_t("brief.goal"))}</b>{p["goal"]}</p></div>' if p["goal"] else ""
     drawn = goal + _timeline(board, r, p, box, after) + _background(board, r["gid"], background, folded) + foot
     code = str((answer or {}).get("sent") or "")

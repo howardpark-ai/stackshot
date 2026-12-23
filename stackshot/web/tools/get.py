@@ -160,7 +160,7 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
         ls_ = _ref_links.of(item.get("metadata"))    # the reference links the card shows beside the ask, label: url, one per line
         if ls_:
             out.append("links:\n" + "\n".join(f"{x['label']}: {x['url']}" for x in ls_))
-        if (cv_ := _cfield.of(item.get("metadata"))):      # the decision's canvas, drawn under the question: its number as stored (the board writes the line in the reader's language)
+        if (cv_ := _cfield.of(item.get("metadata"))):      # the item's canvas, kept after the answer and the close: its number as stored (the board writes the line in the reader's language)
             out.append(f"canvas: {cv_}")
         dh_ = _draft_head.of(item.get("metadata")) if _draft.of(item) else {}    # the draft's header facts, shown above its box and never copied, one per line
         if dh_:
@@ -176,6 +176,8 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
             else:
                 out.append(f"draft: retired, its step is closed ({size_} stored, offered nowhere; pass draft= to show a text)")
         out.extend(_mover_steps._state_check_notes(item))            # next names the owner under an agent's state; next may be stale (the owner-step and stale-next checks)
+    elif (cv_ := _cfield.of(m)):             # a closed item keeps its canvas
+        out.append(f"canvas: {cv_}")
     out.extend(_notes._model_lines(item, brief))                   # dead, alive or waiting, with the mover and the wait
     if not brief:
         out.extend(_handoff.handoff_lines(item))                    # step 2: handed to X, not yet taken | taken | returned

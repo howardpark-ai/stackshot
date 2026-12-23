@@ -398,10 +398,9 @@ def ref_links(r):
     if not ls: return ""
     return ' <span class="reflinks">' + "".join(f'<a class="reflink" href="{esc(x["url"])}" target="_blank" rel="noopener">{esc(x["label"])} ↗</a>' for x in ls) + "</span>"
 def canvas_line(r):
-    """The canvas of an open decision (metadata.canvas, model/canvas_field.py) as the one line drawn right under its question: "Canvas <n> · <title>" in the reader's language, a link to the canvas. The words come from the catalog and
-    the title from the canvas record, never from the ask and never from the translator, so the line is the same on every page that draws the ask (the home row, the panel, the item page, the brief). "" when the item holds no canvas,
-    is no open decision, or the board has no record of that canvas (nothing to open). Escaped."""
-    if r.get("status") == "completed" or needs_kind(r) != "call": return ""
+    """The item's canvas (metadata.canvas, model/canvas_field.py) as one line, under its question while it asks and on its page and brief afterwards: "Canvas <n> · <title>" in the reader's language, a link to the canvas. The words come from the catalog and
+    the title from the canvas record, never from the ask and never from the translator, so the line is the same on every page that draws the ask (the home row, the panel, the item page, the brief). "" when the item holds no canvas
+    or the board has no record of that canvas (nothing to open). Escaped."""
     n = _cfield.of(r.get("metadata"))
     if not n: return ""
     from stackshot.service import canvas as _canvas_store

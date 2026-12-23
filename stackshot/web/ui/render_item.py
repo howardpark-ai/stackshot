@@ -624,6 +624,9 @@ class ItemMixin:
         outcome_text = str(m.get("outcome_text") or "").strip() if done else ""      # how a closed item ended, in bullets, kept apart from the description (a close leaves that as it was); an open item, or a close with no outcome text, has no block
         outcome_html = fold("outcome", _t("item.outcome"), f'<div class="desc md">{self.md_html(outcome_text, r["gid"])}</div>', True, "ioutcome") if outcome_text else ""
         canvas_html = "" if parts is not None else (lambda b: b[0] + _ui_canvas.ITEM_FIT if b[1] else "")(_ui_canvas.item_block(r["gid"], fit=True))      # every canvas of the item, whatever its state (the brief draws its own, ui/brief.py)
+        cline = canvas_line(r)      # the item keeps its canvas after the answer and the close: where no question above draws the link, the page draws it on its own
+        drawn = sb_html + draft_html + ("" if "ianswer cvcarried" in form else ask_html) + ("" if sb_html else (form or cform))
+        cline_html = f"<p>{cline}</p>" if cline and "askcanvas-link" not in drawn else ""
         if parts is not None:      # what the brief draws (ui/brief.py): the goal, what happened, what the item holds now and what comes next
             gline = (_bt.goal_of(desc) if desc != r["subject"] else None) or goal      # the goal the description states, else the stored one
             nline = next((_actors.text(_steps.first_line(x["text"])) for x in opens if not _steps.is_his(x["text"])), "")      # the first open step that is not his (a line that names nobody counts as his)
@@ -648,7 +651,7 @@ class ItemMixin:
                 # the sidebar comes first in the source; from 768px wide the grid puts it in the right-hand column. On a phone
                 # (one column) the CSS orders it after the state line, the Ask and the answer box and before Next (the Ask first, not a screen below the fields as on GitHub's mobile page)
                 f'<div class="ilayout"><aside class="iside" aria-label="{e(_t("item.details"))}">{side}</aside><div class="imain">'
-                f'<div class="istat"><p class="istate">{sline}</p>{" ".join(extra)}{act_html}</div>{reason_html}{outcome_html}{canvas_html}{sb_html}{draft_html}{"" if "ianswer cvcarried" in form else ask_html}{"" if sb_html else (form or cform)}{wait_html}'
+                f'<div class="istat"><p class="istate">{sline}</p>{" ".join(extra)}{act_html}</div>{reason_html}{outcome_html}{cline_html}{canvas_html}{sb_html}{draft_html}{"" if "ianswer cvcarried" in form else ask_html}{"" if sb_html else (form or cform)}{wait_html}'
                 + ("" if done and not checklist else fold("next", _t("item.after_wait") if waiting else _t("item.next"), nxt, True))
                 + fold("description", _t("item.background"), dsc, True)
                 + fold("history", _t("item.history", count=f'<span class="count">{len(changes)}{"+" if more else ""}</span>'), hist)

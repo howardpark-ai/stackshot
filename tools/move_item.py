@@ -564,9 +564,10 @@ def build_copy(src: Board, tgt: Board, job: Job, mapping: dict[str, str], pages:
     meta["project"] = page
     meta.pop("project_id", None)               # the permanent id belongs to the old board's project record; the target stamps its own at the next write
     meta.pop(_cstore.TEST_KEY, None)
+    canvas = meta.pop("canvas", None)          # a canvas number names a canvas of its own board: the stub keeps it, the copy would point at another one
     meta["moved_from"] = {"board": src.name, "gid": job.gid, "id": src.shown(job.gid).split("#", 1)[1], "url": src.link(job.gid), "created": job.created, "moved": now}
     log = [x for x in (meta.get("stall") or {}).get("log", []) if isinstance(x, dict)] if isinstance(meta.get("stall"), dict) else []
-    log.append({"at": now, "text": f"moved here from {src.shown(job.gid)} {src.link(job.gid)}"})
+    log.append({"at": now, "text": f"moved here from {src.shown(job.gid)} {src.link(job.gid)}" + (f"; canvas {canvas} stays on board {src.name}" if canvas else "")})
     meta["stall"] = {"log": log[-8:]}
     it["metadata"] = meta
     it["id"] = job.new_gid[1:]

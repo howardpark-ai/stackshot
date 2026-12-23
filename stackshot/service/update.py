@@ -550,8 +550,8 @@ def update_unlocked(
         fc.add(f"Refused: reopening {gid} needs a new next: the step that comes now")
     if draft_set and (status or item.get("status")) == "completed":
         fc.add("Refused: a completed item keeps no draft (a close drops it); draft goes with an open item")
-    if (links_set or canvas_set) and (status or item.get("status")) == "completed":
-        fc.add("Refused: a completed item keeps no links or canvas (a close drops them); they go with an open item")
+    if links_set and (status or item.get("status")) == "completed":
+        fc.add("Refused: a completed item keeps no links (a close drops them); they go with an open item")
     if head_set and (status or item.get("status")) == "completed":
         fc.add("Refused: a completed item keeps no draft_head (a close drops it); draft_head goes with an open item")
     if draft_set:      # a draft the write changes holds no link line: the link goes in links (draft_links.py); a draft sent as stored is not judged
@@ -1015,7 +1015,7 @@ def update_unlocked(
         for k in ("outcome", "outcome_text", "reason", "superseded_by", _model.OUTCOME_SERVER_KEY):
             meta.pop(k, None)
     if clear_ask:
-        meta.pop("ask", None); meta.pop("links", None); meta.pop("canvas", None)      # the reference links and the canvas stood beside that ask: they go with it
+        meta.pop("ask", None); meta.pop("links", None)      # the reference links stood beside that ask: they go with it (the canvas is the item's and stays)
     if clear_needs and not needs_set and not agent.strip():
         meta.pop("needs", None)
     if clear_due and not due:     # a postponement with no new date (an item with a due date had no way off)
