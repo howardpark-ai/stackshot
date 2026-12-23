@@ -29,8 +29,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 # The suites that read whole trees (every doc, source or test file, a fresh install's served text), so a file no change reaches
-# by name can fail them: they run before every push, whatever the pick says.
-WHOLE_TREE = ("until_write", "retired_terms", "neutral_install", "tool_text", "suitemap", "session_names")
+# by name can fail them: they run before every push, whatever the pick says. The second row are guards over the docs, the
+# generated example config, the board paths, read-only mode, the suite map, item steps and item ids.
+WHOLE_TREE = ("until_write", "retired_terms", "neutral_install", "tool_text", "suitemap", "session_names",
+              "docs_split", "example_toml_parts", "board_paths_table", "read_only", "suitemap_cache", "step_shapes", "id_named_roundtrip")
 SUITE_TIMEOUT = 900
 RUNNER = "dio-run"
 UNREACHABLE = 75                       # the runner's exit when its host could not be reached and the command never ran
