@@ -243,6 +243,35 @@ def main():
     check("a page of a shared brain stays skipped with the flag", res["state"] == "skipped" and "shared" in res["detail"], res)
     os.environ.pop("STACKSHOT_SALA", None)
 
+    # ---- 9. board b's pages folder is the checkout of its pages mirror: the next mirror run would put the source's text back, so nothing is written
+    managed = T / "managed"; managed.mkdir()
+    cfg_b_p = pathlib.Path(cfg_b); toml_b = cfg_b_p.read_text(encoding="utf-8")
+    def mirrored(source, checkout):
+        text_b, n = re.subn(r"(?m)^\[pages\].*$", lambda m: f'{m.group(0)}\nmirror_source = "{source}"\nmirror_checkout = "{checkout}"', toml_b); assert n == 1
+        cfg_b_p.write_text(text_b, encoding="utf-8")
+    page(B, "projects/held", pg("Held", "agents:\n  home-held-main: x\n"))
+    rc, o, e = run("stackshot/projects/pages.py", "registry", cfg=cfg_b); assert rc == 0, (o, e)      # the tool names only pages the registry lists
+    before_held = text(B, "projects/held"); rb = recsha(B)
+    for where, checkout in (("is the mirror checkout", B / "brain"), ("is inside the mirror checkout", B)):
+        mirrored(managed, checkout)
+        rc, out, err = run(TOOL, "--board", "b", "--apply", "--seed")
+        check(f"a pages folder that {where}: exit 1, the page is FAILED with the reason, nothing reported stripped", rc == 1 and re.search(r"(?m)^FAILED +projects/held .*mirror_checkout", out) and "0 stripped" in out and not re.search(r"(?m)^stripped ", out), (rc, out, err[-300:]))
+        check(f"a pages folder that {where}: the page and the record are untouched", text(B, "projects/held") == before_held and recsha(B) == rb)
+    rc, out, err = run(TOOL, "--board", "b")
+    check("the dry run says the same and exits 1", rc == 1 and re.search(r"(?m)^FAILED +projects/held .*mirror_checkout", out), (rc, out, err[-300:]))
+    probe = ("from stackshot.router import page_debt as d; io = d.page_io(); c, r = io.get('projects/held'); "
+             "print(io.put('projects/held', c + 'x', r)[0], io.create('projects/made', '# m')[0], repr(io.add_timeline('projects/held', '2026-12-02', 's', '', 'test')))")
+    r = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, env={**os.environ, "STACKSHOT_CONFIG": cfg_b}, cwd=STACK)
+    check("the page store itself refuses a put, a create and a timeline line there", r.stdout.startswith("refused refused ") and "mirror_checkout" in r.stdout and text(B, "projects/held") == before_held and not (B / "brain/projects/made.md").exists(), (r.stdout, r.stderr[-300:]))
+    stale = text(B, "projects/beta").replace("display-name: home-beta\n", "display-name: home-stale\n"); assert "home-stale" in stale      # a mirrored line, edited: `mirror` has a write to make
+    page(B, "projects/beta", stale)
+    mirrored(managed, B / "brain")
+    rc, out, err = run("stackshot/tools/project.py", "mirror", "projects/beta", cfg=cfg_b)
+    check("project.py mirror, whose only write is the page: exit 1 with the reason there, the page untouched", rc == 1 and "mirror_checkout" in err and text(B, "projects/beta") == stale, (rc, out, err[-300:]))
+    mirrored("", B / "brain")
+    rc, out, err = run(TOOL, "--board", "b", "--apply", "--seed")
+    check("with the mirror off (no mirror_source) the folder is written as before", rc == 0 and re.search(r"(?m)^stripped +projects/held ", out) and "agents:" not in text(B, "projects/held"), (rc, out, err[-300:]))
+
 
 try:
     main()

@@ -64,7 +64,7 @@ project with another id, or a page key (its page, a former key or its id row) th
 Every verb, a dry run and `show` included, runs only on the server box: the record lives there, and a copy on another box can be far behind it (a dry run plans from old state, an --apply writes it over the live record). Off the server box
 (a box whose config names another server host: [release] deploy_ssh, or [server] box = false) it is refused (exit 1) with the ssh form that runs it there; `--store DIR`, a copy named on purpose, is the one way to run it elsewhere.
 
-Exit 0 done (or nothing to do) · 1 refused or not done, the reason on stderr · 2 wrong arguments. A mirror that failed is exit 0 with the failure on stderr and in the answer: the record is right."""
+Exit 0 done (or nothing to do) · 1 refused or not done, the reason on stderr · 2 wrong arguments. A mirror that failed is exit 0 with the failure on stderr and in the answer: the record is right. The `mirror` verb writes only the page, so its failure is exit 1."""
 from __future__ import annotations
 import os as _os, sys as _sys
 if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py): the checkout must be importable
@@ -438,7 +438,7 @@ def main(argv: list[str]) -> int:
             print(f"project {res.get('key') or res.get('project')}: {arc['archive_note']}")
         if res.get("lines"):                  # agent-add and agent-retire that move the keeper mark say who moves and what each roles.json entry does, as `keeper` does
             print("\n".join(res["lines"]))
-    return 0
+    return 1 if a.cmd == "mirror" and m.get("state") == "failed" else 0      # `mirror` writes the page and nothing else
 
 
 if __name__ == "__main__":
