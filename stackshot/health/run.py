@@ -197,6 +197,9 @@ def _decide(gid: str, item: dict[str, Any], trig: str, why: str, now: float, cal
     if ans["action"] == "reroute" and (_route._same(ans["to"], mover) or not _seams.awake(ans["to"]) or not _seams.usable(ans["to"])):
         _say(f"health: {gid} the call named {ans['to']}, which cannot take the item: the code's order stands")
         return dec
+    if ans["action"] == "reroute" and dec["action"] == "wake":
+        _say(f"health: {gid} the call named a reroute, but {mover} is awake and has not been woken: the code's order stands")
+        return dec
     if ans["action"] == "wake" and not _seams.awake(ans["to"]):
         _say(f"health: {gid} the call named {ans['to']} to wake, but its pane is not awake: the code's order stands")
         return dec
@@ -212,7 +215,7 @@ def _act(gid: str, why: str, trig: str, now: float, items: dict[str, dict[str, A
     mp = _seams.pane(mover) if not mover or _seams.usable(mover) else "gone"      # a retired mover is a gone pane
     _say(f"health: {gid} trigger {trig}: {why}, pane {mp or 'none'}")
     cands = _route.candidates(_seams.main_operator(), _seams.keeper(project), _seams.lead(project), _seams.board_operator(), _seams.front)
-    progress = _tr.progress_at(it, now)
+    progress = _tr.progress_at(it, now, mover)
     ep0 = _state.episode(st, gid)
     tried = [str(a.get("to") or "") for a in (ep0 or {}).get("acts", []) if isinstance(a, dict)] if ep0 and not _tr.episode_over(ep0, mover, progress) else []
     shadow = opts.mode == "shadow"
@@ -353,7 +356,7 @@ def raise_due(items: dict[str, dict[str, Any]], now: float, st: dict[str, Any], 
             mover = str(_ac._item_view(items, gid)[3] or "")
         except Exception:  # noqa: BLE001
             continue
-        prog = _tr.progress_at(it, now)
+        prog = _tr.progress_at(it, now, mover)
         acts = [a for a in ep.get("acts", []) if isinstance(a, dict)]
         if _tr.episode_over(ep, mover, prog):
             _state.forget(st, gid)
