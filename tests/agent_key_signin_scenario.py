@@ -824,10 +824,11 @@ try:
         n = n_of(ANCHOR_EVENT); put_claims({"email": "pat@example.org", "via": "google", "sub": "1"})
         said, stored = add_as(*ACCOUNT)
         check("the person's own sign-in (the Portal and the machine token) adds them as before, with no agent line", not said and stored == list(ACCOUNT) and n_of(ANCHOR_EVENT) == n, (said, stored))
-        (T / "store/anchors.json").write_text("{}")
-        try: _wt_anchors._anchors("projects/alpha", add=[ACCOUNT[0]], who="agent:home-front"); said = ""
-        except ToolError as e: said = str(e)
-        check("a caller that only writes the agent label, with no signed-in agent, is refused", said.startswith("Refused"), said)
+        for typed in ("agent:home-front", "home-front"):
+            (T / "store/anchors.json").write_text("{}")
+            try: _wt_anchors._anchors("projects/alpha", add=[ACCOUNT[0]], who=typed); said = ""
+            except ToolError as e: said = str(e)
+            check(f"a caller that only writes the name {typed!r}, with no signed-in agent, is refused", said.startswith("Refused"), said)
 finally:
     MODE = ""; set_mode("enforce"); set_kind(real_kind)
     _oauth._door_settings.settings, _dep.get_http_request, _dep.get_access_token = real_set, real_req, real_tok
