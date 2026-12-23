@@ -102,6 +102,24 @@ data, no live store, no network, no server socket.
     for w in ("文書化する", "電子文書管理", "文書名", "文書類", "run `git send-email x`", "open https://example.com/send/now", "read the post-mortem", "install postgres", "check the error message", "the commit message is wrong",
               "read the log message", "run it and send me the output", "send back the result", "reply here when done", "message me when it is done", "email me the log", "画面共有をオンにする", "画面共有", "送別会に行く", "share your screen", "share the screen", "going forward we", "look forward to it", "moving forward", "submit the form", "submit a PR", "submit the pull request", "restart the server", "approve the PR", "Sign the contract", "sala reauth box-a"):
         check(f"3 stem: {w!r} is no text to post", D.names_text(w) == "", D.names_text(w))
+    for w in ("Approve the bank transfer batch Alex submitted today", "Approve the invoice the vendor sent", "Check the figures Kim has posted", "Approve the batch that was submitted on Monday"):
+        check(f"3 past: {w!r} only mentions what was done, so it asks for no text", D.names_text(w) == "", D.names_text(w))
+    for w, hit in (("Approve it, then send the reply to Alex", "send"), ("Approve the batch Alex submitted, then send the reply", "send"), ("Submit the text Alex sent", "Submit"), ("Submitted copy goes to Kim", "Submitted"),
+                   ("Get the report submitted today", "submitted"), ("Have the note sent to Kim", "sent"), ("Make sure the summary is posted", "posted"), ("The notice needs to be emailed", "emailed")):
+        check(f"3 past: {w!r} still asks for the text", D.names_text(w) == hit, D.names_text(w))
+    for w in ("Could someone share feedback", "Let's share feedback with Kim", "Do share feedback with Kim", "Go share minutes with Kim", "Before Monday share feedback with Kim", "Afterwards share feedback with Kim",
+              "Review, then quickly share the notes", "By Friday share these with Kim", "By Friday share that with Kim", "By Friday share results with Kim", "Review the notes & share feedback",
+              "Review the notes / share feedback", "1) share feedback with Kim", "Kim shares minutes of the call", "Before Dec 24 share feedback with Kim", "Have her share feedback",
+              "議事録 share お願い", "チームに資料を share してください", "報告書 submitted 対応", "We want the report submitted by Friday", "I'd like the summary emailed to Kim", "Kim wants the deck shared",
+              "Return the signed NDA, scanned and emailed to Kim", "Sign the letter and return it emailed to Kim", "Due Friday: signed NDA emailed to legal",
+              "The signed consent should go to the bank emailed by Friday", "Have sent to Kim the signed copy"):
+        check(f"3 request: {w!r} still asks for the text", D.names_text(w) != "", D.names_text(w))
+    for w in ("Sign the prior written consent for Acme's preferred share issuance, and the notice-period waiver", "Approve the share transfer", "Sign for 500 shares", "Confirm Kim's share of the round",
+              "Check the common share price"):
+        check(f"3 noun: {w!r} names shares, not an act of sharing", D.names_text(w) == "", D.names_text(w))
+    for w, hit in (("Share the update in #general", "Share"), ("Sign it, then share the copy with Kim", "share"), ("Please share it", "share"), ("By Friday share the deck", "share"),
+                   ("Kim: share minutes of the call", "share"), ("Sign the share issuance and share the copy", "share")):
+        check(f"3 noun: {w!r} still asks for the text", D.names_text(w) == hit, D.names_text(w))
     check("3 link: a GitHub issue, PR or commit link cannot hold the text", not D.has_link("see https://github.com/example-owner/stackshot/pull/9") and not D.has_link("https://github.com/o/r/issues/5#issuecomment-1")
           and not D.has_link("[c](https://github.com/o/r/commit/abc123)") and not D.has_link("https://www.github.com/o/r/pulls", "https://github.com/o/r/commits/main"), None)
     check("3 link: …a doc, Drive, Notion, Slack, a file in a repo and the issues list's lookalikes still count", all(D.has_link(u) for u in (
@@ -186,6 +204,14 @@ data, no live store, no network, no server socket.
     item(15, needs=["team-back"], next="team-back: build it")
     upd(15, step="Sign the contract and say done")
     check("3 guard: …plain words that name no text", mt(15).get("state") == "your-step", mt(15))
+    item(901, needs=["team-back"], next="team-back: build it")
+    upd(901, step="Approve the bank transfer batch Alex submitted today")
+    check("3 guard: …a mention of what another person submitted asks for none either", mt(901).get("state") == "your-step", mt(901))
+    item(902, needs=["team-back"], next="team-back: build it")
+    upd(902, step="Sign the prior written consent for Acme's preferred share issuance, and the notice-period waiver")
+    check("3 guard: …nor does share as a noun", mt(902).get("state") == "your-step", mt(902))
+    item(903, needs=["team-back"], next="team-back: build it")
+    refused_nw("3 guard: …share as the act still does", 903, lambda: upd(903, step="Share the update in #general"), "draft=")
     # a write that sets none of step, state, mover, draft is never held up
     item(16, needs=["team-back"], state="your-step", step=POST, mover="Oliver", then="team-back", next="Oliver: post it")
     upd(16, priority="p1")
