@@ -310,12 +310,12 @@ def _link_labels(item: dict[str, Any]) -> list[str]:
 
 
 def held(gid: str, item: dict[str, Any], have: dict[str, str] | None = None) -> bool:
-    """Is this item an open decision whose Korean is not all stored yet (subject, ask, step, brief, option labels and lines)? A reader then gets the whole item in English, never some fields in Korean and the rest not: the translator stores
+    """Is this item an open decision whose Korean is not all stored yet (subject, ask, step, brief, option labels and lines, reference link labels)? A reader then gets the whole item in English, never some fields in Korean and the rest not: the translator stores
     a string at a time, so for a while an item's ask is Korean and its options are not. A string the translator would not send (code, a link, a name) needs no Korean. `have` is the item's cache, read when not given."""
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
     if item.get("status") == "completed" or not isinstance(meta.get("options"), list) or not meta["options"]:
         return False
-    shown = {"subject": item.get("subject"), "metadata": {k: meta.get(k) for k in ("ask", "step", "brief", "options")}}
+    shown = {"subject": item.get("subject"), "metadata": {k: meta.get(k) for k in ("ask", "step", "brief", "options", "links")}}
     have = cached(gid) if have is None else have
     labels = short_labels(shown)
     names = None
@@ -331,6 +331,15 @@ def held(gid: str, item: dict[str, Any], have: dict[str, str] | None = None) -> 
 def short_labels(item: dict[str, Any]) -> set[str]:
     """The labels of the item's options and reference links: a button or a chip is translated however short it is."""
     return {s.strip() for s in [*_shown_labels(item), *_link_labels(item)] if _LATIN.search(s) and not _HANGUL.search(s)}
+
+
+def _links_missing(gid: str, item: dict[str, Any]) -> bool:
+    """Is this an open item with a reference link label that should be in Korean and is not stored?"""
+    labels = _link_labels(item)
+    if not labels or item.get("status") == "completed":
+        return False
+    short, have = short_labels(item), cached(gid)
+    return any((wants(s) or s in short) and kept(have, s) is None for s in labels)
 
 
 def canvas_gid(number: int) -> str:
@@ -960,7 +969,7 @@ class Watcher:
         self.said = ""
 
     def _scan(self) -> None:
-        """Once after a start: which items hold a string that is waiting for a new round, from the cache files (a string out of tries before parking existed counts as due now)."""
+        """Once after a start: what is due however old its file is. Strings waiting for a new round, from the cache files (a string out of tries before parking existed counts as due now), canvases with no Korean page and open items with an untranslated reference link label."""
         with contextlib.suppress(OSError):
             for path in cache_dir().glob("*.json"):
                 have = _read(path)
@@ -977,6 +986,12 @@ class Watcher:
                 rec = _canvas.read(int(gid.removeprefix("canvas-")))
                 if rec is not None and rec["current"] is not None and canvas_mark(rec["current"]["sha256"]) not in cached(gid):
                     self.parked.setdefault(gid, 0.0)
+        with contextlib.suppress(OSError):
+            for gid, path in _cstore._item_files():          # and every open item with a reference link label that has none, however old
+                item = _load(path)
+                with contextlib.suppress(OSError, ValueError):      # an item that cannot be read this way does not end the scan
+                    if item is not None and _links_missing(gid, item):
+                        self.parked[gid] = 0.0
 
     def _note(self, translator: Translator, gid: str) -> None:
         due = translator.waits.pop(gid, None)
