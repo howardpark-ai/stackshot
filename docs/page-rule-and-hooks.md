@@ -15,7 +15,7 @@ page is owed, `check` (Stop) runs the board check below, and `keeper` (SessionSt
 state of its pages. The Stop hook asks nothing about pages: the end-of-turn page question (`Page: no change, <reason>`)
 was retired, and with it `[page_gate] mode` and `block_after`. The hook scripts live
 in this repository under `client/hooks/`: `project-page.sh <verb>` forwards to `stackshot/projects/pages.py`, and `session-start.sh` prints
-the board's brief and then the keeper's pages. `bin/stackshot client install` wires the four of them into
+the board's brief and then the keeper's pages (both print nothing when a subagent's conversation is compacted: that hook input carries `agent_id`). `bin/stackshot client install` wires the four of them into
 `~/.claude/settings.json`. A machine with no puller uses three more hook verbs of `stackshot/fleet/client.py`: `register`, `seen` and
 `drain`.
 

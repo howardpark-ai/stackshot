@@ -1462,6 +1462,7 @@ def cmd_keeper():
     """SessionStart (startup, resume, compact): show the keeper of pages (the registry's `session` of an active page) their Current state."""
     try: payload = json.load(sys.stdin)
     except Exception: payload = {}
+    if payload.get("agent_id"): return 0      # a subagent's compaction (only its hook input carries agent_id): the pages and the shown mark are the session's own
     sid = sid_of(payload); name = session_name(sid)
     pages = keeper_pages(sid, name) if in_currency(sid, name) and (reads_local() or moved_away()) else []
     if not pages:
