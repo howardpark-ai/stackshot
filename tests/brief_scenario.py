@@ -1139,6 +1139,20 @@ def part_item_brief():
     for good in ("Searched: items for the export change, found nothing that settles it", "Searched: none found", "Searched: the board search for nightly run found two closed decisions, neither settles this"):
         out = sess(lambda: screate(subject="[home] good searched line", needs=["decision"], ask=ASK, brief=NOSRCH + "\n" + good, happened=H))
         check(f"11 create: a valid line ({good[:30]!r}) passes and is stored in the brief", out.startswith("created") and good in rd(key(made(out)))["metadata"].get("brief", ""), out[:300])
+    for good in ("Searched: the board brief and stackshot-dev pages for KPI, lead time and release speed: found no earlier decision",
+                 "Searched: items for \"KPI\" and \"release speed\", nothing settles it",
+                 "Searched: the timelines of closed decisions on release speed, nothing settles it"):
+        out = sess(lambda: screate(subject="[home] place named", needs=["decision"], ask=ASK, brief=NOSRCH + "\n" + good, happened=H))
+        check(f"11 create: a line that names the place searched passes ({good[10:40]!r})", out.startswith("created"), out[:400])
+    for bad, lacks in (("", "has no Searched: line"), ("Searched:", "is empty"), ("Searched: I looked around a lot", "names no place searched"),
+                       ("Searched: items", "has 1 word"), ("Searched: nothing", "names no place searched")):
+        try:
+            sess(lambda: screate(subject="[home] lacking line", needs=["decision"], ask=ASK, brief=NOSRCH + "\n" + bad, happened=H)); m = "not refused"
+        except Exception as e:
+            m = str(e)
+        check(f"11 refusal: says what {bad!r} lacks and shows a shape that passes", lacks in m and "Searched: items for" in m and "Searched: none found" in m, m)
+        shown = re.findall(r"Searched: (?:items for [^;]+|none found)", m)
+        check(f"11 refusal: each shape shown for {bad!r} passes the check itself", len(shown) >= 2 and all(BT.searched_ok(x) for x in shown), str(shown))
     check("11 parts: Searched is a part of its own", BT.parts("Question: q\nSearched: items, none")[1] == ("searched", "items, none") and BT.searched_ok("Searched: none found") and not BT.searched_ok("Searched: nothing"), BT.parts("Searched: x"))
     # a Searched: line in Korean is judged on the same terms (the escapes: this file holds no Hangul)
     KO_GOOD = ("\ud56d\ubaa9\uc5d0\uc11c \ub0b4\ubcf4\ub0b4\uae30 \ubcc0\uacbd\uc744 \ucc3e\uc558\uace0 \uc815\ud560 \uacb0\uc815\uc740 \uc5c6\uc5c8\uc74c",      # names items, says what was found
