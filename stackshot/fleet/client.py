@@ -585,7 +585,8 @@ call, anywhere on the line: this machine's own board by its name (`<own>`; `main
 and send the board `board#N`, the form every board reads. A name that is no board of this machine is refused with the list of boards. A 400 or 404 says which board the call went to and the flag to use when the item may be on another.
 `client.py get item-record <other>#795`, `client.py get item-record 795 --board <other>`, `client.py message <to> <text> --sender <label> --board <other>`.
 `--board all` (the inbox calls get inbox-waiting, get inbox-holds, get holds, post inbox-hold, post inbox-release, and post agent-state) asks every board this machine keeps, own board included; no board may be named `all`. A board that gives no answer is never read as "nothing there". The `held` post (the notices held for a busy session) is asked of every board by the UserPromptSubmit hook, and each board's lines are confirmed to the board they came from; the `ack` post goes to the board its line came from (`drain` and a board's puller).
-A post that names its project (`--project` of `post question`, `item-open` and `item-sync`; the project word of `job-failed`; the first word of `post project-agent*`) and no board goes to the board that holds the project, as this board's roster
+A post that names its project (`--project` of `post question`, `item-open` and `item-sync`; the project word of `job-failed`; the first word of `post project-agent*`) and no board goes to the board that holds the project, and so does a read keyed by a project (`get project`, `get agent-name`, `get project-fields`, and the
+`projects fields` command of a box whose server is elsewhere), so what such a post wrote is read back where it was written. That board is as this board's roster
 (`get roster`) says, when that is another board of this machine: `--board` still wins. A roster that is not reached, does not list the project or names a board this machine does not have leaves the call on this machine's own board, as ever, with one
 `roster fallback: client <project>` line on stderr (at most once an hour); a machine with no other board reads no roster. That roster is read with this machine's token even when $STACKSHOT_CLIENT_PASS is set (a pass is not opened to reads). A project on a board whose token is not on this machine is refused as `--board <name>` would be.
 The server's address: $STACKSHOT_URL, else <secrets>/client.url (one line), else [client] url in stackshot.toml (this machine's own board; another board's is in its own client config, above).
@@ -885,11 +886,15 @@ def _split_item(text: str) -> tuple[str, str, str] | None:
 PROJECT_FIRST = ("project-agent", "project-agent-mandate", "project-agent-rename", "project-agent-retire", "project-agent-move")     # the `post` kinds that take the project as their first word
 
 
+PROJECT_READS = ("project", "agent-name", "project-fields")     # the `get` reads keyed by a project: each reads what a `post project-agent*` of that project writes, so it asks the same board
+
+
 def _project_of(a: list[str]) -> str:
-    """The project a command names, "" when it names none: `message`'s receiver when it is a page key (projects/<slug>), `job-failed`'s fourth word (`-` is none), the first word of a `post project-agent*`, else the value of `--project` in a `post` (the value of another option is never read as the option)."""
+    """The project a command names, "" when it names none: a `get` of PROJECT_READS names it as its key; `message`'s receiver when it is a page key (projects/<slug>), `job-failed`'s fourth word (`-` is none), the first word of a `post project-agent*`, else the value of `--project` in a `post` (the value of another option is never read as the option)."""
     cmd = a[1] if len(a) > 1 else ""
     if cmd == "message": return a[2].strip() if len(a) > 2 and "/" in a[2] and not a[2].startswith("--") else ""      # a page key (projects/<slug>) as the receiver; a session's name or id holds no `/`, so it asks no roster
     if cmd == "job-failed": return a[5].strip() if len(a) > 5 and a[5].strip() != "-" else ""
+    if cmd == "get": return a[3].strip() if len(a) > 3 and a[2] in PROJECT_READS and not a[3].startswith("--") else ""
     if cmd != "post" or len(a) < 3: return ""
     if a[2] in PROJECT_FIRST: return a[3].strip() if len(a) > 3 and not a[3].startswith("--") else ""
     i = 3
@@ -924,6 +929,18 @@ def _project_board(project: str):
     except Exception as e: why = type(e).__name__
     _rr.fell_back("client", project, why)
     return None
+
+
+def get_project_read(what: str, key: str, **kw) -> tuple[int, str]:
+    """`get(what, key, **kw)` for a library call, which has no command line to pick the board: a read keyed by a project (PROJECT_READS) asked of the board that holds it; the process's board is as it was afterwards."""
+    held = _project_board(key)
+    if not held: return get(what, key, **kw)
+    before = dict(_CALL)
+    try:
+        why = _activate(*held)
+        return (0, why) if why else get(what, key, **kw)
+    finally:
+        _CALL.clear(); _CALL.update(before)
 
 
 def _select_board(argv: list[str]) -> tuple[list[str], int | None]:
