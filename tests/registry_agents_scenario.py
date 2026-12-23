@@ -698,7 +698,7 @@ print(pass_(empty), pass_(empty))
         return json.loads(done.stdout.splitlines()[-1])
 
     publish(CONFIG, 1)
-    recorded = [{"alpha-main": [True, []], "alpha-builder": [False, ["keeper", "lead"]]}, ["alpha-builder", ""]]
+    recorded = [{"alpha-main": [True, []], "alpha-builder": [False, ["keeper", "lead"]]}, ["alpha-builder", "alpha-builder"]]      # the handed-back page inherits the project keeper
     check("an agreeing table reads as the record does", read_facts() == recorded, read_facts())
     with admin("registry") as c:
         c.execute("UPDATE agents SET role = 'builder', keeper = true, keeper_pages = %s WHERE name = 'alpha-main'", ([notes, plan_page],))
