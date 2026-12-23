@@ -41,7 +41,8 @@ a basis sent with such a date is dropped, the reply saying so). A bare date with
 needs no basis; a date does not leave the item active as a reminder (outside a hand-off's backstop): set no date to
 keep an item moving. A wait that can no longer end (a check whose pull request was closed unmerged) fails at once and
 tells the item's mover. clear_wait=true is how an update drops a stored wait (wait_kind and its fields), an event wait on a fleet event (recycle, fleet_op) included, and it alone is the whole call: an external in needs that stood for the wait goes with it, a session in needs stays; wait_anchor or
-wait_event of none and clear_wait_basis do not. To change a wait send the new wait_kind without clear_wait (the two
+wait_event of none alone and clear_wait_basis do not. An anchor wait becomes a dated check in one call with
+until=<day> and wait_kind, wait_anchor or wait_event "none" (all three fields go; wait_reason as for any date). To change a wait send the new wait_kind without clear_wait (the two
 do not go in one call); a stored wait_anchor or wait_event stays beside it unless the call sends another or "none". An update that newly adds needs=decision to an item that stores a wait is refused unless it
 also passes clear_wait=true: the wait would otherwise win and get would list a model conflict. clear_after=true clears
 the after list, as after=[] or after="none" do; some clients drop an empty list, so the flag always arrives. Whose move it is goes in mover; {{OWNER}}'s call is

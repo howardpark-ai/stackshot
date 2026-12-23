@@ -805,7 +805,7 @@ def part_form():
     check("7 a phrase that is no event beside a description with no goal: two faults, and the guards' own line on the phrase is not a third", len(fl) == 2 and fl[0].startswith("the description must open with its goal") and fl[1].startswith("wait_event 'whenever it feels right' is not an event"), (fl, skipped))
     res, made = upd(31, hold=True, wait_kind="anchor", wait_anchor=ANCHOR, ask_by=local_day(5))
     fl, skipped = parts(res)
-    check("7 an anchor wait that names no event beside an anchor that is not on the list: two mistakes, both come back", len(fl) == 2 and "and the event it expects" in fl[0] and fl[1].startswith("wait_anchor https://github.com/o/r/pull/9 is not on projects/example's anchors list"), (fl, skipped))
+    check("7 an anchor wait that names no event beside an anchor that is not on the list: two mistakes, both come back", len(fl) == 2 and "missing: the event it expects" in fl[0] and fl[1].startswith("wait_anchor https://github.com/o/r/pull/9 is not on projects/example's anchors list"), (fl, skipped))
     _cfg.CFG["model"]["guards"] = False
 
     # ================================================================ 8. one mistake is one problem, with the guards off and on, in the words main has for it
