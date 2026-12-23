@@ -353,6 +353,18 @@ check("client mint --rotate replaces it and says the old file is now invalid", r
       and "now invalid" in r.stderr and (SEC / "client-tokens/laptop.token").read_text() != tok1 and tok1.strip() not in r.stdout + r.stderr, r.stdout + r.stderr)
 r = ss("client", "mint", "bad/name")
 check("client mint refuses a name with a path in it", r.returncode != 0 and not (SEC / "client-tokens/bad").exists(), r.stdout + r.stderr)
+# a jobs-only name: `client mint` takes no --jobs-only, so what it says is a command that works as printed
+kept = (SEC / "clients.json").read_text()
+(SEC / "clients.json").write_text(json.dumps({**json.loads(kept), "lap-jobs": {"sha256": "0" * 64, "jobs_only": True}}))
+for extra in ((), ("--rotate",)):
+    r = ss("client", "mint", "lap-jobs", *extra)
+    said = re.findall(r"`python3 (\S+ mint lap-jobs --jobs-only)`", r.stderr)
+    check(f"client mint {' '.join(extra)} of a jobs-only name names the client program's command, and changes nothing",
+          r.returncode != 0 and len(said) == 1 and "--rotate" not in r.stderr and not (SEC / "client-tokens/lap-jobs.token").exists(), r.stdout + r.stderr)
+if said:
+    r = subprocess.run([sys.executable, *said[0].split()], capture_output=True, text=True, env=ENV, stdin=subprocess.DEVNULL)
+    check("…and that command re-mints it, still jobs-only", r.returncode == 0 and json.loads((SEC / "clients.json").read_text())["lap-jobs"].get("jobs_only") is True, r.stdout + r.stderr)
+(SEC / "clients.json").write_text(kept); (SEC / "client-tokens/lap-jobs.token").unlink(missing_ok=True)
 
 # ---- 6. another machine: client install --url --token-file on a HOME with no config, against a fake server
 SETTINGS = {"instance": {"name": "stackshot", "title": "Remote board", "owner": "Remote", "timezone": "Asia/Dubai", "board_url": "https://board.example.com"},
