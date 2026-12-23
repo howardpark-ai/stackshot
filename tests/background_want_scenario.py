@@ -621,9 +621,13 @@ rows = safely(bw.wanted, now=t0 + 5)
 check("10a: a want whose page was renamed is listed under the new key (it is looked up by the project's id), its prefix still the front agent's", rows == [{"key": NEW, "prefix": "solo", "front": "solo-main"}] and bw.wanted_lines() == f"{NEW} solo solo-main\n", rows)      # no name line: the prefix follows the front agent, not the page's new slug
 check("10b: a message to the new key finds the want open (it records none) and refreshes its stored key",
       bw.want_background(NEW, "message", now=t0 + 6) is False and wants()[PID]["key"] == NEW and wants()[PID]["at"] == t0, wants())
-publish(**{NEW: page(["solo-main"], {"solo-docs": TIDIES}, session="solo"), SOLO_KEY: page([], status="moved", session="solo")})
+def record_agents(pid, agents):      # the rename made this entry the record's own: an agent is listed or lost there, as a project verb does it
+    p = T / "store/project-record.json"
+    doc = json.loads(p.read_text()); doc["projects"][pid]["agents"] = agents; p.write_text(json.dumps(doc))
+listed = {"solo-main": {"role": "front", "mandate_line": FRONT}}
+record_agents(PID, {**listed, "solo-docs": {"mandate_line": TIDIES}})
 check("10c: …it is served once the agent is listed under the new key", bw.wanted(now=t0 + 100) == [] and wants().get(PID, {}).get("served") == t0 + 100, wants())
-publish(**{NEW: PAGES[SOLO_KEY], SOLO_KEY: page([], status="moved", session="solo")})
+record_agents(PID, listed)
 check("10d: …and after the agent was lost a new message to the new key wants one again past the cooldown, not before it", bw.want_background(NEW, "message", now=t0 + 200) is False and bw.want_background(NEW, "message", now=t0 + 100 + 3601) is True
       and [r["key"] for r in bw.wanted(now=t0 + 3800)] == [NEW], wants())
 _prj.rename(NEW, SOLO_KEY); publish()
