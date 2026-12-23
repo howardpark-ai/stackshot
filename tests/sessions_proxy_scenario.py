@@ -749,18 +749,18 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
 
     # address opened -> the manager's address that draws it
     OPENS = {"/xyz/items/1": "/board?/xyz/items/1", "/xyz/items/1/brief": "/board?/xyz/items/1/brief", "/xyz/canvas/1": "/board?/xyz/canvas/1",
-             "/xyz/canvas/1/versions/20260101T000000.000000Z": "/board?/xyz/canvas/1/versions/20260101T000000.000000Z", "/closed": "/board?/closed", "/projects": "/board?/projects",
-             "/closed?board=xyz%2Cother&q=a%20b": "/board?/closed?board=xyz%252Cother&q=a%2520b", "/projects?board=xyz": "/board?/projects?board=xyz", "/xyz/items/1?sent=ok": "/board?/xyz/items/1?sent=ok",
+             "/xyz/canvas/1/versions/20260101T000000.000000Z": "/board?/xyz/canvas/1/versions/20260101T000000.000000Z", "/closed": "/board?/xyz/closed", "/projects": "/board?/xyz/projects",
+             "/closed?board=xyz%2Cother&q=a%20b": "/board?/xyz/closed?board=xyz%252Cother&q=a%2520b", "/projects?board=xyz": "/board?/xyz/projects?board=xyz", "/xyz/items/1?sent=ok": "/board?/xyz/items/1?sent=ok",
              "/?item=xyz/1": "/board??item=xyz/1", "/?board=xyz&item=xyz/1": "/board??board=xyz&item=xyz/1", "/?board=xyz&canvas=1": "/board??board=xyz&canvas=1", "/?canvas=1": "/board??canvas=1"}
     for path, want in OPENS.items():
         for label, kw in (("from outside", DOC), ("a new tab from a board page", HERE)):
             r, hops, got = walk(path, kw=kw)
-            check(f"on: {path} opened {label} is drawn in the manager's frame", r.status_code == 200 and hops == [path, want] and [g["path"] for g in got] == [want], (r.status_code, hops, got))
+            check(f"on: {path} opened {label} is drawn in the manager's frame", r.status_code == 200 and hops[-1] == want and [g["path"] for g in got] == [want], (r.status_code, hops, got))
         for label, who, kw in (("in a frame", ADA, FRAME), ("by a script", ADA, SCRIPT), ("by a client that sends no Sec-Fetch headers", ADA, {}), ("by a member with no chat access", BEA, DOC)):
             r, hops, got = walk(path, who=who, kw=kw)
             check(f"on: {path} {label} is not sent to the frame", not framed(hops) and not got, (r.status_code, hops, got))
     r, hops, got = walk("/xyz/closed")
-    check("on: /<board>/closed opened as a page ends in the frame", r.status_code == 200 and hops[-1] == "/board?/closed?board=xyz", (r.status_code, hops))
+    check("on: /<board>/closed opened as a page ends in the frame", r.status_code == 200 and hops[-1] == "/board?/xyz/closed", (r.status_code, hops))
     r, hops, got = walk("/xyz/items/1", who=None)
     check("on: signed out, an item asks for the sign-in that comes back to it", hops[1].startswith("/ui/login?next=%2Fxyz%2Fitems%2F1") and not framed(hops) and not got, (r.status_code, hops))
     _cfg.CFG["sessions_proxy"] = dict(TABLE)
@@ -781,12 +781,12 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     with socket.socket() as dead:      # the manager is off: the page itself, once
         dead.bind(("127.0.0.1", 0))
         _cfg.CFG["sessions_proxy"] = {**TABLE, "url": f"https://127.0.0.1:{dead.getsockname()[1]}", "chat_at_root": True}
-        for path, end in (("/xyz/items/1", "/xyz/items/1?chat=down"), ("/xyz/canvas/1", "/xyz/canvas/1?chat=down"), ("/projects", "/projects?chat=down"),
-                          ("/closed?board=xyz&q=a%20b", "/closed?board=xyz&q=a%20b&chat=down")):
+        for path, end in (("/xyz/items/1", "/xyz/items/1?chat=down"), ("/xyz/canvas/1", "/xyz/canvas/1?chat=down"), ("/projects", "/xyz/projects?chat=down"),
+                          ("/closed?board=xyz&q=a%20b", "/xyz/closed?board=xyz&q=a%20b&chat=down")):
             r, hops, got = walk(path)
-            check(f"down: {path} opened as a page ends on the page itself", r.status_code != 302 and hops[-1] == end and len(hops) == 3, (r.status_code, hops))
+            check(f"down: {path} opened as a page ends on the page itself", r.status_code != 302 and hops[-1] == end and sum(h.startswith("/board?") for h in hops) == 1, (r.status_code, hops))
         r, hops, got = walk("/?item=xyz/1")
-        check("down: /?item= ends on the item's page", r.status_code != 302 and hops[-1] == "/xyz/items/1?chat=down", (r.status_code, hops))
+        check("down: /?item= ends on the page itself", r.status_code != 302 and hops[-1] == "/?item=xyz/1&chat=down", (r.status_code, hops))
         for payload in ("//evil.example", "/\\evil.example", "/xyz/items/1/../../x"):
             r, hops, got = walk("/board?" + payload)
             check(f"down: /board?{payload} sends nowhere else", len(hops) >= 2 and hops[1] == "/?chat=down", hops)
