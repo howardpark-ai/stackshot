@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from stackshot.core import config as _cfg
+from stackshot.core import members as _members
 from stackshot.registry import connect as _connect
 from stackshot.registry import jobs as _jobs
 from stackshot.registry import store as _store
@@ -28,6 +29,12 @@ def _rights(machine: str) -> tuple[str, bool]:
         return "", False
 
 
+def _who(machine: str) -> tuple[str, tuple[str, ...]]:
+    """(the member of the token `machine`, the names of the instance's admins when its record holds the operations mark, else none)."""
+    member, operations = _rights(machine)
+    return member, tuple(n for p in _members.instance_admins() for n in (p.name, *p.aliases)) if operations else ()
+
+
 def post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     """`machine` is the name the caller's token proves; who may write what is registry/jobs.py."""
     action = body.get("action")
@@ -41,8 +48,8 @@ def post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
             if not _jobs.has_table(w.conn):
                 return 503, {"error": NO_TABLE}
             if action == "remove":
-                return 200, {"removed": _jobs.remove(w.conn, body.get("name"), body.get("machine"), *_rights(machine))}
-            row, created, notes = _jobs.put(w.conn, body.get("name"), body, *_rights(machine))
+                return 200, {"removed": _jobs.remove(w.conn, body.get("name"), body.get("machine"), *_who(machine))}
+            row, created, notes = _jobs.put(w.conn, body.get("name"), body, *_who(machine))
         return 200, {"job": row, "created": created, "notes": notes}
     except _jobs.Refused as e:
         return 400, {"error": str(e)}
@@ -61,7 +68,7 @@ def listing(params: dict[str, str], machine: str) -> tuple[int, str, str]:
         with _connect.connect(s) as conn:
             if not _jobs.has_table(conn):
                 return 503, "text/plain", NO_TABLE
-            rows = _jobs.rows(conn, str(params.get("machine") or "").strip(), *_rights(machine))
+            rows = _jobs.rows(conn, str(params.get("machine") or "").strip(), *_who(machine))
     except _jobs.Refused as e:
         return 400, "text/plain", str(e)
     except Exception as e:      # noqa: BLE001
