@@ -1,10 +1,13 @@
 client.py — one machine's half of stackshot (the design doc). Stdlib only, so it
 runs on every box.
 
-  client.py mint <machine>      on the server box: a new token for that machine. The server keeps only its SHA-256, in
+  client.py mint <machine> [--member <member> [--operations]]
+                                on the server box: a new token for that machine. The server keeps only its SHA-256, in
                                 <secrets>/clients.json; the token is written to <secrets>/client-tokens/<machine>.token (0600)
                                 for provisioning to carry to that box, and is never printed. Minting for the server box itself
-                                also installs it as <secrets>/client.token and points <secrets>/client.url at the local port.
+                                also installs it as <secrets>/client.token and points <secrets>/client.url at the local port. --member
+                                records whose token it is and --operations that it writes operations and server jobs: without them
+                                the token writes no job (`post job`). A re-mint keeps neither.
   client.py revoke <machine>    forget that machine's token, and its record in the server's client state (as `forget` does)
   client.py forget <machine>    delete that machine's record from the server's client state (<state>/clients/state.json) and nothing else:
                                 a retired box's stale record, whose old puller version would keep it in the provisioning notice. <machine> is the
@@ -317,6 +320,24 @@ runs on every box.
                                 "<label> via a script on <machine>". The row owes no page. The server runs the create tool's own checks (subject length, description and next gates,
                                 project page, GitHub mirror), except the guard on alarming words. Exit 0 · 1 and the reason on stderr when refused (400 a check, 409 no front agent
                                 is listed (the board's roster, else the page) to file under), not reached ([0]) or misused (usage).
+  client.py post job put <name> [--class user|operations|server] [--trigger repeating|on-demand|one-off] [--job-board <board>] [--author <member>] [--member <member>] [--runs-as <agent>]
+                            [--schedule <expr> ...] [--description <text>] [--description-ko <text>] [--lane <lane>] [--project <page>] [--repo <dir>] [--script <path>] [--args <text>] [--sign-in <name> ...]
+                            [--archived yes|no] [--machine <host>] [--scope user|system | --account <user>] [--enabled yes|no [--switched-by <name>]] [--board <name>]
+  client.py post job remove <name> [--machine <host>] [--board <name>]
+  client.py get jobs [--machine <host> | --all] [--board <name>]
+  client.py get job-drift [--json] [--board <name>]
+                                the jobs record: every scheduled job, one record per name, with one row for each machine it is on. put creates it or changes it: a new job needs --class, --trigger and
+                                --description, a repeating one --schedule; a later put changes only the fields it names (an empty value clears one). The author is fixed at the first put. Class user has --job-board,
+                                a member and --runs-as (an agent of that board); operations has --job-board, no member, --runs-as if wanted; server has none of the three. Who writes: the machine's token must be a member's
+                                (`mint --member`); a user job is written by its member's token alone, an operations or server job by an operations token alone, and no put moves a job into or out of class user. The member
+                                and a new job's author are the token's member (--member and --author, if given, must name them). --schedule repeats: an `On...=value` line of [Timer], or a bare expression for OnCalendar. --sign-in repeats: the NAME of a sign-in the
+                                job may use, never its value. --machine, the account, --enabled and --switched-by are the job's row on one machine: a new job is put on this host under the caller's account
+                                (--scope system is root) unless they are named, and a later put touches a machine only when one of them is given. --job-board is the job's board; --board, as on every verb, the
+                                board the call goes to (--project does not move it). remove deletes the job; with --machine only its row on that machine. get jobs lists this machine's jobs, one line for each job and
+                                machine, tab-separated (machine, account, name, class, trigger, board, member, runs as, schedule, enabled|disabled|archived, description; `-` = none). get job-drift holds the timers of
+                                ~/.config/systemd/user and /etc/systemd/system (not a package's, snapd's or a template) against them: unrecorded (a timer made by hand), missing (a repeating job with no timer),
+                                schedule, archived (a timer of an archived job), member-left, runs-as-gone. Exit 0 no drift · 3 drift · 1 not checked, refused or misused. It reads the caller's account and root;
+                                another account's jobs are checked as that account.
   client.py post catch (- | --hook <name> --id <id> --t <ISO time with offset> --pane <session> --kind <kind> [--sender <raw sender>] [--outcome <text>] [--first <text>])
                                 for a front agent's hook: a turn that signed off with a no-ask phrase after a turn a trigger started is one "catch" in the server's catch log. `-` reads the fields
                                 as one JSON object on stdin ({"hook","id","t","pane","kind","sender","outcome","first"}, all text; a flag given as well wins). hook = the hook's name, id = the catch's own id

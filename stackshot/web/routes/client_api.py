@@ -1,6 +1,6 @@
 """client_api.py: the client API, /client/...: what a machine's puller and a session's hooks call (write, for-you seen and the read calls of /client/{what}).
 
-`_client_post` is the POST dispatcher of /client/{what}: one branch per `what`, each handing the body to the service that does the work (service/recycle.py, released.py, question.py, terminal_prompt.py, job_gap.py, job_alert.py, item_open.py, catches.py and the others) and answering (status, JSON).
+`_client_post` is the POST dispatcher of /client/{what}: one branch per `what`, each handing the body to the service that does the work (service/recycle.py, released.py, question.py, terminal_prompt.py, job_gap.py, jobs.py, job_alert.py, item_open.py, catches.py and the others) and answering (status, JSON).
 It is the surface's: it names the services and the status codes, and writes nothing itself. A suite that replaces a function of one of those services sets it on that module and calls `_client_post` here.
 
 A caller may hold a key of its own instead of a machine token (service/caller_pass.py): `POST /keys/enroll` and `POST /keys/pass` (no token) enroll a key and trade a signed claim for a pass, and the form's calls
@@ -53,6 +53,7 @@ from stackshot.service import item_open as _item_open
 from stackshot.service import item_sync as _item_sync
 from stackshot.service import job_alert as _job_alert
 from stackshot.service import job_gap as _job_gap
+from stackshot.service import jobs as _jobs_svc
 from stackshot.service import machines_list as _machines_svc
 from stackshot.service import messaging as _messaging
 from stackshot.service.client_reads import NO_SUCH_READ as _NO_SUCH_READ
@@ -368,6 +369,8 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
         return _terminal_prompt_svc._terminal_prompt(machine, body)
     if what == "job-gap":       # sala: a gap in a scheduled job is one item per (timer, code), moved by the owning repo's builder (client.py post job-gap open | clear)
         return _job_gap._jobgap_post(machine, body)
+    if what == "job":           # the jobs record: one scheduled job created, changed or removed (client.py post job put | remove)
+        return _jobs_svc.post(machine, body)
     if what == "catch":         # a front agent's hook: a turn that signed off with a no-ask phrase after a trigger-started turn is one line of the catch log (client.py post catch)
         return _catches._catch_post(machine, body)
     if what == "anchor-add":    # a plugin hook adds the anchors of a PR or issue a session made, as the anchors tool's add does (client.py post anchor-add)
@@ -490,7 +493,7 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
         return _client_answer.post(machine, body)
     if what == "canvas-import":      # one page of a canvas moved in, off unless [canvas] import is true (service/canvas.py)
         return _canvas_svc.post(machine, body)
-    return 404, {"error": _NO_SUCH_WRITE + ": message | handover | held | inbox-hold | inbox-release | project-agent | project-agent-mandate | project-agent-rename | project-agent-retire | project-agent-move | project | project-list | question | question-close | terminal-prompt | job-gap | catch | anchor-add | item-open | item-sync | job-failed | job-ok | cap-words | state | rebullet | bare-board-id | register | seen | poll | ack | drain | recycled | recycle-due | released | sweep-released | sweep-step-proof | page-debt | backfill-contact | repoint | event | setup-result | agent-state | machines | canvas-import | answer"}
+    return 404, {"error": _NO_SUCH_WRITE + ": message | handover | held | inbox-hold | inbox-release | project-agent | project-agent-mandate | project-agent-rename | project-agent-retire | project-agent-move | project | project-list | question | question-close | terminal-prompt | job-gap | job | catch | anchor-add | item-open | item-sync | job-failed | job-ok | cap-words | state | rebullet | bare-board-id | register | seen | poll | ack | drain | recycled | recycle-due | released | sweep-released | sweep-step-proof | page-debt | backfill-contact | repoint | event | setup-result | agent-state | machines | canvas-import | answer"}
 
 
 _BODY_CUT = "the body ended before it was complete"
@@ -723,6 +726,10 @@ async def _client_api_read(request: Request, machine: str, what: str):
         if status != 200:
             return PlainTextResponse(str(out), status_code=status, headers={"Cache-Control": "no-store"})
         return JSONResponse(out, headers={"Cache-Control": "no-store"})
+    if what == "jobs":     # the jobs record (client.py get jobs and get job-drift); which jobs, by the token's member (registry/jobs.py)
+        from starlette.concurrency import run_in_threadpool
+        status, ctype, body = await run_in_threadpool(_jobs_svc.listing, dict(request.query_params), machine)
+        return PlainTextResponse(body, status_code=status, media_type=ctype, headers={"Cache-Control": "no-store"})
     if what == "whoami":
         return JSONResponse({"machine": machine}, headers={"Cache-Control": "no-store"})
     if what == "config":
