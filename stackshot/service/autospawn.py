@@ -15,6 +15,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -28,6 +29,9 @@ from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
 from stackshot.core import passmemo as _passmemo
 from stackshot.core import readonly as _ro
+from stackshot.fleet import fleet as _fleet
+from stackshot.fleet import liveness as _lv
+from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.core.store import _item_files, file_is_test
 from stackshot.service import handoff as _handoff
@@ -173,6 +177,26 @@ def sala_exe() -> str:
     return str(_cfg.get("autospawn", "sala", default="") or "").strip() or os.environ.get("STACKSHOT_SALA") or shutil.which("sala") or os.path.expanduser("~/.local/bin/sala")
 
 
+QUEUED = re.compile(r"^queued op \S+: salamander spawn (\S+)", re.M)      # sala's line for a queued spawn: the only place it names the engineer
+
+
+def session_alive(name: str, lead: str, now: float) -> bool | None:
+    """Is the engineer `name` live (present in the sessions index: running, asleep, or gone within the grace)? None when that cannot be told: no name, a machine's sessions file unread, or no
+    live row of `lead` on a machine whose puller is checking in (the engineer starts beside its lead, so a silent or unknown box may hold it unseen)."""
+    try:
+        idx = _sr._sessions_index()
+        if not name or idx.unreadable:
+            return None
+        rows = [r for r in idx.values() if isinstance(r, dict)]
+        if any(_handoff.ho_same(r.get("name"), name) and _lv.present(r, now) for r in rows):
+            return True
+        boxes = {str(r.get("machine") or "") for r in rows if _handoff.ho_same(r.get("name"), lead) and _lv.running(r)}
+        return False if boxes and all(_lv.machine_online_ok(_fleet.read(b, "machine")) for b in boxes) else None
+    except Exception as e:  # noqa: BLE001
+        print(f"autospawn: liveness of {name} not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return None
+
+
 def ask_sala(gid: str, project: str, lead: str, board: str) -> tuple[int | None, dict[str, Any]]:
     """The one request, sala's own auto-spawn door (docs/stackshot-contracts.md, interface 42): `sala op spawn --auto --item <board>#N --project <page key> --lead NAME --from stackshot-auto`, nothing else
     (no words, name, mandate, lane, kind, reason or role: sala fills them) → (exit code, the JSON object sala printed, {} when none). `board` is the board's name as shown on it (`ghsync.id_prefix`), `gid` the
@@ -198,6 +222,9 @@ def ask_sala(gid: str, project: str, lead: str, board: str) -> tuple[int | None,
         if isinstance(v, dict):
             out = v
             break
+    queued = QUEUED.search(r.stdout or "")
+    if r.returncode == 0 and queued and not out.get("name"):
+        out = {**out, "name": queued.group(1)}
     return r.returncode, out
 
 
@@ -292,7 +319,11 @@ def _pass(now: float) -> list[str]:
                 cand.append((max(prog["at"] if prog else 0.0, since), gid, it, project, lead, who))
         except Exception as e:  # noqa: BLE001  — one item's failure never stops the rest
             print(f"autospawn: {gid} not looked at: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
-    for gid in [g for g, r in recs.items() if _as.live(r) and g not in open_gids]:
+    for gid, r in recs.items():
+        if gid in open_gids and r.get("active") and _as.no_session(r, session_alive(str(r.get("name") or ""), str(r.get("lead") or ""), now), now):
+            r.update(active=False, ended="no_session")
+            log_line(now, "no_session", gid, r, "no live session of the engineer")
+    for gid in [g for g, r in recs.items() if (_as.live(r) or r.get("ended")) and g not in open_gids]:
         recs.pop(gid)       # the item closed: its engineer no longer counts toward the caps (a later stage retires it)
     st["seen"] = keep_seen
     out: list[str] = []

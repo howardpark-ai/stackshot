@@ -130,4 +130,22 @@ served = canvas_page.served('<body><a href="/atlas/drive?id=a#p=b">file</a></bod
 check("the frame's script sends the page's address, and only that one beside items and canvases", r"C&&n===C.replace(/canvas\/$/,'drive')" in served, served[-900:])
 check("the window that holds the frame takes the same one", r"a.pathname===c.replace(/canvas\/$/,'drive')" in canvas_bar.LINK_FN and canvas_bar.LINK_FN in canvas_bar.SCRIPT)
 
+# ---- the link in item text and in a board row takes the whole window, since the page refuses to be framed
+from stackshot.web import home_rows, render
+from stackshot.web.ui import render_text
+own = str(_cfg.get("instance", "board_url") or "").rstrip("/")
+check("the config names the board's address", own.startswith("https://"), own)
+OPEN_AT = own + "/drive?id=abc123&u=reader%40example.com"
+for mod in (render, render_text):
+    for text in (f"[file]({OPEN_AT})", f"see {OPEN_AT} now", f"![file]({own}/atlas/drive?id=a)"):
+        out = mod._md().render(text)
+        check(f"{mod.__name__} markdown: the opener's link takes the whole window: {text[:30]}", ' target="_top">' in out and "_blank" not in out, out)
+    out = mod.linkify(f"[file]({OPEN_AT})") + mod.linkify(f"see {OPEN_AT}")
+    check(f"{mod.__name__} one-line text: the same", out.count(' target="_top">') == 2 and "_blank" not in out, out)
+    other = f"[a]({own}/items/a1) [b]({own}/drivex?id=a) [c]({own}/drive/x) [d](https://example.com/drive?id=a)"
+    out = mod._md().render(other) + mod.linkify(other)
+    check(f"{mod.__name__}: no other link does", "_top" not in out, out)
+ROW = '<li class="irow hrow"><span class="hgoal">' + render.linkify(f"[file]({OPEN_AT})") + "</span></li>"
+check("a board row holding the opener's link is one the all-boards page takes", home_rows.parse(ROW) is not None, ROW)
+
 print(("ok" if not fails else "FAILED") + f": drive opener, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

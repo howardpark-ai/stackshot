@@ -13,7 +13,8 @@ store, a fake clock, the panes and the notices replaced by recordings, no networ
   9  a model answer that names an unknown session, says raise or is garbage takes the code's order; judge = code makes no call
   10 the first run records `_pass.since` only
   11 --dry-run: the same decision, printed per item, with no wake, message, hand-over, raise, state write or board write; a quiet item has nothing to act on; a real pass still acts
-  12 a parked item with an open step of a session: listed when its park has no basis (nothing stored says what it waits for) or its basis is already met (the items it waited after closed, the pull request it waited on merged); not listed with a live basis, an owner's step, or an owner's decision; nothing sent or written"""
+  12 a parked item with an open step of a session: listed when its park has no basis (nothing stored says what it waits for) or its basis is already met (the items it waited after closed, the pull request it waited on merged); not listed with a live basis, an owner's step, or an owner's decision; nothing sent or written
+  13 a running job is not handed on: the mover's work line counts as progress (its own, not another session's); forgetting a look that changed nothing keeps when the mover was first seen; the call cannot reroute a mover that is owed its one wake"""
 import io, json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
@@ -528,5 +529,25 @@ got = tick(0, dry_run=True)
 check("12 --dry-run prints it and writes nothing", any("g1 parked with nothing behind it" in l for l in got.get("plan", [])) and "g2" not in listed(got) and not SENT and not health_lines(1), got)
 got = tick(0, item="g2")
 check("12 --item narrows the list to that item", got.get("parked") == [], got)
+
+# ================================================================ 13. a running job is not handed on
+def lined(who, minutes_ago): return [{"text": f"{who}: do the thing", "status": "open", "tag": {"text": "its check is running", "state": "in progress", "ts": now0 - minutes_ago * MIN}}]
+AWAKE_ALL = {"builder-a": "shell", "ops": "idle", "keeper": "idle"}
+wipe(); put(1, prog=224, steps=lined("builder-a", 14)); seed(1); PANE.update(AWAKE_ALL)
+got = tick(0)
+check("13 a work line the mover wrote 14 minutes ago: not found, though its last step was 224 minutes ago", got.get("A") == 0 and not SENT and mt(1).get("mover") == "builder-a", (got, SENT))
+wipe(); put(1, prog=224, steps=lined("builder-a", 61)); seed(1); PANE.update(AWAKE_ALL)
+got = tick(0)
+check("13 a work line 61 minutes old: found, counted from the line", got.get("A") == 1 and "no progress for 61 min" in got.get("log", ""), got)
+wipe(); put(1, prog=224, steps=lined("builder-b", 14)); seed(1); PANE.update(AWAKE_ALL)
+got = tick(0)
+check("13 another session's work line is not the mover's progress", got.get("A") == 1, got)
+wipe(); put(1, prog=224); seed(1, since_min=40, extra={"g1": {"trigger": "A", "mover": "builder-a", "since": now0 - 61 * MIN, "progress_at": now0 - 224 * MIN, "acts": [], "raised_at": 0.0, "checked_at": now0 - 61 * MIN}}); PANE.update(AWAKE_ALL)
+got = tick(0)
+check("13 a look that changed nothing is forgotten without restarting the mover's clock from old progress", got.get("A") == 0 and not SENT, (got, SENT))
+check("13 ...and the time the mover was first seen is kept", hstate().get("_seen", {}).get("g1", {}).get("since") == now0 - 40 * MIN and "g1" not in hstate(), hstate())
+wipe(); put(1); seed(1); PANE.update(AWAKE_ALL); ANSWER[0] = json.dumps({"action": "reroute", "to": "ops", "text": "Please take over."})
+got = tick(0, judge="model")
+check("13 the call names a reroute for a mover owed its wake: the mover is woken and keeps the item", got.get("woke") == ["g1"] and not got.get("rerouted") and mt(1).get("mover") == "builder-a" and [t for _g, t, _x in SENT] == ["builder-a"] and "Please take over." not in SENT[-1][2], (got, mt(1), SENT))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed"); sys.exit(1 if fails else 0)

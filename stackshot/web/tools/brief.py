@@ -28,6 +28,29 @@ from stackshot.web.tools.text import _lead, load_text
 _T = load_text("brief", {"BOARD_URL": str(_inst.BOARD_URL)})
 
 COMPLETED_MAX = 100      # rows of the completed list: one call never overflows a session's context
+REPLY_MAX = 700_000      # the most the reply takes, counted as JSON with non-ASCII escaped (the widest an encoding makes it): an MCP proxy refuses a reply event over 1 MiB (1,048,576 bytes)
+_CUT = "shortened for size: get shows this item in full"
+
+
+def _wire(text: str) -> int:
+    return len(json.dumps(text))
+
+
+def _fit(groups: list[list[str]], room: int) -> int:
+    """Shortens item texts in place until all of them together take at most `room`: the groups in the order given, the longest item of a group first. A short item keeps its first line (id, state, title)
+    and its project, needs, ask and model lines. Returns how many were shortened."""
+    size = sum(_wire(t) for g in groups for t in g)
+    cut = 0
+    for g in groups:
+        for i in sorted(range(len(g)), key=lambda i: -_wire(g[i])):
+            if size <= room:
+                return cut
+            first, *rest = g[i].split("\n")
+            short = "\n".join([first, *(x for x in rest if x.startswith(("project: ", "needs: ", "ask: ", "model: "))), _CUT])
+            saved = _wire(g[i]) - _wire(short)
+            if saved > 0:
+                g[i], size, cut = short, size - saved, cut + 1
+    return cut
 
 
 def _since(spec: str, now: float) -> float:
@@ -160,9 +183,13 @@ def _stackshot_brief_body() -> str:
         _legacy_hold(it); _ip.read_through(it)
         if it.get("status") == "open":
             it["gid"] = gid; (held if _is_parked(it) else mine).append(_get.fmt_timed(it, brief=True))
+    tail = "\n\nFull board: " + _inst.BOARD_URL + " · any item by id: the get tool" + _nag()
+    cut = _fit([held, mine], REPLY_MAX - _wire(head + tail) - 1000)      # the parked ones are shortened first; 1000 covers the lines between
+    if cut:
+        head += f"\n\n{cut} items below are shortened to keep this reply under the size one call can carry (parked ones first)."
     hold = ("\n\nParked (" + str(len(held)) + "), on the agent side but out of the queue until they wake or are released:\n\n" + "\n\n".join(held)) if held else ""
     return (head + "\n\n---\n" + "All open items in full (" + str(len(mine)) + " active" + (f", {len(held)} parked below" if held else "") + "):\n\n" + ("\n\n".join(mine) if mine else "(none)") + hold
-            + "\n\nFull board: " + _inst.BOARD_URL + " · any item by id: the get tool") + _nag()
+            + tail)
 
 
 def register(mcp, *, handoff_brief, is_parked) -> None:
@@ -170,4 +197,4 @@ def register(mcp, *, handoff_brief, is_parked) -> None:
     global _handoff_brief, _is_parked
     _handoff_brief = handoff_brief
     _is_parked = is_parked
-    mcp.tool(name="brief", description=_lead(_BRIEF_DESC))(stackshot_brief)
+    mcp.tool(name="brief", description=_lead(_BRIEF_DESC), output_schema=None)(stackshot_brief)      # no output schema: a str return would go out a second time as structuredContent

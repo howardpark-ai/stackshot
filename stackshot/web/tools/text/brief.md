@@ -11,6 +11,9 @@ Each item carries a `times:` line as get shows it (created, completed, last prog
 window, pass completed_since (`7d`, `36h` or a day `2026-11-23`): the call then returns only the completed items, newest
 first, with created and completed times, the pull requests recorded as merged for each, its count of next lines and its
 checklist (done/all), at most 100 rows and a head line that says when the rest was cut.
+The reply is plain text (no structured result). On a board too large for one call to carry, items are shortened,
+parked ones first and the longest first, to their title, project, needs, ask and `model:` lines, and a line at the top
+counts them: get shows each in full.
 The item model: docs/design. The full board is at {{BOARD_URL}} (markdown: board.md next to it).
 
 ## param completed_since
