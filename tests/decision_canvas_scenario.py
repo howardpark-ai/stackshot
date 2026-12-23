@@ -224,6 +224,16 @@ def said(gid, **kw): return _update_svc._update(gid, sender="home-front", **kw)
 g = numbered(60, canvas=601)
 block_canvas(601, "Old strip", g)
 answer_svc._answer(g, "Approve", "", "answer")
+# answered, no newer question: the canvas still opens with the chosen option marked
+with i18n.use("en"):
+    page = ui_render.Board(f"{tmp}/store").item_html(g)
+    art = ui_brief.article(ui_render.Board(f"{tmp}/store"), g, None)[0]
+for where, h in (("item page", page), ("brief", art)):
+    decide = [n for n, q in re.findall(r'src="[^"]*/canvas/(\d+)/raw\?([^"]*)"', h) if "decide=1" in q]
+    check(f"6 answered: on the {where} the canvas may draw its decision", decide == ["601"] or (where == "item page" and decide == []), decide)
+rec_ = _canvas_store.read(601)
+conf = _ui_canvas.decision_for(rec_, (pathlib.Path(_canvas_store.root()) / "601" / f"{rec_['current']['sha256']}.html").read_text())
+check("6 answered: the canvas is read-only with the chosen option marked", bool(conf) and [(x["open"], x["chosen"]) for x in conf["items"].values()] == [(False, 0)], conf)
 block_canvas(602, "New strip", g)
 said(g, needs=["decision"], ask=ASK2, options=OPTS, mover="Oliver", then="team-back", next="team-back: build it", brief="Question: which footer\nRecommendation: short\nNext: build\nSearched: none found", happened="Asked about the footer")
 check("6 new ask: the stored canvas is marked as the earlier question's", rd(g)["metadata"].get("canvas") == 601 and rd(g)["metadata"].get("canvas_past") is True, rd(g)["metadata"])
