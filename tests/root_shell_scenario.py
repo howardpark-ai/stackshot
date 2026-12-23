@@ -1109,6 +1109,8 @@ token_file = "{tmp}/secrets/main-token"
         from stackshot.web.routes import my_boards as _mb, my_boards_links as _mbl
         real = _mb.enabled
         _mb.enabled = _mbl.enabled = lambda: False      # both: the link helpers and the redirects read `enabled` of their own module
+        from stackshot.web.ui import render_chrome as _rc      # the audit script is filled with the prefix at import: as a server under /main has it
+        filled, _rc.PREFIX, _rc._AUDIT_JS = (_rc.PREFIX, _rc._AUDIT_JS), "/main", _rc._AUDIT_JS.replace(_rc.PREFIX + "/audit/", "/main/audit/")
         try:
             with _page_files.whole(TestClient(_webapp.BoardAddress(app, "/main"), base_url=BOARD, raise_server_exceptions=False)) as c2:
                 c2.cookies.set(_signin._UI_COOKIE, COOKIE)
@@ -1134,6 +1136,7 @@ token_file = "{tmp}/secrets/main-token"
                 check("with no shell, an item's page is the page itself at /main/items/a1 (no redirect), and the home links it there", ri.status_code == 200 and "location" not in ri.headers and 'href="/main/items/a1"' in home.text.replace("&amp;", "&") + c2.get("/main/", follow_redirects=False).text, (ri.status_code, ri.headers.get("location")))
         finally:
             _mb.enabled = _mbl.enabled = real
+            _rc.PREFIX, _rc._AUDIT_JS = filled
     finally:
         _ui.PREFIX = ""
 
@@ -1410,6 +1413,8 @@ token_file = "{tmp}/secrets/main-token"
         # a server that offers no shell keeps the canvas page at its old address
         real = _mb.enabled
         _mb.enabled = _mbl.enabled = lambda: False      # both: the link helpers and the redirects read `enabled` of their own module
+        from stackshot.web.ui import render_chrome as _rc      # the audit script is filled with the prefix at import: as a server under /main has it
+        filled, _rc.PREFIX, _rc._AUDIT_JS = (_rc.PREFIX, _rc._AUDIT_JS), "/main", _rc._AUDIT_JS.replace(_rc.PREFIX + "/audit/", "/main/audit/")
         try:
             with _page_files.whole(TestClient(_webapp.BoardAddress(app, "/main"), base_url=BOARD, raise_server_exceptions=False)) as c2:
                 c2.cookies.set(_signin._UI_COOKIE, COOKIE)
@@ -1421,6 +1426,7 @@ token_file = "{tmp}/secrets/main-token"
                 check("... and the brief's link is /main/canvas/7", 'class="bcanvas-open" href="/main/canvas/7"' in b.text, re.findall(r'class="bcanvas-open" href="[^"]*"', b.text))
         finally:
             _mb.enabled = _mbl.enabled = real
+            _rc.PREFIX, _rc._AUDIT_JS = filled
     finally:
         _ui.PREFIX = ""
 

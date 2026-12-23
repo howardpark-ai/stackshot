@@ -403,6 +403,11 @@ W=ssWatch('@LIVE@',live,function(){load()});count();
 setInterval(function(){if(!document.hidden)count()},1000);document.addEventListener('visibilitychange',function(){if(!document.hidden)count()})})();</script>"""
 
 
+def script(json_at: str, live_at: str) -> str:
+    """The refresh script that reads `json_at` and watches `live_at`, with the instance's zone (web/page_assets.py lists the same text as a file)."""
+    return _JS.replace("@RUNNERS_JSON@", json_at).replace("@LIVE@", live_at) % (json.dumps(str(_cfg.get("instance", "timezone") or "UTC")), json.dumps(_cfg.tz_abbr()))
+
+
 def page_html(board: Any, snap: dict[str, Any], token: Any = None) -> str:
     """The CI runners page in the board's chrome (as the search page draws it): the side panel, the table and the refresh script, under the account's header (title, no board's count cards, no chips: it is an account page that belongs to no board;
     a server with no shell keeps the board's own header)."""
@@ -420,7 +425,7 @@ def page_html(board: Any, snap: dict[str, Any], token: Any = None) -> str:
             f'{heading}'
             f'<p id="rn-note" class="rstale-js" role="status"></p><p id="rn-result" role="status" aria-live="polite"></p>'
             f'<div id="rn-body" data-v="{version(snap)}" data-now="{int(_now())}" data-ts="{int(snap["ts"])}"{" data-stale=\"1\"" if snap.get("stale") else ""}>{table_html(snap, token=token)}</div></main>' + board.panel_tail()
-            + _JS.replace("@RUNNERS_JSON@", R._at("/runners.json")).replace("@LIVE@", R._at("/runners.json?live=1")) % (json.dumps(str(_cfg.get("instance", "timezone") or "UTC")), json.dumps(_cfg.tz_abbr())) + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + '</body></html>')
+            + script(R._at("/runners.json"), R._at("/runners.json?live=1")) + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + '</body></html>')
 
 
 def _hosted_css() -> str:

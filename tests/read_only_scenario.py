@@ -253,7 +253,7 @@ with _page_files.whole(TestClient(app, base_url=BOARD)) as c:
     seen_req, seen_arr = _Sink(), _Sink()
     check("the standby's served app is not the request-log wrapper", not isinstance(app, _wr.RequestLogMiddleware), type(app))
     wrapper = _wr.RequestLogMiddleware(server.mcp.http_app(), requests=seen_req, arrivals=seen_arr)
-    with _page_files.whole(TestClient(wrapper, base_url=BOARD)) as wc:
+    with TestClient(wrapper, base_url=BOARD) as wc:      # not _page_files.whole: its file requests would be lines of this log
         got = wc.get("/items/a1", headers={"User-Agent": "Mozilla/5.0", "Referer": BOARD + "/"}).status_code
         for _ in range(100):                                    # the arrival line, if any, is written on a thread: wait until none is pending
             if wrapper._pending == 0: break

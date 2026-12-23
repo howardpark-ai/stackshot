@@ -4,7 +4,7 @@ The server sends a page's large constant `<script>` and `<style>` blocks as link
 reads what a page's scripts and styles say fetches those files from the test server and reads the page whole:
 
     inline(html, fetch)   `html` with each linked file between tags again; fetch(path) -> the file's text
-    whole(client)         a TestClient whose every HTML answer is inlined, the files asked for with the request's own cookies and headers; returns the client
+    whole(client)         a TestClient whose every HTML answer is inlined, the files asked for with the host, cookies and user agent the request was sent with; returns the client
 """
 import re
 
@@ -28,7 +28,7 @@ def whole(client):
         r = send(method, url, **kw)
         if not r.headers.get("content-type", "").startswith("text/html"):
             return r
-        headers = {k: v for k, v in dict(kw.get("headers") or {}).items() if k.lower() in ("host", "cookie", "user-agent")}
+        headers = {k: v for k, v in r.request.headers.items() if k.lower() in ("host", "cookie", "user-agent")}      # as sent: the jar's and this call's own cookies
 
         def fetch(path):
             got = send("GET", path, headers=headers)
@@ -40,6 +40,8 @@ def whole(client):
         if put != text:
             r._content = put.encode("utf-8")      # httpx keeps the body and the text read from it
             r.__dict__.pop("_text", None)
+            if "content-length" in r.headers:
+                r.headers["content-length"] = str(len(r._content))
         return r
 
     client.request = request

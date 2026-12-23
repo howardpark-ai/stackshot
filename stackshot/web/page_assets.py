@@ -60,7 +60,7 @@ def build() -> None:
     _add_constant(landing_live.script())
     _add_constant(render_chrome._AUDIT_JS.replace(PREFIX + "/audit/", "/audit/") if PREFIX else render_chrome._AUDIT_JS)      # the `/` shell's form (render_chrome._audit_js)
     for path in (under("/runners.json"), "/runners.json"):      # the runners page's refresh script and its own rules (ui/runners.page_html)
-        _add_constant(_runners_page._JS.replace("@RUNNERS_JSON@", path) % (json.dumps(str(_cfg.get("instance", "timezone") or "UTC")), json.dumps(_cfg.tz_abbr())))
+        _add_constant(_runners_page.script(path, path + "?live=1"))
     _add("style", _runners_page._CSS + _runners_page._hosted_css())
     for lang in _i18n.available():      # the page scripts' words in each language (render_chrome.apply_lang)
         _add("script", "window.SSI=" + json.dumps(_i18n.js_table(lang)).replace("</", "<\\/") + ";")
