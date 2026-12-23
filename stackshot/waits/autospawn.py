@@ -19,6 +19,7 @@ TOTAL = 9               # [autospawn] total: scoped engineers at once; three pro
 PER_PASS = 2            # [autospawn] per_pass: requests to sala one pass (one minute) may raise; the rest wait for the next pass
 GAP = 3600.0            # a refused or closed-door item is asked again at most once in this long
 PENDING_RETRY = 300.0   # a stuck spawn (a call that did not end in time) is asked once more after this long
+NEVER_UP = 1800.0       # an engineer asked for this long ago with no live session gives up its place (exit 0 only says the start was queued)
 PRIORITIES = ("p1", "p2")
 SALA_TIMEOUT = 30.0     # [autospawn] sala_timeout: seconds one `sala op spawn` may take (a longer call is a stuck one)
 STUCK = -1              # the private code of a call that did not end in sala_timeout: none of sala's (its exit codes are 0 to 255)
@@ -73,6 +74,11 @@ def count(raw: Any, default: int) -> int:
 def live(rec: dict[str, Any] | None) -> bool:
     """Does this record's engineer count toward the caps: one running (active) or one asked for and still pending (a stuck call; it may yet appear)."""
     return bool(rec) and bool(rec.get("active") or rec.get("code") == STUCK)
+
+
+def no_session(rec: dict[str, Any], alive: bool | None, now: float) -> bool:
+    """Has this active record's place come free: NEVER_UP past the request and its session is known not to be live (`alive` None, liveness unread, frees nothing)."""
+    return bool(rec.get("active")) and alive is False and now - float(rec.get("at") or 0) >= NEVER_UP
 
 
 def refusable(*words: str) -> bool:
