@@ -379,6 +379,9 @@ def update_unlocked(
                                     {"goal": clear_goal, "mover": clear_mover, "then": clear_then, "wait": clear_wait}, item_was.get("metadata") or {}, default=({}, set()))   # a bad value is refused before anything is written
     wait_args_bad = fc.count > n_wait_args      # the wait's own arguments (the waits list, wait_kind, ask_by, the mover) are refused: the park's reason, which reads what they would have stored, is not judged
     model_drop |= list_drop
+    if (wake and not clear_wait and list_plan is None and _uw.kind_of(item_was.get("metadata") or {}) == "anchor" and model_drop & {"wait_kind", "wait_anchor", "wait_event"}
+            and not any(str(model_set.get(k) or "").strip() for k in ("wait_kind", "wait_anchor", "wait_event"))):      # "none" on any part of an anchor wait, beside a date: the whole wait becomes a check on that date
+        model_drop |= {"wait_kind", "wait_anchor", "wait_event"}
     list_set = list_plan is not None and list_plan.kind == "list"
     if list_set:                                 # a wait on a list: the lines, the mode, and the kind; a single wait the list replaces leaves nothing of its own behind
         model_set["wait_kind"], model_set["wait_mode"] = "list", list_plan.mode
