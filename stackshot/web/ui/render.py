@@ -177,9 +177,10 @@ class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
     """The board's data, read once: items, sessions, projects, anchors, versions, the hub's status — and what is drawn from it."""
     PANEL_READS_LOG = False      # True reads the History for the brief panel as the page once did (tests/panel_history_check.py compares the two)
 
-    def __init__(self, data_dir: str, now=None, viewer: str = ""):
+    def __init__(self, data_dir: str, now=None, viewer: str = "", open_only: bool = False):
         """`viewer`: the member the home page is drawn for (the signed-in one). On a board of several members Your move holds only what names that member, another member's move is listed under
-        Waiting and a session that acts as a member says so; anything else (one member, a name that is no member, none) draws the page every member shares."""
+        Waiting and a session that acts as a member says so; anything else (one member, a name that is no member, none) draws the page every member shares.
+        `open_only`: the completed items are not loaded (`done` is empty), for an answer that reads the open ones alone (open_counts). Nothing else is to be drawn from such a Board."""
         self.viewer = _model.board_viewer(viewer)
         self.no_board = False      # set for a page that names no board (an account page, the all-boards view): its header draws no search box over one board and its panel no Projects of one board
         ZONE = _cfg.tz(); now = now or datetime.datetime.now(ZONE)
@@ -213,7 +214,7 @@ class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
         for L in letters:
             d = os.path.join(data_dir, L)
             urls.setdefault(L, {})
-            merged = load_dir(d)
+            merged = load_dir(d, skip_status="completed" if open_only else "")
             for t in merged.values():
                 if t.get("status") == "deleted": continue
                 t["metadata"] = t.get("metadata") or {}
