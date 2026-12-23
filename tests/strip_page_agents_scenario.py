@@ -263,7 +263,7 @@ def main():
              "print(io.put('projects/held', c + 'x', r)[0], io.create('projects/made', '# m')[0], repr(io.add_timeline('projects/held', '2026-12-02', 's', '', 'test')))")
     r = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, env={**os.environ, "STACKSHOT_CONFIG": cfg_b}, cwd=STACK)
     check("the page store itself refuses a put, a create and a timeline line there", r.stdout.startswith("refused refused ") and "mirror_checkout" in r.stdout and text(B, "projects/held") == before_held and not (B / "brain/projects/made.md").exists(), (r.stdout, r.stderr[-300:]))
-    stale = text(B, "projects/beta").replace("status: active", "status: paused"); assert "status: paused" in stale
+    stale = text(B, "projects/beta").replace("display-name: home-beta\n", "display-name: home-stale\n"); assert "home-stale" in stale      # a mirrored line, edited: `mirror` has a write to make
     page(B, "projects/beta", stale)
     mirrored(managed, B / "brain")
     rc, out, err = run("stackshot/tools/project.py", "mirror", "projects/beta", cfg=cfg_b)
