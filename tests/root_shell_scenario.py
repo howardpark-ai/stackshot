@@ -501,7 +501,19 @@ title = "Extra room"
                 r1, r2 = preq("/?board=main", ADA), preq("/?board=main", ADA)
                 check("the page at /?board=main carries the fingerprint, the connection notice and the polling script, with the home's busy guard in it", live(r1.text), r1.text[-400:])
                 check("... a notice of three messages with the home's texts: can't reach, newer board (its button is the floating Reload), signed out", "conn-reload" not in r1.text and 'id="reload"' in r1.text and all(k in r1.text for k in ('class="c-down"', 'class="c-new"', 'class="c-out"', 'id="conn-signin"')))
-                check("... it polls every 60 s, again on focus, visibility, online and a restored page, and a 401 ends it as the home's does", all(k in r1.text for k in ("setTimeout(poll,60000)", "addEventListener('focus',poll)", "addEventListener('online',poll)", "visibilitychange", "e.persisted", "r.status===401")))
+                check("... it opens one event stream on its own address, fetches the page only when that says so, closed while hidden, and a 401 ends it as the home's does", all(k in r1.text for k in ("ssWatch(location.pathname", "'live=1'", "visibilitychange", "e.persisted", "r.status===401")) and "setInterval(check" not in r1.text and "setTimeout(poll" not in r1.text)
+                from stackshot.web import live as _LIVE, stopping as _STOP
+                def once(path, who):                      # the stream with its first look alone
+                    n, keep = [0], (_STOP.stopping, _LIVE.EVERY_S)
+                    _STOP.stopping, _LIVE.EVERY_S = (lambda: n.__setitem__(0, n[0] + 1) or n[0] > 1), 0.0
+                    try:
+                        return preq(path, who)
+                    finally:
+                        _STOP.stopping, _LIVE.EVERY_S = keep
+                st = once("/?board=main&live=1", ADA)
+                check("... the stream answers the same sign-in, and its first event carries the fingerprint the page was drawn with", st.status_code == 200 and st.headers["content-type"].startswith("text/event-stream") and f'"v":"{fp(r1.text)}"' in st.text, (st.status_code, st.text[:300]))
+                st = once("/?board=main&live=1", BEA)
+                check("... a board that is not the person's has no stream: the same 404", st.status_code == 404 and st.text == "not found", (st.status_code, st.text[:100]))
                 check("... the same boards in the same state draw the same fingerprint", fp(r1.text) == fp(r2.text), (fp(r1.text), fp(r2.text)))
                 write_members({**BASE_MEMBERS, "ada": {"boards": ["main", "barn", "brain", "items", "extra"], "emails": [ADA]}})
                 r3 = preq("/?board=main", ADA)
@@ -512,17 +524,16 @@ title = "Extra room"
                 check("... a board that is not the person's has no page and no script: the one 404", r4.status_code == 404 and r4.text == "not found" and fp(r4.text) is None)
                 r5 = req("GET", "/", ADA)
                 check("... `/` and `?board=a,b` carry it as well", live(r5.text) and live(req("GET", "/?board=main,barn", ADA).text))
-                # a focus within 2 s of the last poll's start must leave the next 60 s poll armed (the throttle returns before the timer is cleared); run in node against a stub
+                # the script run in node against a stub page and stream
                 import shutil
                 if not shutil.which("node"):
-                    print("SKIP the landing script keeps its timer armed through a throttled focus (node is not installed)", flush=True)
+                    print("SKIP the landing script's run (node is not installed)", flush=True)
                 else:
-                    js = re.search(r"<script>(\(function\(\)\{var B=document\.getElementById\('conn'\).*?)</script>", r1.text, re.S)
+                    js = re.search(r"<script>(window\.ssWatch=.*?)</script>", r1.text, re.S)
                     harness = r"""
-var now=100000,seq=0,armed={},ls={},dls={};
-global.setTimeout=function(f,ms){var id=++seq;armed[id]=f;return id};
-global.clearTimeout=function(id){delete armed[id]};
-Date.now=function(){return now};
+var seq=0,ls={},dls={},es=[],fetched=0;
+global.setTimeout=function(){return ++seq};
+global.clearTimeout=function(){};
 var conn={className:'',hidden:true,querySelector:function(){return null}};
 var mode='down',rlog=[],rcls='fab';
 var rl={hasAttribute:function(){return false},getAttribute:function(){return 'Reload'},setAttribute:function(){}};
@@ -531,29 +542,30 @@ var meta={content:'abc'};
 global.document={hidden:false,activeElement:null,getElementById:function(i){return i==='conn'?conn:i==='reload'?rl:{addEventListener:function(){}}},
   querySelector:function(q){return /stackshot-landing/.test(q)?meta:null},querySelectorAll:function(){return []},dispatchEvent:function(){},
   addEventListener:function(n,f){dls[n]=f}};
-global.window={addEventListener:function(n,f){ls[n]=f},getSelection:function(){return null},scrollY:0};
+global.EventSource=function(u){this.url=u;es.push(this);this.addEventListener=function(){};this.close=function(){}};
+global.window={addEventListener:function(n,f){ls[n]=f},getSelection:function(){return null},scrollY:0,EventSource:global.EventSource};
+Object.defineProperty(global,'ssWatch',{get:function(){return window.ssWatch}});
 global.location={pathname:'/main/',search:'',reload:function(){}};
 global.sessionStorage={getItem:function(){return mode==='new'?'abc':null},setItem:function(){},removeItem:function(){}};
 global.Event=function(n){this.type=n};
-global.fetch=function(){return mode==='down'?Promise.reject(new Error('down')):Promise.resolve({ok:true,status:200,redirected:false,text:function(){return Promise.resolve('')}})};
+global.fetch=function(){fetched++;return mode==='down'?Promise.reject(new Error('down')):Promise.resolve({ok:true,status:200,redirected:false,text:function(){return Promise.resolve('')}})};
 global.DOMParser=function(){this.parseFromString=function(){if(mode==='new')throw new Error('page');return {querySelector:function(){return {content:'abc'}}}}};
 eval(process.env.LANDING_JS);
-var n=function(){return Object.keys(armed).length};
-function settle(){return new Promise(function(r){setImmediate(r)})}
+function settle(){return new Promise(function(r){setImmediate(function(){setImmediate(r)})})}
+function push(v){es[es.length-1].onmessage({data:JSON.stringify({v:v})})}
 (async function(){
-  if(n()!==1)throw new Error('start: '+n()+' timers');
-  ls.focus();await settle();
-  if(n()!==1)throw new Error('after poll A: '+n()+' timers');
+  if(es.length!==1||es[0].url!=='/main/?live=1')throw new Error('start: '+es.map(function(e){return e.url}));
+  push('abc');await settle();
+  if(fetched!==0||seq>3)throw new Error('an unchanged page asked: '+fetched);
+  es[0].onerror();await settle();
   if(conn.className!=='conn down'||rcls!=='fab'||rlog.indexOf('fab new')>=0)throw new Error('unreachable: #reload is no pill: '+rcls+' / '+conn.className+' / '+rlog.join(','));
-  now+=500;ls.focus();await settle();
-  if(n()!==1)throw new Error('after a throttled focus: '+n()+' timers');
-  now+=3000;ls.focus();await settle();
-  if(n()!==1)throw new Error('after a later focus: '+n()+' timers');
-  mode='new';now+=3000;ls.focus();await settle();await settle();
+  mode='new';ls.online();push('def');await settle();await settle();
   if(rcls!=='fab new'||conn.className!=='conn new')throw new Error('newer board: '+rcls+' / '+conn.className);
-  mode='idle';now+=3000;ls.focus();await settle();await settle();
+  mode='idle';push('abc');await settle();
   if(rcls!=='fab'||conn.className!=='conn'||!conn.hidden)throw new Error('back to idle: '+rcls+' / '+conn.className+' / '+conn.hidden);
-  if(rlog.indexOf('fab new')<0)throw new Error('no pill was ever set: '+rlog.join(','));
+  var was=fetched;
+  for(var i=0;i<6;i++){push('old');await settle();await settle()}
+  if(fetched-was!==3)throw new Error('a value the fetched page did not show is asked three times, then left: '+(fetched-was));
   console.log('ok');
 })().catch(function(e){console.log('ERR '+e.message);process.exit(1)});
 """
@@ -562,7 +574,7 @@ function settle(){return new Promise(function(r){setImmediate(r)})}
                         hp = os.path.join(tdir, "h.js")
                         pathlib.Path(hp).write_text(harness)
                         pr = subprocess.run(["node", hp], capture_output=True, text=True, timeout=60, env={**os.environ, "LANDING_JS": js.group(1) if js else ""})
-                        check("... a focus 500 ms after a poll leaves exactly one 60 s poll armed (the 2 s throttle returns before the timer is cleared)", js is not None and pr.returncode == 0 and pr.stdout.strip() == "ok", (pr.stdout + pr.stderr)[-500:])
+                        check("... an unchanged page asks for nothing; a lost stream, a newer board and back to idle draw the notice and the Reload pill", js is not None and pr.returncode == 0 and pr.stdout.strip() == "ok", (pr.stdout + pr.stderr)[-500:])
                     finally:
                         shutil.rmtree(tdir, ignore_errors=True)
                 r6 = req("GET", "/", HAL)

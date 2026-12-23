@@ -83,7 +83,8 @@ def fresh():
     H.reset(); CALLS.clear(); FAIL.clear(); CLOCK[0] = T0; BILLING[0] = True
     globals()["PLAN"] = {"name": "free"}
     R._cfg.CFG["runners"].pop("hosted_plan", None); R._cfg.CFG["runners"].pop("hosted", None)
-def html_of(view, now=None): return H2.hosted_rows({"hosted": view}, T0 if now is None else now)
+def html_of(view, now=None):                     # the drawn text without the wrappers the page counts ages in
+    return re.sub(r'<span class="since" data-since="\d+">([^<]*)</span>', r"\1", H2.hosted_rows({"hosted": view}, T0 if now is None else now))
 def block(html, repo):                           # what the row says of one repo: its minutes line, its jobs and its quiet lines
     return "".join(re.findall(rf'<div>{repo}: .*?</div>|<li class="rn rhj [^>]*>(?:(?!</li>).)*?>{repo} · .*?</li>|<p class="sub rhnote" role="status">{repo}: .*?</p>', html, re.S))
 def text(s): return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", s)).strip()

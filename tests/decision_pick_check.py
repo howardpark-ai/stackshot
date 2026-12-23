@@ -97,7 +97,7 @@ def pick(pg, i, label, note):
 def state(pg, i):
     return pg.evaluate("""(f) => { const q = document.querySelector(f); const c = q && q.querySelector('input[name=choice]:checked');
         return q && {choice: c && c.value, text: q.querySelector('textarea').value, dis: q.querySelector('button[name=act]').disabled}; }""", ROW.format(i))
-def poll(pg): pg.wait_for_timeout(2200); pg.evaluate("window.dispatchEvent(new Event('focus'))"); pg.wait_for_timeout(1500)
+def poll(pg): pg.wait_for_timeout(2200); pg.evaluate("window.dispatchEvent(new Event('online'))"); pg.wait_for_timeout(1500)
 def sent(pg, sel, i):
     """A home row's send: no navigation; the row says Sent where it stands, and the address and the document are what they were."""
     u0 = pg.url; pg.evaluate("() => { window.__same = 1 }")
@@ -147,7 +147,7 @@ try:
             window.fetch = function(u, o) { const a = arguments; if (o && o.headers && o.headers.Accept === 'text/html') { window.__held = true;
                 return new Promise(res => { window.__rel = () => of.apply(window, a).then(r => r.text()).then(t => res(new Response(t.replace(/(<meta name="stackshot-shell" content=")[^"]*/, '$1changed'), {status: 200}))) }) }
               return of.apply(window, a) } }""")      # the refresh's page fetch waits here, and when it is let go it brings a page whose frame differs
-        redraw(lambda: item(22, needs=["decision"], ask=ASK, options=OPTS2)); pg.wait_for_timeout(2200); pg.evaluate("window.dispatchEvent(new Event('focus'))"); pg.wait_for_timeout(1500)
+        redraw(lambda: item(22, needs=["decision"], ask=ASK, options=OPTS2)); pg.wait_for_timeout(2200); pg.evaluate("window.dispatchEvent(new Event('online'))"); pg.wait_for_timeout(1500)
         check("the refresh is under way (its page fetch is waiting)", pg.evaluate("window.__held") is True)
         pick(pg, 6, "Wait", "picked while the refresh was on its way")
         pg.evaluate("window.__rel && window.__rel()"); pg.wait_for_timeout(2500)

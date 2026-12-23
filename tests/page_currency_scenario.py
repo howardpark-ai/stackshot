@@ -185,6 +185,37 @@ record(E, PEND)
 run = lambda n: subprocess.run([sys.executable, os.path.join(STACK, "stackshot/projects/pages.py"), "agent-listed", n], capture_output=True, text=True, env=os.environ)
 r3, r0, r1 = run("r-a-new"), run("r-a-docs"), run("")
 check("agent-listed: the command exits 3 / 0 / 1 with one line", (r3.returncode, r0.returncode, r1.returncode) == (3, 0, 1) and r3.stdout.count("\n") == 1 and r0.stdout.strip() == "listed on projects/ra: writes the docs, Oliver's", (r3.returncode, r3.stdout, r0.returncode, r0.stdout, r1.returncode))
+# a box whose server is elsewhere: the command asks the server, never this box's own copy of the record
+import http.server, threading, urllib.parse
+from stackshot.service import client_reads as cr
+class Api(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        u = urllib.parse.urlsplit(self.path)
+        if self.headers.get("Authorization") != "Bearer test-token": st, ct, b = 401, "text/plain", "unauthorized: a machine token is required"
+        else: st, ct, b = cr._client_get(u.path.removeprefix("/client/"), dict(urllib.parse.parse_qsl(u.query)))
+        self.send_response(st); self.send_header("Content-Type", ct); self.end_headers(); self.wfile.write(b.encode())
+    def log_message(self, *a): pass
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Api)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+(T / "away-secrets").mkdir(); (T / "away-secrets/client.token").write_text("test-token\n", encoding="utf-8")
+(T / "away-store").mkdir(); (T / "away-store/project-record.json").write_text("{ an old copy", encoding="utf-8")
+away_toml = (T / "stackshot.toml").read_text(encoding="utf-8")
+for key, val in (("store", f"{T}/away-store"), ("secrets", f"{T}/away-secrets"), ("deploy_ssh", "elsewhere.invalid")):
+    away_toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', away_toml, count=1); assert n == 1, key
+(T / "away.toml").write_text(away_toml, encoding="utf-8")
+def away(n, url=f"http://127.0.0.1:{srv.server_address[1]}"):
+    env = {**os.environ, "STACKSHOT_CONFIG": str(T / "away.toml"), "STACKSHOT_URL": url}; env.pop("STACKSHOT_CLIENT_PASS", None)
+    return subprocess.run([sys.executable, os.path.join(STACK, "stackshot/projects/pages.py"), "agent-listed", n], capture_output=True, text=True, env=env, cwd=str(T))
+try:
+    got = {n: away(n) for n in ("r-a-new", "r-a-docs")}
+    check("agent-listed away: exit and line are the server's (3 and 0), though this box's copy of the record cannot be read",
+          (got["r-a-new"].returncode, got["r-a-docs"].returncode) == (3, 0) and got["r-a-new"].stdout == r3.stdout and got["r-a-docs"].stdout == r0.stdout, {n: (r.returncode, r.stdout, r.stderr[-300:]) for n, r in got.items()})
+    down = away("r-a-docs", url="http://127.0.0.1:1")
+    check("agent-listed away: a server that does not answer is 'cannot tell' (2)", down.returncode == 2 and down.stdout.startswith("cannot tell: the server"), (down.returncode, down.stdout, down.stderr[-300:]))
+    st, _ct, body = cr._client_get("agent-listed", {})
+    check("agent-listed read: no name is a 400", st == 400, (st, body[:200]))
+finally:
+    srv.shutdown(); srv.server_close()
 record(E, raw="{ this is not json")
 bad = al("r-a-docs"); rb = run("r-a-docs")
 check("agent-listed: a record that cannot be read is 'cannot tell' (2), in one line, for every name and never a refusal", bad[0] == 2 and "project record" in bad[1] and "\n" not in bad[1] and al("someone-else")[0] == 2 and rb.returncode == 2 and rb.stdout.count("\n") == 1, (bad, rb.returncode, rb.stdout))

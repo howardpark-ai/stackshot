@@ -124,7 +124,7 @@ try:
             bump(); page.wait_for_timeout(2200)
             n0 = page.evaluate("window.__swaps || 0")
             for _ in range(4):
-                page.evaluate("window.dispatchEvent(new Event('focus'))")
+                page.evaluate("window.dispatchEvent(new Event('online'))")
                 try: page.wait_for_function(f"(window.__swaps || 0) > {n0}", timeout=2500); page.wait_for_timeout(300); return True
                 except Exception: pass
             return False

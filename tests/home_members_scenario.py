@@ -351,6 +351,27 @@ with group("the server"):
                 slots[("en", who_)].update(html=f"<p>{who_}</p>", drawn=stamp, at=time.time(), sig=i18n.signature())
             got_ts = [get("/render-stamp", p).json().get("ts") for p in (ADA, BEA)]
             check("the render stamp answers for the viewer's own draw", got_ts == [111, 222], got_ts)
+        # the event stream reads the signed-in member's own draw too: its body runs after the handler, so the viewer has to go with it
+        from stackshot.web import live as web_live, stopping as web_stopping
+
+        def first_event(person):
+            looks = []
+            kept = (web_stopping.stopping, web_live.EVERY_S)
+            web_stopping.stopping, web_live.EVERY_S = (lambda: bool(looks) or looks.append(1)), 0.0      # one look, then the stream ends
+            try:
+                text = get("/render-stamp?live=1", person).text
+            finally:
+                web_stopping.stopping, web_live.EVERY_S = kept
+            data = next((x[len("data: "):] for x in text.split("\n") if x.startswith("data: ")), "{}")
+            return json.loads(data)
+
+        slots.clear(); board_home._board_home_drop()
+        get("/", ADA); get("/", BEA); get("/", None)      # each member's draw, and the shared page's beside them
+        drawn()
+        plain_answers = [get("/render-stamp", p).json() for p in (ADA, BEA)]
+        streamed = [first_event(p) for p in (ADA, BEA)]
+        check("two members have two versions of the home", plain_answers[0].get("v") and plain_answers[0].get("v") != plain_answers[1].get("v"), plain_answers)
+        check("the stream says each member's own version, the one their page holds", [(x.get("ts"), x.get("v")) for x in streamed] == [(x.get("ts"), x.get("v")) for x in plain_answers], (streamed, plain_answers))
         shared_ids = [1, 3, 6, 2, 4, 5]
         from stackshot.web import app as web_app
         real_members = web_app._members

@@ -129,7 +129,11 @@ def settle(limit=10):                                # the schedule rebuilds in 
     return False
 def get_settled(c, path, **kw):                      # one tick of the server's schedule (a request reads nothing), then the request
     R.tick(); settle(); return c.get(path, **kw)
+def plain(h):                                        # the drawn text without the wrappers the page counts ages in
+    h = re.sub(r'<span class="rago" hidden>.*?</span>[^<]*</span>', "", h)
+    return re.sub(r'<span class="since" data-since="\d+">([^<]*)</span>', r"\1", re.sub(r'<span class="rago">(.*?</span>[^<]*)</span>', r"\1", h))
 def row(html, box):                                  # one machine's row: its name cell (state, buttons) and its runner list
+    html = plain(html)
     return re.search(rf'<tr class="[^"]*"><th scope="row"><div class="mname">{box}</div>(.*?)</tr>', html, re.S).group(1)
 def tcard(html, label):                              # the number on one count card
     m = re.search(rf'<div class="rcard[^"]*"><b>(\d+)</b><span>{label}</span>', html); return int(m.group(1)) if m else None
@@ -380,8 +384,8 @@ with _page_files.whole(TestClient(server.mcp.http_app())) as c:
     names = re.findall(r'<b class="rname">([^<]+)</b>', h)
     gh = sorted(x["name"] for v in RUNNERS.values() for x in v)
     check("the page lists every runner the fake GitHub lists, once each (10 = 10)", sorted(names) == gh and len(names) == 10, (len(names), len(gh)))
-    check("…in the board's chrome: the home title bar, the page's own title, and the 30 s refresh of /runners.json", "<h1>CI runners</h1>" in h
-          and "fetch('/runners.json'" in h and ",30000)" in h and 'id="rn-body"' in h, h[-1500:])
+    check("…in the board's chrome: the home title bar, the page's own title, and the stream of /runners.json", "<h1>CI runners</h1>" in h
+          and "fetch('/runners.json'" in h and "ssWatch('/runners.json?live=1'" in h and 'id="rn-body"' in h, h[-1500:])
     # the home title bar and the side panel on this page too, as on every other page
     bad = []
     if re.findall(r'<(?:h1|p) class="site"><a href="([^"]*)"><img class="logo"', h) != ["/"]: bad.append("title link is not exactly one href=/")
@@ -399,11 +403,21 @@ with _page_files.whole(TestClient(server.mcp.http_app())) as c:
     check("no id is used twice on the page (the panel's ids against the runners content)", not dup, dup)
     check("the page's own table is unchanged beside the panel (10 runner rows in the table body, and the panel's Runners section is a separate block)",
           'id="rn-body"' in h and h.index('id="rn-body"') < h.index('<aside id="panel"') and 'id="runners"' in h[h.index('<aside id="panel"'):], ids)
+    from stackshot.web import live as LIVE, stopping as STOPPING
+    real = (LIVE.EVERY_S, STOPPING.stopping)
+    looks = []
+    def stop_after_three(): looks.append(1); return len(looks) > 3
+    LIVE.EVERY_S, STOPPING.stopping = 0.01, stop_after_three
+    try: ev = c.get("/runners.json?live=1")
+    finally: LIVE.EVERY_S, STOPPING.stopping = real
+    said = [x for x in ev.text.split("\n\n") if x]
+    check("GET /runners.json?live=1: an event stream with one event for an unchanged snapshot (three looks), carrying the version the page was drawn with",
+          ev.headers["content-type"].startswith("text/event-stream") and len(said) == 1 and json.loads(said[0].removeprefix("data: "))["v"] == re.search(r'data-v="(\w+)"', h).group(1), (ev.status_code, ev.text[:300]))
     n = len(CALLS); r2 = c.get("/runners.json"); d = r2.json()
     settle()
     check("GET /runners.json: JSON, not cached, from the cached snapshot (no new GitHub call)", r2.status_code == 200 and r2.headers["content-type"].startswith("application/json")
           and r2.headers.get("cache-control") == "no-store" and len(CALLS) == n, (r2.status_code, len(CALLS), n))
-    check("…its shape: ts, stale, errors, a runner list with state, job and reason, and the table as html", set(d) == {"ts", "stale", "refreshing", "pending", "errors", "counts", "switch", "runners", "route", "vars", "recent", "html"} and len(d["runners"]) == 10
+    check("…its shape: ts, stale, errors, a runner list with state, job and reason, and the table as html", set(d) == {"ts", "stale", "refreshing", "pending", "errors", "counts", "switch", "runners", "route", "vars", "recent", "v", "html"} and len(d["runners"]) == 10
           and {x["state"] for x in d["runners"]} == {"idle", "running", "offline"} and d["html"].startswith('<p class="sub rasof"') and "<table" in d["html"], d.keys())
     run = next(x for x in d["runners"] if x["name"] == "box-a-salamander-2")
     check("…a running runner carries its job (repo, PR, elapsed seconds), an offline one its reason", run["job"]["pr"] == 17 and run["job"]["elapsed_s"] == 300
@@ -584,10 +598,16 @@ for exc, want in ((RunnersError("ssh exit 255"), "box not reachable (ssh exit 25
     check(f"unreachable: {want!r}", x["box-b-stackshot"]["reason"] == want and x["box-b-stackshot"]["kind"] == "unreachable", x["box-b-stackshot"])
 SSH_OUT["box-b"] = wsl("off")
 
-# 8g. the page's script: the poll pauses while the tab is hidden, loads at once on return, and says when it could not refresh
+# 8g. the page's script: no timer asks the server; an event stream (web/live.py) says when the table changed, closed while the tab is hidden
 fresh(); R.snapshot(); pg = R2.page_html(ui_render.Board(str(T / "store")), R.snapshot())
-check("the script polls every 30 s only while the tab is visible", "setInterval(function(){if(!document.hidden)load()},30000)" in pg, pg[-1200:])
-check("…and loads at once when the tab becomes visible again", "visibilitychange" in pg and "if(!document.hidden)load()" in pg)
+check("the script opens the runners stream and asks on no timer", "ssWatch('/runners.json?live=1'" in pg and ",30000)" not in pg.split("ssWatch('/runners.json")[1][:200] and "setTimeout(load" not in pg, pg[-2000:])
+check("…the stream is closed while the tab is hidden, opened again when it is shown, and reconnects with a doubling wait up to 60 s",
+      "if(document.hidden)shut();else now()" in pg and "wait=Math.min(wait*2,60000)" in pg)
+snap = R.snapshot(); v0 = R2.version(snap); k0 = R2.live_state(snap, CLOCK[0])[0]; CLOCK[0] += 3600
+check("…the table's version does not move with the clock alone, and the stream has nothing new to send", R2.version(snap) == v0 and R2.live_state(snap, CLOCK[0])[0] == k0, (v0, R2.version(snap)))
+moved = {**snap, "runners": [{**x, "state": "offline", "job": None, "reason": "offline", "kind": "fault"} for x in snap["runners"]]}
+check("…it moves when a runner's state does", R2.version(moved) != v0)
+check("…the ages carry the time they count from, for the page to count on", 'class="since" data-since="' in R2.table_html(snap))
 check("…a failed or non-JSON reply (an expired sign-in) marks the table stale and says so", "data-stale" in pg and "sign in again" in pg and "Not refreshed since " in pg and "indexOf('json')<0" in pg)
 check("…a stale table is drawn muted by an #rn-body[data-stale] rule (not the header chip, whose data-stale is a number of seconds)", "#rn-body[data-stale]{opacity:" in pg and 'id="rn-note"' in pg)
 
@@ -977,7 +997,7 @@ check("…the side panel: a card per machine with the org's runners as its one c
 # 10b. a busy org runner's job is found in whichever repo's runs hold it (salamander's runs first, then stackshot's)
 JOBS_SAVE = {k: list(v) for k, v in JOBS.items()}
 JOBS[22] = [{"id": 221, "status": "in_progress", "runner_name": "box-b-2", "started_at": iso(T0 - 70)}]
-world(owners={"salamander": ORG, "stackshot": ORG}, org={"example-org": FLEET}); snap = R.snapshot(); x = by(snap); html = R2.table_html(snap, T0)
+world(owners={"salamander": ORG, "stackshot": ORG}, org={"example-org": FLEET}); snap = R.snapshot(); x = by(snap); html = plain(R2.table_html(snap, T0))
 j = x["box-b-2"]["job"]
 check("a busy org runner: its job is found in stackshot's runs (PR 7), the job's repo named, linked with the run's own repository when it says so",
       j["pr"] == 7 and j["repo"] == "stackshot" and j["started"] == T0 - 70 and 'stackshot · PR 7</a></span><span class="rtail"> · 1m<' in html, j)
@@ -1461,7 +1481,7 @@ print(f"measured: a request with a stale snapshot and GitHub taking {SLOW_S} s a
 check("a stale snapshot, slow GitHub: the old path took the whole rebuild (3 calls or more at 0.4 s)", before_s >= 3 * SLOW_S and old["ts"] == T0 + 40, before_s)
 check("…serve() answers at once with the last snapshot, 40 s old, a rebuild running, and not 'stale' (a rebuild is on its way)", after_s < 0.15 and sv["ts"] == T0 and sv["age_s"] == 40
       and sv["refreshing"] is True and sv["stale"] is False and len(sv["runners"]) == 10, (after_s, sv.get("age_s"), sv.get("refreshing"), sv.get("stale")))
-h = R2.table_html(sv, CLOCK[0])
+h = plain(R2.table_html(sv, CLOCK[0]))
 check("…its page says how old it is and that it is refreshing, and has no 'not refreshed since' line", f"Updated {CLK}:00 {ABBR} · 40s ago · refreshing now</p>" in h and "not refreshed since" not in h, h[:200])
 check("…and in the JSON (refreshing, not pending)", R2.data(sv, CLOCK[0])["refreshing"] is True and R2.data(sv, CLOCK[0])["pending"] is False)
 check("…the rebuild lands in the background: the next answer is the new snapshot, not refreshing", settle() and view()["ts"] == T0 + 40 and view()["refreshing"] is False and lists_asked() == 2, (lists_asked(),))
@@ -1511,8 +1531,8 @@ try:
     check("a first open after idle (snapshot 100 s old): served at once, a refresh started, and NOT stale", sv["age_s"] == 100 and sv["refreshing"] is True and sv["stale"] is False and STARTED.is_set() and len(sv["runners"]) == 10, (sv.get("age_s"), sv.get("refreshing"), sv.get("stale")))
     check("…drawn at full strength: no data-stale on the body, no 'not refreshed since', and the JSON says stale false",
           all("data-stale" not in body_tag(t_) for t_ in pg.values()) and "not refreshed since" not in h and "refreshing now" in h and R2.data(sv, CLOCK[0])["stale"] is False, h[:200])
-    check("…the page tells its script a refresh is running, which asks again within 2 s instead of after its 30 s interval",
-          all('data-refreshing="1"' in body_tag(t_) and "if(box.hasAttribute('data-refreshing'))setTimeout(load,2000);" in t_ for t_ in pg.values()), [body_tag(t_) for t_ in pg.values()])
+    check("…the page's script learns of the rebuilt table from its stream, with no timer of its own",
+          all("ssWatch('/runners.json?live=1'" in t_ and "setTimeout(load" not in t_ for t_ in pg.values()), [body_tag(t_) for t_ in pg.values()])
 finally:
     GATE.set()
 settle()
@@ -1575,7 +1595,7 @@ with _page_files.whole(TestClient(server.mcp.http_app())) as c:
         settle()
     R._get = fake_get
     pages_ = [c.get(p).text for p in ("/runners", "/runners")]
-    check("the page's script asks again within seconds while a rebuild runs or nothing is read", all("d.refreshing||d.pending" in t_ and "setTimeout(load,3000)" in t_ for t_ in pages_))
+    check("a page drawn while a rebuild runs or before anything is read asks on no timer", all("setTimeout(load" not in t_ and "ssWatch(" in t_ for t_ in pages_))
     settle()
 
 # 13g. a busy runner's job: the gaps at the start and end of a job are named, the plain "not listed yet" text is left for a real mismatch
@@ -1724,7 +1744,7 @@ try:
     check("every list failed: the 10 runners of the last good snapshot stay, with its own time", len(snap["runners"]) == 10 and snap["ts"] == T0, (len(snap["runners"]), snap["ts"]))
     check("…only the error line is new, and it says how old the runners shown are", list(snap["errors"]) == ["all"] and "502" in snap["errors"]["all"] and "showing the runners read 40s ago" in snap["errors"]["all"], snap["errors"])
     h = R2.table_html(snap, CLOCK[0])
-    check("…the page draws the table and the error line", h.count('<b class="rname">') == 10 and "showing the runners read 40s ago" in h)
+    check("…the page draws the table and the error line, whose age counts on in the page", h.count('<b class="rname">') == 10 and f'showing the runners read <span class="since" data-since="{int(T0)}">40s</span> ago' in h)
     CALLS.clear(); CLOCK[0] = T0 + 45; view(); settle()
     check("…the next try waits cache_s as after any build: nothing asked 5 s later", CALLS == [], CALLS)
     R._get = fake_get; CLOCK[0] = T0 + 40 + 26; view(); settle()
@@ -1763,6 +1783,7 @@ try:
     x = at(0)
     check("14a: offline for 0 s with the switch on and nothing held: not a fault, it reads as restarting", (x["kind"], x["state"], x["disabled"]) == ("restarting", "offline", False), x)
     check("14a: …the reason says how long it has been offline", x["reason"] == "offline for 0s", x["reason"])
+    check("14a: …and the page counts that time on by itself", f'offline for <span class="since" data-since="{int(x["off_since"])}">' in R2.table_html(R.snapshot(), CLOCK[0]))
     snap = R.snapshot(); html = R2.table_html(snap, CLOCK[0])
     check("14a: …the page does not draw it red (no fault class, no warning sign) and the Offline card has none of it", '<li class="rn fault">' not in row(html, "box-b") and "⚠" not in row(html, "box-b"), row(html, "box-b"))
     li = re.search(r'<li class="rn (\w+)">(?:(?!</li>).)*box-b-stackshot</b> <span class="rst">(\w+)</span>', row(html, "box-b"), re.S)
@@ -2210,6 +2231,36 @@ try:
 finally:
     R._open = real_open19; R.RETRY_PAUSE_S = real_pause
     R._cfg.CFG["runners"].clear(); R._cfg.CFG["runners"].update(SAVED19); R._get = fake_get; fresh()
+
+
+# ---- the page's script over ten idle minutes, run in node with a clock of its own: the stream is opened once and nothing is asked
+import shutil
+IDLE = r"""const vm=require('vm'),fs=require('fs');const src=fs.readFileSync(0,'utf8');let now=0,seq=0,timers=[],opens=[],asked=[],es=null,seen={};
+const add=(f,ms,every)=>{timers.push({id:++seq,at:now+(ms||0),every,f});return seq},drop=id=>{timers=timers.filter(t=>t.id!==id)};
+const box={innerHTML:'',getAttribute:n=>({'data-ts':'1000','data-v':'a'}[n]||null),setAttribute(){},removeAttribute(){},hasAttribute:()=>false,querySelector:()=>null,querySelectorAll:()=>[]};
+const other={textContent:'',className:'',hidden:false};
+const document={hidden:false,getElementById:id=>id==='rn-body'?box:other,querySelector:()=>null,addEventListener:(n,f)=>{(seen[n]=seen[n]||[]).push(f)}};
+class ES{constructor(u){opens.push(u);es=this;this.on={};this.shut=false}addEventListener(n,f){this.on[n]=f}close(){this.shut=true}}
+const fetch=u=>{asked.push(u);return Promise.resolve({status:200,ok:true,headers:{get:()=>'application/json'},json:()=>Promise.resolve({ts:1000,v:'b',html:'',stale:false})})};
+const c={document,fetch,EventSource:ES,SST:k=>k,Date,Intl,Math,JSON,addEventListener(){},setTimeout:(f,ms)=>add(f,ms),clearTimeout:drop,setInterval:(f,ms)=>add(f,ms,ms),clearInterval:drop,AbortController,URLSearchParams,FormData:class{}};
+c.window=c;vm.runInNewContext(src,c);
+const say=v=>({data:JSON.stringify({v,ts:1000,now:Date.now()/1000,stale:false,asof:''})});
+function run(ms){const end=now+ms;for(;;){let t=timers.filter(t=>t.at<=end).sort((a,b)=>a.at-b.at)[0];if(!t)break;now=t.at;if(t.every)t.at+=t.every;else drop(t.id);t.f()}now=end}
+(async()=>{const out={};es.onmessage(say('a'));for(let i=0;i<24;i++){run(25000);es.on.ping(say('a'))}out.idle={opens:opens.length,asked:asked.length};
+es.onmessage(say('b'));await new Promise(r=>setImmediate(r));out.changed=asked.length;
+document.hidden=true;seen.visibilitychange.forEach(f=>f());run(600000);out.hidden={opens:opens.length,asked:asked.length,shut:es.shut};
+document.hidden=false;seen.visibilitychange.forEach(f=>f());out.shown=opens.length;
+const tick=()=>new Promise(r=>setImmediate(r)),n0=asked.length;es.onerror();await tick();out.lost=asked.length-n0;
+document.hidden=true;seen.visibilitychange.forEach(f=>f());document.hidden=false;seen.visibilitychange.forEach(f=>f());es.onerror();await tick();out.lost_again=asked.length-n0;console.log(JSON.stringify(out))})();"""
+if shutil.which("node"):
+    fresh(); R._get = fake_get; R.snapshot()
+    js = [j for j in re.findall(r"<script>(.*?)</script>", R2.page_html(BOARD13, view()), re.S) if "rn-body" in j and "ssWatch(" in j]
+    got = subprocess.run(["node", "-e", IDLE], input=js[0], capture_output=True, text=True, timeout=60)
+    out = json.loads(got.stdout or "{}")
+    check("an open tab, ten idle minutes: one stream opened and no request made", out.get("idle") == {"opens": 1, "asked": 0}, (out, got.stderr[-600:]))
+    check("…a changed table is fetched once", out.get("changed") == 1, out)
+    check("…a hidden tab closes the stream and asks nothing for ten minutes, and opens it once when shown", out.get("hidden") == {"opens": 1, "asked": 1, "shut": True} and out.get("shown") == 2, out)
+    check("…a connection lost again after the tab was shown is reported again", out.get("lost") == 1 and out.get("lost_again") == 2, out)
 
 
 print(("ok" if not fails else "FAILED") + f": runners scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""))

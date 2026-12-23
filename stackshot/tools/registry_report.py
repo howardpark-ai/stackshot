@@ -440,6 +440,11 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--sessions", help="read the sessions from this file (a copy of `sala sessions --json`) instead of calling sala")
     ap.add_argument("--roster-drift", action="store_true", help="print every place the project record and the pages' agent lines disagree about an agent (board roster, S1; read only, not part of the audit)")
     a = ap.parse_args(argv)
+    from stackshot.core import config as _cfg  # noqa: PLC0415
+    why = _cfg.record_host_refusal("python3 ~/stackshot/stackshot/tools/registry_report.py", argv)
+    if why:
+        print(f"registry-report: {why}", file=sys.stderr)
+        return 1
     if a.roster_drift:
         rows = roster_drift()
         if a.json:

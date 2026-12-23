@@ -76,6 +76,11 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--undo", metavar="FILE", help="put back the entries an undo file lists")
     ap.add_argument("--run-dir", default=str(DEFAULT_RUN), help="where --apply keeps its undo file (default %(default)s)")
     a = ap.parse_args(argv)
+    from stackshot.core import config as _cfg  # noqa: PLC0415
+    why = _cfg.record_host_refusal("python3 ~/stackshot/stackshot/tools/drop_renamed_pending.py", argv)
+    if why:
+        print(f"drop-renamed-pending: {why}", file=sys.stderr)
+        return 1
     from stackshot.projects import projects
     if a.undo:
         if a.name or a.apply:

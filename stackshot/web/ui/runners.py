@@ -5,6 +5,7 @@ The snapshot, the switch and the settings (snapshot, peek, switch_box, switch_bo
 markup, the style and the script are here."""
 from __future__ import annotations
 
+import hashlib
 import html as _html
 import json
 import re
@@ -13,7 +14,8 @@ from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.web import i18n as _i18n
-from stackshot.web.runners import LOST_WARN_S, ORG_MARK, ROUTER_VARS, SWITCH_ACTIONS, _columns, _machines, dur as _dur, _now, asof_html, conf, enabled, pending_html, switch_boxes, switch_enabled, unused
+from stackshot.web.runners import LOST_WARN_S, ORG_MARK, ROUTER_VARS, SWITCH_ACTIONS, _columns, _machines, dur as _dur, _now, asof_html, conf, enabled, pending_html, since, switch_boxes, switch_enabled, unused, with_since
+from stackshot.web import live as _live
 from stackshot.web.ui import explain as _xp
 
 # ----------------------------------------------------------------------------- the page
@@ -68,14 +70,14 @@ def _running(x: dict[str, Any], now: float) -> str:
         waited = now - float(j["gap"]) if j.get("gap") else 0.0
         if waited >= LOST_WARN_S:
             what = f'<span class="rlost">⚠ {what}</span>'
-            lost_tail = _i18n.t("runners.job_not_found_long", dur=_dur(waited))
+            lost_tail = with_since("runners.job_not_found_long", float(j["gap"]), now)
     tail = [lost_tail] if lost_tail else []
     if j.get("job"):      # the job's own name ("web-shard 7 of 8"): several shards of one run read as one run with several jobs
         tail.append(_e(j["job"]))
     if ph:                                                    # the job's start or end gap, told as such: GitHub's lists are seconds behind the runner
         tail.append(_i18n.t("runners.phase." + ph))
     if j.get("started"):
-        tail.append(_dur(now - j["started"]))
+        tail.append(since(j["started"], now))
     if not what:
         what = tail.pop(0)
     after = "".join(f" · {t}" for t in tail)
@@ -97,10 +99,10 @@ def _li(x: dict[str, Any], now: float, tag: str = "") -> str:
         tail = "" if x["reason"].startswith("disabled on ") or not x["reason"] else f'<span class="rwhy switch">{_e(x["reason"])}</span>'      # "disabled on <box>" says what the machine's row says already
     elif st == "offline":
         cls, word = ("fault", "offline") if x["kind"] == "fault" else ("idle", "restarting") if x["kind"] == "restarting" else ("offline", "offline")      # restarting: the idle dot and style, no red
-        why = x["reason"]
+        why = _e(x["reason"])
         if x["kind"] == "restarting" and x.get("off_since") is not None:      # the stored reason is English (one snapshot, every reader): this one is said in the request's language
-            why = _i18n.t("runners.offline_for", dur=_dur(now - x["off_since"]))
-        tail = f'<span class="rwhy {_e(x["kind"])}">{"⚠ " if x["kind"] == "fault" else ""}{_e(why)}</span>'
+            why = with_since("runners.offline_for", x["off_since"], now)
+        tail = f'<span class="rwhy {_e(x["kind"])}">{"⚠ " if x["kind"] == "fault" else ""}{why}</span>'
     else:
         cls, word, tail = "idle", "idle", ""
     tg = f' <span class="rtag">{_e(tag)}</span>' if tag else ""
@@ -236,8 +238,8 @@ def jobs_note(snap: dict[str, Any], now: float) -> str:
     reads = [float(x["job"]["read"]) for x in snap.get("runners") or [] if x.get("job") and x["job"].get("read")]
     if not reads:
         return ""
-    ago = _i18n.t("runners.ago", dur=_dur(now - min(reads)))
-    return f'<p class="sub rrecnote" role="status">{_e(_i18n.t("runners.jobs.late", ago=ago))}</p>'
+    line = _e(_i18n.t("runners.jobs.late", ago="\x01")).replace("\x01", with_since("runners.ago", min(reads), now))
+    return f'<p class="sub rrecnote" role="status">{line}</p>'
 
 
 def recent_note(snap: dict[str, Any], now: float) -> str:
@@ -279,7 +281,7 @@ def recent_html(snap: dict[str, Any], now: float | None = None) -> str:
 
 
 def table_html(snap: dict[str, Any], now: float | None = None, token: Any = None) -> str:
-    """Everything the page swaps every 30 s: the as-of line, the errors, the count cards, the machines' table. `token` (server.py) makes a box's form token; None draws no button.
+    """Everything the page swaps when it changes: the as-of line, the errors, the count cards, the machines' table. `token` (server.py) makes a box's form token; None draws no button.
     Escapes everything it draws."""
     now = _now() if now is None else now
     note = not_used_html(snap)
@@ -295,7 +297,8 @@ def table_html(snap: dict[str, Any], now: float | None = None, token: Any = None
         if key == "held":
             out.append(f'<p class="rhold rstale" role="status">{_e(_i18n.t("runners.held"))}</p>')
             continue
-        out.append(f'<p class="rerr" role="alert">{_e(msg) if key.startswith(("org:", "route:", "recent:")) else _i18n.t("runners.gh_error", msg=_e(msg))}</p>')
+        said = _HELD_AGE.sub(lambda m: since(snap["ts"], now), _e(msg))      # how old the runners shown are (runners.py _keep_last) counts on in the open page
+        out.append(f'<p class="rerr" role="alert">{said if key.startswith(("org:", "route:", "recent:")) else _i18n.t("runners.gh_error", msg=said)}</p>')
     out.append(jobs_note(snap, now))
     out.append(_cards(tally(snap)))
     out.append(route_html(snap, now) + vars_html(snap) + recent_html(snap, now))
@@ -322,7 +325,29 @@ def data(snap: dict[str, Any], now: float | None = None, token: Any = None) -> d
     rs = [{"name": x["name"], "repo": x["repo"], "box": x["box"], "state": x["state"], "reason": x["reason"], "kind": x["kind"], "disabled": bool(x.get("disabled")),
            "job": None if not x["job"] else {**x["job"], "elapsed_s": int(now - x["job"]["started"]) if x["job"]["started"] else None}} for x in snap["runners"]]
     sw = {b: ({"mode": s["mode"]} if s.get("ok") else {"mode": ""}) for b, s in (snap.get("switch") or {}).items()}
-    return {"ts": int(snap["ts"]), "stale": bool(snap.get("stale")), "refreshing": bool(snap.get("refreshing")), "pending": bool(snap.get("pending")), "errors": snap["errors"], "counts": tally(snap), "switch": sw, "runners": rs, "route": snap.get("route") or {}, "vars": snap.get("vars") or {}, "recent": snap.get("recent") or {}, **({"hosted": snap["hosted"]} if snap.get("hosted") else {}), "html": table_html(snap, now, token)}
+    return {"ts": int(snap["ts"]), "stale": bool(snap.get("stale")), "refreshing": bool(snap.get("refreshing")), "pending": bool(snap.get("pending")), "errors": snap["errors"], "counts": tally(snap), "switch": sw, "runners": rs, "route": snap.get("route") or {}, "vars": snap.get("vars") or {}, "recent": snap.get("recent") or {}, **({"hosted": snap["hosted"]} if snap.get("hosted") else {}), "v": version(snap), "html": table_html(snap, now, token)}
+
+
+# What moves on its own in the drawn table: the as-of line, a counted age, an age written into a stored reason or error line. The rest is what a change is told from.
+_HELD_AGE = re.compile(r"(?<=\(showing the runners read )[0-9hms ]+(?= ago\))")
+_MOVING = (re.compile(r'<p class="sub rasof"[^>]*>.*?</p>', re.S), re.compile(r'(?<=<span class="since" )data-since="\d+">[^<]*(?=</span>)'),
+           re.compile(r"(?<=offline for )[0-9hms ]+"), re.compile(r"(?<= read )[0-9hms ]+(?= ago)"))
+
+
+def version(snap: dict[str, Any]) -> str:
+    """A short name for what the table shows: the same while only the clock and the time of the read have moved."""
+    s = table_html(snap, snap.get("ts") or 0)
+    for rx in _MOVING:
+        s = rx.sub("", s)
+    return hashlib.sha256((s + ("!" if snap.get("stale") else "")).encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def live_state(snap: dict[str, Any], now: float | None = None) -> tuple[Any, dict[str, Any]]:
+    """What the page's stream compares and sends (web/live.py): the table's version and the as-of line of the read. `refreshing` is left out, a rebuild starting or ending is no change."""
+    now = _now() if now is None else now
+    d = {"v": version(snap), "ts": int(snap.get("ts") or 0), "stale": bool(snap.get("stale")), "now": int(now),
+         "asof": "" if snap.get("pending") or not enabled() else asof_html({**snap, "refreshing": False}, now)}
+    return (d["v"], d["ts"], d["stale"]), d
 
 
 _CSS = """
@@ -353,14 +378,19 @@ tr.isoff td{opacity:.6}#rn-body[data-stale]{opacity:.55}.rstale,.rstale-js{color
 .rtab tbody th{border-bottom:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}.mstate{margin:0}.rtab tbody th form.mact{margin:0 0 0 auto}
 .rvars,.rvars thead,.rvars tbody,.rvars tr,.rvars th,.rvars td{display:block}.rvars thead{display:none}.rvars tr{margin:0 0 8px}.rvars td{border-top:0;overflow-wrap:anywhere}.rvars td::before{content:attr(data-var);display:block;font-size:12px;font-weight:600;color:var(--mut)}}
 """
-_JS = """<script>(function(){var box=document.getElementById('rn-body'),note=document.getElementById('rn-note'),res=document.getElementById('rn-result'),TZ=%s,last=+box.getAttribute('data-ts')||0,busy=false,quick=0,gone=false,shown=null;
+_JS = """<script>""" + _live.WATCH_JS.replace("%", "%%") + """
+(function(){var box=document.getElementById('rn-body'),note=document.getElementById('rn-note'),res=document.getElementById('rn-result'),TZ=%s,last=+box.getAttribute('data-ts')||0,busy=false,gone=false,shown=null,V=box.getAttribute('data-v')||'',skew=(+box.getAttribute('data-now')||Date.now()/1000)-Date.now()/1000,W=null;
 function hm(t){try{return new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:TZ}).format(new Date(t*1000))}catch(e){return new Date(t*1000).toTimeString().slice(0,5)}}
 function bad(why){if(why==='login'||!last||Date.now()/1000-last>600)box.setAttribute('data-stale','1');else box.removeAttribute('data-stale');note.textContent=why==='login'?SST('js.runners.stale_login'):SST('js.runners.stale_since',{time:hm(last),tz:%s});note.className='rstale-js on'}
+function mark(d){last=d.ts;box.setAttribute('data-ts',d.ts);if(d.stale)box.setAttribute('data-stale','1');else box.removeAttribute('data-stale');note.className='rstale-js'}
+function dr(s){s=Math.max(0,Math.floor(s));if(s<60)return SST('js.runners.dur_s',{n:s});var m=Math.floor(s/60);return m<60?SST('js.runners.dur_m',{n:m}):SST('js.runners.dur_hm',{h:Math.floor(m/60),m:('0'+m%%60).slice(-2)})}
+function count(){var n=Date.now()/1000+skew;box.querySelectorAll('[data-since]').forEach(function(e){var s=n-e.getAttribute('data-since'),t=dr(s);if(e.textContent!==t)e.textContent=t;if(s>=5&&e.parentNode.className==='rago')e.parentNode.hidden=false})}
+function live(d){skew=d.now-Date.now()/1000;if(d.v!==V){load();return}var moved=d.ts!==last;mark(d);var p=box.querySelector('.rasof');if(moved&&p&&d.asof){var x=document.createElement('div');x.innerHTML=d.asof;p.parentNode.replaceChild(x.firstChild,p);count()}}
 function load(){if(busy||gone)return;busy=true;var ac=window.AbortController?new AbortController():null,tm=setTimeout(function(){if(ac)ac.abort();busy=false},15000);
 fetch('@RUNNERS_JSON@',{cache:'no-store',credentials:'same-origin',headers:{'Accept':'application/json'},signal:ac?ac.signal:undefined})
 .then(function(r){if(r.status===401)throw 'login';if(!r.ok)throw 'http';if((r.headers.get('content-type')||'').indexOf('json')<0)throw 'login';return r.json()})
-.then(function(d){if(d.html!==shown){var y=window.scrollY;box.innerHTML=d.html;shown=d.html;if(window.scrollY!==y)window.scrollTo(0,y)}last=d.ts;box.setAttribute('data-ts',d.ts);if(d.stale)box.setAttribute('data-stale','1');else box.removeAttribute('data-stale');note.className='rstale-js';if(d.refreshing||d.pending){if(quick++<10)setTimeout(load,3000)}else quick=0})
-.catch(function(e){if(e==='login')gone=true;bad(e==='login'?'login':'net')}).then(function(){clearTimeout(tm);busy=false})}
+.then(function(d){if(d.html!==shown){var y=window.scrollY;box.innerHTML=d.html;shown=d.html;if(window.scrollY!==y)window.scrollTo(0,y)}V=d.v;mark(d);count()})
+.catch(function(e){if(e==='login'){gone=true;if(W)W.stop()}bad(e==='login'?'login':'net')}).then(function(){clearTimeout(tm);busy=false})}
 function show(t,ok){res.textContent=t;res.className=t?(ok?'ok':'err'):''}
 document.addEventListener('submit',function(e){var f=e.target;if(!f.classList||!f.classList.contains('mact'))return;e.preventDefault();
 var b=f.querySelector('button'),was=b.textContent,off=f.elements['act'].value==='off',ac=window.AbortController?new AbortController():null,tm=setTimeout(function(){if(ac)ac.abort()},150000);
@@ -368,9 +398,9 @@ b.disabled=true;b.textContent=SST(off?'js.runners.disabling':'js.runners.enablin
 fetch(f.getAttribute('action'),{method:'POST',credentials:'same-origin',headers:{'Accept':'application/json','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(new FormData(f)).toString(),signal:ac?ac.signal:undefined})
 .then(function(r){return r.text().then(function(t){var d=null;try{d=JSON.parse(t)}catch(x){}return {ok:!!(r.ok&&d&&d.ok),text:d&&d.text?d.text:(t||SST('js.runners.failed',{status:r.status}))}})})
 .catch(function(){return {ok:false,text:SST('js.runners.no_answer')}})
-.then(function(o){clearTimeout(tm);show(o.text,o.ok);b.disabled=false;b.textContent=was;busy=false;load();setTimeout(load,10000)})});
-if(box.hasAttribute('data-refreshing'))setTimeout(load,2000);
-setInterval(function(){if(!document.hidden)load()},30000);document.addEventListener('visibilitychange',function(){if(!document.hidden)load()})})();</script>"""
+.then(function(o){clearTimeout(tm);show(o.text,o.ok);b.disabled=false;b.textContent=was;busy=false;load()})});
+W=ssWatch('@LIVE@',live,function(){load()});count();
+setInterval(function(){if(!document.hidden)count()},1000);document.addEventListener('visibilitychange',function(){if(!document.hidden)count()})})();</script>"""
 
 
 def page_html(board: Any, snap: dict[str, Any], token: Any = None) -> str:
@@ -381,7 +411,7 @@ def page_html(board: Any, snap: dict[str, Any], token: Any = None) -> str:
     title = _e(_i18n.t("runners.title", site="\x01")).replace("\x01", board.account_site())      # the site slot is filled after the escape: account_site is escaped already
     heading = f'<h1>{_e(_i18n.t("runners.heading"))}</h1>'
     if not not_used_html(snap):      # a board with no runners has the one line of the body and nothing to explain
-        about = _i18n.t("runners.sub", org=_org_phrase(snap)) + " " + _i18n.t("runners.checks")
+        about = _i18n.t("runners.sub", org=_org_phrase(snap)) + " " + _i18n.t("runners.live")
         heading = _xp.head(heading, _xp.explain("runners", about, _i18n.t("runners.heading")))
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
             f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{title}</title>'
@@ -389,8 +419,8 @@ def page_html(board: Any, snap: dict[str, Any], token: Any = None) -> str:
             + R._THEME_HEAD + R._FOLD_HEAD + R._APP_HEAD + f'<style>{board._css()}{_CSS}{_hosted_css()}</style></head>{R._PANEL_BODY}<div id="layout"><main id="top">{board.account_header()}'
             f'{heading}'
             f'<p id="rn-note" class="rstale-js" role="status"></p><p id="rn-result" role="status" aria-live="polite"></p>'
-            f'<div id="rn-body" data-ts="{int(snap["ts"])}"{" data-stale=\"1\"" if snap.get("stale") else ""}{" data-refreshing=\"1\"" if snap.get("refreshing") or snap.get("pending") else ""}>{table_html(snap, token=token)}</div></main>' + board.panel_tail()
-            + _JS.replace("@RUNNERS_JSON@", R._at("/runners.json")) % (json.dumps(str(_cfg.get("instance", "timezone") or "UTC")), json.dumps(_cfg.tz_abbr())) + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + '</body></html>')
+            f'<div id="rn-body" data-v="{version(snap)}" data-now="{int(_now())}" data-ts="{int(snap["ts"])}"{" data-stale=\"1\"" if snap.get("stale") else ""}>{table_html(snap, token=token)}</div></main>' + board.panel_tail()
+            + _JS.replace("@RUNNERS_JSON@", R._at("/runners.json")).replace("@LIVE@", R._at("/runners.json?live=1")) % (json.dumps(str(_cfg.get("instance", "timezone") or "UTC")), json.dumps(_cfg.tz_abbr())) + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + '</body></html>')
 
 
 def _hosted_css() -> str:

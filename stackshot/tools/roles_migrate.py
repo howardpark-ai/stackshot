@@ -99,6 +99,11 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--apply", action="store_true", help="write the roles the table shows")
     ap.add_argument("--json", default="", metavar="FILE", help="write the rows and the unsettled projects to this file")
     a = ap.parse_args(argv)
+    from stackshot.core import config as _cfg  # noqa: PLC0415
+    why = _cfg.record_host_refusal("python3 ~/stackshot/stackshot/tools/roles_migrate.py", argv)
+    if why:
+        print(f"roles-migrate: {why}", file=_sys.stderr)
+        return 1
     from stackshot.anchors import anchors as _anc
     ents, reg = pr.entries(), _anc.registry()
     rows, unsettled = plan(ents, reg, _anc.builder_of)
