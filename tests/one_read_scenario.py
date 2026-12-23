@@ -1,0 +1,79 @@
+"""Scenario test: a board draw reads what no row changes once, and the next draw sees what another process wrote. Fixture data in a temporary directory, no server, no network.
+
+    tests/run-suite one_read        → exit 0 / 1"""
+import builtins, io, json, os, re, subprocess, sys, pathlib, logging, time
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+import _scratch, _instance
+tmp = _scratch.mkdtemp(prefix="oneread-"); T = pathlib.Path(tmp)
+toml = _instance.apply(_instance.base_toml())
+toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
+for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
+    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+for d in ("store/a", "fleet/a", "state", "brain/projects"): (T / d).mkdir(parents=True)
+SID = "00000000-0000-4000-8000-000000000101"
+SESSIONS = T / "fleet/a/sessions.json"
+SESSIONS.write_text(json.dumps({SID: {"name": "site-builder", "machine": "a", "seen": time.time()}}))
+(T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox"}))
+(T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/anchors.json").write_text("{}")
+(T / "brain/projects/alpha.md").write_text("---\ntype: project\ntitle: Alpha\nstatus: active\n---\n\n# x\n", encoding="utf-8")
+
+
+def item(n, subject):
+    now = time.time()
+    (T / f"store/a/{n}.json").write_text(json.dumps({"id": str(n), "subject": subject, "description": "- a fact", "status": "open", "updated": now, "created": now,
+                                                     "metadata": {"project": "projects/alpha", "next": "site-builder: ship it", "owner": SID}}))
+
+
+sys.path.insert(0, STACK); logging.disable(logging.INFO)
+from stackshot.web.ui import render as ui_render
+from stackshot.model import actor_names as _actors
+
+fails = []; ran = []
+
+
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
+
+
+def draw():
+    """(the home page, the times sessions.json was opened for it)."""
+    board, opened, real = ui_render.Board(str(T / "store")), [], io.open
+
+    def spy(file, *a, **k):
+        if str(file) == str(SESSIONS): opened.append(file)
+        return real(file, *a, **k)
+
+    builtins.open = io.open = spy
+    try: page = board.html()
+    finally: builtins.open = io.open = real
+    return page, len(opened)
+
+
+for n in range(1, 4): item(n, f"goal number {n}")
+_page, few = draw()
+for n in range(4, 41): item(n, f"goal number {n}")
+page, many = draw()
+check("a draw of 40 rows opens sessions.json no more often than a draw of 3", many <= few, (few, many))
+check("the rows are drawn", "goal number 40" in page)
+check("the session named in the fleet view is an agent", _actors.is_agent("site-builder"))
+check("a name nobody has is not", not _actors.is_agent("late-joiner"))
+
+# another process renames the session and files an item
+subprocess.run([sys.executable, "-c", """
+import json, pathlib, sys, time
+t = pathlib.Path(sys.argv[1]); now = time.time()
+p = t / "fleet/a/sessions.json"; d = json.loads(p.read_text())
+for v in d.values(): v["name"] = "late-joiner"
+p.write_text(json.dumps(d))
+(t / "store/a/41.json").write_text(json.dumps({"id": "41", "subject": "goal filed elsewhere", "status": "open", "updated": now, "created": now, "metadata": {"project": "projects/alpha"}}))
+""", tmp], check=True)
+page, _n = draw()
+check("the next draw shows an item another process wrote", "goal filed elsewhere" in page)
+check("the next read knows the new session name", _actors.is_agent("late-joiner"))
+
+print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+sys.exit(1 if fails else 0)

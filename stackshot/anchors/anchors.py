@@ -973,7 +973,7 @@ def pilot_root(project: str, roots: list[str] | None = None) -> str:
 def marked_for(root: str, reg: dict[str, dict[str, Any]]) -> str:
     """The agent the project at pilot root `root` marks as its keeper, "" with no mark: the mark of the page whose agents serve the root (the root itself, or, for a root that lists no agent of its
     own, the hub page its `hub:` line names when that lists agents: router_live.agent_root's rule). notice_name, stand_in and page_keeper all read the mark here. A mark on the board's front agent
-    reads as its back session while `[front] back` is set (past_door): the mark says who hears of the page, and that front agent is told nothing."""
+    reads as its back session while the board's `back` field is set (past_door): the mark says who hears of the page, and that front agent is told nothing."""
     page = reg.get(root) or {}
     if page.get("agents"):
         return past_door(_kp.marked(root, reg), reg)
@@ -1333,7 +1333,7 @@ def past_door(agent: str, reg: dict[str, dict[str, Any]] | None = None) -> str:
 
 
 def fallback_main(project: str, reg: dict[str, dict[str, Any]] | None = None, roots: list[str] | None = None) -> str:
-    """The session a project's notices fall to when its page names none: its -main agent (own_main), or that agent's back session when it is the board's front agent and `[front] back` is set (past_door). "" when none can be named.
+    """The session a project's notices fall to when its page names none: its -main agent (own_main), or that agent's back session when it is the board's front agent and the board's `back` field is set (past_door). "" when none can be named.
     `roots`: as in general_main."""
     return past_door(own_main(project, reg, roots), reg)
 
@@ -1384,7 +1384,7 @@ def chore_main(project: str, reg: dict[str, dict[str, Any]] | None = None, roots
 def sole_front(reg: dict[str, dict[str, Any]] | None = None) -> str:
     """The board's one front agent (front_value: `[front] agent`, else the front the board's record stores): the one front agent that stands for a project whose page, top-level page and hub (front_pages) list no front agent of their own: a question or a script's item is filed under it, it is the contact of such a
     project's items, it can be named as one, and it ends the fallback chain of fallback_main. An agent's name or a page key (as general_<scope>); it counts while the board's record names it as the front or some page lists it as a front
-    agent (a lookup handed a copy of the registry keeps the page answer), and, with `[front] back` set, an agent of another board that the session registry knows (_door_front_elsewhere). "" when the key is not set or names none: nothing changes for the instance."""
+    agent (a lookup handed a copy of the registry keeps the page answer), and, with the board's `back` field set, an agent of another board that the session registry knows (_door_front_elsewhere). "" when the key is not set or names none: nothing changes for the instance."""
     value = front_value()
     if not value:
         return ""
@@ -1397,9 +1397,10 @@ def sole_front(reg: dict[str, dict[str, Any]] | None = None) -> str:
 
 
 def _door_front_elsewhere(name: str) -> str:
-    """`name`, the `[front] agent` setting that no page and no roster entry resolves, when `[front] back` is set (the door then guards the name as it stands), the session registry knows it as a session that is not retired, and
+    """`name`, the `[front] agent` setting that no page and no roster entry resolves, when the board's `back` field is set (the door then guards the name as it stands), the session registry knows it as a session that is not retired, and
     it is no agent of this board (no entry, or another board's) and no surface agent; else "". An agent of another board works as the front this way; a misspelled or gone name, and a background agent of this board, do not."""
-    if not str(_cfg.get("front", "back") or "").strip() or not _sr.resolve(name) or _sr.retired(name):
+    from stackshot.core import board_fields as _bf
+    if not _bf.get(_bf.BACK) or not _sr.resolve(name) or _sr.retired(name):
         return ""
     try:
         ros = _roster()

@@ -296,13 +296,16 @@ class LookupMixin:
         if not k or k not in self.proj: return ""
         c = self.__dict__.setdefault("_lscope", {})
         if k not in c:
-            if "_lscope_id" not in self.__dict__:
-                try: ids = _prj.ids_by_key()
-                except ValueError: ids = {}                    # a damaged id file: the registry's own copy of the id answers
-                self.__dict__["_lscope_id"] = (ids, _prj.marks())
-            ids, mk = self.__dict__["_lscope_id"]
+            ids, mk = self.id_marks()
             c[k] = _prj.label_scope(k, self.proj.get(k) or {}, self.proj, ids, mk)
         return c[k]
+    def id_marks(self):
+        """(key → id, the marks) of the id file, read once for the draw; {} for the ids of a damaged file, where the registry's own copy of the id answers."""
+        if "_lscope_id" not in self.__dict__:
+            try: ids = _prj.ids_by_key()
+            except ValueError: ids = {}
+            self.__dict__["_lscope_id"] = (ids, _prj.marks())
+        return self.__dict__["_lscope_id"]
     def proj_mirror(self, k):
         return (self.proj.get(k) or {}).get("mirror") or ""
     def proj_scope(self, k):

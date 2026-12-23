@@ -79,7 +79,7 @@ def table(rows: list[dict[str, str]]) -> list[str]:
 def apply(rows: list[dict[str, str]], write: Callable[..., Any] | None = None) -> list[str]:
     """Write every row's role through the record's own verb; → the problems (one line each), [] when all were written."""
     from stackshot.service import front_turn
-    front_turn.install_door()   # agent_role refuses the front agent a lead or builder role while [front] back is set, whoever the writer is
+    front_turn.install_door()   # agent_role refuses the front agent a lead or builder role while the board's `back` field is set, whoever the writer is
     if write is None:
         from stackshot.projects import project_verbs as pv
         write = pv.agent_role

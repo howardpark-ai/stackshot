@@ -106,4 +106,6 @@ Translates open items, then closed ones, then the earlier versions the store's g
 
 ## An open decision is read whole or not translated
 
-The translator stores one string at a time, so for a while an open decision has its ask in Korean and its options not. While any string the panel shows (subject, ask, step, brief, option labels and lines) has no Korean stored, every Korean read of that item (page, side panel, client read, lists) gives the item in English, whole (`translate.held`). A finished step of a decision and the decided row read as the step plus `picked: <option label>`, the label taken from the item's own options, never put into Korean on its own.
+The translator stores one string at a time, so for a while an open decision has its ask in Korean and its options not. While any string the panel shows (subject, ask, step, brief, option labels and lines, reference links' labels) has no Korean stored, every Korean read of that item (page, side panel, client read, lists) gives the item in English, whole (`translate.held`). A finished step of a decision and the decided row read as the step plus `picked: <option label>`, the label taken from the item's own options, never put into Korean on its own.
+
+After each start the thread also queues every open item with a reference link label that has no Korean stored, however old the item, under the same daily cap. It sends whatever else of that item is missing too.

@@ -34,6 +34,7 @@ from stackshot.web.search import (KINDS, LIMIT, MAX_Q, MIN_CHARS, REQUEST_ITEMS,
 from stackshot.web.ui import under
 from stackshot.web.ui import kit as _ui
 from stackshot.web.ui import item_words as _words
+from stackshot.web.ui.render_state import one_read
 
 PAGE = 25                  # rows shown first, and added by each "Show more"
 CAP = 200                  # rows a search shows at most (the rest is said, not drawn)
@@ -278,6 +279,7 @@ def newest_first(h: dict[str, Any]) -> tuple[float, int, str, str]:
     return (-h["t"], KINDS.index(h["kind"]), h["key"], h["sub"])
 
 
+@one_read()
 def results_html(board: Any, q: str, opts: Any = None, chips: str = "") -> str:
     """The results page for `q` (drawn as the fleet tool's search page): the board's chrome, the query box and the When, Kind and State filters,
     the summary line, one newest-first list of rows and "Show 25 more". `opts` is the request's query parameters (see Filters). Escapes everything it draws."""

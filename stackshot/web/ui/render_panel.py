@@ -11,7 +11,7 @@ from stackshot.web import all_boards_view as _abv, i18n as _i18n, plan_steps as 
 from stackshot.web.ui import attach as _attach, groups as _grp, open_items as _open, search as _search, kit as _ui, explain as _xp, under
 from stackshot.core import config as _cfg, datewords as _datewords
 from stackshot.core import front_pick as _fp
-from stackshot.web.ui.render_state import _fact_time, machine_alerts, n_apart, proj_key, receiver_state, receiver_type
+from stackshot.web.ui.render_state import _fact_time, machine_alerts, n_apart, one_read, proj_key, receiver_state, receiver_type
 from stackshot.github import ghsync as _gh
 from stackshot.service import machines_panel as _mpanel
 from stackshot.projects import pages as _pgs, projects as _prj
@@ -67,6 +67,7 @@ class PanelMixin:
         li = "".join(f'<li>{self.md_line(txt)}' + "".join(" " + self.plan_state(r) for r in refs_ if self.plan_state(r)) + '</li>' for txt, refs_ in steps)
         return len(steps), f'<ol class="plan">{li}</ol>'
 
+    @one_read()
     def routing_html(self, k, chips: str = "") -> str:
         """The project's details page behind a row's watch light: its items, its sessions, its anchors, then every notice
         delivered for it, newest first — time, source, gist, whom it was for, the ruling and reason. Titled by the
@@ -118,6 +119,7 @@ class PanelMixin:
                 + fold("notices", _t("routing.sec_notices"), len(notes), f'<div class="rwrap"><table class="rlog"><thead><tr><th>{_t("routing.th_when", tz=_cfg.tz_abbr())}</th><th>{_t("routing.th_source")}</th><th>{_t("routing.th_what")}</th><th>{_t("routing.th_for")}</th><th>{_t("routing.th_ruling")}</th><th>{_t("routing.th_reason")}</th></tr></thead><tbody>{rows}</tbody></table></div>' if rows else f'<p class="empty">{_t("routing.nothing")}</p>', open_=False)
                 + (f'<script>(function(){{{_LACT_JS}}})();</script>' if 'data-at="' in items_body else '') + '</main>' + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _COPY_JS + _CARDS_JS + _attach.bundle() + f'<script>{_HOME_JS}</script>' + _ANSWER_JS + _SENDKEY_JS + _BFCACHE_JS + '</body></html>')
 
+    @one_read()
     def projects_html(self, chips: str = "") -> str:
         """The Projects page (GET /projects, behind the board's sign-in): the list of projects and their running agents (projects_table). A project's items and watch are on its own page."""
         e = esc
@@ -129,10 +131,12 @@ class PanelMixin:
                 f'{_xp.head("<h1>" + _t("projects.title") + "</h1>", _xp.explain("projects", _t("projects.note"), _t("projects.title")))}<section id="by-project">{self.projects_table()}</section></main>'
                 + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _BFCACHE_JS + '</body></html>')
 
+    @one_read()
     def open_counts(self) -> dict:
         """The Open items page's counts, and the feed's: {mine, active, release, waiting, total}, from home_lists, the lists the home page and its count cards draw (ui/open_items.py)."""
         return _open.counts(self.home_lists())
 
+    @one_read()
     def open_html(self, asked: str = "", chips: str = "") -> str:
         """The Open items page (GET /open, behind the board's sign-in, drawn on request): the home page's four lists as four tabs, each a link with its count (`?state=mine|active|release|waiting`, the board's address kept in the shell).
         `asked` is the address's `state`; none, or a word that is none of the four, draws the default tab (open_items.default: Your move when it holds anything, else In progress). The lists are home_lists and the rows are the
@@ -158,6 +162,7 @@ class PanelMixin:
                 + f'<script>(function(){{{_TICK_JS}\n{_LACT_JS if "data-at=" in body else ""}}})();</script></main>' + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _COPY_JS + _CARDS_JS + _attach.bundle()
                 + f'<script>{_HOME_JS}</script>' + _ANSWER_JS + _SENDKEY_JS + _BFCACHE_JS + '</body></html>')
 
+    @one_read()
     def audits_html(self, runner=None) -> str:
         """The Audits page (GET /audits, behind the board's sign-in, drawn on request): the three paces the audits run at, the audit groups (each a fold of its audits with their pace and mode, the number
         of audits and the findings of the last 24 hours), the latest findings, and the recent runs, with an Audit now button at the top (the same button as the side panel card's: _AUDIT_JS drives both, and both post
@@ -261,6 +266,7 @@ class PanelMixin:
                 f'{runs_head}{runs}{red_head}{red_html}{note}</main>'
                 + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _BFCACHE_JS + '</body></html>')
 
+    @one_read()
     def page_header(self, q: str = "", counts: str | None = None, h1: bool = False, conn: str = "", rstamp: str | None = None, search_page: bool = False, chips: str = "", board_tag: str = "", board_named: bool = False, chips_css: bool = True, account: bool = False) -> str:
         """The header every page of the board starts with, the home page's own: the theme and summary-panel buttons, the site title (a link to "/") with the rendered line beside it (_rendered_line), the five count cards (home_counts) and the search box (taken out again for a person who has the app's search, app.py `_search_box`).
         Home passes its parts in (`counts`: the live block it swaps in place; `h1`: the title is its h1; `conn`: the connection notice; `rstamp`: the rendered line's stamp, "" for the shell fingerprint); every
