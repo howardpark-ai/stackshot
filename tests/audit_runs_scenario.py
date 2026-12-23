@@ -25,7 +25,7 @@ GET /audit/status (405 for any other method on /audit/now, the board's sign-in i
     tests/run-suite audit_runs        → exit 0 / 1"""
     import datetime as dt, json, os, re, subprocess, sys, pathlib, tempfile, logging, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="audittest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -429,7 +429,7 @@ store, no network, no model call, no message really sent. The timelines run the 
     tests/run-suite audit_runs       -> exit 0 / 1"""
     import io, json, os, re, sys, pathlib, time, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="busytell-"); T = pathlib.Path(tmp)
     toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -460,6 +460,7 @@ store, no network, no model call, no message really sent. The timelines run the 
     pages = {"projects/alpha": ("home-stew", ALPHA), "projects/beta": ("beta-main", BETA), "projects/gamma": ("gamma-main", GAMMA), "projects/delta": ("delta-main", DELTA)}
     (T / "store/projects.json").write_text(json.dumps({"pages": {k: {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": s, "status": "active", "board": [], "board_open": 0,
                                                                       "agents": ag, "back_agents": {n: m for n, m in ag.items() if not n.endswith("-main")}} for k, (s, ag) in pages.items()}}))
+    _stored_roles.backfill(T / "store")
     for k, (s, ag) in pages.items():
         back = "".join(f"    {n}: {m}\n" for n, m in ag.items() if not n.endswith("-main")); front = "".join(f"  {n}: {m}\n" for n, m in ag.items() if n.endswith("-main"))
         (T / f"brain/{k}.md").parent.mkdir(parents=True, exist_ok=True)
@@ -1121,7 +1122,7 @@ the live item shows it.
     tests/run-suite audit_runs        → exit 0 / 1"""
     import json, os, pathlib, re, sys, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="auditrecheck-"); T = pathlib.Path(tmp)
     sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
 

@@ -24,7 +24,7 @@ An item's group (work, home, ops: the scope of the board row its page rolls up t
     tests/run-suite title_forms        -> exit 0 / 1"""
     import contextlib, json, logging, os, pathlib, re, sys, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="titlegroup-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -52,6 +52,7 @@ An item's group (work, home, ops: the scope of the board row its page rolls up t
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
 
     from stackshot.projects import pages as p
+    _stored_roles.follow(p, T / "store", T / "brain")
     p.cmd_registry(quiet=True)
     from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route
     from stackshot.service import update as _update_svc
@@ -368,7 +369,7 @@ tools/restore_cut_titles.py), and the write gate's text. Fixture data, the tools
     tests/run-suite title_forms        -> exit 0 / 1"""
     import json, logging, os, pathlib, re, stat, subprocess, sys, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="titleshorttest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -394,6 +395,7 @@ tools/restore_cut_titles.py), and the write gate's text. Fixture data, the tools
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
 
     from stackshot.projects import pages as p
+    _stored_roles.follow(p, T / "store", T / "brain")
     p.cmd_registry(quiet=True)
     from stackshot.web import server  # noqa: F401
     from stackshot.web import publish as _web_publish, page_debts as _web_page_debts

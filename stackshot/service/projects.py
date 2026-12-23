@@ -81,8 +81,8 @@ def _project_agent_locked(machine: str, body: dict[str, Any], pages: dict | None
     heartbeat to a name that is the keeper or a listed front agent (a cloud session whose own cse_ id is the keeper or the listed name
     matches as it is). The token proves the machine and the id is the session's own word: that is as far as the client API can tell
     who asks. The record is the authority: the agent is written to the project's agents map in <store>/project-record.json
-    (project_verbs.agent_add; a project with no entry yet gets one from its page first, its pending agents folded in), and the page's `agents:` block is
-    written from the record (the mirror, after _PROJECT_LOCK is released). No line is left owing, so the reply carries `page_owed` false and an empty `page_yaml`,
+    (project_verbs.agent_add; a project with no entry yet gets one from its page first, its pending agents folded in), and no page's `agents:` block is
+    read or written. No line is left owing, so the reply carries `page_owed` false and an empty `page_yaml`,
     and a `mirror` {state, key, note}. A page edit to a listed agent is not read; the next mirror write restores the page. A name already listed with the same side
     and mandate changes nothing; with another it is a 409 (retire or rename it first).
     The agents map lives on a hub page, so a sub-page, or a page with a `hub:` line, is refused with the page to use.
@@ -154,8 +154,8 @@ def _project_agent_locked(machine: str, body: dict[str, Any], pages: dict | None
 
 def _project_agent_mandate(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     """`client.py post project-agent-mandate <project> <name> --mandate "…" [--sender <session id>]`: change the mandate line of an agent already on the project's agents map (the record,
-    project_verbs.agent_mandate), then the page's `agents:` block is written from it (the mirror, after _PROJECT_LOCK is released), so a later mirror write keeps the new line: the record is the
-    authority and a page edit to the line is not read. Who: the agent marked as the project's keeper and its front agents, as `post project-agent` (`sender` is the asking session's id, never a name; no label
+    project_verbs.agent_mandate), and no page's `agents:` block is read or written: the record is the
+    authority. Who: the agent marked as the project's keeper and its front agents, as `post project-agent` (`sender` is the asking session's id, never a name; no label
     path: the New session form lists agents, it does not rewrite their lines). The agent keeps its side (front or background), its place in the map and who listed it.
     Answers: 200 {project, key, agent: {name: {front, role, mandate_line}}, previous, mirror, note} (the same line again: 200, "nothing changed") · 400 a missing field, a bad name, a backslash in the line, an empty
     or over-long mandate, a control character or a backslash in it, an ambiguous slug, a page that is not a hub · 403 a name as sender, or a session that is neither the keeper mark's agent nor a front agent · 404 unknown
@@ -191,17 +191,17 @@ _RENAMING: set[str] = set()     # page keys a `post project-agent-rename` is wor
 
 def _project_agent_rename_checks(machine: str, body: dict[str, Any]) -> Any:   # -> (status, JSON) to answer, or (rec, old, new, prefixes, reg) to go on with
     """`client.py post project-agent-rename <project> <OLD> <NEW> [--sender <label>]`: rename an agent's entry in the `agents:` map of the project's
-    record, in place (project_verbs.agent_rename), and the page's block follows from it. A session's own rename is the fleet tool's; this keeps the project in step with it.
+    record, in place (project_verbs.agent_rename); no page's `agents:` block is read or written. A session's own rename is the fleet tool's; this keeps the project in step with it.
     Who: the New session form's caller only (a live pass of an approved key whose label covers `sender`), else 403.
     The record is changed first, atomically (the entry's place in the map, front or `background:` and the mandate stay as they are; a pending entry of the old name is
-    dropped), then the page's mirror lines are written from it: the page is read from the page store with its revision and put back with that revision (a
+    dropped), then the page's mirror lines (`display-name:` and `status:`) are written from it: the page is read from the page store with its revision and put back with that revision (a
     stale one is refused and read again), then read back. A mirror that cannot be written is told in the answer; the record is right already and the next
     change to the project writes the page again.
     Answers: 200 {result: "renamed", ...} · 200 {result: "already renamed", note: "already renamed"} when OLD is no longer listed and NEW is (a
     retry after a lost reply: there is no stored OLD to compare, so that is taken as done) · 409 "<NEW> is already listed on <page>" while OLD is
     still listed too · 404 "<OLD> is not listed on <page>" · 409 for a NEW that belongs to another project (as project-agent) or is registered here
     as a pending agent whose page line is owed · 400 a bad body or name, a sub-page (or a page with a `hub:` line) whose own record entry lists neither OLD nor NEW, OLD and NEW the same name · 403 not the form · 404 unknown
-    project · 422 the page's agents block is in a shape that cannot be edited in place · 502 gbrain did not give the page, refused the write or
+    project · 502 gbrain did not give the page, refused the write or
     the read back does not show it · 409 "a rename of <page> is in progress; try again" while another rename of the same page is inside gbrain. Every refusal
     changes nothing. Pending agents and other agents are never touched; no session is renamed.
     `check_only: true` in the body (a JSON bool, else 400) runs all of the above and writes nothing: 200 {ok: true, checked: true, renamed: false}, or the same refusal."""
@@ -512,16 +512,16 @@ _clients.ON_RENAME.append(follow_session_rename)
 
 def _project_agent_retire(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     """`client.py post project-agent-retire <project> <name> [--sender <label>]`: sala retired a session, so stackshot takes the agent off its project:
-    its line is removed from the project's agents map in the record (a pending entry of the name goes with it), and the page's `agents:` block follows from the record, with a timeline line on the page.
-    Who: the New session form's caller only, as `post project-agent-rename` (a live pass of an approved key whose label covers `sender`), else 403. Like the rename, the record is changed first and the page's block is written from it (put at the revision it was read at, never forced, read
-    back); then the timeline line is added (page_debt's page store: gbrain's `add_timeline_entry`, dated today in the instance timezone, source "stackshot").
+    its line is removed from the project's agents map in the record (a pending entry of the name goes with it), with a timeline line on the page.
+    Who: the New session form's caller only, as `post project-agent-rename` (a live pass of an approved key whose label covers `sender`), else 403. Like the rename, the record is changed (no page's `agents:` block is read or written),
+    then the timeline line is added (page_debt's page store: gbrain's `add_timeline_entry`, dated today in the instance timezone, source "stackshot").
     A refused put (a revision that moved on) is read again and tried again; a page that still cannot be written is told in the answer, the record being right. The quick checks and the key in _RENAMING are under _PROJECT_LOCK; the gbrain calls run
     outside it, so a slow gbrain stalls nobody else, and a second retire or rename of the same page meanwhile is a 409 "in progress".
-    Answers: 200 {result: "line removed"} the agent was on the page's `agents:` map (front or `background:`) and its line is gone (a pending entry for
+    Answers: 200 {result: "line removed"} the agent was on the project's agents map in the record (front or `background:`) and its entry is gone (a pending entry for
     the same name is dropped with it; also the project's own session, named by its `display-name:`, on a one-session project that has no agents map: the record gets an empty one, and the note says so) · 200 {result: "dropped"} the agent was only pending here (its page line still owed): the pending entry is removed,
     no page is written · 200 {result: "not listed"} it is on no page of the project and not pending: nothing to do (a repeat after a lost reply, or a
     session that never had a line), with the reason · 404 unknown project · 400 a bad body, name or sender, an ambiguous slug, a page that is not a hub
-    · 403 not the form · 409 a rename or retire of the page is in progress; try again · 422 the agents block is in a shape that cannot be edited in place
+    · 403 not the form · 409 a rename or retire of the page is in progress; try again
     · 502 gbrain did not give the page, refused the write twice or the read back does not show the removal, or the line is removed but the timeline line
     could not be written (the error says which; the page holds the removal)."""
     with _PROJECT_LOCK:

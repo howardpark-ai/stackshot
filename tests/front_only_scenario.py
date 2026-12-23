@@ -70,7 +70,7 @@ PARTS = ("roster", "ladder", "project")
 
 def _setup(prefix, *, example, transcripts, own_owner):
     """The scratch folder and the instance config of a part: every path inside the scratch folder, the fixtures' timezone and prefixes, the transcripts of the part. Returns (tmp, T)."""
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix=prefix); T = pathlib.Path(tmp)
     if example: toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
     else: toml = _instance.apply(_instance.base_toml())

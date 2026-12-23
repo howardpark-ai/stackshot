@@ -28,7 +28,7 @@ def part_project_activity():
     import contextlib, io, json, logging, os, pathlib, re, sys, time
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="pactivity-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), owner=True)
     toml, n = re.subn(r'(?m)^session_links = "[^"]*"', 'session_links = ""', toml); assert n == 1      # never the host's fleet store
@@ -214,6 +214,7 @@ def part_project_activity():
     finally: _anc.file_roles = _roles
     check("3l: roles that cannot be worked out, with stamps present, raise Unreadable", r_roles and "roles cannot be read" in r_roles, r_roles)
     def break_registry(): (T / "store/projects.json").write_text("{not json")
+    _stored_roles.backfill(T / "store")
     break_registry()
     r_empty = raises(pa.prompt_times, NOW)
     check("3m: an empty page registry (cannot be read) with stamps present raises Unreadable: no stamp is dropped silently", r_empty and "roles are empty" in r_empty, r_empty)
@@ -329,7 +330,7 @@ the order of an agents map surviving a rewrite of the file.
     tests/run-suite project_records        → exit 0 / 1"""
     import hashlib, io, json, logging, os, pathlib, re, shutil, subprocess, sys
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="prjregtest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -452,9 +453,8 @@ the order of an agents map surviving a rewrite of the file.
     R1 = recfile(); E = R1["projects"]
     check("migration, apply: an entry for each top-level project of type project and for nothing else (the sub-page gets none), keyed by the id the project had", set(E) == {A, Z, G} and A_SUB not in E and R1["projects_schema"] == 1 and R1["schema"] == 1, sorted(E))
     check("migration, apply: the older tables are as they were (ids, marks), the pending agents kept", R1["ids"] == json.loads(before)["ids"] and R1.get("pending_agents") == json.loads(before)["pending_agents"])
-    check("migration, apply: alpha — page, title, name, status, hub, agents in the page's order with the background one not front", E[A]["page"] == "projects/alpha" and E[A]["title"] == "Alpha" and E[A]["name"] == "home-sparrow"
-          and E[A]["status"] == "active" and E[A]["hub"] == "" and list(E[A]["agents"]) == ["home-sparrow-main", "home-sparrow-docs", "home-sparrow-engineer"]
-          and [pr.agent_is_front(a) for a in E[A]["agents"].values()] == [True, True, False] and not any("front" in a for a in E[A]["agents"].values()) and E[A]["agents"]["home-sparrow-docs"]["mandate_line"] == "keeps the docs", E[A])
+    check("migration, apply: alpha — page, title, name, status, hub, and no agents (a page lists none for anyone to read)", E[A]["page"] == "projects/alpha" and E[A]["title"] == "Alpha" and E[A]["name"] == "home-sparrow"
+          and E[A]["status"] == "active" and E[A]["hub"] == "" and "agents" not in E[A], E[A])
     check("migration, apply: former keys from the stubs (older-alpha → old-alpha → alpha is followed) and from the alias line", E[A]["former_keys"] == ["projects/old-alpha", "projects/older-alpha"] and E[Z]["former_keys"] == ["projects/zed"]
           and E[G]["former_keys"] == [] and E[A]["former_names"] == [], (E[A]["former_keys"], E[Z]["former_keys"]))
     check("migration, apply: zeta (status completed) is archived with a retired stamp; a draft page is active; made says migrated by the migration", E[Z]["status"] == "archived" and E[Z]["retired"]["how"] == "migrated"
@@ -477,9 +477,9 @@ the order of an agents map surviving a rewrite of the file.
     PG.write_text(page_text.replace("title: Alpha", "title: Alpha, edited on the page").replace("status: active", "status: archived").replace("  home-sparrow-docs: keeps the docs", "  home-sparrow-docs: keeps the docs\n  home-sparrow-newcomer: a new agent"), encoding="utf-8")
     p.cmd_registry(quiet=True)
     rawa = prj.registry_raw()["projects/alpha"]; ra = prj.registry()["projects/alpha"]
-    check("precondition: the page's own registry row carries the edit (title, status, a new agent)", rawa["title"] == "Alpha, edited on the page" and rawa["status"] == "archived" and "home-sparrow-newcomer" in rawa["agents"], rawa)
+    check("precondition: the page's own registry row carries the edit (title, status) and takes no agent from the page", rawa["title"] == "Alpha, edited on the page" and rawa["status"] == "archived" and not rawa.get("agents"), rawa)
     check("precondition: with an entry the registry ignores all three: the old title, still active, no new agent (so spawn's name-on-the-map check would refuse the newcomer and a retire on the page would leave the project live)",
-          ra["title"] == "Alpha" and ra["status"] == "active" and "home-sparrow-newcomer" not in ra["agents"] and "home-sparrow-newcomer" not in anchors.registry()["projects/alpha"]["agents"]
+          ra["title"] == "Alpha" and ra["status"] == "active" and "home-sparrow-newcomer" not in (ra.get("agents") or {}) and "home-sparrow-newcomer" not in (anchors.registry()["projects/alpha"].get("agents") or {})
           and prj.ref(A)["retired"] is False, ra)
     PG.write_text(page_text, encoding="utf-8"); p.cmd_registry(quiet=True)
     check("precondition: the page put back, the registry reads as it did before the edit", snap() == S1)
@@ -493,7 +493,7 @@ the order of an agents map surviving a rewrite of the file.
     rc, out, err = tool("--apply", "--run-dir", str(RUNS))
     runs = sorted(RUNS.iterdir()); R2 = recfile(); E2 = R2["projects"]
     check("apply (the default): the entries are back; no pending agent is left in the record, the live one folded into its project's agents and the retired project's cleared", rc == 0 and len(E2) == 3 and not R2.get("pending_agents")
-          and list(E2[A]["agents"]) == ["home-sparrow-main", "home-sparrow-docs", "home-sparrow-engineer", LIVE] and len(runs) == 2 and "folded 1" in out and "cleared 2" in out, (rc, err, out[-400:], R2.get("pending_agents"), list(E2[A]["agents"])))
+          and list(E2[A]["agents"]) == [LIVE] and len(runs) == 2 and "folded 1" in out and "cleared 2" in out, (rc, err, out[-400:], R2.get("pending_agents"), list(E2[A]["agents"])))
     check("apply (the default): the folded agent keeps its flag, mandate, who registered it and when; an archived project folds nothing", E2[A]["agents"][LIVE] == {"role": "front", "mandate_line": "a pending one", "by": "home-sparrow-main", "at": "2026-11-01T00:00:00Z"}
           and "agents" not in E2[Z] and E2[Z]["status"] == "archived", (E2[A]["agents"].get(LIVE), E2[Z]))
     undo2 = runs[-1] / "undo.json"; meta2 = json.loads(undo2.read_text())
@@ -504,7 +504,7 @@ the order of an agents map surviving a rewrite of the file.
           LIVE in S2["roles"] and S2["roles"][LIVE].get("project") == "projects/alpha" and not S2["roles"][LIVE].get("page_owed") and LIVE in str(S2["file_roles"]) and LIVE in S2["with_pending"]["projects/alpha"][0]["agents"]
           and S2["build"]["projects"][A]["agents"][LIVE]["front"] is True and "page_owed" not in S2["build"]["projects"][A]["agents"][LIVE] and LIVE in S2["refs"][A]["agents"] and LIVE in S2["name_lines"]["projects/alpha"][3],
           (S2["roles"].get(LIVE), S2["refs"][A]["agents"].get(LIVE)))
-    check("apply (the default): every other reader value is as it was before the entries, the retired project's cleared agent is the only one gone", all(S2[k] == S0[k] for k in ("agent_gap",))
+    check("apply (the default): every other reader value is as it was before the entries, the retired project's cleared agent is the only one gone", all(S2["agent_gap"][k] == S0["agent_gap"][k] for k in S0["agent_gap"] if k != "projects/alpha") and S2["agent_gap"]["projects/alpha"] is None
           and "home-zeta-old" in S0["build"]["projects"][Z]["agents"] and "home-zeta-old" not in S2["build"]["projects"][Z]["agents"] and S2["build"]["projects"][A]["keeper"] == S0["build"]["projects"][A]["keeper"], differ(S0["build"]["projects"][Z], S2["build"]["projects"][Z]))
     after2 = REC.read_bytes()
     rc, out, err = tool("--apply", "--run-dir", str(RUNS))
@@ -546,8 +546,7 @@ the order of an agents map surviving a rewrite of the file.
     check("record first: a field the entry does not hold is the page's — the status and type of alpha", a["status"] == "active" and a["type"] == "project" and a["org"] == "" and a["updated"] == reg()["projects/alpha"]["updated"])
     upd(lambda e: e[A].pop("title")); upd(lambda e: e[A].pop("agents"))
     a = prj.registry()["projects/alpha"]
-    check("page fallback, field by field: no title in the entry → the page's title; no agents in the entry → the page's agents and background map", a["title"] == "Alpha" and list(a["agents"]) == ["home-sparrow-main", "home-sparrow-docs", "home-sparrow-engineer"]
-          and a["back_agents"] == {"home-sparrow-engineer": "builds and merges"}, a)
+    check("page fallback, field by field: no title in the entry → the page's title; no agents in the entry → nobody is listed (the page's lines are not read)", a["title"] == "Alpha" and not a.get("agents") and not a.get("back_agents"), a)
     upd(lambda e: e.pop(A))
     check("page fallback, no entry: the project reads from its page lines, exactly as before", prj.registry()["projects/alpha"] == prj.registry_raw()["projects/alpha"] and prj.ref(A)["keeper"] == "" and prj.registry()["projects/alpha"]["name_line"] == "home-sparrow")
     upd(lambda e: e.update({A: json.loads(json.dumps(E[A]))}))
@@ -586,7 +585,7 @@ the order of an agents map surviving a rewrite of the file.
     raw = recfile()
     check("order: an agents map is written in the order it holds, not sorted — and a rewrite of the file for another reason keeps it", list(raw["projects"][A]["agents"]) == ["home-sparrow-z", "home-sparrow-b"], list(raw["projects"][A]["agents"]))
     check("order: the rest of the file is still sorted at every other level (the file is read by people in git)", list(raw) == sorted(raw) and list(raw["projects"]) == sorted(raw["projects"]) and list(raw["projects"][A]) == sorted(raw["projects"][A]))
-    upd(entry_set(A, agents=E[A]["agents"]))
+    upd(entry_set(A, agents={"home-sparrow-main": {"role": "front", "mandate_line": "talks to Oliver"}, "home-sparrow-docs": {"role": "front", "mandate_line": "keeps the docs"}}))
 
     # ---- 8. a project with no page
     NOPAGE = "prj_0000beef"
@@ -681,7 +680,7 @@ instance shows the plain name. What is stored is never touched: the page's `disp
     tests/run-suite project_records        → exit 0 / 1"""
     import json, os, re, sys, pathlib, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="scopelabel-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), owner=True)
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store

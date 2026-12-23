@@ -20,7 +20,7 @@ Covers:
 import json, logging, os, pathlib, re, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _page_files, _scratch, _instance
+import _page_files, _scratch, _instance, _stored_roles
 tmp = _scratch.mkdtemp(prefix="landedtest-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 EMAIL = "oliver@example.org"
@@ -48,6 +48,7 @@ def page_entry(name, agents): return {"title": name.title(), "name": name.title(
                                       "updated": 1, "mirror": "https://example.invalid/" + name, "agents": {a: "builds" for a in agents}}
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": page_entry("alpha", ["work-osprey-main", "work-osprey-x"]),
                                                               "projects/beta": page_entry("beta", ["home-beta", "home-beta-x"])}}))
+_stored_roles.backfill(T / "store")
 for k, v in (("alpha", "ALPHA"), ("beta", "BETA")):
     (T / f"brain/projects/{k}.md").write_text(f"---\ntitle: {k.title()}\n---\n# {k.title()}\n\n## Current state\n\n{v}-STATE.\n\n<!-- timeline -->\n- 2026-10-01 | old\n")
 now0 = time.time(); DAY = 86400.0
@@ -325,6 +326,7 @@ from stackshot.projects import projects as prj
 check("the page's scope for a project is projects.py's: derive_scope for the page, the picker's order", prj.scopes() == ["work", "home", "ops"] and [board().landed_scope(k)[0] for k in ("projects/alpha", "projects/beta", "ops/gamma", "")] == ["work", "home", "ops", "home"])
 reg = json.loads((T / "store/projects.json").read_text()); reg["pages"]["ops/gamma"] = page_entry("gamma", ["ops-gamma-main"]); reg["pages"]["projects/delta"] = page_entry("delta", ["home-delta"])
 (T / "store/projects.json").write_text(json.dumps(reg))
+_stored_roles.backfill(T / "store")
 MIX = {30: ("ops/gamma", "[home] gamma in the ops scope", t0 - 5000), 31: ("projects/delta", "[work] delta newest, an home project", t0 - 10), 32: ("", "[home] a close with no project", t0 - 9182)}
 for i, (pj, sj, ts) in MIX.items(): closed(i, ts, pj, sj)
 b = board(); pm = b.landed_html(); tree = scope_tree(pm)

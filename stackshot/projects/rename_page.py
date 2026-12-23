@@ -240,15 +240,14 @@ def _record_agents(*keys):
 
 def agents_gap(content, new, old_content=None, old=None):
     """None when the page at `new` is fine, else (why, fix): a project with no one to take its items. `projects.agent_gap` is the one rule (the daily page agent lines check uses it too): `type: project`, active
-    (not retired, done or moved), no sub-page (a key under another page of the registry, or a `hub:` line; a `parent:` line is no sub-page for the registry, so it is none here) and no front agent: on the page's
-    `agents:` map, or, when the page lists none, on the agents the project record lists for the page (read for `new` first, and for `old` only when no entry at all points at `new`). A page with no frontmatter, or one that cannot be read, is no
+    (not retired, done or moved), no sub-page (a key under another page of the registry, or a `hub:` line; a `parent:` line is no sub-page for the registry, so it is none here) and no front agent among
+    the agents the project record lists for the page (read for `new` first, and for `old` only when no entry at all points at `new`). A page with no frontmatter, or one that cannot be read, is no
     project here. `old_content` is the page at the old slug: when it was no project there the reason says the type changed."""
     from stackshot.projects import pages as _pages; from stackshot.projects import projects as _prj; from stackshot.anchors import anchors as _anc
     try:
         fm = _pages.frontmatter_text(content)
-        flat, back = _pages.split_agents(fm.get("agents"))
     except Exception: return None
-    if not flat and not back: flat, back = _record_agents(new, old)
+    flat, back = _record_agents(new, old)
     entry = {"type": fm.get("type") or "", "status": fm.get("status") or "", "title": fm.get("title") or "", "hub": fm.get("hub") or "", "agents": flat, "back_agents": back}
     gap = _prj.agent_gap(new, entry, _anc.registry())
     if not gap: return None
@@ -259,7 +258,7 @@ def agents_gap(content, new, old_content=None, old=None):
         was = f" (it was type: {t or 'unset'} at the old slug)" if t != "project" else ""
     what = "only background agents" if gap["kind"] == "no-front-agent" else "no agents map"
     return (f"{new} is a top-level type: project page{was} with {what} and no session of its own (no front agent, no -main agent)",
-            f"add the agents map with its -main agent on {new} (ask the keeper or the project's -main agent)")
+            f"list the -main agent of {new} in the project record (agent-add; ask the keeper or the project's -main agent)")
 
 
 def main():

@@ -27,7 +27,7 @@ Covered:
     tests/run-suite board_kinds        -> exit 0 / 1"""
     import json, logging, os, pathlib, re, sys, tomllib, types
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="board-kind-"); T = pathlib.Path(tmp)
     os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()
     OWNER = "you@example.com"
@@ -52,6 +52,7 @@ Covered:
         for d in ("store/a", "state/anchor-hub", "secrets", "touch", "repo", "brain/projects", "fleet/a"): (root / d).mkdir(parents=True, exist_ok=True)
         (root / "stackshot.toml").write_text(toml_of(root, kind, extra), encoding="utf-8")
         (root / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": page("Alpha", "home-beta")}}))
+        _stored_roles.backfill(root / "store")
         (root / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
         (root / "store/next-id").write_text("10")
         (root / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": u, "items": None, "added": 1, "by": "t"} for u in urls]}))
@@ -112,6 +113,7 @@ Covered:
 
     # ---- the anchors tool
     (main_root / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": page("Alpha", "home-beta")}}))
+    _stored_roles.backfill(main_root / "store")
     from stackshot.web import server
     from stackshot.web import publish as _web_publish
     from stackshot.web.tools import route as _wt_route
@@ -438,7 +440,7 @@ Covers:
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
 
     tmp = _scratch.mkdtemp(prefix="personalhome-"); T = pathlib.Path(tmp)
     for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "STACKSHOT_AUTH", "BOARD_MCP_AUTH"): os.environ.pop(k, None)
@@ -556,7 +558,7 @@ def part_board_name_rule():
     tests/run-suite board_kinds          → exit 0 / 1"""
     import logging, os, pathlib, re, sys
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="boardname-"); T = pathlib.Path(tmp)            # removed, and locked while this runs, by _scratch
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)

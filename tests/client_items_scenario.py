@@ -47,7 +47,7 @@ SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 # ================================================================ the set-up the parts share
 def _boot(prefix, tweak=None):
     """A temporary config and store with the owner set, the session registry beside the fleet store, no transcripts of the host, `tweak(toml)` applied before the config is written. Returns (tmp, T)."""
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     sys.path.insert(0, STACK)
     tmp = _scratch.mkdtemp(prefix=prefix); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), owner=True)

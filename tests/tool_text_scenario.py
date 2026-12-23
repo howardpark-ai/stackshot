@@ -522,7 +522,7 @@ def part_text():
 
 # ================================================================ part examples: the worked examples in the tools' text
 def part_examples():
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="examplestest-"); T = pathlib.Path(tmp)
     BOARD = "https://board.example.org"
 
@@ -558,6 +558,7 @@ def part_examples():
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project",
                                                                                     "session": "home-agent", "status": "active", "board": [], "board_open": 0,
                                                                                     "agents": {"home-alpha-main": "the front", "home-builder": "builds the code"}, "back_agents": {"home-builder": "builds the code"}}}}))
+    _stored_roles.backfill(T / "store")
     DESC = "- Goal: A thing, finished when it works"
 
 

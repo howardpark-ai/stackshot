@@ -7,7 +7,8 @@ serving the router's lead step; board_check not calling an empty setting a gap w
     tests/run-suite board_fields        → exit 0 / 1"""
 import json, logging, os, pathlib, re, sys
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="boardfields-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's fleet store
@@ -44,6 +45,7 @@ from stackshot.projects import pages, projects as prj, project_registry as pr, p
 from stackshot.anchors import anchors
 from stackshot.core import board_fields as BF, config as C, config_audit as CA, roster as R
 from stackshot.tools import board_check as chk
+_stored_roles.follow(pages, T / "store", T / "brain")
 pages.cmd_registry(quiet=True)
 REC = T / "store/project-record.json"
 ROSTER = T / "state/roster.json"
@@ -117,10 +119,9 @@ REC1 = {"hubrec": {"page": "projects/hub", "status": "active", "agents": {"home-
 REC0 = {"hubrec": {"page": "projects/hub", "status": "active", "agents": {"home-hub-front": {"front": True, "role": "front"}, "home-hub-back": {"front": False, "role": "builder"}}}}
 named = R.build_roster("home", REC1, PG, fields={"front": "home-hub-front"})
 plain = R.build_roster("home", REC1, PG, fields={})
-check("3: the page line of the board's front counts where the record's list omits it: a front member of that project", named.entries["home-hub-front"].front and named.front_of_project("projects/hub") == ("home-hub-front",), named.front_of_project("projects/hub"))
+check("3: the page line of the board's front gives it no project where the record's list omits it: it is a member of the board all the same, on no project", named.entries["home-hub-front"].front and named.entries["home-hub-front"].projects == () and named.front_of_project("projects/hub") == (), (named.entries["home-hub-front"], named.front_of_project("projects/hub")))
 check("3: a front the record's list omits and the board does not name is no member (the membership rule stands)", "home-hub-front" not in plain.entries and plain.front_of_project("projects/hub") == ())
 check("3: another page agent the list omits is still no member", FM not in named.entries)
-check("3: emptying the list changes nothing for the board's front: the entry equals the listed one", named.entries["home-hub-front"] == R.build_roster("home", REC0, PG, fields={"front": "home-hub-front"}).entries["home-hub-front"], named.entries["home-hub-front"])
 alone = R.build_roster("home", {}, {}, fields={"front": "home-lone-front"}).entries.get("home-lone-front")
 check("3: a front no list names gets its own entry: front, user, this board, no project", alone is not None and alone.front and alone.kind == "user" and alone.board == "home" and alone.projects == (), alone)
 check("3: that entry lists no project and the roster has no front for any", R.build_roster("home", {}, {}, fields={"front": "home-lone-front"}).front_of("home") == ("home-lone-front",))
@@ -193,9 +194,10 @@ check("7: with the audit agent off the record that one is a gap again, the build
 pv.board_set("audit_agent", AUD)
 check("7: a board whose store holds no record still gets the gap", {"[audit] agent", "[audit] builder"} <= gaps({"paths": {"store": str(T / "nowhere")}, "audit": {"agent": "", "builder": ""}}))
 
-# ---- 8. the board's front needs no list on the record: emptying the record's agents map of its project changes none of what the readers answer
+# ---- 8. the board's front is a member of the board with no list at all, but its project comes from the record alone: emptying the record's agents map of its project leaves it on no project
 (T / "brain/projects/hubp.md").write_text("---\ntype: project\ntitle: Hubp\nkeeper: home-hubp-front\nagents:\n  home-hubp-front: talks to the owner\n  background:\n    home-hubp-back: builds\nstatus: active\n---\n\n# x\n", encoding="utf-8")
 pages.cmd_registry(quiet=True)
+pages.cmd_registry(quiet=True)          # again, now that the record lists the page's agents: the keeper mark is read against them
 pv.agent_role("projects/hubp", "home-hubp-back", "builder")
 pv.board_set("front", "home-hubp-front")
 def reads():
@@ -212,9 +214,7 @@ for v in d["projects"].values():
     if v.get("page") == "projects/hubp": v["agents"] = {}
 REC.write_text(json.dumps(d))
 empty_reads = reads()
-check("8: the roles file entry (role front, keeper, project) is the same with the record's list empty", empty_reads["roles"] == listed_reads["roles"], empty_reads["roles"])
-check("8: the roster entry, the project's fronts, the board's fields and the project keys are the same with the list empty", all(empty_reads[k] == listed_reads[k] for k in ("entry", "fronts", "fields", "projects", "published")), empty_reads)
-check("8: fallback_main, has_front and contact_main are the same with the list empty", empty_reads["main"] == listed_reads["main"], empty_reads["main"])
+check("8: with the record's list empty the page's list gives the front no project: it stays a member of the board, a front on no project", empty_reads["fronts"] == () and empty_reads["entry"] is not None and empty_reads["entry"].front and empty_reads["entry"].projects == (), empty_reads)
 
 # ---- 9. the front's own entry lives on the board record (front_agent): removing the front's line from its project's entry changes no answer
 FRC, BCK, MAN = "home-cosp-front", "home-cosp-back", "talks to the owner about cosp"
@@ -330,7 +330,7 @@ check("11: retiring a non-last agent: no archive, no archive line, the record st
 rc, out, err = cli("agent-retire", "projects/cosp", BCK)
 check("11: retiring the last agent of the project the board's front agent is laid on: not archived (it stays staffed by the front)", rc == 0 and "archived (its last agent retired)" not in out and record()["projects"][COSID].get("status", "active") == "active", (rc, out, err, record()["projects"][COSID].get("status")))
 check("11: …and the front agent's roster row still names the project, front true", front_row() == row0 and pr.roster_build(others={}).entries[FRC].front, front_row())
-SOLO = pv.adopt("projects/solo", name="home-solo", by="cli")["project"]
+SOLO = pr.by_page()["projects/solo"]          # the record already holds the project, listing the two back agents
 check("11: a project with two back agents and no front agent laid on it: the retire of the first does not archive it", cli("agent-retire", "projects/solo", SB)[1].find("archived") < 0 and record()["projects"][SOLO].get("status", "active") == "active", record()["projects"][SOLO])
 rc, out, err = cli("agent-retire", "projects/solo", SX)
 rec_solo = record()["projects"][SOLO]

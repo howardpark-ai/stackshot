@@ -8,7 +8,7 @@ another project as the new session).
     tests/run-suite one_front        → exit 0 / 1"""
 import contextlib, hashlib, io, json, logging, os, pathlib, re, subprocess, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="onefront-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
@@ -63,6 +63,9 @@ _web_page_debts._owing_note = lambda debtor: ""
 told = []                                              # every notice the server would send: recorded, never sent
 send = telling.tell_woken                              # the real sender, for the check of a push that fails
 telling.tell_woken = lambda *a, **k: told.append((a, k))
+_stored_roles.follow(pages, T / "store", T / "brain")
+pages.cmd_registry(quiet=True)
+_stored_roles.write(T / "store", {"projects/golf/club": {}}, rows={"projects/golf/club": {"agents": {CLUB: "talks to the owner about the club"}}})      # a sub-page's agents are on the record only when listed there
 pages.cmd_registry(quiet=True)
 IO = page_debt.PlainIO()
 pid = lambda key: anchors.registry()[key]["id"]
@@ -104,7 +107,7 @@ for how in ("project.py agent-mandate", "client.py post project-agent-mandate"):
         done = (s == 200, s, d)
     pages.cmd_registry(quiet=True)
     now = pr.entries()[GOLF]["agents"][SOLO]
-    check(f"{how}: a non-ASCII line reads back the same from the record, the page and the registry, every other field kept", done[0] and now["mandate_line"] == line and rest(now) == before and WORDS in text()
+    check(f"{how}: a non-ASCII line reads back the same from the record and the registry, every other field kept, the page left as it was", done[0] and now["mandate_line"] == line and rest(now) == before and WORDS not in text()
           and anchors.registry()["projects/golf"]["agents"][SOLO] == line and SOLO in anchors.registry()["projects/golf"]["back_agents"], (done, now, text()))
 e = refused(lambda: pv.agent_background("projects/golf", "home-golf-nobody", io=IO, by="cli"))
 check("agent-background: a name that is not listed is refused", getattr(e, "status", 0) == 404, e)

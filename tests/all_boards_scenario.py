@@ -18,7 +18,7 @@ Covers:
 import asyncio, json, logging, os, pathlib, re, socket, subprocess, sys, threading, time, types
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _page_files, _scratch, _instance
+import _page_files, _scratch, _instance, _stored_roles
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="all-boards-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.invalid"
@@ -86,6 +86,7 @@ now = time.time(); H = 3600; D = 86400
 (T / "fleet/a/sessions.json").write_text(json.dumps({BUILD_S: {"name": "alpha-build", "machine": "a", "seen": now}}))
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "work", "tags": [], "type": "project", "session": "alpha-build",
     "agents": {"alpha-build": "builds it"}, "back_agents": {"alpha-build": "builds it"}, "status": "active", "board": [], "board_open": 0}}}))
+_stored_roles.backfill(T / "store")
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
 
 

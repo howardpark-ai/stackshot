@@ -15,8 +15,7 @@ import json, os, re, sys, time, pathlib, tempfile, logging, datetime, threading
 BID_A = 9189
 BID_B = 9190
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
-import _stored_roles
+import _scratch, _instance, _stored_roles
 tmp = _scratch.mkdtemp(prefix="pilottest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), keywords=True)
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -239,12 +238,14 @@ FJ.write_text(json.dumps(rows))
 MJ.write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0", "online": {"ok": True, "since": gone_iso(48)}}))
 PJ = T / "store/projects.json"; PJ0 = PJ.read_text(); _pj = json.loads(PJ0); _pj["pages"]["projects/alpha"]["role"] = "mark"      # as pages.py writes it: the name line gives the project its name (alpha-*)
 _pj["pages"]["projects/alpha"]["agents"] = {"work-osprey-main": "front"}      # alpha lists its -main agent here: the page key reaches it (the router rules every page)
+_pj["pages"]["projects/alpha"]["agent_prefix"] = "work-osprey"      # the record lists the marked agent too, whose name is the name line: the prefix is said, not derived from it
 _pj["pages"]["projects/zz"] = page("Zz", "zz-keeper")
 # pages that share one display name (home-beta, home-gamma: the name line of each), as ops/example-hub, projects/example and others share ops-falcon
 for _k, _s, _ag in (("projects/aaa-none", "home-beta", {}), ("projects/mmm-two", "home-beta", {"home-beta-one": "x", "home-beta-two": "y"}), ("projects/zzz-one", "home-beta", {"home-beta-listed": "z"}),
                     ("projects/aaa-g", "home-gamma", {}), ("projects/gamma", "home-gamma", {"home-gamma-eng": "x"}), ("projects/gamma/sub", "home-gamma", {"home-gamma-a": "x", "home-gamma-b": "y", "home-gamma-c": "z"})):
     _pj["pages"][_k] = {**page(_k, _s), **({"agents": _ag} if _ag else {})}
 PJ.write_text(json.dumps(_pj))
+_stored_roles.backfill(T / "store")      # the agents the router reads are the record's
 (T / "fleet/b").mkdir()
 (T / "fleet/b/machine.json").write_text(json.dumps({"letter": "b", "fleet": "laptop", "claude": "1.0.0", "online": {"ok": False, "since": gone_iso(99999)}}))      # asleep
 (T / "fleet/b/sessions.json").write_text(json.dumps({"99999999-bbbb-4bbb-8bbb-999999999999": {"name": "laptop-gone", "machine": "b", "url": "", "seen": "x", "gone": gone_iso(86400)}}))
@@ -769,6 +770,7 @@ out = _wt_anchors._anchors("projects/alpha/kept", who="t")
 check("anchors: a kept sub-page names the router, the keeper, then the agent that keeps it", out.startswith("projects/alpha/kept anchors (router: rules this project; keeper: work-osprey; kept by work-osprey-x):"), out)
 general(False)
 
+_stored_roles.forget(T / "store"); _stored_roles.backfill(T / "store")      # the record lists what the rows list here
 # ---- 9. an item on a sub-page an agent keeps is that agent's, not the keeper's
 n0 = len(wait_push(0)); res = _update_svc._update("a4", next="a step on the kept page", sender="work-osprey-main")
 check("writer told the change is charged to the page's agent", "charged to the agent work-osprey-x" in res and "charged to the keeper" not in res, res)
@@ -1877,7 +1879,7 @@ check("one decision: create and update descriptions say one decision per item wi
 # keeper, a sub-page's keeper, the keeper or a background agent of another project, or the item's owner may be named; a user-facing agent or
 # an unknown session is refused; a background agent is refused as owner; agent= still writes it; the owner hears a decision, a close and a reopen
 _reg0 = (T / "store/projects.json").read_text(); _rg = json.loads(_reg0)
-_rg["pages"]["projects/alpha"].update(agents={"work-osprey-main": "front", "work-osprey-z": "front", "work-osprey-y": "back", "work-osprey-bld": "builds, merges and releases the code"}, back_agents={"work-osprey-y": "back", "work-osprey-bld": "builds, merges and releases the code"})   # the builder is the page's keeper (the stand-in)
+_rg["pages"]["projects/alpha"].update(agent_prefix="work-osprey", agents={"work-osprey": "keeps it", "work-osprey-main": "front", "work-osprey-z": "front", "work-osprey-y": "back", "work-osprey-bld": "builds, merges and releases the code"}, back_agents={"work-osprey": "keeps it", "work-osprey-y": "back", "work-osprey-bld": "builds, merges and releases the code"})   # the builder is the page's keeper (the stand-in)
 (T / "store/projects.json").write_text(json.dumps(_rg))
 _stored_roles.backfill((T / "store/projects.json").parent)
 _sjy = json.loads((T / "fleet/a/sessions.json").read_text())      # the background agents named below have panes in the heartbeat: a hand-off to one without is refused (handoff suite)
@@ -1907,7 +1909,7 @@ res = _update_svc._update(gd, agent="work-osprey-y", sender="work-osprey"); chec
 res = _update_svc._update(gd, agent="none", sender="work-osprey"); check("agent=\"none\" takes the sessions out; no keeper line is shown", "needs" not in rd(gd)["metadata"] and "\nkeeper:" not in res, res)
 # a cross-project doer, the keeper or a background agent of another project; a user-facing agent anywhere stays refused
 res = _update_svc._update(gd, needs=["home-beta"], sender="work-osprey"); check("needs: the keeper of another project may be named (a cross-project doer)", rd(gd)["metadata"].get("needs") == ["home-beta"], res)
-_rg2 = json.loads((T / "store/projects.json").read_text()); _rg2["pages"]["projects/beta"].update(agents={"home-beta-main": "front", "home-beta-ops": "builds and releases the code"}, back_agents={"home-beta-ops": "builds and releases the code"})
+_rg2 = json.loads((T / "store/projects.json").read_text()); _rg2["pages"]["projects/beta"].update(agent_prefix="home-beta", agents={"home-beta": "keeps it", "home-beta-main": "front", "home-beta-ops": "builds and releases the code"}, back_agents={"home-beta": "keeps it", "home-beta-ops": "builds and releases the code"})
 (T / "store/projects.json").write_text(json.dumps(_rg2))
 _stored_roles.backfill((T / "store/projects.json").parent)
 _cfg.CFG.setdefault("model", {})["handoff"] = False      # home-beta-ops is the keeper of projects/beta, whose pushes these suites read by name: it has no heartbeat row here, so the hand-off guard (handoff suite) is off for the needs= lines below
@@ -3383,7 +3385,7 @@ _anc47 = (T / "store/anchors.json").read_text()
 GREEN = "[release] PR #113 merged and deployed — a change — main at 0606060, restarted: stackshot.service, healthz ok · log /x/pr-113.log"
 n0 = len(wait_push(0)); owed0 = json.dumps(_web_page_debts._owed_load(), sort_keys=True); comments = []
 _ge, _goc = _ghs.enabled, _ghs.on_change
-_ghs.enabled = lambda: True; _ghs.on_change = lambda gid, before, after, name="", sid="", note="", background=False: comments.append((gid, before == {k: ({kk: vv for kk, vv in v.items() if kk != "phase"} if k == "metadata" else v) for k, v in after.items() if k not in ("activity",)}, name, note, after.get("activity")))      # an item from before the activity clock gains the field at its first save (seeded from its last update, so a server note moves nothing), and an open item gains its stored phase: the item is otherwise unchanged
+_ghs.enabled = lambda: True; _ghs.on_change = lambda gid, before, after, name="", sid="", note="", background=False: comments.append((gid, before == {k: ({kk: vv for kk, vv in v.items() if kk not in ("phase", "project_id")} if k == "metadata" else v) for k, v in after.items() if k not in ("activity",)}, name, note, after.get("activity")))      # an item from before the activity clock gains the field (and the record's project id) at its first save (seeded from its last update, so a server note moves nothing), and an open item gains its stored phase: the item is otherwise unchanged
 st, body = _rt_client._client_post("testbox", "message", {"to": "projects/alpha", "text": GREEN, "sender": "release", "release": "green", "pr": PRU})
 _ghs.enabled, _ghs.on_change = _ge, _goc
 time.sleep(0.3)
@@ -3973,7 +3975,7 @@ def to_page(n1): return [m for m in wait_push(0)[n1:] if "may need to act" in m[
 # the reviewer's five scenarios, and the page key's own cases: one event makes at most one inbound
 P_, Y_ = "55555555-5555-4555-8555-555555555555", "66666666-6666-4666-8666-666666666666"
 _rg9 = json.loads((T / "store/projects.json").read_text())
-_rg9["pages"]["projects/alpha"].update(agents={"work-osprey-main": "front", "work-osprey-y": "back"}, back_agents={"work-osprey-y": "back"})
+_rg9["pages"]["projects/alpha"].update(agents={"work-osprey-main": "front", "work-osprey-y": "back", "work-osprey": "keeps it"}, back_agents={"work-osprey-y": "back", "work-osprey": "keeps it"})
 _rg9["pages"]["projects/epsilon"] = {**_rg9["pages"]["projects/beta"], "title": "Epsilon", "name": "Epsilon", "session": ""}      # a page with no keeper, agent or stand-in
 _rg9["pages"]["projects/delta"] = {**_rg9["pages"]["projects/beta"], "title": "Delta", "name": "Delta", "session": "work-osprey-x", "name_line": "work-osprey-x"}      # a plain page whose keeper is a pane that is no front agent
 _rg9["pages"]["projects/beta"].update(agents={"home-beta-main": "front", "home-beta-ops": "back"}, back_agents={"home-beta-ops": "back"})   # beta: a page of user-facing agents with no router, so its stand-in is its -main agent

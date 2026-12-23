@@ -148,14 +148,14 @@ def _itemopen_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
         ranked = [n for _c, _i, n in _anc.background_ranked(key) if n in back]
         mover = (ranked or back or [""])[0] or ("-" if loose else "")      # "-": a front-only project's mover is picked below
         if not mover:
-            return 400, {"error": f"{key}'s page lists no background agent (its agents map) to move the item: list one there, or name the mover"}
+            return 400, {"error": f"{key} lists no background agent (its agents map) to move the item: list one there, or name the mover"}
         step = step if step.startswith(mover + ": ") else f"{mover}: {step}"
     if mover not in back and not loose:
         return 400, {"error": f"mover {mover!r} is not a background agent listed on {key}'s page (its agents map): " + (", ".join(back) or "the page lists none")}
     if not step.startswith(mover + ": ") or not step[len(mover) + 2:].strip():
         return 400, {"error": f"step is one line that starts with the mover's name: '{mover}: <what it does>'"}
     if not front and not lead:
-        return 409, {"error": f"no front agent is listed for {key} in {_item_read.FRONT_SRC}, and its page lists no background agent (or its hub's) to keep the item, so there is nobody to keep it; " + _item_read.FRONT_FIX}
+        return 409, {"error": f"no front agent is listed for {key} in {_item_read.FRONT_SRC}, and the project (or its hub) lists no background agent to keep the item, so there is nobody to keep it; " + _item_read.FRONT_FIX}
     owner = front[0] if front else lead
     as_ = ""
     if fallback:

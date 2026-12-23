@@ -29,7 +29,7 @@ already committed (exit 0), pages off (exit 0), an unknown author or a bad slug 
     tests/run-suite brain_reads        -> exit 0 / 1"""
     import contextlib, json, os, pathlib, re, subprocess, sys, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="brainpages-"); T = pathlib.Path(tmp)
     toml = _instance.set_emails(_instance.set_person(_instance.apply(_instance.base_toml()), "Ada Example"), ["ada@example.org"])
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
@@ -564,7 +564,7 @@ CLI `projects fields` prints it (exit 0 found, 1 unknown).
     tests/run-suite brain_reads        -> exit 0 / 1"""
     import copy, shutil, json, logging, os, pathlib, re, subprocess, sys
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="sharedbrain-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -632,8 +632,11 @@ sys.exit(2)
 
     from stackshot.core import config as _cfg
     from stackshot.projects import brains, pages as p, projects as prj, project_registry as pr, project_verbs as pv
+    _stored_roles.follow(p, T / "store", T / "brain")
     from stackshot.router import page_debt
     p.cmd_registry(quiet=True)
+    _rows = json.loads((T / "store/projects.json").read_text())["pages"]      # follow() records the default brain's pages only: the shared page's agent is listed in the record here
+    _stored_roles.write(T / "store", {"projects/shr-one": {}}, rows={**_rows, "projects/shr-one": {**_rows["projects/shr-one"], "agents": {"home-shr-main": "talks to Sam"}}})
     IO = page_debt.page_io()
     REC = T / "store/project-record.json"
     def ents(): return pr.entries()
@@ -680,8 +683,12 @@ sys.exit(2)
 
     # ---- 4. the control: the same verb on an unmarked page writes the lines
     A = pid_of("projects/alpha")
+    def stale(key):
+        """The page's copied status left behind the record's, so the next mirror write has something to change."""
+        f = T / f"brain/{key}.md"; f.write_text(re.sub(r"(?m)^status: .*$", "status: archived", f.read_text(encoding="utf-8"), count=1), encoding="utf-8")
+    stale("projects/alpha")
     res = pv.agent_add("projects/alpha", "home-sparrow-docs", True, "keeps the docs", by="home-sparrow-main", io=IO)
-    check("control: agent_add on a page of the default brain writes the page's agents block from the record", res["mirror"]["state"] == "written" and "home-sparrow-docs: keeps the docs" in text("brain", "projects/alpha"), res["mirror"])
+    check("control: a verb on a page of the default brain writes the record's status onto it, and no agent", res["mirror"]["state"] == "written" and "status: active" in text("brain", "projects/alpha") and "home-sparrow-docs" not in text("brain", "projects/alpha"), res["mirror"])
 
     # ---- 5. one switch retires the copy on every brain
     G = pid_of("projects/gamma")
@@ -732,8 +739,9 @@ sys.exit(2)
     res = pv.create("home-onsw-name", "home", page="projects/onsw-one", make_page=True, io=IO)
     check("control, switch on: create with make_page still makes the page and writes the record's name onto it",
           res["mirror"]["state"] == "written" and "display-name: home-onsw-name" in text("brain", "projects/onsw-one"), (res["mirror"], text("brain", "projects/onsw-one")))
+    stale("projects/gamma")
     m = pv.mirror(G, IO)
-    check("switch back on: the next mirror writes the page from the record, the agent added meanwhile included", m["state"] == "written" and "home-gamma-docs: keeps the docs" in text("brain", "projects/gamma"), (m, text("brain", "projects/gamma")))
+    check("switch back on: the next mirror writes the page from the record, never an agent", m["state"] == "written" and "status: active" in text("brain", "projects/gamma") and "home-gamma-docs" not in text("brain", "projects/gamma"), (m, text("brain", "projects/gamma")))
     m = pv.mirror(S1, IO)
     check("…and a shared page stays retired whatever the switch says", m["state"] == "retired", m)
 
@@ -746,6 +754,7 @@ sys.exit(2)
     res = pv.agent_add("projects/delta", "home-delta-main", True, "talks", by="x", io=io2)
     check("…and the verbs retire the copy there", res["mirror"]["state"] == "retired" and "agents:" not in text("brain", "projects/delta"), res["mirror"])
     _cfg.CFG["gbrain"].pop("shared")
+    stale("projects/delta")
     check("…and unmarking it writes again", brains.shared_refusal("projects/delta") == "" and pv.mirror(D, page_debt.page_io())["state"] == "written")
 
     # ---- 7. a shared page owes no page update to a session
@@ -770,10 +779,11 @@ sys.exit(2)
 
     # ---- 9. the read-through
     p.cmd_registry(quiet=True)
+    rf = T / "store/project-record.json"
+    doc = json.loads(rf.read_text(encoding="utf-8")); doc["projects"] = {k: v for k, v in doc["projects"].items() if v.get("page") != "projects/epsilon"}; rf.write_text(json.dumps(doc), encoding="utf-8")
     f = prj.fields("projects/epsilon")
-    check("fields: a project the record does not cover is read from its page's lines, each field marked page", f and f["source"] == "page" and f["display_name"] == "home-eps" and f["status"] == "active"
-          and list(f["agents"]) == ["home-eps-main"] and f["agents"]["home-eps-main"]["front"] is True and f["main"] == "home-eps-main"
-          and f["from"] == {"display_name": "page", "status": "page", "agents": "page"}, f)
+    check("fields: a project the record does not cover has its name and status from its page's lines, and no agent from the page", f and f["source"] == "page" and f["display_name"] == "home-eps" and f["status"] == "active"
+          and f["agents"] == {} and not f["main"] and f["from"] == {"display_name": "page", "status": "page", "agents": ""}, f)
     fa = prj.fields("projects/alpha")
     check("fields: a project with an entry is read from the record (the agent added there, marked record)", fa["source"] == "record" and fa["from"]["agents"] == "record" and "home-sparrow-docs" in fa["agents"]
           and "home-sparrow-eng" in fa["agents"] and fa["agents"]["home-sparrow-eng"]["front"] is False and fa["display_name"] == "home-sparrow", fa)
@@ -785,7 +795,7 @@ sys.exit(2)
     res = pv.agent_add("projects/epsilon", "home-eps-eng", False, "builds", by="home-eps-main", io=IO)
     f2 = prj.fields("projects/epsilon")
     check("fields: after the copy is retired a verb's change reaches the reader at once, and the page's line is still the old one", res["mirror"]["state"] == "retired" and "home-eps-eng" in f2["agents"]
-          and f2["source"] == "record" and "home-eps-eng" not in text("brain", "projects/epsilon") and "home-eps-main" in f2["agents"], (f2, text("brain", "projects/epsilon")))
+          and f2["source"] == "record" and "home-eps-eng" not in text("brain", "projects/epsilon") and "home-eps-main" not in f2["agents"], (f2, text("brain", "projects/epsilon")))
     _cfg.CFG["pages"]["copy_project_lines"] = True
     fsub = prj.fields("projects/alpha/sub")
     check("fields: a sub-page names the page it belongs to as owner_key", fsub and fsub["sub_page"] is True and fsub["owner_key"] == "projects/alpha" and fa["owner_key"] == "projects/alpha", fsub)

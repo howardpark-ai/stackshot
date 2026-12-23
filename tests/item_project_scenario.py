@@ -24,7 +24,8 @@ The id is the TOP-LEVEL project's: a sub-page is no project, so an item filed on
     tests/run-suite item_project        → exit 0 / 1"""
 import argparse, contextlib, io, json, logging, os, pathlib, re, subprocess, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="itemprj-"); T = pathlib.Path(tmp)
 
 
@@ -92,6 +93,7 @@ telling.tell_woken = lambda gid, owner, note, tag="wake": None
 telling.front_sender = lambda who: False
 CFGM = _cfg.CFG.setdefault("model", {})
 CFGM.update(guards=True, watchers=True, pause=False, one_mover=True, handoff=True, switchover=False, migration=False)
+_stored_roles.follow(pg, T / "store", T / "brain")
 pg.cmd_registry(quiet=True)                                     # mints the ids of the pages above and writes <store>/project-record.json
 REG = json.loads((T / "store/projects.json").read_text())["pages"]
 ID = {k: e["id"] for k, e in REG.items()}

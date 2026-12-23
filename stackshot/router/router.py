@@ -13,8 +13,8 @@ the first two, and router_live.py is the third (it takes the notices, applies th
      of an anchor notice, a notice that is only an image or a file (archived: "image not read"), a maintainer's own `[release]`
      message (merged).
   2. A THIN CALL for the rest (call_project): one fresh `claude -p` per project per tick, no tools, a fixed rubric (RUBRIC),
-     the batch of the project's unjudged notices, the project's agents map (front agents = the page's top-level `agents:`
-     entries, back agents = its `background:` entries; pages.split_agents, as the registry holds them), its open items (open_items_block: at most
+     the batch of the project's unjudged notices, the project's agents map (front and back agents as the project record
+     lists them, laid on the page registry), its open items (open_items_block: at most
      OPEN_ITEMS_SHOWN, most recently changed first, with mover, the background agent doing the work, party and title; a notice about an
      item's work goes to whoever does it, a mandate decides only otherwise) and its page's Current state. It returns a JSON array of {id, ruling, target, reason, for_owner, note}. Each notice goes in with its FULL text (the
      held stash of the live mode when there is one, else the routing log's gist), at most NOTICE_CHARS characters.

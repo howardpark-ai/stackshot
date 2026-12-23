@@ -29,7 +29,7 @@ import json, os, re, sys, pathlib, tempfile, threading, time, logging
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="checktest-"); T = pathlib.Path(tmp)
 

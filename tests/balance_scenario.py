@@ -23,7 +23,8 @@ Every rule is a probe that returns whether the rule held on a fixture, run twice
     tests/run-suite balance       -> exit 0 / 1"""
 import io, json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="balance-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -53,6 +54,7 @@ GAMMA = {"gamma-main": "the front", "gamma-maint": "maintains and merges the lib
 pages = {"projects/alpha": ("home-stew", ALPHA), "projects/beta": ("beta-main", BETA), "projects/lone": ("lone-main", LONE), "projects/gamma": ("gamma-main", GAMMA)}
 (T / "store/projects.json").write_text(json.dumps({"pages": {k: {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": s, "status": "active", "board": [], "board_open": 0,
                                                                   "agents": ag, "back_agents": {n: m for n, m in ag.items() if not n.endswith("-main")}} for k, (s, ag) in pages.items()}}))
+_stored_roles.backfill(T / "store")
 for k, (s, ag) in pages.items():
     back = "".join(f"    {n}: {m}\n" for n, m in ag.items() if not n.endswith("-main")); front = "".join(f"  {n}: {m}\n" for n, m in ag.items() if n.endswith("-main"))
     (T / f"brain/{k}.md").parent.mkdir(parents=True, exist_ok=True)
@@ -1054,8 +1056,10 @@ def with_side(probe):
     side = {"side-main": "the front", "side-back": "builds the side"}
     reg["pages"]["projects/alpha/side"] = {**reg["pages"]["projects/alpha"], "session": "side-main", "agents": side, "back_agents": {"side-back": side["side-back"]}}
     (T / "store/projects.json").write_text(json.dumps(reg))
+    _stored_roles.backfill(T / "store")
     try: return probe()
     finally: (T / "store/projects.json").write_text(was)
+    _stored_roles.backfill(T / "store")
 HUB_WIDE = [(_anc, "own_listed", lambda project, names: (names, ""))]
 def probe_side_lists():
     def lists():

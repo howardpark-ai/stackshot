@@ -18,7 +18,8 @@ if not BOARD_KIND:      # the parent: one child per board, each with its own con
         code = code or r.returncode
     sys.exit(code)
 
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="sizenote-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -39,6 +40,7 @@ U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate((MAIN, B
 (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a", "url": "", "seen": "x"} for n, u in U.items()}))
 page = lambda **kw: {"title": "T", "name": "T", "org": "home", "tags": [], "type": "project", "session": "", "status": "active", "board": [], "board_open": 0, **kw}
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": page(title="Alpha", name="Alpha", agents={MAIN: "front", BUILD: "builds it"}, back_agents={BUILD: "builds it"})}}))
+_stored_roles.backfill(T / "store")
 (T / "store/next-id").write_text("20"); (T / "store/anchors.json").write_text("{}")
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 fails = []; ran = []

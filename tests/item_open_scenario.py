@@ -18,8 +18,7 @@ through client.py (one line on stdout, usage on misuse).
     tests/run-suite item_open        → exit 0 / 1"""
 import contextlib, datetime, io, json, os, re, socket, sys, pathlib, logging, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
-import _stored_roles
+import _scratch, _instance, _stored_roles
 tmp = _scratch.mkdtemp(prefix="itemopentest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = ""', f'session_links = "{tmp}/sala"', 1); assert f'session_links = "{tmp}/sala"' in toml   # the fixture registry, never the host's sala store
@@ -63,6 +62,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
 from stackshot.projects import pages as p
+_stored_roles.follow(p, T / "store", T / "brain")
 p.cmd_registry(quiet=True)
 _stored_roles.backfill(T / "store")
 from stackshot.fleet import sessions_registry as sr
@@ -278,7 +278,7 @@ n6 = len(items())
 st, e = io_(project="projects/ghost")
 check("an unknown project: 404, nothing filed", st == 404 and "no project" in e["error"] and len(items()) == n6, (st, e))
 st, e = io_(project="projects/gamma", mover="x", step="x: y")
-check("a project page with no agents is front-only, and has no front agent to hold the item either: 409, nothing filed", st == 409 and "no front agent is listed for" in e["error"] and "its page lists no background agent" in e["error"] and "post project-agent <project> <name> --role <role> --front" in e["error"] and len(items()) == n6, (st, e))
+check("a project page with no agents is front-only, and has no front agent to hold the item either: 409, nothing filed", st == 409 and "no front agent is listed for" in e["error"] and "the project (or its hub) lists no background agent" in e["error"] and "post project-agent <project> <name> --role <role> --front" in e["error"] and len(items()) == n6, (st, e))
 page("projects/solo.md", "type: project\ntitle: Solo\ndisplay-name: home-solo\nagents:\n  background:\n    home-solo-builder: builds\nstatus: active")
 os.utime(T / "brain/projects/solo.md", (time.time() - 8 * 3600, time.time() - 8 * 3600)); p.cmd_registry(quiet=True)
 _stored_roles.backfill(T / "store")
@@ -504,7 +504,8 @@ page("projects/hubz/one.md", "type: project\ntitle: Hubz one\ndisplay-name: home
 page("projects/hubz/two.md", "type: project\ntitle: Hubz two\ndisplay-name: home-hubz-two\nstatus: active")
 for pg_ in ("projects/hubz.md", "projects/hubz/one.md", "projects/hubz/two.md"): os.utime(T / "brain" / pg_, (time.time() - 8 * 3600, time.time() - 8 * 3600))
 p.cmd_registry(quiet=True)
-_stored_roles.backfill(T / "store")
+_stored_roles.write(T / "store", {"projects/hubz/one": {}}, rows={"projects/hubz/one": {"back_agents": {"home-hubz-cron": "runs the jobs"}}})     # backfill records no sub-page without a builder
+p.cmd_registry(quiet=True)
 st, o_ = isy("open", marker="plugin_sync:sibling", project="projects/hubz/two", then="home-hubz-cron")
 check("a lead found on a sibling page is taken as then and keeps the item", st == 200 and o_["owner"] == "home-hubz-cron" and o_["then"] == "home-hubz-cron", (st, o_)); isy("close", marker="plugin_sync:sibling")
 ns1 = len(items())

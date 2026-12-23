@@ -18,7 +18,7 @@ Covers:
 import contextlib, io, json, logging, os, pathlib, re, signal, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="frontbehind-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
@@ -81,6 +81,7 @@ _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
 _web_page_debts._owing_note = lambda debtor: ""
 telling.PUSH = [sys.executable, str(T / "fakepush.py")]
 handoff_svc.CLI_SESSIONS = T / "cli"
+_stored_roles.follow(pages, T / "store", T / "brain")
 pages.cmd_registry(quiet=True)
 _stored_roles.backfill(T / "store")
 

@@ -116,8 +116,8 @@ runs on every box.
                                 it never changes an agent already listed. A label without the key's pass, or a machine token that is not a key, gets the rules above.
                                 The fleet tool's timer, which lists a background agent (--back) for a project with an open want (`client.py background-wanted`), is such a
                                 call too, with its own key.
-                                The agent is written to the project's agents map in the project record, with its mandate line, and then the page's
-                                `agents:` block is written from the record (a project with no page of this instance's page store gets no page write):
+                                The agent is written to the project's agents map in the project record, with its mandate line, and no page's
+                                `agents:` block is read or written:
                                 there is no line the page still owes, so the reply carries "page_owed": false and "page_yaml": "", and a "mirror"
                                 {state, key, note} that says whether the page was written ("failed": the record has the agent all the same, and the
                                 project's next change writes the page again). Said again as it stands it changes nothing; the same name with another front or
@@ -170,8 +170,8 @@ runs on every box.
                                 change the mandate line of an agent already listed on the project (<project> = its id, page key or bare slug);
                                 `post project-agent` refuses another line for a listed name (409), and a hand edit of the page's line is not read
                                 (the record wins, and the next page write restores it), so this is the way to change it. The server changes the line in
-                                the project's agents map in the project record, then writes the page's `agents:` block from the record, so the page and
-                                the record agree and the line stays. The agent keeps its side (front or background), its place in the map and who
+                                the project's agents map in the project record, where alone it is kept (a page's `agents:` block
+                                is not read). The agent keeps its side (front or background), its place in the map and who
                                 listed it. Same gate as `post project-agent`: the asking session's id ($CLAUDE_CODE_SESSION_ID, or --sender
                                 <transcript id | cse_ id>; a bare name is refused) must resolve to the agent marked as the project's keeper or a front agent its page lists;
                                 the New session form's label does not apply. Prints the server's JSON, exit 0: {"project", "key", "agent": {name:
@@ -183,8 +183,8 @@ runs on every box.
                                 not listed (list it first with post project-agent) · 503 the record cannot be written.
   client.py post project-agent-rename <project> <OLD> <NEW> [--sender <label>] [--check-only]
                                 rename an agent's entry in the project's agents map in the project record (<project> = its id, page key or bare
-                                slug), in place: the entry keeps its mandate text, its place in the map and its front or background side. The page's
-                                `agents:` block follows (project_verbs.agent_rename): written from the record, or, when the page lists agents the record lacks, only the renamed agent's own lines (its key, its name in those agents' mandate text, the `agent:` line of a sub-page) with the page-only agents left as they are and named in the answer's note; the registry, projects.json and
+                                slug), in place: the entry keeps its mandate text, its place in the map and its front or background side. A
+                                sub-page's `agent:` line that names OLD follows (project_verbs.agent_rename); the registry, projects.json and
                                 roles.json follow.
                                 It renames no session (the fleet tool's). Same gate as the New session form's calls: --sender must be the label of the key
                                 whose pass the call carries (or start with it and a `-`), else 403 (no default label: pass it; a machine token that is not a key is refused). NEW must start with the project's name or with its board's name (<board>-<role>; the board's name alone is refused) and belong to no other project. Prints the server's JSON, exit 0:
@@ -204,7 +204,7 @@ runs on every box.
   client.py post project-agent-retire <project> <name> [--sender <label>]
                                 sala retired a session: stackshot takes the agent off its project (<project> = its id, page key or bare slug). The
                                 server takes the agent off the project's agents map in the project record (a pending entry of the name goes with it),
-                                then writes the page's `agents:` block from the record and adds a timeline line to the page: "<name> retired; its line
+                                then adds a timeline line to the page: "<name> retired; its line
                                 removed from the agents map". A project with no page of this instance's page store gets no page write.
                                 When that leaves the project with no agent (an empty agents map, none pending) and no open item, the project is
                                 archived (the record's status first, then the page's `status:` line; the answer adds "archived": true and an

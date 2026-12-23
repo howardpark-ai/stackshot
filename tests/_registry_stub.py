@@ -1,15 +1,15 @@
-"""tests/_registry_stub.py: a pages-only replacement for `anchors.registry`, for the suites that only read the page registry.
+"""tests/_registry_stub.py: an uncached replacement for `anchors.registry`, for the suites that only read this board's page registry and project record.
 
 The real `registry()` (stackshot/anchors/anchors.py) builds the page registry from store/projects.json, lays the project record over it (project_registry.apply), then lays the other boards' agents
-(`_lay_other_boards`), and keeps the result by file stamp (`_fc.derived`). A suite that reads pages and nothing else needs none of that. The stub returns `LiveRegistry(<the "pages" of projects.json>)`:
-no record, no overlay, no other board, no cache. The type stays LiveRegistry, so a front lookup still takes it for the live registry. A file that cannot be read gives {}, as the real one does.
+(`_lay_other_boards`), and keeps the result by file stamp (`_fc.derived`). A suite that has no other board needs neither of the last two. The stub returns `LiveRegistry(<the "pages" of projects.json, the project record laid over them>)` (the record is where a project's agents are):
+no other board, no cache. The type stays LiveRegistry, so a front lookup still takes it for the live registry. A file that cannot be read gives {}, as the real one does.
 
     install()      swap the stub in. If stackshot.anchors.anchors is not imported yet, the swap waits for its import (a module that is imported first reads its config, and a suite sets the config
                    before it imports stackshot); it is made as that module finishes loading, before any importer sees it.
     uninstall()    put the real function back, and drop a swap that still waits.
     installed()    True while the stub is in.
 
-Both are safe to call twice. A suite whose subject is the real chain (the project record, the other boards, the cache) does not install it.
+Both are safe to call twice. A suite whose subject is the real chain (the other boards, the cache) does not install it.
 
 With STACKSHOT_REGISTRY_STUB_LOG=<file> in the environment each call of the stub appends one byte to that file, so a run can count its calls.
 
@@ -30,7 +30,7 @@ def _stub_registry():
             f.write(b".")
     try:
         with open(A.REGISTRY, encoding="utf-8") as f:
-            return A.LiveRegistry(json.load(f).get("pages", {}) or {})
+            return A.LiveRegistry(A._pr.apply(json.load(f).get("pages", {}) or {}))
     except Exception:
         return {}
 

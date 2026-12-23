@@ -27,7 +27,7 @@ holds that every reader takes it, and that an item without one reads as it alway
     import copy, datetime as dt, json, os, pathlib, re, sys, time
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="untiltest-"); T = pathlib.Path(tmp)
     sys.path.insert(0, STACK)
 
@@ -49,6 +49,7 @@ holds that every reader takes it, and that an item without one reads as it alway
     (T / "store/anchors.json").write_text("{}"); (T / "store/next-id").write_text("900")
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/quill": {"title": "Quill", "name": "Quill", "org": "home", "tags": [], "type": "project", "session": "home-stew", "status": "active",
                                                                                    "board": [], "board_open": 0, "agents": {"quill-agent": "the front", "marsh-builder": "the back"}, "back_agents": {"marsh-builder": "the back"}}}}))
+    _stored_roles.backfill(T / "store")
     (T / "brain/projects/quill.md").write_text("---\ntitle: Quill\ndisplay-name: home-stew\nagents:\n  quill-agent: the front\n  background:\n    marsh-builder: the back\n---\n\n# Quill\n")
     (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a"} for n, u in U.items()})); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
 
@@ -356,7 +357,7 @@ which is alive: the wait wins ...", and the advice it gave (a bare hold=true wit
     tests/run-suite date_waits    -> exit 0 / 1"""
     import datetime as dt, json, logging, os, pathlib, re, sys, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
     tmp = _scratch.mkdtemp(prefix="untilwrite-"); T = pathlib.Path(tmp)
     toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
@@ -383,6 +384,7 @@ which is alive: the wait wins ...", and the advice it gave (a bare hold=true wit
                                                                                     "session": "home-stew", "status": "active", "board": [], "board_open": 0,
                                                                                     "agents": {"home-front": "the front", "team-back": "the back", "home-other": "the other"},
                                                                                     "back_agents": {"team-back": "the back", "home-other": "the other"}}}}))
+    _stored_roles.backfill(T / "store")
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\ndisplay-name: home-stew\nagents:\n  home-front: the front\n  background:\n    team-back: the back\n    home-other: the other\n---\n\n# Alpha\n")
     (T / "store/next-id").write_text("900"); (T / "store/anchors.json").write_text("{}")
     DESC = "- A thing\n- It lives here\n- Done when done"
@@ -469,7 +471,7 @@ his answer on the item, and said with the uuid of his typed message. Each form i
 
     import asyncio, json, os, re, sys, pathlib, tempfile, time, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance, _midnight
+    import _scratch, _instance, _stored_roles, _midnight
     sys.path.insert(0, STACK)
     tmp = _scratch.mkdtemp(prefix="waitingtest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
@@ -494,6 +496,7 @@ his answer on the item, and said with the uuid of his typed message. Each form i
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project",
                                                                                     "session": "home-sparrow", "status": "active", "board": [], "board_open": 0,
                                                                                     "agents": {"home-front": "the front", "team-back": "the back", "home-stew": "builds it"}, "back_agents": {"team-back": "the back", "home-stew": "builds it"}}}}))   # the keeper is the page's builder home-stew; the page's name line (home-sparrow) is no session to tell: the router rules what is addressed to it
+    _stored_roles.backfill(T / "store")
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\ndisplay-name: home-sparrow\nagents:\n  home-front: the front\n  background:\n    team-back: the back\n    home-stew: builds it\n---\n\n# Alpha\n")
     (T / "store/next-id").write_text("500"); (T / "store/anchors.json").write_text("{}")
     DESC = "- A thing\n- It lives here\n- Done when done"
@@ -614,7 +617,7 @@ def part_wait_reason():
     tests/run-suite date_waits        -> exit 0 / 1"""
     import asyncio, json, os, re, sys, pathlib, tempfile, time, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance, _midnight
+    import _scratch, _instance, _stored_roles, _midnight
     sys.path.insert(0, STACK)
     tmp = _scratch.mkdtemp(prefix="waitingtest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
@@ -639,6 +642,7 @@ def part_wait_reason():
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project",
                                                                                     "session": "home-sparrow", "status": "active", "board": [], "board_open": 0,
                                                                                     "agents": {"home-front": "the front", "team-back": "the back", "home-stew": "builds it"}, "back_agents": {"team-back": "the back", "home-stew": "builds it"}}}}))   # the keeper is the page's builder home-stew; the page's name line (home-sparrow) is no session to tell: the router rules what is addressed to it
+    _stored_roles.backfill(T / "store")
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\ndisplay-name: home-sparrow\nagents:\n  home-front: the front\n  background:\n    team-back: the back\n    home-stew: builds it\n---\n\n# Alpha\n")
     (T / "store/next-id").write_text("500"); (T / "store/anchors.json").write_text("{}")
     DESC = "- A thing\n- It lives here\n- Done when done"

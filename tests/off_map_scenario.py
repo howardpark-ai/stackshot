@@ -10,7 +10,8 @@ agents map (items created by sessions named for it) is caught on both counts, it
     tests/run-suite off_map        → exit 0 / 1"""
 import json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="offmap-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's fleet store
@@ -38,6 +39,7 @@ REG = {"projects/delta": page(title="Delta", name="Delta", session="", name_line
        "projects/echo": page(title="Echo", name="Echo", agents={ECHO: "the echo front", GUEST: "helps the echo front"}),
        "projects/example-three": page(title="Example Three", name="Example Three", org="")}                       # the moved page: a project, items, and no agents map
 (T / "store/projects.json").write_text(json.dumps({"pages": REG}))
+_stored_roles.backfill(T / "store")
 (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
 sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
 fails = []; ran = []
@@ -168,10 +170,12 @@ REG2 = {**REG, "projects/example-three": page(title="Example Three", name="Examp
 def read_with(reg):
     """The check on `reg` as the store holds it (the roster is built from the store's pages), the store put back after."""
     (T / "store/projects.json").write_text(json.dumps({"pages": reg}))
+    _stored_roles.backfill(T / "store")
     try:
         return PAR.read(reg, sess(LIVE | {"home-example-three-main"}), None, time.time())
     finally:
         (T / "store/projects.json").write_text(json.dumps({"pages": REG}))
+        _stored_roles.backfill(T / "store")
 L2 = lines(read_with(REG2))
 check("once the page lists the sessions the line clears (and so does the no-agents-map line)", ("projects/example-three", "session off the map") not in L2 and ("projects/example-three", "no agents map") not in L2, sorted(L2))
 REG3 = {**REG, "projects/example-three": page(title="Example Three", name="Example Three", org="", agents={"home-example-three-main": "keeps it", EX3_ENG: "builds it"}, back_agents={EX3_ENG: "builds it"})}

@@ -6,9 +6,9 @@ Scenario test for the project verbs (project_verbs.py, tools/project.py) and the
 process (the page store is the plain markdown folder of a temporary config; a fake runner stands in for rename_page.py).
 
 Covers: the migration makes entries for top-level project pages only (a sub-page gets none, and what is filed on a sub-page resolves to the top-level project's id), folds the pending agents of
-a live-shaped store into the entries and clears them, and writes nothing on a dry run; each verb (create, rename, move-page, archive and reopen, agent add / retire / rename) writing the record
+a live-shaped store into the entries (which take no agent from a page) and clears them, and writes nothing on a dry run; each verb (create, rename, move-page, archive and reopen, agent add / retire / rename) writing the record
 first and the page mirror from it, the mirror's states (written, unchanged, would-write, none, no-page, failed, exists) and a failed mirror leaving the record right and `mirror()` writing it
-later; a page edit to a mirrored line not read and the next mirror write restoring it; a project with no page (no page store call at all) and one whose pointer is a link elsewhere; a project with
+later; a page edit to a mirrored line not read and the next mirror write restoring it; a page's agents block neither read nor written; a project with no page (no page store call at all) and one whose pointer is a link elsewhere; a project with
 no entry yet getting one at its first verb, its pending agents folded in; a sub-page key refused by `create` and `move_page` and resolved to the top-level project by the others; rename
 keeping the id and the old name and key resolving; a failed page move changing nothing; a dry run writing nothing; concurrent writers leaving every change in the record and the page the record
 describes; the CLI (stackshot/tools/project.py) in a child process on the same temporary config.
@@ -18,7 +18,7 @@ Part `project_adopt` (formerly the suite project_adopt):
 Scenario test for `adopt` (project_verbs.adopt, tools/project.py adopt): fixture pages, no live store, no network, no server process (the page store is the plain markdown folder of a temporary config).
 
 Covers: a dry run writes nothing; adopting a top-level `type: project` page that has no project makes the entry from the page (the name from its display-name: line, the scope the registry derives, the status,
-the agents with the front and background split, the page key) with `made` = who, when, `how: adopted` and the revision of the page that was read; the id the id table already had is kept; the pending agents are
+no agent from the page, the page key) with `made` = who, when, `how: adopted` and the revision of the page that was read; the id the id table already had is kept; the pending agents are
 folded in and cleared; the project is listed on purpose; the mirror finds a page that already says it right and leaves its bytes alone; afterwards a page edit to a mirrored line is not read (the entry wins);
 a completed page gives an archived entry; a page with no display-name line gets the scope's name for the slug and the mirror writes the line; --name and --scope override; refused: a second adopt of the same page
 (409), a former page of another project (409), a name another project has (409), a sub-page, a page below a sub-page, a page with a hub: line, a link, no page, a key outside the page dirs, a page that is not
@@ -119,8 +119,8 @@ def part_project_verbs():
     rc, out, err = tool("stackshot/tools/migrate_project_record.py", "--apply", "--run-dir", str(T / "run"))
     E = ents()
     check("migration, apply: an entry for each top-level project page (alpha, zeta, gamma, delta) and none for the sub-page", rc == 0 and set(E) == {A, Z, G, D} and ids["projects/alpha/sub"] not in E, (rc, out, err, sorted(E)))
-    check("migration: the pending agents of an active project are folded after the page's own (front as asked, with who and when), and the table is cleared",
-          list(agents(A)) == ["home-sparrow-main", "home-sparrow-docs", "home-sparrow-engineer", "home-sparrow-x", "home-sparrow-y"] and agents(A)["home-sparrow-x"] == (True, "a pending one") and agents(A)["home-sparrow-y"][0] is False
+    check("migration: the pending agents of an active project are folded into its entry (front as asked, with who and when), and the table is cleared",
+          list(agents(A)) == ["home-sparrow-x", "home-sparrow-y"] and agents(A)["home-sparrow-x"] == (True, "a pending one") and agents(A)["home-sparrow-y"][0] is False
           and E[A]["agents"]["home-sparrow-x"].get("by") == "home-sparrow-main" and E[A]["agents"]["home-sparrow-x"].get("at") == "2026-11-01T00:00:00Z" and recfile()["pending_agents"] == {}, (agents(A), recfile()["pending_agents"]))
     check("migration: an archived project's stale pending agent is not folded", "home-zeta-old" not in (E[Z].get("agents") or {}) and E[Z]["status"] == "archived", E[Z])
     check("migration: the former keys (the stub and the alias) are on the entries", E[G]["former_keys"] == ["projects/old-gamma"] and E[Z]["former_keys"] == ["projects/zed"], (E[G]["former_keys"], E[Z]["former_keys"]))
@@ -130,9 +130,13 @@ def part_project_verbs():
     check("sub-page: a page with a hub: line resolves to its hub's project", pr.resolve("ops/zeta-tool", hub_of=lambda k: "projects/zeta" if k == "ops/zeta-tool" else "")["id"] == Z)
 
     # ---- 2. the mirror
-    check("mirror: after the migration the page lacks the folded agents, so the mirror writes them (front agents first, then the background ones under background:) and says so", pv.mirror(A, IO)["state"] == "written"
-          and [n for n, _ in fmagents("projects/alpha")[0]] == ["home-sparrow-main", "home-sparrow-docs", "home-sparrow-x", "home-sparrow-engineer", "home-sparrow-y"]
-          and [n for n, _ in fmagents("projects/alpha")[1]] == ["home-sparrow-engineer", "home-sparrow-y"], fmagents("projects/alpha"))
+    PAGE_AGENTS = (["home-sparrow-main", "home-sparrow-docs", "home-sparrow-engineer"], ["home-sparrow-engineer"])       # the names alpha's page lists, which no verb reads or writes
+    def pagenames(rel): return tuple([n for n, _ in half] for half in fmagents(rel))
+    check("mirror: after the migration the record's pending agents are not copied to the page, and the page's own agents block is not read into the record: unchanged",
+          pv.mirror(A, IO)["state"] == "unchanged" and pagenames("projects/alpha") == PAGE_AGENTS and list(agents(A)) == ["home-sparrow-x", "home-sparrow-y"], (fmagents("projects/alpha"), list(agents(A))))
+    for n_, f_, m_ in (("home-sparrow-main", True, "talks to Oliver"), ("home-sparrow-docs", True, "keeps the docs"), ("home-sparrow-engineer", False, "builds and merges")):
+        pv.agent_add(A, n_, f_, m_, io=IO)
+    pv.agent_add(G, "home-gamma-main", True, "does it", io=IO)
     check("mirror: said again, the page already reads as the record says: unchanged, no write", pv.mirror(A, IO)["state"] == "unchanged")
     check("mirror: the page's other lines and body are untouched", "title: Alpha" in text("projects/alpha") and text("projects/alpha").rstrip().endswith("# x"), text("projects/alpha"))
     p.cmd_registry(quiet=True)
@@ -187,9 +191,9 @@ def part_project_verbs():
     # ---- 4. agents
     rb = recsha()
     res = pv.agent_add(A, "home-sparrow-triage", True, "sorts the incoming", by="home-sparrow-main", io=IO, now="2026-11-05T02:00:00Z")
-    check("agent add: the record has the agent (with who and when) and the page's block was written from it", agents(A)["home-sparrow-triage"] == (True, "sorts the incoming") and ents()[A]["agents"]["home-sparrow-triage"]["by"] == "home-sparrow-main"
-          and res["mirror"]["state"] == "written" and "home-sparrow-triage" in dict(fmagents("projects/alpha")[0]), (res["mirror"], fmagents("projects/alpha")))
-    check("agent add: a background agent lands under background: on the page", pv.agent_add(A, "home-sparrow-scribe", False, "writes", io=IO)["mirror"]["state"] == "written" and "home-sparrow-scribe" in dict(fmagents("projects/alpha")[1]))
+    check("agent add: the record has the agent (with who and when) and the page's block is left as it was", agents(A)["home-sparrow-triage"] == (True, "sorts the incoming") and ents()[A]["agents"]["home-sparrow-triage"]["by"] == "home-sparrow-main"
+          and res["mirror"]["state"] == "unchanged" and pagenames("projects/alpha") == PAGE_AGENTS, (res["mirror"], fmagents("projects/alpha")))
+    check("agent add: a background agent writes nothing on the page either", pv.agent_add(A, "home-sparrow-scribe", False, "writes", io=IO)["mirror"]["state"] == "unchanged" and pagenames("projects/alpha") == PAGE_AGENTS)
     check("agent add: a front agent is stored with role front and no front flag; a background agent with no role stores neither, and neither is read as the other", ents()[A]["agents"]["home-sparrow-triage"].get("role") == "front" and "front" not in ents()[A]["agents"]["home-sparrow-triage"]
           and "role" not in ents()[A]["agents"]["home-sparrow-scribe"] and "front" not in ents()[A]["agents"]["home-sparrow-scribe"] and pr.agent_is_front(ents()[A]["agents"]["home-sparrow-triage"]) and not pr.agent_is_front(ents()[A]["agents"]["home-sparrow-scribe"]), ents()[A]["agents"])
     res = pv.agent_add(A, "HOME-SPARROW-TRIAGE", True, "sorts   the incoming", io=IO)
@@ -201,16 +205,16 @@ def part_project_verbs():
     check("agent add: no such project → 404", pv_err(lambda: pv.agent_add("projects/nowhere", "home-n-main", True, "m", io=IO)) == 404)
     res = pv.agent_rename(A, "home-sparrow-triage", "home-sparrow-sorter", io=IO)
     names = list(agents(A))
-    check("agent rename: the same place in the map, the same mandate; the page follows", res["result"] == "renamed" and names.index("home-sparrow-sorter") == names.index("home-sparrow-scribe") - 1 and agents(A)["home-sparrow-sorter"] == (True, "sorts the incoming")
-          and "home-sparrow-triage" not in agents(A) and "home-sparrow-sorter" in dict(fmagents("projects/alpha")[0]) and "home-sparrow-triage" not in text("projects/alpha"), (names, res))
+    check("agent rename: the same place in the map, the same mandate; the page's agents block stays", res["result"] == "renamed" and names.index("home-sparrow-sorter") == names.index("home-sparrow-scribe") - 1 and agents(A)["home-sparrow-sorter"] == (True, "sorts the incoming")
+          and "home-sparrow-triage" not in agents(A) and pagenames("projects/alpha") == PAGE_AGENTS, (names, res))
     check("agent rename: said again it is 'already renamed'; a missing old name is 404; a taken new name is 409", pv.agent_rename(A, "home-sparrow-triage", "home-sparrow-sorter", io=IO)["result"] == "already renamed"
           and pv_err(lambda: pv.agent_rename(A, "home-sparrow-ghost", "home-sparrow-other", io=IO)) == 404 and pv_err(lambda: pv.agent_rename(A, "home-sparrow-docs", "home-sparrow-main", io=IO)) == 409)
     res = pv.agent_retire(A, "home-sparrow-sorter", io=IO)
-    check("agent retire: the line is gone from the record and the page, a timeline line is written once", res["result"] == "line removed" and "home-sparrow-sorter" not in agents(A) and "home-sparrow-sorter" not in dict(fmagents("projects/alpha")[0])
+    check("agent retire: the line is gone from the record, a timeline line is written once", res["result"] == "line removed" and "home-sparrow-sorter" not in agents(A) and pagenames("projects/alpha") == PAGE_AGENTS
           and text("projects/alpha").count("home-sparrow-sorter retired") == 1, (res, text("projects/alpha")[-300:]))
     check("agent retire: a name that is not listed changes nothing", pv.agent_retire(A, "home-sparrow-ghost", io=IO)["result"] == "not listed")
-    check("agent round trip: add, retire, add again lands in the same state as the first add", (pv.agent_add(A, "home-sparrow-rt", True, "round trip", io=IO), pv.agent_retire(A, "home-sparrow-rt", io=IO), pv.agent_add(A, "home-sparrow-rt", True, "round trip", io=IO))[2]["mirror"]["state"] == "written"
-          and list(agents(A))[-1] == "home-sparrow-rt" and text("projects/alpha").count("home-sparrow-rt:") == 1)
+    check("agent round trip: add, retire, add again lands in the same state as the first add", (pv.agent_add(A, "home-sparrow-rt", True, "round trip", io=IO), pv.agent_retire(A, "home-sparrow-rt", io=IO), pv.agent_add(A, "home-sparrow-rt", True, "round trip", io=IO))[2]["mirror"]["state"] == "unchanged"
+          and list(agents(A))[-1] == "home-sparrow-rt" and pagenames("projects/alpha") == PAGE_AGENTS)
     pv.agent_add(A, "home-sparrow-dem", True, "to be demoted", io=IO)
     res = pv.agent_background(A, "home-sparrow-dem", io=IO)
     _d = ents()[A]["agents"]["home-sparrow-dem"]
@@ -219,15 +223,16 @@ def part_project_verbs():
 
     # a failing mirror: the record is right, the answer says the page is not, mirror() later writes it
     bad_io = Counting(IO, "refused"); rb_text = text("projects/gamma")
-    res = pv.agent_add(G, "home-gamma-late", True, "added while the store is down", io=bad_io)
-    check("mirror failure: the record has the agent, the answer says the mirror failed (with why), the page is as it was", agents(G)["home-gamma-late"] == (True, "added while the store is down") and res["mirror"]["state"] == "failed" and res["mirror"]["note"]
+    res = pv.archive(G, why="paused", io=bad_io)
+    check("mirror failure: the record has the change, the answer says the mirror failed (with why), the page is as it was", ents()[G]["status"] == "archived" and res["mirror"]["state"] == "failed" and res["mirror"]["note"]
           and text("projects/gamma") == rb_text, res["mirror"])
-    check("mirror failure: …mirror() writes it when the store is back", pv.mirror(G, IO)["state"] == "written" and "home-gamma-late" in dict(fmagents("projects/gamma")[0]))
+    check("mirror failure: …mirror() writes it when the store is back", pv.mirror(G, IO)["state"] == "written" and re.search(r"(?m)^status: (archived|closed|done)", text("projects/gamma")) is not None)
+    pv.reopen(G, io=IO)
     check("mirror: a project with no page is 'none', and one whose page reads as the record says is 'unchanged'", pv.mirror(PL, IO)["state"] == "none" and pv.mirror(NEW, IO)["state"] == "unchanged")
     gone = pv.create("home-gone", "home", page="projects/gone-page", io=IO)
     check("mirror: …create without make_page only points at the page: state no-page, the record holds the pointer, no page made", gone["mirror"]["state"] == "no-page" and ents()[gone["project"]]["page"] == "projects/gone-page" and not (BRAIN / "projects/gone-page.md").exists(), gone["mirror"])
 
-    # ---- 4b. agent_mandate: the mandate line of a listed agent changes in the record, the page follows, and the page cannot undo it
+    # ---- 4b. agent_mandate: the mandate line of a listed agent changes in the record, the page is not written
     OLD_ENG = "builds, merges and deploys"; OLD_UI = "builds the board pages"; OLD_PLAT = "builds hosting"
     NEW_ENG = "builds the server; reviews each change; releases for every builder"
     NEW_UI = "builds the pages and the side panel, via subagents; a reviewer reads each change; releases through demo-builder-a"
@@ -239,8 +244,7 @@ def part_project_verbs():
     res = pv.agent_mandate(MP, "demo-builder-a", NEW_ENG, by="demo-main", io=IO)
     check("agent mandate: the record holds the new line, the side (background) and the place in the map stay, the answer names the previous line", res["changed"] is True and agents(MP)["demo-builder-a"] == (False, NEW_ENG)
           and list(agents(MP)) == order0 and res["previous"] == OLD_ENG and res["front"] is False and res["name"] == "demo-builder-a", (res, agents(MP)))
-    check("agent mandate: …the page's agents block was written from the record (state written), the new line under background:", res["mirror"]["state"] == "written" and dict(fmagents("projects/demo-app")[1])["demo-builder-a"] == NEW_ENG
-          and dict(fmagents("projects/demo-app")[0])["demo-main"] == "talks to the owner", (res["mirror"], fmagents("projects/demo-app")))
+    check("agent mandate: …no agents block is written on the page", res["mirror"]["state"] == "unchanged" and fmagents("projects/demo-app") == ([], []), (res["mirror"], fmagents("projects/demo-app")))
     check("agent mandate: …the other agents' lines, who listed each agent and the project's front agent are untouched", agents(MP)["demo-builder-b"] == (False, OLD_UI) and agents(MP)["demo-main"] == (True, "talks to the owner")
           and {n: a.get("by") for n, a in ents()[MP]["agents"].items()} == who0, agents(MP))
     res = pv.agent_mandate(MP, "DEMO-BUILDER-B", NEW_UI, io=IO)
@@ -248,14 +252,14 @@ def part_project_verbs():
     res = pv.agent_mandate(MP, "demo-builder-c", "  " + NEW_PLAT.replace(", via", ",\n   via") + "  ", io=IO)
     check("agent mandate: a line is stored on one line with its whitespace folded", agents(MP)["demo-builder-c"] == (False, NEW_PLAT), agents(MP)["demo-builder-c"])
     txt0 = text("projects/demo-app")
-    gio_t = txt0.replace(NEW_ENG, "the old line put back by hand")
-    (BRAIN / "projects/demo-app.md").write_text(gio_t, encoding="utf-8")
-    check("agent mandate: (setup) a hand edit of the page's line puts the old text back there", dict(fmagents("projects/demo-app")[1])["demo-builder-a"] == "the old line put back by hand")
+    (BRAIN / "projects/demo-app.md").write_text(txt0.replace("status: active", "status: active\nagents:\n  demo-builder-a: the old line put back by hand", 1), encoding="utf-8")
+    hand = text("projects/demo-app")
+    check("agent mandate: (setup) a hand edit puts an agents line on the page", dict(fmagents("projects/demo-app")[0]) == {"demo-builder-a": "the old line put back by hand"})
     m1 = pv.mirror(MP, IO)
-    check("agent mandate: a mirror write from the record restores the new line (the page cannot undo the change)", m1["state"] == "written" and text("projects/demo-app") == txt0 and agents(MP)["demo-builder-a"] == (False, NEW_ENG), (m1, text("projects/demo-app")[:500]))
+    check("agent mandate: a mirror write leaves the hand-added line as it is, and the record keeps its own", m1["state"] == "unchanged" and text("projects/demo-app") == hand and agents(MP)["demo-builder-a"] == (False, NEW_ENG), (m1, text("projects/demo-app")[:500]))
     pv.agent_add(MP, "demo-extra", False, "a later agent", io=IO)
-    check("agent mandate: a second mirror write (another verb's, and mirror() again) keeps all three new lines", pv.mirror(MP, IO)["state"] == "unchanged" and {n: l for n, l in fmagents("projects/demo-app")[1]} ==
-          {"demo-builder-a": NEW_ENG, "demo-builder-b": NEW_UI, "demo-builder-c": NEW_PLAT, "demo-extra": "a later agent"}, fmagents("projects/demo-app"))
+    check("agent mandate: a later verb and mirror() keep all three new lines in the record", pv.mirror(MP, IO)["state"] == "unchanged" and {n: agents(MP)[n][1] for n in ("demo-builder-a", "demo-builder-b", "demo-builder-c")} ==
+          {"demo-builder-a": NEW_ENG, "demo-builder-b": NEW_UI, "demo-builder-c": NEW_PLAT}, agents(MP))
     rb = recsha(); tb = text("projects/demo-app")
     res = pv.agent_mandate(MP, "demo-builder-a", NEW_ENG, io=IO)
     check("agent mandate: the same line again changes nothing (no write to the record, the page unchanged)", res["changed"] is False and res["mirror"]["state"] == "unchanged" and recsha() == rb and text("projects/demo-app") == tb, res)
@@ -277,8 +281,8 @@ def part_project_verbs():
     check("agent mandate: a dry run says what would change and writes nothing to the record or the page", res["dry"] is True and res["changed"] is True and recsha() == rb and text("projects/demo-app") == tb and agents(MP)["demo-extra"] == (False, "a later agent"), res)
     bad_io2 = Counting(IO, "refused")
     res = pv.agent_mandate(MP, "demo-extra", "changed while the store is down", io=bad_io2)
-    check("agent mandate: a page store that refuses: the record holds the new line, the mirror says failed, and mirror() writes it later", agents(MP)["demo-extra"] == (False, "changed while the store is down") and res["mirror"]["state"] == "failed"
-          and text("projects/demo-app") == tb and pv.mirror(MP, IO)["state"] == "written" and dict(fmagents("projects/demo-app")[1])["demo-extra"] == "changed while the store is down", res["mirror"])
+    check("agent mandate: a page store that refuses writes: the record holds the new line and no page write was owed", agents(MP)["demo-extra"] == (False, "changed while the store is down") and res["mirror"]["state"] == "unchanged"
+          and text("projects/demo-app") == tb and not [c for c in bad_io2.calls if c[0] == "put"], (res["mirror"], bad_io2.calls))
     check("agent mandate: agent_add of another line for a listed name still refuses (409) and the text names agent_mandate", "agent_mandate" in pv_err_msg(lambda: pv.agent_add(MP, "demo-builder-a", False, "x", io=IO))[1])
 
     # ---- 5. a project with no entry yet: its first verb makes the entry from the page, folds its pending agents
@@ -287,8 +291,8 @@ def part_project_verbs():
     prj.add_pending(EPS, "home-eps-pend", {"front": True, "role": "pend", "mandate_line": "pending"}, by="home-eps-main", at="2026-11-03T00:00:00Z")
     check("no entry yet: (setup) the project is not in the record's entries", EPS not in ents() and "home-eps-pend" in recfile()["pending_agents"][EPS])
     res = pv.agent_add("projects/eps", "home-eps-eng", False, "builds", io=IO)
-    check("no entry yet: the first verb makes the entry from the page lines (migrated), folds the pending agent after the page's, clears the table, and mirrors", list(agents(EPS)) == ["home-eps-main", "home-eps-pend", "home-eps-eng"]
-          and ents()[EPS]["made"]["how"] == "migrated" and EPS not in recfile()["pending_agents"] and res["mirror"]["state"] == "written", (agents(EPS), res["mirror"]))
+    check("no entry yet: the first verb makes the entry from the page lines (migrated) with no agent from the page, folds the pending agent, clears the table", list(agents(EPS)) == ["home-eps-pend", "home-eps-eng"]
+          and ents()[EPS]["made"]["how"] == "migrated" and EPS not in recfile()["pending_agents"] and res["mirror"]["state"] == "unchanged", (agents(EPS), res["mirror"]))
 
     listed = lambda name, front: pv.agent_add("projects/eps", name, front, "m " + name, io=IO, default_builder=True) and agents_role(name)
     agents_role = lambda name: ents()[EPS]["agents"][name].get("role")
@@ -368,7 +372,7 @@ def part_project_verbs():
     # ---- 9. a dry run writes nothing
     rb, tb = recsha(), text("projects/alpha")
     res = pv.agent_add(A, "home-sparrow-dry", True, "never written", io=IO, dry=True)
-    check("dry run: the answer is what would be written (changed, mirror would-write); the record and the page are as they were", res["changed"] is True and res["dry"] is True and res["mirror"]["state"] == "would-write" and recsha() == rb and text("projects/alpha") == tb, res["mirror"])
+    check("dry run: the answer is what would be written (changed, mirror would-write); the record and the page are as they were", res["changed"] is True and res["dry"] is True and res["mirror"]["state"] == "unchanged" and recsha() == rb and text("projects/alpha") == tb, res["mirror"])
     check("dry run: create and rename and archive write nothing either", (pv.create("home-dry", "home", page="projects/dry", make_page=True, io=IO, dry=True)["dry"], pv.rename(A, "home-sparrow-dry", io=IO, dry=True)["dry"], pv.archive(A, io=IO, dry=True)["dry"]) == (True, True, True)
           and recsha() == rb and not (BRAIN / "projects/dry.md").exists())
 
@@ -381,11 +385,10 @@ def part_project_verbs():
     [t.start() for t in ths]; [t.join() for t in ths]
     res = pv.mirror(A, IO)
     check("concurrent writers: every agent is in the record (one write at a time under the lock), no worker failed", not errs and all(f"home-sparrow-w{i}" in agents(A) for i in range(N)), (errs, list(agents(A))))
-    check("concurrent writers: the page the record describes is what is left (after a last mirror every agent is on it once, and it reads back unchanged)", all(text("projects/alpha").count(f"home-sparrow-w{i}:") == 1 for i in range(N)) and pv.mirror(A, IO)["state"] == "unchanged"
-          and sorted(n for n, _ in fmagents("projects/alpha")[0]) == sorted(agents(A)), (res["state"], fmagents("projects/alpha")))
+    check("concurrent writers: the page's agents block is left as it was and the mirror finds nothing to do", pagenames("projects/alpha") == PAGE_AGENTS and res["state"] == "unchanged", (res["state"], fmagents("projects/alpha")))
     check("concurrent writers: the record file still parses and holds the entries of every project", set(recfile()["projects"]) >= {A, Z, G, D, PL, NEW, EPS}, sorted(recfile()["projects"]))
 
-    # ---- 10b. a sub-page is never a project, by id or by key, with or without a migration; a page-only agent is never deleted
+    # ---- 10b. a sub-page is never a project, by id or by key, with or without a migration; a page's agents are neither read nor written
     SUBID = ids[SUB]
     rb = recsha()
     check("sub-page id: rename, archive, reopen, agent add, agent retire and move-page through the id of a sub-page are each a 400 naming the top-level page; no entry is made",
@@ -415,38 +418,23 @@ def part_project_verbs():
     check("move-page: onto a key below the project's own page, or below a page that is not in the registry, or one that is another page's sub-page: 400, the runner is not called",
           all(pv_err(lambda k=k: pv.move_page(G, k, runner=runner_ok, io=IO)) == 400 for k in ("projects/alpha/gamma-moved", "projects/nopar/x", "projects/gamma-moved/deeper", "projects/alpha/sub/x")) and calls == [] and ents()[G]["page"] == "projects/gamma-moved", (calls, ents()[G]["page"]))
 
-    # a page-only agent: listed on the page since the registry was last built (it follows the pages minutes late)
+    # a page's agents are not read: the first verb on a project with no entry takes none, a later verb writes none, and no page line stops a mirror
     page("projects/iota.md", "type: project\ntitle: Iota\ndisplay-name: home-iota\nagents:\n  home-iota-main: talks\nstatus: active")
     page("projects/iota2.md", "type: project\ntitle: Iota two\ndisplay-name: home-iota2\nagents:\n  home-iota2-main: talks\nstatus: active"); p.cmd_registry(quiet=True)
     IOTA, IOTA2 = (lambda m: (m["projects/iota"], m["projects/iota2"]))({k: e["id"] for k, e in reg().items()})
-    for rel in ("projects/iota.md", "projects/iota2.md"):
-        q = BRAIN / rel; q.write_text(q.read_text().replace("  home-iota", "  home-iotaX-late: added on the page a minute ago\n  home-iota", 1).replace("home-iotaX-late", "home-iota-late" if rel.endswith("iota.md") else "home-iota2-late"), encoding="utf-8")
-    check("page-only agent: (setup) the page lists an agent the registry snapshot does not, and the project has no entry", "home-iota-late" in text("projects/iota") and "home-iota-late" not in (reg()["projects/iota"].get("agents") or {}) and IOTA not in ents())
-    res = pv.agent_add("projects/iota", "home-iota-other", True, "added by a verb", io=IO)
-    check("page-only agent: the first verb on a project with no entry makes the entry from the page text, so the page's agent is in it; the mirror writes both and the page keeps its line",
-          list(agents(IOTA)) == ["home-iota-late", "home-iota-main", "home-iota-other"] and res["mirror"]["state"] == "written" and "home-iota-late: added on the page a minute ago" in text("projects/iota")
-          and "home-iota-other" in text("projects/iota"), (list(agents(IOTA)), res["mirror"], text("projects/iota")))
-    res = pv.rename("projects/iota2", "home-iota2b", io=IO)
-    check("page-only agent: …a rename as the first verb keeps it too", "home-iota2-late" in agents(IOTA2) and "home-iota2-late" in text("projects/iota2") and "display-name: home-iota2b" in text("projects/iota2") and res["mirror"]["state"] == "written", (res["mirror"], text("projects/iota2")))
-    # the guard: an entry that exists, and a page edited since
-    q = BRAIN / "projects/iota.md"; q.write_text(q.read_text().replace("  home-iota-other:", "  home-iota-sneak: put there by hand\n  home-iota-other:", 1), encoding="utf-8")
     before_t = text("projects/iota")
-    m = pv.mirror(IOTA, IO)
-    check("mirror guard: a page that lists a name the record lacks is not written: state failed, the name in the note, the page as it was", m["state"] == "failed" and "home-iota-sneak" in m["note"] and text("projects/iota") == before_t, m)
-    res = pv.agent_add(IOTA, "home-iota-third", True, "a verb after the hand edit", io=IO)
-    check("mirror guard: …a verb's own mirror stops there too (the record has its change, the answer says the page was not written, naming the line)", res["mirror"]["state"] == "failed" and "home-iota-third" in agents(IOTA) and text("projects/iota") == before_t, res["mirror"])
-    res = pv.agent_add(IOTA, "home-iota-sneak", True, "put there by hand", io=IO)
-    check("mirror guard: …listing the name in the record first lets the mirror go on, and it keeps the line", res["mirror"]["state"] == "written" and "home-iota-sneak: put there by hand" in text("projects/iota") and "home-iota-third" in text("projects/iota"), (res["mirror"], text("projects/iota")))
-    res = pv.agent_retire(IOTA, "home-iota-sneak", io=IO)
-    rn_ = pv.agent_rename(IOTA, "home-iota-third", "home-iota-fourth", io=IO)
-    check("mirror guard: a retire or a rename drops its own name from the page without tripping the guard", res["mirror"]["state"] == "written" and "home-iota-sneak" not in dict(fmagents("projects/iota")[0])
-          and rn_["mirror"]["state"] == "written" and "home-iota-fourth" in text("projects/iota") and "home-iota-third" not in text("projects/iota"), (res["mirror"], rn_["mirror"], text("projects/iota")))
+    res = pv.agent_add("projects/iota", "home-iota-other", True, "added by a verb", io=IO)
+    check("page agents: the first verb on a project with no entry makes an entry with none of them, and the page is left as it was",
+          list(agents(IOTA)) == ["home-iota-other"] and res["mirror"]["state"] == "unchanged" and text("projects/iota") == before_t, (list(agents(IOTA)), res["mirror"], text("projects/iota")))
+    res = pv.rename("projects/iota2", "home-iota2b", io=IO)
+    check("page agents: …a rename as the first verb writes the name line and keeps the page's agents block", not agents(IOTA2) and "home-iota2-main: talks" in text("projects/iota2") and "display-name: home-iota2b" in text("projects/iota2")
+          and res["mirror"]["state"] == "written", (agents(IOTA2), res["mirror"], text("projects/iota2")))
 
     # the mirror writes the record as it is now, not the entry a slower verb saw
     stale = {IOTA: json.loads(json.dumps(ents()[IOTA]))}
-    pv.agent_add(IOTA, "home-iota-fresh", True, "after the stale copy was taken", io=IO)
+    pv.rename(IOTA, "home-iota-fresh", io=IO)
     res = pv._finish(IOTA, stale, True, False, IO)
-    check("a verb that finishes late mirrors the record as it is, not the entry it saw: the later agent stays on the page", res["mirror"]["state"] == "unchanged" and "home-iota-fresh" in text("projects/iota"), (res["mirror"], text("projects/iota")))
+    check("a verb that finishes late mirrors the record as it is, not the entry it saw: the later name stays on the page", res["mirror"]["state"] == "unchanged" and "display-name: home-iota-fresh" in text("projects/iota"), (res["mirror"], text("projects/iota")))
 
     # the timeline: every verb of a day makes its line
     t0 = text("projects/zeta").count("renamed from")
@@ -484,7 +472,7 @@ def part_project_verbs():
     check("move-page: a stub that refused is a 502 saying the page was not stubbed and naming the retry with --phase stub; the entry keeps the old page", ve[0] == 502 and "was not stubbed" in ve[1] and "--phase stub" in ve[1]
           and ents()[pv.pid_of("projects/lambda")]["page"] == "projects/lambda", ve)
 
-    # ---- 10c. round 2: no page read inside a lock; former_agents expire; the guard stops only the agents block; the stub warning needs the whole stub
+    # ---- 10c. round 2: no page read inside a lock; former_agents; a page's agents block stops no write; the stub warning needs the whole stub
     page("projects/slowp.md", "type: project\ntitle: Slow\ndisplay-name: home-slowp\nagents:\n  home-slowp-main: talks\nstatus: active"); p.cmd_registry(quiet=True)
     SLOWP = {k: e["id"] for k, e in reg().items()}["projects/slowp"]
     class Slow(Counting):
@@ -500,7 +488,7 @@ def part_project_verbs():
     t0 = time.monotonic(); prj.ensure_ids(["projects/alpha"]); waited = time.monotonic() - t0
     th.join()
     check("no page read inside the record lock: a second writer (ensure_ids) is not held up by a verb's slow page read (it waited far under the read's sleep)", waited < NAP / 3, (waited, NAP))
-    check("no page read inside the record lock: the verb itself still made the entry from the page and mirrored", list(agents(SLOWP)) == ["home-slowp-main", "home-slowp-eng"] and got["res"]["mirror"]["state"] == "written", (agents(SLOWP), got))
+    check("no page read inside the record lock: the verb itself still made the entry from the page and mirrored", list(agents(SLOWP)) == ["home-slowp-eng"] and got["res"]["mirror"]["state"] == "unchanged", (agents(SLOWP), got))
     # the read that failed: the answer says so, the entry is made from the registry's row, the guard keeps the page safe
     class Dead(Counting):
         def get(s, k):
@@ -510,8 +498,8 @@ def part_project_verbs():
     DEADP = {k: e["id"] for k, e in reg().items()}["projects/deadp"]
     q = BRAIN / "projects/deadp.md"; q.write_text(q.read_text().replace("  home-deadp-main", "  home-deadp-late: added a minute ago\n  home-deadp-main", 1), encoding="utf-8")
     res = pv.agent_add("projects/deadp", "home-deadp-eng", False, "builds", io=Dead(IO))
-    check("a pre-read that fails: the answer carries a warning, the entry comes from the registry's row, and the mirror leaves the page's own agent line alone (guard)",
-          "could not be read" in res.get("warning", "") and res["mirror"]["state"] == "failed" and "home-deadp-late" in res["mirror"]["note"] and "home-deadp-late: added a minute ago" in text("projects/deadp"), (res.get("warning"), res["mirror"]))
+    check("a pre-read that fails: the answer carries a warning, the entry comes from the registry's row, and the page's own agent lines stay",
+          "could not be read" in res.get("warning", "") and res["mirror"]["state"] == "unchanged" and "home-deadp-late: added a minute ago" in text("projects/deadp"), (res.get("warning"), res["mirror"]))
     # the server's helper path: pre-read before _PROJECT_LOCK
     from stackshot.web import server; from stackshot.service import projects as _psvc
     page("projects/srvp.md", "type: project\ntitle: Srv\ndisplay-name: home-srvp\nagents:\n  home-srvp-main: talks\nstatus: active"); p.cmd_registry(quiet=True)
@@ -526,34 +514,19 @@ def part_project_verbs():
           waited < NAP / 3 and waited2 < NAP / 3 and list(res_pre["p"]) == ["projects/srvp"] and "home-srvp-main" in res_pre["p"]["projects/srvp"], (waited, waited2, res_pre))
     check("preread: a project with an entry, an unknown name and a sub-page's key read nothing", pv.preread(A, Counting(IO)) == {} and pv.preread("home-nosuch", Counting(IO)) == {} and pv.preread(SUB, Counting(IO)) == {})
 
-    # fix 1: a name leaves former_agents once a mirror has written the page without it
+    # a retired or renamed name is kept in former_agents; an agents block on the page holds no write up
     page("projects/rho.md", "type: project\ntitle: Rho\ndisplay-name: home-rho\nagents:\n  home-rho-main: talks\n  home-rho-gone: leaves\nstatus: active"); p.cmd_registry(quiet=True)
     RHO = {k: e["id"] for k, e in reg().items()}["projects/rho"]
-    res = pv.agent_retire(RHO, "home-rho-gone", io=Counting(IO, "refused"))
-    check("former_agents: a retire whose page write was refused keeps the name in former_agents (the page still lists it, the guard needs it)", res["mirror"]["state"] == "failed" and "home-rho-gone" in ents()[RHO].get("former_agents", []) and "home-rho-gone" in text("projects/rho"), (res["mirror"], ents()[RHO]))
-    m = pv.mirror(RHO, IO)
-    check("former_agents: the next mirror writes the page without it and drops the name from former_agents", m["state"] == "written" and "home-rho-gone" not in text("projects/rho") and "former_agents" not in ents()[RHO], (m, ents()[RHO]))
-    res = pv.agent_rename(RHO, "home-rho-main", "home-rho-lead", io=IO)
-    check("former_agents: a rename that wrote the page leaves no former name behind either", res["mirror"]["state"] == "written" and "former_agents" not in ents()[RHO], ents()[RHO])
-    res = pv.agent_add(RHO, "home-rho-eng", False, "builds", io=IO)
-    q = BRAIN / "projects/rho.md"; q.write_text(q.read_text().replace("  home-rho-eng", "  home-rho-gone: back by hand\n  home-rho-eng", 1), encoding="utf-8")
-    m = pv.mirror(RHO, IO)
-    check("former_agents: once expired, the name is a stranger again: a hand edit that lists it is held by the guard", m["state"] == "failed" and "home-rho-gone" in m["note"], m)
-
-    # fix 2: the guard stops only the agents block; the name and status lines are written, the answer still says failed
-    page("projects/sig.md", "type: project\ntitle: Sig\ndisplay-name: home-sig\nagents:\n  home-sig-main: talks\nstatus: active"); p.cmd_registry(quiet=True)
-    SIG = {k: e["id"] for k, e in reg().items()}["projects/sig"]
-    pv.agent_add(SIG, "home-sig-eng", False, "builds", io=IO)
-    q = BRAIN / "projects/sig.md"; q.write_text(q.read_text().replace("  home-sig-eng", "  home-sig-hand: by hand\n  home-sig-eng", 1), encoding="utf-8")
-    res = pv.archive(SIG, why="paused", io=IO)
-    t = text("projects/sig")
-    check("guard: archive on a page with a hand-added agent writes the status line, leaves the agents block (the hand-added line stays), and the answer says failed naming the name",
-          res["mirror"]["state"] == "failed" and "home-sig-hand" in res["mirror"]["note"] and "home-sig-hand: by hand" in t and re.search(r"(?m)^status: (archived|closed|done)", t) is not None, (res["mirror"], t))
-    res = pv.rename(SIG, "home-sig2", io=IO)
-    t = text("projects/sig")
-    check("guard: a rename writes the display-name line too, and still says failed naming the extra name", res["mirror"]["state"] == "failed" and "home-sig-hand" in res["mirror"]["note"] and "display-name: home-sig2" in t and "home-sig-hand: by hand" in t, (res["mirror"], t))
-    res = pv.agent_add(SIG, "home-sig-hand", False, "by hand", io=IO)
-    check("guard: listing the name with agent-add clears it: the mirror is written, and the next one finds nothing to do", res["mirror"]["state"] == "written" and pv.mirror(SIG, IO)["state"] == "unchanged", res["mirror"])
+    pv.agent_add(RHO, "home-rho-main", True, "talks", io=IO); pv.agent_add(RHO, "home-rho-gone", False, "leaves", io=IO)
+    res = pv.agent_retire(RHO, "home-rho-gone", io=IO)
+    check("former_agents: a retire keeps the name there, and the page still lists what it listed", "home-rho-gone" in ents()[RHO].get("former_agents", []) and "home-rho-gone: leaves" in text("projects/rho"), (res["mirror"], ents()[RHO]))
+    res = pv.archive(RHO, why="paused", io=IO)
+    t = text("projects/rho")
+    check("page agents: an archive writes the status line and leaves the agents block", res["mirror"]["state"] == "written" and "home-rho-gone: leaves" in t and re.search(r"(?m)^status: (archived|closed|done)", t) is not None, (res["mirror"], t))
+    pv.reopen(RHO, io=IO)
+    res = pv.rename(RHO, "home-rho2", io=IO)
+    t = text("projects/rho")
+    check("page agents: a rename writes the display-name line and leaves the agents block", res["mirror"]["state"] == "written" and "display-name: home-rho2" in t and "home-rho-gone: leaves" in t, (res["mirror"], t))
 
     # fix 3: a stub that exited 1 is a warning only when every page of the plan was stubbed
     page("projects/nu.md", "type: project\ntitle: Nu\ndisplay-name: home-nu\nagents:\n  home-nu-main: talks\nstatus: active"); page("projects/nu/kid.md", "type: note\ntitle: Kid"); p.cmd_registry(quiet=True)
@@ -589,9 +562,9 @@ def part_project_verbs():
     rc, out, err = tool("stackshot/tools/project.py", "--dry-run", "agent-add", "home-sparrow", "home-sparrow-cli", "--front", "--mandate", "added by the cli")
     check("cli: --dry-run says what it would do and writes nothing", rc == 0 and recsha() == rb and "home-sparrow-cli" not in agents(A), (rc, out[:300], err[:300]))
     rc, out, err = tool("stackshot/tools/project.py", "agent-add", "home-sparrow", "home-sparrow-cli", "--front", "--mandate", "added by the cli")
-    check("cli: agent-add writes the record and the page", rc == 0 and agents(A).get("home-sparrow-cli") == (True, "added by the cli") and "home-sparrow-cli" in text("projects/alpha"), (rc, out[:300], err[:300]))
+    check("cli: agent-add writes the record, not the page", rc == 0 and agents(A).get("home-sparrow-cli") == (True, "added by the cli") and "home-sparrow-cli:" not in text("projects/alpha"), (rc, out[:300], err[:300]))
     rc, out, err = tool("stackshot/tools/project.py", "agent-mandate", "home-sparrow", "home-sparrow-cli", "--mandate", "changed by the cli")
-    check("cli: agent-mandate changes the record's line and the page follows", rc == 0 and agents(A).get("home-sparrow-cli") == (True, "changed by the cli") and "home-sparrow-cli: changed by the cli" in text("projects/alpha"), (rc, out[:300], err[:300]))
+    check("cli: agent-mandate changes the record's line, not the page", rc == 0 and agents(A).get("home-sparrow-cli") == (True, "changed by the cli") and "changed by the cli" not in text("projects/alpha"), (rc, out[:300], err[:300]))
     rc, out, err = tool("stackshot/tools/project.py", "agent-mandate", "home-sparrow", "home-sparrow-cli", "--mandate", "  ")
     check("cli: agent-mandate with an empty line exits non-zero and says it is empty", rc != 0 and "empty" in (out + err) and agents(A).get("home-sparrow-cli") == (True, "changed by the cli"), (rc, out[:300], err[:300]))
     rc, out, err = tool("stackshot/tools/project.py", "agent-mandate", "home-sparrow", "home-sparrow-nobody", "--mandate", "x")
@@ -799,7 +772,7 @@ def part_project_adopt():
     check("dry run: says what it would make (the entry, adopted) and writes neither the record nor the page", res.get("adopted") is True and res["entry"]["name"] == "home-sparrow" and recsha() == r0
           and pagebytes("projects/alpha") == b0 and not ents(), res)
 
-    # ---- 2. adopt a page with agents, a name and a pending agent
+    # ---- 2. adopt a page with an agents block, a name and a pending agent
     res = pv.adopt("projects/alpha", by="home-sparrow-main", io=IO, now="2026-11-06T01:00:00Z")
     E = ents(); pid = res["project"]; e = E.get(pid) or {}
     check("adopt: the entry exists under the id the id table had for the page", pid == AID and e, (res, sorted(E)))
@@ -807,17 +780,13 @@ def part_project_adopt():
           e.get("name") == "home-sparrow" and e.get("scope") in prj.scopes() and e.get("status") == "active" and e.get("page") == "projects/alpha", e)
     check("adopt: made = who, when, how adopted, and the revision of the page that was read", (e.get("made") or {}).get("by") == "home-sparrow-main" and e["made"].get("at") == "2026-11-06T01:00:00Z"
           and e["made"].get("how") == "adopted" and e["made"].get("revision") == res["revision"] and res["revision"], e.get("made"))
-    names = list((e.get("agents") or {}))
-    check("adopt: the page's agents are in the entry, the background one marked as such, and the pending agent is folded in after them",
-          names[:3] == ["home-sparrow-main", "home-sparrow-docs", "home-sparrow-engineer"] and "home-sparrow-x" in names
-          and not pr.agent_is_front(e["agents"]["home-sparrow-engineer"]) and pr.agent_is_front(e["agents"]["home-sparrow-main"]) and pr.agent_is_front(e["agents"]["home-sparrow-x"])
-          and not any("front" in a for a in e["agents"].values()), e.get("agents"))
+    check("adopt: none of the page's agents is in the entry; the pending agent is folded in, front as asked",
+          list(e.get("agents") or {}) == ["home-sparrow-x"] and pr.agent_is_front(e["agents"]["home-sparrow-x"]) and not any("front" in a for a in e["agents"].values()), e.get("agents"))
     check("adopt: the pending table is cleared for the project and the id table maps the id to the page", AID not in (recfile().get("pending_agents") or {}) and recfile()["ids"][AID] == "projects/alpha",
           recfile().get("pending_agents"))
     check("adopt: the project is listed on purpose (the mark carries who and when)", recfile()["marks"][AID].get("on_purpose") == "2026-11-06T01:00:00Z" and recfile()["marks"][AID].get("by") == "home-sparrow-main",
           recfile().get("marks"))
-    check("adopt: the mirror ran: the folded agent is on the page now and the name line is as it was", res["mirror"]["state"] == "written" and "home-sparrow-x" in pagebytes("projects/alpha").decode()
-          and "display-name: home-sparrow\n" in pagebytes("projects/alpha").decode(), res["mirror"])
+    check("adopt: the mirror ran and wrote nothing: the folded agent is not on the page and the name line is as it was", res["mirror"]["state"] == "unchanged" and pagebytes("projects/alpha") == b0, res["mirror"])
     st, msg = pv_err(lambda: pv.adopt("projects/alpha", io=IO))
     check("adopt: said again on the same page: 409 naming the project", st == 409 and AID in msg, (st, msg))
     p.cmd_registry(quiet=True)

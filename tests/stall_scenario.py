@@ -33,7 +33,8 @@ status busy | idle and when it changed); the clocks are given to the pass as `no
     tests/run-suite stall        → exit 0 / 1"""
 import json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="stalltest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -62,6 +63,7 @@ ALPHA = {"home-front": "the front", "home-docs": "keeps the pages", "team-back":
 (T / "store/projects.json").write_text(json.dumps({"pages": {
     "projects/alpha": proj("home-stew", ALPHA, {k: ALPHA[k] for k in ("home-docs", "team-back")}),
     "projects/beta": proj("home-beta-stew", {"home-beta-front": "the front"}, {})}}))
+_stored_roles.backfill(T / "store")
 for key, name, agents in (("alpha", "home-stew", ALPHA), ("beta", "home-beta-stew", {"home-beta-front": "the front"})):
     back = [k for k in agents if k in ("home-docs", "team-back")]
     front = [k for k in agents if k not in back]

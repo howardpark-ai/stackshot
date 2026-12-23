@@ -44,7 +44,7 @@ SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 def _boot(prefix, tweak=None):
     """A temporary config: the base config pointed into a scratch folder (`tweak(toml, tmp)` may change it before it is written), STACKSHOT_CONFIG and auth off, the checkout's stackshot and tools folders on sys.path.
     Returns (tmp, T)."""
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix=prefix); T = pathlib.Path(tmp)
     sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
     toml = _instance.apply(_instance.base_toml())
@@ -401,6 +401,8 @@ def part_page_agent_report():
         "projects/moved-away": page("moved-old", title="Moved to projects/kappa"),
     }
     (T / "store/projects.json").write_text(json.dumps({"pages": REG}))
+    import _stored_roles
+    _stored_roles.backfill(T / "store")
 
     from stackshot.anchors import anchors as A; from stackshot.tools import page_agent_report as PAR
     ran, fails, check = _checker(900)
@@ -547,6 +549,8 @@ def part_page_agent_report():
     check("sala unreadable: this kind is carried with the others (none)", PAR.read(NREG, lambda: None, NITEMS, NOW)["findings"] == [], PAR.read(NREG, lambda: None, NITEMS, NOW))
     check("without items given nothing is flagged by it", not gaps(PAR.scan(NREG, NSESS())), gaps(PAR.scan(NREG, NSESS())))
     (T / "store/projects.json").write_text(json.dumps({"pages": NREG})); (T / "store/a").mkdir()
+    import _stored_roles
+    _stored_roles.backfill(T / "store")
     for n, ti in enumerate(NITEMS, 1): (T / f"store/a/{n}.json").write_text(json.dumps({**ti, "id": str(n)}))
     write_sessions([row("staffed-main"), row("hub-main"), row("bgonly-builder")])
     rc, out, err = run(tool, "--json")
@@ -647,6 +651,7 @@ def part_page_agent_report():
 
 # ================================================================ part registry_report
 def part_registry_report():
+    import _stored_roles
     import hashlib, json, logging, os, pathlib, re, subprocess, sys
     def quiet(toml, tmp):
         toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -710,6 +715,7 @@ def part_registry_report():
     # ---- 2. the record is made: alpha, drifty, extra, vanish, arch, twin adopted; a project with no page
     for k, n in (("alpha", "home-sparrow"), ("drifty", "home-drifty"), ("extra", "home-extra"), ("vanish", "home-vanish"), ("arch", "home-arch"), ("twin", "home-twin")):
         pv.adopt(f"projects/{k}", by="home-sparrow-main", io=IO, now="2026-11-06T01:00:00Z")
+    _stored_roles.backfill(T / "store", BRAIN, recorded_only=True)          # adopt takes no agent from a page: the record lists the ones the fixture pages name
     ID = {e["name"]: pid for pid, e in ents().items()}
     PL = pv.create("home-pl", "home", by="home-sparrow-main", io=IO, now="2026-11-06T01:10:00Z")["project"]
     pv.agent_add(PL, "home-pl-main", True, "talks to Oliver", by="home-sparrow-main", io=IO, now="2026-11-06T01:11:00Z")
@@ -742,7 +748,7 @@ def part_registry_report():
     page("projects/extra.md", text("projects/extra").split("---\n")[1].replace("  home-extra-main: does it\n", "  home-extra-main: does it\n  home-extra-added: an agent only the page knows\n").rstrip("\n"))
     p.cmd_registry(quiet=True)
     ex = by(run(), rr.LINE_DRIFT)
-    check("drift: an agent the page lists and the record lacks is flagged on that page (the mirror cannot write the block)", [f["page"] for f in ex] == ["projects/extra"], ex)
+    check("drift: an agent the page lists and the record lacks is not read, so it is no difference", ex == [], ex)
     page("projects/extra.md", text("projects/extra").split("---\n")[1].replace("  home-extra-added: an agent only the page knows\n", "").rstrip("\n"))
     p.cmd_registry(quiet=True)
 
@@ -854,7 +860,8 @@ def part_registry_report():
         _cfgm.CFG["router"] = {**_saved_router, "watch": [{"page": "projects/alpha", "anchor": "github:o/r#1", "agent": "home-sparrow-gone"}, {"page": "projects/alpha", "anchor": "github:o/r#2", "agent": "home-sparrow-engineer"},
                                                          {"page": "projects/alpha", "anchor": "github:o/r#3", "agent": "home-sparrow-main"}],
                                "quiet": [{"page": "projects/alpha", "agent": "home-sparrow-gone"}]}
-        rw = by(run(), rr.LINE_WATCH); rq = by(run(), rr.LINE_QUIET)
+        res_r = run(ov=prj.registry())          # as read() does: the agents are the ones the record lays on the pages
+        rw = by(res_r, rr.LINE_WATCH); rq = by(res_r, rr.LINE_QUIET)
         check("router rows: a watch row whose agent is not on its page is listed, once, in the plain wording; a row naming a background or a front agent of the page is not",
               [(f["page"], f["name"]) for f in rw] == [("projects/alpha", "home-sparrow-gone")] and rw[0]["fix"].startswith("watch row for projects/alpha names home-sparrow-gone, which is not on the page"), rw)
         check("router rows: a quiet row whose agent is not on its page is listed the same way", [(f["page"], f["name"]) for f in rq] == [("projects/alpha", "home-sparrow-gone")] and rq[0]["fix"].startswith("quiet row for projects/alpha names"), rq)
@@ -869,7 +876,7 @@ def part_registry_report():
         return {(f["line"], f["page"]): f["to"] for f in rr.route(res, ents(), OV, (live, set()))["findings"]}, res
     to, _ = routed(LIVE[0] | {"home-pl-gone"}, items=IT)
     check("routing: a finding on a project goes to that project's -main agent when sala knows it", to.get((rr.LINE_GONE, "projects/vanish")) == "home-vanish-main", to)
-    check("routing: a page with no project goes to its own -main agent (page_agent_report's route)", to.get((rr.LINE_NO_PROJECT, "projects/beta")) == "home-beta-main", to)
+    check("routing: a page with no project has no agents (its page's list is not read), so it names nobody and the audit uses its own -main agent", to.get((rr.LINE_NO_PROJECT, "projects/beta")) == "", to)
     to2, _ = routed(LIVE[0] - {"home-vanish-main"}, items=IT)
     check("routing: a project whose -main agent sala does not know goes to a fallback sala knows, or to nobody (the audit then uses its own -main agent), never to the gone name", to2.get((rr.LINE_GONE, "projects/vanish")) in ("",) + tuple(LIVE[0]) and to2.get((rr.LINE_GONE, "projects/vanish")) != "home-vanish-main", to2)
     to3, _ = routed(LIVE[0])

@@ -23,7 +23,7 @@ import json, logging, os, pathlib, re, subprocess, sys, threading, time
 import _stored_roles
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="sentmail-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"

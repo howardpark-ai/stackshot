@@ -18,7 +18,7 @@
 import contextlib, io, json, logging, os, pathlib, re, subprocess, sys, textwrap, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
 tmp = _scratch.mkdtemp(prefix="bgwant-"); T = pathlib.Path(tmp)
 EXAMPLE = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
 example_section = re.search(r"(?ms)^\[background_agent\].*?^(?=\[)", EXAMPLE).group(0)
@@ -69,9 +69,12 @@ def publish(pages=None, **changes):
     tp.write_text(json.dumps({"pages": pg})); os.replace(tp, p)
     for key, e in pg.items():
         f = T / f"brain/{key}.md"; f.parent.mkdir(parents=True, exist_ok=True); f.write_text(f"---\ntitle: {key}\n---\n# {key}\n\n## Current state\n\nx\n\n<!-- timeline -->\n")
+    if (T / "store/project-record.json").exists():
+        _stored_roles.backfill(T / "store")          # agents come from the record: it lists what these rows name
 publish()
 RECORD = {"schema": 1, "ids": {}, "pending_agents": {}, "marks": {}}
 (T / "store/project-record.json").write_text(json.dumps(RECORD))
+_stored_roles.backfill(T / "store")
 (T / "store/a/50.json").write_text(json.dumps({"id": "50", "subject": "[home] export page", "description": "A thing. It lives here. Done when done.", "status": "open", "metadata": {"owner": "home-beta", "then": "home-beta", "needs": "decision", "project": "projects/solo"}, "updated": 1.0}))      # an item that waits on his decision: a marked message must name one
 NAMES = ("solo-main", "other-main", "other-desk", "third-main", "alpha-main", "alpha-builder", "duo-main", "home-beta", "side-main", "comp-main", "slackonly-bot", "kept-main", "solo")
 U = {n: "%08x-0000-4000-8000-%012x" % (i, i) for i, n in enumerate(NAMES, 1)}
@@ -618,9 +621,13 @@ rows = safely(bw.wanted, now=t0 + 5)
 check("10a: a want whose page was renamed is listed under the new key (it is looked up by the project's id), its prefix still the front agent's", rows == [{"key": NEW, "prefix": "solo", "front": "solo-main"}] and bw.wanted_lines() == f"{NEW} solo solo-main\n", rows)      # no name line: the prefix follows the front agent, not the page's new slug
 check("10b: a message to the new key finds the want open (it records none) and refreshes its stored key",
       bw.want_background(NEW, "message", now=t0 + 6) is False and wants()[PID]["key"] == NEW and wants()[PID]["at"] == t0, wants())
-publish(**{NEW: page(["solo-main"], {"solo-docs": TIDIES}, session="solo"), SOLO_KEY: page([], status="moved", session="solo")})
+def record_agents(pid, agents):      # the rename made this entry the record's own: an agent is listed or lost there, as a project verb does it
+    p = T / "store/project-record.json"
+    doc = json.loads(p.read_text()); doc["projects"][pid]["agents"] = agents; p.write_text(json.dumps(doc))
+listed = {"solo-main": {"role": "front", "mandate_line": FRONT}}
+record_agents(PID, {**listed, "solo-docs": {"mandate_line": TIDIES}})
 check("10c: …it is served once the agent is listed under the new key", bw.wanted(now=t0 + 100) == [] and wants().get(PID, {}).get("served") == t0 + 100, wants())
-publish(**{NEW: PAGES[SOLO_KEY], SOLO_KEY: page([], status="moved", session="solo")})
+record_agents(PID, listed)
 check("10d: …and after the agent was lost a new message to the new key wants one again past the cooldown, not before it", bw.want_background(NEW, "message", now=t0 + 200) is False and bw.want_background(NEW, "message", now=t0 + 100 + 3601) is True
       and [r["key"] for r in bw.wanted(now=t0 + 3800)] == [NEW], wants())
 _prj.rename(NEW, SOLO_KEY); publish()

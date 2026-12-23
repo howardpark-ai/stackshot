@@ -86,7 +86,7 @@ def _decide(pid: str, e: dict, ents: dict, raw: dict, taken: set, by: str, now: 
     row = raw.get(key) if key else None
     if not isinstance(row, dict):
         return {**out, "action": "skip", "why": "the project has no page row in the registry (a mark on a project with no page is not read)"}
-    ag = e["agents"] if isinstance(e.get("agents"), dict) else pv.seed_agents(row)      # an entry with no agents field reads the page's own map, as the verbs do
+    ag = e["agents"] if isinstance(e.get("agents"), dict) else {}
     held = _kp.effective_mark(ag, row)
     if held:
         return {**out, "action": "marked", "agent": held, "why": "already marked (" + ("the record's flag" if _kp.record_mark(ag)[0] else "the page's `keeper:` line") + "): left as it is"}
@@ -128,9 +128,8 @@ def build(ents: dict, raw: dict, *, by: str = BY, now: str = "") -> tuple[dict, 
     order of their page keys, so two runs read the same record the same way."""
     new = copy.deepcopy(ents)
     taken: set = set()
-    for e in new.values():          # every agent name some project lists, as the readers see the lists: the record's map, else the project's own page's map (an entry with no agents field)
-        k = pr.page_key(e)
-        taken.update(str(n).casefold() for n in (e["agents"] if isinstance(e.get("agents"), dict) else pv.seed_agents(raw.get(k) if k else None)))
+    for e in new.values():          # every agent name some project of the record lists
+        taken.update(str(n).casefold() for n in (e["agents"] if isinstance(e.get("agents"), dict) else {}))
     rows = [_decide(pid, e, new, raw, taken, by, now) for pid, e in sorted(new.items(), key=lambda kv: (pr.page_key(kv[1]), kv[0]))]
     return new, rows
 
@@ -238,7 +237,7 @@ def effects(raw: dict, before: dict, after: dict, rows: list[dict], live: set | 
 
 def sub_page_lines(raw: dict, rows: list[dict], after: dict | None = None) -> dict:
     """The sub-pages of the projects the pass marks whose own `display-name:` line still names the project's old name line (a session the mark replaced, and no agent of the project): the page lines that go
-    stale. A session that is an agent of the project after the pass (`after`: page key → the agents map the pass leaves; the page's own map for a project that is not in it) is no stale line: the session a
+    stale. A session that is an agent of the project after the pass (`after`: page key → the agents map the pass leaves) is no stale line: the session a
     promoted one-session project lists is not counted. Page lines are never written by this pass: they are listed so someone can edit them by hand, where it matters."""
     old = {r["key"]: (r["name"] or _kp.name_line(raw.get(r["key"]) or {})) for r in rows if r["action"] in ("mark", "promote")}
     own = []
@@ -246,7 +245,7 @@ def sub_page_lines(raw: dict, rows: list[dict], after: dict | None = None) -> di
         t = "/".join(k.split("/")[:2])
         if t not in old or k == t or not isinstance(row, dict):
             continue
-        if _kp.name_line(row) and _kp.name_line(row) == old[t] and old[t] not in ((after or {}).get(t) if t in (after or {}) else ((raw.get(t) or {}).get("agents") or {})):
+        if _kp.name_line(row) and _kp.name_line(row) == old[t] and old[t] not in ((after or {}).get(t) or {}):
             own.append(k)
     return {"count": len(own), "keys": own}
 

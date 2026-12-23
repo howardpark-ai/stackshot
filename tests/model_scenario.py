@@ -17,7 +17,8 @@ optional fields (goal; mover and then; wait_kind with wait_anchor, wait_event an
     tests/run-suite model        → exit 0 / 1"""
 import asyncio, contextlib, datetime, importlib.util, io, json, os, re, sys, pathlib, tempfile, time, logging, hashlib
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
+import _stored_roles
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="modeltest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), owner=True)
@@ -42,6 +43,7 @@ DAY = 86400.0
                                                                                 "session": "home-stew", "status": "active", "board": [], "board_open": 0,
                                                                                 "agents": {"home-front": "the front", "team-back": "the back", "home-other": "the other", "home-gone": "the third"},
                                                                                 "back_agents": {"team-back": "the back", "home-other": "the other", "home-gone": "the third"}}}}))
+_stored_roles.backfill(T / "store")
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\ndisplay-name: home-stew\nagents:\n  home-front: the front\n  background:\n    team-back: the back\n    home-other: the other\n    home-gone: the third\n---\n\n# Alpha\n")
 (T / "store/next-id").write_text("900"); (T / "store/anchors.json").write_text("{}")
 DESC = "- Goal: A thing\n- It lives here\n- Done when done"
@@ -225,7 +227,7 @@ out = upd(1, goal=NEW_GOAL, mover="OLIVER", then="team-back")
 m = mt(1)
 check("update: goal, mover and then are stored", m["goal"] == NEW_GOAL and m["mover"] == OWN and m["then"] == "team-back", m)
 check("update: …filing edits like a rank: no state clock, no confirm; only `updated` moves", rd(1)["state_updated"] == before["state_updated"] and rd(1)["confirmed"] == before["confirmed"] and rd(1)["updated"] > before["updated"], None)
-check("update: …every other field stays (the stored phase and the last-activity record apart: every save of an open item writes the phase, and a state change records itself)", {k: v for k, v in m.items() if k not in ("goal", "mover", "then", "phase", "last_activity")} == before["metadata"], (m, before["metadata"]))
+check("update: …every other field stays (the stored phase and the last-activity record apart: every save of an open item writes the phase, and a state change records itself)", {k: v for k, v in m.items() if k not in ("goal", "mover", "then", "phase", "last_activity", "project_id")} == before["metadata"], (m, before["metadata"]))
 check("update: …the reply and get show the goal and the model line", f"goal: {NEW_GOAL}" in out and f"model: alive · mover {OWN} (then team-back)" in out and f"model: alive · mover {OWN} (then team-back)" in _wt_get.stackshot_get("a1"), out)
 check("update: …no page is owed for it", "page update" not in out.lower().replace("(pilot", ""), out[-300:])
 check("update: …a goal alone names no session in needs (it is filing)", mt(1)["needs"] == ["decision"], mt(1))
@@ -322,8 +324,8 @@ _update_svc._update("a10", sender="home-front", next="team-back: after a server 
 check("author: ...the next real write names its writer", wb(10) == ("home-front", U["home-front"]), rd(10))
 item(11, needs=[BACK], subject="[home] never written by a session"); writes.save("a11", _service_store._load("a11"))
 item(11, needs=[BACK], subject="[home] never written by a session"); before11 = raw(11); writes.save("a11", _service_store._load("a11"))
-check("author: a server save of an item no session wrote adds nothing: no writer, the file as it was (but for the activity clock an item from before that field gains at its first save, seeded with its last update: activity.py, and the stored phase every save of an open item writes)",
-      {k: ({kk: vv for kk, vv in v.items() if kk != "phase"} if k == "metadata" else v) for k, v in rd(11).items() if k not in ("activity",)} == json.loads(before11) and rd(11).get("written_by") is None
+check("author: a server save of an item no session wrote adds nothing: no writer, the file as it was (but for the activity clock an item from before that field gains at its first save, seeded with its last update: activity.py, and the stored phase every save of an open item writes, and the project's permanent id)",
+      {k: ({kk: vv for kk, vv in v.items() if kk not in ("phase", "project_id")} if k == "metadata" else v) for k, v in rd(11).items() if k not in ("activity",)} == json.loads(before11) and rd(11).get("written_by") is None
       and rd(11).get("activity") == max(json.loads(before11)["updated"], json.loads(before11)["state_updated"]), rd(11))
 it_ = _service_store._load("a10"); writes.save("a10", it_, note="answered", author=(_own_members.first_name(), "board"))
 check("author: the owner's answer on the board records his name and `board`", wb(10) == (_own_members.first_name(), "board"), wb(10))

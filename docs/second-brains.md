@@ -37,7 +37,7 @@ brain (a source id, not a separate home) cannot be marked yet.
 
 ### The copy of the record onto pages, and the read-through
 
-stackshot used to copy a project's record onto its page after every project verb: the `display-name:`, `status:` and `agents:` lines (`project_verbs.mirror`). Its own readers read the record
+stackshot used to copy a project's record onto its page after every project verb: the `display-name:` and `status:` lines, and once the `agents:` block, which nothing writes or reads now (`project_verbs.mirror`). Its own readers read the record
 first (`project_registry.apply`), so the copy only served scripts that read the lines. It is retired in two steps. Per brain, the shared mark above: such a page never gets the copy. For every
 brain at once, one switch: `[pages] copy_project_lines = false`; a verb's `mirror.state` is then `retired` everywhere, and the page's three lines stay as they last were. The switch does not stop
 the creation of a page for a new project: `create --make-page` and `mirror --make-page` still make the page from the template on a brain that is not marked `shared` (`mirror.state` is `written`; the page carries

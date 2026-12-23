@@ -12,7 +12,7 @@ owner as mover, a background agent, and the server's own moves (they do not come
     tests/run-suite front_mover        → exit 0 / 1"""
 import json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="frontmover-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())

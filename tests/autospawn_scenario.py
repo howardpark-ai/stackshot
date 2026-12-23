@@ -16,7 +16,7 @@ request in sala's own auto-spawn shape (`--auto --item <board>#N`), under the ca
     tests/run-suite autospawn        → exit 0 / 1"""
 import json, os, re, sys, pathlib, time, logging, datetime as dt
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="autospawn-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())

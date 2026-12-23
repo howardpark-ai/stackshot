@@ -17,7 +17,8 @@ grouped per recipient when more than 3 items alarm in one pass. The clocks are g
     tests/run-suite stall_alarm        → exit 0 / 1"""
 import json, os, re, sys, pathlib, time, logging, datetime as dt
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="stallalarm-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -41,6 +42,7 @@ ALPHA = {"home-front": "the front", "team-back": "builds, merges and releases th
 (T / "store/projects.json").write_text(json.dumps({"pages": {
     "projects/alpha": {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": "home-stew", "status": "active", "board": [], "board_open": 0, "agents": ALPHA, "back_agents": {"team-back": ALPHA["team-back"]}},
     "projects/gamma": {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": "", "status": "active", "board": [], "board_open": 0, "agents": {"home-lead": "keeps it"}, "back_agents": {"home-lead": "keeps it"}}}}))
+_stored_roles.backfill(T / "store")
 (T / "brain/projects/alpha.md").write_text("---\ntitle: alpha\ndisplay-name: home-stew\nagents:\n  home-front: the front\n  background:\n    team-back: builds, merges and releases the code\n---\n\n# alpha\n\n## Current state\n\nSTATE: open.\n\n<!-- timeline -->\n")
 (T / "store/next-id").write_text("97"); (T / "store/anchors.json").write_text("{}")
 fails = []; ran = []

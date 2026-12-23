@@ -13,7 +13,8 @@ of an `agent:` page that has a split line.
     tests/run-suite keeper_split        → exit 0 / 1"""
 import contextlib, io, json, logging, os, pathlib, re, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="keepersplit-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -88,11 +89,14 @@ REC = T / "store/project-record.json"
 from stackshot.projects import pages as p; from stackshot.projects import projects as prj; from stackshot.projects import project_registry as pr; from stackshot.projects import keeper as kp
 from stackshot.projects import project_verbs as pv
 from stackshot.anchors import anchors; from stackshot.router import router_live as rl; from stackshot.service import telling
+_stored_roles.follow(p, T / "store", T / "brain")
 p.cmd_registry(quiet=True)
 def raw(): return json.loads((T / "store/projects.json").read_text())["pages"]
 ids = {k: e["id"] for k, e in raw().items()}
 def agent(front, mandate, **kw): return {**({"role": "front"} if front else {}), "mandate_line": mandate, **kw}
-def write_record(entries):
+def write_record(entries, own=True):
+    if own and F in entries:          # the sub-page that has agents of its own has them in the record, under its own entry
+        entries = {**entries, ids["projects/forge/own-agents"]: entry("projects/forge/own-agents", agents={"forge-extra": agent(True, "a sub-page that has its own agent")})}
     d = json.loads(REC.read_text()) if REC.exists() else {}
     d.update({"projects": entries, "projects_schema": 1}); REC.write_text(json.dumps(d, indent=1) + "\n", encoding="utf-8"); pr._CACHE["sig"] = None
 def entry(key, **kw): return {"page": key, "status": "active", **kw}
@@ -163,7 +167,10 @@ check(f"the bound: a chain of {kp.SPLIT_HOPS} hops is followed to its hub, one h
 
 # ---- 4. a page with a keeper of its own keeps it
 check("a mark of its own (the record's) keeps, the line or not", ks_of(rg, "projects/forge/own-mark") == (FB, "mark") and rg["projects/forge/own-mark"].get("page_mark") is True, ks_of(rg, "projects/forge/own-mark"))
-check("a page that lists agents of its own is a project in its own right: the line is not followed", ks_of(rg, "projects/forge/own-agents")[1] != "split" and kp.split_target("projects/forge/own-agents", rg) == "", ks_of(rg, "projects/forge/own-agents"))
+check("a page whose record entry lists agents of its own is a project in its own right: the line is not followed", ks_of(rg, "projects/forge/own-agents")[1] != "split" and kp.split_target("projects/forge/own-agents", rg) == "", ks_of(rg, "projects/forge/own-agents"))
+write_record({F: FORGE, LO: LOFT, OLD: OLDE}, own=False)
+check("a page's own agents: block is not read: without a record entry the page follows its line", ks_of(R(), "projects/forge/own-agents")[1] == "split", ks_of(R(), "projects/forge/own-agents"))
+write_record({F: FORGE, LO: LOFT, OLD: OLDE})
 check("split_target: only a row with the line and no role of its own follows (a mark row, a page-mark row, a name or agent row and a row with agents do not)",
       kp.split_target("projects/forge/hub-agent/part1", rg) == "projects/forge/hub-agent" and all(kp.split_target(k, rg) == "" for k in ("projects/forge/own-mark", "projects/forge/own-agents", "projects/forge")))
 check("split_target on pure rows: no row, no field, a role mark, role agent, role name, page_mark, agents, itself, a missing page",
@@ -204,16 +211,16 @@ def snap(rg_):
             "hubs": {n: anchors.session_hubs(n, rg_, {}) for n in names}, "pages_of": {n: anchors.keeper_pages(n, rg_) for n in names}, "page_keeper": {k: telling.page_keeper(k, rg_) for k in rg_},
             "roles": anchors.file_roles(rg_, set()), "sessions": anchors.session_roles(rg_, set())}
 sA = snap(rg)
-make(with_lines=False); p.cmd_registry(quiet=True); pr._CACHE["sig"] = None
+make(with_lines=False); p.cmd_registry(quiet=True); write_record({F: FORGE, LO: LOFT, OLD: OLDE})       # the publish also records the builder
 rgB = R(); sB = snap(rgB)
 check("the same pages written with no split line: the same set of pages", set(rg) == set(rgB))
 check("every reader of `session` and `role` answers the same with and without the lines (name_line, notice_name, the stand-in, session_hubs, keeper_pages, the page keeper, roles, sessions)", all(sA[k] == sB[k] for k in sA), [(k, {a: (sA[k][a], sB[k].get(a)) for a in sA[k] if sA[k][a] != sB[k].get(a)}) for k in sA if sA[k] != sB[k]])
 check("only the pages with a line differ in what the keeper fields say", {k for k in rg if ks_of(rg, k) != ks_of(rgB, k)} <= {k for k, v in SPLIT_LINES.items() if v}, sorted({k for k in rg if ks_of(rg, k) != ks_of(rgB, k)}))
 def bare(row): return {a: b for a, b in row.items() if a != "updated"}       # the page's write time differs between the two writes of the fixtures
-check("... and the pages without a line answer the same in every field", all(bare(rg[k]) == bare(rgB[k]) for k in rg if not SPLIT_LINES.get(k)), [k for k in rg if not SPLIT_LINES.get(k) and bare(rg[k]) != bare(rgB[k])])
+check("... and the pages without a line answer the same in every field", all(bare(rg[k]) == bare(rgB[k]) for k in rg if not SPLIT_LINES.get(k)), [(k, a, rg[k].get(a), rgB[k].get(a)) for k in rg if not SPLIT_LINES.get(k) for a in set(rg[k]) | set(rgB[k]) if a != "updated" and rg[k].get(a) != rgB[k].get(a)])
 check("... the pages with a line carry `split_from` and nothing else more than the page without it (and the keeper fields)", all({a: b for a, b in rg[k].items() if a not in ("split_from", "keeper_agent", "keeper_source", "updated")} == {a: b for a, b in rgB[k].items() if a not in ("keeper_agent", "keeper_source", "updated")}
       for k, v in SPLIT_LINES.items() if v and k in rg), None)
-make(with_lines=True); p.cmd_registry(quiet=True); pr._CACHE["sig"] = None
+make(with_lines=True); p.cmd_registry(quiet=True); write_record({F: FORGE, LO: LOFT, OLD: OLDE})
 check("the registry rebuilt with the lines on says what it said before", all(ks_of(R(), k) == ks_of(rg, k) for k in rg))
 
 # ---- 9. the pages under a page that follows another read the target's keeper again whenever it moves

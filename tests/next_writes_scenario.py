@@ -25,7 +25,7 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
     import json, logging, os, pathlib, re, subprocess, sys, time
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="nextrulestest-"); T = pathlib.Path(tmp)
     BOARD = "https://board.example.org"
 
@@ -57,6 +57,7 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
     (T / "fleet/a/sessions.json").write_text(json.dumps({OWNER: {"name": "home-here", "machine": "a", "seen": now}, AGENT: {"name": "home-agent", "machine": "a", "seen": now}}))
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project",
                                                                                     "session": "home-agent", "status": "active", "board": [], "board_open": 0}}}))
+    _stored_roles.backfill(T / "store")
     DESC = "- Goal: A thing, finished when it works"
     ASK = "Decide: whether to ship it now · Recommend: ship · Stakes: a day either way · By: no date"
     OPTS = [{"label": "Wait", "line": "Wait for the next release", "recommended": False}, {"label": "Ship", "line": "Ship it now as it is", "recommended": True}]
@@ -395,7 +396,7 @@ remembers its writer (the session whose update wrote it, kept in metadata.next_b
     tests/run-suite next_writes        → exit 0 / 1"""
     import json, os, re, sys, pathlib, logging, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="nextwritertest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -422,6 +423,7 @@ remembers its writer (the session whose update wrote it, kept in metadata.next_b
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
     from stackshot.projects import pages as p
+    _stored_roles.follow(p, T / "store", T / "brain")
     p.cmd_registry(quiet=True)
     from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.model import nextlines as NL; from stackshot.model import ids as _model_ids
     from stackshot.service import asks as asks_svc

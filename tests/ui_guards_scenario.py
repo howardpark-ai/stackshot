@@ -98,7 +98,7 @@ PARTS = ("dark_default", "button_set", "rows_background", "orange", "archive_fol
 
 def _setup(prefix, *, owner=False, audit=False, rules=False, board=None, extra_dirs=()):
     """The scratch folder and the instance config of a part: every path inside the scratch folder, the fixtures' timezone and prefixes, the environment the config is read from, the folders every part's store needs. Returns (tmp, T)."""
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix=prefix); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -130,6 +130,8 @@ def _fleet_alpha(T, HERE, now):
     (T / "fleet/a/sessions.json").write_text(json.dumps({HERE: {"name": "home-here", "machine": "a", "seen": now}}))
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project",
                                                                                     "session": "home-here", "status": "active", "board": [], "board_open": 0}}}))
+    import _stored_roles
+    _stored_roles.backfill(T / "store")
 
 ASK = "Decide: whether to ship · Recommend: ship · Stakes: none either way · By: no date"
 OPTS = [{"label": "Ship", "line": "Ship it now", "recommended": True}, {"label": "Wait", "line": "Wait a week", "recommended": False}]
@@ -740,6 +742,7 @@ def part_orange():
 
 # ================================================================ part archive_fold_view: the Projects page's Archived fold
 def part_archive_fold_view():
+    import _stored_roles
     tmp, T = _setup("archgrp-", rules=True, extra_dirs=("brain/infra",))
     os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
     (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
@@ -789,6 +792,7 @@ def part_archive_fold_view():
     # ---- the project page
     page("projects/w-old.md", "type: project\ntitle: Work old\norg: work\ndisplay-name: work-wold\nagents:\n  work-wold-main: was the contact\nstatus: archived")
     p.cmd_registry(quiet=True)
+    _stored_roles.write(T / "store", {"projects/w-old": {"work-wold-main": "front"}})
     n, h = board().sessions_html("projects/w-old")
     check("project page: an archived project's agents sit in a closed group titled Archived (not 'finished')", n == 1 and h.startswith('<details class="archived"><summary>Archived</summary>') and "finished" not in h and not re.match(r"<details[^>]*\bopen", h), h[:200])
 
@@ -816,6 +820,8 @@ def part_home_step():
     (T / "fleet/a/sessions.json").write_text(json.dumps({OWNER: {"name": "home-here", "machine": "a", "seen": now}, AGENT: {"name": "home-agent", "machine": "a", "seen": now}}))
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project",
                                                                                     "session": "home-agent", "status": "active", "board": [], "board_open": 0}}}))
+    import _stored_roles
+    _stored_roles.backfill(T / "store")
     STEP = "Two lines in a shell on your laptop"
     def item(i, **meta):
         (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item a{i}", "description": "- A thing, finished when it works", "status": "open",
