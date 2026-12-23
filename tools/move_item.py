@@ -82,7 +82,7 @@ DAY_S = 86400.0
 BY = "move_item"                                       # the writer named on the steps the stub drops
 CLOSE_KEYS = ("next", "next_by", "owner_step", "ask", "needs", "options", "after", "check", "watch_reason", "waiting", "wait_failed", "undelivered", "cap_ok", "wait_basis", "model_flags",
               "state", "step", "party", "chase", "supplies", "proof", "end", "expected_by", "expected_reason", "next_stale", "repark", "draft", "draft_closed", "draft_retired", "draft_answered",
-              "step_proof", "step_lines", "item_sync_step", "mover", "then", "wait_kind", "wait_anchor", "wait_event", "ask_by", "until", "wake", "hold", "hold_set", "wait_mode", "waits",
+              "step_proof", "step_lines", "item_sync_step", "item_sync_lead", "mover", "then", "wait_kind", "wait_anchor", "wait_event", "ask_by", "until", "wake", "hold", "hold_set", "wait_mode", "waits",
               "chases", "woke", "watch", "outcome_server")      # what a close takes off an item (service/update.py, at `if closing`): the stub is closed the same way
 KEEP_WORDS = ("said", "answers")                       # the owner's own recorded words: copied as they are, never rewritten
 WAIT_KEYS = ("wait_kind", "wait_anchor", "wait_event", "ask_by", "until", "wake", "hold", "hold_set", "wait_mode", "waits", "after", "cap_ok", "wait_basis", "mover", "then", "needs", "contact",

@@ -441,6 +441,14 @@ def other_projects(now: float | None = None, unread: list[tuple[str, str]] | Non
     return out
 
 
+def _empty_pages(b: Board) -> bool:
+    """Whether the board's page registry was read and lists no page. projects.sync writes nothing for such a list, so its published file is missing or stops being refreshed."""
+    try:
+        return b.store is not None and json.loads((b.store / "projects.json").read_text(encoding="utf-8"))["pages"] == {}
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def _read_projects_own(b: Board, now: float, unread: list[tuple[str, str]] | None = None) -> list[dict]:
     def no(why: str) -> list[dict]:
         if unread is not None:
@@ -451,9 +459,9 @@ def _read_projects_own(b: Board, now: float, unread: list[tuple[str, str]] | Non
     f = b.state / PROJECTS_FILE
     try:
         if now - f.stat().st_mtime > ROLES_MAX_AGE:
-            return no(f"over {ROLES_MAX_AGE} s old")
-    except FileNotFoundError:      # a board with no page registry publishes nothing (projects.sync)
-        return [] if b.store is not None and not (b.store / "projects.json").exists() else no("missing")
+            return [] if _empty_pages(b) else no(f"over {ROLES_MAX_AGE} s old")
+    except FileNotFoundError:      # a board with no page registry, or an empty page list, publishes nothing (projects.sync)
+        return [] if b.store is not None and (not (b.store / "projects.json").exists() or _empty_pages(b)) else no("missing")
     except OSError as e:
         return no(e.strerror or type(e).__name__)
     try:

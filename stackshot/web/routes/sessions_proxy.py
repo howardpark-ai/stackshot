@@ -128,6 +128,12 @@ def is_owner(address: str) -> bool:
     return bool(address) and _members.is_instance_admin_email(address)
 
 
+def has_app_search(address: str) -> bool:
+    """Whether the signed-in `address` can search the board in the app: this server serves the app's pages (`[sessions_proxy]` usable) and they are this person's (`is_owner`). The board's pages
+    then draw no search box of their own for them (app.py `_search_box`)."""
+    return _conf.settings().enabled and is_owner(address)
+
+
 def _text(status: int, text: str) -> Response:
     return PlainTextResponse(text, status_code=status, headers=_NO_STORE)
 

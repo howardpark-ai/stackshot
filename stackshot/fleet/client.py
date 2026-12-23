@@ -371,13 +371,14 @@ runs on every box.
                                 name. The project's -main agent is the item's creator (a project with no front agent listed, in the board's roster: its lead, so the item says who keeps it). The server runs the create tool's own checks (subject, description and next gates, project page, GitHub mirror) except the ones that judge a session's write: a description needs no Goal bullet, and the
                                 row owes no page. Exit 0 · 1 and the reason on stderr when refused (400 a check, 404 no such project, 409 no front agent is listed (the board's roster) and the project has no background agent to keep the item), not reached ([0]), misused (usage) or when the project record cannot be
                                 read right now (503, nothing filed).
-  client.py post item-sync <marker> open --project <key|id|slug> --subject "<action and object>" --mover <the person> --then <agent> --step "<what the person does>" --line "<fact>" [--line "<fact>" ...] [--sender <label>]
+  client.py post item-sync <marker> open --project <key|id|slug> --subject "<action and object>" --mover <the person|the project's lead> --then <agent> --step "<what the mover does>" --line "<fact>" [--line "<fact>" ...] [--sender <label>]
   client.py post item-sync <marker> refresh --line "<fact>" [--line "<fact>" ...] [--sender <label>]
   client.py post item-sync <marker> close [--reason "<why>"] [--sender <label>]
-                                for a timer's script that keeps ONE board item for the person in step with a condition it checks (open while the condition holds, closed when it is gone). Each call prints one line and exits 0:
+                                for a timer's script that keeps ONE board item in step with a condition it checks (open while the condition holds, closed when it is gone). Each call prints one line and exits 0:
                                 "<item> opened", "<item> refreshed", "<item> closed", "<item> left open: open steps of others remain" (a close that found another writer's step open) or "no open item for <marker>; nothing was refreshed|closed" (a no-op, no error). <marker> = <kind>:<what> (for example
                                 plugin_sync:stackshot), the item's mark and its only key: refresh and close carry no project, and reach only an item this route opened (a machine token can touch no other item through it). open files an item
-                                whose mover is the person (--mover must be his name) and whose `then` is --then (an agent the project's page lists, or the lead that keeps the item: it takes the item after his step), with --step as his one step (his name goes before it; one you wrote is not
+                                whose mover is --mover: the person's name, or the project's lead for something the lead must read before the person is asked (an approval request, say: the item is on the lead's move with
+                                --step as the lead's step, the lead is told, nothing asks the person, --then is checked and not stored, a repeat rewrites the description and sets no step, and close drops the lead's step when it is still as the route wrote it). With the person as mover, `then` is --then (an agent the project's page lists, or the lead that keeps the item: it takes the item after his step), with --step as his one step (his name goes before it; one you wrote is not
                                 doubled), under the project's -main agent as its creator (a project with no front agent listed: its lead; refused with a 409 when it has neither), the state your-step, as the terminal prompt's row; --subject is the action and its object with no tag in front (the server adds none); each --line is one fact, a "- " bullet of the description (repeat it; as for item-open: at most [description] max_lines less one, each at most [description] line_max characters, refused and never cut, and not judged by the Goal-first rule a session's description is; the last bullet
                                 is "- Opened by <label> (a script on a client machine)"). While an item with the marker is open a repeat open is a refresh
                                 (the description changes, never the subject) that may also set the sent step. Once he has finished or answered on the item (his Done, his note that names no later time, any step of his he marked done)
@@ -390,7 +391,7 @@ runs on every box.
                                 none stored the agent that had the item becomes then (or the project's builder in a front agent's place). A repeat's --mover and --then are checked and never written themselves. A refused step changes nothing; the same marker on another project is refused. Once it is closed an open files
                                 a new item. A project holds at most 10 open items of this route. refresh rewrites the description of the marker's open item and nothing else. close completes the open item as done through the update tool's own close
                                 (--reason is one line, cut to [close] reason_max; the default says the script saw the condition gone), ticks his open steps and says so in the history, and leaves the item open (ticking nothing) while another writer's step is open on it (a script may refresh with a line saying the condition cleared; the close completes once the others are done, or the agent that holds the item completes it). --sender is the script's own label (default client.py): one word of at most 60
-                                characters, never the person's name. The server files it through the create tool's own code (its subject and next gates, project page, GitHub mirror; the description's line count and length are the route's own pre-checks), and the row owes no page and tells no session. Exit 0 · 1 and the reason on stderr when
+                                characters, never the person's name. The server files it through the create tool's own code (its subject and next gates, project page, GitHub mirror; the description's line count and length are the route's own pre-checks), and the row owes no page and tells no session (a lead named as mover is told once). Exit 0 · 1 and the reason on stderr when
                                 refused (400 a check, 404 no such project, 409 no front agent is listed (the board's roster, else the page) to file under), not reached ([0]), misused (usage) or when the project record cannot be read right now (503, nothing filed).
   client.py message <to> <text> --sender <label> [--fyi | --question] [--reply-to <m-id>] [--board <name>]
                                 for a script: send a message the way a session's `message` tool does. <to> = a session's
@@ -2087,7 +2088,7 @@ def consent_twin_end(argv: list[str], timeout: float = 60.0) -> int:
     return 0
 
 
-ITEM_SYNC_USAGE = ('usage: client.py post item-sync <kind>:<what> open --project <key|id|slug> --subject "<action and object>" --mover <the person> --then <agent> --step "<what the person does>" '
+ITEM_SYNC_USAGE = ('usage: client.py post item-sync <kind>:<what> open --project <key|id|slug> --subject "<action and object>" --mover <the person|the project\'s lead> --then <agent> --step "<what the mover does>" '
                    '--line "<fact>" [--line "<fact>" ...] [--sender <label>]\n'
                    '       client.py post item-sync <kind>:<what> refresh --line "<fact>" [--line "<fact>" ...] [--sender <label>]\n'
                    '       client.py post item-sync <kind>:<what> close [--reason "<why>"] [--sender <label>]')
@@ -2095,7 +2096,7 @@ ITEM_SYNC_OPTS = {"open": ("project", "subject", "mover", "then", "step", "line"
 
 
 def item_sync(argv: list[str], timeout: float = 60.0) -> int:
-    """`post item-sync <marker> open|refresh|close …`: a script keeps one board item for the person in step with a condition it checks (open while it holds, refreshed on every run that still finds it, closed when it is gone)
+    """`post item-sync <marker> open|refresh|close …`: a script keeps one board item in step with a condition it checks (open while it holds, refreshed on every run that still finds it, closed when it is gone)
     -> exit 0 and one line on stdout ("<item> opened | refreshed | closed", or that no item was open); 1 and the reason on stderr when refused, not reached or misused."""
     if len(argv) < 2 or argv[0].startswith("--") or argv[1] not in ITEM_SYNC_OPTS: print(ITEM_SYNC_USAGE, file=sys.stderr); return 1
     marker, verb, a, opt, lines = argv[0].strip(), argv[1], list(argv[2:]), {}, []

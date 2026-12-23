@@ -109,6 +109,14 @@ def box(q: str = "", in_place: bool = False) -> str:
             f'<button type="submit" class="b ico" aria-label="{esc(_i18n.t("home.search.button"))}" title="{esc(_i18n.t("home.search.button"))}">{_ICON}</button></form>{_HINT_JS}')
 
 
+_BOX = re.compile(r'<form class="sbox"[^>]*>.*?</form>' + re.escape(_HINT_JS), re.S)      # exactly what `box` draws; a typed text is escaped, so it cannot hold it
+
+
+def without_box(page: str) -> str:
+    """`page` with the header's search box (and its hint script) taken out: for a person who has the app's search (app.py `_search_box`). The page is drawn once for everyone, so the box leaves on the way out."""
+    return _BOX.sub("", page)
+
+
 def _hl(text: str, ws: list[str]) -> str:
     """A title as HTML with the typed words marked where they appear (the rule the query makes); escaped piece by piece."""
     text = str(text or "")

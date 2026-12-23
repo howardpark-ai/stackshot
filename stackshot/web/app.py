@@ -20,6 +20,7 @@ from stackshot.web.compress import gzipped as _gzipped
 from stackshot.web.auth import oauth as _oauth, signin as _signin
 from stackshot.web.auth.signin import _ui_renewed
 from stackshot.web.auth import render_cookie as _render_cookie
+from stackshot.web.ui import search as _ui_search
 from stackshot.web.board_home import _board_home_drop, use_viewer as _use_viewer
 from stackshot.web.tools.text import ZONE, _BOARD, _DESC_LINE_MAX, _DESC_MAX_LINES, _NEXT_WORDS, _SEVERAL, _WHO
 from stackshot.web.tools import notes as _tool_notes
@@ -137,6 +138,24 @@ def _fragment(request, resp):
     return resp
 
 
+def _search_box(request, resp):
+    """A page's HTML answer without the header's search box for a person who has the app's search (routes/sessions_proxy.py `has_app_search`: the owner); any other answer or person as it is. It runs
+    on the whole page, before `_fragment` rewrites its scripts. A page that cannot be read is served as it was, never refused for it."""
+    try:
+        if request.method != "GET" or not isinstance(resp, HTMLResponse) or not str(resp.media_type or "").startswith("text/html"):
+            return resp
+        if not _routes_sessions_proxy.has_app_search(_signin._ui_signed_address(request)):
+            return resp
+        page = bytes(resp.body).decode("utf-8")
+        out = _ui_search.without_box(page)
+        if out != page:
+            resp.body = out.encode("utf-8")
+            resp.headers["content-length"] = str(len(resp.body))
+    except Exception as e:  # noqa: BLE001
+        print(f"search box not taken out: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    return resp
+
+
 def _panel_ordered(request, resp):
     """A page's HTML answer with the side panel as the signed-in person left it: its sections in their saved order (ui/render_chrome.py apply_panel_order) and the panel closed when they closed
     it (apply_panel_open), and in their language (apply_lang: <html lang>, the page scripts' words, the fixed buttons); any other answer, a visitor not signed in and a person who never moved a
@@ -239,7 +258,7 @@ def _custom_route_ro(path, methods, **kw):
                         resp = await fn(request)
                 finally:
                     _i18n.reset_current(tok)
-                resp = _gzipped(request, _page_assets.externalize(request, _app_root.finish(_ui_renewed(request, _android_links(request, _board_menu(request, _panel_ordered(request, _fragment(request, resp))))), request, grant, cookie)))
+                resp = _gzipped(request, _page_assets.externalize(request, _app_root.finish(_ui_renewed(request, _android_links(request, _board_menu(request, _panel_ordered(request, _fragment(request, _search_box(request, resp)))))), request, grant, cookie)))
                 if request.method == "POST" and path.startswith(_UI_WRITES) and not path.startswith(_UI_WRITES_KEEP_HOME) and not path.endswith("/send-report"):      # a write from a page of the board: the home is drawn again on its next read
                     _board_home_drop()
                 return resp

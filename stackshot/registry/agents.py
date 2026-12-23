@@ -1,12 +1,15 @@
-"""agents.py: the rows of the registry's `agents` (migration 0005) and `projects` (0006) tables: the one rule that derives them from a project record, their two writers and the roster's reader.
+"""agents.py: the rows of the registry's `agents` (migrations 0005, 0007) and `projects` (0006) tables: the one rule that derives them from a project record, their two writers and the roster's reader.
 
     agents_of(entries)     (name, project id) of each agent of a project that is not archived
-    plan(found, current, boards, projects)
+    marks_of(entries)      {name: Mark} of those agents: role, keeper flag, the sub-pages kept
+    plan(found, current, boards, projects, marks)
                            the change from the tables' rows to what the records of `found` give; write(conn, plan) makes it in the caller's transaction
     add(conn, name, board), remove(conn, name)
                            the writer of a project-less row (tools/registry_agents_backfill.py --add, --remove)
     laid()                 (this board's rows, its project-less agents, the names other boards' rows hold) from the local copy of the table, for the next roster
-    overlay(entries, rows) the record's entries with each agents map made what `rows` place there
+    marked()               {name: Mark} of this board's written rows, from the same copy
+    overlay(entries, rows) the record's entries with each agents map made what `rows` place there, with the facts of `marks`
+    lay_pages(entries, marks)  the record's entries with each `page_keepers` map made what `marks` say
     loose_refusal(name)    why a verb must not list `name` on this board: another board holds it as a project-less agent
     name_of(b)             the name `boards` has for a board, for both writers
     mirror(record, read)   what a board's record save does (projects/projects.py write_atomic): that board's rows are made what its record gives, in one transaction
@@ -20,7 +23,8 @@ access log (core/access_log.py), and `python -m stackshot.tools.registry_agents_
 `projects` holds every project of every record, archived ones too, with the board whose record holds it; a foreign key keeps an agent's project on the agent's board. A project another board's row holds is
 left as the table has it, and so are its agents.
 
-The roster and roles files take each agent's board and project from the table; role, front, keeper and surface stay the record's. No build asks the database: the mirror and the reader keep this
+The roster and roles files take each agent's board and project from the table, and from migration 0007 its role (front is one), keeper flag and kept sub-pages; surface and mandate line stay the record's, as do the
+project records' agent lists, which the writers read. A row whose facts no writer has written (`keeper` NULL) leaves them to the record. No build asks the database: the mirror and the reader keep this
 board's rows, its project-less agents and the names other boards' rows hold in `<state>/registry-agents.json`, and a build reads that copy. A recorded name with no row on any board stays where the record has it.
 The record answers alone when there is no copy of this board, when it holds no row on a project,
 when it is older than `[registry_snapshot] max_age_seconds` (the database unreadable that long; 0 turns the copy off), and while it is marked `behind`: a save marks it before it writes the rows, and the mark
@@ -41,7 +45,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import Callable, NamedTuple
 
 from stackshot.core import access_log as _access
 from stackshot.core import boards as _boards
@@ -61,12 +65,19 @@ REPAIR = "run `python -m stackshot.tools.registry_agents_backfill --apply` to re
 Row = tuple[str, str | None]                 # (board, project)
 
 
+class Mark(NamedTuple):
+    role: str | None                         # front, lead, builder, or none
+    keeper: bool                             # the project's keeper flag
+    pages: tuple[str, ...]                   # the sub-pages whose `page_keepers` mark names the agent, sorted
+
+
 @dataclass
 class Source:
     board: str                               # as `boards` names it
     config: str                              # the toml the board runs with
     agents: list[tuple[str, str]]            # (name, project id) in the record's order
     projects: list[str] = field(default_factory=list)      # every project id of the record
+    marks: dict[str, Mark] = field(default_factory=dict)
 
 
 @dataclass
@@ -80,6 +91,7 @@ class Plan:
     kept: list[str] = field(default_factory=list)          # recorded names a project-less row holds
     projects: dict[str, str] = field(default_factory=dict)  # project id -> board, new or moved rows of `projects`
     drop: list[str] = field(default_factory=list)          # project rows of a board that was read, which no record holds
+    marks: dict[str, Mark] = field(default_factory=dict)   # the rows whose role, keeper or pages are to be written
 
 
 def agents_of(entries: dict) -> list[tuple[str, str]]:
@@ -87,7 +99,51 @@ def agents_of(entries: dict) -> list[tuple[str, str]]:
     return [(n, i) for i, e in entries.items() if e.get("status", "active") != "archived" for n in (e.get("agents") or {})]
 
 
-def overlay(entries: dict, rows: dict[str, str], kept: frozenset[str] = frozenset()) -> dict:
+def _flags(agent: dict) -> tuple[str | None, bool]:
+    return agent.get("role") or None, agent.get("keeper") is True
+
+
+def marks_of(entries: dict) -> dict[str, Mark]:
+    """{name: Mark} of the agents `agents_of` lists, from the record's parsed project entries."""
+    pages: dict[str, set[str]] = {}
+    for e in entries.values():
+        for page, name in (e.get("page_keepers") or {}).items():
+            pages.setdefault(name, set()).add(page)
+    return {n: Mark(*_flags(entries[i]["agents"][n]), tuple(sorted(pages.get(n, ())))) for n, i in agents_of(entries)}
+
+
+def _marked_as(agent: dict, mark: Mark | None) -> dict:
+    """The record's `agent` with the role and keeper flag of `mark`; itself where they agree, so a record's own wording of a flag stands."""
+    if mark is None or _flags(agent) == (mark.role, mark.keeper):
+        return agent
+    out = {k: v for k, v in agent.items() if k not in ("role", "keeper", "front")}
+    if mark.role:
+        out["role"] = mark.role
+    if mark.keeper:
+        out["keeper"] = True
+    return out
+
+
+def lay_pages(entries: dict, marks: dict[str, Mark]) -> dict:
+    """The record's entries with each `page_keepers` value made what `marks` say: a page goes to the written agent that keeps it, and leaves a written agent that does not. `entries` itself when nothing differs.
+    A page no record entry names stays unmarked: the table does not say which entry holds it."""
+    holder = {page: n for n, m in marks.items() for page in m.pages}
+    out, changed = {}, False
+    for i, e in entries.items():
+        held = e.get("page_keepers") or {}
+        new = {}
+        for page, name in held.items():
+            if name not in marks or page not in marks[name].pages:
+                name = holder.get(page, None if name in marks else name)
+            if name is not None:
+                new[page] = name
+        if new != held:
+            e, changed = {**e, "page_keepers": new}, True
+        out[i] = e
+    return out if changed else entries
+
+
+def overlay(entries: dict, rows: dict[str, str], kept: frozenset[str] = frozenset(), marks: dict[str, Mark] | None = None) -> dict:
     """The record's entries with each agents map cut to the agents `rows` place there (name -> project id, of one board) and those `rows` add; a name in `kept` stays where the record has it. An
     archived entry, or one with no agents map, is as it is: the roster reads the first as gone and takes the second's agents from its page."""
     out = {}
@@ -97,6 +153,7 @@ def overlay(entries: dict, rows: dict[str, str], kept: frozenset[str] = frozense
             continue
         agents = {n: a for n, a in e["agents"].items() if rows.get(n) == i or n in kept}
         agents.update({n: {} for n, project in rows.items() if project == i and n not in agents})
+        agents = {n: a if n in kept else _marked_as(a, (marks or {}).get(n)) for n, a in agents.items()}
         out[i] = {**e, "agents": agents}
     return out
 
@@ -111,8 +168,9 @@ def unheld(entries: dict, rows: dict[str, str], loose: list[str], away: list[str
     return frozenset(n for n in listed if n.lower() not in held or n.lower() in lone or folded.count(n.lower()) > 1 or n != n.strip() or not n)
 
 
-def plan(found: list[Source], current: dict[str, Row], boards: set[str], projects: dict[str, str] | None = None) -> Plan:
-    """The change from `current` (the rows of `agents`) and `projects` ({id: board}, None below migration 0006) to what `found` gives; `boards` are the names `boards` holds."""
+def plan(found: list[Source], current: dict[str, Row], boards: set[str], projects: dict[str, str] | None = None, marks: dict[str, Mark] | None = None) -> Plan:
+    """The change from `current` (the rows of `agents`), `projects` ({id: board}, None below migration 0006) and `marks` ({name: Mark} of the written rows, None below 0007) to what `found` gives; `boards`
+    are the names `boards` holds."""
     p = Plan({})
     held: dict[str, list[tuple[str, str, str]]] = {}            # folded name -> (name, board, project) of each place a record lists it
     for s in found:
@@ -148,6 +206,9 @@ def plan(found: list[Source], current: dict[str, Row], boards: set[str], project
             p.insert[name] = row
         elif current[name] != row:
             p.update[name] = row
+    if marks is not None:
+        given = {n: m for s in found for n, m in s.marks.items()}
+        p.marks = {n: m for n, m in given.items() if n.lower() not in without and (n in p.insert or n in p.update or marks.get(n) != m)}      # a changed row is deleted and inserted again
     if projects is not None:
         _plan_projects(p, found, projects, {current[n][1] for n in p.left})
     return p
@@ -176,6 +237,17 @@ def rows_of(conn) -> dict[str, Row]:
     return {n: (b, i) for n, b, i in conn.execute("SELECT name, board, project FROM agents").fetchall()}
 
 
+def has_marks(conn) -> bool:
+    return conn.execute("SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('public.agents') AND attname = 'keeper_pages' AND NOT attisdropped").fetchone() is not None
+
+
+def marks_in(conn) -> dict[str, Mark] | None:
+    """{name: Mark} of the rows a writer has written; None below migration 0007."""
+    if not has_marks(conn):
+        return None
+    return {n: Mark(r, k, tuple(sorted(p))) for n, r, k, p in conn.execute("SELECT name, role, keeper, keeper_pages FROM agents WHERE keeper IS NOT NULL").fetchall()}
+
+
 def has_projects(conn) -> bool:
     return conn.execute("SELECT to_regclass('public.projects')").fetchone()[0] is not None
 
@@ -194,6 +266,8 @@ def write(conn, p: Plan) -> None:
         conn.execute("INSERT INTO projects (id, board) VALUES (%s, %s) ON CONFLICT (id) DO UPDATE SET board = EXCLUDED.board", (i, board))
     for name, (board, project) in [*p.insert.items(), *p.update.items()]:
         conn.execute("INSERT INTO agents (name, board, project) VALUES (%s, %s, %s)", (name, board, project))
+    for name, m in p.marks.items():
+        conn.execute("UPDATE agents SET role = %s, keeper = %s, keeper_pages = %s WHERE name = %s", (m.role, m.keeper, list(m.pages), name))
 
 
 def add(conn, name: str, board: str) -> str:
@@ -280,8 +354,9 @@ def sync_board(conn, board: str, record: Path, read: Callable[[Path], dict]) -> 
         mine = {n: row for n, row in current.items() if row[0] == board and n.lower() not in skip}
         undone = [f"{n} is left as it is (on another board, listed twice, held by a project-less row, or on a project of another board)" for n in sorted({n for n, _i in agents if n.lower() in skip})]
         undone += [f"project {i} is on board {b}, not on this one: {REPAIR}" for i, b in sorted(foreign.items())]
-        p = plan([Source(board, "", [(n, i) for n, i in agents if n.lower() not in skip], [i for i in entries if i not in foreign])], mine, {board},
-                 None if held is None else {i: b for i, b in held.items() if b == board})
+        given = {n: m for n, m in marks_of(entries).items() if n.lower() not in skip}
+        p = plan([Source(board, "", [(n, i) for n, i in agents if n.lower() not in skip], [i for i in entries if i not in foreign], given)], mine, {board},
+                 None if held is None else {i: b for i, b in held.items() if b == board}, marks_in(conn))
         gone = {n.lower() for n in mine if n.lower() not in listed}
         if gone:
             found, unread = listed_elsewhere(gone, read)
@@ -339,7 +414,7 @@ def _run(s: _connect.Settings, board: str, record: Path, read: Callable[[Path], 
             undone = sync_board(conn, board, record, read)
             before = _text()
             if not undone and has_table(conn):
-                if not _keep(board, before, *_of(rows_of(conn), board), agreed=True):
+                if not _keep(board, before, *_of(rows_of(conn), board, marks_in(conn)), agreed=True):
                     _mark(board)        # another writer was here: which rows are newer is not known
             else:
                 _mark(board)
@@ -351,13 +426,16 @@ def _run(s: _connect.Settings, board: str, record: Path, read: Callable[[Path], 
         _report("error", board, "failed", _store.why(e), f"registry agents mirror of board {board!r} failed ({_store.why(e)}): {REPAIR}")
 
 
-def differences(rows: dict[str, Row], board: str, entries: dict) -> list[str]:
-    """One phrase for each agent whose board or project in the table (`rows`) is not what `board`'s record (`entries`) gives; [] when they agree."""
+def differences(rows: dict[str, Row], board: str, entries: dict, marks: dict[str, Mark] | None = None) -> list[str]:
+    """One phrase for each agent whose board or project in the table (`rows`), or whose written role, keeper flag or pages (`marks`), is not what `board`'s record (`entries`) gives; [] when they agree."""
     said = lambda row: "no row" if row is None else f"{row[0]}/{row[1]}"
     recorded = {n: (board, i) for n, i in agents_of(entries)}
     held = {n for n, (b, i) in rows.items() if b == board and (i is not None or n in recorded)}
-    return [f"{n}: record {said(recorded.get(n)) if n in recorded else 'does not list it'}, table {said(rows.get(n))}"
-            for n in sorted(held | set(recorded)) if recorded.get(n) != rows.get(n)]
+    placed = [f"{n}: record {said(recorded.get(n)) if n in recorded else 'does not list it'}, table {said(rows.get(n))}"
+              for n in sorted(held | set(recorded)) if recorded.get(n) != rows.get(n)]
+    given = marks_of(entries)
+    facts = lambda m: f"role {m.role or 'none'}, keeper {'yes' if m.keeper else 'no'}, pages {', '.join(m.pages) or 'none'}"
+    return placed + [f"{n}: record {facts(given[n])}, table {facts(m)}" for n, m in sorted((marks or {}).items()) if n in given and recorded[n] == rows.get(n) and given[n] != m]
 
 
 def _text() -> str:
@@ -390,6 +468,17 @@ def laid() -> tuple[dict[str, str], list[str], list[str]]:
         return ({n: i for n, i in rows.items() if isinstance(i, str)} if usable else {}), list(doc["agents"]), list(doc.get("away", []))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return {}, [], []
+
+
+def marked() -> dict[str, Mark]:
+    """{name: Mark} of this board's written rows from the copy; {} wherever the record answers alone (`laid`)."""
+    rows = laid()[0]
+    if not rows:
+        return {}
+    try:
+        return {n: Mark(r, k, tuple(p)) for n, (r, k, p) in _doc(_text(), own_board()).get("marks", {}).items() if n in rows}
+    except (ValueError, TypeError, AttributeError):
+        return {}
 
 
 def loose_refusal(name: str) -> str:
@@ -436,20 +525,22 @@ def _mark(board: str) -> None:
         _put(path, {**doc, "behind": time.time_ns()})
 
 
-def _of(rows: dict[str, Row], board: str) -> tuple[dict[str, str], list[str], list[str], dict[str, str]]:
-    """(the rows of `board` on a project, its project-less names, the names other boards' rows hold, {name: board} of the project-less among those)."""
-    return ({n: i for n, (b, i) in rows.items() if b == board and i is not None}, sorted(n for n, (b, i) in rows.items() if b == board and i is None),
+def _of(rows: dict[str, Row], board: str, marks: dict[str, Mark] | None) -> tuple[dict[str, str], list[str], list[str], dict[str, str], dict[str, list]]:
+    """(the rows of `board` on a project, its project-less names, the names other boards' rows hold, {name: board} of the project-less among those, the facts of its written rows)."""
+    mine = {n: i for n, (b, i) in rows.items() if b == board and i is not None}
+    return (mine, sorted(n for n, (b, i) in rows.items() if b == board and i is None),
             sorted(n for n, (b, _i) in rows.items() if b != board),
-            {n: b for n, (b, i) in rows.items() if b != board and i is None})
+            {n: b for n, (b, i) in rows.items() if b != board and i is None},
+            {n: [m.role, m.keeper, list(m.pages)] for n, m in (marks or {}).items() if n in mine})
 
 
-def _keep(board: str, before: str, rows: dict[str, str], loose: list[str], away: list[str], far: dict[str, str], agreed: bool) -> bool:
+def _keep(board: str, before: str, rows: dict[str, str], loose: list[str], away: list[str], far: dict[str, str], marks: dict[str, list], agreed: bool) -> bool:
     """Write the copy of `board` unless it changed since `before` was read (→ False). `agreed` clears the behind mark. A board with nothing to hold gets no file."""
     with _locked() as path:
         if _text() != before:
             return False
         old = _doc(before, board)
-        doc = {"board": board, "agents": loose, "rows": rows, "away": away, "far": far, "saved_at": time.time()}
+        doc = {"board": board, "agents": loose, "rows": rows, "away": away, "far": far, "marks": marks, "saved_at": time.time()}
         if not agreed and old.get("behind"):
             doc["behind"] = old["behind"]
         same = old and {**old, "saved_at": None} == {**doc, "saved_at": None} and 0 <= doc["saved_at"] - float(old.get("saved_at") or 0) < _snapshot.RESTAMP_SECONDS
@@ -496,15 +587,15 @@ def _cut(sock: socket.socket) -> None:
         sock.shutdown(socket.SHUT_RDWR)
 
 
-def _read_rows(s: _connect.Settings) -> dict[str, Row] | None:
-    """The table's rows (None below migration 0005), over a connection that is cut after READ_SECONDS: the server's statement_timeout does not end a wait for a server that stopped answering."""
+def _read_rows(s: _connect.Settings) -> tuple[dict[str, Row], dict[str, Mark] | None] | None:
+    """The table's rows and written facts (None below migration 0005), over a connection that is cut after READ_SECONDS: the server's statement_timeout does not end a wait for a server that stopped answering."""
     with _connect.connect(s) as conn:
         with socket.socket(fileno=os.dup(conn.fileno())) as sock:
             timer = threading.Timer(READ_SECONDS, _cut, (sock,))
             timer.daemon = True
             timer.start()
             try:
-                return rows_of(conn) if has_table(conn) else None
+                return (rows_of(conn), marks_in(conn)) if has_table(conn) else None
             finally:
                 timer.cancel()
                 timer.join()
@@ -523,18 +614,19 @@ def _compare(s: _connect.Settings, board: str, record: Path, read: Callable[[Pat
     global _failed
     try:
         before = _text()                    # a save that writes the copy while this reads wins
-        rows = _read_rows(s)
-        if rows is None:                    # below migration 0005: the record answers
-            _keep(board, before, {}, _doc(before, board).get("agents", []), [], {}, agreed=False)
+        read_table = _read_rows(s)
+        if read_table is None:              # below migration 0005: the record answers
+            _keep(board, before, {}, _doc(before, board).get("agents", []), [], {}, {}, agreed=False)
             return
-        of = _of(rows, board)
+        rows, marks = read_table
+        of = _of(rows, board, marks)
         current = _keep(board, before, *of, agreed=False)
         before = _text()
         try:
             entries = read(record)
         except FileNotFoundError:           # a board that has no record yet records no agent
             entries = {}
-        found = differences(rows, board, entries)
+        found = differences(rows, board, entries, {n: m for n, m in (marks or {}).items() if n in of[0]})
         if current and not found:
             _keep(board, before, *of, agreed=True)
     except Exception as e:      # noqa: BLE001  (the class only, as in `_run`)
