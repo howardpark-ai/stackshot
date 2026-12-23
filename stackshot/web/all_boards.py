@@ -41,7 +41,7 @@ PATH = "/frontdoor/home-rows"      # routes/door_home.py PATH (not imported: tha
 OK, SLOW, CLOSED, REFUSED, AWAY, ERROR = "ok", "slow", "closed", "refused", "away", "error"
 UNREACHABLE = (SLOW, CLOSED, ERROR)
 
-_cache: dict[tuple[str, str, int, str], tuple[float, "Read"]] = {}      # (member, board, page, language): the rows hold the words of the draw, so a read in one language is never served to a viewer of another
+_cache: dict[tuple[str, str, int, str, bool], tuple[float, "Read"]] = {}      # (member, board, page, language, without the Closed rows): the rows hold the words of the draw, so a read in one language is never served to a viewer of another
 
 
 @dataclass(frozen=True)
@@ -56,7 +56,7 @@ class Read:
         return self.state == OK and self.data is not None
 
 
-_last: dict[tuple[str, str, int, str], dict[str, Any]] = {}      # (address, board, page, language): the data of the last good read
+_last: dict[tuple[str, str, int, str, bool], dict[str, Any]] = {}      # (address, board, page, language, without the Closed rows): the data of the last good read
 _gen = 0      # moved by drop()
 
 
@@ -73,16 +73,16 @@ def clear() -> None:
     _last.clear()
 
 
-def _with_last(address: str, got: Read, page: int, lang: str) -> Read:
+def _with_last(address: str, got: Read, page: int, lang: str, lean: bool = False) -> Read:
     """`got` as the page draws it: a good read is remembered, an unreachable board carries the remembered data, a board that will not be read loses it."""
-    key = (address, got.id, page, lang)
+    key = (address, got.id, page, lang, lean)
     if got.ok:
         _last.pop(key, None)      # re-inserted last, so the oldest is the first to go
         _last[key] = got.data
         while len(_last) > CACHE_MAX:
             _last.pop(next(iter(_last)))
     elif got.state in UNREACHABLE:
-        return Read(got.id, got.name, got.state, _last.get(key))
+        return Read(got.id, got.name, got.state, _last.get(key) or (_last.get((*key[:4], False)) if lean else None))      # a read with every row serves a page that needs fewer, never the reverse
     else:
         for k in [k for k in _last if k[:2] == key[:2]]:
             del _last[k]
@@ -106,12 +106,12 @@ async def _over_http(settings: Any, backend: Any, member: str, page: int = 1, la
     return Read(backend.name, "", OK, data) if data is not None else Read(backend.name, "", ERROR)
 
 
-async def _one(bid: str, name: str, address: str, member: str, own: str, page: int = 1, lang: str | None = None) -> Read:
+async def _one(bid: str, name: str, address: str, member: str, own: str, page: int = 1, lang: str | None = None, lean: bool = False) -> Read:
     """The read of one board, never raising. A read that runs past TIMEOUT_SECONDS is logged with the board, the language and the seconds it took."""
     t0 = time.monotonic()
     try:
         if bid == own:
-            data = await asyncio.wait_for(run_in_threadpool(_rows.read, _rows.viewer_of(address), page), TIMEOUT_SECONDS)
+            data = await asyncio.wait_for(run_in_threadpool(_rows.read, _rows.viewer_of(address), page, not lean), TIMEOUT_SECONDS)
             return Read(bid, name, OK, data)
         settings = _fc.parse()[0]
         backend = next((b for b in settings.backends if b.name == bid and b.kind == "board"), None)
@@ -137,8 +137,8 @@ def _slow(bid: str, lang: str | None, t0: float) -> None:
     log.warning("home rows of board %s: slow (language %s, %.2f s)", bid, lang or _i18n.current(), time.monotonic() - t0)
 
 
-async def read_all(address: str, only: frozenset[str] | None = None, page: int = 1, fresh: bool = False) -> list[Read]:
-    """The reads of every board the members file lists for `address`, in the file's order (see the module). `only` (board ids) narrows it to the page's scope: a board of the person's that is not in it is not asked. `page` is the page of each board's Last 14 days rows (home_rows.CLOSED_ROWS to a page). `fresh` asks every board, whatever is kept."""
+async def read_all(address: str, only: frozenset[str] | None = None, page: int = 1, fresh: bool = False, closed_rows: bool = True) -> list[Read]:
+    """The reads of every board the members file lists for `address`, in the file's order (see the module). `only` (board ids) narrows it to the page's scope: a board of the person's that is not in it is not asked. `page` is the page of each board's Last 14 days rows (home_rows.CLOSED_ROWS to a page). `fresh` asks every board, whatever is kept. `closed_rows` False: this server's own board is drawn without the rows of the Closed page (home_rows.read), which the home page does not show."""
     boards = tuple(b for b in (_members.board_ids_of(address) or ()) if only is None or b[0] in only)
     member = _members.member_key_of(address)
     own = _door.settings().board
@@ -146,12 +146,13 @@ async def read_all(address: str, only: frozenset[str] | None = None, page: int =
     now = time.monotonic()
 
     async def one(bid: str, name: str) -> Read:
-        key = (member, bid, page, lang)
+        lean = bid == own and not closed_rows      # another board's answer is asked for whole: it serves both pages
+        key = (member, bid, page, lang, lean)
         have = None if fresh else _cache.get(key)
         if have and now - have[0] < CACHE_SECONDS:
             return Read(bid, name, have[1].state, have[1].data)
         gen = _gen
-        got = _with_last(address, await _one(bid, name, address, member, own, page, lang), page, lang)
+        got = _with_last(address, await _one(bid, name, address, member, own, page, lang, lean), page, lang, lean)
         if gen != _gen:
             return got
         _cache[key] = (time.monotonic(), got)

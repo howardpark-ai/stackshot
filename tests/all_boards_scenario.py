@@ -332,6 +332,22 @@ try:
         KEYS = ("your-move", "agents", "release", "waiting", "closed")
         SUM = [MAIN[k] + SIDE[k] for k in KEYS]
         DEE_C = real_rows(_rows.viewer_of(DEE))["counts"]
+
+        # `/` shows the four home lists only: it draws no row of the Closed page (dee is on this board alone, so no stand-in draws beside it)
+        from stackshot.web.ui import render as _R
+        closed_drawn, _real = [], {n: getattr(_R.Board, n) for n in ("done_row", "landed_line")}
+        for _n, _f in _real.items():
+            setattr(_R.Board, _n, lambda self, *a, _f=_f, _n=_n, **k: (closed_drawn.append(_n), _f(self, *a, **k))[1])
+        try:
+            _ab.clear(); _rows.clear()
+            home_page = req("/", DEE)
+            at_home = len(closed_drawn)
+            review = req("/closed", DEE)      # straight after `/`, inside the kept read's time: it must not be served the rows `/` left out
+        finally:
+            for _n, _f in _real.items(): setattr(_R.Board, _n, _f)
+            _ab.clear(); _rows.clear()
+        check("`/` draws no row of the Closed page (its Last 14 days and New lists)", home_page.status_code == 200 and at_home == 0, (home_page.status_code, at_home))
+        check("... and /closed straight after it draws both", {"done_row", "landed_line"} <= set(closed_drawn[at_home:]) and "main shipped" in review.text, sorted(set(closed_drawn[at_home:])))
         check("the fixture has a decision, a step, an agent's item and a waiting one for ada", MAIN["your-move"] == 3 and MAIN["agents"] >= 1 and MAIN["waiting"] >= 1 and MAIN["release"] == 0, MAIN)
         class _SlowCap(logging.Handler):
             def __init__(self): super().__init__(); self.lines = []
