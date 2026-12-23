@@ -1215,7 +1215,7 @@ def _one_across(x, held: dict, view: dict) -> dict | None:
     for key in filter(None, keys):
         mine = fields(key, reg) if isinstance(reg.get(key), dict) else None
         rows.append(_published_row(held[key], view, raw) if _wins(mine, held.get(key)) else mine)
-    if own and not own["key"]:        # this board's project with no page is under no key
+    if own and not own["key"] and pageless(x):        # this board's project with no page is under no key; an empty key alone is also a former key or name, or a page the list lacks
         rows.append(own)
     return min(rows, key=lambda r: (r["retired"], r["source"] == "published"), default=own)
 
