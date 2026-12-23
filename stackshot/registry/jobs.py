@@ -35,10 +35,10 @@ NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:@() -]*")     # a unit file's name,
 # A whole calendar expression: a shorthand, or weekdays, a date and a time (each optional, one at least), then a time zone (`UTC` or `Area/City`).
 _DAY = r"(?:mon|tue|wed|thu|fri|sat|sun)(?:day|sday|nesday|rsday|urday)?"
 _PART = r"[0-9*,./]+"
-CALENDAR = re.compile(rf"(?i)(?:(?:minutely|hourly|daily|weekly|monthly|quarterly|semiannually|yearly|annually) |(?:{_DAY}(?:(?:,|\.\.|-){_DAY})*,? )?(?:{_PART}(?:[-~]{_PART}){{1,2}}[ T])?(?:{_PART}(?::{_PART}){{1,2}} )?(?<=\S ))"
+CALENDAR = re.compile(rf"(?i)(?:(?:minutely|hourly|daily|weekly|monthly|quarterly|semiannually|yearly|annually) |(?:{_DAY}(?:(?:,|\.\.|-){_DAY})*,? )?(?:{_PART}(?:[-~]{_PART}){{1,2}} )?(?:{_PART}(?::{_PART}){{1,2}} )?(?<=\S ))"
                       r"(?:(?:UTC|[A-Za-z_]+(?:/[A-Za-z0-9_+-]+)+) )?")
-# The other keys take a time span, such as `20s` or `1h 30min`.
-SPAN = re.compile(r"(?:[0-9]+(?:\.[0-9]+)? *(?:usec|us|msec|ms|seconds|second|sec|s|minutes|minute|min|months|month|M|m|hours|hour|hr|h|days|day|d|weeks|week|w|years|year|y)? *)+")
+# The other keys take a time span, such as `20s` or `1h 30min`. Every repeat is possessive: a number takes all its digits and nothing is tried again, so a bad value is refused in one pass.
+SPAN = re.compile(r"(?:[0-9]++(?:\.[0-9]++)?+ *+(?:usec|us|msec|ms|seconds|second|sec|s|minutes|minute|min|months|month|M|m|hours|hour|hr|h|days|day|d|weeks|week|w|years|year|y)?+ *+)++")
 NAME_MAX, TEXT_MAX, LIST_MAX = 120, 1000, 20
 _COLUMNS = ("name", *FIELDS, "created", "updated", "archived")
 _PLACE = ("machine", "account", "enabled", "switched_by", "switched_at")

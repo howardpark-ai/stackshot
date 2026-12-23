@@ -9,7 +9,7 @@ timers left out, a drop-in applied, a link to nothing kept) and each kind of dri
 
     tests/run-suite registry_jobs   -> exit 0 / 1
 Skipped, with the reason printed, where there are no Postgres server binaries (initdb, pg_ctl) or the suite runs as root (Postgres refuses to run as root)."""
-import asyncio, contextlib, getpass, glob, io, json, os, pathlib, re, shutil, socket, subprocess, sys, types
+import asyncio, contextlib, getpass, glob, io, json, os, pathlib, re, shutil, signal, socket, subprocess, sys, types
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
 import _scratch, _instance
@@ -56,6 +56,7 @@ os.environ.update(STACKSHOT_CONFIG=str(CONFIG), STACKSHOT_AUTH="off", STACKSHOT_
 os.environ["HOME"] = str(T / "home")
 
 from stackshot.fleet import client, job_drift
+from stackshot.registry import jobs
 from stackshot.service import jobs as svc
 from stackshot.web.routes import client_api
 
@@ -269,6 +270,26 @@ try:
     status, d = post("bo", action="put", **{**mine, "name": "calendars", "schedule": good})
     check("calendar expressions are still taken", status == 200 and len(d["job"]["schedule"]) == len(good), (status, d))
     post("bo", action="remove", name="calendars")
+
+    # a bad value is refused at once, whatever its shape: any member's token sends one, and it is checked inside the write
+    def refused_in_time(line):
+        def late(*_): raise TimeoutError
+        old = signal.signal(signal.SIGALRM, late)
+        signal.setitimer(signal.ITIMER_REAL, 1.0)
+        try:
+            jobs.schedule_of([line])
+        except jobs.Refused:
+            return True
+        except TimeoutError:
+            return False
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, old)
+        return False
+    for key in jobs.TIMER_KEYS:
+        slow = [unit for unit in ("1", "1 ", "1     ", "1.1", "1s", "1m ", "*", "1-", "1:", "1,", "mon,", "mon-", "monday", "a/", "a_") if not refused_in_time((f"{key}=" + unit * 200)[:199] + "!")]
+        check(f"a 200-character bad {key} value is refused within a second", not slow, slow)
+    check("a date joined to its time with `T` is refused, as systemd refuses it", refused_in_time("OnCalendar=2026-01-01T02:00"))
 
     # a renamed member is the same member; the operations mark removes any job
     post("bo", action="put", **{**mine, "name": "renamed"})
