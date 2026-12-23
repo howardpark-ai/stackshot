@@ -90,9 +90,12 @@ def _link(row: dict[str, Any], t: dict[str, Any], now: float) -> bool:
         return False
     with _anc.LOCK:
         store = _anc.load()
-        if any(_watching.same_anchor(e["url"], url) for e in _ascope.anchor_scope(store, gid, project)):
+        here = [e for e in _ascope.clean_entries(store.get(project)) if gid in (e.get("linked") or [])]
+        if any(_watching.same_anchor(e["url"], url) for e in [*here, *_ascope.anchor_scope(store, gid, project)]):
             return False
-        _anc.add(store, project, [url], [gid], by=BY)
+        for e in _anc.add(store, project, [url], [gid], by=BY):
+            if e.get("items") is None and _watching.same_anchor(e["url"], url):      # someone's project-wide watch stays project-wide; `linked` says whose merge and release it is
+                e["linked"] = sorted({*(e.get("linked") or []), gid})
         _anc.save(store)
     try:
         with _writes.ITEM_LOCK:

@@ -182,6 +182,7 @@ the site root; a value that still ends in the board's name (`https://<host>/<add
         "stackshot/web/routes/brief.py": "registers its route",
         "stackshot/web/auth/render_cookie.py": "reads an address (the page-view matcher of the read-only cookie)",
         "stackshot/web/routes/memo_files.py": "registers its routes",
+        "stackshot/web/routes/sessions_proxy.py": "reads an address (the matcher of the pages drawn in the manager's frame)",
         "stackshot/web/routes/client_api.py": "registers the client routes",
         "stackshot/web/app.py": "the write-route guard's path prefixes",
         "stackshot/web/tools/get.py": "the client files route (a machine address, not a page)",

@@ -1213,6 +1213,28 @@ try:
         MEMBERS.write_text(json.dumps({**json.loads(MEMBERS.read_text()), "ada": {"boards": ["main"], "emails": [ADA]}}), encoding="utf-8")
         r = req("/", ADA)
         check("a person taken off a board in the file sees it gone at the next load, whatever the cache holds", "board-barn" not in r.text and "/barn/" not in r.text, re.findall(r'<section id="([^"]*)"', r.text))
+
+        # ============================================================ an item's page on three boards with a brain each: its chips and count cards are `/`'s
+        # none of the brains is a backend or in `[behind_frontdoor] brains`, as for a brain made after this board's config was written
+        three = ["main", "barn", "quiet"]
+        NAV = {"accept": "text/html", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document"}
+        MEMBERS.write_text(json.dumps({**json.loads(MEMBERS.read_text()), "ada": {"boards": [n for b in three for n in (b, b + "-brain")], "emails": [ADA]}}), encoding="utf-8")
+        _ab.clear(); _rows.clear()
+
+        def chip_names(page):
+            return re.findall(r'<a class="bchip" href="[^"]*"[^>]*>([^<]*)</a>', page)
+
+        for where in ("/", "/closed", "/main/items/a1", "/projects?board=main", "/projects/alpha?board=main", "/search?q=main&board=main", "/open?board=main"):
+            r = req(where, ADA, headers=NAV)
+            check(f"{where}: the chip row names the three boards and no brain", r.status_code == 200 and chip_names(r.text)[1:] == three, (r.status_code, chip_names(r.text)))
+        item_page = req("/main/items/a1", ADA, headers=NAV).text
+        check("the item's page asks `/` for the cards of the boards its marked chips name", "fetch('/?part=counts'+(b?'&board='+b:'')" in item_page and "nav.bchips a.bchip[aria-current]" in item_page, re.findall(r"fetch\([^)]*\)", item_page))
+        for chip, query in (("all", ""), ("barn", "board=barn"), ("main", "board=main"), ("main and barn", "board=main,barn")):
+            home, got = req("/?" + query, ADA, headers=NAV), req("/?part=counts" + ("&" + query if query else ""), ADA)
+            check(f"{chip} marked: the item's cards are the ones `/` shows", got.status_code == 200 and got.text.startswith('<nav class="hcards" id="counts"') and len(cards(got.text)) == 5 and cards(got.text) == cards(home.text), (got.status_code, cards(got.text), cards(home.text)))
+        check("... and `all` adds every board up, more than one board's", cards(req("/?part=counts", ADA).text)[1] > cards(req("/?part=counts&board=main", ADA).text)[1], cards(req("/?part=counts", ADA).text))
+        r = req("/?part=counts&board=hidden", ADA)
+        check("the cards of a board that is not theirs are not given", r.status_code == 404 and "hcard" not in r.text, (r.status_code, r.text[:80]))
 finally:
     for s in stands:
         s.stop()

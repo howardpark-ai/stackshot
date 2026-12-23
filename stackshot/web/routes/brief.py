@@ -35,20 +35,6 @@ def _draw(gid: str, box: dict | None, bare: bool = False, chips: str = "", count
         return brief.article(board, gid, box)[0] if bare else brief.page(board, gid, box, chips=chips, counts_later=counts_later)
 
 
-def _draw_counts(viewer: str) -> str:
-    from stackshot.web import home_rows
-    from stackshot.web.ui import brief, render
-    data = home_rows.read(viewer)      # the rows and counts the home reads, from the copy it keeps
-    return brief.counts(render.Board(str(_store.STORE)), data)
-
-
-async def counts(request: Request) -> Response:
-    """The count cards an item's page asks for after it is drawn (ui/brief.py `_COUNTS_JS`): the home's numbers for the signed-in person. The caller has passed the sign-in."""
-    from stackshot.web import home_rows
-    viewer = home_rows.viewer_of(_signin._ui_signed_address(request) or "")
-    return HTMLResponse(await run_in_threadpool(_draw_counts, viewer), headers={"Cache-Control": "no-store"})
-
-
 async def item_brief(request: Request) -> Response:
     raw = str(request.path_params.get("key") or "")
     gid = _item_gid(raw) if re.fullmatch(_ITEM_KEY, raw) else ""

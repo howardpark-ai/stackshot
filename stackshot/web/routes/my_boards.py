@@ -264,8 +264,18 @@ async def root(request: Request) -> Response:
     ids = {n: i for i, n in (_door_members.board_ids_of(who) or ())}
     _rows.keep_board()
     reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, fresh=_fresh(request)) if boards else None      # the boards of the scope, read at once; a board that fails is its own grey section
+    if request.query_params.get("part") == "counts":      # the cards an item's page asks for (ui/brief.py `_COUNTS_JS`), whichever board serves that page: this server is the one that can read them all
+        return HTMLResponse(await run_in_threadpool(_counts, reads or []), headers=_HEADERS)
     drawn = await run_in_threadpool(page, boards, member=member, reads=reads, scope=scope)      # off the event loop: the server answers its other requests while the page is built
     return HTMLResponse(drawn, headers=_HEADERS)
+
+
+def _counts(reads: list) -> str:
+    """The header's count cards alone, the ones `page` draws for the same reads."""
+    from stackshot.core import store as _store
+    from stackshot.web.ui import render as R
+    board = _rows.kept_board() or R.Board(str(_store.STORE))
+    return board.home_counts(totals=_view.totals(reads), closed_href="/closed", home_href="/")
 
 
 def _fresh(request: Request) -> bool:
