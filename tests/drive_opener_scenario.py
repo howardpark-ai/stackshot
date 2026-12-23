@@ -145,7 +145,7 @@ for mod in (render, render_text):
     other = f"[a]({own}/items/a1) [b]({own}/drivex?id=a) [c]({own}/drive/x) [d](https://example.com/drive?id=a)"
     out = mod._md().render(other) + mod.linkify(other)
     check(f"{mod.__name__}: no other link does", "_top" not in out, out)
-ROW = '<div class="ir">' + render.linkify(f"[file]({OPEN_AT})") + "</div>"
+ROW = '<li class="irow hrow"><span class="hgoal">' + render.linkify(f"[file]({OPEN_AT})") + "</span></li>"
 check("a board row holding the opener's link is one the all-boards page takes", home_rows.parse(ROW) is not None, ROW)
 
 print(("ok" if not fails else "FAILED") + f": drive opener, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
