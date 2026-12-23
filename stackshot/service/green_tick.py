@@ -16,7 +16,7 @@ the item says it, and a front agent gets the History line alone (as `ladder_quie
 one ladder at its look rung (`ladder_enter_quiet`, as the dates pass does), once per episode, when `[ladder] enabled` is on; the stall pass then walks the rungs. With the ladder off, the hourly notice is all.
 Neither happens while the newest verification verdict on the head commit is FAIL: nothing should be queued there. The comments are read only when one of the two is due (after a FAIL, at most every ten minutes); a list that cannot be read silences nothing.
 
-Feeder-skipped check (same pass, same notice kind): the release feeder never queues a pull request that conflicts with main, has a failed check, or is a draft, and says nothing. A tied pull request that reads as one of
+Feeder-skipped check (same pass, same notice kind): the release feeder never queues a pull request that conflicts with main, has a failed check, or is a draft, and says nothing. Only a pull request of a repository released here (`releases`) is looked at. A tied one that reads as one of
 these (from the detail already read: `mergeable_state` dirty or `mergeable` false; `unstable`; draft; a `blocked` one only when a check run on its head failed, one more read of the commit's check runs, and of its workflow runs when a name is listed in several suites, so a run replaced in another suite does not count; made when it is due and at most every ten minutes)
 for `minutes` (30 from when the pass first read it as skipped, kept in <state>/green-pr.json `skipped` with the head, the first-seen time and the reason) tells its item's mover once. A new head restarts the clock; a changed reason keeps the first-seen
 time and takes the new reason; a pull request that stops being skipped, closes or merges drops its record. A body line `Release: hold` never alarms as skipped. A green pull request without a verdict is not covered.
@@ -370,6 +370,12 @@ def _failed_check(repo: str, sha: str) -> bool:
     return any(str(x.get("conclusion") or "").lower() in FAILED_CONCLUSIONS for x in runs)
 
 
+def releases(repo: str) -> bool:
+    """Are this repository's pull requests released here: it is the one release.sh serves, or one [released.repos] lists. Of any other (a contribution to someone else's project) there is no release feeder to skip it."""
+    r = _cfg.canon_repo(repo)
+    return r == _own_repo() or r in _cfg.released_repos()
+
+
 def skip_reason(d: dict[str, Any], row: dict[str, Any]) -> str | None:
     """Why the release feeder skips an open pull request, from the detail already read: "draft", "conflict", "check" (GitHub's `unstable`: a check failed), "blocked" (required checks or a
     review hold the merge: whether a check failed is read only when the pull request is about to be told), or None (nothing the feeder skips on, a hold, or not open). A body line `Release: hold` is the owner's stated hold: never told."""
@@ -386,7 +392,7 @@ def skip_reason(d: dict[str, Any], row: dict[str, Any]) -> str | None:
 def _skip_step(key: str, gids: list[str], row: dict[str, Any], d: dict[str, Any], sha: str, skipped: dict[str, dict[str, Any]], now: float, minutes: float) -> list[str]:
     """One live pull request's step in the feeder-skipped alarm. The record (`skipped[key]`: head sha, when it first read as skipped, the reason, when its item was told) is dropped when the pull request is not
     skipped, restarts on a new head, and keeps its first-seen time when the reason changes. After `minutes` the item's mover is told once, whatever the reason does later. → the items acted on."""
-    why = skip_reason(d, row)
+    why = skip_reason(d, row) if releases(row["repo"]) else None
     rec = skipped.get(key)
     if why is None:
         skipped.pop(key, None)
