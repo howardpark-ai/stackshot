@@ -447,6 +447,11 @@ def live_problems(cfg: dict[str, Any], name: str, route: Callable[[str, str], st
         tokens = sorted((secrets / "client-tokens").glob("*.token")) if secrets and _isdir(secrets / "client-tokens") else []
     except OSError:
         tokens = []
+    try:
+        records = json.loads(_read(secrets / "clients.json")) if tokens else {}
+        tokens = [t for t in tokens if not (records.get(t.stem) or {}).get("jobs_only")]   # a jobs-only token is refused on whoami
+    except (OSError, ValueError, AttributeError):
+        pass                        # no readable record: probe with the first file, as for any token
     token = ""
     if tokens:
         try:

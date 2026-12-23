@@ -1,13 +1,15 @@
 """client.py — one machine's half of stackshot (the design doc). Stdlib only, so it
 runs on every box.
 
-  client.py mint <machine> [--member <member> [--operations]]
+  client.py mint <machine> [--member <member> [--operations]] [--jobs-only]
                                 on the server box: a new token for that machine. The server keeps only its SHA-256, in
                                 <secrets>/clients.json; the token is written to <secrets>/client-tokens/<machine>.token (0600)
                                 for provisioning to carry to that box, and is never printed. Minting for the server box itself
                                 also installs it as <secrets>/client.token and points <secrets>/client.url at the local port. --member
                                 records whose token it is and --operations that an admin's token is used as the admin's on jobs: without them
-                                the token writes no job (`post job`). A re-mint keeps neither.
+                                the token writes no job (`post job`). --jobs-only makes a token the server
+                                accepts for `post job` and `get jobs` and nothing else (a second token, under its own name, beside the machine's). A re-mint keeps neither
+                                --member nor --operations, and a jobs-only name is re-minted only with --jobs-only (`revoke`, then `mint`, to change that).
   client.py revoke <machine>    forget that machine's token, and its record in the server's client state (as `forget` does)
   client.py forget <machine>    delete that machine's record from the server's client state (<state>/clients/state.json) and nothing else:
                                 a retired box's stale record, whose old puller version would keep it in the provisioning notice. <machine> is the
@@ -651,14 +653,19 @@ def _clients() -> dict:
     except Exception: return {}
 
 
-def mint(machine: str, member: str = "", operations: bool = False) -> str:
-    """A fresh token for `machine` (replacing any earlier one, and its member and operations mark). → the path of the file that holds it."""
+def mint(machine: str, member: str = "", operations: bool = False, jobs_only: bool = False) -> str:
+    """A fresh token for `machine` (replacing any earlier one, and its member and operations mark; a jobs-only name stays jobs-only or is refused). → the path of the file that holds it."""
     machine = machine.strip()
     if not machine or not all(c.isalnum() or c in "-_." for c in machine): raise ValueError("machine = its fleet name (letters, digits, - _ .)")
     if operations and not member: raise ValueError("--operations goes with --member")
+    d = _clients()
+    if not jobs_only and (d.get(machine) or {}).get("jobs_only"):
+        raise ValueError(f"{machine} has a jobs-only token: re-mint it with --jobs-only, or revoke it first")
+    if jobs_only and machine == socket.gethostname():   # it would replace this box's own client.token
+        raise ValueError("--jobs-only takes a name of its own, not this box's hostname")
     tok = secrets.token_urlsafe(32)
-    d = _clients(); d[machine] = {"sha256": hashlib.sha256(tok.encode()).hexdigest(), "created": datetime.datetime.now(_cfg.tz()).isoformat(timespec="seconds"),
-                               **({"member": member} if member else {}), **({"operations": True} if operations else {})}
+    d[machine] = {"sha256": hashlib.sha256(tok.encode()).hexdigest(), "created": datetime.datetime.now(_cfg.tz()).isoformat(timespec="seconds"),
+                  **({"member": member} if member else {}), **({"operations": True} if operations else {}), **({"jobs_only": True} if jobs_only else {})}
     _write_private(CLIENTS, json.dumps(d, indent=1) + "\n")
     path = os.path.join(TOKENS, machine + ".token"); _write_private(path, tok + "\n")
     if machine == socket.gethostname():                 # the server box is its own first client
@@ -2677,12 +2684,13 @@ def main(argv: list[str]) -> int:
         status, body = message(a[0], text, sender, release=opt["--release"], pr=opt["--pr"], fyi=fyi, question=asks, reply_to=opt["--reply-to"])
         print(body if status == 200 else f"[{status}] {body}"); return 0 if status == 200 else 1
     if cmd == "mint" and len(argv) > 2:
-        rest, member, operations = argv[3:], "", False
+        rest, member, operations, jobs_only = argv[3:], "", False, False
         while rest:
             if rest[0] == "--operations": operations, rest = True, rest[1:]
+            elif rest[0] == "--jobs-only": jobs_only, rest = True, rest[1:]
             elif rest[0] == "--member" and len(rest) > 1 and rest[1].strip(): member, rest = rest[1].strip(), rest[2:]
-            else: print("usage: client.py mint <machine> [--member <member> [--operations]]"); return 1
-        try: path = mint(argv[2], member, operations)
+            else: print("usage: client.py mint <machine> [--member <member> [--operations]] [--jobs-only]"); return 1
+        try: path = mint(argv[2], member, operations, jobs_only)
         except ValueError as e: print(e); return 1
         print(f"minted a token for {argv[2]} → {path} (0600; not shown). The server knows it at once."); return 0
     if cmd == "keys":

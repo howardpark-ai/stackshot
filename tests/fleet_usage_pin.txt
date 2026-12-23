@@ -1,13 +1,15 @@
 client.py — one machine's half of stackshot (the design doc). Stdlib only, so it
 runs on every box.
 
-  client.py mint <machine> [--member <member> [--operations]]
+  client.py mint <machine> [--member <member> [--operations]] [--jobs-only]
                                 on the server box: a new token for that machine. The server keeps only its SHA-256, in
                                 <secrets>/clients.json; the token is written to <secrets>/client-tokens/<machine>.token (0600)
                                 for provisioning to carry to that box, and is never printed. Minting for the server box itself
                                 also installs it as <secrets>/client.token and points <secrets>/client.url at the local port. --member
                                 records whose token it is and --operations that an admin's token is used as the admin's on jobs: without them
-                                the token writes no job (`post job`). A re-mint keeps neither.
+                                the token writes no job (`post job`). --jobs-only makes a token the server
+                                accepts for `post job` and `get jobs` and nothing else (a second token, under its own name, beside the machine's). A re-mint keeps neither
+                                --member nor --operations, and a jobs-only name is re-minted only with --jobs-only (`revoke`, then `mint`, to change that).
   client.py revoke <machine>    forget that machine's token, and its record in the server's client state (as `forget` does)
   client.py forget <machine>    delete that machine's record from the server's client state (<state>/clients/state.json) and nothing else:
                                 a retired box's stale record, whose old puller version would keep it in the provisioning notice. <machine> is the

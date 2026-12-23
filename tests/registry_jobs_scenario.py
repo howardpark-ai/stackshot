@@ -547,6 +547,31 @@ try:
     for argv in (("--operations",), ("--member",), ("--nope", "x")):
         rc, out, err = cli("mint", "laptop-bo", *argv)
         check(f"mint {' '.join(argv)} is refused and mints nothing", rc == 1 and svc._rights("laptop-bo") == ("", False) and "laptop-bo" not in pathlib.Path(client.CLIENTS).read_text(), (rc, out, err))
+    # a jobs-only token opens the two jobs routes and nothing else, and no later mint widens it
+    client_api._CLIENTS = client.CLIENTS
+    rc, out, err = cli("mint", "box-jobs", "--member", "Ann", "--operations", "--jobs-only")
+    made = pathlib.Path(client.TOKENS) / "box-jobs.token"
+    bearer = "Bearer " + (made.read_text().strip() if made.is_file() else "")
+    def request(what):
+        return types.SimpleNamespace(headers={"authorization": bearer}, path_params={"what": what} if what else {}, query_params={}, scope={})
+    check("mint --jobs-only mints a token with its member and mark", rc == 0 and svc._rights("box-jobs") == ("Ann", True), (rc, out, err))
+    for what in ("job", "jobs"):
+        check(f"a jobs-only token opens /client/{what}", client_api._client_machine(bearer, request(what)) == "box-jobs")
+    for what in ("message", "whoami", "poll", "job-gap", ""):
+        check(f"a jobs-only token opens no other route ({what or 'one with no verb'})", client_api._client_machine(bearer, request(what)) == "")
+    check("a jobs-only token is no machine's where no request is given", client_api._client_machine(bearer) == "")
+    for name, call, what in (("write", client_api.client_write, "message"), ("read", client_api.client_api, "whoami"), ("item read", client_api.client_item, "")):
+        status = asyncio.run(call(request(what))).status_code
+        check(f"the {name} route answers a jobs-only token 401", status == 401, status)
+    before = pathlib.Path(client.CLIENTS).read_text(), made.read_text()
+    for argv in ((), ("--member", "Ann", "--operations")):
+        rc, out, err = cli("mint", "box-jobs", *argv)
+        check(f"a re-mint without --jobs-only is refused and changes nothing ({len(argv)} flags)", rc == 1 and "--jobs-only" in out and (pathlib.Path(client.CLIENTS).read_text(), made.read_text()) == before, (rc, out, err))
+    rc, out, err = cli("mint", "box-jobs", "--member", "Ann", "--jobs-only")
+    check("a re-mint with --jobs-only replaces the token and stays jobs-only", rc == 0 and made.read_text() != before[1] and json.loads(pathlib.Path(client.CLIENTS).read_text())["box-jobs"].get("jobs_only") is True, (rc, out, err))
+    own = socket.gethostname()
+    rc, out, err = cli("mint", own, "--member", "Ann", "--jobs-only")
+    check("the server box's own name takes no jobs-only token: its puller's token would open nothing", rc == 1 and own not in json.loads(pathlib.Path(client.CLIENTS).read_text()), (rc, out, err))
     pg_ctl("-m", "immediate", "stop"); started = False
     rc, out, err = cli("get", "job-drift")
     check("a record that cannot be read is exit 1, never no drift", rc == 1 and "not checked" in err and "0 drift" not in out, (rc, out, err))
