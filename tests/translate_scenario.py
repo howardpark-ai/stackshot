@@ -323,6 +323,7 @@ c = cache_of("a1")
 check("register: plain every time: three tries, then parked, nothing stored", len(fake.calls) == 3 and c["strings"] == {} and tr.key(STEP) in c.get("parked", {}), (len(fake.calls), c))
 # the prompt asks for it
 check("register: the prompt asks for the polite register and forbids the plain one", "\uC874\uB313\uB9D0" in tr.SYSTEM and "\uBC18\uB9D0" in tr.SYSTEM and "one register throughout" not in tr.SYSTEM)
+check("questions: the prompt asks for a question as a person would ask it, not word for word", "not word for word" in tr.SYSTEM and "a question" in tr.SYSTEM and "What keeps X apart from Y?" in tr.SYSTEM and "\uC5B4\uB514\uAE4C\uC9C0 \uBD84\uB9AC\uD560\uAE4C\uC694" in tr.SYSTEM)
 # a canvas page's text nodes are not held to the register: the same plain answer is stored when it goes by `put`
 reset()
 batch = "Setup guide for the board\nOpen the report page"

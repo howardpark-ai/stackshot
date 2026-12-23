@@ -1046,18 +1046,16 @@ def part_page_korean():
     fakeK = Fake(); translator(fakeK).canvas(48)
     check("canvas text: a literal keep marker is page text, sent and translated like any other", any("Words in a marked span here" in c for c in fakeK.calls), fakeK.calls)
 
-    # a page that declares its language (`<html lang>`) is served in it as written, never translated: English or Korean, whatever the reader's language
+    # a page that declares English is translated like any other; one that declares another language, or marks `<html translate="no">`, is served as written
     PAGE_EN = "<!doctype html><html lang=\"en\"><head><title>Plan</title></head><body><h1>The release plan</h1><p>The team ships the new board on Monday morning.</p></body></html>"
-    BARE_EN = PAGE_EN.replace(' lang="en"', "")
-    shaB = canvas(42, "A plan written in English", [BARE_EN.encode()])
-    translator(Fake()).canvas(42)                  # before the page declared its language, it was translated: the copy and its title are in the store
-    check("declared language: a page with no lang is translated, as before", tr.canvas_page(42, shaB, BARE_EN) is not None and tr.canvas_title(42, "A plan written in English") != "A plan written in English", "")
-    shaD = canvas(42, "A plan written in English", [PAGE_EN.encode()])      # the same canvas, now its current page declares `en`
-    check("declared language: the page and its title are served as written, even where an older copy of the words is stored", tr.canvas_page(42, shaD, PAGE_EN) is None and tr.canvas_title(42, "A plan written in English") == "A plan written in English", "")
-    shaN = canvas(43, "A plan written in English", [PAGE_EN.encode()])
-    fake5 = Fake(); done5 = translator(fake5).canvas(43)
-    check("declared language: nothing of the page or its title is sent, and the page is never marked translated", done5 is True and not fake5.calls and not any(k.startswith("page:") for k in cache_of("canvas-43").get("strings", {})) and tr.canvas_page(43, shaN, PAGE_EN) is None and tr.canvas_title(43, "A plan written in English") == "A plan written in English", (fake5.calls, cache_of("canvas-43")))
-    check("declared language: the Korean-declared page is as written too", tr.canvas_page(44, canvas(44, "Plan", [PAGE_EN.replace('"en"', '"ko"').encode()]), PAGE_EN.replace('"en"', '"ko"')) is None , "")
+    shaD = canvas(42, "A plan written in English", [PAGE_EN.encode()])
+    fake5 = Fake(); done5 = translator(fake5).canvas(42)
+    copy = tr.canvas_page(42, shaD, PAGE_EN)
+    check("declared English: the page and its title are translated for the Korean view", done5 is True and copy is not None and KO + " The team ships" in copy and '<html lang="en">' in copy and tr.canvas_title(42, "A plan written in English") != "A plan written in English", (fake5.calls, copy))
+    for n, mark, page in ((43, "declares Korean", PAGE_EN.replace('"en"', '"ko"')), (44, "is marked translate=no", PAGE_EN.replace('lang="en"', 'lang="en" translate="no"'))):
+        sha = canvas(n, "A plan written in English", [page.encode()])
+        fake6 = Fake(); done6 = translator(fake6).canvas(n)
+        check(f"declared language: a page that {mark} is as written, title too, and nothing is sent", done6 is True and not fake6.calls and tr.canvas_page(n, sha, page) is None and tr.canvas_title(n, "A plan written in English") == "A plan written in English", (fake6.calls, cache_of(f"canvas-{n}")))
     check("declared language: what counts as a declaration", [ct.declared_lang(x) for x in ('<html lang="en">', "<HTML LANG='ko-KR' class=x>", "<html lang=en>", "<html>", '<html lang="">', "<p lang=\"en\">x</p>", "<htmlx lang=en>", "", '<html data-lang="en">')] == ["en", "ko-kr", "en", "", "", "", "", "", ""], [ct.declared_lang(x) for x in ('<html lang="en">', "<html>")])
 
 

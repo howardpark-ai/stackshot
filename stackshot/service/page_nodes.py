@@ -37,7 +37,7 @@ _HTML_TAG = re.compile(r"<html(?=[\s/>])[^>]*>", re.I)
 
 
 def declared_lang(text: str) -> str:
-    """The language the page's own document declares, `<html lang="en">` (lower case, as written), or "" when it has no `html` tag or the tag gives no lang. A page that declares its language is served in it as written."""
+    """The language the page's own document declares, `<html lang="en">` (lower case, as written), or "" when it has no `html` tag or the tag gives no lang."""
     m = _HTML_TAG.search(text)
     if not m:
         return ""
@@ -45,6 +45,16 @@ def declared_lang(text: str) -> str:
         if a.group(1).lower() == "lang":
             return next((g for g in a.groups()[1:] if g is not None), "").strip().lower()
     return ""
+
+
+def as_written(text: str) -> bool:
+    """True for a page that is served as stored to every reader: its `html` tag declares a language other than English (the one the translator reads), or marks the whole page as kept (`translate="no"`).
+    A page that declares English is translated like one that declares nothing: `lang="en"` is what a page's template usually carries, not a wish to stay English."""
+    lang = declared_lang(text)
+    if lang and lang.split("-")[0] != "en":
+        return True
+    m = _HTML_TAG.search(text)
+    return bool(m) and _keeps(m.group(0))
 
 
 class _Tags:
