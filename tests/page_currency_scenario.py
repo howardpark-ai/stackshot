@@ -353,6 +353,11 @@ rc, out = hook("nag", N); check("…once", "[project-page] You" not in out, out[
 rc, out = hook("nag", S); check("a session started before the marker existed waits for its next session start", "[project-page] You" not in out, out[:200])
 rc, out = hook("keeper", S); check("session start with a name: shown there", '"additionalContext"' in out and "projects/alpha" in out, out[:200])
 rc, out = hook("nag", S); check("…and not again at the prompt", "[project-page] You" not in out, out[:200])
+def compacted(sid, **extra):      # SessionStart after a compaction; only a subagent's hook input carries agent_id
+    r = subprocess.run([sys.executable, os.path.join(STACK, "stackshot/projects/pages.py"), "keeper"], input=json.dumps({"session_id": sid, "source": "compact", **extra}), capture_output=True, text=True)
+    return r.returncode, r.stdout
+rc, out = compacted(S, agent_id="a1"); check("a subagent's compaction: the keeper's pages are not put into the helper", rc == 0 and out == "", out[:200])
+rc, out = compacted(S); check("…the session's own compaction still gets its pages", rc == 0 and '"additionalContext"' in out and "projects/alpha" in out, out[:200])
 rc, out2 = hook("steward", S); check("compat dropped: `pages.py steward` is no subcommand (usage, exit 1, nothing injected)", rc == 1 and '"additionalContext"' not in out2 and "projects/alpha" not in out2, (rc, out2[:200]))
 check("…`steward_pages` is gone, and the state marks and the log carry the keeper's name", not hasattr(p, "steward_pages") and p.shown_path("x").endswith("x.shown") and p.KEEPER_LOG.endswith("keeper-log.jsonl") and not any(f.name.endswith(".steward") or f.name == "steward-log.jsonl" for f in (T / "touch").iterdir()), p.shown_path("x"))
 d.pop(N); fs.write_text(json.dumps(d))
