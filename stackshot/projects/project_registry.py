@@ -269,6 +269,22 @@ def by_former_key(ents: dict | None = None) -> dict:
     return out
 
 
+_POINTERS: tuple = (None, {}, {})      # (the shared entries dict, its by_page, its by_former_key)
+
+
+def pointers(ents: dict) -> tuple[dict, dict]:
+    """(by_page(ents), by_former_key(ents)), for a caller that only looks keys up. Both sort every entry, and a draw asks for them for every row, so the pair for the shared dict of
+    entries() is kept until the record file is parsed again; any other dict is worked out each time. Shared: never changed by a caller."""
+    global _POINTERS
+    kept = _POINTERS
+    if ents is kept[0]:
+        return kept[1], kept[2]
+    cur, old = by_page(ents), by_former_key(ents)
+    if ents is _CACHE["entries"]:
+        _POINTERS = (ents, cur, old)
+    return cur, old
+
+
 def top_page(key: str, pages: dict, hub_of: Callable[[str], str] | None = None) -> str:
     """The page that owns the sub-page `key`: the nearest ancestor key that `pages` (a mapping with that key) holds, or the page a `hub:` line names (`hub_of(key)`). "" for a key that is no sub-page."""
     h = hub_of(key) if hub_of else ""
@@ -295,7 +311,7 @@ def resolve(x: Any, hub_of: Callable[[str], str] | None = None) -> dict | None:
     k = _norm_key(x)
     pats = (_cfg.CFG.get("registries", {}).get("projects", {}) or {}).get("match") or ["{value}"]
     cands = list(dict.fromkeys([k] + [p.format(value=k) for p in pats]))
-    cur, old = by_page(ents), by_former_key(ents)
+    cur, old = pointers(ents)
     for c in cands:
         if c in cur:
             return view(cur[c], ents[cur[c]], "page")
@@ -331,7 +347,7 @@ def language_of(x: Any) -> str:
     hit = _LANG_CACHE["by_key"].get(x)
     if hit is not None:
         return hit
-    cur = by_page(ents)
+    cur = pointers(ents)[0]
     if is_id(x):
         chain = [ents[x]] if x in ents else []
     else:
@@ -369,7 +385,7 @@ def _status_word(cur_word: str, status: str, retired: set) -> str:
     return cur if cur.lower() not in retired else "active"
 
 
-def _overlay(cur: dict, e: dict, retired: set) -> dict:
+def _overlay(cur: dict, e: dict, retired: set, board_front: str | None = None) -> dict:
     new = dict(cur)
     for f in ("title", "type", "scope"):
         if e.get(f):
@@ -381,7 +397,7 @@ def _overlay(cur: dict, e: dict, retired: set) -> dict:
     mark, problems = _kp.record_mark(e.get("agents")) if "agents" in e else ("", [])
     listed = e["agents"] if "agents" in e else (cur.get("agents") or {})
     page_mark = _kp.row_mark(cur)
-    board_front = _bf.get(_bf.FRONT)                             # the board's own front is a member wherever a page lists it (core/roster.py, the board-membership rule): its page mark stands though the record's list omits it
+    board_front = _bf.get(_bf.FRONT) if board_front is None else board_front      # the board's own front is a member wherever a page lists it (core/roster.py, the board-membership rule): its page mark stands though the record's list omits it
     if page_mark and page_mark not in listed and page_mark != board_front:   # the record removed the agent the page marks: the visible `keeper:` line is not read, and the row says why
         problems = [*problems, f"`keeper: {page_mark}` on the page names an agent the project record does not list; the record's agents rule, so the line is ignored"]
     elif page_mark and _kp.off_sala(listed.get(page_mark)):      # a Slack agent is never the keeper: the line is read as a name the record does not list is
@@ -547,12 +563,13 @@ def agent_gone(raw: dict, ents: dict, name: str) -> bool:
 
 def _lay_entries(reg: dict, ents: dict) -> dict:
     retired = _retired_words()
+    front = _bf.get(_bf.FRONT)      # one read of the board's fields for every entry
     out: dict | None = None; changed = []; tops = set()
     for pid, e in sorted(ents.items()):
         k = page_key(e); cur = reg.get(k) if k else None
         if not isinstance(cur, dict):
             continue
-        new = _overlay(cur, e, retired)
+        new = _overlay(cur, e, retired, front)
         if not _differs(new, cur):
             continue
         if out is None:

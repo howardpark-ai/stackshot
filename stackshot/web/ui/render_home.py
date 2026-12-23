@@ -538,7 +538,10 @@ class HomeMixin:
         who = [mod.mover, r.get("owner"), r.get("owner_name"), (w.mover if w else ""), mod.then]
         names = [self.mover_name(x) for x in who if x]
         o = self._sess_obj(r) or {}
-        fleet = [x.get("name") for x in self.sess.values() if isinstance(x, dict)]
+        kept = getattr(self, "_fleet_rows", None)
+        if kept is None or kept[0] is not self.sess:      # the same list for every row of the draw
+            kept = self._fleet_rows = (self.sess, [x.get("name") for x in self.sess.values() if isinstance(x, dict)])
+        fleet = kept[1]
         return tuple(dict.fromkeys(str(x) for x in who + names + [o.get("name")] + fleet if x))
     def act_parts(self, r, labelled=False):
         """The last activity of an open item (its metadata.last_activity record, model/last_activity.py) as an On agent row and the item page draw it: (age_html, line_html), None when the item has no record or is parked (on hold, or after

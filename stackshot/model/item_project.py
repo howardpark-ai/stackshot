@@ -103,10 +103,25 @@ def _cands(k: str) -> list:
         return [k]
 
 
+_KEYS: tuple = (None, None, {})      # (the entries' pointers, the registry rows, every key either holds)
+
+
+def _keys(ents: dict, reg: dict) -> dict:
+    """Every page key the entries or the registry file hold, merged once for the two dicts as they are (each is replaced, not changed, when its file is read again): a draw asks for it for every row."""
+    global _KEYS
+    cur, old = pr.pointers(ents)
+    kept = _KEYS
+    if kept[0] is cur and kept[1] is reg:
+        return kept[2]
+    out = {**cur, **old, **reg}
+    _KEYS = (cur, reg, out)
+    return out
+
+
 def _owner(key: str, ents: dict) -> str:
     """The top-level page that owns the sub-page `key` (the nearest page above it, or the page its `hub:` line names, and so on up); "" for a key that is no sub-page."""
     reg = _pages()
-    pages = {**pr.by_page(ents), **pr.by_former_key(ents), **reg}
+    pages = _keys(ents, reg)
     hub = lambda x: _norm((reg.get(x) or {}).get("hub")) if isinstance(reg.get(x), dict) else ""      # noqa: E731
     up, seen = "", {key}
     while True:
@@ -135,7 +150,8 @@ def derive(key: Any) -> str:
         for c in _cands(k):
             up = _owner(c, ents)
             if up:
-                return pr.by_page(ents).get(up) or pr.by_former_key(ents).get(up) or by_key.get(up, "")
+                cur, old = pr.pointers(ents)
+                return cur.get(up) or old.get(up) or by_key.get(up, "")
             if c in by_key:
                 return by_key[c]
         return ""

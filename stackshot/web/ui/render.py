@@ -227,8 +227,8 @@ class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
         open_ids = {r["gid"] for r in rows if r.get("status") != "completed"}
         for t in rows:
             t["_after"] = [g for g in after_of(t) if g in open_ids and g != t["gid"]] if t.get("status") != "completed" else []   # the open items it waits on
-        for t in rows:
-            t["_fresh"], t["_age"] = freshness(t, now)   # "fresh" | "stale" | "held", seconds since last confirmed; for the queue's ⚠ (drawn by the board side)
+        for t in rows:      # "fresh" | "stale" | "held", seconds since last confirmed; for the queue's ⚠ (drawn by the board side). A completed item is never stale and nothing shows its age, so neither is worked out
+            t["_fresh"], t["_age"] = freshness(t, now) if t.get("status") != "completed" else ("fresh", 0.0)
 
         _PROJ = {}
         try: _PROJ = json.load(open(os.path.join(data_dir, "projects.json"), encoding="utf-8")).get("pages", {})
