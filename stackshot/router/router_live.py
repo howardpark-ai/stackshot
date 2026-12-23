@@ -253,7 +253,8 @@ def agents_serving(project: str) -> list[str]:
 def _builder_in(project: str, reg: dict[str, dict[str, Any]], roots: list[str] | None = None, skip: Callable[[str], bool] | None = None) -> str:
     """builder(), read from `reg` alone: no live-page test, no registry file. `skip` takes agents out."""
     _front, back = _agents_of(project, reg, roots)
-    return next(iter(_router.worded_builder(back, skip)), "")
+    one = _anc.scoped_agents(reg)
+    return next(iter(_router.worded_builder(back, lambda n: n in one or bool(skip and skip(n)))), "")
 
 
 def marked_in(project: str, reg: dict[str, dict[str, Any]], roots: list[str] | None = None) -> str:

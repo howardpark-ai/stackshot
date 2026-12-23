@@ -54,8 +54,9 @@ def handoff_agents(project: str) -> list[dict[str, str]]:
         roles = _anc.session_roles(reg)
         hub = _anc.hub_of(project, reg)
         idx = _sessions_index()
+        one = _anc.scoped_agents(reg)
         for n, r in roles.items():
-            if r.get("role") != "back" or _anc.hub_of(r.get("project", ""), reg) != hub or r.get("retired"):
+            if n in one or r.get("role") != "back" or _anc.hub_of(r.get("project", ""), reg) != hub or r.get("retired"):
                 continue
             mand = str(((reg.get(r.get("project", "")) or {}).get("agents") or {}).get(n) or "")
             out.append({"name": n, "role": "background" if r.get("role") == "back" else "front", "mandate": mand, "live": "" if _handoff.handoff_pane(n, idx) else "yes"})

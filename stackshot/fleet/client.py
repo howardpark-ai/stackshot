@@ -100,7 +100,9 @@ runs on every box.
                                 `scope` is the name of the subsection the home page lists that item under (one of the names in [project_scopes] order; the default one for an item with no project).
                                 `group` is the heading the home page draws over the list in each language, as the string table gives it; a language with no catalog on the install has the English text. Reads only.
                                 Exit 0 · 1 no token or not reached.
-  client.py post project-agent <project> <name> --role <role> (--front | --back) [--surface sala|slack] --mandate "<one line>" [--sender <session id | label>]
+  client.py post project-agent <project> <name> --role <role> (--front | --back) [--surface sala|slack] [--scoped] --mandate "<one line>" [--sender <session id | label>]
+                                --scoped: the agent works its own item(s) only and is never picked as builder or stand-in for another one (a mandate line that ends
+                                "(scoped to one item)" says the same).
                                 ask to list a new agent of a project (<project> = its id, page key or bare slug). --surface is where a front agent talks with him: sala (the
                                 default, a session of sala's list) or slack (an agent that answers his Slack app messages: a front agent that is never the project's keeper, a background
                                 agent or its -main agent, and that no router, audit or stall notice is addressed to); the role slack stands for it (`--role slack --front`), and
@@ -1389,7 +1391,7 @@ def sweep_step_proof(argv: list[str], timeout: float = 180.0) -> int:
     return 0
 
 
-PROJECT_AGENT_USAGE = ('usage: client.py post project-agent <project> <name> --role <role> (--front | --back) [--surface sala|slack] --mandate "<one line>" [--sender <session id | label>]'
+PROJECT_AGENT_USAGE = ('usage: client.py post project-agent <project> <name> --role <role> (--front | --back) [--surface sala|slack] [--scoped] --mandate "<one line>" [--sender <session id | label>]'
                        '\n  --sender: the asking session\'s id (the keeper or a front agent); the New session form\'s key label (the call carries that key\'s pass)')
 
 
@@ -1404,14 +1406,15 @@ def project_agent(argv: list[str], timeout: float = 30.0) -> int:
             if i + 1 >= len(a): print(f"--{k} needs a value\n{PROJECT_AGENT_USAGE}"); return 1
             opt[k] = a[i + 1]; del a[i:i + 2]
     flags = [x for x in a if x in ("--front", "--back")]
-    a = [x for x in a if x not in ("--front", "--back")]
+    scoped = "--scoped" in a
+    a = [x for x in a if x not in ("--front", "--back", "--scoped")]
     if not flags and opt.get("role", "").strip().casefold() == "slack":
         flags = ["--front"]                      # the role slack is a front agent on the surface slack: the side need not be said
     sender = (opt.get("sender") or os.environ.get("CLAUDE_CODE_SESSION_ID") or "").strip()
     if len(a) != 2 or len(flags) != 1 or not opt.get("role", "").strip() or not opt.get("mandate", "").strip():
         print(PROJECT_AGENT_USAGE); return 1
     if not sender: print("no asking session: pass --sender <transcript id | cse_ id>, or run it where $CLAUDE_CODE_SESSION_ID is set (a name is not accepted)"); return 1
-    status, d = post("project-agent", {"project": a[0], "name": a[1], "role": opt["role"], "front": flags[0] == "--front", "mandate": opt["mandate"], "sender": sender, **({"surface": opt["surface"]} if "surface" in opt else {})}, timeout)
+    status, d = post("project-agent", {"project": a[0], "name": a[1], "role": opt["role"], "front": flags[0] == "--front", "mandate": opt["mandate"], "sender": sender, **({"surface": opt["surface"]} if "surface" in opt else {}), **({"scoped": True} if scoped else {})}, timeout)
     if status != 200 or not isinstance(d, dict):
         print(f"stackshot: agent not listed [{status}] {d.get('error') if isinstance(d, dict) else d}"[:700]); return 1
     print(d.get("note") or f"recorded {a[1]} in {d.get('project')}"); return 0
