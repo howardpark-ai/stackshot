@@ -56,6 +56,9 @@ STEMS = "post, send, paste, reply, draft, message, email, share, forward, submit
 # the thing to be done ("get it submitted", "the note must be sent"); "have" right before it is the perfect ("they have sent"), which asks for nothing.
 _PAST = re.compile(r"ed$|^sent$", re.I)
 _ASKS = re.compile(r"\b(?:be|is|are|get(?:s|ting)?|have(?!\s+(?:\w+ed|sent)\b)|having|keep|make sure|ensure|needs?)\b", re.I)
+# "share" is also a noun ("the preferred share issuance"). It is the act when it opens its sentence or a part of it, follows a word that leads into a verb, or takes an object ("share the deck").
+_VERB_LEAD = re.compile(r"(?:^|[,(–—]|\s-(?=\s)|\b(?:and|or|then|to|please|also|now|just|will|should|must|can|could|may|would|kindly|you|not)\b)[\s*_\"'>-]*$", re.I)
+_OBJECT = re.compile(r"\s+(?:it|this|them|the|a|an|your|his|her|our|their|my|with)\b", re.I)
 _CODE = re.compile(r"`[^`\n]*`|\]\([^)\s]*\)|https?://\S+")            # a command in backticks, a link's address and a bare URL are not prose
 _LINK = re.compile(r"https?://[^\s<>\"`)\]]+", re.I)
 # A link that cannot hold the text: a GitHub issue, pull request or commit (a discussion about work, not the document), and the board's own item pages (the configured public base URL).
@@ -256,10 +259,12 @@ def names_text(step: Any) -> str:
 
 
 def _mention(t: str, m: re.Match) -> bool:
-    """Is the English hit a past form that only tells what was done, not what the step asks for."""
+    """Is the English hit only a mention, not what the step asks for: a past form that tells what was done, or share(s) as the noun (stock)."""
+    lead = re.split(r"[.;:!?\n]", t[:m.start()])[-1]
+    if m.group(0).lower() in ("share", "shares"):
+        return not (_VERB_LEAD.search(lead) or _OBJECT.match(t, m.end()))
     if not _PAST.search(m.group(0)):
         return False
-    lead = re.split(r"[.;:!?\n]", t[:m.start()])[-1]
     return bool(re.search(r"\w", lead)) and not _ASKS.search(lead + t[m.start():m.end()])
 
 

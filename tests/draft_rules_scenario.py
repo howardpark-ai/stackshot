@@ -107,6 +107,12 @@ data, no live store, no network, no server socket.
     for w, hit in (("Approve it, then send the reply to Alex", "send"), ("Approve the batch Alex submitted, then send the reply", "send"), ("Submit the text Alex sent", "Submit"), ("Submitted copy goes to Kim", "Submitted"),
                    ("Get the report submitted today", "submitted"), ("Have the note sent to Kim", "sent"), ("Make sure the summary is posted", "posted"), ("The notice needs to be emailed", "emailed")):
         check(f"3 past: {w!r} still asks for the text", D.names_text(w) == hit, D.names_text(w))
+    for w in ("Sign the prior written consent for Acme's preferred share issuance, and the notice-period waiver", "Approve the share transfer", "Sign for 500 shares", "Confirm Kim's share of the round",
+              "Check the common share price"):
+        check(f"3 noun: {w!r} names shares, not an act of sharing", D.names_text(w) == "", D.names_text(w))
+    for w, hit in (("Share the update in #general", "Share"), ("Sign it, then share the copy with Kim", "share"), ("Please share it", "share"), ("By Friday share the deck", "share"),
+                   ("Kim: share minutes of the call", "share"), ("Sign the share issuance and share the copy", "share")):
+        check(f"3 noun: {w!r} still asks for the text", D.names_text(w) == hit, D.names_text(w))
     check("3 link: a GitHub issue, PR or commit link cannot hold the text", not D.has_link("see https://github.com/example-owner/stackshot/pull/9") and not D.has_link("https://github.com/o/r/issues/5#issuecomment-1")
           and not D.has_link("[c](https://github.com/o/r/commit/abc123)") and not D.has_link("https://www.github.com/o/r/pulls", "https://github.com/o/r/commits/main"), None)
     check("3 link: …a doc, Drive, Notion, Slack, a file in a repo and the issues list's lookalikes still count", all(D.has_link(u) for u in (
@@ -194,6 +200,11 @@ data, no live store, no network, no server socket.
     item(901, needs=["team-back"], next="team-back: build it")
     upd(901, step="Approve the bank transfer batch Alex submitted today")
     check("3 guard: …a mention of what another person submitted asks for none either", mt(901).get("state") == "your-step", mt(901))
+    item(902, needs=["team-back"], next="team-back: build it")
+    upd(902, step="Sign the prior written consent for Acme's preferred share issuance, and the notice-period waiver")
+    check("3 guard: …nor does share as a noun", mt(902).get("state") == "your-step", mt(902))
+    item(903, needs=["team-back"], next="team-back: build it")
+    refused_nw("3 guard: …share as the act still does", 903, lambda: upd(903, step="Share the update in #general"), "draft=")
     # a write that sets none of step, state, mover, draft is never held up
     item(16, needs=["team-back"], state="your-step", step=POST, mover="Oliver", then="team-back", next="Oliver: post it")
     upd(16, priority="p1")
