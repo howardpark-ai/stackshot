@@ -2,7 +2,7 @@
 
 Two boards in one scratch folder: this one (the process's own config), which keeps an archived leftover of projects that moved away, and `side-board` (a folder of boards_dir with its own projects-own.json),
 which holds them live. Covers: `fields` by key, by bare slug and by id, and `fields --all`, answer each project from the live entry (every field from it); this board's live entry wins over another's; a
-project only the other board holds is found; with two archived entries this board's answers; a bare slug that names two keys gives the live one; a board with an empty page list has no pages; a board whose published file cannot be read, is missing or is stale is never read as "no such project" (exit 2).
+project only the other board holds is found; with two archived entries this board's answers; a bare slug that names two keys gives the live one; this board's project with no page wins over another board's page of the same slug; a board with an empty page list has no pages; a board whose published file cannot be read, is missing or is stale is never read as "no such project" (exit 2).
 
     tests/run-suite fields_boards      -> exit 0 / 1"""
 import json, os, pathlib, re, subprocess, sys, time
@@ -117,6 +117,14 @@ by = {r["key"]: r for r in rows or []}
 check("--all: exit 0, one row per project, sorted", rc == 0 and [r["key"] for r in rows] == ["ops/both", "ops/swap", "ops/twin", "projects/away", "projects/both", "projects/done", "projects/here", "projects/moved", "projects/named", "projects/swap", "projects/twin"], (rc, sorted(by), err[:300]))
 check("--all: the moved project is the live entry", is_moved(by.get("projects/moved")), by.get("projects/moved"))
 check("--all: this board's live entry stays", by.get("projects/here", {}).get("display_name") == "here", by.get("projects/here"))
+
+RECORD = T / "store/project-record.json"
+LOOSE, THERE = ("prj_%08x" % (0x5c0000b0 + i) for i in range(2))
+RECORD.write_text(json.dumps({"projects_schema": 1, "projects": {LOOSE: {"name": "loose-now", "former_names": ["loose"]}}}), encoding="utf-8")
+side(entry(THERE, "projects/loose", legacy_session="loose-there"))
+rc, d, err = cli("loose")
+check("a bare slug: this board's live project with no page wins over another board's page", rc == 0 and (d["id"], d["key"]) == (LOOSE, ""), (rc, d, err[:300]))
+RECORD.unlink()
 
 
 def unread(label):
