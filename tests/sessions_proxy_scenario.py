@@ -715,21 +715,82 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
             answer_with.clear()
         check(f"down: /board answered {status} is the manager's own answer, passed on", r.status_code == status and "location" not in r.headers, (r.status_code, r.headers.get("location")))
 
-    # the addresses the sala app and board pages use for an item or a canvas: answered at the root exactly as with the switch off
-    OPENS = ("/?item=main/1", "/?board=main&item=main/1", "/?board=main&canvas=1", "/?board=main&canvas=1&v=20260101T000000.000000Z", "/?canvas=1")
+    # an item, a canvas, Closed or Projects opened as a whole page by the owner is drawn in the manager's /board frame, so it has the navigation; `/?item=` and `/?canvas=` too
+    from stackshot.web import app as _webapp
+    from stackshot.web import ui as _ui
 
-    def answers(flag):
-        _cfg.CFG["sessions_proxy"] = {**TABLE, "chat_at_root": flag}
-        out = {}
-        for path in OPENS:
-            for name, kw in (("outside", DOC), ("link", HERE)):
-                r, got = req("GET", path, ADA, headers=kw)
-                out[path, name] = (r.status_code, r.headers.get("location"), bool(got))
-        return out
+    class _Served:      # the app as web/app.py builds it for a board with an address of its own (`install_board_address`)
+        def http_app(self):
+            return app
+    served, _prefix = _Served(), _ui.PREFIX
+    _ui.PREFIX = "/xyz"
+    try:
+        _webapp.install_board_address(served)
+        whole = TestClient(served.http_app(), base_url=BOARD, raise_server_exceptions=False)
+    finally:
+        _ui.PREFIX = _prefix
 
-    off_opens, on_opens = answers(False), answers(True)
-    for key, was in off_opens.items():
-        check(f"on: {key[0]} ({key[1]}) still reaches its item or canvas", on_opens[key] == was and was == (200, None, False), (was, on_opens[key]))
+    def walk(path, who=ADA, kw=DOC):
+        """Follow the 302s of one page open: (the last answer, the addresses asked, what the manager got)."""
+        hops, n = [], len(seen)
+        for _ in range(8):
+            whole.cookies.clear()
+            if who:
+                whole.cookies.set(_signin._UI_COOKIE, COOKIE[who])
+            r = whole.get(path, headers=kw, follow_redirects=False)
+            hops.append(path)
+            if r.status_code != 302:
+                break
+            path = r.headers["location"]
+        return r, hops, seen[n:]
+
+    def framed(hops):
+        return any(h == "/board" or h.startswith("/board?") for h in hops)
+
+    # address opened -> the manager's address that draws it
+    OPENS = {"/xyz/items/1": "/board?/xyz/items/1", "/xyz/items/1/brief": "/board?/xyz/items/1/brief", "/xyz/canvas/1": "/board?/xyz/canvas/1",
+             "/xyz/canvas/1/versions/20260101T000000.000000Z": "/board?/xyz/canvas/1/versions/20260101T000000.000000Z", "/closed": "/board?/closed", "/projects": "/board?/projects",
+             "/closed?board=xyz%2Cother&q=a%20b": "/board?/closed?board=xyz%252Cother&q=a%2520b", "/projects?board=xyz": "/board?/projects?board=xyz", "/xyz/items/1?sent=ok": "/board?/xyz/items/1?sent=ok",
+             "/?item=xyz/1": "/board??item=xyz/1", "/?board=xyz&item=xyz/1": "/board??board=xyz&item=xyz/1", "/?board=xyz&canvas=1": "/board??board=xyz&canvas=1", "/?canvas=1": "/board??canvas=1"}
+    for path, want in OPENS.items():
+        for label, kw in (("from outside", DOC), ("a new tab from a board page", HERE)):
+            r, hops, got = walk(path, kw=kw)
+            check(f"on: {path} opened {label} is drawn in the manager's frame", r.status_code == 200 and hops == [path, want] and [g["path"] for g in got] == [want], (r.status_code, hops, got))
+        for label, who, kw in (("in a frame", ADA, FRAME), ("by a script", ADA, SCRIPT), ("by a client that sends no Sec-Fetch headers", ADA, {}), ("by a member with no chat access", BEA, DOC)):
+            r, hops, got = walk(path, who=who, kw=kw)
+            check(f"on: {path} {label} is not sent to the frame", not framed(hops) and not got, (r.status_code, hops, got))
+    r, hops, got = walk("/xyz/closed")
+    check("on: /<board>/closed opened as a page ends in the frame", r.status_code == 200 and hops[-1] == "/board?/closed?board=xyz", (r.status_code, hops))
+    r, hops, got = walk("/xyz/items/1", who=None)
+    check("on: signed out, an item asks for the sign-in that comes back to it", hops[1].startswith("/ui/login?next=%2Fxyz%2Fitems%2F1") and not framed(hops) and not got, (r.status_code, hops))
+    _cfg.CFG["sessions_proxy"] = dict(TABLE)
+    for path in OPENS:
+        r, hops, got = walk(path)
+        check(f"off: {path} is not sent to the frame", not framed(hops) and not got, (r.status_code, hops, got))
+    _cfg.CFG["sessions_proxy"] = {**TABLE, "chat_at_root": True}
+    setkey("short\n", bump=390)
+    r, hops, got = walk("/xyz/items/1")
+    check("on: with a bad key file an item is not sent to the frame", not framed(hops) and not got, (r.status_code, hops))
+    setkey(KEY1 + "\n", bump=395)
+    _orig_ro4 = _sp._ro.is_read_only; _sp._ro.is_read_only = lambda: True
+    try:
+        r, hops, got = walk("/xyz/items/1")
+    finally:
+        _sp._ro.is_read_only = _orig_ro4
+    check("on: on a standby copy an item is not sent to the frame", not framed(hops) and not got, (r.status_code, hops))
+    with socket.socket() as dead:      # the manager is off: the page itself, once
+        dead.bind(("127.0.0.1", 0))
+        _cfg.CFG["sessions_proxy"] = {**TABLE, "url": f"https://127.0.0.1:{dead.getsockname()[1]}", "chat_at_root": True}
+        for path, end in (("/xyz/items/1", "/xyz/items/1?chat=down"), ("/xyz/canvas/1", "/xyz/canvas/1?chat=down"), ("/projects", "/projects?chat=down"),
+                          ("/closed?board=xyz&q=a%20b", "/closed?board=xyz&q=a%20b&chat=down")):
+            r, hops, got = walk(path)
+            check(f"down: {path} opened as a page ends on the page itself", r.status_code != 302 and hops[-1] == end and len(hops) == 3, (r.status_code, hops))
+        r, hops, got = walk("/?item=xyz/1")
+        check("down: /?item= ends on the item's page", r.status_code != 302 and hops[-1] == "/xyz/items/1?chat=down", (r.status_code, hops))
+        for payload in ("//evil.example", "/\\evil.example", "/xyz/items/1/../../x"):
+            r, hops, got = walk("/board?" + payload)
+            check(f"down: /board?{payload} sends nowhere else", len(hops) >= 2 and hops[1] == "/?chat=down", hops)
+    _cfg.CFG["sessions_proxy"] = {**TABLE, "chat_at_root": True}
     r, got = req("GET", "/", None, headers=DOC)
     check("on: signed out, / is not sent to /chat", r.headers.get("location") != "/chat" and not got, (r.status_code, r.headers.get("location")))
     setkey("short\n", bump=400)
@@ -753,13 +814,15 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     LIVE = {"cookie": cookie_path.read_text(encoding="utf-8").strip(), "sec-fetch-mode": "navigate", "accept": "text/html,application/json"}
     for flag in (False, True):
         _cfg.CFG["sessions_proxy"] = {**TABLE, "chat_at_root": flag}
+        for path in ("/", "/?item=main/1", "/closed", "/projects", "/main/items/1"):
+            r, got = req("GET", path, headers={**LIVE, "sec-fetch-dest": "document"})
+            check(f"chat_at_root {'on' if flag else 'off'}: {path} with the render cookie is not sent to the frame", not r.headers.get("location", "").startswith("/board") and not got, (r.status_code, r.headers.get("location"), got))
         for method in ("GET", "HEAD"):
             r, got = req(method, "/", headers=LIVE)
             check(f"chat_at_root {'on' if flag else 'off'}: {method} / with the render cookie is the board, not a redirect", r.status_code == 200 and "location" not in r.headers and not got, (r.status_code, r.headers.get("location"), got))
     check("the render cookie used is this board's own", _rc.standing(rid, time.time()) == "", _rc.standing(rid, time.time()))
 
     # a board that has an address of its own: /<name>/ stays its home, the pages answer under it, and with the switch off the words are other boards' names as before
-    from stackshot.web import app as _webapp
     named = TestClient(_webapp.BoardAddress(app, "/xyz"), base_url=BOARD, raise_server_exceptions=False)
 
     def at(path, who=ADA, **kw):
