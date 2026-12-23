@@ -177,6 +177,12 @@ s1 = snap()
 for k in range(2): released_svc.released(PR, sha=M[41], checked=M[43])
 r = released_svc.released(PR, sha=M[41], checked=M[43])
 check("called again (and again): no item changes, and the answer says each was written already", not same(s1) and not any(x["action"] == "written" for x in r["live"]) and r["live"], r)
+live_at = {i: rd(i)["metadata"].get("live_at") for i in (1, 2, 3, 4, 6, 12, 13)}
+check("live_at keeps, per pull request, when its live line was written, on every tied item", all(list(v or {}) == [f"{REPO}#41"] and now - 60 < v[f"{REPO}#41"] <= time.time() for v in live_at.values()), live_at)
+for i in (1, 3):      # the marker lost (past the kept keys, a hand edit): the line is written again, the first time stands
+    d_ = rd(i); d_["metadata"].pop("live_seen", None); (T / f"store/a/{i}.json").write_text(json.dumps(d_))
+time.sleep(0.02); released_svc.released(PR, sha=M[41], checked=M[43])
+check("a re-run of the live pass moves no stamp already there", all(rd(i)["metadata"].get("live_at") == live_at[i] for i in (1, 2, 3, 4, 6, 12, 13)), {i: rd(i)["metadata"].get("live_at") for i in live_at})
 check("the marker is stored on the item: a restart keeps it", all(rd(i)["metadata"].get("live_seen") == [f"{REPO}#41"] for i in (1, 2, 3, 4, 6, 12, 13)))
 
 # ---- 6. a later live check of ANOTHER pull request on the same item adds its own line, once

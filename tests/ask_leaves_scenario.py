@@ -781,5 +781,25 @@ check("the ask rule never says 'nothing after it' and the config's own help says
       and "its author's write is, whole, one plain sentence" in pathlib.Path(STACK, "stackshot/core/config.py").read_text(encoding="utf-8") and "the record shows it moot" not in pathlib.Path(STACK, "stackshot/core/config.py").read_text(encoding="utf-8"), None)
 check("the example config says the same", "only on its author's own plain sentence" in pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"), None)
 
+# ---- the times the delivery measures read: metadata.asked_at (every ask or member step put to him) and metadata.decided_at (the save that took the item off his move)
+M = lambda i: rd(i)["metadata"]
+asked = lambda i: M(i).get("asked_at") or []
+item(801, mover="home-agent")
+t0 = time.time(); upd("a801", ask=ASK, needs=["decision"], options=OPTS)
+check("an ask put to him stamps asked_at, and nothing is decided", len(asked(801)) == 1 and t0 <= asked(801)[0] <= time.time() and "decided_at" not in M(801), M(801))
+upd("a801", description=DW("More background."))
+check("a write that asks nothing new adds no time", len(asked(801)) == 1 and "decided_at" not in M(801), M(801))
+t1 = time.time(); upd("a801", clear_ask=True, needs=["home-agent"])      # he answered in chat: the session applies it
+check("a decision relayed from chat stamps decided_at", t1 <= M(801).get("decided_at", 0) <= time.time() and len(asked(801)) == 1, M(801))
+t2 = time.time(); upd("a801", ask=ASK, needs=["decision"], options=OPTS)
+check("a second ask after an answer is a second time, the first kept (the same words asked again included)", len(asked(801)) == 2 and asked(801)[0] < t1 and asked(801)[1] >= t2, M(801))
+was = M(801).get("decided_at"); t3 = time.time(); answer_svc._answer("a801", "Ship", "", "answer")
+check("his answer on the board stamps decided_at", t3 <= M(801).get("decided_at", 0) <= time.time() and M(801)["decided_at"] != was and len(asked(801)) == 2, M(801))
+item(802, mover="home-agent")
+upd("a802", step=STEP)
+check("a step put to him is an ask too", len(asked(802)) == 1 and "decided_at" not in M(802), M(802))
+t4 = time.time(); answer_svc._answer("a802", "", "ran it", "send")
+check("his Done on the step stamps decided_at", t4 <= M(802).get("decided_at", 0) <= time.time() and len(asked(802)) == 1, M(802))
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

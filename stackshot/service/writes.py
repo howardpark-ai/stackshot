@@ -47,6 +47,7 @@ from stackshot.core import members as _members
 from stackshot.router import routing as _routing
 from stackshot.service import agent_keys as _agent_keys
 from stackshot.service import foryou_events as _fyev
+from stackshot.service import measure_stamps as _measures
 from stackshot.service.store import _path
 
 ITEM_LOCK = _xlock.XLock("item")      # a session's update and a failed delivery's record read, change and save an item under it
@@ -374,6 +375,7 @@ def save(gid: str, item: dict[str, Any], writer: str = "", note: str = "", autho
     steps.handoff_follow(gid, before, item, writer, author, quiet)      # the record follows the mover whatever changed it: the server's own save, a script's, his answer; a stale open record ends
     steps.phase_stamp(gid, item)      # last, once the fields are final: the phase the board shows the item as (alive or waiting) is stored beside the fields it is read from
     _stamp_last_activity(item, before, writer, author, activity)      # the last-activity record takes the same signals, with the words for them
+    _measures.stamp(gid, before, item, time.time())      # when something was put to a member and when it left their move (asked_at, decided_at)
     _ip.stamp(item.get("metadata"))      # and the project's permanent id beside the page it is filed on (a key that names a project sets it)
     _cstore._write_item(p, item)
     try:

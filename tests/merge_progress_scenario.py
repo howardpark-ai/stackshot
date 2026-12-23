@@ -235,6 +235,9 @@ check("a project-wide anchor's merge (a202's project holds #22 for nobody), an u
       all(rd(i)["updated"] == now0 - 30 * MIN and rd(i)["activity"] == now0 - 30 * MIN and "merged_seen" not in mt(i) for i in (202, 203, 206, 207, 208)) and rd(208).get("status") == "completed" and rd(202)["updated"] == now0 - 30 * MIN, [rd(i).get("updated") for i in (202, 203, 206, 207, 208)])
 check("the pass keeps where it stopped: a second pass reads no line again and saves nothing", merge_pass(now0 + 22 * MIN) == [] and ML.read(mprog_svc._merge_progress_offset())[0] == [], mprog_svc._merge_progress_offset())
 check("…and a line a pass sees again (the offset lost) is not saved twice: the item holds the key already", (mprog_svc._merge_progress_save(0), merge_pass(now0 + 23 * MIN))[1] == [] and mt(200).get("merged_seen") == ["acme/widgets#21"] and rd(200)["updated"] == now0 + 21 * MIN, mt(200))
+merged_ts = {f"{r['repo']}#{r['n']}": r["ts"] for r in ML.read(0)[0]}
+check("merged_at keeps, per pull request, when the hub saw it merge, beside merged_seen; a line read again does not move it",
+      mt(200).get("merged_at") == {"acme/widgets#21": merged_ts["acme/widgets#21"]} and mt(201).get("merged_at") == {k: merged_ts[k] for k in ("acme/widgets#31", "acme/widgets#40")}, (mt(200).get("merged_at"), mt(201).get("merged_at"), merged_ts))
 close(200, 201, 202, 203, 204, 205, 206, 207, 211, 212, 213)
 
 # the first pass on a state directory with no offset reads only lines the pass could use (six hours back); the offset file is then written

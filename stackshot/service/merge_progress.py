@@ -201,6 +201,8 @@ def flush(sends: list[Any]) -> None:
 
 
 LIVE_SEEN = "live_seen"      # metadata: the keys of the pull requests whose live line is on the item (the stored marker that makes it once, over a repeated call, a double poll and a restart)
+MERGED_AT = "merged_at"      # metadata: {key: epoch the hub saw it merge}, beside merged_seen; the first time stands
+LIVE_AT = "live_at"      # metadata: {key: epoch its live line was written}, beside live_seen; the first time stands
 
 
 def _log_refs(repo: str, n: int) -> list[str]:
@@ -245,6 +247,7 @@ def live_pass(key: str, proof: str, now: float, dry: bool = False) -> list[dict[
                         rows.append({**base, "action": "would write"})
                         continue
                     meta[LIVE_SEEN] = [*seen, key][-_MERGE_PROG_KEEP:]
+                    meta[LIVE_AT] = {key: now, **(meta.get(LIVE_AT) or {})}
                     _timeline.add(meta, f"{ref} live {_clock(now)} ({proof})", NAME, now)
                     what = f"{ref} is live ({proof}), and {_mtie.HOW[how]}"
                     _stall.note(meta, now, what)
@@ -299,6 +302,7 @@ def _merge_progress_tick(now: float | None = None) -> list[str]:
                         print(f"merge progress: skipped {gid} (the board shows it waiting, held or in the owner's lane, and only its own words name {key}: a stray mention)", file=sys.stderr, flush=True)
                         continue
                     meta[_progress.SEEN] = [*seen, key][-_MERGE_PROG_KEEP:]
+                    meta[MERGED_AT] = {key: row["ts"], **(meta.get(MERGED_AT) or {})}
                     what = f"{_rlive.pr_shown(key)} merged, and {_mtie.HOW[how]}: that is progress on the item"
                     _stall.note(meta, now, what)      # the History line
                     mute = announce(gid, it, meta, key, "merged", now, sends)      # the timeline line, and the mover's one notice

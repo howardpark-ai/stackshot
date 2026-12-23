@@ -231,7 +231,7 @@ check("6 …a20 is the new split's own lines, byte for byte; a21 the lead-in alo
       NL.split(mt(20)["next"])[2:] == NEW_END and NL.split(mt(21)["next"])[2:] == NEW_NONE and ("done", f"Oliver: {ITEMS[0]}") in st(22) and ("open", lead_with(ITEMS[1], ITEMS[2])) in st(22), (st(20), st(21), st(22)))
 def apart(d): d = json.loads(json.dumps(d)); [d["metadata"].pop(k, None) for k in ("next", "next_by", "steps", "step_lines", "step", "owner_step")]; d.pop("activity", None); return d
 check("6 …nothing else in those files changed: the same fields and clocks (the activity clock apart), the records of the other items byte for byte",
-      all(apart(json.loads(s0[f"{i}.json"])) == apart(rd(i)) for i in (20, 21, 22)) and all(snap()[n] == s0[n] for n in s0 if n not in ("20.json", "21.json", "22.json")) and set(snap()) == set(s0), None)
+      all(apart(json.loads(s0[f"{i}.json"])) == apart(rd(i)) for i in (20, 21, 22)) and all(snap()[n] == s0[n] for n in s0 if n not in ("20.json", "21.json", "22.json")) and set(snap()) == set(s0), [(i, k, a.get(k), b.get(k)) for i in (20, 21, 22) for a, b in [(apart(json.loads(s0[f"{i}.json"]))["metadata"], apart(rd(i))["metadata"])] for k in set(a) | set(b) if a.get(k) != b.get(k)])
 s1 = snap()
 buf = io.StringIO()
 with contextlib.redirect_stderr(buf): again = migsvc._nested_steps_pass()
