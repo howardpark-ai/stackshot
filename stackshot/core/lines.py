@@ -9,6 +9,20 @@ from __future__ import annotations
 MSG_MAX = 4000          # the message tool's length limit, in characters: the tool refuses a longer text, its text states it, and a held message (waits/held.py) arrives whole up to it
 
 
+def cut_message(text: str) -> str:
+    """A handed message kept to MSG_MAX, ending on a whole word: half of an item id reads as another item's. A text of exactly MSG_MAX may have been cut by the sender, so it loses
+    its last word too."""
+    if len(text) < MSG_MAX:
+        return text
+    cut = text[:MSG_MAX]
+    if len(text) > MSG_MAX and text[MSG_MAX].isspace():
+        return cut
+    end = len(cut)
+    while end and not cut[end - 1].isspace():      # a loop: a pattern anchored at the end would be quadratic on a long word
+        end -= 1
+    return cut[:end]
+
+
 def newline_lines(text: str) -> list[str]:
     """The lines of `text`, cut at "\\n" only. For text with no other line separator this is what `text.splitlines()` returns: no empty last element for a
     trailing newline, and the "\\r" of a "\\r\\n" ending off. A lone "\\r" is no line end here (a record never ends at one: JSON escapes it)."""

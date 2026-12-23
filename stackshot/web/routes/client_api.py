@@ -24,6 +24,7 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, PlainTextResponse
 
 from stackshot.core import config as _cfg
+from stackshot.core import lines as _lines
 from stackshot.core import members as _members
 from stackshot.fleet import clients as _clients, inbox as _inbox, inbox_holds as _inbox_holds
 from stackshot.fleet.clients import POLL_MAX as _POLL_MAX
@@ -324,6 +325,7 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
         to, text, sender = (str(body.get(k) or "").strip() for k in ("to", "text", "sender"))
         if not (to and text and sender):
             return 400, {"error": "to, text and sender are required: the recipient, the message and the sending session"}
+        text = _lines.cut_message(str(body.get("text"))).strip()      # as the hook cuts it (pages.py handover): no caller makes the server read more
         if _messaging._only_informs(text):      # a SendMessage that says in a fixed phrase that nothing is needed (and asks nothing) hands nothing over
             return 200, {"result": ""}
         try:

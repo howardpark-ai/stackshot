@@ -1,7 +1,7 @@
 """agent_names.py: the server names the working background agent in an item's needs.
 
 The server links a background agent to the item it works on, in code and at the moments it already sees: a handover message names the agent on the open items the text names (`_name_on_handover`, also for a
-SendMessage a box's hook reports), and a write by a background agent not yet named in the item's needs names it first (`_name_on_write`, which hands the caller the function that stores the naming, run just before
+SendMessage a box's hook reports; `_handed_refs` reads which ids the text hands over), and a write by a background agent not yet named in the item's needs names it first (`_name_on_write`, which hands the caller the function that stores the naming, run just before
 the write's own save). `_auto_name` is the one save both use, `_never_named` the [pilot] never_named list, `_one_mover_clash` the test that a naming never leaves an item with a second mover, `_back_agent` the test
 that a session is a background agent, `_item_refs` the reader of the items a text names as plain words, and `_router_delivered` the router's push told to the hand-off record.
 
@@ -11,6 +11,7 @@ service/save_hooks.py. A suite that replaces one of these sets it on this module
 Imports point down only: this module imports the domain, core and the services beside it, never web/ and never audit/."""
 from __future__ import annotations
 
+import re
 import sys
 from typing import Any, Callable
 
@@ -39,7 +40,7 @@ from stackshot.waits import held as _held
 # The server links a background agent to the item it works on, in code and at
 # the moments it already sees, so the item page shows what is in motion without a survey. (1) A handover: a message through the
 # message tool, or a SendMessage a box's PostToolUse hook reports (pages.py touch → POST /client/handover), that goes to a background
-# agent and names an open item names that agent in the item's needs. (2) Work on the item: an update or a close by a background agent
+# agent and hands it an open item (_handed_refs) names that agent in the item's needs. (2) Work on the item: an update or a close by a background agent
 # not named in its needs names it first, so the record shows the agent, then its change. Only background agents (a hub page's
 # `background:` entries, anchors.session_roles "back") are named: a front agent, a keeper or a session no page names never. The
 # needs rules hold: decision and external stay first (_canon_needs), so a needs=decision item keeps its lane; the named session's
@@ -75,6 +76,62 @@ def _item_refs(text: str) -> list[str]:
     return out
 
 
+
+
+# A message hands an item over only in these forms; an id anywhere else is a mention: it changes nobody's needs, and when the message hands nothing over the reply says so
+# (_not_handed). The ids may be a list ("#1, #2 and #3"). "Opens a line" allows list, quote and heading markers and bold before it; "opens a sentence" is that, or after . ! ? ; :
+# (1) they open a line and a colon follows, after one "(...)" note at most; (2) "<ids> is|are (now|new and) yours" or "back with you"; (3) "please|can you|could you"
+# take [over] | pick up | build | fix | review, then the ids; (4) "take [over]" or "pick up" opens a sentence, then the ids; "build", "fix" or "review" does too when
+# punctuation or the line's end follows the ids; (5) a line opens "[build|fix|review|new] job|task|hand-off [from <name>] [of|for]", then the ids; (6) "[new] item|job|task for
+# you:" opens a sentence; (7) "your item is <ids>"; (8) "<ids>, your step" opening a sentence. A hand-over missed here is named by the agent's first write (moment 2).
+_REF_JOIN = re.compile(r"(?:\*\*)?\s*(?:,\s*(?:and\s+)?|\band\s+|&\s*|\+\s*|/\s*)(?:\*\*)?")
+_MARKS = r"\s*(?:>\s*|(?:#{1,6}|[-*\u2022]|\d+[.)])\s+)*"       # list, quote and heading markers
+_SENTENCE = r"(?:^" + _MARKS + r"|[.!?;:]\s+)(?:\*\*)?"              # where a line or a sentence opens
+_LINE_LEAD = re.compile(_MARKS + r"(?:\*\*)?")
+_LEAD_COLON = re.compile(r"(?:\*\*)?(?:\s*\([^()\n]*\))?(?:\*\*)?\s*:(?!//)")
+_ARE_YOURS = re.compile(r"(?:\*\*)?\s+(?:is|are)\s+(?:(?:now|new\s+and)\s+)?(?:yours|back\s+with\s+you)\b", re.I)
+_TAKE_VERB = r"(?:take(?:\s+over)?|pick\s+up)"
+_WORK_VERB = r"(?:build|fix|review)"
+_BEFORE = re.compile(r"(?:(?:\bplease|\b(?:can|could)\s+you(?:\s+please)?)\s+(?:" + _TAKE_VERB + r"|" + _WORK_VERB + r")\s+(?:\*\*)?"
+                     r"|" + _SENTENCE + _TAKE_VERB + r"\s+(?:\*\*)?"
+                     r"|" + _SENTENCE + r"(?:new\s+)?(?:item|job|task)\s+for\s+you\s*:\s*(?:\*\*)?"
+                     r"|\byour\s+item\s+is\s+(?:now\s+)?(?:\*\*)?)$", re.I)
+_BARE_WORK = re.compile(_SENTENCE + _WORK_VERB + r"\s+(?:\*\*)?$", re.I)
+_PUNCT = re.compile(r"(?:\*\*)?\s*(?:[.,:;!(]|$)")
+_OPENS = re.compile(_SENTENCE + r"$")
+_YOUR_STEP = re.compile(r"(?:\*\*)?,\s+your\s+step\b", re.I)
+_JOB_LEAD = re.compile(_MARKS + r"(?:\*\*)?(?:(?:build|fix|review|new)\s+)?(?:job|task|hand-?off)(?:\s+from\s+[\w.@-]+)?(?:\s+(?:of|for))?[,:]?\s+(?:\*\*)?", re.I)
+_JOB_END = re.compile(r"(?:\*\*)?(?:\s*\([^()\n]*\))?(?:\*\*)?\s*(?:[,:]|\.?$)")
+_MD_LINK = re.compile(r"\[([^\]\n]*)\]\(([^)\s]*)\)")
+
+
+def _link_words(m: re.Match[str]) -> str:
+    """A markdown link read as one word: its label when that names an id, else its address, which may."""
+    return m.group(1) if _ITEM_REF.search(m.group(1)) else m.group(2)
+
+
+_NEAR = 200      # how far before the ids a hand-over's opening words are looked for, so a long line is read in linear time
+
+
+def _handed_refs(text: str) -> list[str]:
+    """The items a message hands to its recipient → their gids: those of _item_refs written in one of the hand-over forms above."""
+    out: list[str] = []
+    for line in _without_mq_groups(_plain_text(_MD_LINK.sub(_link_words, str(text or "")))).split("\n"):
+        groups: list[list[Any]] = []        # [start, end, [match, ...]] of each run of ids written as one list
+        for m in _ITEM_REF.finditer(line):
+            start, end = (m.start(1), m.end(1)) if m.group(1) else (line.rfind(" ", 0, m.start()) + 1, m.end(2))     # a link: the whole address
+            if groups and _REF_JOIN.fullmatch(line, groups[-1][1], start):
+                groups[-1][1] = end
+                groups[-1][2].append(m.group(0))
+            else:
+                groups.append([start, end, [m.group(0)]])
+        for start, end, refs in groups:
+            near, lead = max(0, start - _NEAR), start <= _NEAR      # a search from `near` still reads ^ as the line's own start
+            if (lead and _LINE_LEAD.fullmatch(line, 0, start) and _LEAD_COLON.match(line, end)) or (lead and _JOB_LEAD.fullmatch(line, 0, start) and _JOB_END.match(line, end)) \
+                    or _ARE_YOURS.match(line, end) or _BEFORE.search(line, near, start) or (_BARE_WORK.search(line, near, start) and _PUNCT.match(line, end)) \
+                    or (_OPENS.search(line, near, start) and _YOUR_STEP.match(line, end)):
+                out.extend(g for r in refs for g in _item_refs(r) if g not in out)
+    return out
 
 
 def _back_agent(who: str, idx: dict[str, dict[str, Any]] | None = None) -> str:
@@ -171,14 +228,37 @@ def _auto_name_save(gid: str, item: dict[str, Any], agent: str, writer: str, why
     return f"\n(named {agent} in {_gh.shown(gid)}'s needs: {why}" + (f"; {was} {'stays' if len(already) == 1 else 'stay'} named" if already else "") + ")", tell
 
 
+def _not_handed(agent: str, text: str, nm: dict[str, str]) -> str:
+    """The reply line for a message that hands `agent` nothing over and mentions open items that do not name it yet (the sender may have meant one) and that a hand-over would name it on, else ""."""
+    if _never_named(agent, nm):
+        return ""
+    me, missed = _anc.canonical(agent, nm), []
+    for g in _item_refs(_MD_LINK.sub(_link_words, str(text or ""))):
+        try:
+            it = _svcstore._load(g)
+        except ToolError:
+            continue
+        meta = it.get("metadata") or {}
+        if it.get("status") != "open" or any(_anc.canonical(s, nm) == me for s in _needs_sessions(meta)):
+            continue
+        if "decision" not in _needs_kinds(meta) and not _one_mover_clash(it, agent):      # else the words offered would name nobody (_auto_name_save)
+            missed.append(_gh.shown(g))
+    if not missed:
+        return ""
+    return f'\n(mentioned, not handed over: {", ".join(missed)}; to hand one over, write "{missed[0]} is yours")'
+
+
 def _name_on_handover(to: str, text: str, sender: str, idx: dict[str, dict[str, Any]] | None = None, via: str = "") -> str:
-    """Moment 1: a message to a background agent that names open items names the agent in their needs. `via` says the path when it
-    is not the message tool ("SendMessage on the host"). → the reply lines, "" when nothing was named."""
+    """Moment 1: a message to a background agent that hands it open items (_handed_refs) names the agent in their needs. `via` says the path when it
+    is not the message tool ("SendMessage on the host"). → the reply lines: what was named, or what was only mentioned (_not_handed); "" when there is nothing to say."""
     agent = _back_agent(to, idx)
     if not agent:
         return ""
     out, nm = "", _anc.names()
-    for g in _item_refs(text):
+    handed = _handed_refs(text)
+    if not handed:
+        return _not_handed(agent, text, nm)
+    for g in handed:
         with _writes.ITEM_LOCK:         # read, named and saved under the item lock; the mover is told after it is let go
             try:
                 it = _svcstore._load(g)

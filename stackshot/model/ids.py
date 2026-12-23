@@ -100,14 +100,13 @@ def _item_gid(raw: str) -> str:
     return _gh.resolve(g) if g else ""
 
 
-# Only an id written as a plain word names the receiver (after misfires on items the receiver was not working:
+# Only an id written as a plain word is read as naming an item (after misfires on items the receiver was not working:
 # a test name quoted in a brief, "a close by …", and the token "1 g7@1700000000" in a format example). Not a plain word: an
 # id in backticks (inline code or a fenced block), an id inside quotes (" " “ ” ‘ ’, or a '…' pair), an id with something glued
 # on (an @, /, _, letter or digit right after it; anything before it but a space or an opening ( [ { < * , ; · — –). Sentence
 # punctuation right after it still counts (. , ; : ) ] } ! ? … * · — – and a possessive 's), and so does a markdown link,
-# [board#N](…/items/<n>). A bare mention in prose still names (the same day, a sala handover's "Context: board#N carried …"):
-# the text's shape cannot tell a passing mention from a handover, so a message that cites an item only for context writes the
-# id in backticks.
+# [board#N](…/items/<n>). Reading an id is not handing it over: a message names the receiver in an item's needs only in the hand-over forms of service/agent_names.py
+# (_handed_refs); a plain mention elsewhere changes nobody's needs and the reply says so.
 _ID_FORM = r"(<B>#[a-z]?\d+|board-tmp-[a-z0-9-]+[#-]\d+|[a-z]\d+)"
 _ID_END = r"(?=$|[\s.,;:!?)\]}*…·—–]|['’]s(?!\w))"
 _ITEM_REF = _gh.NamedRx(r"(?<![^\s(\[{<*,;·—–])" + _ID_FORM + _ID_END + r"|(?:/items/|[?&]item=(?:[a-z][a-z0-9-]{1,31}/)?)(board-tmp-[a-z0-9-]+-\d+|[a-z]?\d+)" + _ID_END, re.I | re.M)      # <B>: board or this board's own name (ghsync.id_word)

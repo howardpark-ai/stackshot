@@ -3185,7 +3185,7 @@ check("auto-name: …the owner handed it over itself, so only the message went o
 res = _messaging._message("work-osprey-x", f"again about {h1}", "work-osprey-main"); time.sleep(0.3)
 check("auto-name: never twice", needs46(h1) == ["work-osprey-x"] and "(named" not in res, (needs46(h1), res))
 h2, h3 = mk46(), mk46(); n0 = len(wait_push(0))
-res = _messaging._message("work-osprey-x", f"two of them: {_core_instance.BOARD_URL}/items/{h2} and {h3.upper()}, plus p1 which is no item", "home-beta"); p = wait_push(n0 + 3)
+res = _messaging._message("work-osprey-x", f"{_core_instance.BOARD_URL}/items/{h2} and {h3.upper()}: both to build; p1 is no item", "home-beta"); p = wait_push(n0 + 3)
 check("auto-name: an item page link and an upper-case id count, an id that names no item is skipped, each item is named",
       needs46(h2) == ["work-osprey-x"] and needs46(h3) == ["work-osprey-x"] and res.count("(named work-osprey-x") == 2, (needs46(h2), needs46(h3), res))
 ow = [m for m in p[n0:] if m[0] == "work-osprey-bld"]
@@ -3227,7 +3227,7 @@ check("plain id: a sala-style handover names the job's item and not the item its
       needs46(q2) == ["work-osprey-x"] and "needs" not in rd(q3)["metadata"] and res.count("(named work-osprey-x") == 1, (needs46(q2), rd(q3)["metadata"], res))
 check("plain id: the message tool's description says how a handover writes the id, and that a context-only id goes in backticks",
       "names the item id, written as a plain word, not in backticks or quotes" in _wt_message._message_desc()
-      and "An item id cited only for context, not handed over, goes in backticks, since a plain-word id names the receiver on that item." in _wt_message._message_desc())
+      and "An item id cited only for context, not handed over, goes in backticks." in _wt_message._message_desc())
 # moment 2: a write on the item by a background agent not named in its needs
 w1 = mk46(); n0 = len(wait_push(0))
 res = _update_svc._update(w1, next="building it", sender="work-osprey-x"); p = wait_push(n0 + 2)
@@ -3342,7 +3342,7 @@ check("auto-name: a close by an unnamed background agent names it first (the rec
       rd(x1)["status"] == "completed" and "needs" not in rd(x1)["metadata"] and f"(named work-osprey-x in {x1}'s needs: close by work-osprey-x)" in res
       and not [m for m in p[n0:] if "now names work-osprey-x" in m[1]] and any(f"{x1} (mover work-osprey-main, a front agent) was completed (done: built) by work-osprey-x" in m[1] for m in p[n0:]), (res, p[n0:]))
 check("auto-name: the client API's handover write takes the same path (a box's hook reporting a SendMessage), with the path in the record",
-      (lambda g: _rt_client._client_post("testbox", "handover", {"to": "work-osprey-x", "text": f"SendMessage about {g}", "sender": "home-beta"}) == (200, {"result": f"(named work-osprey-x in {g}'s needs: handover message from home-beta (SendMessage on testbox))"})
+      (lambda g: _rt_client._client_post("testbox", "handover", {"to": "work-osprey-x", "text": f"{g}: from SendMessage", "sender": "home-beta"}) == (200, {"result": f"(named work-osprey-x in {g}'s needs: handover message from home-beta (SendMessage on testbox))"})
        and needs46(g) == ["work-osprey-x"])(mk46(owner="home-beta")))
 check("auto-name: …and refuses a body without a sender", _rt_client._client_post("testbox", "handover", {"to": "work-osprey-x", "text": "x"})[0] == 400)
 # [pilot] never_named (a follow-up): a background agent whose mandate never works items (a maintainer agent, the audit) is

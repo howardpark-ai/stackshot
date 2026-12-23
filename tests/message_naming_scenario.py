@@ -232,7 +232,7 @@ item(41, status="completed", needs=[BBUILD])
 check("41 a closed item: no line, as before", send(GBUILD, "a41 is done") == "" and needs(41) == [BBUILD])
 item(42, needs=[BBUILD])
 _cfg.CFG.setdefault("pilot", {})["never_named"] = [GBUILD]
-check("42 an agent listed in [pilot] never_named: no line, nothing named", send(GBUILD, "a42 release please") == "" and needs(42) == [BBUILD])
+check("42 an agent listed in [pilot] never_named: no line, nothing named", send(GBUILD, "a42: release please") == "" and needs(42) == [BBUILD])
 _cfg.CFG["pilot"]["never_named"] = []
 check("43 a message that names no item: no line", send(GBUILD, "just words, no id here") == "")
 check("44 an id in backticks names nothing: no line", send(GBUILD, "see `a42` for context") == "" and needs(42) == [BBUILD])
@@ -252,10 +252,10 @@ check("60 …and the mover's write on it passes", ok, why)
 
 # ---- 8. the other routes carry the same line
 item(70, needs=[BBUILD])
-st, res = _rt_client._client_post("testbox", "handover", {"to": GBUILD, "text": "SendMessage about a70", "sender": MAIN})
+st, res = _rt_client._client_post("testbox", "handover", {"to": GBUILD, "text": "a70: from SendMessage", "sender": MAIN})
 check("70 the SendMessage route (POST /client/handover): the same line, nothing named", st == 200 and "did not name" in res["result"] and f"update(mover={GBUILD})" in res["result"] and needs(70) == [BBUILD], (st, res, needs(70)))
 item(71, needs=[])
-st, res = _rt_client._client_post("testbox", "handover", {"to": GBUILD, "text": "SendMessage about a71", "sender": MAIN})
+st, res = _rt_client._client_post("testbox", "handover", {"to": GBUILD, "text": "a71: from SendMessage", "sender": MAIN})
 check("71 …and where it can name, the line it always had", st == 200 and res["result"].startswith(f"(named {GBUILD} in a71's needs: handover message from {MAIN} (SendMessage on testbox))") and needs(71) == [GBUILD], (st, res))
 item(72, needs=[BBUILD])
 settle(); pushed.clear()
@@ -284,6 +284,109 @@ check("102 a stored mover of the legacy word `none` is nobody: the agent is name
 item(103, needs=[], mover=MAIN)               # control: another session stored as the mover still declines
 out = send(GBUILD, "a103 is yours: build it")
 check("103 control: another session stored as the mover still declines", not needs(103) and f"{MAIN} already moves it" in out, (needs(103), out))
+
+# ---- 9d. a message that only mentions items names nobody; one that hands them over names the agent
+for i in (140, 141, 142, 143):
+    item(i, needs=[BBUILD])
+said = send(NOTES, "For a140, the step that lists misfiled projects: I read the open items. Please cover the closed ones.\n"
+                    "Moves over:\n- a141 (open a folder from a link). I judged it by its title only.\n"
+                    "Stays:\n- the rest (a142, a143).\n- a140, which was moved here on purpose.\nTell me if a142 shows the same fault.")
+check("140 a message that only mentions items changes nobody's needs, and the reply says they were not handed over",
+      said == '\n(mentioned, not handed over: a140, a141, a142, a143; to hand one over, write "a140 is yours")' and all(needs(i) == [BBUILD] for i in (140, 141, 142, 143)), (said, [needs(i) for i in (140, 141, 142, 143)]))
+for i, text in ((144, "{g}: the design is done, build the export"), (145, "Two things.\n- {g} (export): build it"), (146, "The draft is ready, {g} is yours now."),
+                (147, "please take {g}"), (148, "Done on my side. Take over {g} from here."), (149, "**{g}**: build it"), (153, "Build job, {g}, from the plan.")):
+    item(i, needs=[BBUILD])
+    said = send(NOTES, text.format(g=f"a{i}"))
+    check(f"{i} a hand-off names the agent: {text!r}", f"(named {NOTES} in a{i}'s needs" in said and needs(i) == [BBUILD, NOTES], (said, needs(i)))
+for i in (150, 151, 152):
+    item(i, needs=[BBUILD])
+send(NOTES, "a150, a151 and a152: build them")
+check("150 a list that opens a line hands over every item in it", all(needs(i) == [BBUILD, NOTES] for i in (150, 151, 152)), [needs(i) for i in (150, 151, 152)])
+
+# ---- 9e. the other shapes a hand-over is written in; what only looks like one; and the reply to a mention
+LINK = "https://board.example/alpha/items/"
+def fresh(i, **kw): item(i, **{"needs": [BBUILD], **kw})
+shapes = ("Job from home-sparrow-main for a{g} (export): build it", "Job for a{g}", "New item for you: a{g}", "New job for you: a{g}, from the plan.", "a{g} is new and yours.",
+          "a{g} is back with you.", "Please build a{g}.", "Can you fix a{g} today?", "Could you review a{g} when you can", "can you take a{g}", "could you pick up a{g} next",
+          "Please review a{g} when the run ends", "Build a{g}.", "Fix a{g}: the export drops a row.", "Done here. Review a{g}.", "a{g}, your step", "Your item is a{g}.",
+          "> a{g}: build it", "## a{g}: the export", "1. a{g}: build it", "> - **a{g}**: build it",
+          "[the export](" + LINK + "a{g}): build it", "[the export](" + LINK + "a{g}) is yours", "Please fix [the export](" + LINK + "a{g}).")
+for n, text in enumerate(shapes):
+    g = 200 + n; fresh(g)
+    said = send(NOTES, text.format(g=g))
+    check(f"{g} a hand-off names the agent: {text!r}", f"(named {NOTES} in a{g}'s needs" in said and "not handed over" not in said and needs(g) == [BBUILD, NOTES], (said, needs(g)))
+looks = ("do not take a{g}", "Do not build a{g}.", "Please don't fix a{g}.", "Build a{g} passed earlier and nothing is asked.", "The job for a{g} is done.", "I cannot build a{g} here.",
+         "a{g} is not yours.", "No new job for you: a{g} went elsewhere.", "See [the export](" + LINK + "a{g}) for the numbers.")
+for n, text in enumerate(looks):
+    g = 240 + n; fresh(g)
+    said = send(NOTES, text.format(g=g))
+    check(f"{g} no hand-off, and the reply says so: {text!r}", said == f'\n(mentioned, not handed over: a{g}; to hand one over, write "a{g} is yours")' and needs(g) == [BBUILD], (said, needs(g)))
+
+MISS = '(mentioned, not handed over: a260; to hand one over, write "a260 is yours")'
+fresh(260); fresh(261); fresh(262, needs=[NOTES]); item(263, status="completed", needs=[BBUILD])
+check("260 backticked and quoted ids: no line", send(NOTES, 'Does `a260` need the export? The log says "a261".') == "")
+said = send(NOTES, "a261 is yours. It builds on a260.")
+check("261 something named, another mentioned: the naming line alone", "named" in said and "not handed over" not in said and needs(261) == [BBUILD, NOTES] and needs(260) == [BBUILD], said)
+check("262 an item that already names the agent, and a closed one: no line", send(NOTES, "Does a262 build on a263?") == "")
+check("263 a front agent is never named: no line", send(MAIN, "Does a260 need the export?", NOTES) == "")
+_cfg.CFG.setdefault("pilot", {})["never_named"] = [NOTES]
+check("264 an agent listed in [pilot] never_named: no line", send(NOTES, "Does a260 need the export?") == "")
+_cfg.CFG["pilot"]["never_named"] = []
+out = _messaging._message(NOTES, "Does a260 need the export?", MAIN)
+check("265 the message tool's reply carries the line", "delivered" in out and "\n" + MISS in out and needs(260) == [BBUILD], out)
+out = _messaging._message(NOTES, "a260 is merged, FYI", MAIN)
+check("266 a note that only informs: no line", "not handed over" not in out, out)
+st, res = _rt_client._client_post("testbox", "handover", {"to": NOTES, "text": "Does a260 need the export?", "sender": MAIN})
+check("267 the SendMessage route returns the line", st == 200 and res["result"] == MISS, (st, res))
+_post = client.post
+client.post = lambda what, body, **kw: _rt_client._client_post("testbox", what, body)
+heard, _stdin = io.StringIO(), sys.stdin
+sys.stdin = io.StringIO(json.dumps({"tool_name": "SendMessage", "session_id": S["main"], "tool_input": {"to": NOTES, "message": "Does a260 need the export?"}}))
+try:
+    with contextlib.redirect_stdout(heard): p.cmd_touch()
+finally:
+    sys.stdin, client.post = _stdin, _post
+check("268 the SendMessage hook gives the sender the line", "[stackshot] " + MISS in (json.loads(heard.getvalue() or "{}").get("hookSpecificOutput") or {}).get("additionalContext", ""), heard.getvalue())
+
+# ---- 9f. the reply offers "<id> is yours" only where those words would name the agent
+item(270, needs=["decision"], mover=HIM, ask="Which one?")
+fresh(271)
+check("270 an item that waits on a decision: no line", send(NOTES, "Does a270 need the export?") == "")
+check("271 an item another mover holds: no line", send(GBUILD, "Does a271 need the export?") == "")
+item(272, needs=[])
+said = send(GBUILD, "Do a270, a271 and a272 share it?")
+check("272 only the items the wording would hand over are listed", said == '\n(mentioned, not handed over: a272; to hand one over, write "a272 is yours")', said)
+
+# ---- 9g. a long text built to make the hand-over patterns backtrack is read in linear time, and the SendMessage route reads no more than the hook sends
+fresh(280)
+for name, text in (("list markers", "- " * 20000 + "a280"), ("ids on one line", "see a280 " * 5000), ("sentence marks", ". " * 20000 + "a280 " * 2000),
+                   ("spaces after an id", "a280" + " " * 40000 + "x"), ("asterisks and spaces", "please ** " * 4000 + "a280")):
+    began = time.monotonic()
+    _agent_names._handed_refs(text)
+    took = time.monotonic() - began
+    check(f"280 a long text ({name}) is scanned quickly", took < 3.0, took)
+began = time.monotonic()
+st, res = _rt_client._client_post("testbox", "handover", {"to": NOTES, "text": "x " * 3000 + "\na280 is yours", "sender": MAIN})
+check("281 the SendMessage route reads the first 4000 characters only", st == 200 and res["result"] == "" and needs(280) == [BBUILD] and time.monotonic() - began < 3.0, (st, res, needs(280)))
+
+# ---- 9h. a cut at the limit never leaves part of an id, which would read as another item's
+def cut_at(tail):      # a text whose first 4000 characters end with `tail`
+    return ("x " * 2000)[:4000 - len(tail)] + tail
+fresh(283)
+long = cut_at("\nplease take a283") + "0 when you can"
+for n, how, text in ((282, "longer than the limit", long), (283, "cut by an older hook", long[:4000])):
+    st, res = _rt_client._client_post("testbox", "handover", {"to": NOTES, "text": text, "sender": MAIN})
+    check(f"{n} the SendMessage route, a text {how}: the half of an id at the cut names nothing", st == 200 and res["result"] == "" and needs(283) == [BBUILD], (st, res, needs(283)))
+sent = []
+client.post = lambda what, body, **kw: (sent.append(body["text"]), (200, {"result": ""}))[1]
+try:
+    p.handover({"session_id": S["main"], "tool_input": {"to": NOTES, "message": long}})
+finally:
+    client.post = _post
+check("284 the SendMessage hook sends no half of an id", len(sent) == 1 and len(sent[0]) <= 4000 and "a283" not in sent[0] and sent[0].endswith("please take "), sent and sent[0][-30:])
+fresh(285)
+st, res = _rt_client._client_post("testbox", "handover", {"to": NOTES, "text": cut_at("\nplease take a285, the export") + " and more", "sender": MAIN})
+check("285 a whole id before the cut is still named", st == 200 and needs(285) == [BBUILD, NOTES], (st, res, needs(285)))
 
 # ---- 10. the tool text and the notes say it
 check("90 the message tool's text says the naming can be declined for a second mover and what to do then", "second mover" in _wt_message._message_desc() and "update(mover=<agent>)" in _wt_message._message_desc(), _wt_message._message_desc()[:300])

@@ -90,7 +90,7 @@ from stackshot.core import store as _cstore   # is_test: a test item counts towa
 from stackshot.core import config as _cfg   # stackshot.toml through the repo checkout: the same paths on every machine (stdlib tomllib)
 from stackshot.core import board_fields as _bf   # the board's front_agent: the front listed where the project's map omits it
 from stackshot.core import board_names as _bn   # the grammar of a board's name
-from stackshot.core.lines import newline_lines
+from stackshot.core.lines import cut_message, newline_lines
 from stackshot.projects import project_registry as _pr   # the project record's entries, laid over the registry's page lines (stdlib only)
 from stackshot.projects import keeper as _kp   # the keeper as a mark on one agent: the page's `keeper:` line, the record's flag, the derived keeper
 from stackshot.model import item_project as _iproj   # an item's project by its permanent id: the page key read through the id
@@ -1095,7 +1095,7 @@ def other_write(payload, inbound=None):
     return False
 
 # ---------- a handover by SendMessage ----------
-# A message to a background agent that names an item is a handover the server records: it names that agent in the item's needs (unless
+# A message to a background agent that hands it an item is a handover the server records: it names that agent in the item's needs (unless
 # that would leave the item with a second mover: then it names nobody and says so), as its own message tool does (service/agent_names.py `_name_on_handover`). On a box whose PostToolUse hook watches SendMessage (the touch matcher), the
 # hook reports the recipient, the text and the sending session through the client API with the machine's token (POST
 # /client/handover); the server decides who is a background agent and which items are named, so this side only skips a text that
@@ -1113,7 +1113,7 @@ def handover(payload):
     sid = sid_of(payload)
     try:
         from stackshot.fleet import client as _client
-        status, d = _client.post("handover", {"to": to, "text": text[:4000], "sender": session_name(sid) or sid}, timeout=6.0)
+        status, d = _client.post("handover", {"to": to, "text": cut_message(text), "sender": session_name(sid) or sid}, timeout=6.0)
     except Exception: return ""
     line = str(d.get("result") or "").strip() if status == 200 and isinstance(d, dict) else ""
     return f"[stackshot] {line}" if line else ""
