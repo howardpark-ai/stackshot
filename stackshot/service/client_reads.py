@@ -59,7 +59,6 @@ from stackshot.service import ask_named as _ask_named
 from stackshot.service import client_words as _words
 from stackshot.service import consent_list as _consent_list
 from stackshot.service import contacts as _contacts
-from stackshot.service import jobs as _jobs
 from stackshot.service import foryou as _fy
 from stackshot.service import gates as _gates
 from stackshot.service import item_read as _item_read
@@ -131,8 +130,6 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
         return _client_projects_record()
     if what == "project-fields":        # `projects fields` for a box whose server is elsewhere (client.py get project-fields)
         return _client_project_fields(params)
-    if what == "jobs":          # the jobs record (client.py get jobs, and what get job-drift holds the installed timers against)
-        return _jobs.listing(params)
     if what == "agent-listed":          # `pages.py agent-listed` for a box whose server is elsewhere (client.py get agent-listed)
         return _client_agent_listed(params)
     if what == "state-files":           # the files a box that does not run the server reads from its own state folder; the puller of such a box keeps copies (puller 12, [client] mirror_server_state)

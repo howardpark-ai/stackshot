@@ -3,13 +3,13 @@ Only a THROWAWAY Postgres cluster: initdb in a scratch folder, a unix socket in 
 installed or started: the timers are files in a scratch folder.
 
 Covers: below 0009 both routes answer 503 with the command to run; the table's own constraints for each class and for a repeating job; the writer's rules (what a new job needs, the board, author, member,
-runs_as and sign-in rules, a later put changing only what it names, a change of class, archive); one job on two machines (its rows, a switch, a detach, a remove that takes both); a member who left and an agent
+runs_as and sign-in rules, a later put changing only what it names, a change of class, archive); one job on two machines (its rows, a switch, a detach, a remove that takes both); the names a job may have; a renamed member and a member who is gone; which jobs each token reads; a member who left and an agent
 that moved are reported by a read; a member or agent rewrite is not stopped by a job; the client's verbs through the server's two dispatchers; the installed timers read from disk (package, snap and template
 timers left out, a drop-in applied, a link to nothing kept) and each kind of drift with its exit code.
 
     tests/run-suite registry_jobs   -> exit 0 / 1
 Skipped, with the reason printed, where there are no Postgres server binaries (initdb, pg_ctl) or the suite runs as root (Postgres refuses to run as root)."""
-import contextlib, getpass, glob, io, json, os, pathlib, re, shutil, socket, subprocess, sys
+import asyncio, contextlib, getpass, glob, io, json, os, pathlib, re, shutil, socket, subprocess, sys, types
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
 import _scratch, _instance
@@ -56,7 +56,7 @@ os.environ.update(STACKSHOT_CONFIG=str(CONFIG), STACKSHOT_AUTH="off", STACKSHOT_
 os.environ["HOME"] = str(T / "home")
 
 from stackshot.fleet import client, job_drift
-from stackshot.service import client_reads, jobs as svc
+from stackshot.service import jobs as svc
 from stackshot.web.routes import client_api
 
 def provision(*extra):
@@ -78,15 +78,17 @@ def tokens(**more):
                                         "cy": {"member": "Cy"}, "bare": {}, "ops-only": {"operations": True}, "stranger": {"member": "dee"}, **more}))
 tokens()
 def post(token="box", /, **body): return svc.post(token, body)
-def listed(machine=""):
-    status, _, text = svc.listing({"machine": machine})
+def listed(machine="", token="box"):
+    status, _, text = svc.listing({"machine": machine}, token)
     return status, (json.loads(text)["jobs"] if status == 200 else text)
 
 # the client's two server calls, answered by the server's own dispatchers in this process
 def via_post(what, body, timeout=20.0, raw=None): return client_api._client_post("box", what, body)
 def via_get(what, key="", timeout=10.0, **extra):
-    status, _, text = client_reads._client_get(what, {**({"key": key} if key else {}), **extra})
-    return status, text
+    return read(what, "box", {**({"key": key} if key else {}), **extra})
+def read(what, token, params):      # the route's own read, under the token's name
+    resp = asyncio.run(client_api._client_api_read(types.SimpleNamespace(query_params=params), token, what))
+    return resp.status_code, resp.body.decode()
 
 def cli(*argv):
     out, err = io.StringIO(), io.StringIO()
@@ -234,6 +236,63 @@ try:
     check("a remove with a machine takes that row, and never the last", (status, d) == (200, {"removed": True}) and status2 == 400 and "only machine" in d2["error"], (d, d2))
     post("bo", action="put", name="nightly", machine="second", here=HERE)
 
+    # an empty machine name is never "every machine", and nothing is switched off where the job is not
+    status, d = post("bo", action="remove", name="nightly", machine="")
+    status2, d2 = post("bo", action="put", name="nightly", machine="", here=HERE)
+    check("an empty machine is refused, for a remove and for a put", status == 400 and status2 == 400 and "machine" in d["error"] and "machine" in d2["error"], (d, d2))
+    status, d = post("bo", action="put", name="nightly", machine="third", enabled=False, here=HERE)
+    check("switching off a machine the job is not on is refused", status == 400 and "not on third" in d["error"], (status, d))
+    check("and neither wrote a thing", sql("SELECT machine FROM job_machines ORDER BY machine") == [("box",), ("second",)])
+
+    # a job's name is a unit file's name
+    for bad in ("../nightly", "a/b", "-x", "a..b", ".hidden", "a b"):
+        status, d = post("bo", action="put", **{**mine, "name": bad})
+        status2, d2 = post("bo", action="remove", name=bad)
+        check(f"the name {bad!r} is refused", status == 400 and status2 == 400 and "unit file" in d["error"], (d, d2))
+    status, d = post("bo", action="put", **{**mine, "name": "backup@nas.daily:x_1"})
+    check("a unit file's name with `@`, `.` and `:` is taken", status == 200, (status, d))
+    post("bo", action="remove", name="backup@nas.daily:x_1")
+
+    # a renamed member is the same member; the operations mark removes any job
+    post("bo", action="put", **{**mine, "name": "renamed"})
+    post("bo", action="put", **{**mine, "name": "renamed-too"})
+    sql("UPDATE members SET name = 'Robert' WHERE name = 'Bo'")
+    sql("INSERT INTO member_aliases (member_id, alias, ord) SELECT id, 'Bo', 1 FROM members WHERE name = 'Robert'")
+    status, d = post("bo", action="put", name="renamed", description="after the rename")
+    check("a renamed member still changes their job, which takes the new name", status == 200 and d["job"]["member"] == "Robert", (status, d))
+    status, d = post("bo", action="remove", name="renamed-too")
+    check("a renamed member still removes their job", (status, d) == (200, {"removed": True}), (status, d))
+    post("bo", action="remove", name="renamed")
+    sql("DELETE FROM member_aliases WHERE alias = 'Bo'")
+    sql("UPDATE members SET name = 'Bo' WHERE name = 'Robert'")
+    sql("INSERT INTO members (name, ord) VALUES ('Dee', 3)")
+    sql("INSERT INTO member_boards (member_id, board, ord, kind, role) SELECT id, 'team', 0, 'shared', 'member' FROM members WHERE name = 'Dee'")
+    post("stranger", action="put", **{**mine, "name": "orphan"})
+    sql("DELETE FROM member_boards WHERE member_id = (SELECT id FROM members WHERE name = 'Dee')")
+    sql("DELETE FROM members WHERE name = 'Dee'")
+    status, d = post("ann", action="remove", name="orphan")
+    check("a member token does not remove a job whose member is gone", status == 400 and "another member's" in d["error"], (status, d))
+    status, d = post(action="remove", name="orphan")
+    check("the operations mark removes a job whose member is gone", (status, d) == (200, {"removed": True}), (status, d))
+    post("bo", action="put", **{**mine, "name": "squat"})
+    status, d = post(action="remove", name="squat")
+    check("the operations mark removes another member's job", (status, d) == (200, {"removed": True}), (status, d))
+
+    # which jobs a token reads
+    post("ann", action="put", **{**mine, "name": "private", "board": "ann", "runs_as": "ann-helper", "args": "--mine"})
+    post(action="put", **{**mine, "name": "duty", "class": "operations"})
+    post(action="put", name="srv", **{"class": "server"}, trigger="on-demand", description="a server job", here=HERE)
+    for token, want in (("box", ["duty", "nightly", "private", "srv"]), ("bo-ops", ["duty", "nightly", "private", "srv"]), ("ann", ["duty", "nightly", "private"]), ("bo", ["duty", "nightly"]), ("cy", [])):
+        status, rows = listed(token=token)
+        check(f"the {token} token reads {want}", status == 200 and [r["name"] for r in rows] == want, (status, rows))
+    for token in ("bare", "ops-only", "gone"):
+        status, text = listed(token=token)
+        check(f"the {token} token reads nothing", status == 400 and "no member's" in text, (status, text))
+    status, text = read("jobs", "bo", {"machine": "box", "member": "ann", "operations": "1"})
+    check("the route reads by the token, never by the request's words", status == 200 and [r["name"] for r in json.loads(text)["jobs"]] == ["duty", "nightly"], (status, text))
+    for name in ("private", "duty", "srv"):
+        post(action="remove", name=name)
+
     # class, board and archive
     status, d = post("bo", action="put", name="nightly", board="ann", runs_as="ann-helper")
     check("a move to a board the member is not on is refused, and the member stays", status == 400 and "no member of the board" in d["error"] and sql("SELECT member, board FROM jobs WHERE name = 'nightly'") == [("Bo", "team")], (status, d))
@@ -297,11 +356,14 @@ try:
         check(f"post job with {what} is a usage error", rc == 1 and "usage:" in err, (rc, out, err))
     rc, out, err = cli("post", "job", "put", "x", "--job-board", "team")
     check("a refusal is exit 1 with the reason", rc == 1 and "a new job needs" in err, (rc, out, err))
+    cli("post", "job", "put", "nightly", "--machine", "second")
     cli("post", "job", "put", "nightly", "--machine", "second", "--enabled", "no", "--switched-by", "team-builder")
     rc, out, err = cli("get", "jobs")
     check("get jobs lists this host's rows", rc == 0 and len(out.splitlines()) == 2 and f"{host}\t{me}\tnightly\tuser\trepeating\tteam\tAnn\tteam-builder" in out and f"{host}\troot\tsys\tserver\trepeating\t-\t-\t-" in out, (rc, out, err))
     rc, out, err = cli("get", "jobs", "--all")
     check("get jobs --all has a line for each machine of a job", rc == 0 and len(out.splitlines()) == 3 and f"second\t{me}\tnightly" in out and "\tdisabled\t" in out, (rc, out, err))
+    rc, out, err = cli("post", "job", "remove", "nightly", "--machine", "")
+    check("post job remove with an empty --machine is refused, and the job stays", rc == 1 and "--machine is empty" in err and sql("SELECT count(*) FROM job_machines WHERE job = 'nightly'") == [(2,)], (rc, out, err))
     rc, out, err = cli("post", "job", "remove", "nightly", "--machine", "second")
     check("post job remove --machine takes that row", rc == 0 and out.strip() == "removed nightly from second", (rc, out, err))
     rc, out, err = cli("get", "jobs", "--machine", "second")

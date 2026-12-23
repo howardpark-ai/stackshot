@@ -1836,6 +1836,7 @@ def job(argv: list[str], timeout: float = 20.0) -> int:
     for i in range(0, len(flags), 2):
         flag, value = flags[i], flags[i + 1] if i + 1 < len(flags) else None
         if value is None or (verb == "remove" and flag != "--machine"): print(JOB_USAGE, file=sys.stderr); return 1
+        if flag == "--machine" and not value.strip(): print("stackshot: --machine is empty; name a machine, or leave the flag out", file=sys.stderr); return 1
         if flag in ("--machine", "--account"): body[flag[2:]] = value
         elif flag == "--scope": scope = value
         elif flag in JOB_LIST_FLAGS: body.setdefault(JOB_LIST_FLAGS[flag], []).append(value)

@@ -726,6 +726,10 @@ async def _client_api_read(request: Request, machine: str, what: str):
         if status != 200:
             return PlainTextResponse(str(out), status_code=status, headers={"Cache-Control": "no-store"})
         return JSONResponse(out, headers={"Cache-Control": "no-store"})
+    if what == "jobs":     # the jobs record (client.py get jobs and get job-drift); which jobs, by the token's member (registry/jobs.py)
+        from starlette.concurrency import run_in_threadpool
+        status, ctype, body = await run_in_threadpool(_jobs_svc.listing, dict(request.query_params), machine)
+        return PlainTextResponse(body, status_code=status, media_type=ctype, headers={"Cache-Control": "no-store"})
     if what == "whoami":
         return JSONResponse({"machine": machine}, headers={"Cache-Control": "no-store"})
     if what == "config":
@@ -747,7 +751,7 @@ async def _client_api_read(request: Request, machine: str, what: str):
             return JSONResponse(await run_in_threadpool(_project_activity.payload), headers={"Cache-Control": "no-store"})
         except _project_activity.Unreadable as e:   # a record it needs cannot be read: an error with the reason, never a smaller answer
             return PlainTextResponse(str(e), status_code=503, headers={"Cache-Control": "no-store"})
-    if what in ("items", "involved", "open-records", "inbox-holds", "inbox-waiting", "your-move", "page-ts", "asks-named", "requests", "consents", "project-fields", "agent-listed", "jobs"):   # a scan of the board, a read of the hold files, a walk of the inbox, a render of the board and a page's time (git, and a few seconds' wait for a fetch): off the event loop, so the pages keep answering while it runs
+    if what in ("items", "involved", "open-records", "inbox-holds", "inbox-waiting", "your-move", "page-ts", "asks-named", "requests", "consents", "project-fields", "agent-listed"):   # a scan of the board, a read of the hold files, a walk of the inbox, a render of the board and a page's time (git, and a few seconds' wait for a fetch): off the event loop, so the pages keep answering while it runs
         from starlette.concurrency import run_in_threadpool
         status, ctype, body = await run_in_threadpool(_client_get, what, dict(request.query_params))
     else:

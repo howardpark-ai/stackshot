@@ -1,14 +1,16 @@
 """jobs.py: the rows of the registry's `jobs` and `job_machines` tables (migration 0009): the record of every scheduled job and the rules a write of it keeps.
 
     put(conn, name, given, member, operations)          create the job, or change it (a field not given is kept), and its row on one machine -> (job, created, notes); Refused says why nothing was written
-    remove(conn, name, machine, member, operations)     delete the job and every machine's row, or with `machine` that machine's row alone -> whether there was one
-    rows(conn, machine="")          the jobs, each with its machines and what no longer holds: member_now, member_left, runs_as_gone
+    remove(conn, name, machine, member, operations)     delete the job and every machine's row, or with `machine` (None: not named) that machine's row alone -> whether there was one
+    rows(conn, machine, member, operations)             the jobs the token may read, each with its machines and what no longer holds: member_now, member_left, runs_as_gone
     has_table(conn)
 
 The rules: a job has a class. `user`: a board, a member of it and an agent of it to run as. `operations`: a board, no member,
 and an agent of it if one is named. `server`: none of the three. The author is the member who created the job and never changes. A `repeating` job has a schedule. A new job is on a machine.
 Who writes: `member` and `operations` are the server's record of the caller's token, never the request's. A token with no member writes nothing. A user job is written by its member's token alone, and its member
-never changes. An operations or server job is written by an operations token alone. No write moves a job into or out of class user. A new job's author, and a new user job's member, are the token's member.
+never changes. An operations or server job is written by an operations token alone. No write moves a job into or out of class user. A new job's author, and a new user job's member, are the token's member. An operations token also removes any job.
+A stored member name is resolved (a renamed member's old name is kept as an alias) before it is compared.
+Who reads: an operations token every job; another member's token that member's user jobs and the jobs of the boards the member is on; a token with no member none.
 member, runs_as and switched_by are stored as names and checked when a write sets them (member and runs_as also when it moves the job to another board or class); a read reports a member or an agent that has
 stopped holding and names the board's owner in place of a member who left (`member_now`). `sign_ins` holds names of sign-ins, never a value."""
 from __future__ import annotations
@@ -29,6 +31,7 @@ TIMER_KEYS = ("OnCalendar", "OnBootSec", "OnStartupSec", "OnActiveSec", "OnUnitA
 MACHINE = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 ACCOUNT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}")
 SIGN_IN = re.compile(r"[a-z0-9][a-z0-9_.-]{0,47}")
+NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:@-]*")     # safe as a unit file name: no `/`, no leading `-` or `.`; `..` is refused beside it
 NAME_MAX, TEXT_MAX, LIST_MAX = 120, 1000, 20
 _COLUMNS = ("name", *FIELDS, "created", "updated", "archived")
 _PLACE = ("machine", "account", "enabled", "switched_by", "switched_at")
@@ -65,6 +68,8 @@ def name_of(value: Any) -> str:
     name = _line("name", value, NAME_MAX)
     if not name:
         raise Refused("name is the job's timer name without `.timer`")
+    if not NAME.fullmatch(name) or ".." in name:
+        raise Refused("name is a unit file's name: letters, digits, `_`, `.`, `:`, `@` and `-`, no `..`, and it starts with a letter, a digit or `_`")
     return name
 
 
@@ -132,10 +137,10 @@ def _caller(conn, member: str) -> str:
     return own
 
 
-def _may(old: dict[str, Any] | None, cls: str, own: str, operations: bool) -> None:
+def _may(conn, old: dict[str, Any] | None, cls: str, own: str, operations: bool) -> None:
     """Whether the member `own` may leave the job `old` (None: a new one) with class `cls`. Judged on the stored record and the normalized one, never on the request's words."""
-    if old is not None and old["class"] == "user" and old["member"].lower() != own.lower():
-        raise Refused(f"the job is another member's: only {old['member']}'s token writes it")
+    if old is not None and old["class"] == "user" and _member_name(conn, old["member"]) != own:
+        raise Refused(f"the job is another member's: only {old['member']}'s token writes it (an operations token may remove it)")
     if (cls != "user" or old is not None and old["class"] != "user") and not operations:
         raise Refused("an operations or server job is written by an operations token alone (`client.py mint <name> --member <member> --operations`)")
     if old is not None and (old["class"] == "user") != (cls == "user"):
@@ -231,11 +236,13 @@ def _place(conn, name: str, new_job: bool, given: dict[str, Any], own: str, note
     if not new_job and all(given.get(k) is None for k in ("machine", "account", "enabled", "switched_by")):
         return False
     here = given.get("here") if isinstance(given.get("here"), dict) else {}
-    named = given.get("machine") or here.get("machine")
+    named = given["machine"] if given.get("machine") is not None else here.get("machine")     # an empty name is refused, never read as this machine
     if not named:
         raise Refused("a new job needs a machine" if new_job else "name the machine")
     machine = machine_of(named)
     row = conn.execute("SELECT account, enabled, switched_by FROM job_machines WHERE job = %s AND machine = %s", (name, machine)).fetchone()
+    if row is None and not new_job and enabled is False:
+        raise Refused(f"the job is not on {machine}, so there is nothing to switch off there")
     account = given.get("account") if given.get("account") is not None else row[0] if row else here.get("account")
     if not account:
         raise Refused(f"the job needs an account on {machine}")
@@ -276,8 +283,10 @@ def put(conn, name: Any, given: dict[str, Any], member: str = "", operations: bo
     notes: list[str] = []
     archived = _flag("archived", given.get("archived"))
     new = _fields(conn, old, given, own, notes)
-    _may(old, new["class"], own, operations)
-    if old is None and new["author"] != own or new["class"] == "user" and new["member"].lower() != own.lower():
+    _may(conn, old, new["class"], own, operations)
+    if new["class"] == "user":
+        new["member"] = _member_name(conn, new["member"]) or new["member"]     # the same person under a new name is no member change
+    if old is None and new["author"] != own or new["class"] == "user" and new["member"] != own:
         raise Refused(f"the member and a new job's author are the token's member {own}, never another's")
     if old is None:
         columns = ("name", *FIELDS)
@@ -294,13 +303,13 @@ def put(conn, name: Any, given: dict[str, Any], member: str = "", operations: bo
     return {**_shown(_job(conn, name)), "machines": _machines(conn, name).get(name, [])}, old is None, notes
 
 
-def remove(conn, name: Any, machine: Any = "", member: str = "", operations: bool = False) -> bool:
+def remove(conn, name: Any, machine: Any = None, member: str = "", operations: bool = False) -> bool:
     name = name_of(name)
     own = _caller(conn, member)
     old = _job(conn, name)
-    if old is not None:
-        _may(old, old["class"], own, operations)
-    if not machine:
+    if old is not None and not operations:     # the operations mark removes any job: one whose member is gone, one that sits on a name another job needs
+        _may(conn, old, old["class"], own, operations)
+    if machine is None:
         return conn.execute("DELETE FROM jobs WHERE name = %s", (name,)).rowcount > 0
     machine = machine_of(machine)
     on = [m["machine"] for m in _machines(conn, name).get(name, [])]
@@ -309,8 +318,12 @@ def remove(conn, name: Any, machine: Any = "", member: str = "", operations: boo
     return conn.execute("DELETE FROM job_machines WHERE job = %s AND machine = %s", (name, machine)).rowcount > 0
 
 
-def rows(conn, machine: str = "") -> list[dict[str, Any]]:
-    """The jobs in name order; with `machine` those on it, each with that machine's row alone."""
+def rows(conn, machine: str = "", member: str = "", operations: bool = False) -> list[dict[str, Any]]:
+    """The jobs the token may read, in name order; with `machine` those on it, each with that machine's row alone."""
+    own = _member_name(conn, member) if member else ""
+    if not own:
+        raise Refused("this token is no member's, so it reads no job: on the server box mint it with `client.py mint <name> --member <member>`")
+    on = {b for (b,) in conn.execute("SELECT mb.board FROM member_boards mb JOIN members m ON m.id = mb.member_id WHERE m.name = %s", (own,)).fetchall()}
     machine = machine.lower()
     places = _machines(conn, machine=machine)
     boards: dict[str, tuple[dict[str, str], str]] = {}
@@ -319,6 +332,8 @@ def rows(conn, machine: str = "") -> list[dict[str, Any]]:
     for values in conn.execute(f"SELECT {', '.join(_COLUMNS)} FROM jobs ORDER BY name").fetchall():
         r = _shown(dict(zip(_COLUMNS, values)))
         if machine and r["name"] not in places:
+            continue
+        if not (operations or r["board"] in on or r["member"] is not None and _member_name(conn, r["member"]) == own):
             continue
         if r["board"] is not None and r["board"] not in boards:
             boards[r["board"]] = _members(conn, r["board"])

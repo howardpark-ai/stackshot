@@ -19,7 +19,7 @@ NO_TABLE = "the registry database has no jobs table yet: run tools/registry_prov
 
 
 def _rights(machine: str) -> tuple[str, bool]:
-    """(the member, may write operations jobs) of the token whose name is `machine`; ("", False) when its record says neither."""
+    """(the member, holds the operations mark) of the token whose name is `machine`; ("", False) when its record says neither."""
     try:
         d = json.loads(Path(_CLIENTS).read_text(encoding="utf-8"))[machine]
         member = d.get("member")
@@ -52,7 +52,8 @@ def post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         return 503, {"error": f"the jobs record could not be written ({type(e).__name__})"}
 
 
-def listing(params: dict[str, str]) -> tuple[int, str, str]:
+def listing(params: dict[str, str], machine: str) -> tuple[int, str, str]:
+    """`machine` is the name the caller's token proves; params["machine"] only narrows what that token reads."""
     s = _connect.settings()
     if s is None:
         return 503, "text/plain", NO_DATABASE
@@ -60,7 +61,9 @@ def listing(params: dict[str, str]) -> tuple[int, str, str]:
         with _connect.connect(s) as conn:
             if not _jobs.has_table(conn):
                 return 503, "text/plain", NO_TABLE
-            rows = _jobs.rows(conn, str(params.get("machine") or "").strip())
+            rows = _jobs.rows(conn, str(params.get("machine") or "").strip(), *_rights(machine))
+    except _jobs.Refused as e:
+        return 400, "text/plain", str(e)
     except Exception as e:      # noqa: BLE001
         return 503, "text/plain", f"the jobs record could not be read ({type(e).__name__})"
     return 200, "application/json", json.dumps({"jobs": rows, "read": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}, ensure_ascii=False)
