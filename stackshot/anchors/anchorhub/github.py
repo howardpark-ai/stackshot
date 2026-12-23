@@ -376,7 +376,7 @@ def run(hub: Hub):
     REASON = {"author": "on your thread", "comment": "new comment", "mention": "mentioned you", "team_mention": "mentioned your team",
               "review_requested": "review requested", "state_change": "state changed", "ci_activity": "CI", "assign": "assigned to you",
               "subscribed": "update", "manual": "update", "security_alert": "security alert", "invitation": "invitation"}
-    def thread_news(repo, n, is_pr, since):
+    def thread_news(repo, n, is_pr, since, foreign):
         """What happened on an issue/PR since `since`, from other people: comments, reviews, review comments, and a merge or
         close by anyone. The owner's own pushes, force-pushes, edits and labels are not news (a push to a pull request is not reported as "on your thread" twice). → (text, who, link, etype, board ids the body of a merged pull request names, the kinds whose author_association is the repository's own side, the newest created_at / submitted_at among the items that side wrote or "") or None; etype names each kind of news (core.GH_TYPES),
         joined with "+", for the hub's decision by type (the turn rule's third build)."""
@@ -411,7 +411,7 @@ def run(hub: Hub):
         # earlier comment by the owner's side at the stranger's time. A merge keeps the thread's time (the merge is no comment's).
         own_stamps = [(x.get(k), _ts(x.get(k))) for xs, k in ((cs, "created_at"), (rv, "submitted_at"), (rc, "created_at")) for x in xs if _events.trusted_association(x.get("author_association")) and _ts(x.get(k))]
         vstamp = "" if "pr_merged" in types or not own_stamps else max(own_stamps, key=lambda t: t[1])[0]
-        return "; ".join(news), ", ".join(who[:3]) or "someone", link, "+".join(types), (_merges.refs(i.get("body")) if "pr_merged" in types else []), "+".join(vouched), vstamp      # the board ids the merged pull request's body names: the issue read above already holds the body
+        return "; ".join(news), ", ".join(who[:3]) or "someone", link, "+".join(types), (_merges.refs(i.get("body"), foreign) if "pr_merged" in types else []), "+".join(vouched), vstamp      # the board ids the merged pull request's body names: the issue read above already holds the body
     def notifications(a_id):
         """A repo root (anchoring a repo as a whole: whatever activity the owner's GitHub account gets notified
         of): the repo's notification threads of the owner's account (all=true, read-only), relying on GitHub's own subscription
@@ -445,7 +445,7 @@ def run(hub: Hub):
             if typ == "Release" and cid(f"github:{repo}@releases") in bound: continue
             body_refs, vouched, vstamp = [], "", ""
             if m:
-                try: got = thread_news(repo, m.group(1), typ == "PullRequest", prev)
+                try: got = thread_news(repo, m.group(1), typ == "PullRequest", prev, hub.other_boards_only(a_id))
                 except Exception as e:
                     log.warning("github %s #%s: %s", a_id, m.group(1), str(e)[:100])
                     if prev is None: seen.pop(x["id"], None)          # the thread was not looked at: it is new again next pass, not lost
@@ -714,7 +714,7 @@ def run(hub: Hub):
                 who = (i.get("closed_by") or {}).get("login") or "someone"
                 verb = "merged" if (i.get("pull_request") or {}).get("merged_at") else i["state"]
                 etype = ("pr_" if i.get("pull_request") else "issue_") + {"merged": "merged", "closed": "closed"}.get(verb, "reopened")
-                hub.event(a_id, {"title": title, "who": who, "text": f"{verb} it", "url": i["html_url"], "ts": i["updated_at"], "etype": etype, "repo_id": rid(repo), **({"meta": {"refs": _merges.refs(i.get("body"))}} if verb == "merged" else {}), **pr_meta(ci_st.get(a_id))}, kind="github-state")
+                hub.event(a_id, {"title": title, "who": who, "text": f"{verb} it", "url": i["html_url"], "ts": i["updated_at"], "etype": etype, "repo_id": rid(repo), **({"meta": {"refs": _merges.refs(i.get("body"), hub.other_boards_only(a_id))}} if verb == "merged" else {}), **pr_meta(ci_st.get(a_id))}, kind="github-state")
             state[a_id] = snap(i)
         except Exception as e:
             log.warning("github %s: %s", a_id, str(e)[:120])
