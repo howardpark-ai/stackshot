@@ -57,6 +57,7 @@ def refused_nw(name, i, f, *want):
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.model import draft as D; from stackshot.github import ghsync; from stackshot.web import home; from stackshot.model import model
 from stackshot.service import answer as answer_svc
+from stackshot.model import canvas_field as _cfield
 from stackshot.web.tools import get as _get_tool
 from stackshot.service import update as _update_svc
 from stackshot.core import config as _cfg
@@ -275,6 +276,15 @@ said(g, needs=["decision"], ask=ASK2, options=OPTS, mover="Oliver", then="team-b
 said(g, clear_ask=True)
 said(g, clear_canvas=True)
 check("6 an explicit clear drops the number and the mark", "canvas" not in rd(g)["metadata"] and "canvas_past" not in rd(g)["metadata"], rd(g)["metadata"])
+g = numbered(62, canvas=621)
+block_canvas(621, "Kept strip", g)
+again = dict(needs=["decision"], mover="Oliver", then="team-back", brief="Question: which strip\nRecommendation: one line\nNext: build\nSearched: none found", happened="Asked again")
+said(g, clear_needs=True)
+said(g, **again)
+check("6 clear_needs, then the same question put back: the canvas is current", _cfield.current(rd(g)["metadata"]) == 621 and _ui_canvas.carries(g, ["Approve", "Decline"]), rd(g)["metadata"])
+said(g, clear_needs=True)
+said(g, ask=ASK2, options=OPTS, **again)
+check("6 clear_needs, then a different question: the canvas is the earlier one", _cfield.past(rd(g)["metadata"]) == 621, rd(g)["metadata"])
 ART = "https://claude.ai/code/artifact/0f0e0d0c-1111-2222-3333-444455556666"
 dec(63, canvas=96, needs=["decision"]); upd(63, clear_ask=True)
 (T / "store/a/63.json").write_text(json.dumps(rd(63) | {"description": DESC + f"\n- The mockup: {ART}"}))

@@ -14,6 +14,7 @@ from typing import Any
 
 KEY = "canvas"
 PAST = "canvas_past"      # metadata: True once the question the canvas was written for is gone; the canvas is then the item's record, never the page of a later question
+PAST_OF = "canvas_past_of"   # metadata, beside PAST: the question (ask, options) that was taken off; that same question put back makes the canvas its page again
 WRITTEN = "canvas_set"    # metadata, for one save: this write passed `canvas`, the same number too (`settle` takes it off)
 NONE = ("none", "clear", "-", "0")
 FORM = "canvas=<number of a canvas of this board>, for example canvas=12 (clear_canvas=true removes it)"
@@ -70,18 +71,25 @@ def superseded(meta: dict[str, Any] | None) -> int | None:
     return past(meta) if meta and decides(meta) else None
 
 
+def _question(meta: dict[str, Any]) -> list[Any]:
+    return [meta.get("ask"), meta.get("options")]
+
+
 def settle(meta: dict[str, Any], before: dict[str, Any] | None) -> None:
-    """Keep PAST true to the change from `before` to `meta`, on every save: a write that names a canvas makes it the standing one; taking the ask or the decision off makes a kept canvas the earlier question's."""
+    """Keep PAST true to the change from `before` to `meta`, on every save: a write that names a canvas makes it the standing one; taking the ask or the decision off makes a kept canvas the earlier question's, until the same question is asked again."""
     written = meta.pop(WRITTEN, False)
-    if of(meta) is None:
+    if of(meta) is None or (before is not None and (written or of(before) != of(meta))):
         meta.pop(PAST, None)
+        meta.pop(PAST_OF, None)
+    elif before is None:
         return
-    if before is None:
-        return
-    if written or of(before) != of(meta):
-        meta.pop(PAST, None)
+    elif meta.get(PAST):
+        if decides(meta) and meta.get(PAST_OF) == _question(meta):
+            meta.pop(PAST)
+            meta.pop(PAST_OF)
     elif (before.get("ask") and not meta.get("ask")) or (decides(before) and not decides(meta)):
         meta[PAST] = True
+        meta[PAST_OF] = _question(before)
 
 
 def first_link(text: Any) -> tuple[str, int] | None:
