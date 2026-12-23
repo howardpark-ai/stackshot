@@ -992,6 +992,10 @@ check("words: a time wait whose quote only has such a word is still without a re
 for line in ("home-front: build the Waiting lane", "home-front: implement the waiting state", "home-front: fix the waiting.py bug", "home-front: check whether the test waits for the lock", "home-front: fix the loop that waits for input", "home-front: add a test that waits for the timer", "home-front: make sure it waits for the lock", "home-front: after the refactor make sure the mutex releases on error", "home-front: run the job until the lock releases"):
     check(f"words: {line!r} is no wait", not W_(line)[0], W_(line))
 check("words: wait for, waiting on, waiting for, waiting to hear stay precise", all(W_(l)[0] for l in ("home-front: wait for CI", "home-front: waiting on Robin", "home-front: waiting for the build", "home-front: waiting to hear back", "home-front: waits on Robin")), None)
+check('words: "at once" means immediately, so it is no wait word; a plain once still is',
+      W_("home-front: restart it at once\nhome-front: At once, fix what the last merge broke") == ([], [])
+      and W_("home-front: restart it once")[1] == ["once"] and W_("home-front: restart it once it lands")[0] and W_("home-front: look at the log once it lands")[0],
+      [W_("home-front: restart it at once"), W_("home-front: At once, fix what the last merge broke")])
 check("words: an aside in parentheses is not read by the until-date and once patterns (the cancel line passes)",
       not W_("Oliver: cancel the plan before Wed Jan 14th (a cancellation keeps the service until Jan 20th)")[0] and not W_("home-front: merge it (once it lands the site updates)")[0], None)
 check("words: …but wait for / waiting on / blocked on / on hold stay precise inside parentheses", all(W_(l)[0] for l in ("home-front: ship it (waiting on Robin)", "home-front: ship it (wait for CI)", "home-front: ship it (blocked on board#5)", "home-front: ship it (on hold)")), None)
