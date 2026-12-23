@@ -250,6 +250,7 @@ def main():
         text_b, n = re.subn(r"(?m)^\[pages\].*$", lambda m: f'{m.group(0)}\nmirror_source = "{source}"\nmirror_checkout = "{checkout}"', toml_b); assert n == 1
         cfg_b_p.write_text(text_b, encoding="utf-8")
     page(B, "projects/held", pg("Held", "agents:\n  home-held-main: x\n"))
+    rc, o, e = run("stackshot/projects/pages.py", "registry", cfg=cfg_b); assert rc == 0, (o, e)      # the tool names only pages the registry lists
     before_held = text(B, "projects/held"); rb = recsha(B)
     for where, checkout in (("is the mirror checkout", B / "brain"), ("is inside the mirror checkout", B)):
         mirrored(managed, checkout)
@@ -262,6 +263,11 @@ def main():
              "print(io.put('projects/held', c + 'x', r)[0], io.create('projects/made', '# m')[0], repr(io.add_timeline('projects/held', '2026-12-02', 's', '', 'test')))")
     r = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, env={**os.environ, "STACKSHOT_CONFIG": cfg_b}, cwd=STACK)
     check("the page store itself refuses a put, a create and a timeline line there", r.stdout.startswith("refused refused ") and "mirror_checkout" in r.stdout and text(B, "projects/held") == before_held and not (B / "brain/projects/made.md").exists(), (r.stdout, r.stderr[-300:]))
+    stale = text(B, "projects/beta").replace("status: active", "status: paused"); assert "status: paused" in stale
+    page(B, "projects/beta", stale)
+    mirrored(managed, B / "brain")
+    rc, out, err = run("stackshot/tools/project.py", "mirror", "projects/beta", cfg=cfg_b)
+    check("project.py mirror, whose only write is the page: exit 1 with the reason there, the page untouched", rc == 1 and "mirror_checkout" in err and text(B, "projects/beta") == stale, (rc, out, err[-300:]))
     mirrored("", B / "brain")
     rc, out, err = run(TOOL, "--board", "b", "--apply", "--seed")
     check("with the mirror off (no mirror_source) the folder is written as before", rc == 0 and re.search(r"(?m)^stripped +projects/held ", out) and "agents:" not in text(B, "projects/held"), (rc, out, err[-300:]))

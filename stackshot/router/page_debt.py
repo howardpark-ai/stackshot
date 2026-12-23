@@ -327,13 +327,23 @@ class PlainIO:
     committing and pushing the pages is the instance's own job (its checkout's sync), as it is for the files a session edits by hand.
     A checkout that holds gbrain's ownership marker (`.gbrain-owner.json`) is managed by gbrain, which syncs its files into its database: a
     file edit there makes the page drift from the database and gbrain then refuses its own writes to it. Every write here is refused for such a
-    checkout (a read still works); the instance sets `[pages] flavor = "gbrain"` and `[gbrain] home` so the page is written through gbrain."""
+    checkout (a read still works); the instance sets `[pages] flavor = "gbrain"` and `[gbrain] home` so the page is written through gbrain.
+    A checkout that is, or lies inside, the pages mirror's ([pages] mirror_source and mirror_checkout both set) is refused the same way: each
+    mirror run copies the source over it, so a write there would be gone at the next run."""
 
     OWNED_MSG = "the pages folder is managed by gbrain; write through gbrain"
+    MIRROR_MSG = ('the pages folder is in [pages] mirror_checkout, which each pages-mirror run overwrites from [pages] mirror_source; '
+                  'write through gbrain ([pages] flavor = "gbrain" and [gbrain] home)')
 
-    @classmethod
-    def _owned(cls) -> bool:
-        return (Path(_cfg.path("paths", "brain")) / ".gbrain-owner.json").exists()
+    def cannot_write(self, slug: str = "") -> str:
+        """"" when this store may write a page, else why not (the same answer for every page of the checkout)."""
+        brain = Path(_cfg.path("paths", "brain")).resolve()
+        if (brain / ".gbrain-owner.json").exists():
+            return self.OWNED_MSG
+        source, checkout, _branch = _cfg.pages_mirror()
+        if source and checkout and brain.is_relative_to(Path(checkout).resolve()):
+            return self.MIRROR_MSG
+        return ""
 
     @staticmethod
     def _file(slug: str) -> Path:
@@ -377,8 +387,8 @@ class PlainIO:
 
     def put(self, slug: str, content: str, rev: str) -> tuple[str, str]:
         """→ (state, note) as GbrainIO.put: ok, or refused (the page is gone, changed since `rev`, or cannot be written)."""
-        if self._owned():
-            return "refused", self.OWNED_MSG
+        if why := self.cannot_write(slug):
+            return "refused", why
         try:
             f = self._file(slug)
             now = self._rev(f.read_bytes())
@@ -394,8 +404,8 @@ class PlainIO:
 
     def create(self, slug: str, content: str) -> tuple[str, str]:
         """→ (state, note): ok, exists (a file is already there), or refused (the path is outside the checkout or cannot be written)."""
-        if self._owned():
-            return "refused", self.OWNED_MSG
+        if why := self.cannot_write(slug):
+            return "refused", why
         try:
             f = self._file(slug)
         except ValueError as e:
@@ -411,8 +421,8 @@ class PlainIO:
     def add_timeline(self, slug: str, date: str, summary: str, detail: str, source: str, request_id: str = "") -> str:
         """One dated bullet at the end of the page's timeline (`- **<date>** | <source> — <summary>`; a page with no timeline heading gets
         `## Timeline`). → "" when written, or already there (the same line again is a no-op), else why not. `request_id` is gbrain's (unused here)."""
-        if self._owned():
-            return self.OWNED_MSG
+        if why := self.cannot_write(slug):
+            return why
         line = f"- **{date}** | {source} — {summary}" + (f" ({detail})" if detail else "")
         content, rev = self.get(slug)
         if content is None or not rev:
@@ -458,6 +468,11 @@ class BrainIO:
         if why := _brains.shared_refusal(slug):
             return why
         return self._io(slug).add_timeline(slug, date, summary, detail, source, request_id)
+
+    def cannot_write(self, slug: str) -> str:
+        """"" unless the store that holds `slug` cannot write at all (PlainIO.cannot_write); the gbrain command line answers per call."""
+        check = getattr(self._io(slug), "cannot_write", None)
+        return check(slug) if check else ""
 
     def add_answer_line(self, slug: str, date: str, summary: str, source: str, request_id: str) -> str:
         """The ONE write that passes the `shared` mark: the plain decision line of service/answer_timeline.py (`[answer_timeline] second_brain = true`), a dated timeline line and nothing else (no detail, no put, no create,
