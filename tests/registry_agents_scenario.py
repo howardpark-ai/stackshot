@@ -729,7 +729,11 @@ print(pass_(empty), pass_(empty))
           and sql("SELECT count(*) FROM information_schema.columns WHERE table_name = 'agents' AND column_name = 'side'") == [(0,)], (prov.stdout, prov.stderr[-300:]))
     with admin("registry") as c:
         c.execute("UPDATE agents SET role = NULL, keeper = NULL WHERE name = 'beta-helper'")
+        c.execute("UPDATE registry_state SET schema_version = 9 WHERE id = 1")      # as if a higher-numbered migration had applied first
     prov = provision("--through", "8")
+    check("0008 does not lower a higher schema version", prov.returncode == 0 and schema() == 9, (schema(), prov.stderr[-300:]))
+    with admin("registry") as c:
+        c.execute("UPDATE registry_state SET schema_version = 8 WHERE id = 1")
     check("0008 applies, and each row says front or back by its role", prov.returncode == 0 and schema() == 8
           and {n for n, v in sides().items() if v == "front"} == {n for n, f in facts().items() if f[0] == "front"} and set(sides().values()) == {"front", "back"}, (prov.stderr[-300:], sides()))
     why = refused(front("alpha-builder") + "; SET CONSTRAINTS ALL IMMEDIATE")

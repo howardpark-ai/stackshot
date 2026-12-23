@@ -30,4 +30,5 @@ END $$;
 CREATE CONSTRAINT TRIGGER agents_one_front AFTER INSERT OR UPDATE ON agents DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.role = 'front') EXECUTE FUNCTION agents_one_front();
 CREATE CONSTRAINT TRIGGER boards_one_front AFTER INSERT OR UPDATE OF kind ON boards DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.kind = 'personal') EXECUTE FUNCTION agents_one_front();
 
-UPDATE registry_state SET schema_version = 8 WHERE id = 1;
+-- GREATEST: applied after a higher-numbered migration, this one must not lower the number.
+UPDATE registry_state SET schema_version = GREATEST(schema_version, 8) WHERE id = 1;
