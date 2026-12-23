@@ -30,6 +30,7 @@ never handed to Google; it is also what the board's token check for the sign-in 
 The store is read again whenever its file changed, so a key revoked by `tools/agent_keys.py revoke` is refused at the next request, with no restart. A call of an agent that is already signed in (it came through the
 front door, or on the board's own sign-in) is checked against the store again, and against the key's stamp (`still_signed_in`: a key issued again for the same agent is another stamp, so the old sign-in ends at once, whatever
 window a signed identity has). A signed-in agent is never a member and never the owner: `web/auth/oauth.py _who` answers it with the label `agent:<name>`, which no member list holds, and the invite tool refuses it.
+One thing it does for the board's person: on a personal board, an agent the roster lists on that board (`of_this_board`) adds own-account anchors (web/tools/anchors.py, one `agent_key_account_anchor` line).
 The writer of its call comes from the signed-in identity in one place, `sign`: an argument that names a writer (`tool_access.ARGS`: `sender`, create's and update's `owner` and `owner_name`, the `agent` of update's `work`)
 must name this agent or the call is refused, and the tool gets the agent's name as `sender` whatever was typed, so what it records and who it holds the write to is that agent, never the item's mover. Arguments that
 name who gets a step, an item or a message stay free. Every write of it is stamped with the agent as its verified writer (`VERIFIED`, stage four).
@@ -148,6 +149,17 @@ def load_world() -> World:
     w = World(board=ros.board, board_of=homes.get, is_person=_members.is_member, user_agents=frozenset(_boards.user_agents()), names_of_id=_names_of_id)
     _cache = (now, w)
     return w
+
+
+def of_this_board(agent: str) -> bool:
+    """Whether the roster lists the agent `agent` on this board. It answers a grant, so a roster that cannot be built is a no (`check` lets such a call through), and a user agent of another board is a no too."""
+    try:
+        w = load_world()
+        home = w.board_of(agent.casefold())
+    except Exception as e:  # noqa: BLE001
+        print(f"agent keys: board of an agent not read: {e.__class__.__name__}", file=sys.stderr, flush=True)
+        return False
+    return home is not None and home.casefold() == w.board.casefold()
 
 
 def check(tool: str, args: Any, *, world: Callable[[], World] | None = None, signed: str = "") -> None:
