@@ -34,7 +34,7 @@ nav.bchips{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 
 nav.bchips a.bchip:hover{border-color:var(--acc)}nav.bchips a.bchip[aria-current]{border-color:var(--acc);color:var(--acc);font-weight:600}
 header.top .site .btag{margin-left:8px;padding:0 8px;border:1px solid var(--acc);border-radius:10px;color:var(--acc);font-size:12px;font-weight:600;line-height:18px;vertical-align:middle;overflow-wrap:anywhere}
 header.top .hbar:has(.acct-n){padding-right:calc(16px + var(--ico))}header.top .acct-n{overflow-wrap:anywhere}header.top .acct-n,header.top .acct-n a{color:var(--fg)}
-header.top{margin-bottom:12px}main .hcards{margin-top:0}nav.bchips .xp{align-self:center;margin:-8px 0}
+header.top{margin-bottom:12px}main .hcards{margin-top:0}nav.bchips .xp{align-self:center;margin:-8px 0}nav.bchips .btail{display:flex;align-items:center;gap:8px;max-width:100%}
 header.top+.pinline{margin-top:-12px}
 """
 
@@ -181,8 +181,9 @@ def chips(names: list[str], href_of: Callable[[str], str], current: tuple[str, .
     def one(href: str, label: str, mark: str) -> str:
         return f'<a class="bchip" href="{_e(href, quote=True)}"{" aria-current=" + chr(34) + mark + chr(34) if mark else ""}>{_e(label)}</a>'
     mark = "page" if len(current) == 1 else "true"
-    return (f'<nav class="bchips" aria-label="{_e(_t("boards.title"), quote=True)}">' + one(all_href, _t("boards.all"), "" if current else "page")
-            + "".join(one(href_of(n), n, mark if n in current else "") for n in names) + tip + "</nav>")
+    row = [one(all_href, _t("boards.all"), "" if current else "page")] + [one(href_of(n), n, mark if n in current else "") for n in names]
+    if tip: row[-1] = f'<span class="btail">{row[-1]}{tip}</span>'  # one flex item, so the "?" never wraps to a line of its own
+    return f'<nav class="bchips" aria-label="{_e(_t("boards.title"), quote=True)}">' + "".join(row) + "</nav>"
 
 
 def _count(n: int, reads: list[_ab.Read]) -> int | str:
