@@ -218,11 +218,54 @@ def _log_refs(repo: str, n: int) -> list[str]:
     return out
 
 
+def _log_times() -> dict[str, float]:
+    """{"owner/repo#n": when the hub saw it merge}, the first line of each, from the whole merge log; {} when it cannot be read."""
+    out: dict[str, float] = {}
+    try:
+        for row in _mlog.read(0)[0]:
+            r = _mlog.normal(row)
+            out.setdefault(f"{_cfg.canon_repo(str(r['repo']))}#{int(r['n'])}", r["ts"])
+    except Exception as e:  # noqa: BLE001
+        print(f"merge progress: merge log not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    return out
+
+
+def note_settled(meta: dict[str, Any], key: str) -> None:
+    """The event of the pull request `key` ticks a step of the item or closes it (proofs.proof_item): keep the key, so merged_at and live_at reach the item even when it closes before the merge pass or
+    the live pass reads them, or is tied by the step's proof alone. A merge the hub's log holds already is recorded at once: the merge pass does not read that line again."""
+    meta[_progress.SETTLED] = list(dict.fromkeys([*(meta.get(_progress.SETTLED) or []), key]))[-_MERGE_PROG_KEEP:]
+    ts = _log_times().get(key)
+    if ts is not None:
+        meta[MERGED_AT] = {key: ts, **(meta.get(MERGED_AT) or {})}
+
+
+def _stamp_settled(field: str, times: dict[str, float]) -> None:
+    """Write `field` (merged_at or live_at) for the keys of `times` on every item whose step the pull request's event settled (`settled_prs`), closed ones included, where it is not there yet."""
+    def due(meta: Any) -> list[str]:
+        if not isinstance(meta, dict):
+            return []
+        return [k for k in (meta.get(_progress.SETTLED) or []) if k in times and k not in (meta.get(field) or {})]
+    for gid, _p in _item_files():
+        try:
+            if not due(_svcstore._load(gid).get("metadata")):
+                continue
+            with _writes.ITEM_LOCK:
+                it = _svcstore._load(gid)
+                meta = it.get("metadata")
+                keys = due(meta)
+                if keys:
+                    meta[field] = {**(meta.get(field) or {}), **{k: times[k] for k in keys}}
+                    it["metadata"] = meta
+                    _writes.save(gid, it)      # a record only: no clock moves, nothing is told, a closed item stays closed
+        except Exception as e:  # noqa: BLE001  — one item that cannot be read or saved never stops the others
+            print(f"merge progress: {gid} has no {field} written: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+
+
 def live_pass(key: str, proof: str, now: float, dry: bool = False) -> list[dict[str, Any]]:
     """The pull request `key` ("owner/repo#n") is live and its live check passed (`proof`, the words of it: "live check passed at <commit>"; the caller read it against git). For each open item the pull request is
     tied to (`_merge_tied`, as the merge line: an anchor, the merge log's body, the item's own words; an item the board shows waiting, held or in the owner's lane by a firm tie only) the server appends the timeline line
     "PR <n> live <HH:MM> (<proof>)" and a History line, under the item lock, and stores the key in `live_seen`: one line per item and pull request, whatever repeats. Nothing is completed, ticked or told, and a closed item and
-    an item the pull request is not tied to are left alone. `dry`: writes nothing. → one row per item {item, shown, subject, action: written | already | would write}; an item that cannot be read or saved is logged and left out."""
+    an item the pull request is not tied to get no line; one whose step the pull request settled gets `live_at` all the same (`_stamp_settled`). `dry`: writes nothing. → one row per item {item, shown, subject, action: written | already | would write}; an item that cannot be read or saved is logged and left out."""
     repo, _, num = key.rpartition("#")
     ref = _rlive.pr_shown(key)
     ties = _merge_tied([{"repo": repo, "n": int(num), "refs": _log_refs(repo, int(num))}], now, waiting=True)
@@ -257,6 +300,8 @@ def live_pass(key: str, proof: str, now: float, dry: bool = False) -> list[dict[
                     rows.append({**base, "action": "written"})
             except Exception as e:  # noqa: BLE001  — one item that cannot be read or saved never stops the others
                 print(f"live line: {gid} not written for {key}: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    if not dry:
+        _stamp_settled(LIVE_AT, {key: now})
     return rows
 
 
@@ -321,6 +366,10 @@ def _merge_progress_tick(now: float | None = None) -> list[str]:
                 print(f"merge progress: {gid} not saved for {key}: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
             flush(sends)
             told.update(dict(f.told for f in sends if hasattr(f, "told")))
+    times: dict[str, float] = {}
+    for row, key, _tied in ties:
+        times.setdefault(key, row["ts"])
+    _stamp_settled(MERGED_AT, times)      # the items the tied loop leaves: closed by the pull request's own step before this pass, or tied by a step proof alone
     _merge_progress_save(new)
     for key in merged_keys:      # a wait on this pull request's merge ends at the minute the hub saw it, not at the done check's pace (the wake tells that mover itself; a failure is a log line and the catch-up poll finds the wait)
         repo, _, n = key.rpartition("#")

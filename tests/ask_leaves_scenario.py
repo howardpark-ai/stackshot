@@ -801,5 +801,24 @@ check("a step put to him is an ask too", len(asked(802)) == 1 and "decided_at" n
 t4 = time.time(); answer_svc._answer("a802", "", "ran it", "send")
 check("his Done on the step stamps decided_at", t4 <= M(802).get("decided_at", 0) <= time.time() and len(asked(802)) == 1, M(802))
 
+def unstepped(i):      # as an item stored before the server made steps: the ask or the your-step is there, its step is not, and no time was recorded
+    f = T / f"store/a/{i}.json"; d = json.loads(f.read_text()); m = d["metadata"]
+    for k in ("steps", "asked_at", "next_by"): m.pop(k, None)
+    m["next"] = "home-agent: the next step"; f.write_text(json.dumps(d))
+for gid, how in ((804, dict(ask=ASK, needs=["decision"], options=OPTS)), (805, dict(step=STEP))):
+    item(gid, mover="home-agent"); upd(f"a{gid}", **how); unstepped(gid)
+    upd(f"a{gid}", description=DW("More background."))
+    check(f"item {gid}: an ask already there, saved for the first time with its step, is no new ask: no time is made up for it", "asked_at" not in M(gid) and "Oliver:" in M(gid).get("next", ""), M(gid))
+
+_cfg.CFG["members"] = [*_cfg.CFG["members"], {"name": "Pat", "emails": ["pat@example.org"]}]      # a board of two members (the list is read at start)
+check("two members are on the board", len(_own_members.members()) == 2, _own_members.members())
+from stackshot.service import writes as writes_svc
+from stackshot.service.store import _load
+def handed(to):
+    it = _load("a806"); it["metadata"].update(mover=to, needs=[to]); writes_svc.save("a806", it)
+item(806, mover="Pat", needs=["Pat"], next="Pat: check the numbers\nOliver: sign it off"); handed("Pat")
+n, steps = len(asked(806)), M(806).get("next"); t5 = time.time(); handed("Oliver")
+check("an item that moves from another member to him is put to him, its steps unchanged", M(806).get("next") == steps and M(806).get("decided_at", 0) >= t5 and len(asked(806)) == n + 1 and asked(806)[-1] >= t5, (n, steps, M(806)))
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

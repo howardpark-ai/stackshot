@@ -375,7 +375,7 @@ def save(gid: str, item: dict[str, Any], writer: str = "", note: str = "", autho
     steps.handoff_follow(gid, before, item, writer, author, quiet)      # the record follows the mover whatever changed it: the server's own save, a script's, his answer; a stale open record ends
     steps.phase_stamp(gid, item)      # last, once the fields are final: the phase the board shows the item as (alive or waiting) is stored beside the fields it is read from
     _stamp_last_activity(item, before, writer, author, activity)      # the last-activity record takes the same signals, with the words for them
-    _measures.stamp(gid, before, item, time.time())      # when something was put to a member and when it left their move (asked_at, decided_at)
+    _measures.stamp(gid, before, item, time.time(), lambda: settled(gid, before, before))      # when something was put to a member and when it left their move (asked_at, decided_at)
     _ip.stamp(item.get("metadata"))      # and the project's permanent id beside the page it is filed on (a key that names a project sets it)
     _cstore._write_item(p, item)
     try:
