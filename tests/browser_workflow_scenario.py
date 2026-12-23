@@ -1,14 +1,15 @@
 """Scenario test for the browser checks' one workflow (.github/workflows/browser.yml) and the plan it runs (tools/browser_plan.py): that every
 check the nine old workflows ran is still run, on exactly the paths its old filter had, that a merge-queue entry runs brief and nothing else of them,
 that a manual run runs every check, that the gate reports always, and that no old workflow file or name is left behind. The workflow file is read as YAML;
-the plan tool is run on file lists. No browser runs here (the checks themselves run in CI).
+the plan tool is run on file lists. The two-lane runner of
+light-checks (tools/browser_lanes.py) is run on stand-in commands. No browser runs here (the checks themselves run in CI).
 
     tests/run-suite browser_workflow   (or python3 with pyyaml)   → exit 0 / 1"""
-import importlib.util, os, pathlib, re, subprocess, sys
+import contextlib, importlib.util, io, os, pathlib, re, subprocess, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
-import yaml
+import _scratch, yaml
 fails = []; ran = []
 def check(name, cond, got=None):
     ran.append(name)
@@ -16,6 +17,7 @@ def check(name, cond, got=None):
 
 sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("browser_plan", os.path.join(STACK, "tools", "browser_plan.py")); bp = importlib.util.module_from_spec(spec); spec.loader.exec_module(bp)
+spec = importlib.util.spec_from_file_location("browser_lanes", os.path.join(STACK, "tools", "browser_lanes.py")); bl = importlib.util.module_from_spec(spec); spec.loader.exec_module(bl)
 WF_DIR = pathlib.Path(STACK, ".github", "workflows")
 wf_text = (WF_DIR / "browser.yml").read_text(encoding="utf-8"); wf = yaml.safe_load(wf_text)
 on = wf.get("on", wf.get(True))      # YAML 1.1 reads a bare `on` as True
@@ -59,7 +61,7 @@ cases = {   # a changed path -> the checks that run
     "tests/explain_check.py": {"explain"}, "tests/all_boards_check.py": {"all_boards"}, "tests/item_address_check.py": {"all_boards"}, "tests/header_search_check.py": {"all_boards"}, "tests/answer_frame_check.py": {"answer_frame"}, "tests/pending_buttons_check.py": {"pending_buttons"}, "tests/link_chips_check.py": {"link_chips"},
     "tests/_home_look.py": ALL, "tests/run-suite": ALL, "pyproject.toml": ALL, "uv.lock": ALL, "stackshot.example.toml": ALL, "stackshot.example.toml.d/010-instance.toml": {"link_chips"},
     "tests/sub/_x.py": set(), "tests/other_scenario.py": set(), "README.md": set(), "docs/board-ui.md": set(), "CONTRIBUTING.md": set(), ".github/workflows/tests.yml": set(),
-    ".github/workflows/browser.yml": ALL, ".github/actions/browser-setup/action.yml": ALL, "tools/browser_plan.py": ALL,
+    ".github/workflows/browser.yml": ALL, ".github/actions/browser-setup/action.yml": ALL, "tools/browser_plan.py": ALL, "tools/browser_lanes.py": ALL,
 }
 bad = {p: (on_for([p]), want) for p, want in cases.items() if on_for([p]) != want}
 check("a pull request runs exactly the checks whose old filter matched the changed path", not bad, bad)
@@ -84,22 +86,29 @@ check("brief-queue runs on merge_group only, and runs brief_check and nothing el
 for j in ("home-look", "light-checks"):
     check(f"{j} never runs on merge_group, and runs only when the plan asks for one of its checks",
           "needs.plan.outputs" in str(jobs[j]["if"]) and jobs[j]["needs"] == "plan" and "github.event_name != 'merge_group'" in str(jobs[j]["if"]) and jobs["plan"]["if"].replace(" ", "") == "${{github.event_name!='merge_group'}}", (jobs[j].get("if"), jobs["plan"].get("if")))
-SUITES = {"home-look": ["home_look_check", "dark_default_check", "hcard_height_check"],
-          "light-checks": ["all_boards_check", "down_board_check", "item_address_check", "header_search_check", "answer_frame_check", "brief_check", "canvas_check", "embedded_links_check", "decision_block_check", "explain_check", "link_chips_check", "main_user_check", "pending_buttons_check", "account_pages_check", "runners_hold_check", "fragment_check", "font_slices_check", "release_stage_check"]}
-for j, want in SUITES.items():
-    check(f"{j} runs its checks by tests/run-suite, each as its own step", sorted(re.findall(r"tests/run-suite (\w+)", str(jobs[j]))) == sorted(want), re.findall(r"tests/run-suite (\w+)", str(jobs[j])))
+home_want = ["home_look_check", "dark_default_check", "hcard_height_check"]
+check("home-look runs its checks by tests/run-suite, each as its own step", sorted(re.findall(r"tests/run-suite (\w+)", str(jobs["home-look"]))) == sorted(home_want), re.findall(r"tests/run-suite (\w+)", str(jobs["home-look"])))
+LIGHT = {   # each check of light-checks -> the plan output that asks for it
+    "all_boards_check": "all_boards", "down_board_check": "all_boards", "item_address_check": "all_boards", "header_search_check": "all_boards", "answer_frame_check": "answer_frame", "brief_check": "brief",
+    "canvas_check": "canvas", "embedded_links_check": "canvas", "decision_block_check": "canvas", "explain_check": "explain", "link_chips_check": "link_chips", "main_user_check": "main_user",
+    "pending_buttons_check": "pending_buttons", "account_pages_check": "account_pages", "runners_hold_check": "account_pages", "fragment_check": "fragment", "font_slices_check": "font_slices", "release_stage_check": "release_stage"}
+check("light-checks' lanes hold its checks, each once, each asked for by its plan output", sorted(c[0] for c in bl.CHECKS) == sorted(LIGHT) and {c[0]: c[1] for c in bl.CHECKS} == LIGHT, [c[:2] for c in bl.CHECKS])
+check("every check named exists", all(os.path.isfile(os.path.join(SCR, c[0] + ".py")) for c in bl.CHECKS), [c[0] for c in bl.CHECKS])
 home_steps = [s for s in jobs["home-look"]["steps"] if "tests/run-suite" in str(s.get("run", ""))]
-light_steps = [s for s in jobs["light-checks"]["steps"] if "tests/run-suite" in str(s.get("run", ""))]
-check("a check step of light-checks runs after an earlier one failed (not cancelled), so one failure hides no other, and only when the plan asks for it",
-      all("!cancelled()" in str(s.get("if", "")) and "needs.plan.outputs." in str(s.get("if", "")) for s in light_steps) and len(light_steps) == 18, [s.get("if") for s in light_steps])
-check("a check step of home-look likewise", all("!cancelled()" in str(s.get("if", "")) for s in home_steps) and len(home_steps) == 3, [s.get("if") for s in home_steps])
-check("each check keeps its old time budget: 15 minutes a check, 20 for main_user, as step timeouts",
-      all(s["timeout-minutes"] == (20 if "main_user_check" in s["run"] else 15) for s in home_steps + light_steps), [(s["run"], s.get("timeout-minutes")) for s in home_steps + light_steps])
+lane_steps = [s for s in jobs["light-checks"]["steps"] if "tools/browser_lanes.py" in str(s.get("run", ""))]
+check("light-checks runs the lanes in one step, after a setup that succeeded, with the plan's outputs",
+      len(lane_steps) == 1 and lane_steps[0]["run"] == "python3 tools/browser_lanes.py" and "!cancelled()" in lane_steps[0]["if"] and lane_steps[0]["env"] == {"PLAN": "${{ toJSON(needs.plan.outputs) }}"}, lane_steps)
+check("a check step of home-look runs after an earlier one failed (not cancelled), so one failure hides no other", all("!cancelled()" in str(s.get("if", "")) for s in home_steps) and len(home_steps) == 3, [s.get("if") for s in home_steps])
+check("each check keeps its old time budget: 15 minutes a check, 20 for main_user",
+      all(s["timeout-minutes"] == 15 for s in home_steps) and all(c[2] == (20 if c[0] == "main_user_check" else 15) for c in bl.CHECKS), ([s.get("timeout-minutes") for s in home_steps], [(c[0], c[2]) for c in bl.CHECKS]))
 check("each job's own timeout holds its checks' budgets", jobs["home-look"]["timeout-minutes"] >= 45 and jobs["light-checks"]["timeout-minutes"] >= 110 and jobs["brief-queue"]["timeout-minutes"] >= 15, {j: jobs[j].get("timeout-minutes") for j in jobs})
 uploads = {j: [s for s in jobs[j]["steps"] if str(s.get("uses", "")).startswith("actions/upload-artifact")] for j in ("home-look", "light-checks", "brief-queue")}
 check("each job that draws screenshots uploads them even after a failure, and a run with none uploads nothing", all(len(u) == 1 and u[0]["if"] == "always()" and u[0]["with"]["if-no-files-found"] == "ignore" for u in uploads.values()), uploads)
-for env_name in ("ALL_BOARDS_SHOTS", "ANSWER_FRAME_SHOTS", "BRIEF_SHOTS", "CANVAS_SHOTS", "EXPLAIN_SHOTS", "LINK_CHIPS_SHOTS", "MAIN_USER_SHOTS", "ACCOUNT_PAGES_SHOTS", "RELEASE_STAGE_SHOTS"):
-    check(f"{env_name} is a folder under the uploaded one in light-checks", f"'{env_name}'" in str(jobs["light-checks"]["steps"]) and "browser-shots" in str(jobs["light-checks"]["steps"]), env_name)
+every = {c[1]: "true" for c in bl.CHECKS}
+shots = {k: v for _, _, extra in bl.planned(every, "/r") for k, v in extra.items()}
+check("each check that draws screenshots gets a folder of its own under the one light-checks uploads",
+      set(shots) == {"ALL_BOARDS_SHOTS", "ANSWER_FRAME_SHOTS", "BRIEF_SHOTS", "CANVAS_SHOTS", "EXPLAIN_SHOTS", "LINK_CHIPS_SHOTS", "MAIN_USER_SHOTS", "ACCOUNT_PAGES_SHOTS", "RELEASE_STAGE_SHOTS"}
+      and len(set(shots.values())) == len(shots) and all(v.startswith("/r/browser-shots/") for v in shots.values()) and uploads["light-checks"][0]["with"]["path"].endswith("/browser-shots"), shots)
 check("home-look's screenshots are the HOME_LOOK_SHOTS folder it uploads", "HOME_LOOK_SHOTS" in str(jobs["home-look"]) and "home-look-shots" in str(jobs["home-look"]))
 
 # ================================================================= 4. the one shared setup, and the caches
@@ -132,6 +141,33 @@ for f in tracked:
     m = [x for x in pat.findall(t) if x]
     if m: left[f] = sorted(set(m))
 check("no tracked file names an old workflow file", not left, left)
+
+# ================================================================= 7. the two lanes of light-checks, on stand-in commands
+check("only the checks the plan asks for are run", [j[0] for j in bl.planned({"canvas": "true", "brief": "false"}, "")] == ["canvas_check", "embedded_links_check", "decision_block_check"], bl.planned({"canvas": "true", "brief": "false"}, ""))
+tmp = _scratch.mkdtemp(prefix="browserlanes-")
+MEET = "import os, sys, time\nopen(sys.argv[1], 'w').close()\nfor _ in range(600):\n    if os.path.exists(sys.argv[2]): break\n    time.sleep(0.05)\nelse: sys.exit(9)\n"
+a_, b_ = os.path.join(tmp, "a"), os.path.join(tmp, "b")
+FAKE = {"first": MEET + "print('first saw second')\n", "second": MEET + "print('second broke: the reason'); sys.exit(1)\n",
+        "hangs": "import time\nprint('got this far')\ntime.sleep(60)\n", "after": "import os\nprint('ran', os.environ['X_SHOTS'])\n"}
+ARGS = {"first": [a_, b_], "second": [b_, a_]}
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    done = bl.run([("first", 60, {}), ("second", 60, {}), ("hangs", 2, {}), ("after", 60, {"X_SHOTS": "there"})], lambda n: [sys.executable, "-c", FAKE[n], *ARGS.get(n, [])], tmp, grace=1)
+text = out.getvalue(); got = {n: r for n, r, _ in done}
+check("two checks run at the same time (each waits for the other to have started)", got.get("first") == "passed" and "first saw second" in text, (got, text))
+check("a failed check is reported failed, with its own output whole under its name", got.get("second") == "FAILED (exit 1)" and "----- output of second -----\nsecond broke: the reason\n----- end of second -----" in text, (got, text))
+check("a check over its budget is stopped and reported failed, with what it had printed", got.get("hangs", "").startswith("FAILED (over") and "got this far" in text, (got, text))
+check("the checks after a failed one still run, with their own environment", got.get("after") == "passed" and "ran there" in text and len(done) == 4, (got, text))
+
+def exit_of(body):
+    """browser_lanes.main() on a tree whose tests/run-suite is `body`."""
+    root = pathlib.Path(tmp, "tree"); (root / "tests").mkdir(parents=True, exist_ok=True)
+    (root / "tests" / "run-suite").write_text("#!/bin/sh\n" + body + "\n"); (root / "tests" / "run-suite").chmod(0o755)
+    (root / "tools").mkdir(exist_ok=True); (root / "tools" / "browser_lanes.py").write_text(pathlib.Path(STACK, "tools", "browser_lanes.py").read_text(encoding="utf-8"), encoding="utf-8")
+    return subprocess.run([sys.executable, str(root / "tools" / "browser_lanes.py")], env=dict(os.environ, PLAN='{"canvas": "true"}', RUNNER_TEMP=tmp), capture_output=True, text=True, timeout=60)
+ok, red = exit_of("echo ran $1"), exit_of('echo ran $1; [ "$1" != embedded_links_check ]')
+check("the runner exits 0 when every check passed", ok.returncode == 0 and "3 checks" in ok.stdout, (ok.returncode, ok.stdout, ok.stderr))
+check("the runner exits 1 when one check failed in either lane, and names it", red.returncode == 1 and "1 FAILED: embedded_links_check" in red.stdout, (red.returncode, red.stdout, red.stderr))
 
 if fails: print(f"{len(fails)} of {len(ran)} checks failed"); sys.exit(1)
 print(f"ok: browser_workflow, {len(ran)} checks"); sys.exit(0)

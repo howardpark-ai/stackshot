@@ -718,11 +718,44 @@ print(pass_(empty), pass_(empty))
     record(HOME_STORE, HOME_RECORD)
     run("--apply")
 
+    # ---------------------------------------------------------------- 0008: front or back on the row, one front on a personal board
+    def sides(): return dict(sql("SELECT name, side FROM agents"))
+    def front(name, on=True): return f"UPDATE agents SET role = '{'front' if on else 'back'}', keeper = false WHERE name = '{name}'".replace("'back'", "'builder'")
+    check("the rows the personal board starts from: one front", sql("SELECT name FROM agents WHERE board = 'main' AND role = 'front'") == [("alpha-main",)])
+    with admin("registry") as c:
+        c.execute(front("beta-helper"))
+    prov = provision("--through", "8")
+    check("0008 stops whole on a personal board with two fronts", prov.returncode != 0 and "one front" in prov.stderr and schema() == 7
+          and sql("SELECT count(*) FROM information_schema.columns WHERE table_name = 'agents' AND column_name = 'side'") == [(0,)], (prov.stdout, prov.stderr[-300:]))
+    with admin("registry") as c:
+        c.execute("UPDATE agents SET role = NULL, keeper = NULL WHERE name = 'beta-helper'")
+        c.execute("UPDATE registry_state SET schema_version = 9 WHERE id = 1")      # as if a higher-numbered migration had applied first
+    prov = provision("--through", "8")
+    check("0008 does not lower a higher schema version", prov.returncode == 0 and schema() == 9, (schema(), prov.stderr[-300:]))
+    with admin("registry") as c:
+        c.execute("UPDATE registry_state SET schema_version = 8 WHERE id = 1")
+    check("0008 applies, and each row says front or back by its role", prov.returncode == 0 and schema() == 8
+          and {n for n, v in sides().items() if v == "front"} == {n for n, f in facts().items() if f[0] == "front"} and set(sides().values()) == {"front", "back"}, (prov.stderr[-300:], sides()))
+    why = refused(front("alpha-builder") + "; SET CONSTRAINTS ALL IMMEDIATE")
+    check("a second front on a personal board is refused", isinstance(why, psycopg.errors.UniqueViolation) and "one front: main would have alpha-builder, alpha-main" in str(why), why)
+    why = refused("INSERT INTO agents (name, board, project, role, keeper) VALUES ('second', 'main', NULL, 'front', false); SET CONSTRAINTS ALL IMMEDIATE")
+    check("and so is a new row that is one", isinstance(why, psycopg.errors.UniqueViolation), why)
+    check("one transaction moves the front from one agent to another", refused(front("alpha-builder") + "; " + front("alpha-main", False) + "; SET CONSTRAINTS ALL IMMEDIATE") is None)
+    check("a shared board may have two", refused(front("dev-lead") + "; SET CONSTRAINTS ALL IMMEDIATE") is None)
+    # a board's members carry its kind, so their links go first
+    why = refused(front("dev-lead") + "; DELETE FROM member_boards WHERE board = 'dev'; UPDATE boards SET kind = 'personal' WHERE name = 'dev'; SET CONSTRAINTS ALL IMMEDIATE")
+    check("a board with two does not turn personal", isinstance(why, psycopg.errors.UniqueViolation), why)
+
     # ---------------------------------------------------------------- the documented way back
     part = (pathlib.Path(STACK) / "docs/front-door/130-the-registry-database.md").read_text(encoding="utf-8")
     def documented(head):
         block = part.split(head, 1)[1].split("**Writing.**", 1)[0]
         return block.split("```sql\n", 1)[1].split("```", 1)[0] if "```sql\n" in block else "SELECT 1"
+    with as_registry() as c:
+        c.execute(documented("**Front or back, and one front.**"))
+    check("the documented SQL takes the database back to schema 7", schema() == 7 and sql("SELECT count(*) FROM schema_migrations WHERE version = 8") == [(0,)]
+          and sql("SELECT count(*) FROM information_schema.columns WHERE table_name = 'agents' AND column_name = 'side'") == [(0,)]
+          and sql("SELECT count(*) FROM pg_proc WHERE proname = 'agents_one_front'") == [(0,)])
     with as_registry() as c:
         c.execute(documented("**Role, keeper flag and kept pages.**"))
     check("the documented SQL takes the database back to schema 6", schema() == 6 and sql("SELECT count(*) FROM schema_migrations WHERE version = 7") == [(0,)]

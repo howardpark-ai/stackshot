@@ -170,6 +170,9 @@ def work_page(io: Any, key: str, content: str, rev: str, reg: dict, apply: bool,
     why = _brains.shared_refusal(key)
     if why:
         return {**res, "state": SKIPPED, "detail": "its brain is marked shared: stackshot writes nothing there"}
+    check = getattr(io, "cannot_write", None)      # asked before --seed writes the record; the gbrain store has no such answer and says so at the put
+    if check and (why := check(key)):
+        return {**res, "state": FAILED, "detail": f"this page cannot be written: {why}"}
     new, bad = strip_text(content)
     if new is None:
         return {**res, "state": FAILED, "detail": bad}
@@ -219,7 +222,7 @@ def run_here(apply: bool, seed: bool, only: list[str], drop: bool = False) -> di
     """The pages of this process's own board (its config's page store and record) → {board, apply, pages: [result], counts}."""
     if seed:
         from stackshot.service import front_turn
-        front_turn.install_door()   # agent_add refuses the front agent a background place while [front] back is set
+        front_turn.install_door()   # agent_add refuses the front agent a background place while the board's `back` field is set
     guard = drop_guard() if drop else None
     io = _page_debt.page_io()
     reg_raw = _prj.registry_raw()

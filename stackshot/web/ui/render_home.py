@@ -3,7 +3,7 @@ import datetime
 import json
 import re
 import textwrap
-from stackshot.web.ui.render_state import (RELEASE_LIST, after_open, anchor, answers_of, draft_head_html, due_of, id_href, is_parked, is_verifying, item_href,
+from stackshot.web.ui.render_state import (one_read, RELEASE_LIST, after_open, anchor, answers_of, draft_head_html, due_of, id_href, is_parked, is_verifying, item_href,
     mockup_link, canvas_line, open_ask, open_options, outcome_of, proj_key, proj_top, ref_links, rid, same_ref, shown, shown_ref, sort_key, stale_tip, waits_recycle, wake_of,
     yesno_options)
 from stackshot.web.ui.render_js import _APP_HEAD, _BFCACHE_JS, _FOLD_HEAD, _LANDED_JS, _RELOAD_JS, _THEME_HEAD, _THEME_JS, _TOTOP_JS
@@ -786,7 +786,7 @@ class HomeMixin:
         k = the board row's page key ("" for an item with no project: the default scope). → (scope, rank), the rank its place in [project_scopes] order."""
         order = _prj.scopes()
         entry = self.proj.get(k) if isinstance(self.proj.get(k), dict) else {}
-        sc = _prj.scope_of(k, entry, self.proj)
+        sc = _prj.scope_of(k, entry, self.proj, *self.id_marks())
         return sc, (order.index(sc) if sc in order else len(order))
     def landed_line(self, rec, r, mark=True):
         """One close of the New section as the one row: the outcome as its tag, `#id title` with the close's age at the right, the close reason behind the guide line, Clear under the reason (where Your move has its Send; none for mark=False).
@@ -802,6 +802,7 @@ class HomeMixin:
                 f'{e(landed_ago(self.now.timestamp() - rec["ts"]))}</span>')
         return _ui.row(tag_html=_ui.tag(_ui.kind_of_outcome(oc)), href=item_href(r), rid=rid(r), title=title, age_html=when, detail_html=e(why) if why else "",
                        actions_html=clear, li_class="lrow", data=f'data-key="{e(key)}"', project_html=self.project_line(r), edge=_ui.NEW)
+    @one_read()
     def landed_html(self, mark=True, page=None) -> str:
         """The Closed page (GET /closed, the Landed page renamed, behind the board's sign-in; /landed redirects here): two sections, New (one entry per close that the owner has not cleared) and Last 14 days (completed_html). Both draw their rows the way home's lists do (scope_sections, ui/groups.py): one foldable subsection per scope (work, home, ops as sala's sidebar has them, from the project's scope in projects.py) in [project_scopes] order, the scope's name and its row count in the summary, open by default; the entries of a scope newest first. A row names its project in a small line above the title (project_line), as home's rows do, and its card has the green New edge.
         An entry is the one row (ui/kit.py): the outcome tag (Done, Dropped), `#id title` with the close's age beside it ("12m ago", "30h ago"; the exact time in the board's zone on hover), the close reason behind the guide line (wrapped, never cut),

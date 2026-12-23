@@ -291,10 +291,11 @@ def sync(board: Any, max_items: int | None = None, skip: set[str] | None = None,
                     con.execute("delete from stamp where kind='item' and key=?", (g,))
                 _PARTIAL.discard(g)
         todo = []
+        names = _bn.id_names()
         for g, r in rows.items():
             if g in skip:
                 continue
-            sig = _item_sig(r)
+            sig = _item_sig(r, names)
             if g in _FORCE:
                 todo.append(r)
             elif stamps.get(g) != sig and not (not history and stamps.get(g) == sig + "!") and now - _FAILED.get(g, 0.0) >= RETRY_AFTER:

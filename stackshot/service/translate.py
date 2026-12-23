@@ -36,7 +36,7 @@ from stackshot.core.keep_span import KEEP, unkeep  # noqa: F401  (unkeep is the 
 from stackshot.core import filecache as _fc
 from stackshot.core import readonly as _ro
 from stackshot.core import store as _cstore
-from stackshot.model import brief_text as _bt, bullet_text as _bullets, steps as _steps
+from stackshot.model import brief_text as _bt, bullet_text as _bullets, ref_links as _reflinks, steps as _steps
 from stackshot.model import option_labels as _ol
 from stackshot.service import canvas as _canvas
 from stackshot.service import page_nodes as _cnodes
@@ -63,6 +63,7 @@ Rules:
 - A mark like {chr(0x27E6)}1{chr(0x27E7)} stands for code, a link, an id or a name. Copy every mark into the same line exactly once. Move it where the Korean sentence needs it. A mark right after `]` is a link's target: keep it right after the `]` of its link text.
 - Keep every digit. Write numbers with digits, never as words: an ordinal such as 1st or 2nd keeps its digit too.
 - Keep markdown marks such as ** and [ ] around the words they belong to.
+- Translate what a line means, not word for word. Where a line asks a question, or names what is to be decided, write it as a question a Korean speaker would really ask. For example `What keeps X apart from Y?` asks how far to separate them: X\uC640 Y\uB97C \uC5B4\uB514\uAE4C\uC9C0 \uBD84\uB9AC\uD560\uAE4C\uC694?, not ...\uBD84\uB9AC\uD574 \uB450\uB294 \uAC83\uC740 \uBB34\uC5C7\uC785\uB2C8\uAE4C?.
 - Write plainly and concisely. Every sentence is in \uC874\uB313\uB9D0 (\uD569\uB2C8\uB2E4\uCCB4 or \uD574\uC694\uCCB4, either one, the same one throughout a string), never in \uBC18\uB9D0 or \uD574\uB77C\uCCB4 or \uD574\uCCB4, so no sentence ends in a plain verb form such as -\uB2E4 (apart from -\uB2C8\uB2E4), -\uD574 or -\uC918. A noun-form fragment or a label line is fine.
 - Keep product names and commands in English. A person's name written in Latin letters stays exactly as written: never write it in Hangul, never transliterate it, never guess a Korean spelling for it. The one exception is a name for which this prompt lists a required Korean spelling (below the rules, when there is one): write that spelling for every occurrence of the name.
 - A message may be followed by the context of its item (subject, goal and neighbouring text). It is there only so that you read a phrase in the sense the item gives it: never translate it, never copy it into the answer. "The school site" in an item about an event called FHE School 2027 is the event's site, not a public school. Event, product and program names (FHE School, Examplecon, rump session) stay in the original. A person's board answer ("Dana's board answer") is that person's answer on the item, never a board named after them.
@@ -279,6 +280,7 @@ def item_strings(item: dict[str, Any]) -> list[str]:
         found += [text for _, text in _bt.parts(meta["brief"])]
     found += _shown_labels(item)
     found += [o.get("line") for o in _all_options(item)]
+    found += _link_labels(item)
     for s in rows("steps"):
         found += [s.get("text"), s["tag"].get("text") if isinstance(s.get("tag"), dict) else None]
     found += [x.get("text") for k in ("work", "answers", "timeline") for x in rows(k)]
@@ -302,28 +304,42 @@ def _shown_labels(item: dict[str, Any]) -> list[str]:
     return [s for opts in _option_sets(item) for s in _ol.strip_letters([o["label"] if isinstance(o.get("label"), str) else "" for o in opts])]
 
 
+def _link_labels(item: dict[str, Any]) -> list[str]:
+    """The labels of the item's reference links, which a page draws as chips beside its question."""
+    return [x["label"] for x in _reflinks.of(item.get("metadata") if isinstance(item.get("metadata"), dict) else {})]
+
+
 def held(gid: str, item: dict[str, Any], have: dict[str, str] | None = None) -> bool:
-    """Is this item an open decision whose Korean is not all stored yet (subject, ask, step, brief, option labels and lines)? A reader then gets the whole item in English, never some fields in Korean and the rest not: the translator stores
+    """Is this item an open decision whose Korean is not all stored yet (subject, ask, step, brief, option labels and lines, reference link labels)? A reader then gets the whole item in English, never some fields in Korean and the rest not: the translator stores
     a string at a time, so for a while an item's ask is Korean and its options are not. A string the translator would not send (code, a link, a name) needs no Korean. `have` is the item's cache, read when not given."""
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
     if item.get("status") == "completed" or not isinstance(meta.get("options"), list) or not meta["options"]:
         return False
-    shown = {"subject": item.get("subject"), "metadata": {k: meta.get(k) for k in ("ask", "step", "brief", "options")}}
+    shown = {"subject": item.get("subject"), "metadata": {k: meta.get(k) for k in ("ask", "step", "brief", "options", "links")}}
     have = cached(gid) if have is None else have
     labels = short_labels(shown)
     names = None
     for source in item_strings(shown):
         if (not wants(source) and source not in labels) or kept(have, source) is not None:
             continue
-        names = item_names(item) if names is None else names
+        names = item_names(item) + event_names(item) if names is None else names      # what `Translator.item` protects: a string that is only such a name is never sent
         if prepare(source, names, names_map()).sent:
             return True
     return False
 
 
 def short_labels(item: dict[str, Any]) -> set[str]:
-    """The labels of the item's options: a button is translated however short it is."""
-    return {s.strip() for s in _shown_labels(item) if _LATIN.search(s) and not _HANGUL.search(s)}
+    """The labels of the item's options and reference links: a button or a chip is translated however short it is."""
+    return {s.strip() for s in [*_shown_labels(item), *_link_labels(item)] if _LATIN.search(s) and not _HANGUL.search(s)}
+
+
+def _links_missing(gid: str, item: dict[str, Any]) -> bool:
+    """Is this an open item with a reference link label that should be in Korean and is not stored?"""
+    labels = _link_labels(item)
+    if not labels or item.get("status") == "completed":
+        return False
+    short, have = short_labels(item), cached(gid)
+    return any((wants(s) or s in short) and kept(have, s) is None for s in labels)
 
 
 def canvas_gid(number: int) -> str:
@@ -346,7 +362,7 @@ def canvas_wants(text: str) -> bool:
 
 def canvas_page(number: int, sha256: str, html: str) -> str | None:
     """The Korean copy of a page of canvas `number` whose bytes hash to `sha256`, made from its text nodes; None while the translator has not finished it (the English page is then what is served)."""
-    if _cnodes.declared_lang(html):      # the page says what language it is in (`<html lang>`): it is served as written, in that language
+    if _cnodes.as_written(html):
         return None
     have = cached(canvas_gid(number))
     if canvas_mark(sha256) not in have:
@@ -356,18 +372,19 @@ def canvas_page(number: int, sha256: str, html: str) -> str | None:
 
 def canvas_title(number: int, title: str) -> str:
     """The Korean of a canvas's title, or the title itself when none is stored."""
-    if not title.strip() or declares_lang(number):
+    if not title.strip() or kept_as_written(number):
         return title
     ko = kept(cached(canvas_gid(number)), title)
     return ko or title
 
 
-def declares_lang(number: int) -> bool:
-    """Does the current page of canvas `number` declare its own language (`<html lang>`)? Such a canvas, its title with it, is never translated (`canvas_page`, `Translator.canvas`)."""
+def kept_as_written(number: int) -> bool:
+    """Is the current page of canvas `number` one that is served as stored (page_nodes.as_written)? Such a canvas, its title with it, is never translated (`canvas_page`, `Translator.canvas`)."""
     try:
         rec = _canvas.read(number)
-        data = None if rec is None or rec["current"] is None else _canvas.page(number, rec["current"])
-        return data is not None and bool(_cnodes.declared_lang(data.decode("utf-8")))
+        current = (rec or {}).get("current")
+        data = None if current is None else _canvas.page(number, current)
+        return data is not None and _cnodes.as_written(data.decode("utf-8"))
     except (_canvas.Unreadable, OSError, UnicodeDecodeError):
         return False
 
@@ -753,7 +770,7 @@ class Translator:
             text = None if data is None else data.decode("utf-8")
         except (_canvas.Unreadable, UnicodeDecodeError):
             return True
-        if rec is None or entry is None or text is None or _cnodes.declared_lang(text):      # a page that declares its language is never translated
+        if rec is None or entry is None or text is None or _cnodes.as_written(text):
             return True
         done = True
         if canvas_wants(rec["title"]):
@@ -952,7 +969,7 @@ class Watcher:
         self.said = ""
 
     def _scan(self) -> None:
-        """Once after a start: which items hold a string that is waiting for a new round, from the cache files (a string out of tries before parking existed counts as due now)."""
+        """Once after a start: what is due however old its file is. Strings waiting for a new round, from the cache files (a string out of tries before parking existed counts as due now), canvases with no Korean page and open items with an untranslated reference link label."""
         with contextlib.suppress(OSError):
             for path in cache_dir().glob("*.json"):
                 have = _read(path)
@@ -969,6 +986,12 @@ class Watcher:
                 rec = _canvas.read(int(gid.removeprefix("canvas-")))
                 if rec is not None and rec["current"] is not None and canvas_mark(rec["current"]["sha256"]) not in cached(gid):
                     self.parked.setdefault(gid, 0.0)
+        with contextlib.suppress(OSError):
+            for gid, path in _cstore._item_files():          # and every open item with a reference link label that has none, however old
+                item = _load(path)
+                with contextlib.suppress(OSError, ValueError):      # an item that cannot be read this way does not end the scan
+                    if item is not None and _links_missing(gid, item):
+                        self.parked[gid] = 0.0
 
     def _note(self, translator: Translator, gid: str) -> None:
         due = translator.waits.pop(gid, None)

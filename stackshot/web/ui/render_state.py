@@ -1,8 +1,10 @@
 """The item and row state helpers of ui/render.py: the fields an item stores (needs, after, holds, wakes, recycle, asks, options, outcome, freshness), the ids and links a row writes, the receiver and machine alerts.
 Reads rows and their metadata; draws no page. render.py imports every name below back, so `render.needs_kind` and the rest keep working. This module imports render_text and never render.py."""
-import os, datetime, re
+import contextlib, os, datetime, re
 from stackshot.web.i18n import t as _t
 from stackshot.core import filecache as _filecache
+from stackshot.core import members as _members
+from stackshot.core import passmemo as _passmemo
 from stackshot.core import store as _cstore   # is_test: a test item is read by no list
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
 from stackshot.fleet import sessions_registry as _sr   # the permanent session id: a stored id is shown as the session's name now, and two forms of one session read as one
@@ -23,9 +25,19 @@ from stackshot.web.render import mockup_hit   # the one rule for what counts as 
 from stackshot.github import ghsync as _gh   # how an id is written for a person (board-tmp-<machine>#3) and its page address (/items/<n>)
 from pathlib import Path
 from stackshot.web.ui.render_text import age_words, esc
+from stackshot.service import translate as _translate
+from stackshot.web.ui import item_words as _iw
 
 
 RELEASE_LIST = "release"   # the home page's fourth list, beside home.py's three: the agents' items whose pull request is in the release queue (Board.home_lists)
+
+
+@contextlib.contextmanager
+def one_read():
+    """What a draw asks for row by row and that no row changes (the members, the board roster, the session names) is read once for the whole of it. Every Board method that draws is wrapped in it
+    (`@one_read()`); it ends with the draw, so a write by any process is seen by the next one."""
+    with _passmemo.scope(), _members.held():
+        yield
 
 
 def receiver_type(st, k):
@@ -396,10 +408,10 @@ def ref_links(r):
     own = _cfield.current(r.get("metadata"))
     if own: ls = [x for x in ls if (_cfield.first_link(x["url"]) or ("", 0))[1] != own]      # a link to the item's own canvas is the canvas line (canvas_line) already: drawn once
     if not ls: return ""
-    return ' <span class="reflinks">' + "".join(f'<a class="reflink" href="{esc(x["url"])}" target="_blank" rel="noopener">{esc(x["label"])} ↗</a>' for x in ls) + "</span>"
+    return ' <span class="reflinks">' + "".join(f'<a class="reflink" href="{esc(x["url"])}" target="_blank" rel="noopener">{esc(_iw.tr(x["label"]))} ↗</a>' for x in ls) + "</span>"
 def canvas_line(r, record=False):
     """The item's canvas (metadata.canvas, model/canvas_field.py) as one line, under its question while it asks and on its page and brief afterwards: "Canvas <n> · <title>" in the reader's language, a link to the canvas. The words come from the catalog and
-    the title from the canvas record, never from the ask and never from the translator, so the line is the same on every page that draws the ask (the home row, the panel, the item page, the brief). "" when the item holds no canvas
+    the title from the canvas record (in Korean where the translator has it and the page is read so), never from the ask, so the line is the same on every page that draws the ask (the home row, the panel, the item page, the brief). "" when the item holds no canvas
     or the board has no record of that canvas (nothing to open). An earlier question's canvas (model/canvas_field.py PAST) is drawn only where `record` asks for the item's own record, and says which it is: never beside a question. Escaped."""
     n = _cfield.of(r.get("metadata"))
     old = bool(_cfield.past(r.get("metadata")))
@@ -409,7 +421,9 @@ def canvas_line(r, record=False):
     try: rec = _canvas_store.read(n)
     except Exception: rec = None      # noqa: BLE001  (a record that cannot be read: nothing to open, the page is drawn without the line)
     if rec is None: return ""
-    title = " ".join(str(rec.get("title") or "").split())
+    title = str(rec.get("title") or "")
+    if _iw.translated(r.get("gid")): title = _translate.canvas_title(n, title)
+    title = " ".join(title.split())
     if old: label = _t("item.canvas_past", n=n, title=title) if title else _t("item.canvas_past_untitled", n=n)
     else: label = _t("item.canvas", n=n, title=title) if title else _t("canvas.name", n=n)
     return f'<span class="askcanvas"><a class="askcanvas-link" href="{esc(_ui_canvas.link(n))}">{esc(label)}</a></span>'

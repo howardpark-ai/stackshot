@@ -45,3 +45,5 @@ A source folder that is emptied by mistake would empty the mirror. A run therefo
 4. Run `./install.sh units`. It installs `stackshot-pages-mirror.service` and `stackshot-pages-mirror.timer` (two minutes after boot, then five minutes after each run starts), arms the timer and never starts the service itself. The unit takes the instance's config like the other units, so an instance with its own config and its own `install.sh units` run gets its own mirror.
 
 Treat the checkout as the mirror's: files in it that the source lacks are removed on the next run.
+
+So stackshot writes no page there as a file. With `[pages] flavor = "plain"` and `paths.brain` in the mirror checkout, every page write (a server tool, a new project's page, a timeline line) is refused with a line naming `mirror_checkout`. To have stackshot write those pages, set `[pages] flavor = "gbrain"` and `[gbrain] home`.

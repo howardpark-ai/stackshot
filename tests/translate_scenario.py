@@ -24,6 +24,7 @@
   23  the model's own words (`Wait, ... as an instruction`, `Let me translate`) never come with a translation: rejected unless the source has them, a try each, parked after three; a cached entry that has them counts as missing
   22  the register: a sentence that ends in a plain verb form (-da, -jwo, -hae and the like) is rejected and a polite one, a noun fragment or a label is taken; a plain answer then a polite one is stored after one failed try; a canvas page's text nodes are not held to it
   24  people's names: kept as written or given by the names file; a required spelling reaches the model and is checked in its answer; one item made again with --item
+  25  reference link labels: an open decision is held in English until they are translated, and the watcher picks up those of open items that nobody changed
 
     tests/run-suite translate  -> exit 0 / 1"""
 import contextlib, io, json, os, pathlib, re, resource, subprocess, sys, threading, time
@@ -323,6 +324,7 @@ c = cache_of("a1")
 check("register: plain every time: three tries, then parked, nothing stored", len(fake.calls) == 3 and c["strings"] == {} and tr.key(STEP) in c.get("parked", {}), (len(fake.calls), c))
 # the prompt asks for it
 check("register: the prompt asks for the polite register and forbids the plain one", "\uC874\uB313\uB9D0" in tr.SYSTEM and "\uBC18\uB9D0" in tr.SYSTEM and "one register throughout" not in tr.SYSTEM)
+check("questions: the prompt asks for a question as a person would ask it, not word for word", "not word for word" in tr.SYSTEM and "a question" in tr.SYSTEM and "What keeps X apart from Y?" in tr.SYSTEM and "\uC5B4\uB514\uAE4C\uC9C0 \uBD84\uB9AC\uD560\uAE4C\uC694" in tr.SYSTEM)
 # a canvas page's text nodes are not held to the register: the same plain answer is stored when it goes by `put`
 reset()
 batch = "Setup guide for the board\nOpen the report page"
@@ -1171,6 +1173,30 @@ req =tr.converse_request("global.anthropic.claude-haiku-5-5", "sys", "1| text", 
 check("request: item text goes in the user turn, the instructions in system", req["system"] == [{"text": "sys"}] and req["messages"] == [{"role": "user", "content": [{"text": "1| text"}]}] and req["inferenceConfig"] == {"maxTokens": 500}, req)
 reply = tr.reply_of({"output": {"message": {"content": [{"reasoningContent": {}}, {"text": "1| a"}]}}, "usage": {"inputTokens": 7, "outputTokens": 3}, "stopReason": "end_turn"})
 check("reply: the text blocks and the token counts", reply == tr.Reply("1| a", 7, 3, "end_turn"), reply)
+
+# ---------------------------------------------------------------- 25  reference link chips: an open decision is held for them, and the watcher picks up the ones nobody changed
+reset(); configure(enabled=True, daily_cap_usd=1)
+CHIP = "All scheduled jobs by category"
+chips = {"links": [{"label": CHIP, "url": "https://example.com/jobs"}]}
+opts = [{"label": "Ship", "line": "Ship the change to every reader this week", "recommended": True}]
+asked = put(1, "Keep the work of two people apart", options=opts, **chips)
+closed = put(2, "An item that was closed before anyone switched this on", status="completed", **chips)
+for p in (asked, closed):
+    os.utime(p, (time.time() - 3600, time.time() - 3600))
+ko = {tr.key(s): f"{KO} {s}" for s in tr.item_strings(item_of(asked)) if s != CHIP}
+check("chips: an open decision whose chip label has no Korean is held in English", tr.held("a1", item_of(asked), ko))
+check("chips: ... and is read in Korean once it has", not tr.held("a1", item_of(asked), {**ko, tr.key(CHIP): KO}))
+named = item_of(put(6, "Plan the FHE School 2027 program", options=opts, links=[{"label": "FHE School 2027", "url": "https://example.com/school"}]))
+have = {tr.key(s): f"{KO} {s}" for s in tr.item_strings(named) if s != "FHE School 2027"}
+check("chips: a label that is only an event name of the subject is never sent, so it holds nothing back", not tr.held("a6", named, have))
+(T / "store/a/6.json").unlink()
+fake = Fake()
+tr.Watcher(make_model=lambda s: fake).run_once()
+check("chips: the watcher translates the label of an open item nobody changed", tr.key(CHIP) in cache_of("a1").get("strings", {}), cache_of("a1"))
+check("chips: ... and leaves a closed one to the backfill", not cache_of("a2"), cache_of("a2"))
+made = len(fake.calls)
+tr.Watcher(make_model=lambda s: fake).run_once()
+check("chips: ... and after a restart sends nothing again", len(fake.calls) == made, (made, len(fake.calls)))
 
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)

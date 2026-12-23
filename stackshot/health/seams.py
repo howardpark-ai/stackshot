@@ -7,7 +7,7 @@ passes changes how it tells a pane is awake, how it sends a notice or whom it fa
   tell(gid, to, text)        one notice to `to` through the notice path that wakes a sleeping pane → (sent, why)
   keeper(project)            the project's keeper session (the page's keeper)
   lead(project)              the project's lead session
-  front(who)                 the wake path's front-agent test (telling.front_sender), and the board's front agent while `[front] back` is set (front_turn.door_refusal: one of another board has no role here): neither is a rung
+  front(who)                 the wake path's front-agent test (telling.front_sender), and the board's front agent while the board's `back` field is set (front_turn.door_refusal: one of another board has no role here): neither is a rung
   board_operator()           this board's own [fleet] operator_session, as it is named now
   main_operator()            the main board's operator session, as it is named now
   move(item, gid, frm, to, why, now)   the item-side write of a hand-over to `to` (the audit's orphan hand-over), in place
@@ -134,7 +134,7 @@ def board_operator() -> str:
 
 
 def front(who: str) -> bool:
-    """Is `who` a front agent: the same test the wake path skips by (telling.front_sender), or the board's front agent that takes no item while `[front] back` is set (front_turn.door_refusal), which a reroute would else write as the mover."""
+    """Is `who` a front agent: the same test the wake path skips by (telling.front_sender), or the board's front agent that takes no item while the board's `back` field is set (front_turn.door_refusal), which a reroute would else write as the mover."""
     from stackshot.service import front_turn as _ft
     from stackshot.service import telling as _t
     return bool(_t.front_sender(who) or _ft.door_refusal("mover", [who]))

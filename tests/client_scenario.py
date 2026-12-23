@@ -1358,6 +1358,7 @@ def part_caller_keys():
 
     from stackshot.web import server
     from stackshot.core import config as _cfg
+    import _door
     from stackshot.core import readonly as _ro
     from stackshot.fleet import caller_keys as K
     from stackshot.fleet import client as _client
@@ -1468,17 +1469,17 @@ def part_caller_keys():
             check("the answer names the item, and the pending file records it", bool(j["item"]) and json.loads(PENDING.read_text())[a.fp]["item"] == j["item"], j)
             check("the item text carries the fingerprint's first 16 characters and the command, and the label as the caller wrote it", a.fp[:16] in got[0][1]["description"] and "keys approve" in got[0][1]["description"] and "the fleet tool" in got[0][1]["description"], got[0][1]["description"])
 
-            # ---- 3b. the door: with `[front] back` set the front agent takes no item's then, so the item's then is the back session and its owner stays the front agent
+            # ---- 3b. the door: with the board's `back` field set the front agent takes no item's then, so the item's then is the back session and its owner stays the front agent
             _lbl = lambda v: next((n for n, u in U.items() if u == v), v)
             _front_was = dict(_cfg.CFG.get("front") or {})
-            _cfg.CFG["front"] = {**_front_was, "agent": "home-front", "back": "team-back"}
+            _door.front({**_front_was, "agent": "home-front", "back": "team-back"})
             try:
                 bd = Caller(); rd = enroll(bd)
                 imd = [it["metadata"] for g, it in open_items() if it["metadata"]["caller_key"] == bd.fp]
                 check("a door board: the key's item is filed (not refused), its then is the back session and its owner the front agent", rd.status_code == 200 and bool(rd.json().get("item")) and len(imd) == 1
                       and _lbl(imd[0].get("then") or "") == "team-back" and _lbl(imd[0].get("owner") or "") == "home-front", (rd.status_code, rd.text, imd))
             finally:
-                _cfg.CFG["front"] = _front_was
+                _door.front(_front_was)
             bn = Caller(); enroll(bn)
             imn = [it["metadata"] for g, it in open_items() if it["metadata"]["caller_key"] == bn.fp]
             check("no door set: the key's item still has the front agent as its then", len(imn) == 1 and _lbl(imn[0].get("then") or "") == "home-front", imn)

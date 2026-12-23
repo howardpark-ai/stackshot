@@ -145,6 +145,22 @@ check("…even when it names the project's first builder", r.startswith("created
 check("an item that waits on a call takes the mapped agent as its then when next names it", _mover_steps._owner_then("projects/delta/ui", "", CORE, f"{SCREEN}: build it", []) == SCREEN)
 check("…and the first builder on an unmapped page", _mover_steps._owner_then("projects/delta/core", "", MAIN, f"{CORE}: build it", []) == CORE)
 
+# ---- a retired mapped builder is skipped: a shorter key answers, else the usual builder
+from stackshot.fleet import sessions_registry as _sr
+conf({"projects/delta": OTHER, "projects/delta/ui": SCREEN})
+_real_retired, _sr.retired = _sr.retired, lambda n: n == SCREEN
+try:
+    got = (_agents._page_builder("projects/delta/ui"), telling.fallback_mover("projects/delta/ui/panel"))
+    check("a retired mapped builder is skipped for the shorter key's builder", got == (OTHER, OTHER), got)
+    conf(MAP); fresh()
+    got = (_agents._page_builder("projects/delta/ui"), telling.fallback_mover("projects/delta/ui/panel"))
+    check("…and with no other key for the project's first builder", got == ("", CORE), got)
+    got = filed("projects/delta/ui", "retired")
+    check("…and a new item on the page is not handed to it", got != SCREEN, got)
+finally:
+    _sr.retired = _real_retired
+    telling.FALLBACK_CACHE.clear()
+
 # ---- the shipped texts
 ex = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
 live = [l for l in ex.splitlines() if re.match(r"\s*\[handoff", l)]

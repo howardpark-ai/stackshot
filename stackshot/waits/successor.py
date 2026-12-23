@@ -13,7 +13,7 @@ answer twice and a second run finds nothing left to do.
                                            3. hub      the hub page named by a `hub:` line: the same
                                            4. scope    the scope's general -main agent (anchors.general_main)
                                            None when nothing is live: the item stays and is reported, never given to a guess
-                                           The board's front agent takes no item while `[front] back` is set (anchors.past_door): its back session is the candidate in its place, at the same closeness
+                                           The board's front agent takes no item while the board's `back` field is set (anchors.past_door): its back session is the candidate in its place, at the same closeness
                                            An ALIVE item tries the project's background agents first (tier "back": the builder, then the others): the minute pass sends no notice to a front agent
                                            and never chases one, so a front agent takes an alive item only when no background agent is live (Pick.front, and the History line says so). A FRONT-ONLY project
                                            (anchors.front_only) has no builder to go to, so its new holder is told once (Pick.told, FRONT_TOLD: the server sends the hand-off notice, service/handoff.py `handoff_exec`).
@@ -71,7 +71,7 @@ _KIND_WORDS = {"main": "-main agent", "front": "front agent", "back": "backgroun
 
 def _taker(name: str, kind: str, reg: dict[str, dict[str, Any]]) -> tuple[str, str, bool]:
     """Who would take the item for the listed agent `name`: (the session, what it is in the reason's words, whether it is a user-facing agent). The agent itself, or its back session when it is the board's front agent and
-    `[front] back` is set (anchors.past_door): no item is handed to that front agent, and its back session is told as any session is."""
+    the board's `back` field is set (anchors.past_door): no item is handed to that front agent, and its back session is told as any session is."""
     to = _anc.past_door(name)
     if to == name:
         return name, f"{_KIND_WORDS[kind]} {name}", kind != "back"
