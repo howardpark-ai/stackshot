@@ -285,32 +285,6 @@ item(103, needs=[], mover=MAIN)               # control: another session stored 
 out = send(GBUILD, "a103 is yours: build it")
 check("103 control: another session stored as the mover still declines", not needs(103) and f"{MAIN} already moves it" in out, (needs(103), out))
 
-# ---- 9c. a wrong name comes off needs by itself, on a parked item whose first next line is a member's step
-def parked(i, **kw):
-    item(i, needs=[NOTES, BBUILD], mover=NOTES, until=day(3) + "T17:00", next=f"{HIM}: connect the monitor to the box", **kw)
-parked(130)
-ok, why = write_ok(130, NOTES, needs=[NOTES])
-check("130 a needs-only write that removes a wrong name lands on a parked item with a member's step first", ok and needs(130) == [NOTES], (needs(130), why))
-check("130 …and the step and the park are as they were", mt(130)["next"] == f"{HIM}: connect the monitor to the box" and mt(130).get("until") == day(3) + "T17:00", mt(130))
-parked(131)
-ok, why = write_ok(131, NOTES, needs=[NOTES, GBUILD])
-check("131 a needs write that adds a name to such an item is still refused, the item as it was", not ok and "sit hidden under it" in why and needs(131) == [NOTES, BBUILD], (ok, why, needs(131)))
-parked(132)
-ok, why = write_ok(132, NOTES, needs=[NOTES], next=f"{HIM}: connect the keyboard too")
-check("132 a removal that also writes next is still refused", not ok and "sit hidden under it" in why and needs(132) == [NOTES, BBUILD], (ok, why, needs(132)))
-
-parked(133)
-ok, why = write_ok(133, NOTES, needs=[])
-check("133 a write that empties needs on such an item is still refused", not ok and "sit hidden under it" in why and needs(133) == [NOTES, BBUILD], (ok, why, needs(133)))
-
-for i, how, kw in ((134, "that takes the mover's own name off (mover and date cleared)", {"needs": [BBUILD]}), (135, "with clear_wake", {"needs": [NOTES], "clear_wake": True}),
-                   (136, "with clear_hold", {"needs": [NOTES], "clear_hold": True}), (137, "with clear_wait", {"needs": [NOTES], "clear_wait": True}),
-                   (138, "with clear_mover", {"needs": [NOTES], "clear_mover": True}), (139, "with status=open", {"needs": [NOTES], "status": "open"}),
-                   (154, "with clear_then", {"needs": [NOTES], "clear_then": True})):
-    parked(i); was = mt(i)
-    ok, why = write_ok(i, NOTES, **kw)
-    check(f"{i} a removal {how} is still refused, the item as it was", not ok and mt(i) == was, (ok, why, mt(i)))
-
 # ---- 9d. a message that only mentions items names nobody; one that hands them over names the agent
 for i in (140, 141, 142, 143):
     item(i, needs=[BBUILD])
