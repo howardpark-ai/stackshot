@@ -141,6 +141,42 @@ def part_client():
     with _cl.redirect_stdout(_o): _rc = client.main(["client.py", "forget", "box-old"])
     check("client.py forget again: exit 0, no record", _rc == 0 and _o.getvalue().strip() == "no record for that machine", _o.getvalue())
 
+    # a name is never read from a flag, help after a writing verb writes nothing, and --jobs-only replaces no ordinary sign-in
+    def _cli(*argv):
+        out = _io.StringIO()
+        with _cl.redirect_stdout(out), _cl.redirect_stderr(out): rc = client.main(["client.py", *argv])
+        return rc, out.getvalue()
+    def _kept():
+        files = sorted((p.name, p.read_text()) for p in (T / "secrets/client-tokens").iterdir())
+        return (T / "secrets/clients.json").read_text(), files, _cs.load()["machines"]
+    client.mint("box-help")
+    _st = _cs.load(); _st["machines"]["box-help"] = {"letter": "h", "fleet": "box-help"}; _cs._write(_cs.STATE, _st)
+    _before = _kept()
+    for argv in (("mint", "-h"), ("mint", "--help"), ("mint", "box-new", "-h"), ("mint", "box-help", "--help"), ("revoke", "-h"), ("revoke", "box-help", "--help"),
+                 ("forget", "--help"), ("forget", "box-help", "-h")):
+        rc, out = _cli(*argv)
+        check(f"client.py {' '.join(argv)} prints usage and changes nothing", rc == 0 and out.startswith(f"usage: client.py {argv[0]} ") and _kept() == _before, (rc, out))
+    for name in ("-x", "--member"):
+        rc, out = _cli("mint", name)
+        check(f"mint {name} is refused as a name", rc == 1 and "`-`" in out and _kept() == _before, (rc, out))
+    import subprocess as _sp
+    for head in (("mint", "-h"), ("mint", "--", "-h"), ("revoke", "box-help", "-h"), ("forget", "box-help", "--help")):
+        r = _sp.run([sys.executable, str(pathlib.Path(__file__).resolve().parents[1] / "bin/stackshot"), "client", *head], capture_output=True, text=True, timeout=60)
+        check(f"stackshot client {' '.join(head)} changes nothing", _kept() == _before, (r.returncode, r.stdout, r.stderr))
+    rc, out = _cli("mint", "box-help", "--jobs-only")
+    check("--jobs-only on a name with an ordinary token is refused and changes nothing", rc == 1 and "revoke" in out and _kept() == _before, (rc, out))
+    rc, out = _cli("mint", "box-help")
+    check("an ordinary re-mint of an ordinary name still works", rc == 0 and _kept() != _before, (rc, out))
+    rc, out = _cli("mint", "box-help-jobs", "--jobs-only"); rc2, out2 = _cli("mint", "box-help-jobs", "--jobs-only")
+    check("a jobs-only name is minted and re-minted with --jobs-only", rc == 0 and rc2 == 0 and client._clients()["box-help-jobs"].get("jobs_only") is True, (rc, out, rc2, out2))
+    rc, out = _cli("list"); _rows = {l.split()[0]: l for l in out.splitlines()}
+    check("list marks the jobs-only token and no other", rc == 0 and _rows["box-help-jobs"].endswith("  jobs-only") and "jobs-only" not in _rows["box-help"].split(None, 1)[1], out)
+    # a token a flag once became can still be removed
+    _d = client._clients(); _d["-h"] = dict(_d["box-help"]); client._write_private(client.CLIENTS, json.dumps(_d))
+    rc, out = _cli("revoke", "--", "-h")
+    check("revoke -- -h removes a token named -h", rc == 0 and out.strip() == "revoked" and "-h" not in client._clients() and "box-help" in client._clients(), (rc, out))
+    for name in ("box-help", "box-help-jobs"): client.revoke(name)
+
     # ---- 3. the reads
     st, ct, body = client_reads_svc._client_get("registry", {}); check("registry: the page registry as stored", st == 200 and "projects/alpha" in json.loads(body)["pages"], body[:120])
     st, ct, body = client_reads_svc._client_get("brief", {}); check("brief: what a session start prints", st == 200 and body.startswith("Board: 1 open"), body[:120])
