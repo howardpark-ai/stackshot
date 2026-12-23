@@ -13,6 +13,7 @@ Shape (one element, no document wrapper):
     <script type="text/plain" data-ss-part>JS</script> ...  the page's scripts, inert until SSI_init runs them, in page order
     <script data-ss-boot>...</script>                 defines window.SSI_init (the one script that must run as inserted)
   </div>
+The home (address "/") also drops the header's site title, a link to "/": a shell's own bars name the page. Its updated time then shows only once it is stale.
 Left out: html/head/body, #layout, the summary panel (#panel and its edge, scrim), the panel button, the floating reload and to-top buttons, the theme and colour-tool scripts and every
 script that drives the panel or the header's height: the shell owns these.
 """
@@ -127,6 +128,7 @@ _STYLE = re.compile(r"<style>.*?</style>", re.S)
 _TITLE = re.compile(r"<title>(.*?)</title>", re.S)
 _SCRIPT = re.compile(r"<script>(.*?)</script>", re.S)
 _FRAME = re.compile(r'<div id="panel-edge".*?<div id="panel-scrim"></div>', re.S)
+_SITE = re.compile(r'<(h1|p) class="site(?: acct-n)?">.*?</\1>', re.S)      # the header's site title, in each form render_chrome.py and my_boards_links.py draw it
 _PANEL_OPEN = re.compile(r'<button\b[^>]*\bid="panel-open"[^>]*>.*?</button>', re.S)      # by its id: its labels are in the page's language
 
 
@@ -207,6 +209,8 @@ def to_fragment(page: str, lang: str | None = None, url: str | None = None) -> s
     tail = re.sub(r"</body>\s*</html>\s*$", "", tail.rstrip())
     from stackshot.web.ui import render_js as _js
     body = _PANEL_OPEN.sub("", body, count=1)
+    if url and url.split("?", 1)[0] == "/":      # the board view: `bare` hides the row the title leaves while the updated time is fresh (render_brief.py)
+        body = _SITE.sub("", body.replace('<header class="top">', '<header class="top bare">', 1), count=1)
     words = []
     lg = lang if isinstance(lang, str) and lang != _i18n.DEFAULT else None
     if lg:
