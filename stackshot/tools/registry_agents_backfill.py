@@ -185,6 +185,10 @@ def main(argv: list[str] | None = None) -> int:
     if a.view:
         print(json.dumps(view(json.load(sys.stdin))))
         return 0
+    why = _cfg.record_host_refusal("python3 ~/stackshot/stackshot/tools/registry_agents_backfill.py", sys.argv[1:] if argv is None else argv)
+    if why:
+        print(f"registry_agents_backfill: {why}", file=sys.stderr)
+        return 1
     s = _connect.settings()
     if s is None:
         print("registry_agents_backfill: the config has no [registry_database] with a host and a password_file", file=sys.stderr)

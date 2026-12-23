@@ -1,0 +1,66 @@
+[
+ {
+  "file": "StackshotMono-latin.woff2",
+  "unicodeRange": "U+0000-00FF,U+0300-036F,U+2000-206F,U+2190-22FF,U+2500-25FF"
+ },
+ {
+  "file": "StackshotMono-symbols.woff2",
+  "unicodeRange": "U+0100-02FF,U+0370-1FFF,U+2070-218F,U+2300-24FF,U+2600-2E7F,U+A000-ABFF,U+FB00-FE2F"
+ },
+ {
+  "file": "StackshotMono-cjk.woff2",
+  "unicodeRange": "U+2E80-312F,U+3190-33FF,U+FE30-FFEF"
+ },
+ {
+  "file": "StackshotMono-hanja-1.woff2",
+  "unicodeRange": "U+3400-66FF"
+ },
+ {
+  "file": "StackshotMono-hanja-2.woff2",
+  "unicodeRange": "U+6700-7FFF"
+ },
+ {
+  "file": "StackshotMono-hanja-3.woff2",
+  "unicodeRange": "U+8000-9FFF,U+F900-FAFF"
+ },
+ {
+  "file": "StackshotMono-private.woff2",
+  "unicodeRange": "U+E000-F8FF"
+ },
+ {
+  "file": "StackshotMono-hangul-rare-1.woff2",
+  "unicodeRange": "U+AC00-B174"
+ },
+ {
+  "file": "StackshotMono-hangul-rare-2.woff2",
+  "unicodeRange": "U+B175-B6E9"
+ },
+ {
+  "file": "StackshotMono-hangul-rare-3.woff2",
+  "unicodeRange": "U+B6EA-BC5E"
+ },
+ {
+  "file": "StackshotMono-hangul-rare-4.woff2",
+  "unicodeRange": "U+BC5F-C1D3"
+ },
+ {
+  "file": "StackshotMono-hangul-rare-5.woff2",
+  "unicodeRange": "U+C1D4-C748"
+ },
+ {
+  "file": "StackshotMono-hangul-rare-6.woff2",
+  "unicodeRange": "U+C749-CCBD"
+ },
+ {
+  "file": "StackshotMono-hangul-rare-7.woff2",
+  "unicodeRange": "U+CCBE-D232"
+ },
+ {
+  "file": "StackshotMono-hangul-rare-8.woff2",
+  "unicodeRange": "U+D233-D7A3"
+ },
+ {
+  "file": "StackshotMono-hangul.woff2",
+  "unicodeRange": "U+3130-318F,U+AC00-D7A3"
+ }
+]

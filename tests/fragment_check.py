@@ -14,7 +14,7 @@ page as before. The board root and an item page are drawn by the real app (a mad
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)"""
 import html, http.server, json, logging, os, pathlib, re, subprocess, sys, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _look_assets
+import _scratch, _instance, _look_assets, _live_stub
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="fragment-check-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.invalid"
@@ -180,8 +180,6 @@ class H1(http.server.BaseHTTPRequestHandler):
         p = self.path.split("?", 1)[0]
         if p == "/render-stamp":
             HITS["stamp"] += 1
-            if "after=" in self.path:
-                time.sleep(2)
             body = json.dumps({"ts": RENDERED + (10 if MODE["v"] != "none" else 0)}).encode()
             try:
                 self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(body)
@@ -316,6 +314,7 @@ try:
             for mode in ("shell", "block", "shell-handled"):
                 MODE["v"] = "block" if mode == "block" else "shell"; HITS.update(host=0, page=[], stamp=0)
                 ctx = br.new_context(viewport={"width": width, "height": 800}, **({"has_touch": True, "is_mobile": True} if phone else {}))
+                ctx.add_init_script(_live_stub.ONE_SHOT)
                 pg = ctx.new_page(); errs = []
                 pg.on("pageerror", lambda e, errs=errs: errs.append(str(e)[:200]))
                 pg.goto(ORIGIN + "/host", wait_until="load")

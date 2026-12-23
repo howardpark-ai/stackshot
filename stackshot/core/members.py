@@ -16,7 +16,8 @@ the placeholder, which no address matches.
 One exception, for what a name means (`naming`, behind `names`, `names_cf`, `person_of` and `opener_person`): on a machine where that members file is not there at all, a line of
 text is still read against the configured `[instance] owner` and `owner_aliases`, so the owner's steps are recognized where only the board's text is read. Whatever asks one of
 those four reads the owner there, the writers' rules among them (`members.is_member`, `model.norm_who`: whether a mover or a step is the owner's, and the spelling a mover is
-stored with). Who is a member (`members`, `first`) and which address signs in (`person_of_email`) stay with the file: absent means nobody.
+stored with). The same holds on a box that does not hold the registry database the config names and lists nobody (`behind_door_members.registry_elsewhere`), where `config.owner`
+names that owner in text too (`prose_name`). Who is a member (`members`, `first`) and which address signs in (`person_of_email`) stay with the file: absent means nobody.
 
 The answer is built from the config as it stands: a suite or a reload that changes the inputs is read at the next call. The name is the key a person is
 stored under (a mover, a tick, a hand-off): unique without regard to case, and a restart-only setting like the old key it replaces.
@@ -208,21 +209,30 @@ def is_admin_viewer(name: Any) -> bool:
 
 
 def naming() -> list[Person]:
-    """The people a line of text is read against: `members()`, except where the front door's members file the config names is absent (`behind_door_members.members_file_absent`),
-    and then the configured `[instance] owner` with its aliases and no sign-in address, followed by the placeholder (so "the owner" still reads). Never empty. Membership and
+    """The people a line of text is read against: `members()`, except where `members()` holds only the placeholder and either the front door's members file the config names is absent
+    (`behind_door_members.members_file_absent`) or this box does not hold the registry database the config names (`behind_door_members.registry_elsewhere`), and then the configured `[instance] owner` with its aliases and no sign-in address, followed by the placeholder (so "the owner" still reads). Never empty. Membership and
     a sign-in never ask here; what reads or writes a name does, through `person_of` among others (`model.norm_who`, so there a mover given as an alias of the owner is
     stored under the owner's name)."""
     people = members()
     if len(people) != 1 or people[0].declared:
         return people
     from stackshot.core import behind_door_members as _door
-    if not _door.members_file_absent():
+    if not (_door.members_file_absent() or _door.registry_elsewhere()):
         return people
     owner = _one_line(_cfg.get("instance", "owner"))
     aliases = _alias_list(_cfg.get("instance", "owner_aliases", default=[]), owner or PLACEHOLDER)
     if not owner and not aliases:
         return people
     return [Person(owner or PLACEHOLDER, aliases, declared=bool(owner)), *people]
+
+
+def prose_name() -> str:
+    """How text names the board's person (`config.owner`): the first member's name, and on a box that does not hold the registry and lists nobody, the configured owner (`naming`)."""
+    from stackshot.core import behind_door_members as _door
+    person = first()
+    if not person.declared and _door.registry_elsewhere():
+        person = naming()[0]
+    return person.name
 
 
 def _clean(text: Any) -> str:

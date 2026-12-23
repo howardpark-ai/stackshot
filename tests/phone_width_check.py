@@ -45,7 +45,7 @@ machines, five receivers, long paths, code and links; no live store, no network)
     (once per machine, the browser itself: uvx playwright@1.63.0 install chromium)"""
 import json, os, re, sys, time, pathlib, tempfile, datetime
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _live_stub
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="phonewidth-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
@@ -374,7 +374,7 @@ with sync_playwright() as p:
       for (const c of blocks) { const r = c.getBoundingClientRect(), pre = c.querySelector('pre'), b = c.querySelector('button.copy'), br = b.getBoundingClientRect(), code = c.querySelector('code');
         if (r.left < -0.5 || r.right > vw + 0.5) o.push('a block is outside the screen: ' + Math.round(r.left) + '..' + Math.round(r.right));
         if (pre.scrollWidth > pre.clientWidth + 1) o.push('a command scrolls sideways'); if (br.right > r.right + 0.5 || br.left < r.left - 0.5) o.push('Copy is outside its block');
-        if (!/D2Coding|mono/i.test(getComputedStyle(code).fontFamily)) o.push('not the code font: ' + getComputedStyle(code).fontFamily); }
+        if (!/Stackshot Mono|mono/i.test(getComputedStyle(code).fontFamily)) o.push('not the code font: ' + getComputedStyle(code).fontFamily); }
       for (let i = 0; i < 2; i++) if (!lis[i].querySelector('.cmd')) o.push('item ' + (i + 1) + ' has no block'); if (lis[2].querySelector('.cmd')) o.push('item 3 has a block');
       const t = ol.getBoundingClientRect(); if (t.left < -0.5 || t.right > vw + 0.5) o.push('the list is outside the screen'); return o; }"""
     for scheme in ("light", "dark"):
@@ -1126,7 +1126,7 @@ with sync_playwright() as p:
             pg.click("#panel-open"); pg.wait_for_timeout(300); check(f"panel {w - 1} light: the drawer opens", pg.evaluate(CLS) == ["panel-open"], pg.evaluate(CLS)); shot(pg, f"phone-{w - 1}-light-drawer")
         ctx.close()
     # the rows _AUDIT_JS draws from GET /audit/status are the rows the server drew. One page per state of the audit: the first load keeps the server's rows (the status fetch is refused);
-    # the second answers the status, the card is emptied and a poll tick makes the script redraw it. Same inner HTML, same classes and titles, same disabled button, nothing hidden.
+    # the second answers the status, the card is emptied and an event of the page's stream makes the script redraw it. Same inner HTML, same classes and titles, same disabled button, nothing hidden.
     AUD = "() => { const e = document.getElementById('audit'); return {txt: e.querySelector('.a-txt').innerHTML, cls: e.className, hidden: e.hidden, dis: document.getElementById('audit-now').disabled, msg: e.querySelector('.a-msg').outerHTML}; }"
     for name, stt in AUDIT_STATES.items():
         got = {}
@@ -1137,7 +1137,7 @@ with sync_playwright() as p:
             pg = ctx.new_page(); pg.goto((OUT / f"audit-{name}.html").as_uri()); pg.wait_for_timeout(250)
             if mode == "script":
                 pg.evaluate("document.querySelector('#audit .a-txt').replaceChildren(); document.getElementById('audit-now').disabled = false")
-                pg.evaluate("document.dispatchEvent(new Event('stackshot:poll'))"); pg.wait_for_timeout(250)
+                pg.evaluate("document.dispatchEvent(new CustomEvent('stackshot:live', {detail: {audit: window.__AUDIT}}))"); pg.wait_for_timeout(250)
             got[mode] = pg.evaluate(AUD); ctx.close()
         check(f"audit card ({name}): the rows the script draws from the status are the rows the server drew (inner HTML, classes, titles, the button's disabled state)",
               got["server"] == got["script"] and got["server"]["txt"] != "" and not got["server"]["hidden"] and got["server"]["dis"] == bool(stt.get("running")), got)
@@ -1166,14 +1166,14 @@ with sync_playwright() as p:
                 st["n"] += 1; route.fulfill(status=200, content_type="text/html; charset=utf-8", body=h1 if st["n"] == 1 else h2)
             elif u == "/render-stamp": route.fulfill(status=200, content_type="application/json", body=json.dumps({"ts": st["stamp"]}))
             else: route.fulfill(status=404, body="")
-        ctx.route(re.compile(r"^http://board\.test/"), handler)
+        ctx.route(re.compile(r"^http://board\.test/"), handler); ctx.add_init_script(_live_stub.ONE_SHOT)
         pg.goto("http://board.test/"); pg.wait_for_timeout(300)
         pg.evaluate("window.__same_page = 1")
         if w < 800: pg.click("#panel-open"); pg.wait_for_timeout(300)          # the drawer opens by a click; the wide panel is pinned on load
         check(f"{tag}: Machines, Runners, Anchor hub, Audit and Projects load open", pg.evaluate(OPEN4) == [True] * 5, pg.evaluate(OPEN4))
         pg.click("#anchorhub summary"); pg.wait_for_timeout(50)      # Anchor hub closed by hand, Machines left open: the swap carries both over as they are on screen
         check(f"{tag}: before the update the panel is {mode}, the old card is drawn and the Anchor hub fold is closed", pg.evaluate(CLS) == want and "2.1.140" in pg.inner_text("#machines") and not pg.evaluate("document.querySelector('#anchorhub details.fold').open"), pg.evaluate(CLS))
-        st["stamp"] = ts2; pg.wait_for_timeout(2200); pg.evaluate("window.dispatchEvent(new Event('focus'))")
+        st["stamp"] = ts2; pg.wait_for_timeout(2200); pg.evaluate("window.dispatchEvent(new Event('online'))")
         try: pg.wait_for_function(f"document.querySelector('meta[name=stackshot-rendered]').content === '{ts2}'", timeout=6000); got = True
         except Exception: got = False
         check(f"{tag}: the page took the newer render in place (not a reload)", got and st["n"] == 2 and pg.evaluate("window.__same_page") == 1, (got, st["n"]))
@@ -1267,11 +1267,11 @@ with sync_playwright() as p:
         elif u.path == "/render-stamp": route.fulfill(status=200, content_type="application/json", body=json.dumps({"ts": st["stamp"]}))
         elif u.path == "/answer-tokens": route.fulfill(status=200, content_type="application/json", body=json.dumps({g: "TOK" for g in urllib.parse.parse_qs(u.query)["ids"][0].split(",")}))
         else: route.fulfill(status=404, body="")
-    ctx.route(re.compile(r"^http://board\.test/"), handler3)
+    ctx.route(re.compile(r"^http://board\.test/"), handler3); ctx.add_init_script(_live_stub.ONE_SHOT)
     pg.goto("http://board.test/"); pg.wait_for_selector("form.hanswer:not([hidden]) textarea"); pg.wait_for_timeout(300)
     def rendered(): return pg.evaluate("document.querySelector('meta[name=stackshot-rendered]').content")
     def poke(wait=1500):
-        pg.wait_for_timeout(2200); pg.evaluate("window.dispatchEvent(new Event('focus'))"); pg.wait_for_timeout(wait)
+        pg.wait_for_timeout(2200); pg.evaluate("window.dispatchEvent(new Event('online'))"); pg.wait_for_timeout(wait)
     pg.evaluate("document.querySelector('form.hanswer').__old = 1"); pg.focus("form.hanswer textarea"); st["stamp"] = ts2; poke()
     check("swap 360: a focused box holds the swap (it keeps the keyboard)", rendered() == str(ts1) and pg.evaluate("document.activeElement.tagName === 'TEXTAREA'") and pg.evaluate("!!document.querySelector('form.hanswer').__old"), rendered())
     pg.fill("form.hanswer textarea", "typed words"); poke()
@@ -1301,11 +1301,11 @@ with sync_playwright() as p:
             elif u.path == "/render-stamp": route.fulfill(status=200, content_type="application/json", body=json.dumps({"ts": pagesx["stamp"]}))
             elif u.path == "/answer-tokens": route.fulfill(status=200, content_type="application/json", body=json.dumps({g: "TOK" for g in urllib.parse.parse_qs(u.query)["ids"][0].split(",")}))
             else: route.fulfill(status=404, body="")
-        cx_.route(re.compile(r"^http://board\.test/"), hx)
+        cx_.route(re.compile(r"^http://board\.test/"), hx); cx_.add_init_script(_live_stub.ONE_SHOT)
         pgx.goto("http://board.test/"); pgx.wait_for_selector("form.hanswer:not([hidden]) textarea"); pgx.wait_for_timeout(300)
         pgx.evaluate("document.getElementById('your-move').__old = 1; document.getElementById('counts').__old = 1")
         if typed: pgx.fill("form.hanswer textarea", "typed words")
-        pagesx["stamp"] = ts2; pgx.wait_for_timeout(2200); pgx.evaluate("window.dispatchEvent(new Event('focus'))"); pgx.wait_for_timeout(1500)
+        pagesx["stamp"] = ts2; pgx.wait_for_timeout(2200); pgx.evaluate("window.dispatchEvent(new Event('online'))"); pgx.wait_for_timeout(1500)
         got = pgx.evaluate("(() => ({r: document.querySelector('meta[name=stackshot-rendered]').content, banner: !document.getElementById('conn').hidden && document.getElementById('conn').classList.contains('new'), yold: !!document.getElementById('your-move').__old, cold: !!document.getElementById('counts').__old, txt: (document.querySelector('form.hanswer textarea') || {}).value}))()")
         check(f"swap 360 blocks: {tag}", (got["r"] == str(ts2)) == want_landed and got["banner"] == want_banner and (not got["cold"]) == want_b_swapped and (not typed or (got["yold"] and got["txt"] == "typed words")), got)
         cx_.close()

@@ -2,6 +2,7 @@
 head constants (_THEME_HEAD, _SST_HEAD, _APP_HEAD, _FOLD_HEAD), with the three values they are built from (_PANEL_DOCK_PX, _AUDIT_GROUPS, _AUDIT_NOTES).
 render.py imports every name below back, so `render._LIVE_JS` and the rest keep working. This module never imports render.py."""
 import json
+from stackshot.web import live as _live
 from stackshot.web.ui import PREFIX
 from stackshot.web.ui.send_js import SEND_JS   # names the surface of every send and reports a failed one; it rides in front of _CARDS_JS, which every page with an answer form carries
 from stackshot.web.ui import colortool as _ct   # the shared color tool's settings and script blocks (ui/colortool.py, shared/colortool.js)
@@ -387,7 +388,7 @@ _BFCACHE_JS = "<script>window.addEventListener('pageshow',function(e){if(e.persi
 _BUSY_JS = r"""function typed(r){var l=r.querySelectorAll('form.hanswer textarea,form.hanswer input[type=text],form.hanswer input:not([type])');for(var i=0;i<l.length;i++)if(l[i].value)return true;return !!r.querySelector('form.hanswer input[name=choice]:checked')||!!r.querySelector('form.hanswer .attach-chips .chip')}
 function busy(r){r=r||document;var a=document.activeElement,g=window.getSelection?window.getSelection():null,s=g?String(g):'',pn=r===document||(r.closest&&r.closest('#panel'));return !!((a&&r.contains(a)&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))||(pn&&document.querySelector('#panel[data-pbusy],#panel-menu:not([hidden])'))||(s&&(r===document||(g.anchorNode&&r.contains(g.anchorNode))||(g.focusNode&&r.contains(g.focusNode))))||typed(r))}"""
 _LIVE_JS = r"""(function(){var M=document.querySelector('meta[name="stackshot-rendered"]'),R=M?+M.content:0,B=document.getElementById('conn');if(!B)return;
-var SH=document.querySelector('meta[name="stackshot-shell"]'),BM=document.querySelector('meta[name="stackshot-blocks"]'),V=bl(document),KY='stackshot.reload.y',KF='stackshot.reload.for',down=false,newer=false,out=false,told=false,timer=null,last=0,tried=0,inflight=null,held=null,lastts=R;
+var SH=document.querySelector('meta[name="stackshot-shell"]'),BM=document.querySelector('meta[name="stackshot-blocks"]'),V=bl(document),KY='stackshot.reload.y',KF='stackshot.reload.for',down=false,newer=false,out=false,told=false,tried=0,inflight=null;
 function ss(k,v){try{if(v===undefined)return sessionStorage.getItem(k);if(v===null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v)}catch(e){return null}}
 var y=ss(KY);if(y!==null){ss(KY,null);window.addEventListener('load',function(){window.scrollTo(0,+y)})}
 @BUSY@
@@ -431,19 +432,11 @@ function seen(ts,v){if(!R||ts<=R){newer=false;ss(KF,null);return}
 if(same(v)){quiet(ts);return}
 document.dispatchEvent(new CustomEvent('stackshot:newer',{detail:ts}));
 if(tried===ts){newer=true;return}return update(ts)}
-function poll(){if(out)return;var t=Date.now();if(t-last<2000)return;last=t;clearTimeout(timer);document.dispatchEvent(new Event('stackshot:poll'));
-fetch('@ROOT@/render-stamp',{cache:'no-store',credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){if(r.status===401){out=true;throw 0}if(!r.ok||r.redirected)throw 0;return r.json()})
-.then(function(d){if(!d||typeof d.ts!=='number')throw 0;down=false;lastts=d.ts;return seen(d.ts,d.v)}).catch(function(){if(!out)down=true})
-.then(function(){draw();if(!out){timer=setTimeout(poll,down?15000:60000);hang()}})}
-function hang(){if(out||held||document.hidden)return;var a=Math.max(R,lastts),t=Date.now(),c=window.AbortController?new AbortController():null;held=c||{abort:function(){}};var me=held;
-fetch('@ROOT@/render-stamp?after='+a,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'application/json'},signal:c?c.signal:undefined}).then(function(r){if(r.status===401){out=true;throw 0}if(!r.ok||r.redirected)throw 0;return r.json()})
-.then(function(d){if(!d||typeof d.ts!=='number')throw 0;if(held===me)held=null;down=false;lastts=d.ts;var m=d.ts>a||Date.now()-t>=5000;return Promise.resolve(seen(d.ts,d.v)).catch(function(){}).then(function(){draw();if(m)hang()})}).catch(function(){if(held===me)held=null;draw()})}
-document.addEventListener('visibilitychange',function(){if(document.hidden&&held){var c=held;held=null;try{c.abort()}catch(e){}}})
-window.addEventListener('focus',poll);window.addEventListener('online',poll);
-window.addEventListener('offline',function(){down=true;draw()});
-document.addEventListener('visibilitychange',function(){if(!document.hidden)poll()});
-window.addEventListener('pageshow',function(e){if(e.persisted){last=0;poll()}});
-poll()})();"""
+function heard(d){down=false;if(d.audit||d.rcv)document.dispatchEvent(new CustomEvent('stackshot:live',{detail:d}));if(typeof d.ts!=='number'){draw();return}
+Promise.resolve(seen(d.ts,d.v)).catch(function(){if(!out)down=true}).then(draw)}
+function lost(){down=true;draw();fetch('@ROOT@/render-stamp',{cache:'no-store',credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){if(r.status===401){out=true;down=false;w.stop();draw()}}).catch(function(){})}
+var w=ssWatch('@ROOT@/render-stamp?live=1',heard,lost);
+window.addEventListener('offline',function(){down=true;draw()})})();"""
 # The audit card (the side panel's Audit section): its name is a link to the Audits page, with the Audit now text link beside it, and under the name the shortlist: each audit group with its number of audits and
 # its findings in the last 24 hours (a dash for a group that keeps no findings log, never a zero). The static page carries the card already drawn (Board.audit_line:
 # a card that shipped hidden and empty blinked out on every reload; the rows this script draws are the ones the server draws, character for character, tests/phone_width_check.py compares them), hidden only when the audit is not enabled; this script
@@ -493,8 +486,8 @@ else say(s?SST('panel.audit.cue_failed',{n:s}):SST('panel.audit.cue_signin'),tru
 .catch(function(){say(SST('panel.audit.unreachable'),true)})
 .then(function(){inflight=false;btn();refresh()})}
 B.forEach(function(b){b.addEventListener('click',function(){if(!b.disabled)cue()})});
-document.addEventListener('stackshot:poll',refresh)})();"""
+document.addEventListener('stackshot:live',function(e){var a=e.detail.audit;if(a&&typeof a.enabled==='boolean')draw(a)});refresh()})();"""
 # The scripts above are written with @ROOT@ where an address starts, filled in once here.
 _AUDIT_JS = _AUDIT_JS.replace("@GK@", json.dumps(_AUDIT_GROUPS)).replace("@NK@", json.dumps(_AUDIT_NOTES))     # the English names of the audit groups and the card's notes, to the keys the script asks the table for
-_LIVE_JS = _LIVE_JS.replace("@BUSY@", _BUSY_JS)
+_LIVE_JS = _live.WATCH_JS + "\n" + _LIVE_JS.replace("@BUSY@", _BUSY_JS)
 _ANSWER_JS, _HOME_JS, _LANDED_JS, _LIVE_JS, _AUDIT_JS = (x.replace("@ROOTR@", PREFIX.replace("/", "\\/")).replace("@ROOT@", PREFIX) for x in (_ANSWER_JS, _HOME_JS, _LANDED_JS, _LIVE_JS, _AUDIT_JS))

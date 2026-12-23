@@ -136,7 +136,7 @@ MOVED = {"projects": ("projects", ["projects.note"]), "closed-new": ("closed", [
          "audit-groups": ("audits", ["audit.groups_help", "audit.note_logged"]), "audit-runs": ("audits, audit on", ["audit.runs_help"]), "audit-runs/off": ("audits", ["audit.runs_help_off"]),
          "audit-pace-min": ("audits", ["audit.pace_min_help"]), "audit-pace-ten": ("audits", ["audit.pace_ten_help"]),
          **{f"audit-group-{k[len('audit.desc.'):]}": ("audits", [k]) for k in i18n.EN if k.startswith("audit.desc.")},
-         "runners": ("runners, in use", ["runners.sub", "runners.checks"]), "routing": ("project", ["routing.help_pilot"]), "routing/plain": ("project, not ruled", ["routing.help_plain"]),
+         "runners": ("runners, in use", ["runners.sub", "runners.live"]), "routing": ("project", ["routing.help_pilot"]), "routing/plain": ("project, not ruled", ["routing.help_plain"]),
          "wait-list": ("item, all of a list", ["wait.list.help_all"]), "wait-list/any": ("item, any of a list", ["wait.list.help_any"]),
          "wait-backstop": ("item, all of a list", ["wait.list.help_backstop"]), "wait-chases": ("item, a relay wait", ["wait.chase_help"]),
          "wait-queued": ("item, queued", ["wait.queued_help"]),

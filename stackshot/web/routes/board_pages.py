@@ -30,6 +30,7 @@ from stackshot.web import i18n as _i18n, render as _rmod
 from stackshot.web.answers import _answer_token
 from stackshot.web.auth import signin as _signin
 from stackshot.web import stopping as _stopping
+from stackshot.web import live as _live
 from stackshot.web import legacy_redirect as _legacy
 from stackshot.web.routes import my_boards as _my_boards
 from stackshot.web.auth import admin as _admin
@@ -37,9 +38,9 @@ from stackshot.web.routes import app_passthrough as _app_passthrough
 from stackshot.web.routes import app_root_calls as _app_root_calls
 from stackshot.web import app_root_session as _app_root_session
 from stackshot.web.routes import sessions_proxy as _sessions_proxy
-from stackshot.web.auth.signin import _APP_ICON_DIR, _APP_ICONS, _FONT_PATH, _UI_PUBLIC, _ui_guard
+from stackshot.web.auth.signin import _APP_ICON_DIR, _APP_ICONS, _FONT_PATHS, _UI_PUBLIC, _ui_guard
 from stackshot.web.ui import item_words as _item_words, under
-from stackshot.web.board_home import _BOARD_GEN_LOCK, _board_home_changed, _board_home_slot, _hold_enter, _hold_leave, use_viewer as _use_viewer, viewer as _viewer
+from stackshot.web.board_home import _BOARD_GEN_LOCK, _STREAMS, _board_home_changed, _board_home_slot, _hold_enter, _hold_leave, use_viewer as _use_viewer, viewer as _viewer
 
 
 ZONE = _cfg.tz()
@@ -363,6 +364,8 @@ async def board_render_stamp(request: Request):
     g = _ui_guard(request)
     if g is not None:
         return g
+    if _live.wanted(request):
+        return _home_stream(request)
     raw = request.query_params.get("after")
     after = int(raw) if raw and raw.isdigit() and len(raw) < 16 else None
     loop = ev = None
@@ -395,6 +398,58 @@ async def board_render_stamp(request: Request):
     finally:
         gone.cancel()
         _hold_leave(loop, ev)
+
+
+async def panel_state(request: Request) -> "tuple[Any, dict[str, Any]]":
+    """What a page's stream carries of the side panel and the home's receiver chips, for the reader allowed to see them: (what to compare, the fields). One read for all the open pages."""
+    from stackshot.web.routes import ui_api as _ui_api
+    key, out = [], {}
+    if _admin.guard(request) is None:
+        async def audit():
+            r = await _ui_api.audit_status(request)
+            d = json.loads(r.body) if r.status_code == 200 else None
+            return None if d is None else {"enabled": d.get("enabled"), "running": d.get("running"), "running_since": d.get("running_since"),
+                                           "last": {"finished": d["last"].get("finished")} if d.get("last") else None, "card": d.get("card")}
+        a = await _live.shared(("audit", _i18n.current()), 30.0, audit)
+        if a is not None:
+            out["audit"] = a
+            key.append(json.dumps(a, sort_keys=True))
+    if _admin.is_admin(request):
+        async def receivers():
+            r = _receivers_response()
+            return json.loads(r.body) if r.status_code == 200 else None
+        v = await _live.shared("receivers", 15.0, receivers)
+        if v:
+            out["rcv"] = v
+            key.append(json.dumps({k: {**x, "stale": bool(x.get("stale")), "stale_note": ""} for k, x in v.items()}, sort_keys=True))      # how long it is stale moves on its own
+    return tuple(key), out
+
+
+def _home_stream(request: Request):
+    """The board home's stream (`/render-stamp?live=1`): the stamp and version of the home held for this reader, and the panel's state; an event when the version or the panel differs.
+    While a page listens the home is drawn again each minute (one draw for all of them), which is how a write made by another process is seen; a write made here wakes the stream at once."""
+    woke = asyncio.Event()
+    mine = (asyncio.get_running_loop(), woke)
+    _STREAMS.add(mine)
+
+    async def wake() -> None:
+        await woke.wait()
+        woke.clear()
+
+    async def look():
+        if _ui_guard(request) is not None:
+            return None
+        if _board_home_stamp() is None or _board_home_dropped():
+            _board_home_kick()
+        else:
+            async def kick():
+                _board_home_kick()
+            await _live.shared(("home-draw", _i18n.current(), _viewer()), 60.0, kick)
+        ts, v = _board_home_stamp(), _board_home_version()
+        key, extra = await panel_state(request)
+        return (v or ts, key), {**({"ts": ts, "v": v} if ts is not None else {}), **extra}
+
+    return _live.stream(look, wake, lambda: _STREAMS.discard(mine))
 
 
 async def _disconnected(request: Request) -> None:
@@ -453,8 +508,8 @@ async def site_file(request: Request):
             return g
     if name == "manifest.webmanifest":
         return JSONResponse(_MANIFEST, media_type="application/manifest+json", headers={"Cache-Control": "no-cache"})
-    if name == _FONT_PATH:                # /fonts/<the bundled font file>, versioned by ?v= like the icons (immutable when the version is current)
-        p = _rmod.FONT_DIR / _rmod.FONT_FILE
+    if name in _FONT_PATHS:               # /fonts/<a slice of the bundled font>, versioned by ?v= like the icons (immutable when the version is current)
+        p = _rmod.FONT_DIR / name.removeprefix("fonts/")
         return _icon_file(request, p, "font/woff2") if p.is_file() else PlainTextResponse("not found", status_code=404)
     if name in _APP_ICONS or name == "favicon.svg":   # from the checkout, not <state>/site: they ship with the code that names them
         p = _APP_ICON_DIR / name

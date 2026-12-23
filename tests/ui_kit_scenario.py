@@ -927,8 +927,8 @@ finally:
     r2.Board._css = css0
 check("a changed stylesheet changes the shell, so the open page reloads instead of swapping into an old frame", sh_css != sh(he))
 L13 = r2._LIVE_JS
-check("the live script is on the page; it polls the stamp uncached, every 60 s, and again on focus, online, visibility and a restored page",
-      L13 in he and "/render-stamp',{cache:'no-store'" in L13 and "setTimeout(poll,down?15000:60000)" in L13 and all(f"addEventListener('{e}'" in L13 for e in ("focus", "online", "offline", "visibilitychange", "pageshow")), L13[:300])
+check("the live script is on the page; it hears of a newer stamp from the event stream, closed while the tab is hidden, and asks on no timer",
+      L13 in he and "ssWatch('/render-stamp?live=1',heard,lost)" in L13 and "setInterval" not in L13 and "setTimeout(poll" not in L13 and all(f"addEventListener('{e}'" in L13 for e in ("online", "offline", "visibilitychange", "pageshow")), L13[:300])
 check("the live script reloads only through reload(), only from the fallback; the floating Reload has its own listener; a redirect or a non-OK answer reads as unreachable",
       L13.count("location.reload") == 1 and "function reload(){ss(KY,String(window.scrollY||0));location.reload()}" in L13 and L13.count("addEventListener('click',reload)") == 0
       and "if(k==='fail')fallback(ts)" in L13 and "if(!r.ok||r.redirected)throw 0" in L13 and "try{k=apply(t)}catch(e){k='fail'}" in L13)

@@ -500,14 +500,15 @@ console.log(JSON.stringify(out));
           len(_o) == 6 and _o[0] == {"moved": "https://board.example.org/search?q=a+b%26c", "stopped": True}, (_o, _r.stderr[:300]))
     check("search box in a tab and the other cases: left to the browser (a tab, no target, a POST form, another origin, a submit already cancelled)",
           len(_o) == 6 and all(x == {"moved": None, "stopped": False} for x in _o[1:5]) and _o[5] == {"moved": None, "stopped": False}, (_o, _r.stderr[:300]))
-# the code font: D2Coding, served by stackshot itself, ahead of the monospace stack on code (command blocks and inline code), the stack kept as the fallback
-_d2v = hashlib.sha256((pathlib.Path(STACK) / "fonts/D2Coding-Regular.woff2").read_bytes()).hexdigest()[:12]
+# the code font: D2Coding's slices (family Stackshot Mono), served by stackshot itself, ahead of the monospace stack on code (command blocks and inline code), the stack kept as the fallback
+_fv = {n: hashlib.sha256((pathlib.Path(STACK) / "fonts" / n).read_bytes()).hexdigest()[:12] for n in render.FONT_SLICES}
+_faces = "".join(f'@font-face{{font-family:"Stackshot Mono";src:url("/fonts/{n}?v={_fv[n]}") format("woff2");font-weight:400;font-style:normal;font-display:swap;unicode-range:{r}}}' for n, r in render.FONT_SLICES.items())
 for nm, pg in (("board", bd.html()), ("routing page", bd.routing_html("projects/alpha")), ("item page", bd.item_html("a1"))):
-    check(f"{nm}: the D2Coding @font-face, once, from our own /fonts/ (woff2, swap), versioned by the file's bytes",
-          pg.count("@font-face{") == 1 and f'@font-face{{font-family:"D2Coding";src:url("/fonts/D2Coding-Regular.woff2?v={_d2v}") format("woff2");font-weight:400;font-style:normal;font-display:swap}}' in pg, nm)
-    check(f"{nm}: code (so .cmd pre code, .md pre code, inline code) is D2Coding first, then the monospace stack as the fallback",
-          'code{font:13px "D2Coding",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;' in pg and "__D2FACE__" not in pg, nm)
-check("render.font_href: the versioned URL of the committed file", render.font_href() == f"/fonts/D2Coding-Regular.woff2?v={_d2v}" and re.fullmatch(r"[0-9a-f]{12}", _d2v), render.font_href())
+    check(f"{nm}: the @font-face of each slice, once, from our own /fonts/ (woff2, swap), versioned by the file's bytes",
+          bool(_fv) and pg.count("@font-face{") == len(_fv) and _faces in pg, nm)
+    check(f"{nm}: code (so .cmd pre code, .md pre code, inline code) is Stackshot Mono first, then the monospace stack as the fallback",
+          'code{font:13px "Stackshot Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;' in pg and "__D2FACE__" not in pg, nm)
+check("render.font_href: the versioned URL of each committed file", all(render.font_href(n) == f"/fonts/{n}?v={v}" and re.fullmatch(r"[0-9a-f]{12}", v) for n, v in _fv.items()), _fv)
 # a phone (dark scheme): the root itself paints each theme's --bg (the overscroll and gesture-bar area), the page
 # declares both schemes and runs edge to edge with the safe-area insets as padding. The width itself is measured in a
 # browser by tests/phone_width_check.py (a manual check, CONTRIBUTING.md); here the markup and style it relies on.
@@ -2379,12 +2380,12 @@ check("errors: the unreachable banner, hidden, with the render time in the board
 check("errors: the newer-board notice is the sentence in the live region, with no button inside it; the floating #reload takes the class new for it", '<span class="c-new">The board changed while you were working. Reload to see it.</span>' in he and "conn-reload" not in he
       and "F.className=k==='new'?'fab new':'fab'" in ui_render._LIVE_JS and 'id="reload"' in he)
 L = ui_render._LIVE_JS
-check("errors: the poll script is on the page, polls /render-stamp uncached, every 60 s and on focus / visibility / online / bfcache",
-      L in he and "fetch('/render-stamp',{cache:'no-store'" in L and "setTimeout(poll,down?15000:60000)" in L
-      and all(f"addEventListener('{e}'" in L for e in ("focus", "online", "offline", "visibilitychange", "pageshow")), L[:300])
-check("errors: a redirect (sign-in), a non-OK answer or a body that is not the stamp counts as unreachable; a 401 (signed out) is not a retry (the sign-in suite runs the script)",
-      "if(!r.ok||r.redirected)throw 0" in L and "typeof d.ts!=='number')throw 0" in L and ".catch(function(){if(!out)down=true})" in L
-      and "if(r.status===401){out=true;throw 0}" in L and "function poll(){if(out)return;" in L)
+check("errors: the live script is on the page: one event stream on /render-stamp, no timer of its own, closed while hidden, opened again on visibility / online / bfcache",
+      L in he and "ssWatch('/render-stamp?live=1',heard,lost)" in L and "setInterval" not in L and "setTimeout(poll" not in L
+      and all(f"addEventListener('{e}'" in L for e in ("online", "offline", "visibilitychange", "pageshow")), L[:300])
+check("errors: a redirect (sign-in) or a non-OK answer of the page itself counts as unreachable; a lost stream does too, and a 401 (signed out) ends it (the sign-in suite runs the script)",
+      "if(!r.ok||r.redirected)throw 0" in L and "typeof d.ts!=='number'){draw();return}" in L and ".catch(function(){if(!out)down=true})" in L
+      and "if(r.status===401){out=true;throw 0}" in L and "if(r.status===401){out=true;down=false;w.stop();draw()}" in L)
 check("errors: a newer render updates the page in place; busy (focus, selection, typed text, an open side-panel menu) holds only the block it is in, which then gets the banner when it itself changed",
       "if(tried===ts){newer=true;return}return update(ts)" in L and "if(busy(o)){stuck=true;return}" in L and "if(!later&&!stuck){if(BM)" in L and "return stuck?'busy':later?'later':'done'" in L
       and "else if(k==='busy')newer=true" in L and "if(busy())return 'busy';throw 0" in L and "function busy(r){r=r||document;" in L
@@ -2398,11 +2399,10 @@ check("in place: location.reload is reached only through reload(), and reload() 
       and L.count("addEventListener('click',reload)") == 0 and L.count("fallback(") == 2 and "if(k==='fail')fallback(ts)" in L
       and "try{k=apply(t)}catch(e){k='fail'}" in L, L)
 check("in place: the page itself is fetched uncached, same-origin; a redirect or a non-OK answer reads as unreachable",
-      "fetch(location.pathname+location.search,{cache:'no-store',credentials:'same-origin'" in L and L.count("if(!r.ok||r.redirected)throw 0") == 3
+      "fetch(location.pathname+location.search,{cache:'no-store',credentials:'same-origin'" in L and L.count("if(!r.ok||r.redirected)throw 0") == 1
       and "new DOMParser().parseFromString(t,'text/html')" in L)
-check("long poll: the script asks /render-stamp?after=<newest stamp seen>, asks again at once after an answer that moved, stops while the tab is hidden, and the 60 s poll starts it again; an answer goes through seen() (the typing / field / selection deferral)",
-      "'/render-stamp?after='+a" in L and "function hang(){if(out||held||document.hidden)return;" in L and "var m=d.ts>a||Date.now()-t>=5000" in L and "if(m)hang()" in L
-      and "timer=setTimeout(poll,down?15000:60000);hang()" in L and "document.hidden&&held" in L and "seen(d.ts,d.v)" in L, L[:300])
+check("live: an event goes through seen() (the typing / field / selection deferral), and the other live parts of the page hear it as stackshot:live",
+      "function heard(d){down=false;" in L and "seen(d.ts,d.v)" in L and "new CustomEvent('stackshot:live',{detail:d})" in L and "?after=" not in L, L[:300])
 check("in place: a different shell (a deploy's script or style), a different block set or a missing block falls back to the reload",
       "if(!SH||!sh||sh.content!==SH.content){if(busy())return 'busy';throw 0}" in L and "Object.keys(V).join(' ')){if(busy())return 'busy';throw 0}" in L and "if(!o||!n){if(busy())return 0;throw 0}" in L)
 check("in place: only a changed block is swapped; a block with a popover open waits; folds, the live audit line and the scroll are kept",
@@ -2455,9 +2455,9 @@ check("audit: running, it greys (--mut), loses the underline and shows not-allow
       and "#audit-now::after{content:'';position:absolute;left:-8px;right:-8px;top:-6px;bottom:-6px}" in he and "@media(pointer:coarse){#audit-now::after{bottom:auto;height:44px}}" in he)
 check("audit: the card's name row, 'Audits ↗' (a link to the Audits page), holds the Audit now link at its right end (flex, space between, centred)", "#panel :is(.audit,.ghc)>.mh{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center" in he)
 AJ = ui_render._AUDIT_JS
-check("audit: the script is on the page, before the poll, and refreshes on every poll tick (load, 60 s, focus …)",
-      AJ in he and he.find(AJ) < he.find(L) and "document.addEventListener('stackshot:poll',refresh)" in AJ
-      and "last=t;clearTimeout(timer);document.dispatchEvent(new Event('stackshot:poll'));" in L)
+check("audit: the script is on the page, before the live script; it reads the status once at load and hears changes from the page's one stream, on no timer",
+      AJ in he and he.find(AJ) < he.find(L) and "document.addEventListener('stackshot:live'" in AJ and AJ.rstrip().endswith("refresh()})();")
+      and "stackshot:poll" not in AJ + L)
 check("audit: GET /audit/status uncached; a failure keeps what is drawn; a 404 or enabled false hides the line",
       "fetch('/audit/status',{cache:'no-store',credentials:'same-origin'" in AJ and ".catch(function(){})" in AJ
       and "if(r.status===404&&!r.redirected){E.hidden=true;return null}if(!r.ok||r.redirected)throw 0" in AJ
