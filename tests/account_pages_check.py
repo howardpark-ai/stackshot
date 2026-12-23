@@ -93,6 +93,7 @@ from stackshot.core import config as _cfg
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 from stackshot.audit import audit as _audit, audit_overview as _ov
 from stackshot.web import runners as _runners
+from stackshot.web.ui import runners as _runners_ui
 
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
 _cfg.CFG["sessions_proxy"] = {"url": "https://127.0.0.1:9", "host": "sessions.example.test"}      # a named manager listener: a manager listener is named, and the header still draws no Sessions icon (nothing is sent to it)
@@ -101,6 +102,7 @@ _signin._auth_mode = lambda: "google"
 _audit.status = lambda *a, **k: {"enabled": True, "running": False, "last": None}
 _ov.card = lambda *a, **k: {"groups": [], "note": ""}
 _runners.enabled = lambda: True
+_runners_ui.enabled = _runners.enabled      # ui/runners.py holds the name itself, and the app imports it (web/page_assets.py) before this line
 _runners.peek = lambda: {"ts": time.time(), "runners": [{"name": "r1"}], "failed": [], "errors": {}}
 _runners.counts = lambda snap: [{"box": "box-a", "online": 1, "active": 0, "state": "idle"}]
 _runners.card_total = lambda c: {"cls": "", "text": "0/1"}
