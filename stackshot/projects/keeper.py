@@ -261,12 +261,15 @@ def named_lead(key: str, reg: dict) -> str:
         parts = key.strip("/").split("/")
         if len(parts) < 3 or not retired(key, reg) or marked(key, reg) or marked("/".join(parts[:2]), reg):      # a mark, the page's, the one it inherits or its project's, always wins
             return ""
+        from stackshot.anchors import anchors as _anc
+        one = _anc.scoped_agents(reg)
         own = (reg.get(key) or {}).get("back_agents") or {}
-        if isinstance(own, dict) and own:
+        own = {n: m for n, m in own.items() if str(n) not in one} if isinstance(own, dict) else {}
+        if own:
             return builder_in({n: {"mandate_line": m} for n, m in own.items()}) or str(next(iter(own)))
         for i in range(len(parts), 1, -1):
             page = "/".join(parts[:i])
-            hits = {str(n): m for r in reg.values() if isinstance(r, dict) for n, m in (r.get("back_agents") or {}).items() if _names(str(m), page)}
+            hits = {str(n): m for r in reg.values() if isinstance(r, dict) for n, m in (r.get("back_agents") or {}).items() if str(n) not in one and _names(str(m), page)}
             if hits:
                 return builder_in({n: {"mandate_line": m} for n, m in hits.items()}) or next(iter(hits))
         return ""
@@ -275,14 +278,14 @@ def named_lead(key: str, reg: dict) -> str:
 
 
 def builder_in(agents) -> str:
-    """The first background agent of `agents` ({name: {front, mandate_line}}) whose mandate says it builds (anchors.BUILDER, class 0 "build" before class 1), in the map's order; "" when none. The record-side
+    """The first background agent of `agents` ({name: {front, mandate_line}}) whose mandate says it builds (anchors.BUILDER, class 0 "build" before class 1), in the map's order, a scoped agent (anchors.scoped_entry) left out; "" when none. The record-side
     lookup of a project's builder, the first step of `successor`. Never raises."""
     try:
         if not isinstance(agents, dict):
             return ""
         from stackshot.anchors import anchors as _anc
         from stackshot.projects.project_registry import agent_is_front      # the registry imports this module: lazy
-        back = {str(n): str(a.get("mandate_line") or "") for n, a in agents.items() if isinstance(a, dict) and not agent_is_front(a)}
+        back = {str(n): str(a.get("mandate_line") or "") for n, a in agents.items() if isinstance(a, dict) and not agent_is_front(a) and not _anc.scoped_entry(a)}
         hits = [(0 if re.search(r"\bbuild", m, re.I) else 1, i, k) for i, (k, m) in enumerate(back.items()) if _anc.BUILDER.search(m)]
         return min(hits)[2] if hits else ""
     except Exception:  # noqa: BLE001

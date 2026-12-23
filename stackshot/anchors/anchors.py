@@ -406,6 +406,9 @@ def _lay_other_boards(reg: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any
             off = {n: str(a["surface"]) for n, a in got.items() if a.get("surface")}
             if off:
                 new["surface_agents"] = off
+            one = {n: True for n, a in got.items() if a.get("scoped") is True}
+            if one:
+                new["scoped_agents"] = one
             out[key] = new
         return out
     except Exception:  # noqa: BLE001 — another board's file never stops this board's registry
@@ -1093,22 +1096,23 @@ def _role_holder(project: str, role: str, worded: Callable[[], list[str]], reade
     hub = hub_of(key)
     if not _held_here(key, hub):
         return []
+    scoped = scoped_agents(registry())
     def usable(n: str) -> bool:
-        return not (gone and gone(n)) and (retired_too or not _sr.retired(n)) and (session_roles().get(n) or {}).get("role") != "front"
+        return n not in scoped and not (gone and gone(n)) and (retired_too or not _sr.retired(n)) and (session_roles().get(n) or {}).get("role") != "front"
     got = _roster_read.role_of(key, role, reader, usable=usable, load=_roster, then=hub if hub != key else "")
     return got if got or not laid_from_other_board(key, registry()) else worded()      # as roster_fronts: where the roster does not answer for agents laid from another board's record, that record's page answers
 
 
 def _roster_background(project: str, reader: str, gone: Callable[[str], bool] | None = None) -> list[str]:
     """The background agents the roster lists on the pages whose hub is the project's hub: those of the project's own key first, then of its hub, then of the hub's other pages; in each, a keeper first, then by name.
-    A surface agent, a retired session, one `gone` and a front agent of any project are left out. [] when the roster cannot be read."""
+    A surface agent, a scoped agent, a retired session, one `gone` and a front agent of any project are left out. [] when the roster cannot be read."""
     key = str(project or "").strip().strip("/")
     try:
         ros, reg = _roster(), registry()
         hub = hub_of(key, reg)
         if not _held_here(key, hub):
             return []
-        front = {n for n, r in session_roles().items() if r.get("role") == "front"}
+        front = {n for n, r in session_roles().items() if r.get("role") == "front"} | scoped_agents(reg)
         hits = []
         for n, e in ros.entries.items():
             mine = [m for m in e.projects if not m.front and hub_of(m.project, reg) == hub] if key else []
@@ -1124,9 +1128,29 @@ def _roster_background(project: str, reader: str, gone: Callable[[str], bool] | 
 BUILDER = re.compile(r"\b(?:build|builds|builder|building|maintain\w*|merg\w*|engineer\w*)\b", re.I)
 
 
+# What the fleet tool writes at the end of the mandate line of an agent it spawns for one item.
+SCOPED_SUFFIX = "(scoped to one item)"
+
+
+def scoped_entry(a: Any) -> bool:
+    """Is the agent of this record entry scoped to its own item(s): `scoped: true`, or a mandate line that ends SCOPED_SUFFIX? Such an agent is never picked as the builder, a fallback or a successor for another item;
+    it stays a background agent of its project, so an item that names it keeps it."""
+    return isinstance(a, dict) and (a.get("scoped") is True or str(a.get("mandate_line") or "").rstrip(" .").endswith(SCOPED_SUFFIX))
+
+
+def scoped_agents(reg: dict[str, dict[str, Any]]) -> set[str]:
+    """The names of the scoped agents (scoped_entry) of a page registry: those a row's `scoped_agents` names (laid from the record) and those whose mandate line says it."""
+    out: set[str] = set()
+    for e in reg.values():
+        if isinstance(e, dict):
+            out.update(str(n) for n in (e.get("scoped_agents") or {}))
+            out.update(str(n) for n, m in (e.get("agents") or {}).items() if scoped_entry({"mandate_line": m}))
+    return out
+
+
 def background_ranked(project: str, reg: dict[str, dict[str, Any]] | None = None) -> list[tuple[int, int, str]]:
     """(class, order, name) of the project's background agents, best first: the `back_agents` of every page whose hub (hub_of) is the project's hub, each page read as it lists them, so an agent listed on
-    the pages of two hubs counts for both, except a name session_roles marks front (front on any page: a front agent gets no hand-off notice); class 0 a mandate that says build, 1 one that says maintain, merge or engineer (BUILDER), 2 the rest; the order is the names' alphabetical order. The mandate is
+    the pages of two hubs counts for both, except a name session_roles marks front (front on any page: a front agent gets no hand-off notice) and a scoped agent (scoped_agents: it takes no other item); class 0 a mandate that says build, 1 one that says maintain, merge or engineer (BUILDER), 2 the rest; the order is the names' alphabetical order. The mandate is
     the page's own line, so an agent only the project record holds (its page line still owed, `owed_agents`) ranks in class 2 until the page lists it. `reg` = the page registry (default: the live one).
     [] when it cannot be read. The one ranking behind the hand-off machinery (service/handoff.py) and front_only."""
     from stackshot.projects import projects as _prj
@@ -1135,6 +1159,7 @@ def background_ranked(project: str, reg: dict[str, dict[str, Any]] | None = None
         reg = _pending_registry() if live else _prj.with_pending(reg, made=True)
         hub = hub_of(project, reg)
         front = {n for n, r in session_roles(None if live else reg).items() if r.get("role") == "front"}      # front over back, as session_roles keeps one role per name
+        front |= scoped_agents(reg)
         mand: dict[str, str] = {}
         for key, e in reg.items():
             if not isinstance(e, dict) or hub_of(key, reg) != hub:
@@ -1270,7 +1295,7 @@ def _general_resolve(value: str, reg: dict[str, dict[str, Any]], back: bool = Fa
         if not main and back and e:
             main = background_lead(value)      # the lead step names a page where it used to name the lead: the page's keeper, else the lead the roster stores, else its builder by wording
         return (main, value) if main else ("", "")
-    hits = sorted((bool(e.get("hub")), k.count("/"), k) for k, e in reg.items() if value in front_agents(e))
+    hits = sorted((bool(e.get("hub")), k.count("/"), k) for k, e in reg.items() if value in (e.get("agents") or ()) and value in front_agents(e))      # the first test spares 1,000+ pages a list each
     if not hits and back:
         hits = sorted((bool(e.get("hub")), k.count("/"), k) for k, e in reg.items() if value in (e.get("back_agents") or {}) and value not in surface_agents(e))
     if hits:

@@ -146,7 +146,8 @@ def _itemopen_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
     fallback = loose and not lead      # the front-only fallback (as job_gap.py does) is for a project with no lead: a lead found on a hub or sibling page takes the item in the lead branch
     if not mover:      # the caller keeps no session name of its own that could go stale: the page's background agents, the builder first
         ranked = [n for _c, _i, n in _anc.background_ranked(key) if n in back]
-        mover = (ranked or back or [""])[0] or ("-" if loose else "")      # "-": a front-only project's mover is picked below
+        one = _anc.scoped_agents(_anc.registry())      # a scoped agent is named by its own item's caller, never picked here
+        mover = (ranked or [n for n in back if n not in one] or [""])[0] or ("-" if loose else "")      # "-": a front-only project's mover is picked below
         if not mover:
             return 400, {"error": f"{key} lists no background agent (its agents map) to move the item: list one there, or name the mover"}
         step = step if step.startswith(mover + ": ") else f"{mover}: {step}"

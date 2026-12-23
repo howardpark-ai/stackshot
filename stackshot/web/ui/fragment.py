@@ -103,7 +103,8 @@ def vary(resp) -> None:
 # closures are the new ones (they read the DOM now in place, not the one a swap replaced). A part is run as a script element appended to <head> and removed, so no eval is needed.
 # Helpers the page's scripts call in a fragment (see SHELL_SAFE): SSI_url() is the address the fragment was drawn for (the wrapper's data-url, which a shell may set to the address it fetched the fragment from;
 # else the document's own), SSI_loc() the same as a URL, and SSI_nav(href, replace) asks the shell to go somewhere: it fires a cancelable `ssi:navigate` event on the document ({href, replace}; an empty href
-# means "fetch this fragment again, in place") and returns true when a listener took it (preventDefault). A page script never moves the shell's own page.
+# means "fetch this fragment again, in place") and returns true when a listener took it (preventDefault). A page script never moves the shell's own page, but for a
+# canvas's link to the Drive opener (web/canvas_bar.py): the opener refuses to be framed and the shell would draw it in a frame.
 # BOOT_VERSION: a change to BOOT bumps it. A boot whose version is already the current one returns early (defined once per shell page); an older one is replaced, after its init is run on an empty fragment so
 # that every listener and timer it bound is removed first (the new init then binds each once).
 BOOT = r"""(function(){var o=window.SSI_init;if(o&&o.v>=2)return;if(o)try{o(document.createDocumentFragment())}catch(e){}var U=[];

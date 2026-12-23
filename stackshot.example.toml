@@ -1276,7 +1276,7 @@ back_refs = []                                      # (words) other-language wor
                                                     # A = its mover has made no progress for `progress_minutes`; B = a wake, hand-off or message nobody answered for `unanswered_minutes`. The session checks the mover's pane is awake and working, then wakes
                                                     # or reroutes the item (operator, keeper, lead, board operator, the board owner's front agent, in that order) and raises it to the owner once if `raise_after_minutes` more pass with no move
 mode = "on"                                         # "on" (the default): the check acts. "shadow": it logs what it would do and sends and writes nothing. "off": it does nothing. Independent of [audit] enabled
-progress_minutes = 60                               # trigger A: an item a session moves with no real progress (`metadata.last_progress`) for this many minutes
+progress_minutes = 60                               # trigger A: an item a session moves with no real progress (`metadata.last_progress`) and no new status line of its own for this many minutes
 unanswered_minutes = 30                             # trigger B: a wake, hand-off or message the recipient has not answered (no write or activity of its own since) for this many minutes
 raise_after_minutes = 60                            # raise the item to the owner (a decision item) once, when this many minutes after the check's last action pass with no move
 max_calls = 10                                      # the most model calls a run makes (one per triggered item, one after the other); the rest wait for the next run

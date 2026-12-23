@@ -6,7 +6,7 @@
   episode_over(ep, mover, progress_at)              True when the item's episode is over: progress, or someone else moved the item
 
 Trigger A. An open item the board shows on an agent (`silence.reading` == "agent": a session moves it, it is not the owner's move, not parked, not waiting on an outside party or a date, not queued behind the mover's
-other item), not a test item, not a front agent's own item, not an untaken hand-off (the hand-off audit has it). Its clock runs from the newest of: its last real progress (`metadata.last_progress`), the first time
+other item), not a test item, not a front agent's own item, not an untaken hand-off (the hand-off audit has it). Its clock runs from the newest of: its last real progress (`metadata.last_progress`), the newest status line on the mover's own open steps (a running check the mover reports), the first time
 this check saw the mover on it, and the time the check first ran on the board. It is picked when that clock is at least `minutes` old, and when the stale wake did not tell the mover in that time (`metadata.stale_wake.at` absent or at
 least `minutes` old): the mover is told once before the check looks at it.
 
@@ -23,6 +23,7 @@ from stackshot.audit import audit_checks as _ac
 from stackshot.audit import silence as _silence
 from stackshot.core import store as _store
 from stackshot.model import last_activity as _la
+from stackshot.model import steps as _steps
 from stackshot.waits import handoff as _ho
 from stackshot.waits import waiting as _wt
 
@@ -38,10 +39,13 @@ def _same(a: Any, b: Any) -> bool:
     return str(a or "").strip().casefold() == str(b or "").strip().casefold()
 
 
-def progress_at(item: dict[str, Any], now: float) -> float:
-    """When the item last had real progress, 0.0 when it has none (model/last_activity.py `progress`)."""
+def progress_at(item: dict[str, Any], now: float, mover: str, same: Callable[[Any, Any], bool] = _same) -> float:
+    """When the item last moved for `mover`, 0.0 when never: the newer of its real progress (model/last_activity.py `progress`) and the status line on an open step of the mover (its time moves only when the line changes)."""
     p = _la.progress(item, now)
-    return float(p["at"]) if p else 0.0
+    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    lines = [t["ts"] for s in _steps._valid(meta.get("steps"))
+             if s["status"] == _steps.OPEN and same(_steps.opener(s["text"]), mover) and (t := _steps.tag_of(s)) and t["ts"] <= now + _la.SKEW_S]
+    return max([float(p["at"]) if p else 0.0, *lines])
 
 
 def pass_since(state: dict[str, Any]) -> float:
@@ -117,7 +121,7 @@ def trigger_a(items: dict[str, dict[str, Any]], now: float, queue: dict[str, str
             project = str(meta.get("project") or "")
             if front is not None and front(mover, project):
                 continue
-            prog = progress_at(it, now)
+            prog = progress_at(it, now, mover, same)
             ep = state.get(gid) if isinstance(state.get(gid), dict) else None
             if ep is not None and not episode_over(ep, mover, prog, same):
                 continue
@@ -178,7 +182,7 @@ def trigger_b(items: dict[str, dict[str, Any]], now: float, msg_rows: list[dict[
             if not mover or not _ho.is_session_name(mover):
                 continue
             ep = state.get(gid) if isinstance(state.get(gid), dict) else None
-            if ep is not None and not episode_over(ep, mover, progress_at(it, now), same):
+            if ep is not None and not episode_over(ep, mover, progress_at(it, now, mover, same), same):
                 continue
             floor = pass_since(state)
             la_at = _la.at(it, now)

@@ -109,6 +109,8 @@ def _project_agent_locked(machine: str, body: dict[str, Any], pages: dict | None
         return 403, {"error": PASS_NOT_FORM}
     surface, bad = _verbs.agent_surface(body, role, front)         # "" for sala, the default; a slack agent is a front agent that answers his Slack app messages
     if bad: return bad
+    scoped = body.get("scoped", False)
+    if not isinstance(scoped, bool): return 400, {"error": "scoped is true or false"}
     reg = _prj.with_made(_registry("projects"))        # a project just made through `post project` is here before the pages checkout has read its page
     rec, bad = _verbs.pick_project(project, _recs_of(project, reg))
     if bad: return bad
@@ -132,18 +134,18 @@ def _project_agent_locked(machine: str, body: dict[str, Any], pages: dict | None
     board = _verbs.board_name()
     bad = _verbs.prefix_refusal(name, prefixes + _verbs.sub_page_prefixes(key, reg), where, board)
     if bad: return bad
-    new = {"front": front, "role": role, "mandate_line": mandate, **({"surface": surface} if surface else {})}
+    new = {"front": front, "role": role, "mandate_line": mandate, **({"surface": surface} if surface else {}), **({"scoped": True} if scoped else {})}
     clash = _name_clash(name, key, rec["id"], prefixes, reg, board)
     if clash:
         return 409, {"error": clash}
-    name, bad = _verbs.listed_answer(rec, key, where, name, front, mandate, surface)
+    name, bad = _verbs.listed_answer(rec, key, where, name, front, mandate, surface, scoped)
     if bad: return bad
     name = _verbs.pending_name(_prj._pending_all().get(rec["id"], {}), name)     # a pending entry under another spelling is the same agent
     pend = _prj.pending_entry(rec["id"], name)
     bad = _verbs.pending_refusal(pend, sender, name, where, front, role, mandate)
     if bad: return bad
     try:
-        res = _verbs.agent_add(rec["id"], name, front, mandate, surface=surface, by=sender, io=_page_io(), mirror_now=False, pages=pages if pages is not None else {}, default_builder=True)       # the record first; the page's mirror follows, outside the lock
+        res = _verbs.agent_add(rec["id"], name, front, mandate, surface=surface, by=sender, io=_page_io(), mirror_now=False, pages=pages if pages is not None else {}, default_builder=True, scoped=scoped)       # the record first; the page's mirror follows, outside the lock
     except _verbs.VerbError as e:
         return e.status, {"error": e.message}
     except ValueError as e:

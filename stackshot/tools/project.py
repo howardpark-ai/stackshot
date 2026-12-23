@@ -10,7 +10,7 @@
     tools/project.py language PROJECT LANG                                                the language the project's items are written in (en | ko; "" takes it off); its sub-pages follow it unless one sets its own
     tools/project.py archive PROJECT [--why W]                                            status archived (by, at, how); the page's status: line follows
     tools/project.py reopen PROJECT                                                       status active again
-    tools/project.py agent-add PROJECT NAME (--front | --back) [--surface sala|slack] [--role lead|builder] --mandate "one line"        the agent on the project's agents map in the record; refused (409) when another board lists the name: retire it there first;
+    tools/project.py agent-add PROJECT NAME (--front | --back) [--surface sala|slack] [--role lead|builder] [--scoped] --mandate "one line"   the agent on the project's agents map in the record; refused (409) when another board lists the name: retire it there first;
                                                                                           an extra engineer is added with no --role (its role is the part of its name after the project's); --role builder is set only after the current builder is given another role (agent-role), a project has one
     tools/project.py agent-mandate PROJECT NAME --mandate "one line"                      the mandate line of an agent already on the map changed (in the record)
     tools/project.py agent-role PROJECT NAME (front|lead|builder)                         the stored role of an agent already on the map (a front agent holds front, a background agent lead or builder; one lead and one builder a project); the record only
@@ -98,7 +98,7 @@ def _parser() -> argparse.ArgumentParser:
     a = sub.add_parser("archive"); a.add_argument("project"); a.add_argument("--why", default="")
     o = sub.add_parser("reopen"); o.add_argument("project")
     aa = sub.add_parser("agent-add"); aa.add_argument("project"); aa.add_argument("name"); g = aa.add_mutually_exclusive_group(required=True)
-    g.add_argument("--front", action="store_true"); g.add_argument("--back", action="store_true"); aa.add_argument("--mandate", required=True); aa.add_argument("--surface", default="", help="where a front agent talks with him: sala (default) or slack"); aa.add_argument("--role", default="", choices=["", "lead", "builder"], help="the stored role of a background agent; leave it out for an extra engineer (its role is the part of its name after the project's), and set builder only after the current builder has another role (a project has one) (a front agent is always front)")
+    g.add_argument("--front", action="store_true"); g.add_argument("--back", action="store_true"); aa.add_argument("--mandate", required=True); aa.add_argument("--scoped", action="store_true", help="the agent works its own item(s) only and is never picked as builder or stand-in for another one"); aa.add_argument("--surface", default="", help="where a front agent talks with him: sala (default) or slack"); aa.add_argument("--role", default="", choices=["", "lead", "builder"], help="the stored role of a background agent; leave it out for an extra engineer (its role is the part of its name after the project's), and set builder only after the current builder has another role (a project has one) (a front agent is always front)")
     am = sub.add_parser("agent-mandate"); am.add_argument("project"); am.add_argument("name"); am.add_argument("--mandate", required=True)
     aa.add_argument("--moving-from", metavar="CONFIG", default="", help="the stackshot.toml of the board the agent is being moved off (agent-move's own call): that board's listing of the name is no clash")
     ar = sub.add_parser("agent-retire"); ar.add_argument("project"); ar.add_argument("name"); ar.add_argument("--no-archive", action="store_true", help="skip the archive rule (agent-move's undo of a target it just added)")
@@ -287,7 +287,7 @@ def run(a: argparse.Namespace) -> dict:
     if a.cmd == "reopen":
         return pv.reopen(a.project, **kw, **dry)
     if a.cmd == "agent-add":
-        return pv.agent_add(a.project, a.name, a.front, a.mandate, surface=a.surface, role=a.role, moving_from=a.moving_from, **kw, **dry)
+        return pv.agent_add(a.project, a.name, a.front, a.mandate, surface=a.surface, role=a.role, moving_from=a.moving_from, scoped=getattr(a, "scoped", False), **kw, **dry)
     if a.cmd == "agent-move":
         to = _board_config(a.to_board) if a.to_board else ""
         on_copy = bool(a.store or a.brain or a.state)

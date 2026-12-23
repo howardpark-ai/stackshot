@@ -12,6 +12,7 @@ request in sala's own auto-spawn shape (`--auto --item <board>#N`), under the ca
   6  sala's exit codes 2, 10, 11, 12, 13, 14, 15, the other codes, a stuck call, a missing sala and the `sala` setting; the exact argv of the request
   6b the verifier's notes: a pending spawn counts toward the caps, per_pass, a save per request, an option-like key refused
   7  the alarm is unchanged
+  8  an engineer with no live session after 30 minutes gives up its place; a live one, a young one and one whose liveness cannot be read keep it
 
     tests/run-suite autospawn        → exit 0 / 1"""
 import json, os, re, sys, pathlib, time, logging, datetime as dt
@@ -36,7 +37,8 @@ NAMES = ("home-front", "team-back", "home-peer", "home-peer2", "home-peer3", "ho
 U = {n: f"00000000-0000-4000-8000-0000000000{i:02d}" for i, n in enumerate(NAMES, 1)}
 ZONE_OFFSET = 4 * 3600                                                                  # the instance zone is Asia/Dubai: UTC+4, no daylight saving
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0", "online": {"ok": True, "since": "2026-01-01T00:00:00Z"}}))
-(T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a"} for n, u in U.items()}))
+# team-back-eng1 is the engineer the fake sala names: it came up, so it keeps its place (section 8 has the starts that did not)
+(T / "fleet/a/sessions.json").write_text(json.dumps({**{u: {"name": n, "machine": "a"} for n, u in U.items()}, "00000000-0000-4000-8000-000000000098": {"name": "team-back-eng1", "machine": "a"}}))
 DESK = "builds and releases the desk tools"
 ALPHA = {"home-front": "the front", "team-back": "builds, merges and releases the code"}
 (T / "store/projects.json").write_text(json.dumps({"pages": {
@@ -105,6 +107,7 @@ _cfg.CFG["model"] = {}; _cfg.CFG["stall"] = {}
 FAKE = T / "fake-sala"
 FAKE.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$SALA_LOG"\nc=0; [ -f "$SALA_CODE_FILE" ] && c=$(cat "$SALA_CODE_FILE")\n'
                 '[ "$c" = hang ] && exec sleep 3\n'
+                '[ "$c" = queued ] && { echo "queued op 1-2: salamander spawn team-back-2 --project projects/alpha --role back — from stackshot-auto"; exit 0; }\n'
                 '[ "$c" = 0 ] && echo \'{"name": "team-back-eng1", "lane": "team-back"}\'\nexit "$c"\n')
 FAKE.chmod(0o755)
 os.environ.update(STACKSHOT_SALA=str(FAKE), SALA_LOG=str(T / "sala.log"), SALA_CODE_FILE=str(T / "sala.code"))
@@ -392,6 +395,46 @@ check("6b …an ordinary key still goes through", auto_svc.ask_sala("a1", "proje
 board(); _cfg.CFG["autospawn"] = {}
 alarm(T0 + 100 * MIN)
 check("7 the stalled-item alarm is unchanged and still runs with auto-spawn off", not calls() and (T / "state/stall_alarm.json").exists())
+
+# ================================================================ 8. a queued start that never came up gives its place back
+SESS, MACH = T / "fleet/a/sessions.json", T / "fleet/a/machine.json"
+BASE_SESS, BASE_MACH = SESS.read_text(), MACH.read_text()
+def iso(at): return dt.datetime.fromtimestamp(T0 + at * MIN, dt.timezone.utc).isoformat()
+def session(name, **kw): SESS.write_text(json.dumps({**json.loads(BASE_SESS), "00000000-0000-4000-8000-000000000099": {"name": name, "machine": "a", **kw}}))
+def rec(i): return json.loads((T / "state/autospawn.json").read_text())["items"].get(f"a{i}")
+def start(how="queued"):
+    SESS.write_text(BASE_SESS); MACH.write_text(BASE_MACH)
+    board(idle=(1, 2)); on(per_project=1); code(how); tick(0); tick(61)
+def running(): return sum(r["running"] for r in auto_svc.counts())
+
+start()
+check("8 the engineer's name is read from sala's own queued line", rec(1).get("name") == "team-back-2", rec(1))
+tick(90)
+check("8 younger than 30 minutes with no session yet: still counted", rec(1)["active"] and running() == 1, rec(1))
+tick(91)
+check("8 30 minutes and no session: it stops counting, is marked so and logged", not rec(1)["active"] and rec(1).get("ended") == "no_session" and running() == 0 and events() == ["spawn", "cap_reached", "no_session"], (rec(1), events()))
+out = tick(122)
+check("8 ...so the next idle item gets the place, and the dead start is not asked again", out == ["a2"] and len(calls()) == 2 and f"--item {BD}#2 " in calls()[1] + " ", (out, calls()))
+d = rd(1); d["status"] = "closed"; put(1, d); tick(123)
+check("8 ...and its record goes when the item closes", rec(1) is None, rec(1))
+
+for label, row in (("a live session", {}), ("a sleeping session", {"gone": iso(0), "sleeping": iso(0)}), ("a session gone a moment ago (a relaunch)", {"gone": iso(115)})):
+    start(); session("team-back-2", **row); tick(122)
+    check(f"8 {label} keeps its place", rec(1)["active"] and running() == 1 and len(calls()) == 1, (rec(1), calls()))
+start(); session("team-back-2", gone=iso(65)); tick(122)
+check("8 a session long gone does not", not rec(1)["active"], rec(1))
+
+def torn(): (T / "fleet/c").mkdir(exist_ok=True); (T / "fleet/c/sessions.json").write_text("{")
+def offline(): MACH.write_text(json.dumps({**json.loads(BASE_MACH), "online": {"ok": False, "since": iso(0)}}))
+def no_lead(): SESS.write_text(json.dumps({u: r for u, r in json.loads(BASE_SESS).items() if r["name"] != LEAD}))
+def no_rows(): SESS.unlink()
+for label, spoil in (("a machine's sessions file is torn", torn), ("the lead's machine is not checking in", offline), ("the lead has no row", no_lead), ("the sessions file is missing", no_rows)):
+    start(); spoil(); tick(122)
+    check(f"8 liveness cannot be read ({label}): still counted", rec(1)["active"] and len(calls()) == 1, (rec(1), calls()))
+    (T / "fleet/c/sessions.json").unlink(missing_ok=True)
+start(0); d = json.loads((T / "state/autospawn.json").read_text()); d["items"]["a1"].pop("name"); (T / "state/autospawn.json").write_text(json.dumps(d)); tick(122)
+check("8 a record with no engineer name cannot be checked: still counted", rec(1)["active"], rec(1))
+SESS.write_text(BASE_SESS); MACH.write_text(BASE_MACH)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

@@ -100,7 +100,9 @@ runs on every box.
                                 `scope` is the name of the subsection the home page lists that item under (one of the names in [project_scopes] order; the default one for an item with no project).
                                 `group` is the heading the home page draws over the list in each language, as the string table gives it; a language with no catalog on the install has the English text. Reads only.
                                 Exit 0 · 1 no token or not reached.
-  client.py post project-agent <project> <name> --role <role> (--front | --back) [--surface sala|slack] --mandate "<one line>" [--sender <session id | label>]
+  client.py post project-agent <project> <name> --role <role> (--front | --back) [--surface sala|slack] [--scoped] --mandate "<one line>" [--sender <session id | label>]
+                                --scoped: the agent works its own item(s) only and is never picked as builder or stand-in for another one (a mandate line that ends
+                                "(scoped to one item)" says the same).
                                 ask to list a new agent of a project (<project> = its id, page key or bare slug). --surface is where a front agent talks with him: sala (the
                                 default, a session of sala's list) or slack (an agent that answers his Slack app messages: a front agent that is never the project's keeper, a background
                                 agent or its -main agent, and that no router, audit or stall notice is addressed to); the role slack stands for it (`--role slack --front`), and
@@ -585,7 +587,8 @@ call, anywhere on the line: this machine's own board by its name (`<own>`; `main
 and send the board `board#N`, the form every board reads. A name that is no board of this machine is refused with the list of boards. A 400 or 404 says which board the call went to and the flag to use when the item may be on another.
 `client.py get item-record <other>#795`, `client.py get item-record 795 --board <other>`, `client.py message <to> <text> --sender <label> --board <other>`.
 `--board all` (the inbox calls get inbox-waiting, get inbox-holds, get holds, post inbox-hold, post inbox-release, and post agent-state) asks every board this machine keeps, own board included; no board may be named `all`. A board that gives no answer is never read as "nothing there". The `held` post (the notices held for a busy session) is asked of every board by the UserPromptSubmit hook, and each board's lines are confirmed to the board they came from; the `ack` post goes to the board its line came from (`drain` and a board's puller).
-A post that names its project (`--project` of `post question`, `item-open` and `item-sync`; the project word of `job-failed`; the first word of `post project-agent*`) and no board goes to the board that holds the project, as this board's roster
+A post that names its project (`--project` of `post question`, `item-open` and `item-sync`; the project word of `job-failed`; the first word of `post project-agent*`) and no board goes to the board that holds the project, and so does a read keyed by a project (`get project`, `get agent-name`, `get project-fields`, and the
+`projects fields` command of a box whose server is elsewhere), so what such a post wrote is read back where it was written. That board is as this board's roster
 (`get roster`) says, when that is another board of this machine: `--board` still wins. A roster that is not reached, does not list the project or names a board this machine does not have leaves the call on this machine's own board, as ever, with one
 `roster fallback: client <project>` line on stderr (at most once an hour); a machine with no other board reads no roster. That roster is read with this machine's token even when $STACKSHOT_CLIENT_PASS is set (a pass is not opened to reads). A project on a board whose token is not on this machine is refused as `--board <name>` would be.
 The server's address: $STACKSHOT_URL, else <secrets>/client.url (one line), else [client] url in stackshot.toml (this machine's own board; another board's is in its own client config, above).
@@ -885,11 +888,15 @@ def _split_item(text: str) -> tuple[str, str, str] | None:
 PROJECT_FIRST = ("project-agent", "project-agent-mandate", "project-agent-rename", "project-agent-retire", "project-agent-move")     # the `post` kinds that take the project as their first word
 
 
+PROJECT_READS = ("project", "agent-name", "project-fields")     # the `get` reads keyed by a project: each reads what a `post project-agent*` of that project writes, so it asks the same board
+
+
 def _project_of(a: list[str]) -> str:
-    """The project a command names, "" when it names none: `message`'s receiver when it is a page key (projects/<slug>), `job-failed`'s fourth word (`-` is none), the first word of a `post project-agent*`, else the value of `--project` in a `post` (the value of another option is never read as the option)."""
+    """The project a command names, "" when it names none: a `get` of PROJECT_READS names it as its key; `message`'s receiver when it is a page key (projects/<slug>), `job-failed`'s fourth word (`-` is none), the first word of a `post project-agent*`, else the value of `--project` in a `post` (the value of another option is never read as the option)."""
     cmd = a[1] if len(a) > 1 else ""
     if cmd == "message": return a[2].strip() if len(a) > 2 and "/" in a[2] and not a[2].startswith("--") else ""      # a page key (projects/<slug>) as the receiver; a session's name or id holds no `/`, so it asks no roster
     if cmd == "job-failed": return a[5].strip() if len(a) > 5 and a[5].strip() != "-" else ""
+    if cmd == "get": return a[3].strip() if len(a) > 3 and a[2] in PROJECT_READS and not a[3].startswith("--") else ""
     if cmd != "post" or len(a) < 3: return ""
     if a[2] in PROJECT_FIRST: return a[3].strip() if len(a) > 3 and not a[3].startswith("--") else ""
     i = 3
@@ -924,6 +931,18 @@ def _project_board(project: str):
     except Exception as e: why = type(e).__name__
     _rr.fell_back("client", project, why)
     return None
+
+
+def get_project_read(what: str, key: str, **kw) -> tuple[int, str]:
+    """`get(what, key, **kw)` for a library call, which has no command line to pick the board: a read keyed by a project (PROJECT_READS) asked of the board that holds it; the process's board is as it was afterwards."""
+    held = _project_board(key)
+    if not held: return get(what, key, **kw)
+    before = dict(_CALL)
+    try:
+        why = _activate(*held)
+        return (0, why) if why else get(what, key, **kw)
+    finally:
+        _CALL.clear(); _CALL.update(before)
 
 
 def _select_board(argv: list[str]) -> tuple[list[str], int | None]:
@@ -1389,7 +1408,7 @@ def sweep_step_proof(argv: list[str], timeout: float = 180.0) -> int:
     return 0
 
 
-PROJECT_AGENT_USAGE = ('usage: client.py post project-agent <project> <name> --role <role> (--front | --back) [--surface sala|slack] --mandate "<one line>" [--sender <session id | label>]'
+PROJECT_AGENT_USAGE = ('usage: client.py post project-agent <project> <name> --role <role> (--front | --back) [--surface sala|slack] [--scoped] --mandate "<one line>" [--sender <session id | label>]'
                        '\n  --sender: the asking session\'s id (the keeper or a front agent); the New session form\'s key label (the call carries that key\'s pass)')
 
 
@@ -1404,14 +1423,15 @@ def project_agent(argv: list[str], timeout: float = 30.0) -> int:
             if i + 1 >= len(a): print(f"--{k} needs a value\n{PROJECT_AGENT_USAGE}"); return 1
             opt[k] = a[i + 1]; del a[i:i + 2]
     flags = [x for x in a if x in ("--front", "--back")]
-    a = [x for x in a if x not in ("--front", "--back")]
+    scoped = "--scoped" in a
+    a = [x for x in a if x not in ("--front", "--back", "--scoped")]
     if not flags and opt.get("role", "").strip().casefold() == "slack":
         flags = ["--front"]                      # the role slack is a front agent on the surface slack: the side need not be said
     sender = (opt.get("sender") or os.environ.get("CLAUDE_CODE_SESSION_ID") or "").strip()
     if len(a) != 2 or len(flags) != 1 or not opt.get("role", "").strip() or not opt.get("mandate", "").strip():
         print(PROJECT_AGENT_USAGE); return 1
     if not sender: print("no asking session: pass --sender <transcript id | cse_ id>, or run it where $CLAUDE_CODE_SESSION_ID is set (a name is not accepted)"); return 1
-    status, d = post("project-agent", {"project": a[0], "name": a[1], "role": opt["role"], "front": flags[0] == "--front", "mandate": opt["mandate"], "sender": sender, **({"surface": opt["surface"]} if "surface" in opt else {})}, timeout)
+    status, d = post("project-agent", {"project": a[0], "name": a[1], "role": opt["role"], "front": flags[0] == "--front", "mandate": opt["mandate"], "sender": sender, **({"surface": opt["surface"]} if "surface" in opt else {}), **({"scoped": True} if scoped else {})}, timeout)
     if status != 200 or not isinstance(d, dict):
         print(f"stackshot: agent not listed [{status}] {d.get('error') if isinstance(d, dict) else d}"[:700]); return 1
     print(d.get("note") or f"recorded {a[1]} in {d.get('project')}"); return 0

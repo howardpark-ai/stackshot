@@ -98,7 +98,7 @@ A running process reads the file again without a restart: the server on `systemc
 | `audit.max_calls` | `40` | Script mode: the most `claude -p` calls one run makes; the suspects past it wait for the next run. `0`: no call. | |
 | `audit.max_minutes` | `100` | Script mode: no new `claude -p` call is begun once this many minutes have passed since the run started (the record says `timed_out`), also for the page-debt calls of the pages stage; kept under the unit's 2 h, so a larger value reads as 110. | |
 | `health.mode` | `"on"` | The board health check on this board: `"on"` acts, `"shadow"` writes what it would do to the journal and sends and writes nothing, `"off"` does nothing. Independent of `[audit] enabled`. Live. | |
-| `health.progress_minutes` | `60` | Trigger A: an item a session moves with no real progress for this long is looked at. Live. | |
+| `health.progress_minutes` | `60` | Trigger A: an item a session moves with no real progress, and no new status line from that session, for this long is looked at. Live. | |
 | `health.unanswered_minutes` | `30` | Trigger B: a wake, hand-off or message the recipient has not answered (no write or activity since) for this long is looked at. Live. | |
 | `health.raise_after_minutes` | `60` | Minutes after the check's last act with no move before it raises the item to the owner as a decision, once per stall episode. Live. | |
 | `health.max_calls` | `10` | The most model calls one run makes on a board; the items past it take the code's order. Live. | |

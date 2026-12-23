@@ -202,7 +202,7 @@ def _clean(s: Any, n: int = 300) -> str:
 
 def surface_names(reg: dict[str, dict[str, Any]]) -> set[str]:
     """The surface agents of every page: no session of the fleet, so no hook of theirs reads held lines."""
-    return {n for e in reg.values() if isinstance(e, dict) for n in _anc.surface_agents(e)}
+    return {n for e in reg.values() if isinstance(e, dict) and "surface_agents" in e for n in _anc.surface_agents(e)}
 
 
 def agent_gone(name: str, surface: set[str]) -> bool:
@@ -232,7 +232,8 @@ def _first_ranked(project: str, reg: dict[str, dict[str, Any]], skip: Callable[[
 
 
 def worded_builder(back: dict[str, str], skip: Callable[[str], bool] | None = None) -> list[str]:
-    """[the one of `back` ({name: mandate}) whose mandate says build (first choice), maintain, merge or engineer, leaving out what `skip` takes out], or []."""
+    """[the one of `back` ({name: mandate}) whose mandate says build (first choice), maintain, merge or engineer, leaving out a scoped agent's line (anchors.scoped_entry) and what `skip` takes out], or []."""
+    back = {k: m for k, m in back.items() if not _anc.scoped_entry({"mandate_line": m})}
     hits = [(0 if re.search(r"\bbuild", m, re.I) else 1, i, k) for i, (k, m) in enumerate(back.items()) if _BUILDER.search(m) and not (skip and skip(k))]
     return [min(hits)[2]] if hits else []
 
@@ -334,7 +335,8 @@ class Context:
     def builder(self, root: str) -> str:
         """The project's builder: the one the roster stores, an agent that is gone (gone) passed over; "" when there is none. A retired project answers by the page's mandate lines (worded_builder)."""
         if root not in self._builder:
-            got = _anc.stored_builder(root, lambda: worded_builder(self.page_agents(root)[1], self.gone), "router_builder", gone=self.gone)
+            one = _anc.scoped_agents(self.reg)
+            got = _anc.stored_builder(root, lambda: worded_builder(self.page_agents(root)[1], lambda n: n in one or self.gone(n)), "router_builder", gone=self.gone)
             self._builder[root] = got[0] if got else ""
         return self._builder[root]
 
@@ -344,7 +346,8 @@ class Context:
         got = self.builder(root)
         if got or not person_notice(n):
             return got
-        return next(iter(_anc.stored_builder(root, lambda: worded_builder(self.agents(root)[1]), "router_builder", retired_too=True)), "")
+        one = _anc.scoped_agents(self.reg)
+        return next(iter(_anc.stored_builder(root, lambda: worded_builder(self.agents(root)[1], one.__contains__), "router_builder", retired_too=True)), "")
 
     def work_agent(self, key: str, root: str) -> str:
         """The agent a sub-page says does its work: the one agent of the root's agents map, front or background, other than the page's own
