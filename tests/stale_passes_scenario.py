@@ -377,7 +377,7 @@ The records are copies of real shapes with generic names: a calendar wait to del
     (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
     (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a"} for n, u in U.items()}))
     def proj(session, agents, back):
-        return {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": session, **({"role": "mark"} if session else {}), "status": "active", "board": [], "board_open": 0, "agents": agents, "background": back}
+        return {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": session, **({"role": "mark"} if session else {}), "status": "active", "board": [], "board_open": 0, "agents": agents, "background": back, "back_agents": back}
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": proj("home-front", {"home-front": "the front", "team-back": "the back"}, {"team-back": "the back"})}}))
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\ndisplay-name: home-owner\nkeeper: home-front\nagents:\n  home-front: the front\n  background:\n    team-back: the back\n---\n\n## Current state\n\n- Alpha runs.\n")
     (T / "store/next-id").write_text("900"); (T / "store/anchors.json").write_text("{}")

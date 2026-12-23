@@ -13,12 +13,14 @@ project page, and the state of every item it cites. The cache (<state>/stale-wai
 CACHE_DAYS days (or a DEFUNCT verdict of a closing board is due for its second look). The verdict is DEFUNCT, REWORD, LIVE or UNCLEAR with ONE quoted evidence line; a quote that is not in the pack
 (whitespace aside) downgrades the verdict to UNCLEAR. A failed call is logged and the run goes on.
 
-ACTING. `[stale_waits] mode`: "report" (the default; any other word but "close" or "off" reads as report) logs every verdict to <state>/stale-waits.jsonl and tells the keeper; "close" also completes an
+ACTING. `[stale_waits] mode`: "report" (the default; any other word but "close" or "off" reads as report) logs every verdict to <state>/stale-waits.jsonl and sends the digest; "close" also completes an
 item whose verdict is DEFUNCT on two runs at least 12 hours apart (the server's `stale-wait-close` write: service/stale_wait_close.py), with the reason and quote as outcome text and a timeline line.
 `[stale_waits] keeper`: a board whose record is kept by one named session: the check never closes there, it messages that session. REWORD, UNCLEAR and (where nothing closes) DEFUNCT go into ONE digest
-message per board to the keeper (else the audit's builder), new findings only, nothing when nothing is new.
+message per board, new findings only, nothing when nothing is new. It goes to the keeper, else to a builder this board names that is a live agent of this board (`recipient`). A finding counts as told only
+when a delivered digest has named it; until then every run sends it again (from the cache, with no model call).
 
-  python -m stackshot.audit.stale_waits [--dry-run]     one board (the one STACKSHOT_CONFIG names) -> exit 0 (a failed call never fails the run)
+  python -m stackshot.audit.stale_waits [--dry-run]     one board (the one STACKSHOT_CONFIG names) -> exit 0; 1 when the run crashed or a digest was not delivered (a failed model call alone never
+                                                        fails the run)
 """
 from __future__ import annotations
 
@@ -30,11 +32,16 @@ import sys
 import time
 from typing import Any, Callable
 
+from stackshot.anchors import anchors as _anc
+from stackshot.core import board_fields as _fields
 from stackshot.core import config as _cfg
+from stackshot.core.lines import MSG_MAX
 from stackshot.github import ghsync as _gh
 from stackshot.model import model as _model
 from stackshot.model import steps as _steps
 from stackshot.model import timeline as _timeline
+from stackshot.router import router as _router
+from stackshot.router import router_live as _live
 from stackshot.service import stale_wait_close as _swc
 from stackshot.waits import waiting as _wt
 
@@ -343,8 +350,16 @@ def _page_of(project: str) -> tuple[str, list[str], float | None]:
         return "", [], None
 
 
-def _builder() -> str:
-    return keeper() or _cfg.audit_builder()
+def recipient() -> str:
+    """Who gets the digest: the keeper the settings name, else the first of [audit] builder, the board record's builder and the builder of the audit's project that is a live agent of this board; "" when
+    none is. Never the built-in default name: a name that no page of this board lists, or whose session is retired, reads nothing."""
+    if keeper():
+        return keeper()
+    pages = _anc.registry()
+    agents = {str(n) for e in pages.values() if isinstance(e, dict) and not e.get(_anc.LAID) for n in (e.get("agents") or {})}
+    surface = _router.surface_names(pages)
+    named = (str(_cfg.get("audit", "builder") or "").strip(), _fields.get(_fields.BUILDER), _live.builder(_cfg.audit_project()))
+    return next((n for n in named if n in agents and not _router.agent_gone(n, surface)), "")
 
 
 def _send(to: str, text: str) -> tuple[bool, str]:
@@ -369,10 +384,10 @@ def _wants_call(entry: dict[str, Any] | None, digest: str, now: float, closing: 
 
 
 def run(env: Env | None = None, dry: bool = False) -> dict[str, Any]:
-    """One board's check → {mode, waiting, calls, verdicts: {verdict: n}, closed: [ids], told: n, failed: n}. Never raises for a failed call."""
+    """One board's check → {mode, waiting, calls, verdicts: {verdict: n}, closed: [ids], told: n, undelivered: n, failed: n}. Never raises for a failed call."""
     env = env or Env()
     md = mode()
-    out: dict[str, Any] = {"mode": md, "waiting": 0, "calls": 0, "verdicts": {}, "closed": [], "told": 0, "failed": 0}
+    out: dict[str, Any] = {"mode": md, "waiting": 0, "calls": 0, "verdicts": {}, "closed": [], "told": 0, "undelivered": 0, "failed": 0}
     if md == "off":
         return out
     now = env.clock()
@@ -404,7 +419,6 @@ def run(env: Env | None = None, dry: bool = False) -> dict[str, Any]:
     cache = _load_cache()
     closing = md == "close" and not keeper()
     cap = max_calls()
-    news: list[tuple[str, str, str, str]] = []           # (gid, verdict, quote, reason) not told yet
     for _n, _since, gid, pack, digest, sig in todo:
         entry = cache.get(gid) if isinstance(cache.get(gid), dict) else None
         if not _wants_call(entry, digest, now, closing):
@@ -445,30 +459,54 @@ def run(env: Env | None = None, dry: bool = False) -> dict[str, Any]:
                 cache[gid] = new
                 continue                       # the first DEFUNCT of a closing board: a second look, told to no one
         cache[gid] = new
-        if verdict in ("REWORD", "UNCLEAR", "DEFUNCT") and not new["closed"] and new["told"] != f"{digest}:{verdict}":
-            news.append((gid, verdict, quote, reason))
+    news = untold(todo, cache, closing)
     if news and not dry:
-        text = digest_text(news, items)
-        ok, note = env.send(_builder(), text)
+        to = recipient()
+        text, named = digest_text(news, items)
+        ok, note = env.send(to, text) if to else (False, "no live agent of this board to send to: set [stale_waits] keeper or the board's builder")
         _log({"ts": round(now, 1), "item": "", "verdict": "digest-sent" if ok else "digest-failed", "quote": "", "reason": note, "mode": md})
         if ok:
-            out["told"] = len(news)
-            for gid, verdict, _q, _r in news:
+            out["told"] = named
+            for gid, verdict, _q, _r in news[:named]:
                 cache[gid]["told"] = f"{cache[gid]['digest']}:{verdict}"
+        else:
+            out["undelivered"] = len(news)
     live = {t[2] for t in todo}
     if not dry:
         _save_cache({g: v for g, v in cache.items() if g in live})
     return out
 
 
-def digest_text(news: list[tuple[str, str, str, str]], items: dict[str, dict[str, Any]]) -> str:
+def untold(todo: list[tuple[int, float, str, str, str, list[str]]], cache: dict[str, Any], closing: bool) -> list[tuple[str, str, str, str]]:
+    """(gid, verdict, quote, reason) of every finding on the evidence as it stands that no delivered digest has named: this run's and the ones an earlier run could not send."""
+    news = []
+    for _n, _since, gid, _pack, digest, _sig in todo:
+        e = cache.get(gid)
+        if not isinstance(e, dict) or e.get("digest") != digest or e.get("closed"):
+            continue
+        verdict = e.get("verdict")
+        if verdict not in ("REWORD", "UNCLEAR", "DEFUNCT") or e.get("told") == f"{digest}:{verdict}":
+            continue
+        if verdict == "DEFUNCT" and closing and not e.get("close_refused"):
+            continue                           # a closing board's DEFUNCT before its close is tried is told to no one
+        news.append((gid, verdict, str(e.get("quote") or ""), str(e.get("reason") or "")))
+    return news
+
+
+def digest_text(news: list[tuple[str, str, str, str]], items: dict[str, dict[str, Any]]) -> tuple[str, int]:
+    """(the message, how many of `news` it names): as many lines as DIGEST_MAX and one message (MSG_MAX) hold, the rest left for the next run."""
     head = f"Stale waits check: {len(news)} waiting item(s) may no longer stand. No item was changed; each line is the check's reading of the evidence."
     lines = []
     for gid, verdict, quote, reason in news[:DIGEST_MAX]:
         say = {"DEFUNCT": "looks done", "REWORD": "reword the wait", "UNCLEAR": "unclear"}[verdict]
         lines.append(f"- {_gh.shown(gid)} {say}: {_clip((items.get(gid) or {}).get('subject'), 100)}. {reason}" + (f' Evidence: "{_clip(quote, 160)}"' if quote else ""))
-    more = f"\n(and {len(news) - DIGEST_MAX} more in the log)" if len(news) > DIGEST_MAX else ""
-    return head + "\n" + "\n".join(lines) + more
+    keep = len(lines)
+    while True:
+        more = f"\n(and {len(news) - keep} more in a later digest)" if len(news) > keep else ""
+        text = head + "\n" + "\n".join(lines[:keep]) + more
+        if len(text) <= MSG_MAX or keep <= 1:
+            return text[:MSG_MAX], keep
+        keep -= 1
 
 
 def _read_items() -> dict[str, dict[str, Any]]:
@@ -489,10 +527,13 @@ def main(argv: list[str]) -> int:
         return 2
     try:
         r = run(dry="--dry-run" in argv)
-    except Exception as e:  # noqa: BLE001  — one board's trouble is a line, never a crash of the unit
+    except Exception as e:  # noqa: BLE001  — one line and exit 1, so the unit's failure alert fires
         print(f"stale waits: failed: {e.__class__.__name__}: {e}", file=sys.stderr)
-        return 0
+        return 1
     print(f"stale waits: mode {r['mode']}, {r['waiting']} waiting, {r['calls']} calls, {r['failed']} failed, closed {len(r['closed'])}, told {r['told']}, verdicts {r['verdicts']}")
+    if r["undelivered"]:
+        print(f"stale waits: digest not delivered, {r['undelivered']} finding(s) kept for the next run (see stale-waits.jsonl)", file=sys.stderr)
+        return 1
     return 0
 
 
