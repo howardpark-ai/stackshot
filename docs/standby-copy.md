@@ -43,7 +43,7 @@ The passes of step 3 end only when nothing changed, so, logs aside, the copy is 
 
 | Folder in the copy | Source | Left out |
 |---|---|---|
-| `state/` | `[paths] state` | at its top: `site/` (the version files the server writes again; a static file put there by hand does not travel), `tmp/` (the scratch of the atomic writes), `search/` (the search index, built again from the store) and the hand-made `backup-*.tar.gz` files |
+| `state/` | `[paths] state` | at its top: `site/` (the version files the server writes again; a static file put there by hand does not travel), `tmp/` (the scratch of the atomic writes), `search/` (the search index, built again from the store) the hand-made `backup-*.tar.gz` files and `said_vouches.json` (typed text that lives 15 minutes; a standby uses none) |
 | `store/` | `[paths] store` | `.git`; the standby's `.synced-at` marker |
 | `settings/` | `[paths] secrets` | this box's own client files: `client.token`, `client.url`, `stackshot.toml`, `plugin.json`, `test-launcher`, `clean-text-deny` |
 | `extra/<n>/` | `--extra`, `[standby_copy] extra_dirs` | nothing |

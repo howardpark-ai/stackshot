@@ -9,11 +9,12 @@ sala says so over its own key's pass (service/caller_pass.py), with no signature
       text    the human-typed message, whole (at most core.vouches.TEXT_MAX characters); a quote the agent relays may be any part of it
       ts      the message's clock, epoch seconds (not in the future; absent = now). The `said` entry carries it, and a long wait counts only words as recent as [waiting] cap_days
   → 200 {ok, agent, id, life_seconds}; 403 for a machine token, a pass whose key is not sala's, or a sender the key does not cover; 400 for a body that is not well formed or an agent no page lists as front.
+A 400 or 403 also carries `code`, a fixed word for the check that failed; the route writes it as the request log line's `reason`.
 
 The check a vouch feeds is `entry` below, called by gates.gate_said for a `said` sent as plain text: the writer is the vouched agent itself, the quote lies in the text of a live vouch of that agent (core/vouches.py), and the
 entry is stored checked with `relay` = the agent and `msg` = the vouch's id (a vouch's id names the message, so the same message vouched again is the same id, and its words are spent once stored, as a message is). A plain connector or machine token vouches for nothing; so does a pass of any other key.
 
-A service module: it reads the key store, the project pages' roles and the clock; it writes nothing but the in-memory vouches."""
+A service module: it reads the key store, the project pages' roles and the clock; it writes nothing but the vouches (core/vouches.py)."""
 from __future__ import annotations
 
 import time
@@ -55,21 +56,21 @@ def vouch(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     """`POST /client/said-vouch` → (status, JSON); see the module text."""
     sender = body.get("sender")
     if not isinstance(sender, str) or not sender.strip() or len(sender.strip()) > 80 or any(ord(c) < 32 or ord(c) == 127 for c in sender.strip()):
-        return 400, {"error": "sender = the caller's own label: one line of at most 80 characters"}
+        return 400, {"error": "sender = the caller's own label: one line of at most 80 characters", "code": "sender"}
     if not _sala_pass(machine, sender.strip()):
-        return 403, {"error": NOT_SALA}
+        return 403, {"error": NOT_SALA, "code": "not_sala"}
     agent, text = body.get("agent"), body.get("text")
     if not isinstance(agent, str) or not agent.strip() or len(agent.strip()) > 80:
-        return 400, {"error": "agent = the front agent's name: one line of at most 80 characters"}
+        return 400, {"error": "agent = the front agent's name: one line of at most 80 characters", "code": "agent"}
     if not isinstance(text, str) or not _vouches.squeeze(text) or len(text) > _vouches.TEXT_MAX:
-        return 400, {"error": f"text = the human-typed message, not empty, at most {_vouches.TEXT_MAX} characters"}
+        return 400, {"error": f"text = the human-typed message, not empty, at most {_vouches.TEXT_MAX} characters", "code": "text"}
     now = time.time()
     ts = body.get("ts", None)
     if ts is not None and (isinstance(ts, bool) or not isinstance(ts, (int, float)) or ts != ts or ts > now + 60 or ts <= 0):
-        return 400, {"error": "ts = the message's clock in epoch seconds, not in the future (or left out for now)"}
+        return 400, {"error": "ts = the message's clock in epoch seconds, not in the future (or left out for now)", "code": "ts"}
     key = front_key(agent.strip())
     if not key:
-        return 400, {"error": f"{agent.strip()!r} is not a front agent any project page lists; only a listed front agent's relay can be vouched for"}
+        return 400, {"error": f"{agent.strip()!r} is not a front agent any project page lists; only a listed front agent's relay can be vouched for", "code": "not_front"}
     row = _vouches.put(key, text, None if ts is None else min(float(ts), now), now)      # the id names the message: the same message vouched again is the same id, its life renewed
     return 200, {"ok": True, "agent": key, "id": row["id"], "life_seconds": int(_vouches.LIFE)}
 

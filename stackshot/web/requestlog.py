@@ -66,7 +66,7 @@ def arrivals() -> Any:
 
 
 def note(scope_or_request: Any, **fields: Any) -> None:
-    """Put `route` and/or `caller` on the request's line. Never raises; a request with no log holder (a test client without the wrapper) takes nothing."""
+    """Put `route`, `caller` and/or `reason` (a fixed word for why it was refused) on the request's line. Never raises; a request with no log holder (a test client without the wrapper) takes nothing."""
     try:
         scope = getattr(scope_or_request, "scope", scope_or_request)
         holder = scope.get(KEY)
@@ -316,6 +316,8 @@ class RequestLogMiddleware:
         size = seen["bytes"] or seen["length"] or 0
         rec: dict[str, Any] = {"method": _method(scope.get("method")), "route": route, "status": status, "ms": round((end - t0) * 1000.0, 1),
                                "bytes": size, "caller": _label(holder.get("caller")) or "anon"}
+        if holder.get("reason"):
+            rec["reason"] = _label(holder.get("reason"))
         if err:
             rec["err"] = err
         self._sink().write(rec)

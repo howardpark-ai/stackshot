@@ -586,6 +586,8 @@ async def client_write(request: Request):
         except Exception:
             body = None
     if not isinstance(body, dict):
+        if what == _said_vouch.VERB:
+            _requestlog.note(request, route="/client/" + what, reason="body")
         return JSONResponse({"error": "the body is a JSON object"}, status_code=400)
     nocache = {"Cache-Control": "no-store"}
     if what == "poll":
@@ -616,6 +618,8 @@ async def client_write(request: Request):
     status, out = await run_in_threadpool(_client_post, machine, what, body)      # delivery can take seconds: off the event loop
     if not (status == 404 and str(out.get("error", "")).startswith(_NO_SUCH_WRITE)):
         _requestlog.note(request, route="/client/" + what)          # a verb a branch took is a route of its own; a guess stays `/client/{other}` in the request log
+    if what == _said_vouch.VERB:
+        _requestlog.note(request, reason=out.get("code"))          # a refused vouch says which check, as a fixed word: never what was sent
     return JSONResponse(out, status_code=status, headers=nocache)
 
 

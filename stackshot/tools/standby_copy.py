@@ -61,7 +61,7 @@ LOCKS = ("job-alert", "wake", "item", "answers", "for-you", "landed", "handback-
 # `anchor-daily` and `twin-pairs` are not store locks: each keeps two daily passes apart, is held for a whole pass (its reads of other boxes included) and is taken without waiting. The files the pass changes are covered by the locks above and by the passes of step 3.
 LOCKS_NOT_TAKEN = ("anchor-daily", "twin-pairs", "health", "health-run")
 STATE_DIRS_LEFT_OUT = ("site", "tmp", "search")      # top level of the state dir: the served version files, the scratch of the atomic writes, the search index
-STATE_FILES_LEFT_OUT = ("backup-*.tar.gz",)          # top level of the state dir
+STATE_FILES_LEFT_OUT = ("backup-*.tar.gz", "said_vouches.json")          # top level of the state dir; the vouches are typed text that lives minutes, and a standby uses none
 QUEUE_DIRS = ("queue", "queue-msg")                 # the push queues, folders of push.A (fleet/push.py): their lines are appended in place under `<dir>/.lock`, which is taken too
 ROOT_NAMES = ("state", "store", "settings")          # the three folders, as the output names them
 SERVER_FOLDERS = ("state", "store")                  # a copy in which one of these holds no file is not a copy of a server
