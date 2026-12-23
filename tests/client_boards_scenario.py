@@ -11,7 +11,7 @@ Covers:
     a command that works on this machine's own secrets takes no flag; a board whose token file is missing says which file;
   * the call carries the board's own address and token (get, `get answer`, message, post question), never the other board's, and neither $STACKSHOT_URL nor $STACKSHOT_CLIENT_PASS to another board; no token is printed;
   * a value that reads like the flag stays a value; s#N, capitals in an id or a board name, the flag with an own-board id, and a board that is down while an sN is probed;
-  * a project held by another board: a post that names its project (`--project`, job-failed's fourth word, project-agent's first) and a message to a page key (projects/<slug>; a session's name asks no roster) goes to that board when no `--board` says otherwise; `--board` wins; a roster that is not reached, does not list the project or names a board this machine does not have leaves the call on the own board, with one `roster fallback: client <project>` line;
+  * a project held by another board: a post that names its project (`--project`, job-failed's fourth word, project-agent's first) and a message to a page key (projects/<slug>; a session's name asks no roster) goes to that board when no `--board` says otherwise; `--board` wins; the reads of such a project (`get project`, `get agent-name`, `get project-fields`, `projects fields` from a box whose server is elsewhere) go to the same board; a roster that is not reached, does not list the project or names a board this machine does not have leaves the call on the own board, with one `roster fallback: client <project>` line;
   * `post job-gap open ... --repo R [--project P]`: the project, when given, picks the board as for any post (the body carries no project); with none the call stays on the own board; `post job-gap clear` that closes nothing on the own board is tried on each other board of this machine like `job-ok`, prints the ids closed there, and exits 0; a `job-ok` or a clear that closed nothing anywhere while another board is not reached or answers an error exits 1; `--board` makes either call go to that board only;
   * `post anchor-add -`: the JSON's project picks the board as for any post (the body goes unchanged); `--board` wins; a project the roster does not list, or a roster that is down, keeps the own board; `post question-close --request-id T` that answers "no question for that token" on the own board is tried on each other board (the first that knows the token answers); a closed or an already-closed answer, an error and `--board` stop at the board asked, and an error of another board is said on stderr and never fails the call;
   * a 400 or 404 names the board the call went to and the flag, and a library call (no command line) gets the server's text as it was.
@@ -38,7 +38,7 @@ def check(name, cond, got=None):
 MAIN_URL, DEV_URL = "http://main.invalid:8020", "http://dev.invalid:18050"
 MAIN_TOK, DEV_TOK, PASS = "main-token-aaaaaaaaaaaa", "dev-token-bbbbbbbbbbbbb", "ssp_pass-cccccccccccc"
 (T / "main-secrets").mkdir(); (T / "main-secrets/client.token").write_text(MAIN_TOK + "\n")
-(T / "stackshot.toml").write_text(f'[paths]\nsecrets = "{T}/main-secrets"\n[client]\nurl = "{MAIN_URL}"\n[instance]\nboard_url = "https://board.invalid/alpha"\n[board_create]\nboards_dir = "{T}/boards"\n')
+(T / "stackshot.toml").write_text(f'[paths]\nsecrets = "{T}/main-secrets"\nstore = "{T}/store"\nstate = "{T}/state"\n[client]\nurl = "{MAIN_URL}"\n[instance]\nboard_url = "https://board.invalid/alpha"\n[board_create]\nboards_dir = "{T}/boards"\n')
 for name, url, tok in (("beta", DEV_URL, DEV_TOK), ("zeta-nocred", "http://zeta-nocred.invalid:1", None)):
     (T / f"boards/{name}/puller").mkdir(parents=True); (T / f"boards/{name}/secrets").mkdir()
     (T / f"boards/{name}/puller/stackshot.toml").write_text(f'[paths]\nsecrets = "{T}/boards/{name}/secrets"\n[client]\nurl = "{url}"\n')
@@ -275,6 +275,22 @@ rc, out, err, c = run("job-failed", "unit.service", "host1", "2026-12-01T00:00:0
 check("job-failed with `-` for the project asks no roster and goes to the own board", len(c) == 1 and c[0]["host"] == "main.invalid" and not roster_calls, (rc, c, roster_calls))
 rc, out, err, c = run("post", "project-agent", "projects/dev", "agent-x", "--role", "builder", "--back", "--mandate", "m", "--sender", "tester")
 check("post project-agent names its project first: beta's", len(c) == 1 and c[0]["host"] == "dev.invalid", (rc, c, err))
+rc, out, err, c = run("get", "project", "projects/dev")
+check("get project reads the board that post project-agent writes (the read-back of a registration): beta's", len(c) == 1 and c[0]["host"] == "dev.invalid" and c[0]["auth"] == "Bearer " + DEV_TOK, (rc, c, err))
+rc, out, err, c = run("get", "agent-name", "projects/dev", "dev-x")
+check("get agent-name checks names on the board that post project-agent writes: beta's", went(c, "dev.invalid", DEV_TOK, "projects/dev"), (rc, c, err))
+rc, out, err, c = run("get", "project-fields", "prj_dev")
+check("get project-fields reads the board that holds the project: beta's", went(c, "dev.invalid", DEV_TOK, "prj_dev"), (rc, c, err))
+rc, out, err, c = run("get", "project", "projects/dev", "--board", "alpha")
+check("get project with --board alpha wins: the own board, no roster read", went(c, "main.invalid", MAIN_TOK) and not roster_calls, (rc, c, roster_calls))
+rc, out, err, c = run("get", "project", "projects/own")
+check("get project of an own-board project stays, with no roster line", went(c, "main.invalid", MAIN_TOK) and "roster fallback" not in err, (rc, c, err))
+rc, out, err, c = run("get", "project", "projects/nobody")
+check("get project of a project no board lists stays on the own board", went(c, "main.invalid", MAIN_TOK), (rc, c, err))
+client._CALL.clear(); calls.clear()
+from stackshot.projects import projects as prj
+got, c, left = prj._server_fields("projects/dev"), list(calls), dict(client._CALL)
+check("`projects fields` on a box whose server is elsewhere reads the holding board, and leaves the call's board as it was", went(c, "dev.invalid", DEV_TOK, "projects/dev") and not left, (got, c, left))
 # message: a page key held by another board is sent to that board with no --board (release.sh's report goes to the page's own board, where its agents are)
 rc, out, err, c = run("message", "projects/dev", "released", "--sender", "release")
 check("message to a page key held only by beta goes to beta, with its token", rc == 0 and went(c, "dev.invalid", DEV_TOK) and c[0]["path"] == "/client/message" and c[0]["body"]["to"] == "projects/dev", (rc, c, err))

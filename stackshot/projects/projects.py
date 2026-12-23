@@ -1268,7 +1268,7 @@ def _server_fields(x: str | None) -> tuple[int, object]:
     if not _client.server_url():
         status, body = 0, "no server address: [client] url in stackshot.toml is empty"
     else:
-        status, body = _client.get("project-fields", x or "", timeout=20.0, machine_token=True, all="1" if x is None else "")
+        status, body = _client.get_project_read("project-fields", x or "", timeout=20.0, machine_token=True, all="1" if x is None else "")
     if status == 404 and body.startswith("no project "):      # a server without this read answers 404 too, in other words
         return 1, body
     if status == 200:
