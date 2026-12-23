@@ -473,7 +473,7 @@ repos = []                                          # the repos whose runners ar
                                                     # permission "Self-hosted runners: read" for the org, or classic admin:org read). Shared org runners get one column; the repos with runners of their own, a column each
 boxes = []                                         # the machine rows (e.g. ["box-a", "box-b"]), shown in the Machines panel's order; one the Machines panel does not list goes after those, in this order; a runner's machine is read from its labels (the one that is not self-hosted/Linux/X64…, nor heavy/light/pool), so a machine not listed here gets a row of its own, after these
 role_labels = []                                    # labels besides heavy, light and pool that name a role, not a machine
-owner_cache_s = 600                                 # a repo's owner (user or organization) is kept this long: a repo moved to another owner, or an org, is followed within this time
+owner_cache_s = 86400                               # a repo's owner (user or organization) is kept this long: a repo moved to another owner, or an org, is followed within this time
 cache_s = 120                                       # the server reads the runners from GitHub once per this long, on its own schedule, whether or not anyone watches; a page view reads
                                                     # nothing and draws the last snapshot with the time it was read (dimmed only when over 10 minutes old)
 panel = true                                        # false: the server never reads GitHub on its own schedule (the pages then draw only what was saved). A test config that
@@ -498,6 +498,10 @@ route_var = ""                                      # a repository variable that
 recent_runs = 0                                     # how many of each repo's latest runs the Recent jobs table reads (hosted versus local jobs, queue wait); 0 = not read, at most 20 are read. Needs "Actions: read"
 recent_s = 10                                       # the recent jobs of one repo are given this long on their own, apart from build_s; a run whose jobs do not answer in time is left out
 recent_cache_s = 600                                # the variable and the recent jobs are kept this long apart from the runners
+# GitHub can tell the server about jobs (POST /hook/github; events workflow_job and workflow_run, content type application/json), so the run and job lists are not polled on every build.
+webhook_secret_file = ""                            # a file (`~` allowed, mode 600) holding the webhook's secret; "" = the route answers 404 and everything is polled
+webhook_quiet_s = 900                               # no delivery for this long: the lists are read on every build again, until one comes
+webhook_reconcile_s = 600                           # while deliveries come, the lists are read in full once per this long, for any that were missed
 hosted = true                                       # the GitHub-hosted section of the page: per repo the hosted jobs running and queued, the account's concurrent-job limit and the month's minutes (Actions: read; billing for the minutes, said "not readable" without it). false = not read
 # hosted_plan = ""                                 # the account's plan (free, pro, team, enterprise) for the limit when the token cannot read it from the organization; "" = read from GitHub
 [runners.labels]                                    # the side panel's Runners section: a card per machine, a line per repo, `<label> <active>/<online>`. repo -> the short label the line shows

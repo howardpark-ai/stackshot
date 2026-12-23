@@ -16,7 +16,7 @@ disabled or offline, and a Disable / Enable button on every fleet machine.
 
 Where the facts come from (read only; nothing here changes the pool except the button):
   GitHub   Where a repo's runners live is read from GitHub, not from config: GET /repositories/<id> (or /repos/<owner>/<repo>) gives owner.login and owner.type, kept
-           [runners] owner_cache_s (600 s) so an owner change is picked up within minutes. The repo's own runners are GET <repo>/actions/runners (/repositories/<id>/actions/runners
+           [runners] owner_cache_s (a day) so an owner change is picked up within that. The repo's own runners are GET <repo>/actions/runners (/repositories/<id>/actions/runners
            for a repo with an entry in [runners.ids]); when the owner is an Organization, its runners too: GET /orgs/<owner>/actions/runners (once per org, however many repos it owns),
            tagged "<org> (shared)" because an org runner serves every repo of the org. A runner listed twice (same id and name) shows once. A user-owned repo has repo-level runners only.
            Runner groups are not read: on GitHub Free an org has the Default group alone, which serves all its repos. A paid org that restricts a group to some repos would
@@ -72,6 +72,7 @@ import urllib.request
 from typing import Any
 
 from stackshot.core import config as _cfg
+from stackshot.web import ghfeed as _feed
 from stackshot.web import i18n as _i18n
 from stackshot.fleet import fleet as _fleet
 from stackshot.github import ghsync as _gh
@@ -83,7 +84,10 @@ DEFAULTS: dict[str, Any] = {
     "repos": [],             # the repos whose runners are read; an instance lists its own
     "boxes": [],             # the machine rows; shown in the Machines panel's order, one it does not list after those, in this order (any other machine a runner's labels name gets a row after these)
     "cache_s": 120,          # the server reads the runners from GitHub once per this long, on its own schedule (tick); a page view reads nothing
-    "owner_cache_s": 600,    # a repo's owner (user or organization) is kept this long: an owner change shows within this time
+    "webhook_secret_file": "",   # the file holding the secret of GitHub's webhook (web/routes/github_hook.py); "" = POST /hook/github answers 404 and everything is polled
+    "webhook_quiet_s": 900,      # no delivery for this long: the run and job lists are read on every build again
+    "webhook_reconcile_s": 600,  # while deliveries come, the run and job lists are read in full once per this long, for any that were missed
+    "owner_cache_s": 86400,    # a repo's owner (user or organization) is kept this long: an owner change shows within this time
     "role_labels": [],       # more labels that name a role, not a machine (heavy, light and pool are built in), so they never become a machine row
     "panel": True,          # false: the server starts no scheduled read on its own (tick), so the pages draw only what was saved; for a config that starts a test server
     "panel_refresh_s": 120,  # the board is republished for new side-panel counts at most once per this long
@@ -370,17 +374,23 @@ def _org_error(login: str, e: Exception) -> str:
     return f"{login}: the organization's shared runners could not be read ({_say(e)})"
 
 
+def _runs_path(repo: str, status: str) -> str:
+    """The list of a repo's runs of one status, the one path for this page and the hosted section, so that one ETag serves both."""
+    return f"{_api(repo)}/actions/runs?status={status}&per_page={MAX_RUNS}"
+
+
 def _jobs_of(repo: str, busy: set[str], dl: float, found: dict[str, dict[str, Any]], ended: dict[str, dict[str, Any]] | None = None,
              status: str = "in_progress", limit: int = MAX_RUNS) -> None:
     """Fills `found`: runner name → {run, job, repo} for the busy runners: the runs of `status` (in progress; or queued, where a job just picked up can still sit), each run's
     jobs until every busy runner is matched or the build's time is out (RunnersError; what was found stays in `found`). A job of a busy runner that GitHub already lists as
     completed (the runner is still closing it down) goes to `ended`, the latest one per runner, when the caller passes it."""
-    d = _get(f"{_api(repo)}/actions/runs?status={status}&per_page={limit}", min(float(conf("call_s")), _left(dl)))
-    for run in (d.get("workflow_runs") if isinstance(d, dict) else None) or []:
+    d = _get(_runs_path(repo, status), min(float(conf("call_s")), _left(dl)))
+    for run in ((d.get("workflow_runs") if isinstance(d, dict) else None) or [])[:limit]:
         if busy <= set(found):
             break
         if not isinstance(run, dict):
             continue
+        _feed.put_run(run)
         jd = _get(f"{_api(repo)}/actions/runs/{run.get('id')}/jobs?filter=latest&per_page=100", min(float(conf("call_s")), _left(dl)))
         for job in (jd.get("jobs") if isinstance(jd, dict) else None) or []:
             if not isinstance(job, dict):
@@ -840,6 +850,9 @@ def reset() -> None:
         if hasattr(_PEEK["retry"], "cancel"):
             _PEEK["retry"].cancel()
         _PEEK["retry"] = None
+        _PEEK.pop("base", None)
+        _FULL["at"] = 0.0
+    _feed.reset()
     with _SSH_LOCK:
         _SSH_CACHE.clear()
         _FLAVOR.clear()
@@ -1071,6 +1084,97 @@ def _read_recent(repo: str, dl: float) -> dict[str, Any]:
         return {"ok": False, "soft": soft, "error": _perm_error(repo, "the recent jobs", "Actions: read", e)}
 
 
+# ----------------------------------------------------------------------------- GitHub's webhook deliveries (web/routes/github_hook.py keeps them in ghfeed.py)
+# While they come in, a busy runner's job is taken from them and the run and job lists are read only for a runner they cannot explain, and once per webhook_reconcile_s in full.
+# The runner lists are read as ever: no delivery says that a runner went offline.
+_FULL = {"at": 0.0}          # when the run and job lists were last read in full
+
+
+def _fed() -> bool:
+    return _feed.healthy(_now(), float(conf("webhook_quiet_s")))
+
+
+def _run_facts(repo: str, entry: dict[str, Any], dl: float | None) -> dict[str, Any]:
+    """The run of a delivered job: as GitHub's run object was delivered or read; else read once (never with dl None, inside a delivery); else what the job itself says."""
+    job = entry["job"]
+    rid = job.get("run_id")
+    hit = _feed.run(rid)
+    if hit is None and dl is not None and isinstance(rid, int):
+        try:
+            hit = _get(f"{_api(repo)}/actions/runs/{rid}", min(float(conf("call_s")), _left(dl)))
+        except RunnersError:
+            hit = None
+        if isinstance(hit, dict):
+            _feed.put_run(hit)
+    if isinstance(hit, dict):
+        return hit
+    return {"name": job.get("workflow_name"), "head_branch": job.get("head_branch"), "html_url": job.get("html_url"), "repository": {"full_name": entry["full"]}}
+
+
+def _from_feed(busy: set[str], dl: float, jobs: dict[str, dict[str, Any]], ended: dict[str, dict[str, Any]]) -> set[str]:
+    """Fills `jobs` (running) and `ended` (just completed) for the busy runners from the deliveries. Returns the names they explain: nothing is read for those."""
+    out: set[str] = set()
+    for nm in busy:
+        e = _feed.latest(nm, "in_progress")
+        if e:
+            jobs[nm] = {"run": _run_facts(e["repo"], e, dl), "job": e["job"], "repo": e["repo"]}
+        else:
+            e = _feed.latest(nm, "completed")
+            if not e or _now() - _epoch(e["job"].get("completed_at")) > GAP_S:
+                continue
+            ended[nm] = {"run": _run_facts(e["repo"], e, dl), "job": e["job"], "repo": e["repo"]}
+        out.add(nm)
+    return out
+
+
+def delivered(event: str, payload: dict[str, Any]) -> str:
+    """One verified delivery (workflow_job or workflow_run). Keeps it and, for a job that started or ended on a listed runner, changes the stored snapshot at once, with no read.
+    Returns what was done, for the log."""
+    r = payload.get("repository")
+    r = r if isinstance(r, dict) else {}
+    repo = str(r.get("name") or "")
+    if repo not in _repos() or (_ids().get(repo) and _ids()[repo] != r.get("id")):
+        return "ignored: not a listed repo"
+    obj = payload.get(event)
+    if not isinstance(obj, dict):
+        return f"ignored: no {event} object"
+    _feed.heard(_now(), float(conf("webhook_quiet_s")))
+    if event == "workflow_run":
+        _feed.put_run(obj)
+        return "kept"
+    full = str(r.get("full_name") or "")
+    if not _feed.put_job(repo, full, obj, _now()):
+        return "ignored: an older state of the job"
+    if obj.get("status") in ("in_progress", "completed") and obj.get("runner_name"):
+        _patch(repo, {"repo": repo, "full": full, "job": obj})
+    return "kept"
+
+
+def _patch(repo: str, entry: dict[str, Any]) -> None:
+    """The stored snapshot's row of a delivered job's runner: running that job, or idle when it ended and the runner has no other. The next build reads the runner list as ever."""
+    job = entry["job"]
+    nm = job["runner_name"]
+    began = job.get("status") == "in_progress"
+    with _LOCK:
+        c = _CACHE.get("snap")
+        if not c:
+            return
+        rows = list(c.get("runners") or [])
+        for i, x in enumerate(rows):
+            if x["name"] != nm or not (x["repo"] == repo or x["repo"].endswith(ORG_MARK)):
+                continue
+            if began:
+                rows[i] = {k: v for k, v in x.items() if k != "off_since"} | {"state": "running", "kind": "", "reason": "", "stopping": bool(x.get("stopping") or x.get("disabled")), "disabled": False,
+                                                                              "job": _job_info(x["repo"], {"run": _run_facts(repo, entry, None), "job": job, "repo": repo})}
+            elif x["state"] == "running" and not _feed.latest(nm, "in_progress"):
+                rows[i] = x | {"state": "idle", "job": None, "disabled": bool(x.get("stopping")), "stopping": False}
+            else:
+                return
+            _PEEK.setdefault("base", c)                  # the panel's numbers as last published: the next rebuild compares with these
+            _CACHE["snap"] = {**c, "runners": rows}
+            return
+
+
 def _build(prev: dict[str, Any] | None = None) -> dict[str, Any]:
     """One full read. `prev` is the snapshot before it: a busy runner that no run names yet (or any more) is told apart by what it was doing there (_gap_job)."""
     dl = _mono() + float(conf("build_s"))
@@ -1120,19 +1224,28 @@ def _build(prev: dict[str, Any] | None = None) -> dict[str, Any]:
     jobs: dict[str, dict[str, Any]] = {}
     soft: dict[str, str] = {}                           # a jobs read GitHub did not answer: key → its error line, said quietly until SOFT_RED_S
     ended: dict[str, dict[str, Any]] = {}               # busy runners' jobs GitHub already lists as completed (the runner is closing them down)
+    all_busy = {x["name"] for x in runners if x["state"] == "running"}
+    began = _now()
+    trusted = _fed() and began - _FULL["at"] < float(conf("webhook_reconcile_s"))
+    told = _from_feed(all_busy, dl, jobs, ended) if trusted else set()
     for repo in _repos():
-        busy = {x["name"] for x in runners if x["state"] == "running" and x["repo"] == repo}
+        busy = {x["name"] for x in runners if x["state"] == "running" and x["repo"] == repo} - told
         if busy and repo not in failed:
             _find_jobs(repo, busy, dl, jobs, errors, ended, soft=soft)
-    shared = {x["name"] for x in runners if x["state"] == "running" and x["repo"].endswith(ORG_MARK)}
+    shared = {x["name"] for x in runners if x["state"] == "running" and x["repo"].endswith(ORG_MARK)} - told
     for repo in _repos():
         if shared - set(jobs) and repo not in failed:
             _find_jobs(repo, shared, dl, jobs, errors, ended, soft=soft)
     before = {(x.get("repo"), x.get("name")): x for x in (prev or {}).get("runners") or [] if isinstance(x, dict)}
     for repo in _repos():                               # a job just picked up can still sit in a queued run (a run GitHub lists as queued while some of its shards run): every busy runner still without a running job is looked for there, one with an old finished job or a lost one too, on every build
-        want = {x["name"] for x in runners if x["state"] == "running" and x["name"] not in jobs and (x["repo"] == repo or x["repo"].endswith(ORG_MARK))}
+        want = {x["name"] for x in runners if x["state"] == "running" and x["name"] not in jobs and x["name"] not in told and (x["repo"] == repo or x["repo"].endswith(ORG_MARK))}
         if want and repo not in failed:
             _find_jobs(repo, want, dl, jobs, errors, None, "queued", MAX_QUEUED, soft=soft)
+    if not trusted:
+        if _fed() and not soft and not any(k.startswith("jobs:") for k in errors):
+            _feed.correct({nm: {"repo": h["repo"], "full": str((h["run"].get("repository") or {}).get("full_name") or ""), "job": h["job"]} for nm, h in jobs.items()},
+                          {x["name"] for x in runners}, began)
+        _FULL["at"] = began
     now = _now()
     since = (prev or {}).get("soft") or {}              # key → when its reads began to fail, in a row
     soft_now: dict[str, float] = {}
@@ -1410,7 +1523,7 @@ def restore(newer: bool = False) -> bool:
 def _serve_run() -> None:
     try:
         with _LOCK:
-            before = _CACHE.get("snap")
+            before = _PEEK.pop("base", None) or _CACHE.get("snap")
         _notify(before, snapshot(force=True))
     except Exception:  # noqa: BLE001  — snapshot() guards itself; a thread must not die loudly
         pass

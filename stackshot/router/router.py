@@ -344,7 +344,7 @@ class Context:
         got = self.builder(root)
         if got or not person_notice(n):
             return got
-        return next(iter(_anc.stored_builder(root, lambda: worded_builder(self.agents(root)[1]), "router_builder")), "")
+        return next(iter(_anc.stored_builder(root, lambda: worded_builder(self.agents(root)[1]), "router_builder", retired_too=True)), "")
 
     def work_agent(self, key: str, root: str) -> str:
         """The agent a sub-page says does its work: the one agent of the root's agents map, front or background, other than the page's own

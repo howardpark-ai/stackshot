@@ -1061,6 +1061,7 @@ check("a runner whose machine label is new: its machine gets a row after the con
 check("…the panel gets the card too", list(card_lines((R.reset(), R._CACHE.__setitem__("snap", snap))[0] or runners_section(board_html()))) == ["box-a", "box-b", "box-c", "home-new", "other"])
 
 # 10g. the owner is cached, and an owner change is picked up
+OWNER_TTL = R._cfg.CFG["runners"].get("owner_cache_s"); R._cfg.CFG["runners"]["owner_cache_s"] = 600
 world(owners={"salamander": ORG, "stackshot": ORG}, org={"example-org": FLEET})
 R.snapshot(); n_lookup = lambda: sum("/actions/" not in p for p in WCALLS)
 check("first build: one owner lookup per repo", n_lookup() == 2, WCALLS)
@@ -1076,6 +1077,7 @@ W["owners"]["stackshot"] = {"login": "example-owner", "type": "User"}           
 n_org = orgs_read(); CLOCK[0] = T0 + 1300; snap = R.snapshot(); html = R2.table_html(snap, T0 + 1300)
 check("a re-read that fails keeps the older answer (salamander stays user-owned, no error line); stackshot's move is followed: the org is no longer read, a column per repo again",
       snap["errors"] == {} and orgs_read() == n_org and heads(snap) == ["salamander", "stackshot"] and snap["runners"] == [], (snap["errors"], orgs_read(), n_org, heads(snap)))
+R._cfg.CFG["runners"]["owner_cache_s"] = OWNER_TTL
 world(owners={"salamander": RunnersError("GitHub answered 502 for /repos/example-owner/salamander", 502), "stackshot": ORG}, org={"example-org": FLEET}, repo={"salamander": [orn(50, "box-a-salamander", "box-a")]})
 snap = R.snapshot()
 check("an owner that cannot be read and was never cached: the repo's own runners show, with a line that its organization's runners may be missing, and the other repo's org is read",
@@ -1612,7 +1614,7 @@ try:
     QUEUED["salamander"] = RUNS["salamander"]; RUNS["salamander"] = []; fresh(); snap = R.snapshot(); j = by(snap)[S2]["job"]
     check("a run still queued while its job has started: the job is found in the queued runs and named (PR 17), not the 'not listed yet' text", j["pr"] == 17 and j["phase"] == "" and "does not list yet" not in line(snap, S2)
           and any("status=queued" in p for p in CALLS), (j, line(snap, S2)))
-    check("…at most MAX_QUEUED queued runs are asked for, one list call per repo with an unmatched runner", all(p.endswith(f"per_page={R.MAX_QUEUED}") for p in CALLS if "status=queued" in p) and sum("status=queued" in p for p in CALLS) == 1, [p for p in CALLS if "queued" in p])
+    check("…one queued-run list call per repo with an unmatched runner, at the in-progress list's page size (the hosted section reads the same path)", all(p.endswith(f"per_page={R.MAX_RUNS}") for p in CALLS if "status=queued" in p) and sum("status=queued" in p for p in CALLS) == 1, [p for p in CALLS if "queued" in p])
     restore_data()
     # the job has just finished, the run goes on
     JOBS[11][0]["status"] = "completed"; JOBS[11][0]["completed_at"] = iso(T0 - 10); fresh(); snap = R.snapshot(); j = by(snap)[S2]["job"]

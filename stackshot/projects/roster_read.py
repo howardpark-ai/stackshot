@@ -81,14 +81,14 @@ def front_with_fallback(project_key: str, fallback: Callable[[], Any], reader: s
 
 
 def role_of(project_key: str, role: str, reader: str, *, usable: Callable[[str], bool], load: Callable[[], Any] | None = None, emit: Callable[[str], None] | None = None, then: str = "") -> list[str]:
-    """[name] of the roster's holder of `role` on `project_key` ("lead": Roster.lead_of; "builder": Roster.builder_of) when it stores one that is a sala session and `usable(name)`, else the same of `then` (the hub
+    """[name] of the roster's holder of `role` on `project_key` ("lead": Roster.lead_of; "builder": Roster.builder_of) when it stores one that is a sala session and `usable(name)` (for a lead, else the key's builder on the same test), else the same of `then` (the hub
     the page reads through, on whichever board holds it), else []. A roster that cannot be read gives [] and one `roster unread:` line, as front_of does."""
     try:
         ros = (load or load_roster)()
         for k in dict.fromkeys(k for k in (project_key, then) if k):
-            n = ros.lead_of(k) if role == "lead" else ros.builder_of(k)
-            if n and not _surface(ros, n) and usable(n):
-                return [n]
+            for n in (ros.lead_of(k), ros.builder_of(k)) if role == "lead" else (ros.builder_of(k),):      # a lead that cannot be named leaves the same key's builder
+                if n and not _surface(ros, n) and usable(n):
+                    return [n]
     except Exception as e:  # noqa: BLE001
         _say(f"roster unread: {reader} {project_key}: {type(e).__name__}", emit)
     return []
