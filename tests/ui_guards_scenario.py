@@ -742,6 +742,7 @@ def part_orange():
 
 # ================================================================ part archive_fold_view: the Projects page's Archived fold
 def part_archive_fold_view():
+    import _stored_roles
     tmp, T = _setup("archgrp-", rules=True, extra_dirs=("brain/infra",))
     os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
     (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
@@ -791,6 +792,7 @@ def part_archive_fold_view():
     # ---- the project page
     page("projects/w-old.md", "type: project\ntitle: Work old\norg: work\ndisplay-name: work-wold\nagents:\n  work-wold-main: was the contact\nstatus: archived")
     p.cmd_registry(quiet=True)
+    _stored_roles.write(T / "store", {"projects/w-old": {"work-wold-main": "front"}})
     n, h = board().sessions_html("projects/w-old")
     check("project page: an archived project's agents sit in a closed group titled Archived (not 'finished')", n == 1 and h.startswith('<details class="archived"><summary>Archived</summary>') and "finished" not in h and not re.match(r"<details[^>]*\bopen", h), h[:200])
 

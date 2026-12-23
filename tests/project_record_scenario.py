@@ -14,7 +14,6 @@ and every API entry that takes a project taking its id (create, update, anchors,
 import contextlib, io, json, os, re, socket, subprocess, sys, pathlib, tempfile, logging, time, datetime
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _stored_roles
-import _stored_roles
 tmp = _scratch.mkdtemp(prefix="prjrectest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -48,14 +47,16 @@ def check(name, cond, got=None):
     ran.append(name)
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:500]}" if got is not None else ""))
 ID = re.compile(r"^prj_[0-9a-f]{8}$")
-def reg(): return json.loads((T / "store/projects.json").read_text())["pages"]
+def reg():      # the rows as every reader sees them: the record's agents laid over the published file
+    from stackshot.projects import project_registry
+    return project_registry.apply(json.loads((T / "store/projects.json").read_text())["pages"])
 def idfile(): return json.loads((T / "store/project-record.json").read_text())
 RECORD_FIELDS = {"id", "key", "keeper", "keeper_agent", "keeper_source", "agents", "title", "name", "type", "hub", "scope", "scope_set", "listed", "listed_by", "sub_page", "items_30d", "status", "retired"}   # the four sala reads, then the picker's (tests/projects_picker_scenario.py)
 
 # ---- 1. minting: the registry's pages get an id, once
 from stackshot.projects import pages as p; from stackshot.projects import projects as prj
-_stored_roles.follow(p, T / "store", T / "brain")
-p.cmd_registry(quiet=True); R = reg()
+p.cmd_registry(quiet=True)
+_stored_roles.backfill(T / "store", T / "brain"); R = reg()      # the pages' agents, seeded into the record once
 check("registry: every page has an id of the form prj_<8 hex>, all different", all(ID.match(e.get("id", "")) for e in R.values()) and len({e["id"] for e in R.values()}) == len(R) == 6, {k: e.get("id") for k, e in R.items()})
 check("registry: every page carries its key as a field", all(e.get("key") == k for k, e in R.items()))
 check("registry: the old fields are all still there (name_line, agents, back_agents, hub, status; the old session and role of a name line are gone)", R["projects/alpha"]["session"] == "" and R["projects/alpha"]["name_line"] == "home-sparrow" and "role" not in R["projects/alpha"]
@@ -130,7 +131,7 @@ ag = rec["agents"]
 check("agents: {name: {front, role, mandate_line}} — a top-level entry is front, a background: entry is not", ag == {
     "home-sparrow-main": {"front": True, "role": "main", "mandate_line": "talks to Oliver"},
     "home-sparrow-docs": {"front": True, "role": "docs", "mandate_line": "keeps the docs"},
-    "home-sparrow-engineer": {"front": False, "role": "engineer", "mandate_line": "builds and merges"}}, ag)
+    "home-sparrow-engineer": {"front": False, "role": "builder", "mandate_line": "builds and merges"}}, ag)
 check("agents: a name that does not start with the project's name gets its last dash part as the role", prj.ref("gamma")["agents"] == {"odd-name-review": {"front": True, "role": "review", "mandate_line": "reviews"}}, prj.ref("gamma"))
 check("agents: a page with no agents map has none; it has no keeper until one is marked", prj.ref("beta")["agents"] == {} and prj.ref("beta")["keeper"] == "")
 check("agents: the registry holds the same records beside the old flat map", reg()["projects/alpha"]["agent_records"] == ag, reg()["projects/alpha"].get("agent_records"))
@@ -165,12 +166,16 @@ PJ.write_text(json.dumps({**pj(), "generated": "2999-01-01T00:00:00Z"}))
 check("a stamp in the future (a clock set back) counts as stale: rewritten", _projects_registry._projects_sync(now=t0 + 400) is True and pj()["generated"] < "2999", pj()["generated"])
 PJ.write_text("not json")
 check("a file that is unreadable is written again", _projects_registry._projects_sync(now=t0 + 401) is True and pj()["schema"] == 1)
-# a change in a page is a rewrite at once
+# a page's agents: block is not read; a change in the record is a rewrite at once
+from stackshot.projects import project_registry as _prr
 page("projects/alpha.md", ALPHA.replace("  background:", "  home-sparrow-review: reviews the work\n  background:")); p.cmd_registry(quiet=True)
-g = pj()["generated"]
-check("a record that changed (a page gained an agent) is rewritten at once, however fresh the file", _projects_registry._projects_sync(now=t0 + 402) is True and "home-sparrow-review" in pj()["projects"][A_ID]["agents"]
+check("a page that gains an agents line lists no one: the record alone does", "home-sparrow-review" not in prj.ref(A_ID)["agents"], prj.ref(A_ID)["agents"])
+kept = json.loads(json.dumps(_prr.entries()[A_ID]["agents"])); g = pj()["generated"]
+_prr.update(lambda ents: ents[A_ID]["agents"].update({"home-sparrow-review": {"mandate_line": "reviews the work", "role": "front"}}))
+check("a record that changed (an agent listed) is rewritten at once, however fresh the file", _projects_registry._projects_sync(now=t0 + 402) is True and "home-sparrow-review" in pj()["projects"][A_ID]["agents"]
       and pj()["projects"][A_ID]["agents"]["home-sparrow-review"] == {"front": True, "role": "review", "mandate_line": "reviews the work"}, pj()["projects"][A_ID]["agents"])
 check("…and the id of that project did not change", pj()["projects"][A_ID]["key"] == "projects/alpha" and pj()["by_key"]["projects/alpha"] == A_ID)
+_prr.update(lambda ents: ents[A_ID].update(agents=kept))
 page("projects/alpha.md", ALPHA); p.cmd_registry(quiet=True); _projects_registry._projects_sync(now=t0 + 403)
 (T / "store/projects.json").rename(T / "store/projects.hold")
 check("an empty registry writes nothing (a stale file is the reader's cue, an empty one would say there are no projects)", _projects_registry._projects_sync(now=t0 + 9999) is False and pj()["projects"], pj()["generated"])
@@ -191,18 +196,17 @@ def post(project, name, sender, role="triage", front=True, mandate="sorts the in
     return _rt_client._client_post("box-c", "project-agent", {"project": project, "name": name, "role": role, "front": front, "mandate": mandate, "sender": sender if raw else U.get(sender, sender)})
 def agents_of(pid): return prj.ref(pid)["agents"]
 st, out = post(A_ID, "home-sparrow-triage", "home-sparrow-main")
-check("a front agent of the project may list an agent (project by id, the agent by its transcript id): 200, listed in the record (nothing owed: the page's agents block is written from it)", st == 200 and out["page_owed"] is False and out["key"] == "projects/alpha" and out["project"] == A_ID
+check("a front agent of the project may list an agent (project by id, the agent by its transcript id): 200, listed in the record (nothing owed: the record is the one list)", st == 200 and out["page_owed"] is False and out["key"] == "projects/alpha" and out["project"] == A_ID
       and out["agent"] == {"home-sparrow-triage": {"front": True, "role": "triage", "mandate_line": "sorts the incoming"}}, (st, out))
-check("…the reply says the record has it and the page follows", "in the project record" in out["note"] and out["mirror"]["state"] == "written", out.get("note"))
-check("…the record has it (no page_owed), and the page now holds its line, written from the record", agents_of(A_ID)["home-sparrow-triage"] == {"front": True, "role": "triage", "mandate_line": "sorts the incoming"}
-      and "home-sparrow-triage: sorts the incoming" in (T / "brain/projects/alpha.md").read_text(), agents_of(A_ID))
+check("…the reply says the record has it and promises the page nothing", "in the project record" in out["note"] and "agents line" not in out["note"] and out["mirror"]["state"] != "failed", (out.get("note"), out.get("mirror")))
+check("…the record has it (no page_owed), and no line is written on the page", agents_of(A_ID)["home-sparrow-triage"] == {"front": True, "role": "triage", "mandate_line": "sorts the incoming"}
+      and "home-sparrow-triage" not in (T / "brain/projects/alpha.md").read_text(), agents_of(A_ID))
 check("…and the published file shows it at once, with no page_owed", "page_owed" not in pj()["projects"][A_ID]["agents"]["home-sparrow-triage"] and "home-sparrow-triage" in pj()["projects"][A_ID]["agents"])
 from stackshot.projects import project_registry as _prr
 check("…and the entry keeps who asked and when, in the record only (no pending entry is made)", _prr.entries()[A_ID]["agents"]["home-sparrow-triage"]["by"] == U["home-sparrow-main"] and "at" in _prr.entries()[A_ID]["agents"]["home-sparrow-triage"]
       and "by" not in pj()["projects"][A_ID]["agents"]["home-sparrow-triage"] and "home-sparrow-triage" not in idfile()["pending_agents"].get(A_ID, {}))
 st, out = post("projects/alpha", "home-sparrow-scribe", U["home-sparrow-docs"], role="scribe", front=False, mandate="writes it down")
-check("a front agent may list one (by key, sender by transcript id); a background one lands under background: on the page", st == 200 and agents_of(A_ID)["home-sparrow-scribe"]["front"] is False
-      and "home-sparrow-scribe" in p.split_agents(p.frontmatter_text((T / "brain/projects/alpha.md").read_text()).get("agents"))[1], (st, out))
+check("a front agent may list one (by key, sender by transcript id); a background one is stored as background", st == 200 and agents_of(A_ID)["home-sparrow-scribe"]["front"] is False, (st, out))
 st, out = post("alpha", "home-sparrow-late", U["home-sparrow-main"], role="late", mandate="by bare slug, keeper by id")
 check("a bare slug works, and the keeper by transcript id", st == 200 and "home-sparrow-late" in agents_of(A_ID), (st, out))
 st, out = post(A_ID, "home-sparrow-x", "home-sparrow-engineer")
@@ -262,13 +266,13 @@ st, out = post(A_ID, "home-sparrow-main", "home-sparrow-main", role="main", mand
 check("a name the project lists, said differently: 409 (retire it or rename it first)", st == 409 and "already listed" in out["error"] and agents_of(A_ID)["home-sparrow-main"]["mandate_line"] == "talks to Oliver", (st, out))
 st, out = post(A_ID, "home-sparrow-triage", "home-sparrow-main", mandate="sorts everything", role="triage")
 check("a listed agent said again with another mandate is the 409 (retire it or rename it first); the record keeps the old line", st == 409 and agents_of(A_ID)["home-sparrow-triage"]["mandate_line"] == "sorts the incoming", (st, out))
-# a page edit after the agent was listed is not read: the record is the authority, and the next mirror write restores the page
-(T / "brain/projects/alpha.md").write_text((T / "brain/projects/alpha.md").read_text().replace("home-sparrow-triage: sorts the incoming", "home-sparrow-triage: edited on the page")); p.cmd_registry(quiet=True)
+# a page's own lines after the agent was listed are not read, and a later write to the record leaves them as written
+(T / "brain/projects/alpha.md").write_text((T / "brain/projects/alpha.md").read_text().replace("home-sparrow-main: talks to Oliver", "home-sparrow-main: edited on the page")); p.cmd_registry(quiet=True)
 _projects_registry._projects_sync(now=time.time() + 100)
-check("a page edit to a mirrored line is not read: the record's mandate stays", agents_of(A_ID)["home-sparrow-triage"]["mandate_line"] == "sorts the incoming", agents_of(A_ID))
+check("a page edit to an agents line is not read: the record's mandate stays", agents_of(A_ID)["home-sparrow-main"]["mandate_line"] == "talks to Oliver", agents_of(A_ID))
 st, out = post(A_ID, "home-sparrow-after", "home-sparrow-triage", role="after", mandate="a listed front agent")
-check("…and the next write to the project's agents block restores the page's line from the record", st == 200 and "home-sparrow-after" in agents_of(A_ID) and "home-sparrow-triage: sorts the incoming" in (T / "brain/projects/alpha.md").read_text()
-      and "edited on the page" not in (T / "brain/projects/alpha.md").read_text(), (st, out))
+check("…and the next write to the project's record leaves the page's agents block alone", st == 200 and "home-sparrow-after" in agents_of(A_ID) and "home-sparrow-main: edited on the page" in (T / "brain/projects/alpha.md").read_text()
+      and "home-sparrow-after" not in (T / "brain/projects/alpha.md").read_text(), (st, out))
 
 # ---- 6. the HTTP API and client.py
 from stackshot.fleet import client
@@ -483,6 +487,7 @@ check("…and exits non-zero with the reason for a key with no id; a wrong usage
 # rename_page.py's stub step moves the id: the whole copy → stub run, against an in-memory gbrain
 page("projects/mover.md", "type: project\ntitle: Mover\ndisplay-name: home-mover\nstatus: active"); p.cmd_registry(quiet=True)
 MV = reg()["projects/mover"]["id"]
+_stored_roles.write(T / "store", {"projects/mover": {"home-mover-main": "front"}})
 from stackshot.projects import rename_page as rp
 mem = {"projects/mover": ("---\ntype: project\ntitle: Mover\ndisplay-name: home-mover\nstatus: active\nagents:\n  home-mover-main: keeps it\n---\n\n# Mover\n\n<!-- timeline -->\n\n## Timeline\n", "r1")}
 def fake_gb(args, stdin=None):
@@ -507,13 +512,14 @@ check("rename_page stub: the old page becomes a stub and the project's id moves 
 check("…and the registry rebuilt after the move: the new key has the old id, no new id was minted", reg()["projects/moved"]["id"] == MV and set(idfile()["ids"]) == set(idb))
 # a failure to move the id is loud (exit 1, the command to run), never silent
 page("projects/mover2.md", "type: project\ntitle: Mover2\ndisplay-name: home-mover\nstatus: active")
+p.cmd_registry(quiet=True); _stored_roles.write(T / "store", {"projects/mover2": {"home-mover-main": "front"}})
 mem["projects/mover2"] = ("---\ntype: project\ntitle: Mover2\ndisplay-name: home-mover\nstatus: active\nagents:\n  home-mover-main: keeps it\n---\n\n# Mover2\n\n<!-- timeline -->\n\n## Timeline\n", "r2")
 sys.argv = ["rename_page.py", "copy", "projects/mover2=projects/moved2"]
 with contextlib.redirect_stdout(io.StringIO()): 
     try: rp.main()
     except SystemExit: pass
 REC.write_bytes(b"{torn")
-sys.argv = ["rename_page.py", "stub", "projects/mover2=projects/moved2"]; out = io.StringIO()
+sys.argv = ["rename_page.py", "stub", "projects/mover2=projects/moved2", "--no-agents-ok"]; out = io.StringIO()      # a damaged record lists no agents either
 try:
     with contextlib.redirect_stdout(out): rp.main()
     rc3 = 0
@@ -524,6 +530,7 @@ REC.write_bytes(good)
 # ---- 10. post project-agent: the details the review asked for
 page("projects/noname.md", "type: project\ntitle: No name line\nagents:\n  noname-main: talks\nstatus: active"); p.cmd_registry(quiet=True)
 NS = reg()["projects/noname"]["id"]
+_stored_roles.write(T / "store", {"projects/noname": {"noname-main": "front"}})
 check("(setup) a page with no name line has no keeper, and its listed front agent is the one who may add", prj.ref(NS)["keeper"] == "" and "noname-main" in prj.ref(NS)["agents"])
 (T / "fleet/a/sessions.json").write_text(json.dumps({**{u: {"name": n, "machine": "a", "url": "", "seen": "x"} for n, u in U.items()}, "00000000-0000-4000-8000-0000000000aa": {"name": "noname-main", "machine": "a", "url": "", "seen": "x"}}))
 NSM = "00000000-0000-4000-8000-0000000000aa"
@@ -624,6 +631,9 @@ page("projects/omega.md", "type: project\ntitle: Omega\ndisplay-name: home-omega
 page("projects/psi.md", "type: project\ntitle: Psi\ndisplay-name: home-psi\nstatus: archived")
 page("projects/chi.md", "type: project\ntitle: Chi\ndisplay-name: home-chi\nstatus: active")      # a keeper and no agents yet: it reads front until an agent is listed
 p.cmd_registry(quiet=True)
+_stored_roles.write(T / "store", {"projects/omega": {"home-omega-main": "front"}})
+def omega_lists(name, mandate): _prr.update(lambda ents: next(e for e in ents.values() if e.get("page") == "projects/omega")["agents"].update({name: {"mandate_line": mandate, "role": "front"}}))
+omega_lists("home-omega-main", "talks to Oliver")
 OM, PSI, CHI = (reg()[f"projects/{x}"]["id"] for x in ("omega", "psi", "chi"))
 prj.add_pending(OM, "home-omega-scribe", {"front": True, "role": "scribe", "mandate_line": "writes it up"}, by="fleet-web")
 prj.add_pending(OM, "home-omega-bot", {"front": False, "role": "bot", "mandate_line": "sweeps nightly"}, by="fleet-web")
@@ -670,6 +680,7 @@ prj.add_pending(OM, "home-sparrow-engineer", {"front": True, "role": "engineer",
 RL2 = _A.session_roles()
 check("roles: an owed FRONT claim does not beat a live page's BACKGROUND listing of the same name in another project: the page's listing wins, no page_owed", RL2.get("home-sparrow-engineer") == {"role": "back", "project": "projects/alpha"}, RL2.get("home-sparrow-engineer"))
 page("projects/rho.md", "type: project\ntitle: Rho\ndisplay-name: home-rho\nagents:\n  home-rho-old: legacy\nstatus: archived"); p.cmd_registry(quiet=True)
+_stored_roles.write(T / "store", {"projects/rho": {"home-rho-old": "front"}})
 prj.add_pending(OM, "home-rho-old", {"front": False, "role": "old", "mandate_line": "moved to omega"})
 RL3 = _A.session_roles()
 check("roles: a listing on a RETIRED project's page loses to an owed claim on a live project (it is attributed to the live one)", RL3.get("home-rho-old") == {"role": "back", "project": "projects/omega", "page_owed": True}, RL3.get("home-rho-old"))
@@ -680,8 +691,8 @@ check("with_made / roles: a made project (page not read yet) with no owed agent 
 prj.add_pending(MU, "home-mu-main", {"front": True, "role": "main", "mandate_line": "front agent of mu"})
 check("…and once it has an owed agent the agent is registered at once under it (page_owed); the name line is no role", _A.session_roles().get("home-mu-main") == {"role": "front", "project": "projects/mu", "page_owed": True}
       and "home-mu" not in _A.session_roles(), _A.session_roles().get("home-mu-main"))
-page("projects/omega.md", "type: project\ntitle: Omega\ndisplay-name: home-omega\nagents:\n  home-omega-main: talks to Oliver\n  home-omega-scribe: writes it up\nstatus: active"); p.cmd_registry(quiet=True)
-check("once the page lists the name, the pending claim is pruned and roles read it as the page's (no page_owed)", prj.prune_pending(reg()) >= 1 and "page_owed" not in _A.session_roles()["home-omega-scribe"], _A.session_roles().get("home-omega-scribe"))
+omega_lists("home-omega-scribe", "writes it up"); p.cmd_registry(quiet=True)
+check("once the record lists the name, the pending claim is pruned and roles read it as listed (no page_owed)", prj.prune_pending(reg()) >= 1 and "page_owed" not in _A.session_roles()["home-omega-scribe"], _A.session_roles().get("home-omega-scribe"))
 
 # with_pending never raises (the server's gates call session_roles with no try around it): a record that cannot be read gives the no-record result
 RECF = T / "store/project-record.json"; REC_BAK = T / "store/project-record.json.bak-n1"
@@ -692,7 +703,7 @@ RECF.rename(REC_BAK); RECF.mkdir()
 try: got, exc = _A.session_roles(), None
 except Exception as e: got, exc = None, e
 finally: RECF.rmdir(); REC_BAK.rename(RECF)
-check("with_pending: the record path replaced by a directory (OSError) → session_roles is the no-record result, no exception", exc is None and got == baseline and "home-mu-main" not in got, exc)
+check("with_pending: the record path replaced by a directory (OSError) → no exception, and neither a listed nor an owed agent is read", exc is None and "home-sparrow-main" in baseline and "home-mu-main" not in got and "home-sparrow-main" not in got, (exc, got))
 check("…and the record is back and the owed agents with it", _A.session_roles().get("home-mu-main", {}).get("page_owed") is True)
 
 # ---- a name line that names one of the page's own agents is a session, not the project's name (ops/general: keeper ops-commons-engineer)
@@ -703,7 +714,7 @@ page("projects/gen.md", "type: project\ntitle: Gen\ndisplay-name: t-gen-engineer
 page("projects/gen2.md", "type: project\ntitle: Gen2\ndisplay-name: t-gen2-engineer\nagents:\n  t-gen2-engineer: builds\nstatus: active")      # a keeper session and no -main agent
 page("projects/gen3.md", "type: project\ntitle: Gen3\ndisplay-name: t-gen3-main\nagents:\n  t-gen3-main: talks to Oliver\nstatus: active")
 page("projects/norm.md", "type: project\ntitle: Norm\ndisplay-name: t-norm\nagents:\n  t-norm-main: talks to Oliver\n  t-norm-engineer: builds\nstatus: active")
-p.cmd_registry(quiet=True)
+p.cmd_registry(quiet=True); _stored_roles.backfill(T / "store", T / "brain")
 GEN, NORM = reg()["projects/gen"]["id"], reg()["projects/norm"]["id"]
 pre = lambda k: prj._name_prefixes(k, reg()[k], reg())
 check("name prefix: a name line naming one of the page's agents gives the project's name from its -main agent", pre("projects/gen") == ["t-gen"], pre("projects/gen"))
@@ -711,7 +722,7 @@ check("…with no -main agent, the keeper minus its last dash part", pre("projec
 check("…a keeper that is the -main agent itself gives the project's name too", pre("projects/gen3") == ["t-gen3"], pre("projects/gen3"))
 check("…a name line that is not one of the page's agents stays as written (the normal case)", pre("projects/norm") == ["t-norm"] and pre("projects/alpha") == ["home-sparrow"], (pre("projects/norm"), pre("projects/alpha")))
 check("role_of: t-gen-engineer is the engineer of the page whose name line names it, and t-gen-main the main", prj.role_of("t-gen-engineer", pre("projects/gen")) == "engineer" and prj.role_of("t-gen-main", pre("projects/gen")) == "main")
-check("agents: the records of that page carry those roles", {n: a["role"] for n, a in prj.ref(GEN)["agents"].items()} == {"t-gen-main": "main", "t-gen-engineer": "engineer"}, prj.ref(GEN)["agents"])
+check("agents: the records of that page carry those roles", {n: a["role"] for n, a in prj.ref(GEN)["agents"].items()} == {"t-gen-main": "main", "t-gen-engineer": "builder"}, prj.ref(GEN)["agents"])
 check("…and the name line keeps no one", prj.ref(GEN)["keeper"] == "")
 st, out = post(GEN, "t-gen-01", "t-gen-main", role="01", mandate="a numbered worker")
 check("post project-agent: t-gen-01 is accepted on a page whose name line is the session t-gen-engineer", st == 200 and "t-gen-01" in agents_of(GEN) and agents_of(GEN)["t-gen-01"]["role"] == "01", (st, out))
@@ -730,7 +741,7 @@ check("a name of another project is refused on this page (400, t-gen-<role>)", s
 page("projects/dnnew.md", "type: project\ntitle: Dn new\ndisplay-name: x-proj\nagents:\n  x-proj-main: talks to Oliver\n  background:\n    x-proj-engineer: builds\nstatus: active")
 page("projects/dnold.md", "type: project\ntitle: Dn old\nsteward: x-proj\nagents:\n  x-proj-main: talks to Oliver\n  background:\n    x-proj-engineer: builds\nstatus: active")
 page("projects/dnboth.md", "type: project\ntitle: Dn both\nsteward: x-old\ndisplay-name: x-new\nagents:\n  x-new-main: talks to Oliver\nstatus: active")
-p.cmd_registry(quiet=True)
+p.cmd_registry(quiet=True); _stored_roles.backfill(T / "store", T / "brain")
 DN = {k: reg()[k] for k in ("projects/dnnew", "projects/dnold", "projects/dnboth")}
 check("display-name: the registry entries keep their field names (session, role name); a leftover `steward:` line names nobody", all("role" not in e for e in DN.values()) and all("display-name" not in e and "display_name" not in e for e in DN.values())
       and DN["projects/dnnew"]["name_line"] == "x-proj" and not DN["projects/dnold"].get("name_line") and DN["projects/dnnew"]["session"] == "", DN)
@@ -738,7 +749,7 @@ pre = lambda k: prj._name_prefixes(k, reg()[k], reg())
 check("display-name: a page with only `display-name: x-proj` gives the name prefix x-proj; one with only `steward: x-proj` gives none", pre("projects/dnnew") == ["x-proj"] and pre("projects/dnold") == [], (pre("projects/dnnew"), pre("projects/dnold")))
 check("display-name: …the name line keeps no one in the record", prj.ref(DN["projects/dnnew"]["id"])["keeper"] == "" and prj.ref(DN["projects/dnold"]["id"])["keeper"] == "")
 check("display-name: …and role_of for its agents", [prj.role_of(n, pre("projects/dnnew")) for n in ("x-proj-main", "x-proj-engineer")] == ["main", "engineer"])
-check("display-name: …and the agent records", {n: a["role"] for n, a in prj.ref(DN["projects/dnnew"]["id"])["agents"].items()} == {"x-proj-main": "main", "x-proj-engineer": "engineer"})
+check("display-name: …and the agent records", {n: a["role"] for n, a in prj.ref(DN["projects/dnnew"]["id"])["agents"].items()} == {"x-proj-main": "main", "x-proj-engineer": "builder"})
 check("display-name: a page carrying both keys prefers `display-name:` (keeper and name prefix)", DN["projects/dnboth"]["name_line"] == "x-new" and pre("projects/dnboth") == ["x-new"] and prj.role_of("x-new-main", pre("projects/dnboth")) == "main", (DN["projects/dnboth"]["session"], pre("projects/dnboth")))
 nf = prj.page_front("projects/dn-made", "Dn made", "home"); nm = prj.new_page("projects/dn-made", "Dn made", "home"); nfm = nm.split("\n---\n", 1)[0]
 check("display-name: page_front carries it, and no `steward` key", nf["display_name"] == "home-dn-made" and "steward" not in nf, nf)
@@ -757,7 +768,7 @@ check("keeper mark: a `keeper:` line on the page: `keeper` and keeper_agent are 
       ra["keeper"] == "home-sparrow-docs" and ra["keeper_agent"] == "home-sparrow-docs" and ra["keeper_source"] == "mark" and ra["agents"]["home-sparrow-docs"].get("keeper") is True
       and [n for n, a in ra["agents"].items() if a.get("keeper")] == ["home-sparrow-docs"] and ra["legacy_session"] == "home-sparrow", ra)
 check("keeper mark: the sub-page's record follows the mark", prj.ref(SUB_ID)["keeper"] == "home-sparrow-docs" and prj.ref(SUB_ID)["keeper_source"] == "mark")
-check("keeper mark: the project's name stays what its agents' names start with (the agent's role is cut from the name line)", prj.ref(A_ID)["agents"]["home-sparrow-engineer"]["role"] == "engineer" and prj.fields("projects/alpha")["display_name"] == "home-sparrow")
+check("keeper mark: the project's name stays what its agents' names start with (the agent's role is cut from the name line)", prj.ref(A_ID)["agents"]["home-sparrow-engineer"]["role"] == "builder" and prj.fields("projects/alpha")["display_name"] == "home-sparrow")
 _projects_registry._projects_sync(now=time.time() + 9000, force=True)
 check("keeper mark: the published projects.json carries the same fields as the lookup", pj()["projects"][A_ID]["keeper"] == "home-sparrow-docs" and pj()["projects"][A_ID]["keeper_source"] == "mark" and pj()["projects"][A_ID]["agents"]["home-sparrow-docs"].get("keeper") is True)
 page("projects/alpha.md", ALPHA); p.cmd_registry(quiet=True)

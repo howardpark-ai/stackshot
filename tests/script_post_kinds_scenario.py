@@ -1448,7 +1448,7 @@ def part_job_alert_lead():
     check("a project with a front agent is unchanged: its -main agent keeps the item", st == 200 and d["owner"] == "home-sparrow-main" and d["mover"] == "home-sparrow-builder", (st, d)); ok("front.service", "2026-12-07T02:00:00Z")
     n1 = len(items())
     st, e = failed("none.service", "2026-12-07T01:00:00Z", "projects/gamma")
-    check("a project with no agent at all is refused, in words that say the roster lists no front agent and the page no background agent, and how to fix it; nothing is filed", st == 409 and "no front agent is listed for projects/gamma in the board's roster" in e["error"] and ", and its page lists no background agent" in e["error"] and "post project-agent <project> <name> --role <role> --front" in e["error"] and len(items()) == n1
+    check("a project with no agent at all is refused, in words that say the roster lists no front agent and the page no background agent, and how to fix it; nothing is filed", st == 409 and "no front agent is listed for projects/gamma in the board's roster" in e["error"] and ", and the project (or its hub) lists no background agent" in e["error"] and "post project-agent <project> <name> --role <role> --front" in e["error"] and len(items()) == n1
           and ja._jobalert_open_items("none.service on host-l") == [], (st, e))
 
 fresh(); part_job_gap()

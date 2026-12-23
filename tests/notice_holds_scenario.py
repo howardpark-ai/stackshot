@@ -300,7 +300,7 @@ readable; a route whose keeper was replaced on the page since the routes were ma
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:600]}" if got is not None else ""))
 
     from stackshot.projects import pages as p
-    p.cmd_registry(quiet=True)
+    p.cmd_registry(quiet=True); _stored_roles.backfill(T / "store")
     from stackshot.fleet import sessions_registry as sr
     from stackshot.anchors import anchors as A
     from stackshot.router import routing
@@ -349,7 +349,7 @@ readable; a route whose keeper was replaced on the page since the routes were ma
 
     # the page names another keeper than the one the routes were made for
     put_registry(); sr.reset(); live.holds("projects/alpha", PERM["main"])
-    page("projects/alpha.md", "type: project\ntitle: Alpha\ndisplay-name: beta-main\nkeeper: beta-main\nagents:\n  beta-main: talks to the owner\n  background:\n    alpha-builder: builds and merges\nstatus: active"); p.cmd_registry(quiet=True)
+    page("projects/alpha.md", "type: project\ntitle: Alpha\ndisplay-name: beta-main\nkeeper: beta-main\nagents:\n  beta-main: talks to the owner\n  background:\n    alpha-builder: builds and merges\nstatus: active"); p.cmd_registry(quiet=True); _stored_roles.backfill(T / "store")
     check("registry readable: a route made for the old keeper is no longer the notice address", A.notice_name("projects/alpha") == "beta-main" and live.holds("projects/alpha", PERM["main"]) is False)
     drop_registry(); sr.reset()
     check("registry gone: the same", live.holds("projects/alpha", PERM["main"]) is False and live.holds("projects/alpha", PERM["other"]) is True)

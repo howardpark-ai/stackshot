@@ -135,6 +135,9 @@ def _kiwi(prefix):
     (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
     (T / "brain/projects/kiwi.md").write_text("---\ntype: project\ntitle: Kiwi\ndisplay-name: home-kiwi\nagents:\n  home-kiwi-main: talks to the owner\n"
                                                "  background:\n    home-kiwi-engineer: builds and merges\nstatus: active\n---\n\n# x\n", encoding="utf-8")
+    import _stored_roles
+    _stored_roles.write(T / "store", {"projects/kiwi": {"home-kiwi-engineer": "builder"}},
+                        rows={"projects/kiwi": {"agents": {"home-kiwi-main": "talks to the owner", "home-kiwi-engineer": "builds and merges"}, "back_agents": {"home-kiwi-engineer": "builds and merges"}}})
     return tmp, T, NAMES, U
 
 

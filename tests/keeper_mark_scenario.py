@@ -141,14 +141,14 @@ def part_keeper_mark():
     check("the registry row: an unnamed sub-page inherits the mark (role inherited), at any depth", ko("projects/orchard/notes") == ("team-orchard-docs", "inherited") and ko("projects/orchard/deeper/more") == ("team-orchard-docs", "inherited"))
     check("the registry row: a sub-page's own `agent:` line is not read: it inherits the mark above it", ko("projects/orchard/owned") == ("team-orchard-docs", "inherited"), ko("projects/orchard/owned"))
     check("the registry row: a `keeper:` line naming nobody on the map is ignored, no name line keeps anyone, and the problem is said",
-          ko("projects/ghost")[0] == "" and len(p.keeper_problems("projects/ghost", fms)) == 1 and "team-ghost-nobody" in p.keeper_problems("projects/ghost", fms)[0] and p.keeper_problems("projects/forge", fms) == [])
+          ko("projects/ghost")[0] == "" and len(p.keeper_problems("projects/ghost", fms, p.record_names())) == 1 and "team-ghost-nobody" in p.keeper_problems("projects/ghost", fms, p.record_names())[0] and p.keeper_problems("projects/forge", fms, p.record_names()) == [])
     check("the registry row: a page with no line has no mark, a name line (one-session page included) keeps no one, and a page with neither has nothing", ko("projects/forge")[0] == "" and ko("projects/lone-page")[0] == ""
           and reg()["projects/forge"].get("name_line") == "team-forge" and reg()["projects/lone-page"].get("name_line") == "lone-session" and ko("projects/plain-note")[0] == "" and ko("projects/nameless")[0] == "")
     check("split_agents is unchanged by the line: the map has no `keeper` agent", set(p.split_agents(fms["projects/orchard"].get("agents"))[0]) == {"team-orchard-main", "team-orchard-docs", "team-orchard-builder"})
     check("agent_listed still finds the project by its name line, not by the marked agent", p.agent_listed("team-orchard-docs", fms)[0] == 0 and p.agent_listed("team-orchard-newcomer", fms)[0] == 3, (p.agent_listed("team-orchard-docs", fms), p.agent_listed("team-orchard-newcomer", fms)))
 
     # ---- 3. the registry row
-    p.cmd_registry(quiet=True); R = reg()
+    p.cmd_registry(quiet=True); R = prj.registry()      # the record laid over the published rows, as every reader reads them
     ids = {k: e["id"] for k, e in R.items()}
     OLD_KEYS = {"title", "name", "org", "tags", "type", "session", "status", "board", "board_row", "updated", "mirror", "id", "key", "agent_records"}
     row = R["projects/orchard"]
@@ -181,8 +181,8 @@ def part_keeper_mark():
     check("row, a page nothing keeps: both fields are empty strings", R["projects/plain-note"]["keeper_agent"] == "" and R["projects/plain-note"]["keeper_source"] == "")
     unmarked = [k for k in R if k not in ("projects/orchard", "projects/orchard/notes", "projects/orchard/deeper/more", "projects/orchard/owned", "projects/ghost")]
     check("no mark: every row has exactly the page's own fields (the id, the key, the agent records, the name line when the page has one) plus the two keeper fields, and no problem or keeper flag",
-          all(set(R[k]) - {"role", "hub", "agents", "back_agents", "lead_agents", "name_line"} == OLD_KEYS | {"keeper_agent", "keeper_source"} and not ({"legacy_session", "legacy_role", "keeper_problems"} & set(R[k]))
-              and not any("keeper" in r for r in R[k]["agent_records"].values()) for k in unmarked), [k for k in unmarked if set(R[k]) - {"role", "hub", "agents", "back_agents", "lead_agents", "name_line"} != OLD_KEYS | {"keeper_agent", "keeper_source"}])
+          all(set(R[k]) - {"role", "hub", "agents", "back_agents", "lead_agents", "role_agents", "name_line"} == OLD_KEYS | {"keeper_agent", "keeper_source"} and not ({"legacy_session", "legacy_role", "keeper_problems"} & set(R[k]))
+              and not any("keeper" in r for r in R[k]["agent_records"].values()) for k in unmarked), [k for k in unmarked if set(R[k]) - {"role", "hub", "agents", "back_agents", "lead_agents", "role_agents", "name_line"} != OLD_KEYS | {"keeper_agent", "keeper_source"}])
     check("no mark: session and role are empty on every row (a name line, a sub-page's `agent:` line and the hub keep no one)", all(not R[k].get("session") and not R[k].get("role") or R[k].get("role") == "inherited" and not R[k].get("session") for k in unmarked),
           {k: (R[k].get("session", ""), R[k].get("role", "")) for k in unmarked})
 
@@ -202,8 +202,13 @@ def part_keeper_mark():
 
     # ---- 5. the project record: the flag, laid over the registry
     def agent(front, mandate, **kw): return {**({"role": "front"} if front else {}), "mandate_line": mandate, **kw}
+    BASE = {}
     def write_record(entries):
         d = json.loads(REC.read_text()) if REC.exists() else {}
+        if not BASE:                       # the record as the pages were first published: a page no entry below names keeps the agents it has there
+            BASE.update(d.get("projects") or {})
+        taken = {e.get("page") for e in entries.values()}
+        entries = {**{i: e for i, e in BASE.items() if e.get("page") not in taken}, **entries}
         d.update({"projects": entries, "projects_schema": 1}); REC.write_text(json.dumps(d), encoding="utf-8"); pr._CACHE["sig"] = None
     def entry(key, **kw): return {"page": key, "status": "active", **kw}
     F, L, O, G = (ids[k] for k in ("projects/forge", "projects/loft", "projects/orchard", "projects/ghost"))
@@ -213,7 +218,7 @@ def part_keeper_mark():
                   L: entry("projects/loft", name="team-loft", agents={"team-loft-main": agent(True, "talks", keeper="yes")}),
                   O: entry("projects/orchard", name="team-orchard", agents={"team-orchard-main": agent(True, "talks to the owner", keeper=True), "team-orchard-docs": agent(True, "keeps the docs"),
                                                                            "team-orchard-builder": agent(False, "builds and merges")})})
-    check("the record parses with the flag on agent entries (a flag is no schema error: the entries still read)", set(pr.entries()) == {F, L, O}, pr.record_error())
+    check("the record parses with the flag on agent entries (a flag is no schema error: the entries still read)", not pr.record_error() and {F, L, O} <= set(pr.entries()), pr.record_error())
     RR = prj.registry()
     row = RR["projects/forge"]
     check("record, two flags: the first flagged agent is the mark, the second is ignored and reported", row["session"] == "team-forge-docs" and row["role"] == "mark" and row["keeper_agent"] == "team-forge-docs" and row["keeper_source"] == "mark"
@@ -296,9 +301,9 @@ def part_keeper_mark():
 
     # a record change that changes a hub's agents reaches the pages that fall to it (the registry file holds their old derived keeper)
     SAT = "projects/satellite"
-    check("hub: the registry file holds the satellite's derived keeper from the hub's builder", reg()[SAT]["keeper_agent"] == "team-forge-builder")
+    check("hub: the registry file gives the satellite the hub's builder as its derived keeper", prj.registry()[SAT]["keeper_agent"] == "team-forge-builder")
     write_record({F: entry("projects/forge", name="team-forge2", agents={"team-forge-main": agent(True, "talks"), "team-forge-docs": agent(True, "keeps the docs")})})
-    check("hub: the record drops the hub's builder: the satellite's derived keeper follows the hub's -main agent without a registry rebuild", (prj.registry()[SAT]["keeper_agent"], prj.registry()[SAT]["keeper_source"]) == ("team-forge-main", "derived") and reg()[SAT]["keeper_agent"] == "team-forge-builder", prj.registry()[SAT])
+    check("hub: the record drops the hub's builder: the satellite's derived keeper follows the hub's -main agent without a registry rebuild", (prj.registry()[SAT]["keeper_agent"], prj.registry()[SAT]["keeper_source"]) == ("team-forge-main", "derived"), prj.registry()[SAT])
     write_record({})
     check("hub: the record gone, the satellite is back on the hub's builder", prj.registry()[SAT]["keeper_agent"] == "team-forge-builder")
 
@@ -398,8 +403,13 @@ def part_keeper_gates():
     def reg(): return json.loads((T / "store/projects.json").read_text())["pages"]
     ids = {k: e["id"] for k, e in reg().items()}
     def agent(front, mandate, **kw): return {**({"role": "front"} if front else {}), "mandate_line": mandate, **kw}
+    BASE = {}
     def write_record(entries):
         d = json.loads(REC.read_text()) if REC.exists() else {}
+        if not BASE:                       # the record as the pages were first published: a page no entry below names keeps the agents it has there
+            BASE.update(d.get("projects") or {})
+        taken = {e.get("page") for e in entries.values()}
+        entries = {**{i: e for i, e in BASE.items() if e.get("page") not in taken}, **entries}
         d.update({"projects": entries, "projects_schema": 1}); REC.write_text(json.dumps(d), encoding="utf-8"); pr._CACHE["sig"] = None
     def entry(key, **kw): return {"page": key, "status": "active", **kw}
     def R(): return prj.registry()
@@ -548,8 +558,7 @@ def part_keeper_gates():
     SAT = ids["projects/satellite"]
     write_record({SAT: entry("projects/satellite", name="", hub="projects/loft")})
     rg = R()
-    check("record re-hubs a page (hub only): the sub-page under it reads the new hub's -main agent, not the old hub's builder", (rg["projects/satellite/note"]["keeper_agent"], rg["projects/satellite/note"]["keeper_source"]) == ("team-loft-main", "derived")
-          and reg()["projects/satellite/note"]["keeper_agent"] == "team-forge-builder", (rg["projects/satellite/note"], reg()["projects/satellite/note"]["keeper_agent"]))
+    check("record re-hubs a page (hub only): the sub-page under it reads the new hub's -main agent, not the old hub's builder", (rg["projects/satellite/note"]["keeper_agent"], rg["projects/satellite/note"]["keeper_source"]) == ("team-loft-main", "derived"), rg["projects/satellite/note"])
     write_record({})
 
     # ---- 7. known limit (docs/projects.md): a sub-page with a name line and agents of its own is still given the top project's derived keeper, as before the keeper mark; its own agents are not read for the field
@@ -754,12 +763,12 @@ def part_keeper_verbs():
     check("no mark: the derived keepers are the builder or the -main agent, a name line keeps no one, and a retired project has none",
           A0["projects/forge"] == ("team-forge-builder", "derived") and A0["projects/nobuild"] == ("team-nobuild-main", "derived") and A0["projects/solo"] == ("", "") and A0["projects/gone"] == ("team-gone-main", "derived") and A0["projects/old"] == ("", "")
           and A0["projects/wide"] == ("team-wide-builder", "derived") and fields_of("projects/ember") == ("team-ember-main", "mark"), A0)
-    check("no mark: no record exists and a dry run of `keeper` writes nothing", not REC.exists() or "projects" not in recfile() or not recfile().get("projects"))
+    check("no mark: no entry of the record flags a keeper", not any(flags(pid) for pid in ents()))
 
     # ---- 1. agent_add marks the first agent
     r = pv.agent_add("projects/hollow", "team-hollow-main", True, "talks to the user", io=IO, by="lone-session")
     check("agent_add: the first agent of a project with none is marked (the flag on its entry, the answer says so)", flags(HOLLOW) == ["team-hollow-main"] and r.get("keeper_marked") == "team-hollow-main" and ents()[HOLLOW]["agents"]["team-hollow-main"]["keeper"] is True, (r, ents()[HOLLOW]))
-    check("... the registry reads it as the mark and the page mirror carries no keeper line (the mirror writes three lines only)", fields_of("projects/hollow") == ("team-hollow-main", "mark") and mirror_lines("projects/hollow") == [] and "team-hollow-main" in text("projects/hollow"), (fields_of("projects/hollow"), text("projects/hollow")))
+    check("... the registry reads it as the mark and the page mirror carries no keeper line (the mirror writes three lines only)", fields_of("projects/hollow") == ("team-hollow-main", "mark") and mirror_lines("projects/hollow") == [] and "team-hollow-main" not in text("projects/hollow"), (fields_of("projects/hollow"), text("projects/hollow")))
     r = pv.agent_add("projects/hollow", "team-hollow-docs", True, "keeps the docs", io=IO, by="lone-session")
     r2 = pv.agent_add("projects/hollow", "team-hollow-builder", False, "builds and merges", io=IO, by="lone-session")
     check("agent_add: a later agent, front or background, is not marked and the first stays the mark", flags(HOLLOW) == ["team-hollow-main"] and "keeper_marked" not in r and "keeper_marked" not in r2, (flags(HOLLOW), r, r2))
@@ -1001,6 +1010,9 @@ def part_keeper_verbs():
     check("... one undo file takes the three entries back whole: the record is the same bytes as before the call", u["changed"] is True and recsha() == sha2 and pmarks(WIDE) == {} and pmarks(GONE) == {} and pmarks(FORGE)[PK[1]] == "team-forge-docs", (u, pmarks(WIDE)))
 
     # one bad key refuses the whole call and nothing is written (the good keys before and after it too)
+    # the sub-page with a `keeper:` line of its own has the named agent in the record, so the line is read
+    OWN_PID = "prj_" + "0a1b2c3d"
+    pr.update(lambda e: e.update({OWN_PID: {"page": "projects/forge/own", "status": "active", "agents": {"team-own-x": {"role": "front", "mandate_line": "talks"}}}})); refresh()
     for n, (what, keys, agent_, status, word) in enumerate((
             ("a key that is no page", [PK[2], "projects/forge/nowhere", PK[3]], "team-forge-main", 404, "projects/forge/nowhere"),
             ("a project nobody knows", [PK[2], "projects/nowhere/x"], "team-forge-main", 404, "projects/nowhere/x"),
@@ -1022,6 +1034,7 @@ def part_keeper_verbs():
     check("... the refusals left the forge's marks as the earlier calls made them", pmarks(FORGE) == {k: "team-forge-docs" for k in PK}, pmarks(FORGE))
 
     # an empty name hands the page back to the keeper above it
+    pr.update(lambda e: e.pop(OWN_PID, None)); refresh()
     r = pv.page_keeper([PK[0], PK[4]], "", apply=True, io=IO, by="lone-session", run_dir=T / "undo-pk-back")
     check("page_keeper with an empty name: a marked page just loses its mark and follows the keeper above it",
           PK[0] not in pmarks(FORGE) and PK[4] not in pmarks(FORGE) and r["changed"] is True and [x["new_mark"] for x in r["pages"]] == [None, None], (pmarks(FORGE), [x["new_mark"] for x in r["pages"]]))
@@ -1085,6 +1098,7 @@ def part_keeper_verbs():
         d["projects"][INNER] = {"page": "projects/nest/inner", "status": "active", "name": "team-inner", "agents": {"team-inner-main": {"role": "front", "mandate_line": "talks"}}}
         d["projects"][GHOST] = {"page": "projects/ghosty", "status": "active", "name": "team-ghosty", "agents": {"team-ghosty-main": {"role": "front", "mandate_line": "talks"}}}
     put_record(add_ents)
+    d = recfile(); d["projects"].pop(NEST, None); REC.write_text(json.dumps(d), encoding="utf-8"); pr._CACHE["sig"] = None      # the page was never adopted: taken off with no refresh, which would write it back
     check("5c setup: nest has no entry, the project inside its page has one, and the ghost's page is not in the registry while its sub-pages are",
           NEST not in ents() and INNER in ents() and "projects/ghosty" not in reg() and "projects/ghosty/g1" in reg() and "projects/foo-bar/x" in reg(), (NEST in ents(), INNER in ents(), sorted(k for k in reg() if "ghost" in k)))
 
@@ -1097,8 +1111,8 @@ def part_keeper_verbs():
     # the page of a project that has no entry yet is read before the lock, once, whatever the call says about it
     cio = CountIO()
     r = pv.page_keeper(["projects/nest/y"], "team-forge-main", apply=True, io=cio, by="lone-session", run_dir=T / "undo-pk-nest")
-    check("page_keeper under a project with no entry yet: its page is read once before the record is written (the pre-read), and the entry made from it holds the mark and its agents",
-          cio.gets == ["projects/nest"] and pmarks(NEST) == {"projects/nest/y": "team-forge-main"} and "team-nest-main" in ents()[NEST].get("agents", {}) and r["changed"] is True, (cio.gets, pmarks(NEST)))
+    check("page_keeper under a project with no entry yet: its page is read once before the record is written (the pre-read), and the entry made from it holds the mark and none of the page's agents",
+          cio.gets == ["projects/nest"] and pmarks(NEST) == {"projects/nest/y": "team-forge-main"} and not ents()[NEST].get("agents") and r["changed"] is True, (cio.gets, pmarks(NEST)))
 
     # a project inside the page of another: the nearest project holds the mark
     r, st, msg = attempt(lambda: pv.page_keeper(["projects/nest/inner/x"], "team-forge-main", apply=True, io=IO, by="lone-session", run_dir=T / "undo-pk-inner"))
@@ -1228,7 +1242,7 @@ def part_keeper_verbs():
     check("debts: a retired project is not reported", arch == [], arch)
     LIVE = sorted((f["page"], f["line"]) for f in rr.keeper_debts(ents(), reg(), R()))
     check("debts: after the verbs, the only debts are the two page lines that name another agent than the record's mark (a page-held mark whose agent was renamed, and a record flag over a page line), and the project whose one listed agent builds nothing and no one keeps",
-          LIVE == [("projects/ember", "keeper-not-listed"), ("projects/ember2", "keeper-two-marks"), ("projects/nobuild", "keeper-not-derived")], LIVE)
+          LIVE == [("projects/ember", "keeper-retired"), ("projects/ember2", "keeper-two-marks"), ("projects/nobuild", "keeper-not-derived")], LIVE)
     es = {"prj_debtx": ent(ag("team-debtx-main", "team-debtx-docs", mark=["team-debtx-main", "team-debtx-docs"]))}; rg1 = {"projects/debtx": row(agents={"team-debtx-main": "", "team-debtx-docs": ""})}
     off = rr.scan(ents=es, reg=rg1, sessions=None, items=None, pending={}, page_get=None)
     on = rr.scan(ents=es, reg=rg1, sessions=None, items=None, pending={}, page_get=None, debts=True, ov=R())

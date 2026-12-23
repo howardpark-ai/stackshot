@@ -24,20 +24,23 @@ def write(store, roles, rows=None):
         if not pid:                  # the id the board already holds for the page (its id map, else its registry row), else a made-up one
             pid = next((p for p, k in sorted((doc.get("ids") or {}).items()) if k == key), "") or str(row.get("id") or "")
             if not pid or pid in doc["projects"]:
-                pid = next(c for c in (f"prj_{0x7e000000 + j:08x}" for j in range(i, i + 100000)) if c not in doc["projects"])
+                pid = next(c for c in (f"prj_{0x7e000000 + j:08x}" for j in range(i, i + 100000)) if c not in doc["projects"] and c not in (doc.get("ids") or {}))
             _MADE[(str(path), pid)] = key
         doc.setdefault("ids", {}).setdefault(pid, key)          # the id table names it too, so a later lookup of the page answers this id and mints no second one
         entry = doc["projects"].setdefault(pid, {"page": key, "status": "active" if str(row.get("status") or "active") == "active" else "archived"})
         back = row.get("back_agents") or {}
         listed = {n: {"mandate_line": m, **({} if n in back else {"role": "front"})} for n, m in {**(row.get("agents") or {}), **back}.items()}
+        for name, surface in (row.get("surface_agents") or {}).items():      # the record alone says which agent is no sala session
+            listed.get(name, {})["surface"] = surface
         for name, role in named.items():
             listed.setdefault(name, {"mandate_line": ""})["role"] = role
-        if not entry.get("agents") or entry["agents"] == _SEEDED.get((str(path), key)):
+        if "agents" not in entry or entry["agents"] == _SEEDED.get((str(path), key)):
             entry["agents"] = listed
-        else:
+            _SEEDED[(str(path), key)] = json.loads(json.dumps(listed))
+        else:                                   # something else wrote this entry: it is never ours to make again, so _SEEDED stays
             for name, role in named.items():
-                entry["agents"].setdefault(name, {"mandate_line": ""})["role"] = role
-        _SEEDED[(str(path), key)] = json.loads(json.dumps(entry["agents"]))
+                if name not in (entry.get("former_agents") or ()):      # a retired agent a page still lists is not put back
+                    entry["agents"].setdefault(name, {"mandate_line": ""})["role"] = role
     path.write_text(json.dumps(doc), encoding="utf-8")
 
 
@@ -51,7 +54,9 @@ def forget(store, keep_changed=False):
             key = _MADE.get((str(path), pid))
             if key is None:
                 return pid.startswith("prj_7e")
-            return not keep_changed or e.get("agents") == _SEEDED.get((str(path), key))
+            if keep_changed and key.count("/") != 1:       # backfill() never makes a sub-page's entry, so it never takes one away
+                return False
+            return not keep_changed or (set(e) <= {"page", "status", "agents"} and e.get("agents") == _SEEDED.get((str(path), key)))     # any other field is a verb's or the fixture's
         doc["projects"] = {p: e for p, e in doc.get("projects", {}).items() if not ours(p, e)}
         path.write_text(json.dumps(doc), encoding="utf-8")
 
@@ -69,6 +74,8 @@ def backfill(store, brain=None, recorded_only=False):
     root = str(Path(__file__).resolve().parent.parent)
     if root not in sys.path:
         sys.path.insert(0, root)
+    record = store / "project-record.json"
+    before = record.read_bytes() if record.exists() else None
     forget(store, keep_changed=True)         # the entries an earlier call made are made again from the pages as they are now
     brain = Path(brain) if brain is not None else store.parent / "brain"
     if brain.is_dir():
@@ -96,6 +103,8 @@ def backfill(store, brain=None, recorded_only=False):
         have = {e.get("page") for e in json.loads(path.read_text(encoding="utf-8")).get("projects", {}).values()} if path.exists() else set()
         roles = {k: v for k, v in roles.items() if k in have}
     write(store, roles, rows=pages)
+    if before is not None and json.loads(before) == json.loads(record.read_bytes()):
+        record.write_bytes(before)      # nothing moved: the file stays byte for byte as a verb left it
 
 
 def follow(pages_module, store, brain):

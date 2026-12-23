@@ -170,7 +170,6 @@ ALLOWED_TODAY = {
     ("stackshot/fleet/client.py", "_hook_session", "R2"): (1, "safe: compares transcript ids (`sessionId`), not names", "none needed"),
     ("stackshot/model/cold_call.py", "validate_hidden", "R2"): (1, "safe: matches a model's answer back to the list of names it was offered in the same call", "none needed"),
     ("stackshot/projects/keeper_mark.py", "_decide", "R2"): (1, "fix pending: a page's name line is looked up case-folded in the set of listed agent names", "`taken` holds permanent ids and the name line goes through the registry"),
-    ("stackshot/projects/project_verbs.py", "rename_lines", "R2"): (1, "safe: the rename tool rewrites name-keyed page text, so the owner it reads is a name by design", "none needed"),
     ("stackshot/projects/project_verbs.py", "page_keeper.work", "R2"): (2, "fix pending: the `agent` argument is matched case-folded against the listed agent names", "`agent` goes through registry.resolve and is compared as an id"),
     ("stackshot/router/router.py", "board_actor", "R2"): (1, "safe: compares a notice's writer with the instance's own name, not a session", "none needed"),
     ("stackshot/router/router.py", "own_relay", "R2"): (2, "safe: both sides come through `cx.name_of` (anchors.canonical), the audit agent's side is the configured current name", "none needed"),

@@ -542,16 +542,18 @@ tool), not on a trivial one; the rubric no longer says "when unsure, archive it"
     held.take("al-builder"); held.take("al-docs"); held.take("al-main")
 
     # ---- 20. L-3: a surface agent is never a place for a held line; a burst is a bot's only when every event it folds is; a repeat prefers an earlier one that reached somebody
-    cxs = router.Context()
-    cxs.reg = {**cxs.reg, "projects/echo": {**cxs.reg["projects/alpha"], "agents": {"ec-main": "contact", "ec-slack": "builds and answers the Slack app", "ec-web": "keeps the pages"}, "back_agents": {"ec-slack": "builds and answers the Slack app", "ec-web": "keeps the pages"},
-                                            "surface_agents": {"ec-slack": "slack"}}}
-    cxs._surface = None
     _pj = T / "store/projects.json"; _kept = _pj.read_text(encoding="utf-8"); _doc = json.loads(_kept)
-    _doc["pages"]["projects/echo"] = cxs.reg["projects/echo"]; _pj.write_text(json.dumps(_doc), encoding="utf-8")      # the roster reads the page file, not a Context's copy of it
+    _rec = T / "store/project-record.json"; _kept_rec = _rec.read_bytes()
+    _echo = {k: v for k, v in _doc["pages"]["projects/alpha"].items() if k not in ("id", "key", "agent_records", "lead_agents", "role_agents", "name_line")}
+    _doc["pages"]["projects/echo"] = {**_echo, "session": "", "role": "", "agents": {"ec-main": "contact", "ec-slack": "builds and answers the Slack app", "ec-web": "keeps the pages"},
+                                      "back_agents": {"ec-web": "keeps the pages"}, "surface_agents": {"ec-slack": "slack"}}
+    _pj.write_text(json.dumps(_doc), encoding="utf-8")
+    _stored_roles.write(T / "store", {"projects/echo": {}})      # and the record lists its agents
+    cxs = router.Context()
     try:
-        check("L-3: a surface agent is gone (no hook of it reads held lines) and is skipped as the page's background agent, the live one after it is chosen; a contact agent is not gone",
+        check("L-3: a surface agent is gone (no hook of it reads held lines) and is never the page's background agent (the record holds it as a front agent), the live background one is chosen; a contact agent is not gone",
               cxs.gone("ec-slack") and not cxs.gone("ec-web") and not cxs.gone("ec-main") and not cxs.gone("") and cxs.live_background("projects/echo") == "ec-web", (cxs.gone("ec-slack"), cxs.live_background("projects/echo")))
-    finally: _pj.write_text(_kept, encoding="utf-8")
+    finally: _pj.write_text(_kept, encoding="utf-8"); _rec.write_bytes(_kept_rec)
     def burst(bots):
         ev_ = core.Event(anchor="slack:C0000000001", kind="slack", title="#x", who="Dana", text="the last one", url="https://u/burst-" + "".join(map(str, map(int, bots))), bot=bots[-1])
         hub.send_burst("slack:C0000000001", "al-name", {"count": len(bots), "first": time.time(), "last_at": time.time(), "label": "slack:C0000000001", "last": ev_, "kind": "slack", "etypes": [], "whos": [], "texts": [], "bots": list(bots)})

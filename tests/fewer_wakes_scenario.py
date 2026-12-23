@@ -650,6 +650,7 @@ reg_["pages"]["projects/beta"] = {**alpha, "title": "Beta", "name": "Beta", "ses
 SUB = "projects/alpha/sub"                                  # a sub-page of alpha: no agents of its own, an anchor and an item of its own
 reg_["pages"][SUB] = {"title": "Sub", "name": "Sub", "type": "project", "hub": KEY}
 reg_file.write_text(json.dumps(reg_), encoding="utf-8")
+_stored_roles.write(T / "store", {"projects/alpha": {"osprey-x": "builder"}, "projects/beta": {"heron-engineer": "builder"}})
 for i, meta in ((50, {"mover": "heron-engineer"}), (51, {"mover": "osprey-web"}), (52, {"mover": "osprey-research"}), (53, {"mover": "osprey-main"}), (54, {"mover": "heron-main"}),
                 (55, {"needs": ["osprey-research"], "mover": "heron-engineer"}), (56, {"needs": ["osprey-web"], "mover": "heron-engineer"}), (57, {"mover": "heron-engineer"}),
                 (58, {"needs": ["decision"], "then": "heron-engineer"}), (59, {"mover": "osprey-both"}), (60, {"mover": "heron-engineer"}),

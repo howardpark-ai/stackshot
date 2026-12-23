@@ -261,10 +261,10 @@ no session loses a role but the one the fixture meant to), and the command line 
     new9, rows9 = km.build({TA: entry("projects/twin-a", name="lone-twin"), TB: entry("projects/twin-b", name="LONE-TWIN"), TC: entry("projects/twin-c", name="lone-twin")}, raw9, now=NOW9)
     check("... three of them, one of the names in another case: still one promotion, and only one entry lists the session",
           sum(1 for r in rows9 if r["action"] == "promote") == 1 and sum(1 for e in new9.values() if any(str(n).casefold() == "lone-twin" for n in (e.get("agents") or {}))) == 1, rows9)
-    # a name an agent of another project has through that project's page (an entry with no agents field reads the page's map)
-    _, rows9 = km.build({HE: entry("projects/held"), TC: entry("projects/twin-c", name="lone-held")}, raw9, now=NOW9)
+    # a name an agent of another project has in its record entry
+    _, rows9 = km.build({HE: entry("projects/held", agents={"lone-held": agent(True, "talks")}), TC: entry("projects/twin-c", name="lone-held")}, raw9, now=NOW9)
     act = {r["key"]: r for r in rows9}
-    check("a one-session name that an agent listed only on another project's page already has is refused (the names taken are read from the effective lists, not only the record's)",
+    check("a one-session name that another project's record entry already lists is refused",
           act["projects/held"]["action"] == "mark" and act["projects/held"]["agent"] == "lone-held" and act["projects/twin-c"]["action"] == "skip" and "an agent of another project already" in act["projects/twin-c"]["why"], rows9)
 
     # ---- 11. an entry that had agents (an empty map, or every agent retired) is not a one-session project: its name is the project's name

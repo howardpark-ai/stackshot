@@ -576,8 +576,8 @@ def _today() -> str:
 
 
 def _finish(pid: str, ents: dict, changed: bool, dry: bool, io: Any, make_page: bool = False, extra: dict | None = None, timeline: str = "", by: str = "", tag: str = "",
-            mirror_now: bool = True, exclusive: bool = False, warn: str = "", rename: tuple = ()) -> dict:
-    """The common end of a verb: the page mirror from the entry just written, then the timeline line (when the page was changed and the verb has one). `mirror_now` False leaves the mirror to the
+            mirror_now: bool = True, exclusive: bool = False, warn: str = "", rename: tuple = (), record_only: bool = False) -> dict:
+    """The common end of a verb: the page mirror from the entry just written, then the timeline line (when the page was changed and the verb has one; with `record_only`, a change the page mirrors nothing of, also when the page is unchanged). `mirror_now` False leaves the mirror to the
     caller (state "deferred"; call `mirror(pid, io)` later): a server that holds a lock across the check and the record write does not hold it across the page store."""
     e = ents.get(pid) or {}
     if not mirror_now:
@@ -588,7 +588,7 @@ def _finish(pid: str, ents: dict, changed: bool, dry: bool, io: Any, make_page: 
     if e and not dry:
         e = _entry_now(pid) or e                    # the record as it is now: a verb that finished later may have changed it since this one's transaction
     m = mirror(pid, io, entry=e, make_page=make_page, dry=dry, exclusive=exclusive, rename=rename) if e else {"state": "none", "key": "", "note": ""}
-    if timeline and not dry and m["state"] == "written":
+    if timeline and not dry and m["state"] in (("written", "unchanged") if record_only else ("written",)):
         why = _timeline(io, m["key"], _today(), timeline, by, tag)
         if why:
             m = {**m, "note": (m["note"] + "; " if m["note"] else "") + f"the timeline line was not written ({why})"}
@@ -1178,7 +1178,7 @@ def agent_background(project: str, name: str, *, by: str = "", io: Any = None, n
     pages = pages if pages is not None else preread(project, io)
     out, ents, changed = txn(work, by=by, now=now, dry=dry, pages=pages)
     return _finish(out["pid"], ents, changed, dry, io, warn=out.get("warning", ""), extra={"result": out["result"], "name": out["name"], "front": False, "lines": out["lines"]}, by=by,
-                   timeline=f"{out['name']} is a background agent now (it was a front agent)" if out["result"] == "background" else "", tag=f"background-{out['name']}")
+                   timeline=f"{out['name']} is a background agent now (it was a front agent)" if out["result"] == "background" else "", tag=f"background-{out['name']}", record_only=True)
 
 
 def agent_role(project: str, name: str, role: str, *, by: str = "", io: Any = None, now: str | None = None, dry: bool = False, pages: dict | None = None) -> dict:
@@ -1267,7 +1267,7 @@ def _role_words(r: Any) -> str:
 
 
 def agent_retire(project: str, name: str, *, by: str = "", io: Any = None, now: str | None = None, dry: bool = False, pages: dict | None = None) -> dict:
-    """Take an agent off the project's agents map (and any pending entry of the name). The page's block follows (mirror), with a timeline line when the page changed. The map stays present when it
+    """Take an agent off the project's agents map (and any pending entry of the name). The project's page gets a timeline line. The map stays present when it
     is emptied (the project was staffed once). A name that is not listed changes nothing, with one exception: the project's own name (the page's `display-name:`) on a project that has no agents map at all
     is a one-session project's session leaving, so the record gets an empty agents map (the project was staffed once, by that session) and the answer is "line removed" with `own` true.
     → {project, key, changed, entry, mirror, result, name, front, left, own}, with `result` "line removed", "dropped" (it was only a pending entry) or "not listed". The verb only takes the agent off; the callers (tools/project.py agent-retire,
@@ -1347,7 +1347,7 @@ def agent_retire(project: str, name: str, *, by: str = "", io: Any = None, now: 
     warn = "; ".join(w for w in (out.get("warning", ""), kp.get("problem", ""), pm.get("problem", "")) if w)
     return _finish(out["pid"], ents, changed, dry, io, warn=warn, extra={k: out[k] for k in ("result", "name", "front", "left", "own", "keeper", "lines", "page_marks") if k in out}, by=by,
                    timeline=(f"{out['name']} retired; the project's own session, so its agents map is now empty" if out.get("own") else f"{out['name']} retired; its line removed from the agents map{moved}") if removed else "",
-                   tag=f"retire-{out['name']}")
+                   tag=f"retire-{out['name']}", record_only=True)
 
 
 # ----------------------------------------------------------------------------- agent_move: an agent's entry from one board's project to another board's project
@@ -2458,10 +2458,10 @@ def name_verdicts(names: list[str], rec: dict[str, Any], entry: dict[str, Any], 
 
 
 def agent_added(rec: dict[str, Any], key: str, where: str, res: dict[str, Any], new: dict[str, Any]) -> _Refusal:
-    """The 200 of a listed agent; `_mirror` is the project's id when its page is to get the agents line (the caller writes it after the lock and pops the key)."""
+    """The 200 of a listed agent; `_mirror` is the project's id when it has a page to mirror (the caller writes it after the lock and pops the key)."""
     has_page = bool(res["key"])
     return 200, {"project": rec["id"], "key": key, "agent": {res["name"]: new}, "page_owed": False, "page_yaml": "", "_mirror": rec["id"] if has_page else "",
-                 "note": f"Listed {res['name']} on {where} in the project record" + (f" on the surface {new['surface']}" if new.get("surface") else "") + (f"; its page {key} gets the agents line from the record." if has_page else " (the project has no page).")
+                 "note": f"Listed {res['name']} on {where} in the project record" + (f" on the surface {new['surface']}" if new.get("surface") else "") + "."
                  + (f" Note: {res['warning']}." if res.get("warning") else "")}
 
 

@@ -124,11 +124,22 @@ def gap(text, new="projects/example-three", old=None):
     g = rp.agents_gap(text, new, old)
     return "" if g is None else g[0] + " | " + g[1]
 _REAL_RECORD_AGENTS = rp._record_agents
-rp._record_agents = lambda *keys: ({}, {})     # no project record here: only the page's own agents count until a check says otherwise
-check("agents_gap: a top-level project page with no agents map is a gap", "no agents map" in gap(EX3), gap(EX3))
-check("agents_gap: …a page with only background agents too", "only background agents" in gap(EX3.replace("---\n\n#", "agents:\n  background:\n    example-three-builder: builds\n---\n\n#", 1)), gap(EX3.replace("---\n\n#", "agents:\n  background:\n    example-three-builder: builds\n---\n\n#", 1)))
-check("agents_gap: a front agent (a -main one) clears it", gap(EX3.replace("---\n\n#", AGENTS + "---\n\n#", 1)) == "", gap(EX3.replace("---\n\n#", AGENTS + "---\n\n#", 1)))
-check("agents_gap: any front agent clears it, a -main name or not", gap(EX3.replace("---\n\n#", "agents:\n  example-three-lead: leads\n---\n\n#", 1)) == "")
+RECORDED = {}                                    # a stand-in for the project record: page key → ({name: mandate} of every agent, the background ones)
+def _stand_in(*keys):
+    return next((RECORDED[k] for k in keys if k in RECORDED), ({}, {}))
+def listed(page, front=(), back=()):
+    RECORDED[page] = ({n: "its job" for n in (*front, *back)}, {n: "its job" for n in back})
+def gap_with(front=(), back=(), text=EX3):
+    listed("projects/example-three", front, back)
+    try: return gap(text)
+    finally: RECORDED.pop("projects/example-three", None)
+rp._record_agents = _stand_in
+ON_PAGE = EX3.replace("---\n\n#", AGENTS + "---\n\n#", 1)
+check("agents_gap: a top-level project page whose record lists no agent is a gap", "no agents map" in gap(EX3), gap(EX3))
+check("agents_gap: …a page's own agents: block is not read", "no agents map" in gap(ON_PAGE), gap(ON_PAGE))
+check("agents_gap: …a project with only background agents too", "only background agents" in gap_with(back=("example-three-builder",)), gap_with(back=("example-three-builder",)))
+check("agents_gap: a front agent (a -main one) clears it", gap_with(front=("example-three-main",)) == "", gap_with(front=("example-three-main",)))
+check("agents_gap: any front agent clears it, a -main name or not", gap_with(front=("example-three-lead",)) == "")
 check("agents_gap: a note, an untyped page and a retired project are no gap", gap(EX3.replace("type: project", "type: note")) == "" and gap(EX3.replace("type: project\n", "")) == "" and gap(EX3.replace("type: project", "type: Project\nstatus: Archived")) == "")
 check("agents_gap: the type is read case-insensitively", "no agents map" in gap(EX3.replace("type: project", "type: Project")), gap(EX3.replace("type: project", "type: Project")))
 check("agents_gap: a sub-page (an ancestor page in the registry, or a hub: line) is no gap", gap(EX3, "projects/harbor/example-three") == "" and gap(EX3.replace("---\n\n#", "hub: projects/harbor\n---\n\n#", 1)) == "")
@@ -139,15 +150,15 @@ SOLO = EX3.replace("---\n\n#", "display-name: example-three-solo\n---\n\n#", 1)
 check("agents_gap: a name line alone is no agent: a page with a `display-name:` and no agents map is a gap", "no agents map" in gap(SOLO), gap(SOLO))
 check("agents_gap: a session id on the name line is no agent either", "no agents map" in gap(EX3.replace("---\n\n#", "display-name: 00000000-0000-4000-8000-000000000051\n---\n\n#", 1)))
 check("agents_gap: an agent: line is no agent (that page lists none)", "no agents map" in gap(EX3.replace("---\n\n#", "agent: example-three-solo\n---\n\n#", 1)))
-check("agents_gap: a one-session project lists its session as its one front agent: no gap", gap(SOLO.replace("---\n\n#", "agents:\n  example-three-solo: the session\n---\n\n#", 1)) == "")
-check("agents_gap: a background-only page with a name line is a gap too", "only background agents" in gap(SOLO.replace("---\n\n#", "agents:\n  background:\n    example-three-builder: builds\n---\n\n#", 1)))
-# a project whose agents only the record lists (the page mirror is off: its page has no agents map)
+check("agents_gap: a one-session project lists its session as its one front agent: no gap", gap_with(front=("example-three-solo",), text=SOLO) == "")
+check("agents_gap: a background-only project with a name line is a gap too", "only background agents" in gap_with(back=("example-three-builder",), text=SOLO))
+
 rp._record_agents = lambda *keys: ({"example-three-solo": "the session"}, {}) if "projects/example-three" in keys else ({}, {})
 check("agents_gap: the project record's front agent clears it, as one on the page does", gap(SOLO) == "" and gap(EX3) == "", (gap(SOLO), gap(EX3)))
 check("agents_gap: …for the page it belongs to only", "no agents map" in gap(EX3, "projects/elsewhere"), gap(EX3, "projects/elsewhere"))
 rp._record_agents = lambda *keys: ({"example-three-builder": "builds"}, {"example-three-builder": "builds"})
 check("agents_gap: …a background agent in the record clears nothing", "only background agents" in gap(EX3), gap(EX3))
-rp._record_agents = lambda *keys: ({}, {})
+rp._record_agents = _stand_in
 check("agents_gap: a page that was no project at the old slug says the type changed", "type: note at the old slug" in gap(EX3, old=EX3.replace("type: project", "type: note")), gap(EX3, old=EX3.replace("type: project", "type: note")))
 check("agents_gap: a page with no frontmatter is no gap, not an error", gap("no frontmatter here") == "")
 
@@ -159,8 +170,7 @@ puts = len(PUTS)
 rc, out = mv("stub", "projects/example/example-three=projects/example-three")
 check("stub is refused for it: FAIL naming the page and saying to add the agents map, exit 1", rc == 1 and "FAIL stub" in out and "projects/example-three" in out and "agents map" in out and "-main" in out and "stub again" in out, (rc, out))
 check("…and nothing changed: no write, the old page is no redirect", len(PUTS) == puts and not is_redirect("projects/example/example-three"), (PUTS, PAGES["projects/example/example-three"][0][:80]))
-PAGES["projects/example-three"][0] = PAGES["projects/example-three"][0].replace("aliases:", AGENTS + "aliases:", 1)       # the keeper adds the agents map on the destination page
-check("the premise of the fix: the keeper's edit put the agents map in the destination", "example-three-main" in PAGES["projects/example-three"][0], PAGES["projects/example-three"][0])
+listed("projects/example-three", front=("example-three-main",))       # the keeper lists an agent for the destination in the project record
 rc, out = mv("stub", "projects/example/example-three=projects/example-three")
 check("with the agents map on the destination, stub goes through", rc == 0 and "stub projects/example/example-three" in out and is_redirect("projects/example/example-three"), (rc, out))
 
@@ -184,21 +194,20 @@ check("a move of a note is unchanged", rc == 0 and rc2 == 0 and "WARN" not in ou
 mk("projects/example/old", extra="status: archived\n")
 rc, out = mv("copy", "projects/example/old=projects/old"); rc2, out2 = mv("stub", "projects/example/old=projects/old")
 check("a move of a retired project is unchanged", rc == 0 and rc2 == 0 and "WARN" not in out and is_redirect("projects/example/old"), (out, out2))
-mk("projects/example/staffed", agents=AGENTS)
+mk("projects/example/staffed"); listed("projects/staffed", front=("example-three-main",))
 rc, out = mv("copy", "projects/example/staffed=projects/staffed"); rc2, out2 = mv("stub", "projects/example/staffed=projects/staffed")
-check("a project page that lists a front agent moves as before", rc == 0 and rc2 == 0 and "WARN" not in out and is_redirect("projects/example/staffed"), (out, out2))
+check("a project with a front agent in the record moves as before", rc == 0 and rc2 == 0 and "WARN" not in out and is_redirect("projects/example/staffed"), (out, out2))
 
 # a one-session page lists its session as a front agent: it moves as any project that lists one; a name line alone lists nobody
-mk("projects/example/solo2", extra="display-name: example-three-solo\n", agents="agents:\n  example-three-solo: the session\n")
+mk("projects/example/solo2", extra="display-name: example-three-solo\n"); listed("projects/solo2", front=("example-three-solo",))
 rc, out = mv("copy", "projects/example/solo2=projects/solo2"); rc2, out2 = mv("stub", "projects/example/solo2=projects/solo2")
 check("a one-session project that lists its session moves as before: no WARN, stub goes through", rc == 0 and rc2 == 0 and "WARN" not in out and is_redirect("projects/example/solo2"), (out, out2))
 mk("projects/example/lone", extra="display-name: lone-name\n")
 rc, out = mv("copy", "projects/example/lone=projects/lone"); puts = len(PUTS); rc2, out2 = mv("stub", "projects/example/lone=projects/lone")
 check("a name line and no agents: WARN at copy, stub refused", rc == 0 and "WARN" in out and "no agents map" in out and rc2 == 1 and not is_redirect("projects/example/lone") and len(PUTS) == puts, (out, out2))
-rp._record_agents = lambda *keys: ({"lone-name": "the session"}, {}) if "projects/lone" in keys else ({}, {})
+listed("projects/lone", front=("lone-name",))
 rc2, out2 = mv("stub", "projects/example/lone=projects/lone")
 check("…the project record listing its session lets stub through", rc2 == 0 and is_redirect("projects/example/lone"), (rc2, out2))
-rp._record_agents = lambda *keys: ({}, {})
 
 # a type change: a note at the old slug that is a project by the time of stub
 mk("projects/example/promo", typ="note")
@@ -210,7 +219,7 @@ check("a page that was a note and is a project at the destination: stub is refus
 # two pages in one stub: the refusal of one stops both (nothing half done)
 mk("projects/example/pa"); mk("projects/example/pb")
 mv("copy", "projects/example/pa=projects/pa", "projects/example/pb=projects/pb", "--no-agents-ok")
-PAGES["projects/pb"][0] = PAGES["projects/pb"][0].replace("aliases:", AGENTS + "aliases:", 1)
+listed("projects/pb", front=("example-three-main",))
 rc, out = mv("stub", "projects/example/pb=projects/pb", "projects/example/pa=projects/pa")
 check("a refusal for one of two pages stubs neither", rc == 1 and "projects/pa" in out and not is_redirect("projects/example/pb") and not is_redirect("projects/example/pa"), (rc, out))
 puts = len(PUTS)
@@ -272,7 +281,7 @@ try:
         check(f"_record_agents: the source's agents answer when the source is asked first, record order {'/'.join(order)}", _REAL_RECORD_AGENTS("projects/src-page", "projects/dst-page") == ({"src-main": "talks"}, {}), _REAL_RECORD_AGENTS("projects/src-page", "projects/dst-page"))
         rp._record_agents = _REAL_RECORD_AGENTS
         try: g = rp.agents_gap(EX3.replace("projects/example-three", "projects/dst-page"), "projects/dst-page", None, "projects/src-page")
-        finally: rp._record_agents = lambda *keys: ({}, {})
+        finally: rp._record_agents = _stand_in
         check(f"agents_gap: an old project's front agent does not let a destination that lists only background agents pass, record order {'/'.join(order)}", g is not None and "only background agents" in g[0], g)
     two(("old", "new"), None, FRONT)
     check("_record_agents: a project that has not moved yet (no entry points at the destination at all) is read at the old slug", _REAL_RECORD_AGENTS("projects/dst-page", "projects/src-page") == ({"src-main": "talks"}, {}), _REAL_RECORD_AGENTS("projects/dst-page", "projects/src-page"))
@@ -286,7 +295,7 @@ try:
             check(f"_record_agents: a destination entry that {label} is the destination's answer, never the old slug's front agent, record order {'/'.join(order)}", got == want, got)
             rp._record_agents = _REAL_RECORD_AGENTS
             try: g = rp.agents_gap(EX3.replace("projects/example-three", "projects/dst-page"), "projects/dst-page", None, "projects/src-page")
-            finally: rp._record_agents = lambda *keys: ({}, {})
+            finally: rp._record_agents = _stand_in
             check(f"agents_gap: a destination entry that {label} is still a gap, record order {'/'.join(order)}", g is not None and why in g[0], g)
     RECF.write_text("{ not json", encoding="utf-8")
     check("_record_agents: a record that cannot be read lists nobody, and does not raise", _REAL_RECORD_AGENTS("projects/rec-one") == ({}, {}))

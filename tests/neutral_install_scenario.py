@@ -47,6 +47,13 @@ def _checker():
     return check, fails, ran
 
 
+def seed_record(check, env, root, label):
+    """Agents are read from the project record alone: the record lists what the fixture's pages list, made in the install's own environment."""
+    code = "import sys; sys.path.insert(0, 'tests'); import _stored_roles; _stored_roles.backfill(sys.argv[1], brain=sys.argv[2])"
+    r = subprocess.run([sys.executable, "-c", code, str(root / "store"), str(root / "brain")], capture_output=True, text=True, timeout=120, env=env, cwd=STACK)
+    check(f"{label}: the project record lists the page's agents", r.returncode == 0, (r.returncode, r.stderr[-400:]))
+
+
 _held: list = []      # the claims below, kept until this process ends (the kernel drops an abstract socket with its process)
 
 
@@ -238,6 +245,7 @@ print(json.dumps(out))
         except Exception as e: return 0, f"{type(e).__name__}: {e}"
     r_ = subprocess.run([sys.executable, os.path.join(STACK, "stackshot/projects/pages.py"), "registry"], capture_output=True, text=True, timeout=120, env=env, cwd=str(inst["root"]))
     check("setup: the page registry is made from the markdown pages", r_.returncode == 0 and "projects/alpha" in (inst["root"] / "store/projects.json").read_text(), (r_.returncode, r_.stdout[-200:], r_.stderr[-300:]))
+    seed_record(check, env, inst["root"], "setup")
     rc, out, err = cli("mint", socket.gethostname())
     check("setup: this box's client token is minted, pointing at the test's port", rc == 0 and (inst["root"] / "secrets/client.url").read_text().strip() == f"http://127.0.0.1:{port}", (rc, out, err))
     proc = subprocess.Popen([sys.executable, os.path.join(STACK, "stackshot/web/server.py")], stdout=subprocess.DEVNULL, stderr=errf, cwd=str(inst["root"]), env=env)
@@ -360,6 +368,7 @@ def part_sala_absent():
         # the page registry the server reads, made the way the pane gate makes it (pages.py registry, on this config); the client's token, minted for this box
         r = subprocess.run([sys.executable, os.path.join(STACK, "stackshot/projects/pages.py"), "registry"], capture_output=True, text=True, timeout=120, env=env, cwd=str(root))
         check(f"[{label}] setup: the page registry is made", r.returncode == 0 and "projects/alpha" in (root / "store/projects.json").read_text(), (r.returncode, r.stdout[-200:], r.stderr[-300:]))
+        seed_record(check, env, root, f"[{label}] setup")
         rc, out, err = cli("mint", socket.gethostname())
         check(f"[{label}] setup: this box's client token is minted, pointing at the test's port", rc == 0 and (root / "secrets/client.url").read_text().strip() == f"http://127.0.0.1:{port}", (rc, out, err, (root / "secrets/client.url").read_text()))
         proc = subprocess.Popen([sys.executable, os.path.join(STACK, "stackshot/web/server.py")], stdout=subprocess.DEVNULL, stderr=errf, cwd=str(root), env=env)

@@ -394,16 +394,16 @@ pverbs.agent_add = spy_add
 st, out = pa(NEW, "work-new-one-main", "fleet-web")
 check("project-agent: a project just made takes its first agent from the label that made it (the form has no session): 200, listed in the record, no page line owed", st == 200 and out["page_owed"] is False and out["project"] == NEW
       and pverbs.pr.entries()[NEW]["agents"]["work-new-one-main"]["by"] == "fleet-web" and not idfile().get("pending_agents", {}).get(NEW), (st, out))
-check("project-agent: …the record is written under the project lock (two parallel first-agent calls cannot both pass), the page after it, outside the lock", locked_seen == [True] and out["mirror"]["state"] == "written", (locked_seen, out.get("mirror")))
-check("project-agent: …the page's agents block is written from the record (nothing is owed: page_yaml is empty)", out["page_yaml"] == "" and page_agents("projects/new-one") == ({"work-new-one-main": "the main agent"}, {}), (out.get("page_yaml"), page_agents("projects/new-one")))
+check("project-agent: …the record is written under the project lock (two parallel first-agent calls cannot both pass), the page mirror after it, outside the lock", locked_seen == [True] and out["mirror"]["state"] != "failed", (locked_seen, out.get("mirror")))
+check("project-agent: …the page gets no agents block (nothing is owed: page_yaml is empty)", out["page_yaml"] == "" and page_agents("projects/new-one") == ({}, {}), (out.get("page_yaml"), page_agents("projects/new-one")))
 r = rec(NEW)
 check("project-agent: …it shows in the record and the list: front, role, mandate_line, no page_owed; the first agent carries the keeper mark, the project is listed by agents now and its main agent is named",
       r["agents"] == {"work-new-one-main": {"front": True, "role": "main", "mandate_line": "the main agent", "keeper": True}} and r["listed_by"] == "agents"
       and [x for x in lst("work")[1]["projects"] if x["key"] == "projects/new-one"][0]["main"] == "work-new-one-main"
       and "page_owed" not in pj()["projects"][NEW]["agents"]["work-new-one-main"], r)
 st, out = pa(NEW, "work-new-one-second", "fleet-web", role="second", front=False, mandate="b: with a colon")
-check("project-agent: while every agent was listed by that same label, the label may add more (a background one: the page gets it under background:, a mandate with a colon quoted)", st == 200
-      and "work-new-one-second" in rec(NEW)["agents"] and page_agents("projects/new-one") == ({"work-new-one-main": "the main agent", "work-new-one-second": "b: with a colon"}, {"work-new-one-second": "b: with a colon"}), (out, page_agents("projects/new-one")))
+check("project-agent: while every agent was listed by that same label, the label may add more (a background one, stored as such with its mandate)", st == 200
+      and rec(NEW)["agents"]["work-new-one-second"]["front"] is False and rec(NEW)["agents"]["work-new-one-second"]["mandate_line"] == "b: with a colon" and page_agents("projects/new-one") == ({}, {}), (out, page_agents("projects/new-one")))
 st, out = pa(NEW, "work-new-one-other", "other-label", role="other")
 check("project-agent: …another label may not (403), and a stranger's session id is refused as ever; a name still proves nothing", st == 403 and "work-new-one-other" not in rec(NEW)["agents"]
       and pa(NEW, "work-new-one-other", U["home-outsider"], role="other")[0] == 403 and pa(NEW, "work-new-one-third", "work-new-one-main", role="third")[0] == 403)
@@ -416,10 +416,9 @@ st, out = pa(NEW, "work-new-one-late", "fleet-web", role="late")
 check("project-agent: once an agent that this label did not list is on the project the label is no longer enough: only the old rule (403)", st == 403 and "work-new-one-late" not in rec(NEW)["agents"], (st, out))
 pverbs.agent_retire(NEW, "work-new-one-keeper", by="some-session", io=gio)
 page_text_before = gio.pages["projects/new-one"]
-gio.pages["projects/new-one"] = page_text_before.replace("work-new-one-main: the main agent", "work-new-one-main: edited by hand").replace("status: active", "status: archived")
+gio.pages["projects/new-one"] = page_text_before.replace("status: active", "status: archived")
 pverbs.mirror(NEW, gio)
-check("a page edit to a mirrored line is overwritten by the next mirror write (the agents mandate and the status line come from the record again)", page_agents("projects/new-one")[0]["work-new-one-main"] == "the main agent"
-      and "status: active" in gio.pages["projects/new-one"], gio.pages["projects/new-one"][:300])
+check("a page edit to a mirrored line is overwritten by the next mirror write (the status line comes from the record again), and no agents block is written", "status: active" in gio.pages["projects/new-one"] and page_agents("projects/new-one") == ({}, {}), gio.pages["projects/new-one"][:300])
 st, out = pa("projects/new-home", "home-new-home-main", "fleet-web")
 check("project-agent: a project made but not yet in the registry takes the agent too (by key; the name must start with the keeper name)", st == 200 and "home-new-home-main" in rec("projects/new-home")["agents"], (st, out))
 st, out = pa(IOTA, "home-iota-main", "fleet-web")
@@ -459,19 +458,19 @@ NEW_B = "builds the server; reviews each change; releases for every builder"
 st1, _o = pa("projects/mand", "home-mand-main", "fleet-web")
 st2, _o = pa("projects/mand", "home-mand-builder", U["home-mand-main"], role="builder", front=False, mandate=OLD_B)
 def pam(project, name, sender, mandate=NEW_B): return _rt_client._client_post("box-c", "project-agent-mandate", {"project": project, "name": name, "mandate": mandate, "sender": sender})
-check("agent mandate: (setup) a project with a front agent and a background builder, both on the page", st == 200 and st1 == 200 and st2 == 200 and page_agents("projects/mand") == ({"home-mand-main": "the main agent", "home-mand-builder": OLD_B}, {"home-mand-builder": OLD_B}), page_agents("projects/mand"))
+check("agent mandate: (setup) a project with a front agent and a background builder in the record, and no agents block on the page", st == 200 and st1 == 200 and st2 == 200 and {n: a["mandate_line"] for n, a in rec(MD)["agents"].items()} == {"home-mand-main": "the main agent", "home-mand-builder": OLD_B} and page_agents("projects/mand") == ({}, {}), (rec(MD), page_agents("projects/mand")))
 st, out = pam("projects/mand", "home-mand-builder", "home-mand-main")
 check("agent mandate: a name as sender proves nothing -> 403, the old line stays", st == 403 and "name" in out["error"] and rec(MD)["agents"]["home-mand-builder"]["mandate_line"] == OLD_B, (st, out))
 st, out = pam("projects/mand", "home-mand-builder", U["home-outsider"])
-check("agent mandate: a session that is neither the keeper nor a front agent -> 403 naming the rule, the old line stays", st == 403 and "keeper" in out["error"] and "front agent" in out["error"] and rec(MD)["agents"]["home-mand-builder"]["mandate_line"] == OLD_B and page_agents("projects/mand")[1]["home-mand-builder"] == OLD_B, (st, out))
+check("agent mandate: a session that is neither the keeper nor a front agent -> 403 naming the rule, the old line stays", st == 403 and "keeper" in out["error"] and "front agent" in out["error"] and rec(MD)["agents"]["home-mand-builder"]["mandate_line"] == OLD_B, (st, out))
 st0, out0 = pam("projects/mand", "home-mand-builder", U["home-mand"])
 check("agent mandate: the project's name-line session is no keeper -> 403 naming the rule, the old line stays", st0 == 403 and "front agent" in out0["error"] and rec(MD)["agents"]["home-mand-builder"]["mandate_line"] == OLD_B, (st0, out0))
 st, out = pam("projects/mand", "home-mand-builder", U["home-mand-main"])
 check("agent mandate: the keeper's session id changes the line -> 200; the record holds it, the side and role stay, the answer carries the previous line", st == 200 and rec(MD)["agents"]["home-mand-builder"] == {"front": False, "role": "builder", "mandate_line": NEW_B}
       and out["previous"] == OLD_B and out["agent"] == {"home-mand-builder": {"front": False, "role": "builder", "mandate_line": NEW_B}}, (st, out))
-check("agent mandate: ...the page's agents block was written from the record (the new line under background:, the front agent's line untouched)", out["mirror"]["state"] == "written" and page_agents("projects/mand") == ({"home-mand-main": "the main agent", "home-mand-builder": NEW_B}, {"home-mand-builder": NEW_B}), (out["mirror"], page_agents("projects/mand")))
+check("agent mandate: ...the front agent's line is untouched and no agents block is written on the page", out["mirror"]["state"] != "failed" and rec(MD)["agents"]["home-mand-main"]["mandate_line"] == "the main agent" and page_agents("projects/mand") == ({}, {}), (out["mirror"], page_agents("projects/mand")))
 st3, _o = pa("projects/mand", "home-mand-extra", U["home-mand-main"], role="extra", front=False, mandate="another")
-check("agent mandate: a later mirror write (the next agent added) does not undo it", st3 == 200 and page_agents("projects/mand")[1]["home-mand-builder"] == NEW_B and rec(MD)["agents"]["home-mand-builder"]["mandate_line"] == NEW_B, (st3, page_agents("projects/mand")))
+check("agent mandate: a later mirror write (the next agent added) does not undo it", st3 == 200 and page_agents("projects/mand") == ({}, {}) and rec(MD)["agents"]["home-mand-builder"]["mandate_line"] == NEW_B, (st3, page_agents("projects/mand")))
 n_puts = len(gio.puts)
 st, out = pam("projects/mand", "home-mand-builder", U["home-mand-main"])
 check("agent mandate: the same line again -> 200 'nothing changed', no page write", st == 200 and "nothing changed" in out["note"] and len(gio.puts) == n_puts, (st, out))
@@ -486,15 +485,11 @@ check("agent mandate: a stored `builder` under a name that does not end in -buil
 st, out = pam("projects/mand", "home-mand-main", U["home-mand-main"], "talks, a new line")
 check("agent mandate: an agent with no stored role (or a stored `front`) answers the role cut from its name, as before", st == 200 and out["agent"]["home-mand-main"]["role"] == "main", (st, out))
 _rename_in_record("home-mand-desk", "home-mand-builder")
-gio.pages["projects/mand"] = gio.pages["projects/mand"].replace(NEW_B, "edited on the page by hand")
-st, out = pam("projects/mand", "home-mand-builder", U["home-mand-main"])
-check("agent mandate: the same line again while the page is out of step -> 200, the page is written from the record, and the note does not say nothing changed", st == 200 and out["mirror"]["state"] == "written" and "nothing changed" not in out["note"]
-      and page_agents("projects/mand")[1]["home-mand-builder"] == NEW_B, (st, out))
 st, out = pam("projects/mand", "home-mand-builder", U["home-mand-main"], mandate="  builds   the server;  reviews each change;  releases for every builder  ")
 check("agent mandate: a front agent's own session id may change a line; the answer carries the stored, whitespace-folded line, not the raw input", st == 200 and out["agent"]["home-mand-builder"]["mandate_line"] == rec(MD)["agents"]["home-mand-builder"]["mandate_line"]
       and "  " not in out["agent"]["home-mand-builder"]["mandate_line"] and " " not in out["agent"]["home-mand-builder"]["mandate_line"] and out["agent"]["home-mand-builder"]["mandate_line"] == NEW_B, (st, out))
 st, out = pam("projects/mand", "home-mand-builder", U["home-mand-main"], mandate="uses a back\\slash")
-check("agent mandate: a line with a backslash -> 400 saying to write it without; the line stays and the page still reads", st == 400 and "cannot contain a backslash" in out["error"] and rec(MD)["agents"]["home-mand-builder"]["mandate_line"] == NEW_B and page_agents("projects/mand")[1]["home-mand-builder"] == NEW_B, (st, out))
+check("agent mandate: a line with a backslash -> 400 saying to write it without; the line stays", st == 400 and "cannot contain a backslash" in out["error"] and rec(MD)["agents"]["home-mand-builder"]["mandate_line"] == NEW_B, (st, out))
 st, out = pam("projects/mand", "home-mand-main", "00000000-0000-4000-8000-0000000000ee")
 check("agent mandate: an id that is no session of the fleet -> 403 saying it names nobody", st == 403 and "heartbeat" in out["error"], (st, out))
 st, out = pam("projects/mand", "home-mand-ghost", U["home-mand-main"])
@@ -717,16 +712,16 @@ check("agents_yaml: has_map → the entries only, no header, indented to go unde
       prj.agents_yaml(ag_, has_map=True) == '  home-x-main: "yes"\n  background:\n    home-x-bg: "2026-03-13"\n'
       and yaml.safe_load("agents:\n  home-x-page: m\n" + prj.agents_yaml(ag_, has_map=True)) == {"agents": {"home-x-page": "m", "home-x-main": "yes", "background": {"home-x-bg": "2026-03-13"}}}
       and prj.agents_yaml({"a": {"role": "front", "mandate_line": "m"}}, has_map=True) == "" and prj.agents_yaml({}) == "", prj.agents_yaml(ag_, has_map=True))
-# the page's agents block is written from the record: a mandate YAML would misread is quoted there, and loads back as the same string
+# the record holds the mandate as said, and no agents block is written on the page
 st, out = pa(NEW, "work-new-one-yes", "fleet-web", role="yes", front=True, mandate="yes")
 st2, out2 = pa(NEW, "work-new-one-bg", "fleet-web", role="bg", front=False, mandate="2026-03-13")
 st3, out3 = pa(NEW, "work-new-one-on", "fleet-web", role="on", front=False, mandate="on")
-pg_ = page_agents("projects/new-one")
-check("project-agent: the mirror quotes what YAML would misread (yes, a date, on): the page loads back the same strings, background ones under background:, and the reply owes nothing",
-      st == 200 and st2 == 200 and st3 == 200 and out["page_yaml"] == "" and pg_[0].get("work-new-one-yes") == "yes" and pg_[0].get("work-new-one-bg") == "2026-03-13" and pg_[0].get("work-new-one-on") == "on"
-      and pg_[1] == {"work-new-one-second": "b: with a colon", "work-new-one-bg": "2026-03-13", "work-new-one-on": "on"}, (st, st2, st3, pg_))
+held_ = {n: (a["mandate_line"], a["front"]) for n, a in rec("projects/new-one")["agents"].items()}
+check("project-agent: the record holds each mandate as said (yes, a date, on), no agents block is written on the page, and the reply owes nothing",
+      st == 200 and st2 == 200 and st3 == 200 and out["page_yaml"] == "" and held_.get("work-new-one-yes") == ("yes", True) and held_.get("work-new-one-bg") == ("2026-03-13", False) and held_.get("work-new-one-on") == ("on", False)
+      and page_agents("projects/new-one") == ({}, {}), (st, st2, st3, held_, page_agents("projects/new-one")))
 st, out = pa(NEW, "work-new-one-yes", "fleet-web", role="yes", front=True, mandate="yes")
-check("project-agent: …said again as it stands, nothing changes (200, \"already listed\"), and the page is as it was", st == 200 and "already listed" in out["note"] and page_agents("projects/new-one") == pg_, (st, out))
+check("project-agent: …said again as it stands, nothing changes (200, \"already listed\")", st == 200 and "already listed" in out["note"] and {n: (a["mandate_line"], a["front"]) for n, a in rec("projects/new-one")["agents"].items()} == held_, (st, out))
 # a mandate with a control character is refused (400) beside the newline check, nothing recorded
 bad_ctl = []
 for i_, ch_ in enumerate(("\x00", "\x07", "\t", "\x1b", "\x1f", "\x7f", "\x80", "\x85", "\x9f", "￾", "￿")):
@@ -802,7 +797,7 @@ st, out = mk("projects/boom", "home", "Boom")
 check("slow gbrain: …and the same make said again goes through (the failed one left nothing behind)", st == 200 and rec("projects/boom") is not None, (st, out))
 _psvc.PAGE_IO = gio
 
-# ---- 6d. post project-agent-rename: the agent renamed in the project record (its place and mandate kept), the page's agents block written from the record
+# ---- 6d. post project-agent-rename: the agent renamed in the project record (its place and mandate kept); the page's agents lines are not written
 class RenameIO:
     """A fake gbrain with revisions: get(slug) -> (content, "r<n>"), put(slug, content, rev) -> (state, note). `mode` sets what a put does."""
     def __init__(s): s.pages = {}; s.revs = {}; s.gets = []; s.puts = []; s.mode = "ok"; s.get_none = False; s.hook = None; s.timeline = []; s.tl_fail = ""
@@ -848,20 +843,18 @@ check("rename: (setup) the page has two front agents and two background ones, re
 
 # the happy paths: a front entry, then a background one
 st, out = rn("projects/ren", "home-ren-engineer", "home-ren-builder")
-ag1, bg1 = agents_of("projects/ren")
 check("rename: a front entry → 200 'renamed', the reply names the old and new name, front true, and the mandate it kept", st == 200 and out["result"] == "renamed" and out["old"] == "home-ren-engineer" and out["new"] == "home-ren-builder"
       and out["front"] is True and out["role"] == "builder" and out["mandate"] == "builds it" and out["key"] == "projects/ren" and out["project"] == REN, (st, out))
-check("rename: …the record is renamed in place (same place in the map, same mandate) and the page's block was written from it (one put, at the revision read)",
-      rec_agents(REN) == [(("home-ren-builder" if n == "home-ren-engineer" else n), m) for n, m in ag0] and out["mirror"]["state"] == "written" and rio.puts == [("projects/ren", "r1")]
-      and ag1 == [(("home-ren-builder" if n == "home-ren-engineer" else n), m) for n, m in ag0] and bg1 == bg0, (rec_agents(REN), out["mirror"], rio.puts, ag1, bg1))
+check("rename: …the record is renamed in place (same place in the map, same mandate) and the page is not written",
+      rec_agents(REN) == [(("home-ren-builder" if n == "home-ren-engineer" else n), m) for n, m in ag0] and out["mirror"]["state"] == "unchanged" and rio.puts == [] and rio.pages["projects/ren"] == text0,
+      (rec_agents(REN), out["mirror"], rio.puts))
 st, out = rn("projects/ren", "home-ren-watch", "home-ren-watcher")
-ag2, bg2 = agents_of("projects/ren")
-check("rename: a background entry → 200 'renamed', front false, and it stays under background: with the others (the quoted mandate with a colon intact)", st == 200 and out["result"] == "renamed" and out["front"] is False and out["mandate"] == "watches"
-      and [n for n, _ in bg2] == ["home-ren-curator", "home-ren-watcher"] and dict(bg2)["home-ren-curator"] == "keeps the pages: all of them"
-      and [n for n, _ in ag2] == ["home-ren-main", "home-ren-builder", "home-ren-curator", "home-ren-watcher"], (st, out, ag2, bg2))
+check("rename: a background entry → 200 'renamed', front false, and the others keep their place and mandate (the quoted one with a colon intact)", st == 200 and out["result"] == "renamed" and out["front"] is False and out["mandate"] == "watches"
+      and [n for n, _ in rec_agents(REN)] == ["home-ren-main", "home-ren-builder", "home-ren-curator", "home-ren-watcher"] and dict(rec_agents(REN))["home-ren-curator"] == "keeps the pages: all of them"
+      and rio.pages["projects/ren"] == text0, (st, out, rec_agents(REN)))
 st, out = rn("projects/ren", "HOME-REN-MAIN", "home-ren-lead")
-check("rename: OLD is matched case-folded, and the record's own spelling is renamed", st == 200 and out["old"] == "home-ren-main" and agents_of("projects/ren")[0][0] == ("home-ren-lead", "talks to Oliver"), (st, out))
-check("rename: the project may be named by its id, its page key or its bare slug", rn(REN, "home-ren-lead", "home-ren-boss")[0] == 200 and rn("ren", "home-ren-boss", "home-ren-main")[0] == 200 and agents_of("projects/ren")[0][0][0] == "home-ren-main")
+check("rename: OLD is matched case-folded, and the record's own spelling is renamed", st == 200 and out["old"] == "home-ren-main" and rec_agents(REN)[0] == ("home-ren-lead", "talks to Oliver"), (st, out))
+check("rename: the project may be named by its id, its page key or its bare slug", rn(REN, "home-ren-lead", "home-ren-boss")[0] == 200 and rn("ren", "home-ren-boss", "home-ren-main")[0] == 200 and rec_agents(REN)[0][0] == "home-ren-main")
 # the role word of the answer is the agent's role: the one the record stores for it, else the name's (a renamed `builder` stays a `builder`)
 def _store_role(name, role):
     def f(ents):
@@ -972,49 +965,46 @@ check("rename: a NEW that another project's record lists → 409 'a name belongs
 pverbs.agent_retire("projects/lambda", "home-ren-stolen", by="fleet-web", io=gio)
 st, out = rn("projects/ren", "home-ren-main", "home-lambda-main")
 check("rename: …and a name that starts with another project's name is the 400 (it must start with this project's)", st == 400, (st, out))
-# page shapes: the block is written from the record, whatever shape the page had
-ti = rio.pages["projects/ren-inl"]
+# page shapes: whatever shape the page's old agents lines have, the record is renamed and the page is left as it is
+INL, QUO = rec("projects/ren-inl")["id"], rec("projects/ren-quo")["id"]
+ti, tq = rio.pages["projects/ren-inl"], rio.pages["projects/ren-quo"]
 st, out = rn("projects/ren-inl", "home-ren-inl-bg", "home-ren-inl-back"); st2, out2 = rn("projects/ren-inl", "home-ren-inl-main", "home-ren-inl-lead")
-check("rename: a page with an inline agents: {…} map (also an inline background: {…}) is rewritten from the record: the same agents, the renamed ones, order and values kept", st == st2 == 200 and out["front"] is False and out2["front"] is True
-      and agents_of("projects/ren-inl") == ([("home-ren-inl-lead", "talks"), ("home-ren-inl-back", "in the back")], [("home-ren-inl-back", "in the back")]), (st, out, st2, out2, rio.pages["projects/ren-inl"]))
+check("rename: a page with an inline agents: {…} map: the record is renamed, order and values kept, and the page is untouched", st == st2 == 200 and out["front"] is False and out2["front"] is True
+      and rec_agents(INL) == [("home-ren-inl-lead", "talks"), ("home-ren-inl-back", "in the back")] and rio.pages["projects/ren-inl"] == ti, (st, out, st2, out2, rec_agents(INL)))
 st, out = rn("projects/ren-quo", "home-ren-quo-main", "home-ren-quo-lead"); st2, out2 = rn("projects/ren-quo", "home-ren-quo-eng", "home-ren-quo-builder")
-check("rename: a page whose keys were written in quotes is rewritten the same way", st == st2 == 200 and agents_of("projects/ren-quo") == ([("home-ren-quo-lead", "talks"), ("home-ren-quo-builder", "builds")], []), (st, st2, rio.pages["projects/ren-quo"]))
-# pages.rename_agent on its own: refusals
-check("pages.rename_agent: a page with no frontmatter, no agents map, or an unclosed frontmatter is refused, not guessed at", p.rename_agent("# x\n", "a", "b")[0] is None and p.rename_agent("---\ntitle: x\n---\n", "a", "b")[0] is None
-      and p.rename_agent("---\nagents:\n  a: x\n", "a", "b")[0] is None)
-check("pages.rename_agent: a name that is only in a mandate text, or not in the map, is not renamed", p.rename_agent("---\nagents:\n  a: see b: c\n---\n", "b", "d")[0] is None and p.rename_agent("---\nagents:\n  a: x\nowner: b\n---\n", "b", "d")[0] is None)
-check("pages.rename_agent: a longer name that starts with OLD is not touched (home-x-eng vs home-x-engineer)", p.rename_agent("---\nagents:\n  home-x-engineer: a\n  home-x-eng: b\n---\nbody home-x-eng: c\n", "home-x-eng", "home-x-dev")[0]
-      == "---\nagents:\n  home-x-engineer: a\n  home-x-dev: b\n---\nbody home-x-eng: c\n")
-# gbrain trouble: the record is right whatever the page store says; the mirror says what it could not do, and the next mirror writes the page
+check("rename: a page whose keys were written in quotes: the same", st == st2 == 200 and rec_agents(QUO) == [("home-ren-quo-lead", "talks"), ("home-ren-quo-builder", "builds")] and rio.pages["projects/ren-quo"] == tq, (st, st2, rec_agents(QUO)))
+# gbrain trouble: a rename touches the page only to set its name and status lines, so each case starts from a page whose status line is out of step
+def stale(): rio.pages["projects/ren"] = rio.pages["projects/ren"].replace("status: active\n", "status: archived\n")
+def named(): return "status: active\n" in rio.pages["projects/ren"]
 def heal():
     rio.mode = "ok"; rio.hook = None; rio.get_none = False; r_ = pverbs.mirror(REN, rio); return r_
-tr = rio.pages["projects/ren"]; nputs_tr = len(rio.puts)
+stale(); tr = rio.pages["projects/ren"]; nputs_tr = len(rio.puts)
 rio.get_none = True; st, out = rn("projects/ren", "home-ren-main", "home-ren-m1"); rio.get_none = False
 check("rename: a page the page store does not give → 200, the record renamed, the mirror 'no-page' (told in the note), the page untouched, nothing written", st == 200 and out["mirror"]["state"] == "no-page" and "not in the page store" in out["note"]
       and rio.pages["projects/ren"] == tr and len(rio.puts) == nputs_tr and rec_agents(REN)[0][0] == "home-ren-m1", (st, out))
-check("rename: …and the next mirror writes the page from the record", heal()["state"] == "written" and agents_of("projects/ren")[0][0][0] == "home-ren-m1")
+check("rename: …and the next mirror writes the page's status line from the record", heal()["state"] == "written" and named())
 for i_, mode in enumerate(("refused", "lost", "ghost")):
-    rio.mode = mode; st, out = rn("projects/ren", f"home-ren-m{i_ + 1}", f"home-ren-m{i_ + 2}"); rio.mode = "ok"
+    stale(); rio.mode = mode; st, out = rn("projects/ren", f"home-ren-m{i_ + 1}", f"home-ren-m{i_ + 2}"); rio.mode = "ok"
     check(f"rename: a put that is {mode} → 200, the record renamed, the mirror not 'written', the page unchanged", st == 200 and out["mirror"]["state"] != "written" and rec_agents(REN)[0][0] == f"home-ren-m{i_ + 2}"
-          and agents_of("projects/ren")[0][0][0] == f"home-ren-m{i_ + 1}", (st, out["mirror"], agents_of("projects/ren")[0][:1]))
+          and not named(), (st, out["mirror"]))
     heal()
-check("rename: …each healed by the next mirror: the page equals the record", agents_of("projects/ren")[0] == rec_agents(REN) and rec_agents(REN)[0][0] == "home-ren-m4", (agents_of("projects/ren")[0], rec_agents(REN)))
-rio.mode = "landed"; st, out = rn("projects/ren", "home-ren-m4", "home-ren-m5"); rio.mode = "ok"
-check("rename: a put that times out after it wrote is taken as written when the read back shows it", st == 200 and out["mirror"]["state"] in ("written", "unchanged") and agents_of("projects/ren")[0][0][0] == "home-ren-m5", (st, out["mirror"]))
+check("rename: …each healed by the next mirror", named() and rec_agents(REN)[0][0] == "home-ren-m4", rec_agents(REN))
+stale(); rio.mode = "landed"; st, out = rn("projects/ren", "home-ren-m4", "home-ren-m5"); rio.mode = "ok"
+check("rename: a put that times out after it wrote is taken as written when the read back shows it", st == 200 and out["mirror"]["state"] in ("written", "unchanged") and named(), (st, out["mirror"]))
 once_ = []
 def one_shot_writer(slug):         # the page changes between the read and the put, once
     if not once_: once_.append(1); rio.pages[slug] = rio.pages[slug] + "\n- a line another session added\n"; rio.revs[slug] += 1
-rio.hook = one_shot_writer
+stale(); rio.hook = one_shot_writer
 st, out = rn("projects/ren", "home-ren-m5", "home-ren-main"); rio.hook = None
-check("rename: a page that changed between the read and the put (a stale revision) → the mirror reads it again and tries once more: 200, written, the other writer's change kept, the rename on the page",
-      st == 200 and out["mirror"]["state"] == "written" and rio.pages["projects/ren"].endswith("- a line another session added\n") and agents_of("projects/ren")[0][0][0] == "home-ren-main", (st, out["mirror"]))
+check("rename: a page that changed between the read and the put (a stale revision) → the mirror reads it again and tries once more: 200, written, the other writer's change kept",
+      st == 200 and out["mirror"]["state"] == "written" and rio.pages["projects/ren"].endswith("- a line another session added\n") and named(), (st, out["mirror"]))
 
 # concurrency: the record under the project lock, the page after it; the page key in flight while the page store works
 entered, gate = threading.Event(), threading.Event(); first = []; seen_in_put = []
 def hold(slug):
     seen_in_put.append((slug, _psvc._PROJECT_LOCK.locked(), set(_psvc._RENAMING)))
     if not first: first.append(1); entered.set(); gate.wait(30)
-rio.hook = hold
+stale(); rio.hook = hold
 tA, bA = in_thread(rn, "projects/ren", "home-ren-main", "home-ren-alpha")
 try:
     ok1 = entered.wait(10)
@@ -1031,20 +1021,20 @@ try:
 finally:
     gate.set()
 tA.join(15)
-check("rename concurrency: the first one then completes 200 renamed, the key leaves the in-flight set, and the page holds the rename AND the agent added meanwhile (the mirror is recomputed from the record when its put is refused)",
+check("rename concurrency: the first one then completes 200 renamed, the key leaves the in-flight set, and the record holds the rename AND the agent added meanwhile",
       not tA.is_alive() and bA["r"][0] == 200 and bA["r"][1]["result"] == "renamed" and _psvc._RENAMING == set()
-      and "home-ren-alpha" in dict(agents_of("projects/ren")[0]) and "home-ren-quick" in dict(agents_of("projects/ren")[0]) and agents_of("projects/ren")[0][:1] == rec_agents(REN)[:1], (bA, _psvc._RENAMING, agents_of("projects/ren")[0]))
+      and "home-ren-alpha" in dict(rec_agents(REN)) and "home-ren-quick" in dict(rec_agents(REN)) and named(), (bA, _psvc._RENAMING, rec_agents(REN)))
 st, out = rn("projects/ren", "home-ren-main", "home-ren-alpha")
 check("rename concurrency: …and the retry of the refused one is the ordinary 200 'already renamed'", st == 200 and out["result"] == "already renamed", (st, out))
 pverbs.agent_retire(REN, "home-ren-quick", by="fleet-web", io=rio)
 class RaisingGet(RenameIO):
     def get(s, slug): raise RuntimeError("gbrain exploded")
-_psvc.PAGE_IO = RaisingGet()
+stale(); _psvc.PAGE_IO = RaisingGet()
 st, out = rn("projects/ren", "home-ren-alpha", "home-ren-omega")
 check("rename concurrency: a page store call that raises is told (mirror 'failed'), the record is renamed, and the page key is released (a later rename is not stuck on 'in progress')", st == 200 and out["mirror"]["state"] == "failed" and _psvc._RENAMING == set()
       and rec_agents(REN)[0][0] == "home-ren-omega", (st, out))
 _psvc.PAGE_IO = rio
-check("rename concurrency: …and the next one goes through and writes the page again", rn("projects/ren", "home-ren-omega", "home-ren-final")[0] == 200 and _psvc._RENAMING == set() and agents_of("projects/ren")[0][0][0] == "home-ren-final")
+check("rename concurrency: …and the next one goes through and writes the page again", rn("projects/ren", "home-ren-omega", "home-ren-final")[0] == 200 and _psvc._RENAMING == set() and named() and rec_agents(REN)[0][0] == "home-ren-final")
 st, out = rn("projects/ren", "home-ren-omega", "home-ren-final")
 check("rename: 'already renamed' also carries NEW's front, role and mandate, so the caller can see it is the entry it expects", st == 200 and out["result"] == "already renamed" and out["role"] == "final" and out["mandate"] == "talks to Oliver" and out["front"] is True, (st, out))
 
@@ -1064,7 +1054,7 @@ check("name prefix: …a name that starts with neither is refused, and the refus
 st, out = rn("projects/nonm", "nonm-engineer", "nonm-builder")
 check("name prefix: an agent named after the slug can be renamed to another name after it (200, role cut at the slug)", st == 200 and out["result"] == "renamed" and out["role"] == "builder" and "nonm-builder" in rec("projects/nonm")["agents"], (st, out))
 st, out = rn("projects/nonm", "nonm-builder", "team-nonm-lead")
-check("name prefix: …and to a name after the front agent's (200, role cut at that prefix)", st == 200 and out["result"] == "renamed" and out["role"] == "lead" and "team-nonm-lead" in rec("projects/nonm")["agents"] and "nonm-builder" not in rec("projects/nonm")["agents"], (st, out))
+check("name prefix: …and to a name after the front agent's (200, the recorded role is kept)", st == 200 and out["result"] == "renamed" and out["role"] == "builder" and "team-nonm-lead" in rec("projects/nonm")["agents"] and "nonm-builder" not in rec("projects/nonm")["agents"], (st, out))
 st, out = rn("projects/nonm", "team-nonm-lead", "stray-lead")
 check("name prefix: …a rename to an unrelated name is refused as ever (400, nothing renamed)", st == 400 and "team-nonm-<role>" in out["error"] and "team-nonm-lead" in rec("projects/nonm")["agents"], (st, out))
 st, out = fpa("box-a", "projects/ren", "ren-helper", "fleet-web")
@@ -1072,7 +1062,7 @@ check("name prefix: a page with a name line is as it was: only that name (the pa
       and pverbs.prj.agent_prefixes("projects/ren", {"session": "", "name_line": "home-ren"}, {}, rec("projects/ren")["agents"]) == ["home-ren"], (st, out))
 _psvc.PAGE_IO = gio
 
-# ---- 6e. post project-agent-retire: sala retired a session; the record drops the agent, the page's agents block follows with a timeline line there (or a leftover pending entry is dropped)
+# ---- 6e. post project-agent-retire: sala retired a session; the record drops the agent and the page gets a timeline line, its agents lines left as they are (or a leftover pending entry is dropped)
 import copy as _copy
 CFG_PA_6E = _copy.deepcopy(_cfg.CFG.get("project_agent", None))      # put back at the end of the section
 _psvc.PAGE_IO = rio
@@ -1091,27 +1081,25 @@ def tl(key="projects/rtr"): return [(t[1], t[2], t[3], t[4]) for t in rio.timeli
 ag0, bg0 = agents_of("projects/rtr")
 check("retire: (setup) the page has two front agents and two background ones, and no timeline line was added yet", [n for n, _ in ag0] == ["home-rtr-main", "home-rtr-engineer", "home-rtr-curator", "home-rtr-watch"] and [n for n, _ in bg0] == ["home-rtr-curator", "home-rtr-watch"] and not tl(), (ag0, bg0))
 
-# a front entry: gone from the record, the page's block follows, the timeline line is added
+# a front entry: gone from the record, the page's text stays, the timeline line is added
 lock_seen = []; real_get = rio.get
 rio.get = lambda slug: (lock_seen.append(_psvc._PROJECT_LOCK.locked()), real_get(slug))[1]
-rio.puts.clear(); rio.gets.clear()
+rio.puts.clear(); rio.gets.clear(); rt_text0 = rio.pages["projects/rtr"]; rt_rec0 = rec_agents(RT)
 try: st, out = rt("projects/rtr", "home-rtr-engineer")
 finally: rio.get = real_get
-ag1, bg1 = agents_of("projects/rtr")
 check("retire: an agent on the project's agents map (front) → 200 'line removed', the answer names it, front true, page_owed false", st == 200 and out["result"] == "line removed" and out["agent"] == "home-rtr-engineer" and out["front"] is True
       and out["page_owed"] is False and out["key"] == "projects/rtr" and out["project"] == RT and "Took home-rtr-engineer off projects/rtr's agents map" in out["note"], (st, out))
-check("retire: …gone from the record and from the page's block, order, split and mandates of the others kept; the page was written once at the revision read, outside the project lock",
-      "home-rtr-engineer" not in dict(rec_agents(RT)) and ag1 == [(n, m) for n, m in ag0 if n != "home-rtr-engineer"] and bg1 == bg0 and rio.puts == [("projects/rtr", "r1")] and lock_seen and not any(lock_seen), (rec_agents(RT), ag1, bg1, rio.puts, lock_seen))
+check("retire: …gone from the record, order and mandates of the others kept; the page is read outside the project lock and not written",
+      rec_agents(RT) == [(n, m) for n, m in rt_rec0 if n != "home-rtr-engineer"] and rio.pages["projects/rtr"] == rt_text0 and not rio.puts and lock_seen and not any(lock_seen), (rec_agents(RT), rio.puts, lock_seen))
 check("retire: …one timeline line, dated today in the instance timezone, source stackshot, saying who was retired and that its line was removed",
       tl() == [(today(), "home-rtr-engineer retired; its line removed from the agents map", "by sala-retire", "stackshot")] and [t for t in rio.timeline if t[0] == "projects/rtr"][0][5].startswith("stackshot-retire-home-rtr-engineer-projects/rtr-"), rio.timeline)
 # a background entry (the name matched case-folded, any form label may call)
 st, out = rt("projects/rtr", "HOME-RTR-WATCH", sender="fleet-web")
-ag2, bg2 = agents_of("projects/rtr")
 check("retire: a background agent (any case, another form label) → 200, the record's own spelling reported, front false", st == 200 and out["result"] == "line removed" and out["agent"] == "home-rtr-watch" and out["front"] is False, (st, out))
-check("retire: …only its entry is gone, the background: key stays with its other entry, the quoted mandate with a colon is untouched; the timeline line carries the label",
-      [n for n, _ in bg2] == ["home-rtr-curator"] and dict(bg2)["home-rtr-curator"] == "keeps the pages: all of them"
-      and tl()[-1] == (today(), "home-rtr-watch retired; its line removed from the agents map", "by fleet-web", "stackshot") and len(tl()) == 2, (bg2, tl()))
-check("retire: …the project may be named by its id, its page key or its bare slug", rt(RT, "home-rtr-curator")[0] == 200 and rt("rtr", "home-rtr-main")[0] == 200 and agents_of("projects/rtr") == ([], []) and rec_agents(RT) == [], agents_of("projects/rtr"))
+check("retire: …only its entry is gone, the quoted mandate with a colon is untouched; the timeline line carries the label",
+      [n for n, _ in rec_agents(RT)] == ["home-rtr-main", "home-rtr-curator"] and dict(rec_agents(RT))["home-rtr-curator"] == "keeps the pages: all of them"
+      and tl()[-1] == (today(), "home-rtr-watch retired; its line removed from the agents map", "by fleet-web", "stackshot") and len(tl()) == 2, (rec_agents(RT), tl()))
+check("retire: …the project may be named by its id, its page key or its bare slug", rt(RT, "home-rtr-curator")[0] == 200 and rt("rtr", "home-rtr-main")[0] == 200 and rec_agents(RT) == [], rec_agents(RT))
 # said again: the agent is on no list
 rio.puts.clear(); n_tl = len(rio.timeline); text_before = rio.pages["projects/rtr"]
 st, out = rt("projects/rtr", "home-rtr-engineer")
@@ -1131,21 +1119,24 @@ check("retire: a leftover pending agent (any case) → 200 'dropped', its entry 
 with prj._Locked():
     d_ = prj._read(); d_["pending_agents"].pop(RT, None); prj._write(d_)
 
-# the shapes of a page: a wrapped mandate goes with its entry; the last background entry; an inline map
+# the shapes of a page: a wrapped mandate, the last background entry, an inline map: the record drops the entry, the page is left as it is
+FOLD, INLR = rec("projects/rtr-fold")["id"], rec("projects/rtr-inl")["id"]
+tf, ts_, tin = rio.pages["projects/rtr-fold"], rio.pages["projects/rtr-solo"], rio.pages["projects/rtr-inl"]
 st, out = rt("projects/rtr-fold", "home-rtf-engineer")
-check("retire: an entry with a folded mandate over several lines goes with all of them; the neighbours stay", st == 200
-      and agents_of("projects/rtr-fold") == ([("home-rtf-main", "talks"), ("home-rtf-ops", "runs it"), ("home-rtf-bg", "in the back")], [("home-rtf-bg", "in the back")]), (st, out, rio.pages["projects/rtr-fold"]))
+check("retire: an entry with a folded mandate on the page: gone from the record, the page untouched", st == 200 and [n for n, _ in rec_agents(FOLD)] == ["home-rtf-main", "home-rtf-ops", "home-rtf-bg"] and rio.pages["projects/rtr-fold"] == tf, (st, out, rec_agents(FOLD)))
 st, out = rt(RTS, "home-rts-bg")
-check("retire: the only background entry → 200, the front agent stays, the page still reads", st == 200 and out["front"] is False and agents_of("projects/rtr-solo") == ([("home-rts-main", "talks")], []), (st, out, rio.pages["projects/rtr-solo"]))
+check("retire: the only background entry → 200, the front agent stays", st == 200 and out["front"] is False and rec_agents(RTS) == [("home-rts-main", "talks")] and rio.pages["projects/rtr-solo"] == ts_, (st, out, rec_agents(RTS)))
 st, out = rt("projects/rtr-inl", "home-rti-bg"); st2, out2 = rt("projects/rtr-inl", "home-rti-main")
-check("retire: an inline agents: {…} map (a quoted mandate with a comma, an inline background: {…}) loses just the entry", st == st2 == 200 and out["front"] is False and out2["front"] is True
-      and agents_of("projects/rtr-inl") == ([("home-rti-eng", "builds")], []), (st, out, st2, out2, rio.pages["projects/rtr-inl"]))
+check("retire: a page with an inline agents: {…} map: the same", st == st2 == 200 and out["front"] is False and out2["front"] is True
+      and rec_agents(INLR) == [("home-rti-eng", "builds")] and rio.pages["projects/rtr-inl"] == tin, (st, out, st2, out2, rec_agents(INLR)))
 
-# a revision that moved on between the read and the put: the mirror reads again and tries once more
+# a retire touches the page only to set its name and status lines: a revision that moved on between the read and the put makes the mirror read again and try once more
 ren_page("projects/rtr", REN_FRONT.replace("home-ren", "home-rtr").replace("Ren", "Rtr"))
 pverbs.agent_add("projects/rtr", "home-rtr-main", True, "talks to Oliver", by="fleet-web", io=rio)
 for n_, m_ in (("home-rtr-engineer", "builds it"), ("home-rtr-curator", "keeps"), ("home-rtr-watch", "watches")): pverbs.agent_add("projects/rtr", n_, True, m_, by="fleet-web", io=rio)
-rio.puts.clear(); rio.gets.clear(); n_tl = len(rio.timeline)
+def rt_stale(): rio.pages["projects/rtr"] = rio.pages["projects/rtr"].replace("status: active\n", "status: archived\n")
+def rt_named(): return "status: active\n" in rio.pages["projects/rtr"]
+rio.puts.clear(); rio.gets.clear(); n_tl = len(rio.timeline); rt_stale()
 other = []
 def other_writer(slug, times=1):
     if len(other) < times:
@@ -1153,18 +1144,18 @@ def other_writer(slug, times=1):
 rio.hook = other_writer
 try: st, out = rt("projects/rtr", "home-rtr-engineer")
 finally: rio.hook = None
-check("retire: a put refused for a stale revision, then the mirror re-reads and tries again → 200 'line removed', written; the other writer's change kept, the line gone, one timeline line",
-      st == 200 and out["result"] == "line removed" and out["mirror"]["state"] == "written" and rio.pages["projects/rtr"].endswith("- a line another session added\n") and "home-rtr-engineer" not in rio.pages["projects/rtr"]
+check("retire: a put refused for a stale revision, then the mirror re-reads and tries again → 200 'line removed', written; the other writer's change kept, one timeline line",
+      st == 200 and out["result"] == "line removed" and out["mirror"]["state"] == "written" and rio.pages["projects/rtr"].endswith("- a line another session added\n") and rt_named()
       and len(rio.timeline) == n_tl + 1 and len(rio.puts) == 2 and rio.puts[0][1] != rio.puts[-1][1], (st, out, rio.puts, len(rio.timeline) - n_tl))
 # …a page that keeps moving: the record is right, the mirror says it failed, and the next change writes the page
-rio.puts.clear(); n_tl = len(rio.timeline)
+rio.puts.clear(); n_tl = len(rio.timeline); rt_stale()
 def always_other(slug): rio.pages[slug] = rio.pages[slug] + "\n- again\n"; rio.revs[slug] += 1
 rio.hook = always_other
 try: st, out = rt("projects/rtr", "home-rtr-curator")
 finally: rio.hook = None
 check("retire: a page that moves on at every try → 200, the record dropped the agent, the mirror 'failed' (told in the note), no timeline line", st == 200 and out["mirror"]["state"] == "failed" and "was not updated" in out["note"]
-      and "home-rtr-curator" not in dict(rec_agents(RT)) and "home-rtr-curator:" in rio.pages["projects/rtr"] and len(rio.timeline) == n_tl, (st, out))
-check("retire: …the next mirror writes the page from the record", pverbs.mirror(RT, rio)["state"] == "written" and "home-rtr-curator" not in rio.pages["projects/rtr"].split("---")[1])
+      and "home-rtr-curator" not in dict(rec_agents(RT)) and not rt_named() and len(rio.timeline) == n_tl, (st, out))
+check("retire: …the next mirror writes the page's status line from the record", pverbs.mirror(RT, rio)["state"] == "written" and rt_named())
 # gbrain trouble
 rio.puts.clear(); n_tl = len(rio.timeline); tr_ = rio.pages["projects/rtr"]
 rio.get_none = True
@@ -1175,11 +1166,11 @@ pverbs.mirror(RT, rio)
 n_tl = len(rio.timeline); pverbs.agent_add("projects/rtr", "home-rtr-tl", True, "t", by="fleet-web", io=rio); n_tl = len(rio.timeline); rio.tl_fail = "gbrain said no to the timeline"
 try: st, out = rt("projects/rtr", "home-rtr-tl")
 finally: rio.tl_fail = ""
-check("retire: the page written but the timeline line refused → 200, the mirror says the timeline line was not written; the record and the page hold the removal", st == 200 and "the timeline line was not written" in out["mirror"]["note"]
-      and "home-rtr-tl" not in rio.pages["projects/rtr"] and len(rio.timeline) == n_tl, (st, out))
+check("retire: the timeline line refused → 200, the mirror says the timeline line was not written; the record holds the removal", st == 200 and "the timeline line was not written" in out["mirror"]["note"]
+      and "home-rtr-tl" not in dict(rec_agents(RT)) and len(rio.timeline) == n_tl, (st, out))
 # in flight: the page key is held while the page store works, the project lock is not
 pverbs.agent_add("projects/rtr", "home-rtr-fl", True, "t", by="fleet-web", io=rio)
-seen_put = []
+seen_put = []; rt_stale()
 rio.hook = lambda slug: seen_put.append((_psvc._PROJECT_LOCK.locked(), set(_psvc._RENAMING)))
 try: rt("projects/rtr", "home-rtr-fl")
 finally: rio.hook = None
@@ -1211,13 +1202,6 @@ _cfg.CFG["project_agent"] = {"form_senders": ["sala-retire"], "form_machines": [
 check("retire: a config that still names the old host lists lets a machine token in nowhere", _rt_client._client_post("box-a", "project-agent-retire", {"project": "projects/rtr", "name": "home-rtr-main", "sender": "sala-retire"})[0] == 403 and rt_same())
 _cfg.CFG.pop("project_agent", None)
 
-# pages.remove_agent on its own
-check("pages.remove_agent: a page with no frontmatter, no agents map, or an unclosed frontmatter is refused, not guessed at", p.remove_agent("# x\n", "a")[0] is None and p.remove_agent("---\ntitle: x\n---\n", "a")[0] is None
-      and p.remove_agent("---\nagents:\n  a: x\n", "a")[0] is None)
-check("pages.remove_agent: a name only in a mandate text, in another field or not in the map is not removed", p.remove_agent("---\nagents:\n  a: see b: c\n---\n", "b")[0] is None and p.remove_agent("---\nagents:\n  a: x\nowner: b\n---\n", "b")[0] is None)
-check("pages.remove_agent: a longer name that starts with the name is not touched (home-x-eng vs home-x-engineer), nor the body", p.remove_agent("---\nagents:\n  home-x-engineer: a\n  home-x-eng: b\n---\nbody home-x-eng: c\n", "home-x-eng")[0]
-      == "---\nagents:\n  home-x-engineer: a\n---\nbody home-x-eng: c\n")
-check("pages.remove_agent: the entry after a wrapped one, a quoted key and the field after the map are kept as they were", p.remove_agent("---\nagents:\n  \"a\": x\n    wrapped\n  b: y\nowner: z\n---\nbody\n", "a")[0] == "---\nagents:\n  b: y\nowner: z\n---\nbody\n")
 if CFG_PA_6E is None: _cfg.CFG.pop("project_agent", None)
 else: _cfg.CFG["project_agent"] = CFG_PA_6E
 _psvc.PAGE_IO = gio
@@ -1326,22 +1310,23 @@ with TestClient(app) as c:
     _psvc.PAGE_IO = rio
     try:
         os.environ["STACKSHOT_CLIENT_PASS"] = PF_TOK
+        HTTP = rec("projects/ren-http")["id"]; http_text0 = rio.pages["projects/ren-http"]
         r = c.post("/client/project-agent-rename", json={"project": "projects/ren-http", "old": "home-rhttp-engineer", "new": "home-rhttp-builder", "sender": "fleet-web"})
-        check("http: POST project-agent-rename without a token → 401, nothing written", r.status_code == 401 and "home-rhttp-builder" not in rio.pages["projects/ren-http"], r.status_code)
+        check("http: POST project-agent-rename without a token → 401, nothing written", r.status_code == 401 and "home-rhttp-builder" not in dict(rec_agents(HTTP)), r.status_code)
         r = c.post("/client/project-agent-rename", json={"project": "projects/ren-http", "old": "home-rhttp-engineer", "new": "home-rhttp-builder", "sender": "fleet-web"}, headers=HDF)
-        check("http: POST project-agent-rename with a pass of the form's key → 200 renamed, the page changed", r.status_code == 200 and r.json()["result"] == "renamed" and "  home-rhttp-builder: builds it" in rio.pages["projects/ren-http"], r.text[:300])
+        check("http: POST project-agent-rename with a pass of the form's key → 200 renamed in the record, the page untouched", r.status_code == 200 and r.json()["result"] == "renamed" and dict(rec_agents(HTTP)).get("home-rhttp-builder") == "builds it" and rio.pages["projects/ren-http"] == http_text0, r.text[:300])
         r = c.post("/client/project-agent-rename", json={"project": "projects/ren-http", "old": "home-rhttp-main", "new": "home-rhttp-builder", "sender": "fleet-web"}, headers=HDF)
         check("http: …NEW already listed → 409 with the exact text", r.status_code == 409 and r.json() == {"error": "home-rhttp-builder is already listed on projects/ren-http"}, r.text)
         r = c.post("/client/project-agent-rename", json={"project": "projects/ren-http", "old": "home-rhttp-main", "new": "home-rhttp-chief", "sender": "someone"}, headers=HDF)
-        check("http: …a label the key does not cover → 403", r.status_code == 403 and "home-rhttp-chief" not in rio.pages["projects/ren-http"], r.text)
+        check("http: …a label the key does not cover → 403", r.status_code == 403 and "home-rhttp-chief" not in dict(rec_agents(HTTP)), r.text)
         seen_rn = []; real_post_rn = client.post
         client.post = lambda what, body, timeout=20.0: (seen_rn.append((what, timeout)), real_post_rn(what, body, timeout))[1]
         try: rc, o, e = run("post", "project-agent-rename", "projects/ren-cli", "home-rcli-engineer", "home-rcli-builder", "--sender", "fleet-web")
         finally: client.post = real_post_rn
         check("client.py post project-agent-rename waits up to 300 s (gbrain reads, writes and reads back), as post project does", seen_rn == [("project-agent-rename", 300.0)], seen_rn)
         d = json.loads(o) if o.strip() else {}
-        check("client.py post project-agent-rename: the server's JSON on stdout, exit 0, the page changed in place", rc == 0 and d["result"] == "renamed" and d["old"] == "home-rcli-engineer" and d["new"] == "home-rcli-builder"
-              and "  home-rcli-builder: builds it\n" in rio.pages["projects/ren-cli"] and "home-rcli-engineer" not in rio.pages["projects/ren-cli"], (rc, o, e))
+        check("client.py post project-agent-rename: the server's JSON on stdout, exit 0, the record renamed", rc == 0 and d["result"] == "renamed" and d["old"] == "home-rcli-engineer" and d["new"] == "home-rcli-builder"
+              and dict(rec_agents(rec("projects/ren-cli")["id"])).get("home-rcli-builder") == "builds it" and "home-rcli-engineer" not in dict(rec_agents(rec("projects/ren-cli")["id"])), (rc, o, e))
         rc, o, e = run("post", "project-agent-rename", "projects/ren-cli", "home-rcli-engineer", "home-rcli-builder", "--sender", "fleet-web")
         check("client.py: …said again (the lost-reply retry) → exit 0 and 'already renamed' on stdout", rc == 0 and json.loads(o)["result"] == "already renamed" and json.loads(o)["note"] == "already renamed", (rc, o, e))
         rc, o, e = run("post", "project-agent-rename", "projects/ren-cli", "home-rcli-main", "home-rcli-builder", "--sender", "fleet-web")
@@ -1368,17 +1353,17 @@ with TestClient(app) as c:
         r = c.post("/client/project-agent-retire", json={"project": "projects/ren-http", "name": "home-rhttp-pend", "sender": "sala-retire"}, headers=HDS)
         check("http: …said again → 200 'not listed' with a reason, nothing changed", r.status_code == 200 and r.json()["result"] == "not listed" and "reason" in r.json() and len(rio.puts) == rh_puts, r.text)
         r = c.post("/client/project-agent-retire", json={"project": "projects/ren-http", "name": "home-rhttp-main", "sender": "sala-retire"}, headers=HDS)
-        check("http: …an agent on the page → 200 line removed, the page written once, a timeline line added", r.status_code == 200 and r.json()["result"] == "line removed" and "home-rhttp-main:" not in rio.pages["projects/ren-http"]
-              and len(rio.puts) == rh_puts + 1 and len(rio.timeline) == rh_tl + 1 and rio.timeline[-1][0] == "projects/ren-http", r.text[:300])
+        check("http: …an agent on the page → 200 line removed from the record, the page not written, a timeline line added", r.status_code == 200 and r.json()["result"] == "line removed" and "home-rhttp-main" not in dict(rec_agents(HTTP))
+              and len(rio.puts) == rh_puts and len(rio.timeline) == rh_tl + 1 and rio.timeline[-1][0] == "projects/ren-http", r.text[:300])
         r = c.post("/client/project-agent-retire", json={"project": "projects/ren-http", "name": "home-rhttp-curator", "sender": "someone"}, headers=HDS)
-        check("http: …a label the key does not cover → 403", r.status_code == 403 and "home-rhttp-curator:" in rio.pages["projects/ren-http"], r.text)
+        check("http: …a label the key does not cover → 403", r.status_code == 403 and "home-rhttp-curator" in dict(rec_agents(HTTP)), r.text)
         seen_rt = []; real_post_rt = client.post
         client.post = lambda what, body, timeout=20.0: (seen_rt.append((what, timeout)), real_post_rt(what, body, timeout))[1]
         try: rc, o, e = run("post", "project-agent-retire", "projects/ren-cli", "home-rcli-main", "--sender", "sala-retire")
         finally: client.post = real_post_rt
         d = json.loads(o) if o.strip() else {}
-        check("client.py post project-agent-retire: the server's JSON on stdout, exit 0, 'line removed', the line gone from the page, the timeout long enough for gbrain's read, write, read back and timeline line",
-              rc == 0 and d.get("result") == "line removed" and d.get("agent") == "home-rcli-main" and seen_rt == [("project-agent-retire", 300.0)] and "home-rcli-main:" not in rio.pages["projects/ren-cli"], (rc, o, e, seen_rt))
+        check("client.py post project-agent-retire: the server's JSON on stdout, exit 0, 'line removed', the agent gone from the record, the timeout long enough for gbrain's read, write, read back and timeline line",
+              rc == 0 and d.get("result") == "line removed" and d.get("agent") == "home-rcli-main" and seen_rt == [("project-agent-retire", 300.0)] and "home-rcli-main" not in dict(rec_agents(rec("projects/ren-cli")["id"])), (rc, o, e, seen_rt))
         RC = rec("projects/ren-cli")["id"]; prj.add_pending(RC, "home-rcli-pend", {"front": True, "role": "pend", "mandate_line": "m"}, by="fleet-web", at="2026-03-13T00:00:00Z")
         rc, o, e = run("post", "project-agent-retire", "projects/ren-cli", "home-rcli-pend", "--sender", "sala-retire")
         check("client.py: …a pending agent → exit 0, 'dropped' (200) on stdout", rc == 0 and json.loads(o)["result"] == "dropped" and "home-rcli-pend" not in idfile().get("pending_agents", {}).get(RC, {}), (rc, o, e))
@@ -1497,6 +1482,7 @@ def open_item(project, status="open"):
     item(project, 1, status=status); return _n[0]
 def item_file(n): return T / f"store/a/{n}.json"
 def tl_texts(key): return [t[2] for t in rio.timeline if t[0] == key]
+def listed(slug): return [n for n, _ in rec_agents(rec(slug)["id"])]
 arc_page("projects/arc-one", ["home-arc-one-main"])
 arc_page("projects/arc-two", ["home-arc-two-main"])
 arc_page("projects/arc-pair", ["home-arc-pair-main", "home-arc-pair-docs"])
@@ -1514,11 +1500,11 @@ rio.puts.clear(); rio.timeline.clear(); t_one0 = rio.pages["projects/arc-one"]
 st, out = rt("projects/arc-one", "home-arc-one-main")
 t_one1 = rio.pages["projects/arc-one"]
 check("archive: the last agent retired, no open item → 200 'line removed' and archived true, the answer says so", st == 200 and out["result"] == "line removed" and out["archived"] is True and "archived" in out["archive_note"], (st, out))
-check("archive: …the page's status is archived, its agents map is empty, and only the agent's line and the status line differ from before",
-      status_of("projects/arc-one") == "archived" and agents_of("projects/arc-one") == ([], []) and [l for l in t_one0.split("\n") if l not in t_one1.split("\n")] == ["  home-arc-one-main: does a part", "status: active"]
+check("archive: …the page's status is archived, the record lists no agent, and only the status line differs from before",
+      status_of("projects/arc-one") == "archived" and listed("projects/arc-one") == [] and [l for l in t_one0.split("\n") if l not in t_one1.split("\n")] == ["status: active"]
       and [l for l in t_one1.split("\n") if l not in t_one0.split("\n")] == ["status: archived"], (t_one1,))
-check("archive: …two puts (the retire's with r1, the status with r2), and a timeline line for each: the retire and the archiving, the second by the sender",
-      rio.puts == [("projects/arc-one", "r1"), ("projects/arc-one", "r2")] and tl_texts("projects/arc-one") == ["home-arc-one-main retired; its line removed from the agents map", "archived; its last agent was retired"]
+check("archive: …one put (the status; the retire itself writes nothing on the page), and a timeline line for each: the retire and the archiving, the second by the sender",
+      rio.puts == [("projects/arc-one", "r1")] and tl_texts("projects/arc-one") == ["home-arc-one-main retired; its line removed from the agents map", "archived; its last agent was retired"]
       and rio.timeline[1][3] == "by sala-retire" and rio.timeline[1][4] == "stackshot", (rio.puts, rio.timeline))
 check("archive: …nothing is waiting", wait_keys() == set(), wait_keys())
 (T / "brain/projects/arc-one.md").write_text(rio.pages["projects/arc-one"], encoding="utf-8"); p.cmd_registry(quiet=True); fresh()      # the pages checkout catches up
@@ -1540,7 +1526,7 @@ rio.puts.clear(); rio.timeline.clear()
 st, out = rt("projects/arc-two", "home-arc-two-main")
 check("archive: the last agent retired with 2 open items → 200 'line removed', archived false, the note names the items and says it follows once none is left", st == 200 and out["archived"] is False
       and "2 open item(s)" in out["archive_note"] and f"a{i1}" in out["archive_note"] and "once none is left" in out["archive_note"], (st, out))
-check("archive: …the page's status stays active (only the retire's own put), the project is on the wait list", status_of("projects/arc-two") == "active" and len(rio.puts) == 1 and wait_keys() == {"projects/arc-two"}
+check("archive: …the page is not written and its status stays active, the project is on the wait list", status_of("projects/arc-two") == "active" and not rio.puts and wait_keys() == {"projects/arc-two"}
       and json.loads(AWAIT.read_text())["projects/arc-two"]["by"] == "sala-retire", (rio.puts, wait_keys()))
 rio.puts.clear(); gets0 = len(rio.gets)
 res = audit_ticks_svc._archive_tick()
@@ -1577,13 +1563,13 @@ check("archive sweep: a project that has an agent again leaves the list without 
 st, out = rt("projects/arc-done", "home-arc-done-main")
 check("archive: a page whose status is already a retired word (done) is left as it is → archived false 'already done'", out["archived"] is False and "already" in out["archive_note"], (st, out))
 st, out = rt("projects/arc-nostat", "home-arc-nostat-main")
-check("archive: a page with no status line gets one, just before the frontmatter's closing line", out["archived"] is True and rio.pages["projects/arc-nostat"].split("\n")[:8] == ["---", "type: project", "title: arc-nostat", "org: home", "display-name: home-arc-nostat", "agents:", "status: archived", "---"],
+check("archive: a page with no status line gets one, just before the frontmatter's closing line", out["archived"] is True and rio.pages["projects/arc-nostat"].split("\n")[:8] == ["---", "type: project", "title: arc-nostat", "org: home", "display-name: home-arc-nostat", "agents:", "  home-arc-nostat-main: does a part", "status: archived"],
       rio.pages["projects/arc-nostat"][:200])
 arc_page("projects/arc-fail", ["home-arc-fail-main"]); p.cmd_registry(quiet=True); fresh()
-rio.puts.clear(); rio.hook = lambda slug: setattr(rio, "mode", "refused") if slug == "projects/arc-fail" and len(rio.puts) == 2 else None
+rio.puts.clear(); rio.hook = lambda slug: setattr(rio, "mode", "refused") if slug == "projects/arc-fail" and len(rio.puts) == 1 else None
 st, out = rt("projects/arc-fail", "home-arc-fail-main"); rio.hook = None; rio.mode = "ok"
 check("archive: a status write that the page store refuses never fails the retire: 200 'line removed', archived true in the record, the page's status line not yet written", st == 200 and out["result"] == "line removed" and out["archived"] is True
-      and pverbs.pr.entries()[rec("projects/arc-fail")["id"]]["status"] == "archived" and status_of("projects/arc-fail") == "active" and agents_of("projects/arc-fail") == ([], []), (st, out, status_of("projects/arc-fail")))
+      and pverbs.pr.entries()[rec("projects/arc-fail")["id"]]["status"] == "archived" and status_of("projects/arc-fail") == "active" and listed("projects/arc-fail") == [], (st, out, status_of("projects/arc-fail")))
 check("archive: …the next mirror writes the status line from the record", pverbs.mirror(rec("projects/arc-fail")["id"], rio)["state"] == "written" and status_of("projects/arc-fail") == "archived")
 # a page that never had an agents: key is never archived by a retire of a name it does not list
 ren_page("projects/arc-nomap", "type: project\ntitle: arc-nomap\norg: home\ndisplay-name: home-arc-nomap\nstatus: active"); p.cmd_registry(quiet=True); fresh()
@@ -1602,8 +1588,8 @@ st, out = rt("projects/arc-solo", "home-arc-solo")
 check("archive: a one-session project (no agents map) whose own session retires → 200 'line removed', the note names the own session, archived true, the page's status archived, nothing waits",
       st == 200 and out["result"] == "line removed" and out["agent"] == "home-arc-solo" and "own session" in out["note"] and out["archived"] is True and status_of("projects/arc-solo") == "archived"
       and "projects/arc-solo" not in wait_keys(), (st, out, rio.pages["projects/arc-solo"]))
-check("archive: …the record now holds an empty agents map, the page gets only its status line (it never had an agents block), and its timeline says it was archived because its last agent was retired",
-      pverbs.pr.entries()[rec("projects/arc-solo")["id"]].get("agents") == {} and "agents" not in p.frontmatter_text(rio.pages["projects/arc-solo"]) and tl_texts("projects/arc-solo") == ["archived; its last agent was retired"],
+check("archive: …the record now holds an empty agents map, the page gets only its status line (it never had an agents block), and its timeline says the retire and that it was archived because its last agent was retired",
+      pverbs.pr.entries()[rec("projects/arc-solo")["id"]].get("agents") == {} and "agents" not in p.frontmatter_text(rio.pages["projects/arc-solo"]) and tl_texts("projects/arc-solo") == ["home-arc-solo retired; the project's own session, so its agents map is now empty", "archived; its last agent was retired"],
       (tl_texts("projects/arc-solo"), rio.pages["projects/arc-solo"]))
 rio.puts.clear(); n_tl = len(rio.timeline)
 st, out = rt("projects/arc-solo", "home-arc-solo")
@@ -1619,7 +1605,7 @@ check("archive sweep: …the item completed → the next sweep archives it (the 
 rio.puts.clear(); n_tl = len(rio.timeline)
 st, out = rt("projects/arc-named", "home-arc-named")
 check("archive: the project's own name retired on a staffed project (it is not on the map) → 'not listed', nothing written, still staffed and active", st == 200 and out["result"] == "not listed" and not out.get("archived")
-      and not rio.puts and len(rio.timeline) == n_tl and status_of("projects/arc-named") == "active" and agents_of("projects/arc-named")[0] != [], (st, out))
+      and not rio.puts and len(rio.timeline) == n_tl and status_of("projects/arc-named") == "active" and listed("projects/arc-named") != [], (st, out))
 
 # the pieces on their own
 ss = ARC.set_status
@@ -1633,19 +1619,20 @@ try:
     check("project_archive.verdict: when 'archived' is not among the configured retired_statuses nothing is written ('unset')", ARC.verdict("---\nagents:\nstatus: active\n---\n", 0, [])[0] == "unset")
 finally:
     prj.retired_statuses = real_rs
-check("project_archive.verdict: staffed beats waiting (agents on the page and open items: 'staffed'), an empty map and no items archives, a page that never had an agents: key is 'never' (archived only when the tool is asked for --all)",
-      ARC.verdict("---\nagents:\n  a-main: x\n---\n", 0, ["a1"])[0] == "staffed" and ARC.verdict("---\nagents:\n  background:\nstatus: active\n---\n", 0, [])[0] == "archive"
-      and ARC.verdict("---\ntitle: t\n---\n", 0, [])[0] == "never" and ARC.verdict("---\ntitle: t\n---\n", 0, [], need_map=False)[0] == "archive" and ARC.verdict("---\ntitle: t\n---\n", 0, ["a1"], need_map=False)[0] == "wait")
+check("project_archive.verdict (a project with no record entry): never staffed, unless need_map is off (--all); then a pending agent is staffed, open items wait, none of either archives",
+      ARC.verdict("---\nagents:\n  a-main: x\n---\n", 0, ["a1"])[0] == "never" and ARC.verdict("---\ntitle: t\n---\n", 0, [])[0] == "never" and ARC.verdict("---\ntitle: t\n---\n", 1, ["a1"], need_map=False)[0] == "staffed"
+      and ARC.verdict("---\ntitle: t\n---\n", 0, [], need_map=False)[0] == "archive" and ARC.verdict("---\ntitle: t\n---\n", 0, ["a1"], need_map=False)[0] == "wait")
 check("archive: (end) only the project whose sub-page still holds an open item is waiting", wait_keys() == {"projects/arc-hub"}, wait_keys())
 
 # the dry-run tool: projects the rule covers that nothing archived
 import importlib.util as _ilu, io as _io, contextlib as _ctx
 _spec = _ilu.spec_from_file_location("archive_empty_projects", os.path.join(STACK, "stackshot/tools/archive_empty_projects.py")); AEP = _ilu.module_from_spec(_spec); _spec.loader.exec_module(AEP)
-ren_page("projects/arc-late", "type: project\ntitle: arc-late\norg: home\ndisplay-name: home-arc-late\nagents:\n  background:\nstatus: active")          # an emptied map, no item: nothing archived it
-ren_page("projects/arc-late-items", "type: project\ntitle: arc-late-items\norg: home\ndisplay-name: home-arc-late-items\nagents:\nstatus: active")      # an emptied map, an open item
+arc_page("projects/arc-late", ["home-arc-late-main"])          # its agents map is emptied below, no item: nothing archived it
+arc_page("projects/arc-late-items", ["home-arc-late-items-main"])      # an emptied map, an open item
 ren_page("projects/arc-never", "type: project\ntitle: arc-never\norg: home\ndisplay-name: home-arc-never\nstatus: active")                                  # never had an agents map
 ren_page("projects/arc-staffed", "type: project\ntitle: arc-staffed\norg: home\ndisplay-name: home-arc-staffed\nagents:\n  home-arc-staffed-main: talks\nstatus: active")
 p.cmd_registry(quiet=True); fresh()
+for k_ in ("arc-late", "arc-late-items"): pverbs.agent_retire("projects/" + k_, f"home-{k_}-main", by="fleet-web", io=rio)      # the verb alone: the record empties and nothing archives
 i5 = open_item("projects/arc-late-items")
 real_io, real_pio = AEP._page_debt.page_io, AEP._page_debt.page_io
 AEP._page_debt.page_io = lambda: rio

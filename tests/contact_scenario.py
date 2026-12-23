@@ -310,7 +310,8 @@ REG["pages"]["projects/india"] = page(title="India", name="India", session=ECHO,
 _stored_roles.backfill(T / "store")
 for what, proj, builder in (("not on the page's list", "projects/hotel", HOTEL), ("listed there as background", "projects/india", INDIA)):
     case = f"a keeper mark that is a front agent elsewhere ({what})"
-    check(f"{case}: the mark still keeps the project for every other reader of background_lead", _anc.background_lead(proj) == ECHO, _anc.background_lead(proj))
+    keeps = ECHO if proj == "projects/india" else builder      # a mark counts only for a name the project's record lists
+    check(f"{case}: background_lead reads the mark only where the record lists the name", _anc.background_lead(proj) == keeps, _anc.background_lead(proj))
     i = made(mk(project=proj, sender=builder, mover=builder, next=f"{builder}: build it"))
     g = _wt_get.stackshot_get(item_id=i)
     check(f"{case}: it is not the contact, the next background agent is", f"contact: {builder}" in g, g[:500])
