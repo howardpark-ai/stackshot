@@ -574,6 +574,38 @@ rec = go(op, env_=env(page_of=pg))
 yesterday_record()
 rec = go(op, env_=env(page_of=pg))
 check("older-than-page: a second run on the same page lines makes no call and keeps the stamp", calls() == [] and rec["page_judged"] == {f"board#{BID_11}": seen[f"board#{BID_11}"]}, (len(calls()), rec.get("page_judged")))
+# a page written less than 30 minutes before the run is often a turn in progress (the page first, then the item): the check is skipped once
+M = 60
+SID_OTP = f"board#{BID_11}"
+def pg_at(ago, word="yes"): return lambda p: (f"- {SID_OTP} landed on the page today: the vendor said {word}", now - ago) if p == "projects/alpha" else ("", None)
+rec_clear(); fake(answers={SID_OTP: YES("older-than-page", "the page says so", "write it on the item")})
+rec = go(op, env_=env(page_of=pg_at(10 * M)))
+check("older-than-page: a page 10 minutes old is skipped once: no call, no finding, the held item and the page's write time on the record",
+      calls() == [] and ids(rec, "older-than-page") == [] and rec.get("page_deferred") == {SID_OTP: now - 10 * M} and rec["page_judged"] == {}, (len(calls()), rec.get("page_deferred"), rec.get("page_judged")))
+yesterday_record()
+rec = go(op, env_=env(page_of=pg_at(5 * M, "no")))
+check("older-than-page: the next run judges the held item though the page was written again just now, and the hold ends",
+      len(calls()) == 1 and ids(rec, "older-than-page") == [SID_OTP] and rec.get("page_deferred") == {}, (len(calls()), rec["findings"], rec.get("page_deferred")))
+rec_clear()
+go(op, env_=env(page_of=pg_at(10 * M)))
+yesterday_record()
+op_written = build(doing(21, 5 / 60, expected_by=local(now + 30 * H), expected_reason="the build"), clean(121))
+rec = go(op_written, env_=env(page_of=pg_at(10 * M)))
+check("older-than-page: a held item written since is no suspect and its hold is dropped", calls() == [] and rec.get("page_deferred") == {}, (len(calls()), rec.get("page_deferred")))
+rec_clear()
+go(op, env_=env(page_of=pg_at(10 * M)))
+yesterday_record()
+rec = go(op_written, env_=env(page_of=pg_at(1 * M, "no")))
+check("older-than-page: a held item written since, with the page fresh again after that write, starts a new hold", calls() == [] and rec.get("page_deferred") == {SID_OTP: now - 1 * M}, (len(calls()), rec.get("page_deferred")))
+rec_clear()
+rec = go(op, env_=env(page_of=pg_at(31 * M)))
+check("older-than-page: a page 31 minutes old is a suspect at once", len(calls()) == 1 and ids(rec, "older-than-page") == [SID_OTP] and rec.get("page_deferred") == {}, (len(calls()), rec.get("page_deferred")))
+rec_clear()
+go(op, env_=env(page_of=pg_at(10 * M)))
+yesterday_record()
+fake("exit")
+rec = go(op, env_=env(page_of=pg_at(5 * M)))
+check("older-than-page: a held item whose call failed stays held", len(calls()) == 1 and rec.get("page_deferred") == {SID_OTP: now - 10 * M}, (len(calls()), rec.get("page_deferred")))
 rec_clear(); fake()
 
 # ---- 14. the shared engine: the stall pass reads the pane through mover_state (the board check no longer does: quiet time is the hourly audit line's)
@@ -1817,6 +1849,21 @@ try:
           and not [1 for to, t, fy in sent if "Project registry" in t], [t for to, t, fy in sent if to == "projects/example"])
     rec_clear(); rec = go(f33, env_=rg_env({**RG, "findings": [], "note": ""}))
     check("registry, no problem: nothing is sent and the summary says 0", not [1 for to, t, fy in sent if "Project registry" in t] and any("registry problems 0" in t for to, t, fy in sent if to == "projects/example"))
+    # the summary names its board by the board's web name, so one board's summary is not read as another's
+    def summary_of(bf):
+        had = _cfg.CFG.get("behind_frontdoor")
+        _cfg.CFG["behind_frontdoor"] = bf
+        try:
+            rec_clear(); go(f33, env_=rg_env({**RG, "findings": [], "note": ""}))
+            return [t.splitlines()[0] for to, t, fy in sent if to == "projects/example" and "Board audit" in t]
+        finally:
+            if had is None: _cfg.CFG.pop("behind_frontdoor")
+            else: _cfg.CFG["behind_frontdoor"] = had
+    (T / "members.json").write_text("{}"); (T / "board-addresses.json").write_text(json.dumps({"main": "falcon-home"}))
+    for bf, name in (({"board_name": "acme-founder"}, "acme-founder"), ({"board_name": "beta-dev"}, "beta-dev"), ({"board_name": "main", "members_file": f"{tmp}/members.json"}, "falcon-home"),
+                     ({"members_file": f"{tmp}/members.json"}, "falcon-home"), ({}, "main")):    # no board_name: the stored address of the main board, else its id
+        got = summary_of(bf)
+        check(f"the summary names its board: {name} ({', '.join(bf) or 'nothing set'})", len(got) == 1 and f" (script) · board {name}: " in got[0], got)
     def rg_boom(items, at): raise RuntimeError("registry exploded")
     rec_clear(); rec = go(f33, env_=rg_env(rg_boom))
     check("registry, a check that raises is a check not made: the run goes on and finishes its record", rec["finished"] is not None and rec["registry"]["checked"] is False and "failed" in rec["registry"]["note"], rec["registry"])

@@ -781,5 +781,44 @@ check("the ask rule never says 'nothing after it' and the config's own help says
       and "its author's write is, whole, one plain sentence" in pathlib.Path(STACK, "stackshot/core/config.py").read_text(encoding="utf-8") and "the record shows it moot" not in pathlib.Path(STACK, "stackshot/core/config.py").read_text(encoding="utf-8"), None)
 check("the example config says the same", "only on its author's own plain sentence" in pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"), None)
 
+# ---- the times the delivery measures read: metadata.asked_at (every ask or member step put to him) and metadata.decided_at (the save that took the item off his move)
+M = lambda i: rd(i)["metadata"]
+asked = lambda i: M(i).get("asked_at") or []
+item(801, mover="home-agent")
+t0 = time.time(); upd("a801", ask=ASK, needs=["decision"], options=OPTS)
+check("an ask put to him stamps asked_at, and nothing is decided", len(asked(801)) == 1 and t0 <= asked(801)[0] <= time.time() and "decided_at" not in M(801), M(801))
+upd("a801", description=DW("More background."))
+check("a write that asks nothing new adds no time", len(asked(801)) == 1 and "decided_at" not in M(801), M(801))
+t1 = time.time(); upd("a801", clear_ask=True, needs=["home-agent"])      # he answered in chat: the session applies it
+check("a decision relayed from chat stamps decided_at", t1 <= M(801).get("decided_at", 0) <= time.time() and len(asked(801)) == 1, M(801))
+t2 = time.time(); upd("a801", ask=ASK, needs=["decision"], options=OPTS)
+check("a second ask after an answer is a second time, the first kept (the same words asked again included)", len(asked(801)) == 2 and asked(801)[0] < t1 and asked(801)[1] >= t2, M(801))
+was = M(801).get("decided_at"); t3 = time.time(); answer_svc._answer("a801", "Ship", "", "answer")
+check("his answer on the board stamps decided_at", t3 <= M(801).get("decided_at", 0) <= time.time() and M(801)["decided_at"] != was and len(asked(801)) == 2, M(801))
+item(802, mover="home-agent")
+upd("a802", step=STEP)
+check("a step put to him is an ask too", len(asked(802)) == 1 and "decided_at" not in M(802), M(802))
+t4 = time.time(); answer_svc._answer("a802", "", "ran it", "send")
+check("his Done on the step stamps decided_at", t4 <= M(802).get("decided_at", 0) <= time.time() and len(asked(802)) == 1, M(802))
+
+def unstepped(i):      # as an item stored before the server made steps: the ask or the your-step is there, its step is not, and no time was recorded
+    f = T / f"store/a/{i}.json"; d = json.loads(f.read_text()); m = d["metadata"]
+    for k in ("steps", "asked_at", "next_by"): m.pop(k, None)
+    m["next"] = "home-agent: the next step"; f.write_text(json.dumps(d))
+for gid, how in ((804, dict(ask=ASK, needs=["decision"], options=OPTS)), (805, dict(step=STEP))):
+    item(gid, mover="home-agent"); upd(f"a{gid}", **how); unstepped(gid)
+    upd(f"a{gid}", description=DW("More background."))
+    check(f"item {gid}: an ask already there, saved for the first time with its step, is no new ask: no time is made up for it", "asked_at" not in M(gid) and "Oliver:" in M(gid).get("next", ""), M(gid))
+
+_cfg.CFG["members"] = [*_cfg.CFG["members"], {"name": "Pat", "emails": ["pat@example.org"]}]      # a board of two members (the list is read at start)
+check("two members are on the board", len(_own_members.members()) == 2, _own_members.members())
+from stackshot.service import writes as writes_svc
+from stackshot.service.store import _load
+def handed(to):
+    it = _load("a806"); it["metadata"].update(mover=to, needs=[to]); writes_svc.save("a806", it)
+item(806, mover="Pat", needs=["Pat"], next="Pat: check the numbers\nOliver: sign it off"); handed("Pat")
+n, steps = len(asked(806)), M(806).get("next"); t5 = time.time(); handed("Oliver")
+check("an item that moves from another member to him is put to him, its steps unchanged", M(806).get("next") == steps and M(806).get("decided_at", 0) >= t5 and len(asked(806)) == n + 1 and asked(806)[-1] >= t5, (n, steps, M(806)))
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

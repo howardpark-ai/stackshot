@@ -235,6 +235,28 @@ check("a project-wide anchor's merge (a202's project holds #22 for nobody), an u
       all(rd(i)["updated"] == now0 - 30 * MIN and rd(i)["activity"] == now0 - 30 * MIN and "merged_seen" not in mt(i) for i in (202, 203, 206, 207, 208)) and rd(208).get("status") == "completed" and rd(202)["updated"] == now0 - 30 * MIN, [rd(i).get("updated") for i in (202, 203, 206, 207, 208)])
 check("the pass keeps where it stopped: a second pass reads no line again and saves nothing", merge_pass(now0 + 22 * MIN) == [] and ML.read(mprog_svc._merge_progress_offset())[0] == [], mprog_svc._merge_progress_offset())
 check("…and a line a pass sees again (the offset lost) is not saved twice: the item holds the key already", (mprog_svc._merge_progress_save(0), merge_pass(now0 + 23 * MIN))[1] == [] and mt(200).get("merged_seen") == ["acme/widgets#21"] and rd(200)["updated"] == now0 + 21 * MIN, mt(200))
+merged_ts = {f"{r['repo']}#{r['n']}": r["ts"] for r in ML.read(0)[0]}
+check("merged_at keeps, per pull request, when the hub saw it merge, beside merged_seen; a line read again does not move it",
+      mt(200).get("merged_at") == {"acme/widgets#21": merged_ts["acme/widgets#21"]} and mt(201).get("merged_at") == {k: merged_ts[k] for k in ("acme/widgets#31", "acme/widgets#40")}, (mt(200).get("merged_at"), mt(201).get("merged_at"), merged_ts))
+# the step-proof sweep can close a "merge PR #n" item before the merge pass reads that merge (and, for a step tied by its proof alone, after): merged_at is recorded either way
+def proved(i, n, how):
+    with writes.ITEM_LOCK:
+        return proofs_svc.proof_item(f"a{i}", n, f"acme/widgets#{n}", "merged on GitHub", how, False, now0 + 24 * MIN, "pr_merged")
+for i in (230, 231):
+    fixture(i, state="doing")
+    d_ = rd(i); d_["metadata"]["next"] = f"home-peer: merge PR #{i}"; d_["metadata"]["steps"] = [step(f"home-peer: merge PR #{i}", "open")]; (T / f"store/a/{i}.json").write_text(json.dumps(d_))
+(T / "store/anchors.json").write_text(json.dumps({**anchors_, "projects/alpha": [*anchors_["projects/alpha"], {"url": f"{W_}/pull/230", "items": ["a230"]}]}))
+r = proved(230, 230, {"acme/widgets#230"})
+check("the sweep closes the item before the merge pass has read the merge", r and r["action"] == "closed" and "merged_at" not in mt(230), r)
+ML.append(line(230)); merge_pass(now0 + 24 * MIN)
+want = {f"{x['repo']}#{x['n']}": x["ts"] for x in ML.read(0)[0]}["acme/widgets#230"]
+check("…and the merge pass records when it merged on that closed item", mt(230).get("merged_at") == {"acme/widgets#230": want} and rd(230)["status"] == "completed", mt(230))
+d_ = rd(231); d_["metadata"].update(next="home-peer: land the fix", steps=[step("home-peer: land the fix", "open")], step_proof={proofs_svc._steps.key("home-peer: land the fix"): "pr_merged acme/widgets#231"}); (T / "store/a/231.json").write_text(json.dumps(d_))
+ML.append(line(231)); merge_pass(now0 + 25 * MIN)
+check("the pass did not tie it: nothing on the item names the pull request", "merged_at" not in mt(231), mt(231))
+r = proved(231, 231, set())
+want = {f"{x['repo']}#{x['n']}": x["ts"] for x in ML.read(0)[0]}["acme/widgets#231"]
+check("a merge the pass had read already, untied to the item, is recorded when its proof settles the step", r and r["action"] == "closed" and mt(231).get("merged_at") == {"acme/widgets#231": want}, (r, mt(231)))
 close(200, 201, 202, 203, 204, 205, 206, 207, 211, 212, 213)
 
 # the first pass on a state directory with no offset reads only lines the pass could use (six hours back); the offset file is then written

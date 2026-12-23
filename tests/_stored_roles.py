@@ -52,8 +52,8 @@ def forget(store, keep_changed=False):
         doc = json.loads(path.read_text(encoding="utf-8"))
         def ours(pid, e):
             key = _MADE.get((str(path), pid))
-            if key is None:
-                return pid.startswith("prj_7e")
+            if key is None:            # not made here. Never judged by the id: a real one is random and can start like the made-up ones
+                return False
             if keep_changed and key.count("/") != 1:       # backfill() never makes a sub-page's entry, so it never takes one away
                 return False
             return not keep_changed or (set(e) <= {"page", "status", "agents"} and e.get("agents") == _SEEDED.get((str(path), key)))     # any other field is a verb's or the fixture's
