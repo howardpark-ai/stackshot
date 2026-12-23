@@ -2692,9 +2692,9 @@ def main(argv: list[str]) -> int:
         text = sys.stdin.read() if a[1] == "-" else a[1]
         status, body = message(a[0], text, sender, release=opt["--release"], pr=opt["--pr"], fyi=fyi, question=asks, reply_to=opt["--reply-to"])
         print(body if status == 200 else f"[{status}] {body}"); return 0 if status == 200 else 1
-    if cmd in ("revoke", "forget") and argv[2:3] == ["--"]:     # the one way to name a token that starts with `-`
-        argv = argv[:2] + argv[3:]
-    elif cmd in WRITE_USAGE and {"-h", "--help"} & set(argv[2:]):
+    dashed = cmd in ("revoke", "forget") and argv[2:3] == ["--"]     # the one way to name a token that starts with `-`
+    if dashed: argv = argv[:2] + argv[3:]
+    if cmd in WRITE_USAGE and {"-h", "--help"} & set(argv[3 if dashed else 2:]):     # after `--` the first word is the name, `-h` too
         print(WRITE_USAGE[cmd]); return 0
     if cmd == "mint" and len(argv) > 2:
         rest, member, operations, jobs_only = argv[3:], "", False, False
