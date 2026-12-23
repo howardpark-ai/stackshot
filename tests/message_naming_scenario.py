@@ -303,6 +303,14 @@ parked(133)
 ok, why = write_ok(133, NOTES, needs=[])
 check("133 a write that empties needs on such an item is still refused", not ok and "sit hidden under it" in why and needs(133) == [NOTES, BBUILD], (ok, why, needs(133)))
 
+for i, how, kw in ((134, "that takes the mover's own name off (mover and date cleared)", {"needs": [BBUILD]}), (135, "with clear_wake", {"needs": [NOTES], "clear_wake": True}),
+                   (136, "with clear_hold", {"needs": [NOTES], "clear_hold": True}), (137, "with clear_wait", {"needs": [NOTES], "clear_wait": True}),
+                   (138, "with clear_mover", {"needs": [NOTES], "clear_mover": True}), (139, "with status=open", {"needs": [NOTES], "status": "open"}),
+                   (154, "with clear_then", {"needs": [NOTES], "clear_then": True})):
+    parked(i); was = mt(i)
+    ok, why = write_ok(i, NOTES, **kw)
+    check(f"{i} a removal {how} is still refused, the item as it was", not ok and mt(i) == was, (ok, why, mt(i)))
+
 # ---- 9d. a message that only mentions items names nobody; one that hands them over names the agent
 for i in (140, 141, 142, 143):
     item(i, needs=[BBUILD])
@@ -365,6 +373,27 @@ try:
 finally:
     sys.stdin, client.post = _stdin, _post
 check("268 the SendMessage hook gives the sender the line", "[stackshot] " + MISS in (json.loads(heard.getvalue() or "{}").get("hookSpecificOutput") or {}).get("additionalContext", ""), heard.getvalue())
+
+# ---- 9f. the reply offers "<id> is yours" only where those words would name the agent
+item(270, needs=["decision"], mover=HIM, ask="Which one?")
+fresh(271)
+check("270 an item that waits on a decision: no line", send(NOTES, "Does a270 need the export?") == "")
+check("271 an item another mover holds: no line", send(GBUILD, "Does a271 need the export?") == "")
+item(272, needs=[])
+said = send(GBUILD, "Do a270, a271 and a272 share it?")
+check("272 only the items the wording would hand over are listed", said == '\n(mentioned, not handed over: a272; to hand one over, write "a272 is yours")', said)
+
+# ---- 9g. a long text built to make the hand-over patterns backtrack is read in linear time, and the SendMessage route reads no more than the hook sends
+fresh(280)
+for name, text in (("list markers", "- " * 20000 + "a280"), ("ids on one line", "see a280 " * 5000), ("sentence marks", ". " * 20000 + "a280 " * 2000),
+                   ("spaces after an id", "a280" + " " * 40000 + "x"), ("asterisks and spaces", "please ** " * 4000 + "a280")):
+    began = time.monotonic()
+    _agent_names._handed_refs(text)
+    took = time.monotonic() - began
+    check(f"280 a long text ({name}) is scanned quickly", took < 3.0, took)
+began = time.monotonic()
+st, res = _rt_client._client_post("testbox", "handover", {"to": NOTES, "text": "x " * 3000 + "\na280 is yours", "sender": MAIN})
+check("281 the SendMessage route reads the first 4000 characters only", st == 200 and res["result"] == "" and needs(280) == [BBUILD] and time.monotonic() - began < 3.0, (st, res, needs(280)))
 
 # ---- 10. the tool text and the notes say it
 check("90 the message tool's text says the naming can be declined for a second mover and what to do then", "second mover" in _wt_message._message_desc() and "update(mover=<agent>)" in _wt_message._message_desc(), _wt_message._message_desc()[:300])
