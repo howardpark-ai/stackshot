@@ -160,15 +160,18 @@ for lang, label in (("en", "Canvas 96 · Jobs <page> shape"), ("ko", KO_WORD + "
 check("4 the field adds no text to the ask: the brief and the row carry no canvas address in the question", "/canvas/96\">which" not in row, None)
 # the canvas stays: after an answer, after the server or a watcher takes the ask down, after a close, on a reopen; only a clear removes it
 from stackshot.service import asks as _asks, wait_gates as _wg
-def drawn(i, what):
+EARLIER = "Earlier question's canvas 96 · Jobs <page> shape"
+def drawn(i, what, past=True):
     b = ui_render.Board(f"{tmp}/store"); box = {**BOX, "action": f"/items/a{i}/answer"}
     with i18n.use("en"):
         for where, h in (("item page", b.item_html(f"a{i}", answer=box)), ("brief", ui_brief.article(b, f"a{i}", box)[0])):
             got = line(h)
             check(f"4 {what}: the {where} draws the canvas link once", len(got) == 1 and got[0][0].endswith("/canvas/96"), got)
-    check(f"4 {what}: get prints the canvas", "canvas: 96" in get(i), get(i))
+            label = html.unescape(got[0][1]) if got else ""
+            check(f"4 {what}: the {where} labels the link {'as the earlier question' if past else 'plainly'}", label == (EARLIER if past else "Canvas 96 · Jobs <page> shape"), label)
+    check(f"4 {what}: get prints the canvas", "canvas: 96" in get(i) and ("earlier question" in get(i)) == past, get(i))
 item(12, status="completed", mover=None, canvas=96, outcome="done", reason="x")
-drawn(12, "a completed item")
+drawn(12, "a completed item", past=False)
 dec(40, canvas=96); answer_svc._answer("a40", "Approve", "", "answer")
 check("2 answer: the ask goes, the canvas stays", "ask" not in mt(40) and mt(40).get("canvas") == 96, mt(40))
 drawn(40, "an answered item")
@@ -197,6 +200,83 @@ with i18n.use("en"):
     for where, h in (("home row", b.home_row(*ym["a30"], home.YOUR_MOVE)), ("item page", b.item_html("a30", answer=BOX30)), ("brief", ui_brief.article(b, "a30", BOX30)[0])):
         got = {n: len(re.findall(rf'class="(?:reflink|askcanvas-link)" href="[^"]*/canvas/{n}"', h)) for n in (330, 328)}
         check(f"4 {where}: canvas 330 as the field and as a link is drawn once beside the ask (the canvas block of the item page is another element), a link to canvas 328 still shows", got == {330: 1, 328: 1}, got)
+
+# ---------------------------------------------------------------- the kept canvas is the earlier question's, never a new question's
+from stackshot.github import ghsync as _gh
+from stackshot.service import ask_page_note as _apn, writes as _writes
+from stackshot.web.ui import canvas as _ui_canvas
+L = _gh.letter(); (T / f"store/{L}").mkdir(exist_ok=True)
+def numbered(n, desc=DESC, **meta):
+    """A decision stored under a numbered id, which a decision block can name."""
+    (T / f"store/{L}/{n}.json").write_text(json.dumps({"id": str(n), "subject": f"[home] item {n}", "description": desc, "status": "open", "updated": now0 - 3 * H, "state_updated": now0 - 3 * H,
+        "confirmed": now0 - 3 * H, "metadata": {"owner": U["home-front"], "project": "projects/alpha", "next": "team-back: do the thing", "needs": ["decision"], "ask": ASK, "options": OPTS,
+                                                "mover": "Oliver", "then": "team-back", **meta}}))
+    return f"{L}{n}"
+def block_canvas(number, title, gid):
+    put_canvas(number, title, item=gid)
+    d = pathlib.Path(_canvas_store.root()) / str(number)
+    key = _gh.href_id(gid)
+    page = (f'<!doctype html><title>{title}</title><section data-decision="{key}"><p data-option="Approve">Approve</p><p data-option="Decline">Decline</p></section>').encode()
+    sha = hashlib.sha256(page).hexdigest(); (d / f"{sha}.html").write_bytes(page)
+    rec = json.loads((d / "canvas.json").read_text()); rec["current"].update(sha256=sha, bytes=len(page)); (d / "canvas.json").write_text(json.dumps(rec))
+ASK2 = "Decide: which footer to build · Recommend: A short footer · Stakes: the page layout waits either way · By: no date"
+def said(gid, **kw): return _update_svc._update(gid, sender="home-front", **kw)
+g = numbered(60, canvas=601)
+block_canvas(601, "Old strip", g)
+answer_svc._answer(g, "Approve", "", "answer")
+block_canvas(602, "New strip", g)
+said(g, needs=["decision"], ask=ASK2, options=OPTS, mover="Oliver", then="team-back", next="team-back: build it", brief="Question: which footer\nRecommendation: short\nNext: build\nSearched: none found", happened="Asked about the footer")
+check("6 new ask: the stored canvas is marked as the earlier question's", rd(g)["metadata"].get("canvas") == 601 and rd(g)["metadata"].get("canvas_past") is True, rd(g)["metadata"])
+b = ui_render.Board(f"{tmp}/store"); ym = {r["gid"]: (r, m) for r, m in b.home_pairs()[home.YOUR_MOVE]}
+with i18n.use("en"):
+    row = b.home_row(*ym[g], home.YOUR_MOVE)
+    page = b.item_html(g, answer={**BOX, "action": f"/items/{g}/answer"})
+    art = ui_brief.article(b, g, {**BOX, "action": f"/items/{g}/answer"})[0]
+check("6 new ask: the home card draws no earlier canvas", not line(row) and "/canvas/601" not in row, line(row))
+for where, h in (("item page", page), ("brief", art)):
+    frames = re.findall(r'src="[^"]*/canvas/(\d+)/raw\?([^"]*)"', h)
+    decide = [n for n, q in frames if "decide=1" in q]
+    check(f"6 new ask: on the {where} only the new canvas may decide", "601" not in decide and (where == "item page" and decide in ([], ["602"]) or decide == ["602"]), frames)
+    fold = re.search(r'<details class="bcanvas-older[^"]*"[^>]*><summary>([^<]*)</summary>(.*?)</details>', h, re.S)
+    check(f"6 new ask: on the {where} the earlier canvas is folded under its own label", bool(fold) and html.unescape(fold.group(1)) == "Earlier question's canvas 601" and "/canvas/602/" not in fold.group(2), fold and fold.group(0)[:300])
+    got = [(u, html.unescape(t)) for u, t in line(h)]
+    check(f"6 new ask: the {where} keeps one link to the earlier canvas, labeled", [t for u, t in got] == ["Earlier question's canvas 601 · Old strip"], got)
+    at = h.find("which footer to build")
+    check(f"6 new ask: the {where} shows the new question", at >= 0, None)
+check("6 new ask: the new canvas carries the decision", _ui_canvas.carries(g, ["Approve", "Decline"]) and _ui_canvas._newest_page(g).count("New strip") == 1, _ui_canvas._newest_page(g))
+check("6 new ask: the earlier canvas's block takes no pick", _ui_canvas.decision_for(_canvas_store.read(601), (pathlib.Path(_canvas_store.root()) / "601" / f"{_canvas_store.read(601)['current']['sha256']}.html").read_text()) is None, None)
+g = numbered(61, canvas=611)
+block_canvas(611, "Only strip", g)
+said(g, clear_ask=True)
+check("6 clear_ask marks the canvas", rd(g)["metadata"].get("canvas_past") is True, rd(g)["metadata"])
+said(g, needs=["decision"], ask=ASK2, options=OPTS, mover="Oliver", then="team-back", brief="Question: which footer\nRecommendation: short\nNext: build\nSearched: none found", happened="Asked about the footer")
+check("6 only an earlier canvas: it does not carry the new question", not _ui_canvas.carries(g, ["Approve", "Decline"]), None)
+check("6 only an earlier canvas: the ask-page note fires, the earlier canvas is no page of this ask", "nothing to open" in _apn.note(g), _apn.note(g))
+check("6 field_lead does not promote an earlier canvas", _canvas_store.field_lead({"canvas": 96, "canvas_past": True}, "x") == "x" and _canvas_store.field_lead({"canvas": 96}, "x") == "/canvas/96\nx", None)
+said(g, canvas=611)
+check("6 a canvas write makes it this question's again", "canvas_past" not in rd(g)["metadata"], rd(g)["metadata"])
+said(g, clear_ask=True, canvas=611)
+check("6 …also when the same write takes the ask down", "canvas_past" not in rd(g)["metadata"], rd(g)["metadata"])
+said(g, needs=["decision"], ask=ASK2, options=OPTS, mover="Oliver", then="team-back", brief="Question: which footer\nRecommendation: short\nNext: build\nSearched: none found", happened="Asked again")
+said(g, clear_ask=True)
+said(g, clear_canvas=True)
+check("6 an explicit clear drops the number and the mark", "canvas" not in rd(g)["metadata"] and "canvas_past" not in rd(g)["metadata"], rd(g)["metadata"])
+ART = "https://claude.ai/code/artifact/0f0e0d0c-1111-2222-3333-444455556666"
+dec(63, canvas=96, needs=["decision"]); upd(63, clear_ask=True)
+(T / "store/a/63.json").write_text(json.dumps(rd(63) | {"description": DESC + f"\n- The mockup: {ART}"}))
+refused_nw("6 an earlier canvas does not stand in for the mockup link a new ask owes", 63, lambda: upd(63, needs=["decision"], ask=ASK, options=OPTS, mover="Oliver", then="team-back", brief="Question: which strip\nRecommendation: one line\nNext: build\nSearched: none found", happened="Asked again"), "mockup")
+item(64, desc=DESC + f"\n- The mockup: {ART}", needs=["decision"], ask=ASK, options=OPTS, mover="Oliver", then="team-back", canvas=96, canvas_past=True)
+b = ui_render.Board(f"{tmp}/store"); ym = {r["gid"]: (r, m) for r, m in b.home_pairs()[home.YOUR_MOVE]}
+with i18n.use("en"):
+    row = b.home_row(*ym["a64"], home.YOUR_MOVE)
+check("6 an earlier canvas does not hide the new ask's mockup chip", 'class="mockup"' in row and "/canvas/96" not in row, row[-600:])
+dec(65, canvas=96); _asks._ask_leave("a65", "its author said so", sender="home-front")
+check("6 the server's take-down marks the canvas", mt(65).get("canvas_past") is True, mt(65))
+dec(66, canvas=96, watch={"asked": "Oliver", "was": {}})
+it66 = rd(66) | {"gid": "a66"}
+_wg._watch_answer(it66, it66["metadata"], {"do": "words", "text": "not sure yet"}, now0)
+_writes.save("a66", it66)      # as answer.py saves it
+check("6 a watcher's answer marks the canvas", mt(66).get("canvas_past") is True and mt(66).get("canvas") == 96, mt(66))
 
 # ================================================================ 5. the migration
 dec(20, ask=ASK_LINK); dec(21, ask=ASK_LINK.replace("/canvas/96", "/canvas/999")); dec(22, ask=f"Decide: {LINK} · Recommend: A · Stakes: s · By: no date"); dec(23, ask=ASK_LINK, canvas=12); dec(24)
