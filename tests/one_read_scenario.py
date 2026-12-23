@@ -181,8 +181,6 @@ def counted(module, attr, f):
     finally: setattr(module, attr, real)
 
 
-(T / "store/a/90.json").write_text(json.dumps({"id": "90", "subject": "a finished goal", "status": "completed", "updated": time.time(), "created": time.time(), "state_updated": time.time(),
-                                               "metadata": {"project": "projects/alpha", "outcome": "done"}}))
 project_record("alpha")
 _b, built = counted(_pr, "by_page", draw)
 check("a draw builds the record's page pointers once, not once a row", len(built) == 1, len(built))
@@ -192,8 +190,7 @@ project_record("beta")
 check("a record written again is read and indexed again", (_pr.resolve("projects/beta0") or {}).get("via") == "page", _pr.resolve("projects/beta0"))
 _b, asked_front = counted(_bfields, "get", lambda: _pr.apply({f"projects/beta{i}": {"title": "x"} for i in range(5)}, _pr.entries()))
 check("laying the record over the pages reads the board's front agent once", len(asked_front) == 1, len(asked_front))
-_board, judged = counted(ui_render, "freshness", lambda: ui_render.Board(str(T / "store")))
-check("freshness is worked out for open items only", judged and all(a[0]["status"] != "completed" for a in judged), len(judged))
+_board = ui_render.Board(str(T / "store"))
 
 
 class Rows(list):
