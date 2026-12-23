@@ -398,7 +398,7 @@ decided the Done chip's words (and every other word of the rows) for the other: 
             fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:600]}" if got is not None else ""), flush=True)
 
     drawn = []
-    def fake_draw(viewer, page=1):
+    def fake_draw(viewer, page=1, closed_rows=True):
         """What `_draw` does with the language: the Done chip's words are the request's, here and now."""
         drawn.append((viewer, _i18n.current()))
         return {"v": _rows.VERSION, "chip": _i18n.t("home.step_done"), "viewer": viewer}

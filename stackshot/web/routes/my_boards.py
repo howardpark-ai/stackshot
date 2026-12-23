@@ -263,7 +263,7 @@ async def root(request: Request) -> Response:
         return canvas_view(request, scope)
     ids = {n: i for i, n in (_door_members.board_ids_of(who) or ())}
     _rows.keep_board()
-    reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, fresh=_fresh(request)) if boards else None      # the boards of the scope, read at once; a board that fails is its own grey section
+    reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, fresh=_fresh(request), closed_rows=False) if boards else None      # the boards of the scope, read at once; a board that fails is its own grey section
     if request.query_params.get("part") == "counts":      # the cards an item's page asks for (ui/brief.py `_COUNTS_JS`), whichever board serves that page: this server is the one that can read them all
         return HTMLResponse(await run_in_threadpool(_counts, reads or []), headers=_HEADERS)
     drawn = await run_in_threadpool(page, boards, member=member, reads=reads, scope=scope)      # off the event loop: the server answers its other requests while the page is built
@@ -301,7 +301,7 @@ def _stream(request: Request, closed: bool) -> Response:
 
         async def drawn():
             _rows.keep_board()
-            reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, number) if boards else None
+            reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, number, closed_rows=closed) if boards else None
             return _live.version(await run_in_threadpool(page, boards, member=member, reads=reads, scope=scope, closed=closed))      # off the event loop, as for a page view
 
         v = await _push.shared(("landing", who, member, scope, closed, number, _i18n.current()), _live.LOOK_S, drawn)
