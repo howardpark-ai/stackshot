@@ -35,9 +35,10 @@ class ItemMixin:
     """The item page: Board's methods, moved here unchanged (render.py)."""
     def item(self, gid):
         """The item with board id `gid`, open, on hold or completed; KeyError when the store has none."""
-        r = next((r for r in self.rows if r["gid"] == str(gid)), None)
-        if r is None: raise KeyError(gid)
-        return r
+        kept = getattr(self, "_by_gid", None)
+        if kept is None or kept[0] is not self.rows:      # one index serves every lookup of the draw; reversed: of two rows with one id, the first
+            kept = self._by_gid = (self.rows, {r["gid"]: r for r in reversed(self.rows)})
+        return kept[1][str(gid)]
     def item_versions(self, r):
         """The item's json at every commit of the store's git that touched its file, oldest first, then the file on disk when
         it differs from the last commit (the server commits on a debounce, so the newest write may not be in git yet).

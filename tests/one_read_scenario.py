@@ -163,5 +163,66 @@ scoped_page("read-scoped")
 kept = scoped_seen(failing)
 check("a failed registry read is not kept for the pass", kept == {"read-scoped"}, kept)
 
+
+# what a draw looks up in the project record, in the rows and in the fleet view is built once, not once a row
+from stackshot.core import board_fields as _bfields
+from stackshot.projects import project_registry as _pr
+
+
+def project_record(name):
+    (T / "store/project-record.json").write_text(json.dumps({"projects": {f"prj_{i:08x}": {"name": f"{name}{i}", "page": f"projects/{name}{i}", "status": "active"} for i in range(5)}}))
+
+
+def counted(module, attr, f):
+    """(f's result, the arguments of each call of module.attr while it ran)."""
+    calls, real = [], getattr(module, attr)
+    setattr(module, attr, lambda *a, **k: (calls.append(a), real(*a, **k))[1])
+    try: return f(), calls
+    finally: setattr(module, attr, real)
+
+
+project_record("alpha")
+_b, built = counted(_pr, "by_page", draw)
+check("a draw builds the record's page pointers once, not once a row", len(built) == 1, len(built))
+_b, built = counted(_pr, "by_page", draw)
+check("a later draw of an unchanged record builds them no more", not built, len(built))
+project_record("beta")
+check("a record written again is read and indexed again", (_pr.resolve("projects/beta0") or {}).get("via") == "page", _pr.resolve("projects/beta0"))
+_b, asked_front = counted(_bfields, "get", lambda: _pr.apply({f"projects/beta{i}": {"title": "x"} for i in range(5)}, _pr.entries()))
+check("laying the record over the pages reads the board's front agent once", len(asked_front) == 1, len(asked_front))
+_board = ui_render.Board(str(T / "store"))
+
+
+class Rows(list):
+    passes = 0
+
+    def __iter__(self):
+        Rows.passes += 1
+        return super().__iter__()
+
+    def __reversed__(self):
+        Rows.passes += 1
+        return super().__reversed__()
+
+
+_board.rows = Rows(_board.rows)
+ids = [r["gid"] for r in list.__iter__(_board.rows)]
+found = [_board.item(g)["gid"] for g in ids]
+check("many lookups by id pass over the rows once", (found == ids, Rows.passes) == (True, 1), Rows.passes)
+
+
+class Sessions(dict):
+    listed = 0
+
+    def values(self):
+        Sessions.listed += 1
+        return super().values()
+
+
+_board.sess = Sessions(_board.sess)
+rows = [r for r in list.__iter__(_board.rows) if r["status"] != "completed"][:10]
+names = [_board.known_movers(r, _board.mod_of(r)) for r in rows]
+check("the fleet's session names are listed once for every row", Sessions.listed == 1 and all("late-joiner" in n for n in names), Sessions.listed)
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
