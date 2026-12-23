@@ -105,14 +105,14 @@ def _renames() -> dict[str, str]:
 
 def builders(project: str) -> list[str]:
     """The project's own builders (mandate says build, maintain, merge or engineer), the lead first; a renamed builder under the name it answers to now. Own is anchors.own_listed: a builder only another
-    page of the hub lists is another project's."""
+    page of the hub lists is another project's. A retired one is left out, a pane row of it that still reads as running or not."""
     ren = _renames()
     out: list[str] = []
     for c, _o, n in _handoff.handoff_ranked(project):
         cur = _anc.renamed_final(n, ren) or n
         if c < 2 and not any(cur.casefold() == o.casefold() for o in out):
             out.append(cur)
-    return _anc.own_listed(project, out)[0]
+    return [n for n in _anc.own_listed(project, out)[0] if not _sr.retired(n)]
 
 
 def _state(who: str, now: float, snap: Any) -> Any:
