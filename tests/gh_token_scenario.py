@@ -5,7 +5,7 @@ A `gh` signed in as a GitHub App hands out a token that lives one hour. Covers: 
 a few minutes only, so after the first token has stopped being accepted and `gh` hands out a second one the same client's next call succeeds; a new
 token leaves one log line that holds neither token; inside those minutes `gh` is not run again; a `gh` that fails when asked again leaves the held token
 in use; a 401 is sent once, for a read and for a write; the migration CLI does not hold its own copy; a token from token_file is read at each call and
-`gh` is never run.
+`gh` is never run; a `gh` on PATH with no login falls back to ~/.local/bin/gh; with no token at all nothing is sent to api.github.com.
 
     tests/run-suite gh_token        → exit 0 / 1"""
 import contextlib, io, json, os, pathlib, re, sys, threading, time
@@ -40,6 +40,7 @@ BIN = T / "bin"; BIN.mkdir()
 (BIN / "gh").write_text(f'#!/bin/sh\necho run >> "{T}/gh.runs"\n[ -f "{T}/gh.fails" ] && exit 1\ncat "{T}/gh.token"\n')
 (BIN / "gh").chmod(0o755)
 os.environ["PATH"] = f"{BIN}{os.pathsep}{os.environ['PATH']}"
+os.environ["HOME"] = str(T / "home")          # never the host's own ~/.local/bin/gh
 
 
 def hands_out(tok): (T / "gh.token").write_text(tok + "\n")
@@ -147,6 +148,40 @@ b = call(c)
 check("token_file: a rewritten file is read at the next call", (a, b) == (200, 200) and SENT[-1][2] == TWO, (a, b))
 LATER[0] += 3600
 check("token_file: gh is never run", call(c) == 200 and gh_runs() == runs, gh_runs() - runs)
+
+# ---- 5. a unit with no ~/.local/bin on its PATH: the gh found there has no login, the one in ~/.local/bin has
+ghsync._cfg.CFG["github"]["token_file"] = ""
+ghsync._TOKEN = ("", 0.0)
+(T / "gh.fails").write_text("")
+LOCAL = T / "home" / ".local" / "bin"; LOCAL.mkdir(parents=True)
+(LOCAL / "gh").write_text(f'#!/bin/sh\necho {TWO}\n'); (LOCAL / "gh").chmod(0o755)
+got = call(c)
+check("the gh on PATH has no login: the call is signed by ~/.local/bin/gh", got == 200 and SENT[-1][2] == TWO, (got, SENT[-1:]))
+
+# ---- 6. no token anywhere: nothing goes to GitHub unsigned
+(LOCAL / "gh").unlink()
+ghsync._TOKEN = ("", 0.0)
+UNSIGNED = []
+
+
+def no_network(req, timeout=0):
+    UNSIGNED.append((req.get_method(), req.full_url, req.get_header("Authorization")))
+    raise OSError("the scenario sends nothing to the real GitHub")
+
+
+real_open, ghsync._OPENER.open = ghsync._OPENER.open, no_network
+try:
+    c = ghsync.GitHub("o/r", ghsync.API_DEFAULT, pace=0, shared=True)
+    errs = []
+    for method in ("GET", "POST"):
+        try:
+            c.request(method, c.repo_path("/pulls/1"), {"title": "t"} if method == "POST" else None)
+        except ghsync.GitHubDown as e:
+            errs.append(str(e))
+finally:
+    ghsync._OPENER.open = real_open
+check("no token: neither a read nor a write is sent", not UNSIGNED, UNSIGNED)
+check("no token: the caller is told why", len(errs) == 2 and all("no GitHub token" in e for e in errs), errs)
 
 srv.shutdown()
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
