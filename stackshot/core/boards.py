@@ -411,42 +411,58 @@ def _stored_roles(agents: object) -> dict[str, dict[str, str]]:
 PROJECTS_FILE = "projects-own.json"   # projects/projects.py sync(): this board's own published entries, none merged in (the same reason as ROLES_FILE)
 
 
-def other_projects(now: float | None = None) -> list[dict]:
+def other_projects(now: float | None = None, unread: list[tuple[str, str]] | None = None) -> list[dict]:
     """The project entries ({id, key, ...} as `projects.json` holds them) read from the `projects-own.json` of each other board of `listing()`, then the one `[board_create] main_state` names,
     in that order (the caller lets an earlier entry win a key). Only the `projects` map is read. A board with no state folder, no file, one last modified over `ROLES_MAX_AGE` seconds ago
     (a retired board's), one that is not JSON or holds no `projects` object adds nothing (a line to stderr names the malformed ones), and an entry with no string `id` and `key` is left out:
-    this never raises, and one broken board never stops the others."""
+    this never raises, and one broken board never stops the others.
+    Each board whose projects could not be read (a broken board folder; a `main_state` folder that is not there; a file that is malformed, over that age, or missing where the board has a page
+    registry to publish) is added to `unread` as (board name, why) when that list is given: a caller that says a project does not exist has to know."""
     out: list[dict] = []
     try:
-        boards = listing()[0]
-    except OSError:
+        boards, skipped = listing()
+    except OSError as e:
+        if unread is not None:
+            unread.append(("(all)", str(e)[:160]))
         return out
     now = time.time() if now is None else now
     extra = main_state_board()
+    if unread is not None:
+        unread.extend(skipped)
+        if extra is None:
+            raw, own = _cfg.get("board_create", "main_state"), main_board().state
+            if isinstance(raw, str) and raw.strip() and not (own is not None and os.path.realpath(os.path.expanduser(raw.strip())) == os.path.realpath(own)):
+                unread.append(("main", "the [board_create] main_state folder is not there"))
     others = [x for x in boards if not x.main] + ([extra] if extra else [])
     if not others:
         return out
     for b in others:
-        out.extend(_read_projects_own(b, now))
+        out.extend(_read_projects_own(b, now, unread))
     return out
 
 
-def _read_projects_own(b: Board, now: float) -> list[dict]:
+def _read_projects_own(b: Board, now: float, unread: list[tuple[str, str]] | None = None) -> list[dict]:
+    def no(why: str) -> list[dict]:
+        if unread is not None:
+            unread.append((b.name, f"{PROJECTS_FILE}: {why}"[:160]))
+        return []
     if b.state is None:
         return []
     f = b.state / PROJECTS_FILE
     try:
         if now - f.stat().st_mtime > ROLES_MAX_AGE:
-            return []
-    except OSError:
-        return []
+            return no(f"over {ROLES_MAX_AGE} s old")
+    except FileNotFoundError:      # a board with no page registry publishes nothing (projects.sync)
+        return [] if b.store is not None and not (b.store / "projects.json").exists() else no("missing")
+    except OSError as e:
+        return no(e.strerror or type(e).__name__)
     try:
         got = json.loads(f.read_text(encoding="utf-8"))["projects"]
         if not isinstance(got, dict):
             raise TypeError("projects is not an object")
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         print(f"projects-own.json of board {b.name}: skipped ({e!r})", file=sys.stderr, flush=True)
-        return []
+        return no(type(e).__name__)
     return [e for e in got.values() if isinstance(e, dict) and isinstance(e.get("id"), str) and isinstance(e.get("key"), str)]
 
 
