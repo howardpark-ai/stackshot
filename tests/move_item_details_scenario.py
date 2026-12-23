@@ -208,7 +208,7 @@ Two throwaway boards (each its own config, store, state and counter) in one scra
     def counts_label(out): m = re.search(r"^counts \(([^)]*)\)", out, re.M); return m.group(1) if m else ""
     def table(out): return dict(re.findall(r"^  (alpha#s\d+) -> (beta#s\d+)$", out, re.M))
 
-    put(1, "projects/proj")
+    put(1, "projects/proj", canvas=7)
     put(2, "projects/proj/sub")
     put(3, "projects/proj", after=["s2"])
     put(4, "projects/proj", status="completed", ago=3 * DAY, outcome="done", reason="done", outcome_text="- shipped")
@@ -256,6 +256,9 @@ Two throwaway boards (each its own config, store, state and counter) in one scra
     check("apply: the counts line says they are the counts after the move", counts_label(app) == "after the move", counts_label(app))
     tab = table(app)
     check("apply: the table names each old number and the copy that carries it", len(tab) == 6 and all(rd(B, int(new.split("#s")[1]))["metadata"]["moved_from"]["gid"] == old.split("#")[1] for old, new in tab.items()), tab)
+    moved1 = rd(B, int(tab["alpha#s1"].split("#s")[1]))["metadata"]
+    check("apply: a canvas number is the old board's: the stub keeps it, the copy carries none and its history says so",
+          rd(A, 1)["metadata"].get("canvas") == 7 and "canvas" not in moved1 and "canvas 7 stays on board alpha" in moved1["stall"]["log"][-1]["text"], (rd(A, 1)["metadata"], moved1))
     check("apply: the dry run's table was the apply's", table(dry) == tab, (table(dry), tab))
     check("apply: the waits name the new numbers", rd(B, int(tab["alpha#s3"].split("#s")[1]))["metadata"]["after"] == [tab["alpha#s2"].split("#")[1]] and rd(B, int(tab["alpha#s7"].split("#s")[1]))["metadata"]["after"] == [tab["alpha#s6"].split("#")[1]], tab)
     check("apply: the sub-page keeps its page key on the target", rd(B, int(tab["alpha#s2"].split("#s")[1]))["metadata"]["project"] == "projects/proj/sub")

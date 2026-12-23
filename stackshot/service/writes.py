@@ -35,6 +35,7 @@ from stackshot.core import xlock as _xlock
 from stackshot.core.instance import NAME
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
+from stackshot.model import canvas_field as _cfield
 from stackshot.model import activity as _activity
 from stackshot.model import draft as _draft
 from stackshot.model import item_project as _ip
@@ -304,6 +305,8 @@ def _settle_stored(gid: str, item: dict[str, Any], before: dict[str, Any] | None
     elif ctx.settle == SETTLE_NAMED:
         steps.owner_steps(item, before, writer, author)      # an update that names the mover leaves the mover as written, but his step still follows the stored fields (a step= with a named mover in one call must leave a step of his for his note to tick); only a write that merely files or confirms (QUIET) leaves the checklist alone
     _settle_members(gid, item, before, written)      # once the checklist is final: whose each bare step is, on a board of several members
+    if isinstance(item.get("metadata"), dict):
+        _cfield.settle(item["metadata"], None if before is None else before.get("metadata") or {})      # whether the kept canvas is still this question's: every save, the server's own included
     _draft.settle(item, before)      # …and whether this write closed the last step of his the draft could serve: every save, the server's own included
 
 

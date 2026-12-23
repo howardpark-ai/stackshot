@@ -3,6 +3,7 @@
 An item can carry `metadata.canvas`: the number of one canvas of its own board. The ask then holds no link to it: the item page, the home row, the brief and the panel draw the canvas on one line of
 their own right under the question, as "Canvas <n> · <title>" in the reader's language, the title read from the canvas record (ui/render_state.py `canvas_line`), never from the ask and never translated.
 `canvas=0`, "none", "clear" or "-" clears the field on an update (so does `clear_canvas=true`).
+Nothing else drops it: an answer, a taken-down ask and a close keep it, so the item keeps a link to its canvas.
 
 The save check refuses a link to a canvas written as text inside the ask, an option or a step (`link_faults`): the number goes in this field.
 """
@@ -12,6 +13,9 @@ import re
 from typing import Any
 
 KEY = "canvas"
+PAST = "canvas_past"      # metadata: True once the question the canvas was written for is gone; the canvas is then the item's record, never the page of a later question
+PAST_OF = "canvas_past_of"   # metadata, beside PAST: the question (ask, options) that was taken off; that same question put back makes the canvas its page again
+WRITTEN = "canvas_set"    # metadata, for one save: this write passed `canvas`, the same number too (`settle` takes it off)
 NONE = ("none", "clear", "-", "0")
 FORM = "canvas=<number of a canvas of this board>, for example canvas=12 (clear_canvas=true removes it)"
 
@@ -45,6 +49,47 @@ def of(meta: dict[str, Any] | None) -> int | None:
     """The canvas number the item holds, None when it holds none (a damaged value reads as none)."""
     v = (meta or {}).get(KEY)
     return v if isinstance(v, int) and not isinstance(v, bool) and v >= 1 else None
+
+
+def past(meta: dict[str, Any] | None) -> int | None:
+    """The canvas number when it is an earlier question's (PAST), else None."""
+    return of(meta) if (meta or {}).get(PAST) else None
+
+
+def current(meta: dict[str, Any] | None) -> int | None:
+    """The canvas number that serves the item as it stands: None when it holds none, and when the one it holds is an earlier question's."""
+    return None if (meta or {}).get(PAST) else of(meta)
+
+
+def decides(meta: dict[str, Any]) -> bool:
+    needs = meta.get("needs")
+    return "decision" in [str(x).strip().lower() for x in (needs if isinstance(needs, list) else [needs])]
+
+
+def superseded(meta: dict[str, Any] | None) -> int | None:
+    """The canvas number that must not serve as the page of the question the item asks now: the earlier question's, while a newer decision is asked; None otherwise, so an answered item's canvas is drawn as its own, the chosen option marked."""
+    return past(meta) if meta and decides(meta) else None
+
+
+def _question(meta: dict[str, Any]) -> list[Any]:
+    return [meta.get("ask"), meta.get("options")]
+
+
+def settle(meta: dict[str, Any], before: dict[str, Any] | None) -> None:
+    """Keep PAST true to the change from `before` to `meta`, on every save: a write that names a canvas makes it the standing one; taking the ask or the decision off makes a kept canvas the earlier question's, until the same question is asked again."""
+    written = meta.pop(WRITTEN, False)
+    if of(meta) is None or (before is not None and (written or of(before) != of(meta))):
+        meta.pop(PAST, None)
+        meta.pop(PAST_OF, None)
+    elif before is None:
+        return
+    elif meta.get(PAST):
+        if decides(meta) and meta.get(PAST_OF) == _question(meta):
+            meta.pop(PAST)
+            meta.pop(PAST_OF)
+    elif (before.get("ask") and not meta.get("ask")) or (decides(before) and not decides(meta)):
+        meta[PAST] = True
+        meta[PAST_OF] = _question(before)
 
 
 def first_link(text: Any) -> tuple[str, int] | None:

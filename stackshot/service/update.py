@@ -34,6 +34,7 @@ from stackshot.core import members as _members
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.fleet.sessions_registry import _role_name, _session_label
 from stackshot.github import ghsync as _gh
+from stackshot.model import canvas_field as _cf
 from stackshot.model import activity as _activity
 from stackshot.model import brief_text as _brief_text
 from stackshot.model import decision_gates as _dg
@@ -550,8 +551,8 @@ def update_unlocked(
         fc.add(f"Refused: reopening {gid} needs a new next: the step that comes now")
     if draft_set and (status or item.get("status")) == "completed":
         fc.add("Refused: a completed item keeps no draft (a close drops it); draft goes with an open item")
-    if (links_set or canvas_set) and (status or item.get("status")) == "completed":
-        fc.add("Refused: a completed item keeps no links or canvas (a close drops them); they go with an open item")
+    if links_set and (status or item.get("status")) == "completed":
+        fc.add("Refused: a completed item keeps no links (a close drops them); they go with an open item")
     if head_set and (status or item.get("status")) == "completed":
         fc.add("Refused: a completed item keeps no draft_head (a close drops it); draft_head goes with an open item")
     if draft_set:      # a draft the write changes holds no link line: the link goes in links (draft_links.py); a draft sent as stored is not judged
@@ -1015,7 +1016,7 @@ def update_unlocked(
         for k in ("outcome", "outcome_text", "reason", "superseded_by", _model.OUTCOME_SERVER_KEY):
             meta.pop(k, None)
     if clear_ask:
-        meta.pop("ask", None); meta.pop("links", None); meta.pop("canvas", None)      # the reference links and the canvas stood beside that ask: they go with it
+        meta.pop("ask", None); meta.pop("links", None)      # the reference links stood beside that ask: they go with it (the canvas is the item's and stays)
     if clear_needs and not needs_set and not agent.strip():
         meta.pop("needs", None)
     if clear_due and not due:     # a postponement with no new date (an item with a due date had no way off)
@@ -1055,8 +1056,11 @@ def update_unlocked(
     if canvas_set is not None:                                                 # the canvas: a filing edit like the draft; it is not one of the question's own fields (ask_leaves.fields_changed), so setting it alone keeps the ask on his move
         if canvas_set:
             meta["canvas"] = canvas_set
+            meta.pop(_cf.PAST, None)              # named by this write: this question's, so the checks below read it
+            meta[_cf.WRITTEN] = True
         else:
             meta.pop("canvas", None)
+            meta.pop(_cf.PAST, None)
     if (needs_set or agent.strip()) and "mover" not in model_set and "mover" not in model_drop and _old_holder_goes(meta):    # a hand-off by needs moves the item: a stored mover that is not among the sessions now named is the old holder, so it goes
         meta.pop("mover", None)
     needs_replaced: list[str] = []      # the session this write put into `needs` in place of the mover it came from: it hears the hand-off notice, not a second "now needs you"

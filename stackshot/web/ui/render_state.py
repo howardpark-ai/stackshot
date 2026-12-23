@@ -393,24 +393,25 @@ def ref_links(r):
     drawn (the home row, the item page, the brief) calls this and nothing else, so the links sit in one place in one style and never inside the draft. Each chip is an outside link (a new tab); label and url are escaped."""
     if r.get("status") == "completed" or needs_kind(r) != "call": return ""
     ls = _reflinks.of(r.get("metadata"))
-    own = _cfield.of(r.get("metadata"))
+    own = _cfield.current(r.get("metadata"))
     if own: ls = [x for x in ls if (_cfield.first_link(x["url"]) or ("", 0))[1] != own]      # a link to the item's own canvas is the canvas line (canvas_line) already: drawn once
     if not ls: return ""
     return ' <span class="reflinks">' + "".join(f'<a class="reflink" href="{esc(x["url"])}" target="_blank" rel="noopener">{esc(x["label"])} ↗</a>' for x in ls) + "</span>"
-def canvas_line(r):
-    """The canvas of an open decision (metadata.canvas, model/canvas_field.py) as the one line drawn right under its question: "Canvas <n> · <title>" in the reader's language, a link to the canvas. The words come from the catalog and
-    the title from the canvas record, never from the ask and never from the translator, so the line is the same on every page that draws the ask (the home row, the panel, the item page, the brief). "" when the item holds no canvas,
-    is no open decision, or the board has no record of that canvas (nothing to open). Escaped."""
-    if r.get("status") == "completed" or needs_kind(r) != "call": return ""
+def canvas_line(r, record=False):
+    """The item's canvas (metadata.canvas, model/canvas_field.py) as one line, under its question while it asks and on its page and brief afterwards: "Canvas <n> · <title>" in the reader's language, a link to the canvas. The words come from the catalog and
+    the title from the canvas record, never from the ask and never from the translator, so the line is the same on every page that draws the ask (the home row, the panel, the item page, the brief). "" when the item holds no canvas
+    or the board has no record of that canvas (nothing to open). An earlier question's canvas (model/canvas_field.py PAST) is drawn only where `record` asks for the item's own record, and says which it is: never beside a question. Escaped."""
     n = _cfield.of(r.get("metadata"))
-    if not n: return ""
+    old = bool(_cfield.past(r.get("metadata")))
+    if not n or (old and not record): return ""
     from stackshot.service import canvas as _canvas_store
     from stackshot.web.ui import canvas as _ui_canvas      # at the call: that module reads the store and the sign-in
     try: rec = _canvas_store.read(n)
     except Exception: rec = None      # noqa: BLE001  (a record that cannot be read: nothing to open, the page is drawn without the line)
     if rec is None: return ""
     title = " ".join(str(rec.get("title") or "").split())
-    label = _t("item.canvas", n=n, title=title) if title else _t("canvas.name", n=n)
+    if old: label = _t("item.canvas_past", n=n, title=title) if title else _t("item.canvas_past_untitled", n=n)
+    else: label = _t("item.canvas", n=n, title=title) if title else _t("canvas.name", n=n)
     return f'<span class="askcanvas"><a class="askcanvas-link" href="{esc(_ui_canvas.link(n))}">{esc(label)}</a></span>'
 def draft_head_html(r):
     """The header facts of an item's draft (metadata.draft_head, model/draft_head.py) as one small list above the draft's box: From, To, Cc, Subject, Attachments, in that order, each only when set; "" with none. It holds no <code> and
@@ -425,7 +426,7 @@ def mockup_link(r, shown=""):
     """The "Mockup ↗" link drawn beside an open decision's question (an outside link: a new tab), "" when the item names no mockup, or when `shown`, the question text
     the page draws, already carries that link (the refusal tells a session to put [mockup](url) in the ask, so the chip would sit beside the same link), or when a typed reference link
     (ref_links) already is that mockup: one chip for one link."""
-    if _cfield.of(r.get("metadata")): return ""      # the canvas has its own line under the question (canvas_line): no second chip for it
+    if _cfield.current(r.get("metadata")): return ""      # the canvas has its own line under the question (canvas_line): no second chip for it
     u = mockup_url(r)
     if u and u in shown: return ""
     if u and any(x["url"] == u for x in _reflinks.of(r.get("metadata"))): return ""
