@@ -302,19 +302,19 @@ check("132 a removal that also writes next is still refused", not ok and "sit hi
 # ---- 9d. a message that only mentions items names nobody; one that hands them over names the agent
 for i in (140, 141, 142, 143):
     item(i, needs=[BBUILD])
-said = send(GBUILD, "For a140, the step that lists misfiled projects: I read the open items. Please cover the closed ones.\n"
+said = send(NOTES, "For a140, the step that lists misfiled projects: I read the open items. Please cover the closed ones.\n"
                     "Moves over:\n- a141 (open a folder from a link). I judged it by its title only.\n"
                     "Stays:\n- the rest (a142, a143).\n- a140, which was moved here on purpose.\nTell me if a142 shows the same fault.")
 check("140 a message that only mentions items changes nobody's needs and says nothing about them", said == "" and all(needs(i) == [BBUILD] for i in (140, 141, 142, 143)), (said, [needs(i) for i in (140, 141, 142, 143)]))
 for i, text in ((144, "{g}: the design is done, build the export"), (145, "Two things.\n- {g} (export): build it"), (146, "The draft is ready, {g} is yours now."),
                 (147, "please take {g}"), (148, "Done on my side. Take over {g} from here."), (149, "**{g}**: build it")):
     item(i, needs=[BBUILD])
-    said = send(GBUILD, text.format(g=f"a{i}"))
-    check(f"{i} a hand-off names the agent: {text!r}", f"(named {GBUILD} in a{i}'s needs" in said and needs(i) == [BBUILD, GBUILD], (said, needs(i)))
+    said = send(NOTES, text.format(g=f"a{i}"))
+    check(f"{i} a hand-off names the agent: {text!r}", f"(named {NOTES} in a{i}'s needs" in said and needs(i) == [BBUILD, NOTES], (said, needs(i)))
 for i in (150, 151, 152):
     item(i, needs=[BBUILD])
-send(GBUILD, "a150, a151 and a152: build them")
-check("150 a list that opens a line hands over every item in it", all(needs(i) == [BBUILD, GBUILD] for i in (150, 151, 152)), [needs(i) for i in (150, 151, 152)])
+send(NOTES, "a150, a151 and a152: build them")
+check("150 a list that opens a line hands over every item in it", all(needs(i) == [BBUILD, NOTES] for i in (150, 151, 152)), [needs(i) for i in (150, 151, 152)])
 
 # ---- 10. the tool text and the notes say it
 check("90 the message tool's text says the naming can be declined for a second mover and what to do then", "second mover" in _wt_message._message_desc() and "update(mover=<agent>)" in _wt_message._message_desc(), _wt_message._message_desc()[:300])
