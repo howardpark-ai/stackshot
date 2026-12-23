@@ -642,6 +642,17 @@ not covered; another session's write is not covered by a front agent's vouch; a 
             r = c.post("/client/said-vouch", content="not json", headers={"Authorization": "Bearer " + SALA, "Content-Type": "application/json"})
             check("http: a body that is not JSON is 400", r.status_code == 400, r.text[:200])
 
+        # ---- a server restart: an accepted vouch is still there (sala never sends an accepted one again)
+        import importlib
+        def restart(): importlib.reload(vouches)        # the module's state starts over, as in a new server process
+        vouches.reset()
+        t6 = time.time() - 3 * 86400
+        st, o6 = call(SALA_M, ts=t6); before = said_for("front-a")
+        restart()
+        after = said_for("front-a")
+        check("after a restart an accepted vouch still covers the quote, under the same id and clock", st == 200 and checked(after) and after[0]["msg"] == before[0]["msg"] and after[0]["ts"] == before[0]["ts"], (before, after))
+        check("…so a message spent before the restart stays spent", checked(after) and renew(before, after) != "ok" and "pushed out" in renew(before, after), (before, after))
+
         # ---- the transcript path is unchanged
         SESS = "00000000-0000-4000-8000-000000000001"
         row_ = {"type": "user", "uuid": "00000000-0000-4000-8000-000000000011", "parentUuid": None, "origin": {"kind": "human"}, "message": {"role": "user", "content": "please park the second item until the 25th"}, "timestamp": "2026-11-01T01:01:00Z"}
