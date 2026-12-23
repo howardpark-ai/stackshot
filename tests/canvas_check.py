@@ -6,6 +6,7 @@ network beyond this machine), and a second server on another port, which is anot
   - an open tab of the current page shows the reload bar once a poll finds a newer revision (never before, and never by reloading itself), the bar's button reloads to the newer page, and the bar is
     readable at 390 px and in the board's chosen theme and the device's;
   - a canvas's link to the Drive opener (/drive) opens it in the whole window, query and fragment kept, and the page offers the folder and Drive on Windows and goes to Drive elsewhere, at 390 px;
+  - the same link tapped in a canvas or in an item's text, drawn inside a frame (as a page that frames the board draws them), opens the opener in the whole window: the opener refuses to be framed;
   - the page, in the frame and opened as a tab of its own, has an opaque origin: no cookie, no storage, no reach into the shell, and no request to the board (fetch, XHR, beacon, socket, image, form,
     popup), so the item it aims at is unchanged;
   - the frame cannot send itself or the shell's window to another origin: the other server gets nothing;
@@ -83,6 +84,9 @@ now = time.time()
 def git(*a): subprocess.run(["git", "-C", str(T / "store"), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
 
 
+LINKED = f"{BOARD}/drive?id=abc123&u=reader%40example.com#p={quote('C:' + chr(92) + 'Users' + chr(92) + 'demo', safe='')}"
+(T / "store/a/2.json").write_text(json.dumps({"id": "2", "subject": "[home] folder item", "description": f"- the files are in [the folder]({LINKED})", "status": "open", "updated": now - 3600,
+                                              "state_updated": now - 3600, "confirmed": now - 3600, "metadata": {"owner": OWNER, "project": "projects/alpha", "next": "the next step"}}))
 git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
 
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
@@ -162,7 +166,14 @@ GOT = []      # (method, path with its query, the request carried the sign-in co
 APP = server.mcp.http_app()
 
 
+FRAMING = b'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>framing</title><body style="margin:0"><iframe id="view" style="border:0;width:100%;height:760px"></iframe><script>view.src=location.hash.slice(1)</script>'
+
+
 async def logged(scope, receive, send):
+    if scope["type"] == "http" and scope["path"] == "/framing":      # a page of the board's own origin that draws a board page in a frame
+        await send({"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"text/html; charset=utf-8")]})
+        await send({"type": "http.response.body", "body": FRAMING})
+        return
     if scope["type"] in ("http", "websocket"):
         cookie = dict(scope.get("headers") or []).get(b"cookie", b"")
         q = scope.get("query_string", b"").decode()
@@ -432,6 +443,26 @@ def run(br):
     check("opener elsewhere with no file id: says there is nothing to open", p5.is_visible("#none") and not p5.is_visible("#local"), p5.inner_text("body"))
     shot(p5, "07-drive-nothing")
     c5.close()
+
+    # ---- 6f. the same link inside a framed view: the opener refuses to be framed, so it must take the whole window
+    c6, p6 = device(True)
+
+    def framed(path):
+        p6.goto("about:blank"); p6.goto(BOARD + "/framing#" + path)
+        return p6.query_selector("#view").content_frame()
+
+    def landed(url):
+        try: p6.wait_for_url(url, timeout=8000); p6.wait_for_selector("#local", state="visible", timeout=8000)
+        except Exception: pass      # the check below says where the window and the frame stayed
+        return p6.url == url and p6.is_visible("#local"), (p6.url, [f.url for f in p6.frames])
+
+    view = framed("/canvas/5"); view.wait_for_selector("iframe")
+    stored = view.query_selector("iframe").content_frame(); stored.wait_for_selector("#file"); stored.click("#file")
+    check("drive link in a framed canvas: the opener takes the whole window", *landed(BOARD + OPENER))
+    view = framed("/items/a2"); view.click('a[href*="/drive?"]')
+    check("drive link in a framed item's text: the opener takes the whole window", *landed(LINKED))
+    shot(p6, "08-drive-from-a-frame")
+    c6.close()
 
     # ---- 7. signed out
     out = br.new_context(viewport={"width": 390, "height": 800}, ignore_https_errors=True)
