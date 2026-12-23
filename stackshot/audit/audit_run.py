@@ -1755,7 +1755,10 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
         if not ok:
             ok, said = _send(env, builder, text)
         sent.append({"to": builder, "lines": len(tripped) + len(trips), "delivered": bool(ok), "said": _clip(said, 120), "kind": "threshold", "checks": sorted(tripped)})
-    summary = (f"[stackshot] Board audit {label} (script): {n_open} open items · {len({f['id'] for f in findings})} flagged ({len(findings)} findings) · "
+    from stackshot.core import boards as _boards  # noqa: PLC0415
+    from stackshot.projects import project_registry as _prreg  # noqa: PLC0415
+    board = _prreg.own_board_name()      # its web name: one board's summary is not to be read as another's (several boards send one)
+    summary = (f"[stackshot] Board audit {label} (script) · board {_boards.address_of(board) or board}: {n_open} open items · {len({f['id'] for f in findings})} flagged ({len(findings)} findings) · "
                + (" · ".join(f"{c} {n}" for c, n in sorted(by_cat.items(), key=lambda kv: -kv[1])) or "no findings") + f" · {calls['made'] + pr['called']} model call(s) of {cap}" +(f" · stopped at the {_cfg.audit_max_minutes()}-minute limit" if calls.get("timed_out") else "") + orphan_text(orph) + proof_text(pw) + folded_text(fo_found) + pages_text(pg) + pattern_text(pr) + (f" · unmoved: {', '.join(s['id'] for s in stuck)}" if stuck else "") + (f" · {len(repeats)} unchanged since sent, not sent again" if repeats else "") + (f" · {len(rechecked)} dropped at send time, the item already holds what they ask" if rechecked else "")
                + (f" · page agent lines {len(pa['findings'])}" if pa["checked"] else f" · page agent lines not checked ({pa['note']})")
                + ("" if rg.get("silent") else f" · registry problems {len(rg['findings'])}" if rg["checked"] else f" · registry not checked ({rg['note']})"))
