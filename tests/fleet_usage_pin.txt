@@ -10,11 +10,13 @@ runs on every box.
                                 the token writes no job (`post job`). --jobs-only makes a token the server
                                 accepts for `post job` and `get jobs` and nothing else (a second token, under its own name, beside the machine's). A re-mint keeps neither
                                 --member nor --operations, and a jobs-only name is re-minted only with --jobs-only (`revoke`, then `mint`, to change that).
+                                Nor does --jobs-only replace an ordinary token: `revoke` it first, or pick another name. A name does not start with `-`.
   client.py revoke <machine>    forget that machine's token, and its record in the server's client state (as `forget` does)
   client.py forget <machine>    delete that machine's record from the server's client state (<state>/clients/state.json) and nothing else:
                                 a retired box's stale record, whose old puller version would keep it in the provisioning notice. <machine> is the
                                 record's key (the hostname the box registered under). Safe to repeat: no record is not an error.
-  client.py list                which machines hold a token (names and dates, nothing secret)
+  client.py list                which machines hold a token (names and dates, nothing secret), a jobs-only one marked `jobs-only`
+                                -h or --help after mint, revoke or forget prints that verb's usage and writes nothing (`revoke -- <machine>` takes a name that starts with `-`).
   client.py keys list|approve <fingerprint>|revoke <fingerprint>
                                 on the server box: the public keys callers registered for themselves (`POST /keys/enroll`, docs/client-contract.md,
                                 *A caller's own key*). list: each key's state (pending | approved), its first 16 fingerprint characters, sender,
