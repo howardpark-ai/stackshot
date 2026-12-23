@@ -63,6 +63,12 @@ def _itemopen_open_items(project: str) -> list[tuple[str, str]]:
     return out
 
 
+def _itemopen_keepers(key: str, reader: str) -> tuple[list[str], str]:
+    """(front agents, lead) that keep a script's item on `key`: its front agents (item_read._front_keepers, under `reader`'s name), else its lead, as job_alert files it; ([], "") with neither. The lead is "" where there is a front agent."""
+    front = _item_read._front_keepers(key, reader)
+    return front, "" if front else _anc.background_lead(key)
+
+
 def _itemopen_lines(raw: Any) -> tuple[list[str], str]:
     """The description a script wrote -> (its lines without their markers, "") or ([], why it is refused). A list of lines or one text of lines; a line is refused, never clipped, when it reads
     longer than [description] line_max as a bullet, and a text with more lines than [description] max_lines less the attribution line is refused (as the create tool refuses prose and a long list)."""
@@ -136,8 +142,7 @@ def _itemopen_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
     key = rec["key"]
     back = sorted(str(x) for x in ((_anc.registry().get(key) or {}).get("back_agents") or {}))
     loose = not back and _anc.front_only(key)      # a front-only project has no background agent on its own page to hold the item: the script's named mover is not checked, the item goes to the agent that keeps it
-    front = _item_read._front_keepers(key, "item_open")
-    lead = "" if front else _anc.background_lead(key)      # a project that lists no front agent: its lead keeps the item, as job_alert files it
+    front, lead = _itemopen_keepers(key, "item_open")
     fallback = loose and not lead      # the front-only fallback (as job_gap.py does) is for a project with no lead: a lead found on a hub or sibling page takes the item in the lead branch
     if not mover:      # the caller keeps no session name of its own that could go stale: the page's background agents, the builder first
         ranked = [n for _c, _i, n in _anc.background_ranked(key) if n in back]

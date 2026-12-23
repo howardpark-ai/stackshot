@@ -83,17 +83,17 @@ def _itemsync_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
     `… <marker> refresh --line "<fact>" [--line ...] [--sender L]` and `… <marker> close [--reason "<why>"] [--sender L]`: a script keeps ONE board item in step with a condition it checks.
     body: action (open | refresh | close), marker (`<kind>:<what>`, the item's mark: item-open's form), sender (the script's own label, one word; default client.py), and for open project (an id, a page key or a bare slug),
     subject (the action and its object, no tag: the server adds none), description (the bullets: a list of lines or one text of lines, as item-open takes them), mover (the person the instance names: nobody
-    else), then (an agent the project's page lists, front or background: it takes the item after his step) and step (one line, what he does; his name is put before it, and one the caller wrote is not doubled); for refresh the description; for close an optional
+    else), then (an agent the project's page lists, front or background, or the lead that keeps the item: it takes the item after his step) and step (one line, what he does; his name is put before it, and one the caller wrote is not doubled); for refresh the description; for close an optional
     reason (one line, cut to [close] reason_max; default says the script saw the condition gone). Any other key is refused.
     open: the item is filed through create_item (service/create.py), the create tool's own code, so the create tool's subject and next gates, the project page and the GitHub mirror all apply and a refusal is the tool's text (400); the description's line count and line length are item-open's own pre-checks; the caller picks no
-    field the route does not take (no needs, ask, priority or date). The mover is the person, the item's `then` the agent, its creator the project's front agent (its -main first), its only step his; the state is your-step, as the terminal prompt's row.
+    field the route does not take (no needs, ask, priority or date). The mover is the person, the item's `then` the agent, its creator the project's front agent (its -main first; else the configured one front; else its lead, as item-open: _itemopen_keepers), its only step his; the state is your-step, as the terminal prompt's row.
     Marked metadata.item_sync = <marker>. While an item with the marker is open (the marker is global: refresh and close carry no project), a repeat open rewrites that item's description as refresh does and may set the sent step (_itemsync_step_write). The step the route last sent (metadata.item_sync_sent) is never asked again, also after a session replaced, reworded or withdrew it or a wait dropped it: only a different step is. Nor is the step he marked done last, nor anything for none, clear or -, while the item reads as waiting, or while a decision ask to him is pending. While an open line of his that is not the route's own (metadata.item_sync_step) stands, the route sets nothing, unless one of his open lines reads as the sent step: then the item is made to ask that line if it asks him nothing, and a session's current step is not written over. A step not set for one of those reasons is not recorded, so a later open with it sets it once the reason is gone. The route drops no open line but its own. Setting a step makes the person the mover (a stored `then` stays; with none stored an agent that moved the item becomes it, the project's builder in a front agent's place when one does the work); a repeat's mover and then are checked and never written themselves. An item filed before these records is read from its first step (_itemsync_record). Description and step go in one write, so a refused step leaves the item as it was; an open on another project than the
     open item's is a 400. A first open refuses a step of none, clear or -. After the item is closed an open files a new one. A project holds at most 10 open items of this route (a repeat never counts). The row owes no page and tells no session, as every script route's.
     refresh: rewrites the description of the marker's open item (the caller's bullets, then who opened it) and nothing else: not his step, not the mover, not the subject; no open item is a 200 that does nothing. A script's write is not judged by the Goal-first rule a session's
     description is (the board's way with script rows): the checks are item-open's (the line count and the length of a line), so the first bullet need not state a goal.
     close: the update tool's close of the marker's open item, outcome done, a reason within [close] reason_max, the end state in outcome_text, the description unchanged; his open steps are ticked by it and the history says the script saw the condition gone. While another writer's step is
     open on the item (an agent's follow-up) nothing is closed or ticked: the item is left open and the answer says so (action left-open). No open item is a 200 that does nothing.
-    404 no such project, 409 no front agent is listed (the board's roster, else the page) to file under, 503 the project record cannot be read. -> (status, {item, marker, action: opened | refreshed | closed | left-open | none, project, mover, then, owner, repeat}); a `none` answer carries no item, and a left-open one a `note`."""
+    404 no such project, 409 no front agent is listed (the board's roster, else the page), no configured one front and no background agent to lead, so nobody to keep the item, 503 the project record cannot be read. -> (status, {item, marker, action: opened | refreshed | closed | left-open | none, project, mover, then, owner, repeat}); a `none` answer carries no item, and a left-open one a `note`."""
     extra_keys = sorted(k for k in body if k not in _ITEMSYNC_KEYS)
     if extra_keys:
         return 400, {"error": f"not taken: {', '.join(str(k) for k in extra_keys)}; item-sync takes {', '.join(_ITEMSYNC_KEYS)} and nothing else"}
@@ -182,18 +182,19 @@ def _itemsync_plan(texts: dict[str, str]) -> tuple[dict[str, Any], tuple[int, di
     rec = recs[0]
     key = rec["key"]
     _hub, _nm, back, _front, _keeper = _item_read._hub_sessions(key)
-    front = _item_read._front_agents(key, "item_sync")
-    if not front:
-        return {}, (409, {"error": f"no front agent is listed for {key} in {_item_read.FRONT_SRC_OR_PAGE}, so there is nobody to keep the item; " + _item_read.FRONT_FIX})
-    if then not in front and then not in back:
-        return {}, (400, {"error": f"then {then!r} is not an agent listed on {key}'s page (its agents map): " + ", ".join(sorted({*front, *back}))})
+    front, lead = _item_open._itemopen_keepers(key, "item_sync")
+    if not front and not lead:
+        return {}, (409, {"error": f"no front agent is listed for {key} in {_item_read.FRONT_SRC_OR_PAGE}, and its page lists no background agent (or its hub's) to keep the item, so there is nobody to keep it; " + _item_read.FRONT_FIX})
+    agents = {*front, *back, *([lead] if lead else [])}      # a lead found on a sibling page is on none of this page's lists
+    if then not in agents:
+        return {}, (400, {"error": f"then {then!r} is not an agent listed on {key}'s page (its agents map): " + ", ".join(sorted(agents))})
     prefixes = [p.strip() for p in _title_label.prefixes() if p.strip()]
     subject = _svcstore._shown_ids(subject)
     while (hit := next((b for b in prefixes if subject.startswith(b) and (len(subject) == len(b) or subject[len(b)].isspace() or any(subject[len(b):].startswith(o) for o in prefixes))), "")):
         subject = subject[len(hit):].lstrip()      # a tag the caller still writes comes off: the group is the project's, and a title carries no tag
     if not subject:
         return {}, (400, {"error": "subject is only a tag: write the action and its object (no tag is needed, the project gives the group)"})
-    return {"key": key, "subject": subject, "step": step, "then": then, "owner": _fp.pick_front(sorted(front), _front)}, None
+    return {"key": key, "subject": subject, "step": step, "then": then, "owner": _fp.pick_front(sorted(front), _front) if front else lead}, None
 
 
 def _itemsync_close(gid: str, marker: str, reason: str, sender: str, by: str) -> tuple[int, dict[str, Any]]:
