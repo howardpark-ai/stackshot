@@ -124,8 +124,8 @@ def connect_seconds(s: Settings) -> int:
 def connect(s: Settings, statement_timeout: float | None = None):
     """An open autocommit psycopg connection as the registry role. Raises PasswordError, or the driver's error (ImportError when the `server` extra is not installed).
     The server ends a statement or a wait for a lock after `statement_timeout` seconds (default: the settings' timeout), so a session that holds a lock or a server that stalls cannot hold a reader."""
+    password = read_password(s.password_file)      # before the driver: a box that only asks the server has neither, and the reader is quiet about the missing file
     import psycopg
-    password = read_password(s.password_file)
     ms = max(1, int((s.timeout if statement_timeout is None else statement_timeout) * 1000))
     return psycopg.connect(host=s.host, port=s.port, dbname=s.dbname, user=s.user, password=password, options=f"-c statement_timeout={ms} -c lock_timeout={ms}",
                            connect_timeout=connect_seconds(s), autocommit=True)
