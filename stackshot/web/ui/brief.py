@@ -302,18 +302,19 @@ var q='?board='+N.map(encodeURIComponent).join(',');
 C.forEach(function(a){if(N.some(function(n){return a.getAttribute('href')===at(n)}))a.setAttribute('aria-current',N.length===1?'page':'true');else a.removeAttribute('aria-current')})})();"""
 
 
-# The five cards of an item's page sent without their numbers (`counts_later`): asks the page's own address for them and writes each into the card drawn, whose link stays (_KEPT_SCOPE_JS may have set it).
+# The five cards of an item's page sent without their numbers (`counts_later`): asks `/` for the cards of the boards whose chips are marked (none marked but `all`: every board; routes/my_boards.py `root`), so the
+# numbers are the ones `/` shows for the same chips, and writes each into the card drawn, whose link stays (_KEPT_SCOPE_JS may have set it).
 _COUNTS_JS = r"""(function(){var o=document.querySelectorAll('header.top #counts .hcard');if(!o.length)return;
-fetch(location.pathname+'?part=counts',{cache:'no-store',credentials:'same-origin'}).then(function(r){if(!r.ok||r.redirected)throw 0;return r.text()}).then(function(t){
+var b=[].map.call(document.querySelectorAll('nav.bchips a.bchip[aria-current]'),function(a){return (a.getAttribute('href')||'').split('?board=')[1]}).filter(Boolean).join(',');
+fetch('/?part=counts'+(b?'&board='+b:''),{cache:'no-store',credentials:'same-origin'}).then(function(r){if(!r.ok||r.redirected)throw 0;return r.text()}).then(function(t){
 var n=new DOMParser().parseFromString(t,'text/html').querySelectorAll('#counts .hcard');if(n.length!==o.length)return;
 [].forEach.call(o,function(c,i){c.className=n[i].className;if(n[i].title)c.title=n[i].title;c.innerHTML=n[i].innerHTML})}).catch(function(){})})();"""
 _LISTS = ("your-move", "agents", "release", "waiting", "closed")
 
 
-def counts(board: Any, data: dict[str, Any] | None) -> str:
-    """The count cards of an item's page. `data` is the home's own read of this board (home_rows.read: `counts` and `new`), so the numbers are the home's; None draws every number as not yet read, never as 0."""
-    totals = {**data["counts"], "new": data["new"]} if data else {**{k: "\u2026" for k in _LISTS}, "new": 0}
-    return board.home_counts(totals=totals, closed_href="/closed", home_href="/")
+def _unread_counts(board: Any) -> str:
+    """The count cards as an item's page is sent with them: every number not yet read, never 0 (`_COUNTS_JS` writes them)."""
+    return board.home_counts(totals={**{k: "\u2026" for k in _LISTS}, "new": 0}, closed_href="/closed", home_href="/")
 
 
 def page(board: Any, gid: str, answer: dict[str, Any] | None, chips: str = "", counts_later: bool = False) -> str:
@@ -322,7 +323,7 @@ def page(board: Any, gid: str, answer: dict[str, Any] | None, chips: str = "", c
     r = board.item(gid)
     font = str(_cfg.get("instance", "font_css") or "")
     # `counts_later` (the `/` shell's full view): the numbers need every item classified, so the item is sent first and the page asks for them
-    header, keep = board.page_header(chips=chips, counts=counts(board, None) if counts_later else None), ""
+    header, keep = board.page_header(chips=chips, counts=_unread_counts(board) if counts_later else None), ""
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
     if _mb.enabled():      # an item's page is no board's filter: its header goes to `/`, and the script puts the chip the person had on those links
         header = header.replace(f'href="{esc(_mb.own_home())}#', 'href="/#').replace(f'href="{esc(_mb.own_closed())}"', 'href="/closed"')
