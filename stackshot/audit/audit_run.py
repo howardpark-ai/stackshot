@@ -297,7 +297,12 @@ class Env:
             if self.builder:
                 return self.builder(project) or _cfg.audit_builder()
             from stackshot.router import router_live as _rl  # noqa: PLC0415
-            return _rl.builder(project, self.registry() if self.registry else None) or _cfg.audit_builder()      # the same source as is_front_only: a registry in hand, else the roster first
+            reg = self.registry() if self.registry else None
+            got = _rl.builder(project, reg)      # the same source as is_front_only: a registry in hand, else the roster first
+            if not got and reg is None and _rl.is_live(project):
+                from stackshot.anchors import anchors as _anc  # noqa: PLC0415
+                got = next(iter(_anc.builder_stand_in(project, "audit_builder")), "")
+            return got or _cfg.audit_builder()
         except Exception:  # noqa: BLE001
             return _cfg.audit_builder()
 
