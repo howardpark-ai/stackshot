@@ -19,13 +19,13 @@ record is always the one that is right and the page is a copy stackshot writes f
     restore      the record, or one project of it, put back from a past revision of the store's history in its repository (project_restore.py): a dry run unless asked to apply, with an undo file
 
 Each verb is one atomic change of the record under the record's own lock (projects.locked: the same flock every writer of the file takes), then a write of the page mirror if
-the project has a page in this instance's page store. The mirror is three lines of the page's frontmatter and nothing else: `display-name:` (the project's name), `agents:` (the
-map, front agents first and a `background:` sub-map) and `status:`. It is computed from the record as it is when it is written, never from what an earlier step meant to write, so two
-verbs at once leave the same page whichever writes last; a page edit by anyone else to one of the three lines is overwritten by the next mirror write. If the mirror cannot be
+the project has a page in this instance's page store. The mirror is two lines of the page's frontmatter and nothing else: `display-name:` (the project's name) and `status:`;
+the project's agents are in the record alone, and a page's `agents:` block is neither read nor written. It is computed from the record as it is when it is written, never from what an earlier step meant to write, so two
+verbs at once leave the same page whichever writes last; a page edit by anyone else to one of the two lines is overwritten by the next mirror write. If the mirror cannot be
 written the verb says so in its answer (`mirror.state` = "failed") and the record is already right: nothing is rolled back, and `mirror()` writes it again.
 
 The copy is retired per page and everywhere: a page in a brain marked `shared` ([[brains]] shared = true, brains.shared_refusal) is never written, and `[pages] copy_project_lines = false` stops it on every brain; the
-verb's answer then says `mirror.state` = "retired" with the reason, and the page store is not called. The switch retires the copied lines only: a page asked for with `make_page` is still made from the template on a brain not marked shared (`mirror.state` = "written", the template's own `display-name:` and `status:` lines, no `agents:` block), while a shared brain is never written, a new page included. The record is what readers use: `projects.fields` (python3 -m stackshot projects fields) reads it first and the page's lines
+verb's answer then says `mirror.state` = "retired" with the reason, and the page store is not called. The switch retires the copied lines only: a page asked for with `make_page` is still made from the template on a brain not marked shared (`mirror.state` = "written", the template's own `display-name:` and `status:` lines), while a shared brain is never written, a new page included. The record is what readers use: `projects.fields` (python3 -m stackshot projects fields) reads it first and the page's lines
 for a project the record does not hold yet.
 
 A project with no entry yet (the migration has not run, or not reached it) gets its entry from the page lines the registry derives, with the migration's own function (`derive_entry`), at its
@@ -90,8 +90,8 @@ def _norm_key(x: Any) -> str:
 # ----------------------------------------------------------------------------- the entry of a project that has none yet
 def derive_entry(pid: str, key: str, row: dict, reg: dict, mark: dict | None, now: str, by: str = "migration", how: str = "migrated", former=()) -> dict:
     """The entry the registry's values for the page `key` come to: the page's title and type, the name (the page's own `display-name:` when it has one), the scope the registry derives
-    (a mark set on purpose first), status `archived` when the page's status is a retired word, the agents in the order the page lists them (a `background:` agent is not front), the hub, the page key,
-    `former_keys`, and `made` (and `retired` for an archived one). Reading the entry gives what reading the page gave. `agents` is left out when the page lists none (a map that was never there)."""
+    (a mark set on purpose first), status `archived` when the page's status is a retired word, the hub, the page key,
+    `former_keys`, and `made` (and `retired` for an archived one). No `agents` field: a page's front matter lists no agent, `agent-add` does."""
     mark = mark or {}
     scope = str(mark.get("scope") or "")
     if scope not in prj.scopes():
@@ -99,22 +99,12 @@ def derive_entry(pid: str, key: str, row: dict, reg: dict, mark: dict | None, no
     archived = prj.page_status(row) in prj.retired_statuses()
     ent: dict = {"title": str(row.get("title") or key), "type": str(row.get("type") or "project").strip(), "scope": scope, "status": "archived" if archived else "active", "page": key,
                  "hub": str(row.get("hub") or ""), "former_keys": list(former), "former_names": [], "made": {"at": now, "by": by, "how": how}}
-    if row.get("agents"):
-        ent["agents"] = seed_agents(row)
     nl = _kp.name_line(row)                             # the page's own name line (the mark names an agent, never the project)
     if nl:
         ent["name"] = nl
     if archived:
         ent["retired"] = {"at": now, "by": by, "how": how}
     return ent
-
-
-def seed_agents(row: dict | None) -> dict:
-    """A page registry row's agents as an entry's map: {name: {front, mandate_line}} in the page's order, a `background:` agent not front. {} for a row that lists none."""
-    if not isinstance(row, dict) or not row.get("agents"):
-        return {}
-    back = set(row.get("back_agents") or {})
-    return {str(n): {**({"role": pr.FRONT} if str(n) not in back else {}), "mandate_line": str(m)} for n, m in row["agents"].items()}
 
 
 def fold_pending(ent: dict, pend: dict) -> list[str]:
@@ -212,30 +202,24 @@ class Ctx:
             raise VerbError(400, f"{key} is a sub-page of {up}: a sub-page is never a project; name {up}, the project's own page")
 
     def fresh_row(self, key: str, row: dict) -> dict:
-        """The registry row of page `key` with its agents, status and name line taken from the page text `pages` holds (read before the lock, see `preread`): the registry follows the pages
-        checkout minutes late, and an entry made from a stale row would have the mirror delete an agent a session has just listed on the page. Never reads the page store: this runs inside the
+        """The registry row of page `key` with its status and name line taken from the page text `pages` holds (read before the lock, see `preread`): the registry follows the pages
+        checkout minutes late. Never reads the page store: this runs inside the
         record's lock. The row as it is when the page was not pre-read; when the read failed too, `warn` says so."""
         if key not in self.pages:
             return row
         content = self.pages[key]
         if content is None:
-            self.warn = f"the page {key} could not be read before the record was written, so the entry was made from the registry's copy of its lines (minutes behind); the mirror will not write over an agent line the record lacks"
+            self.warn = f"the page {key} could not be read before the record was written, so the entry was made from the registry's copy of its lines (minutes behind)"
             return row
         fm = _pg.frontmatter_text(content)
         row = dict(row)
-        agents, back = _pg.split_agents(fm.get("agents"))
-        row.pop("agents", None); row.pop("back_agents", None)
-        if agents:
-            row["agents"] = agents
-        if back:
-            row["back_agents"] = back
         row["status"] = fm.get("status") or ""
         if str(fm.get("display-name") or "").strip():
             row["name_line"] = str(fm["display-name"]).strip()
         return row
 
     def entry(self, pid: str) -> dict:
-        """The entry of project `pid`, made from the project's page as the page store has it now (its agents, status and name line; the registry's row for the rest) when it has none, and its pending agents
+        """The entry of project `pid`, made from the project's page as the page store has it now (its status and name line; the registry's row for the rest) when it has none, and its pending agents
         folded in. VerbError when there is nothing to make it from, and 400 for a sub-page (it has an id in the table, but is no project)."""
         if pid in self.ents:
             return self.ents[pid]
@@ -253,12 +237,9 @@ class Ctx:
         return ent
 
     def agents(self, pid: str) -> dict:
-        """The project's agents as the readers see them now: the entry's own map, else the page's lines (an entry that has no `agents` field)."""
+        """The project's agents: the entry's own map, {} for an entry that has no `agents` field."""
         e = self.entry(pid)
-        if "agents" in e:
-            return e["agents"]
-        key = pr.page_key(e)
-        return seed_agents(self.raw.get(key) if key else None)
+        return e["agents"] if "agents" in e else {}
 
 
 def _entryless_key(ctx: Ctx, project: Any) -> str:
@@ -354,34 +335,14 @@ def _set_scalar(lines: list[str], key: str, value: str) -> str:
     return ""
 
 
-def _agents_lines(agents: dict) -> list[str]:
-    out = ["agents:"]
-    front = [(n, a) for n, a in agents.items() if pr.agent_is_front(a)]
-    back = [(n, a) for n, a in agents.items() if not pr.agent_is_front(a)]
-    out += [f"  {n}: {prj._yaml_scalar(a.get('mandate_line', ''))}" for n, a in front]
-    if back:
-        out += ["  background:"] + [f"    {n}: {prj._yaml_scalar(a.get('mandate_line', ''))}" for n, a in back]
-    return out
-
-
 def _norm_m(s: Any) -> str:
     return " ".join(str(s).split())
 
 
-def _page_agents(fm: dict) -> tuple[list, list]:
-    flat, back = _pg.split_agents(fm.get("agents"))
-    return [(n, _norm_m(m)) for n, m in flat.items() if n not in back], [(n, _norm_m(flat[n])) for n in back]
-
-
-def _want_agents(agents: dict) -> tuple[list, list]:
-    return ([(n, _norm_m(a.get("mandate_line", ""))) for n, a in agents.items() if pr.agent_is_front(a)],
-            [(n, _norm_m(a.get("mandate_line", ""))) for n, a in agents.items() if not pr.agent_is_front(a)])
-
-
 def mirror_text(content: str, e: dict, retired: set | None = None) -> tuple[str | None, str]:
-    """The page's text with its three mirrored lines set from the entry `e` → (new_text, "") or (None, why). A line that already reads as the entry says is left byte for byte as it is; only
-    `display-name:` (when the entry has a name), `status:` and the `agents:` block (when the entry has an `agents` field) are ever touched, and the edited page must read back with exactly
-    those values and every other field as it was, else nothing is returned."""
+    """The page's text with its two mirrored lines set from the entry `e` → (new_text, "") or (None, why). A line that already reads as the entry says is left byte for byte as it is; only
+    `display-name:` (when the entry has a name) and `status:` are ever touched, and the edited page must read back with exactly
+    those values and every other field as it was, else nothing is returned. The entry's agents are never copied onto a page."""
     retired = prj.retired_statuses() if retired is None else retired
     lines = str(content).split("\n")
     if _fm_end(lines) is None:
@@ -397,24 +358,6 @@ def mirror_text(content: str, e: dict, retired: set | None = None) -> tuple[str 
         why = _set_scalar(lines, k, v)
         if why:
             return None, why
-    if "agents" in e and _page_agents(fm0) != _want_agents(e["agents"]):
-        end = _fm_end(lines)
-        heads = [i for i in range(1, end) if re.match(r"^agents:(\s|$)", lines[i])]
-        if len(heads) > 1:
-            return None, "the page has more than one agents: key"
-        block = _agents_lines(e["agents"])
-        if heads:
-            a = heads[0]; b = a + 1
-            while b < end and (not lines[b].strip() or lines[b][:1] in (" ", "\t")):
-                b += 1
-            while b > a + 1 and not lines[b - 1].strip():
-                b -= 1                                      # blank lines after the block are not the block's
-            lines[a:b] = block
-        else:
-            at = end
-            while at > 1 and not lines[at - 1].strip():
-                at -= 1
-            lines[at:at] = block
     out = "\n".join(lines)
     if out == content:
         return content, ""
@@ -424,69 +367,12 @@ def mirror_text(content: str, e: dict, retired: set | None = None) -> tuple[str 
         bad.append("display-name")
     if "status" in want and str(fm1.get("status") or "").strip() != want["status"]:
         bad.append("status")
-    if "agents" in e and _page_agents(fm1) != _want_agents(e["agents"]):
-        bad.append("agents")
     if bad:
         return None, f"the edited page does not read back with the record's {', '.join(bad)}: edit the page by hand"
-    mirrored = {"display-name", "status", "agents"}
+    mirrored = {"display-name", "status"}
     if {k: v for k, v in fm0.items() if k not in mirrored} != {k: v for k, v in fm1.items() if k not in mirrored}:
         return None, "the edited page's other fields would change: edit the page by hand"
     return out, ""
-
-
-_NAME_EDGE = r"(?<![\w-])%s(?![\w-])"
-_ENTRY = re.compile(r"""^(\s+)(['"]?)([^\s:'"][^:'"]*?)\2:(?:\s|$)""")
-
-
-def rename_lines(content: str, old: str, new: str, known: set) -> tuple[str | None, str]:
-    """The page text with ONLY the renamed agent's lines of its `agents:` block moved from `old` to `new` → (text, "") or (None, why): the entry's key (pages.rename_agent, the existing one-key edit), and
-    `old` as a whole word (never inside a longer name: `work-x-eng` is not in `work-x-engineer`) in the mandate text of the agents the record does not list (`known`, the record's agent names casefolded,
-    with `old` and `new`): their line is held by the page alone. The record's agents are not touched here (their lines are the record's, and their mandate text keeps the old name as history), and nothing
-    outside the agents block is: no other frontmatter field, no body, no timeline. A page that lists neither is returned as it is. The edited page must read back as the same map with just those changes."""
-    lines = str(content).split("\n")
-    end = _fm_end(lines)
-    if end is None:
-        return None, "the page has no closed frontmatter"
-    heads = [i for i in range(1, end) if re.match(r"^agents:(\s|$)", lines[i])]
-    if not heads:
-        return content, ""
-    fm0 = _pg.frontmatter_text(content)
-    flat0, back0 = _pg.split_agents(fm0.get("agents"))
-    out = content
-    if old in flat0:
-        out, why = _pg.rename_agent(content, old, new)
-        if out is None:
-            return None, why
-    lines = out.split("\n")
-    a = heads[0]; b = a + 1
-    while b < end and (not lines[b].strip() or lines[b][:1] in (" ", "\t")):
-        b += 1
-    word = re.compile(_NAME_EDGE % re.escape(old))
-    skip = {x.casefold() for x in known} | {old.casefold(), new.casefold()}
-    owner = None; owner_ind = -1; header = False; held = False
-    if "{" not in lines[a]:
-        for i in range(a + 1, b):
-            m = _ENTRY.match(lines[i])
-            ind = len(m.group(1).replace("\t", "    ")) if m else 0
-            if m and (owner is None or header or ind <= owner_ind):
-                owner, owner_ind = m.group(3), ind
-                header = owner == "background" and not lines[i][m.end():].strip()
-                held = not header and owner.casefold() not in skip
-                if held:
-                    lines[i] = lines[i][:m.end()] + word.sub(new, lines[i][m.end():])
-            elif held and lines[i].strip():
-                lines[i] = word.sub(new, lines[i])
-    res = "\n".join(lines)
-    if res == content:
-        return content, ""
-    fm1 = _pg.frontmatter_text(res)
-    flat1, back1 = _pg.split_agents(fm1.get("agents"))
-    want = [(new if k == old else k, _norm_m(word.sub(new, str(v))) if k.casefold() not in skip else _norm_m(v)) for k, v in flat0.items()]
-    if [(k, _norm_m(v)) for k, v in flat1.items()] != want or list(back1) != [new if k == old else k for k in back0]:
-        return None, "the edited page does not read back as the same agents map with the renamed agent's lines changed: edit the page by hand"
-    if {k: v for k, v in fm0.items() if k != "agents"} != {k: v for k, v in fm1.items() if k != "agents"}:
-        return None, "the edited page's other fields would change: edit the page by hand"
-    return res, ""
 
 
 def rename_sub_agent(content: str, old: str, new: str) -> tuple[str | None, str]:
@@ -538,7 +424,7 @@ def _rename_sub_pages(io: Any, subs: Any, old: str, new: str, dry: bool) -> tupl
 
 
 def mirror_drift(content: str, e: dict, retired: set | None = None) -> list[str]:
-    """Which of the three mirrored lines of the page text `content` do not read as the entry `e` says: a subset of ["display-name", "status", "agents"], in that order ([] = the page mirrors the record).
+    """Which of the two mirrored lines of the page text `content` do not read as the entry `e` says: a subset of ["display-name", "status"], in that order ([] = the page mirrors the record).
     The same comparisons `mirror_text` makes before it writes, so a page this lists is one the next mirror write changes. Never raises."""
     try:
         retired = prj.retired_statuses() if retired is None else retired
@@ -549,8 +435,6 @@ def mirror_drift(content: str, e: dict, retired: set | None = None) -> list[str]
         word = pr._status_word(fm.get("status", ""), e.get("status") or "active", retired)
         if word and word.lower() != str(fm.get("status") or "").strip().lower():
             out.append("status")
-        if "agents" in e and _page_agents(fm) != _want_agents(e["agents"]):
-            out.append("agents")
         return out
     except Exception:  # noqa: BLE001
         return []
@@ -559,28 +443,6 @@ def mirror_drift(content: str, e: dict, retired: set | None = None) -> list[str]
 def _entry_now(pid: str) -> dict | None:
     e = pr.entries().get(pid)
     return copy.deepcopy(e) if isinstance(e, dict) else None
-
-
-def _expire_former(pid: str, content: str) -> None:
-    """A mirror has just left `content` as the page (written, or already so): the names in the entry's `former_agents` that the page no longer lists are dropped from the entry, since the guard
-    needs them only until the page is rewritten. Never raises."""
-    try:
-        names = {n.casefold() for n in _pg.split_agents(_pg.frontmatter_text(content).get("agents"))[0]}
-        gone = [x for x in (_entry_now(pid) or {}).get("former_agents") or [] if x.casefold() not in names]
-        if not gone:
-            return
-
-        def work(ctx: Ctx) -> None:
-            en = ctx.ents.get(pid)
-            if en and en.get("former_agents"):
-                keep = [x for x in en["former_agents"] if x not in gone]
-                if keep:
-                    en["former_agents"] = keep
-                else:
-                    en.pop("former_agents", None)
-        txn(work)
-    except Exception:  # noqa: BLE001
-        pass
 
 
 def shared_off(key: str) -> str:
@@ -605,15 +467,11 @@ def copy_off(key: str) -> str:
 
 
 def _mirror_page(pid: str, io: Any = None, *, entry: dict | None = None, make_page: bool = False, dry: bool = False, tries: int = MIRROR_TRIES, now: float | None = None, exclusive: bool = False,
-           drop: tuple = (), rename: tuple = ()) -> dict:
+           ) -> dict:
     """Write the project's page mirror from its entry → {"state", "key", "note"}. States: "none" (the project has no page in this instance's page store: a project with no page, or a pointer
     that is a link elsewhere), "unchanged" (the page reads as the record says), "written", "would-write" (a dry run), "no-page" (the pointer names a page the store does not have, and `make_page` was
     not asked), "failed" (the page could not be edited or written; `note` says why), "exists" (`exclusive` only: the page store says the page the verb meant to make is there already; nothing was written to it), "retired" (shared_off or switch_off says why: the page is in a brain marked `shared`, or `[pages] copy_project_lines = false`; `note` names the reason; a shared brain's page store is never called, and with the switch off the store is called only for `make_page`, to read the page and make it when it is not there: a page made that way is "written" with the template's lines only, an existing page is "retired" and untouched). Never raises. The entry is the one given on the first try; on every later try, and for a write (not a dry run) in the verbs' own answers, it is read from the record again, so the last writer of either leaves the page the record describes.
-    A page that lists an agent the record lacks gets its `agents:` block left as it is ("failed", the names in `note`; the name and status lines are still written): the page was edited since the record
-    last said, and the write would delete that line for good. `drop` = the names the verb has just taken off the record on purpose (a retire, a rename), which the page may still list; the entry's
-    `former_agents` keeps them until a mirror has left the page without them.
-    `rename` = (old, new, sub-page keys), from agent-rename: a page that lists agents the record lacks is not failed. Its `agents:` block is left as it is (as above) except the renamed agent's own lines
-    (rename_lines: its key, and `old` as a whole word in the mandate text of the page-only agents), and the answer's `note` says which agents the page holds alone. The sub-pages' `agent: old` lines follow in `mirror`."""
+    """
     try:
         e = entry if entry is not None else _entry_now(pid)
         if not e:
@@ -654,42 +512,21 @@ def _mirror_page(pid: str, io: Any = None, *, entry: dict | None = None, make_pa
                     return {"state": "failed", "key": key, "note": f"the page store refused the new page {key} ({msg})" if st == "refused" else
                             f"the page store did not answer for the new page {key} ({msg}); the page may or may not have been written: ask again, and a 409 says it was"}
                 if off:                                     # the switch is off: the page is the template's as made, and no copied line is written onto it
-                    return {"state": "written", "key": key, "note": f"the page was made from the template; the copy of the record onto it is retired ([pages] copy_project_lines = false), so its display-name: and status: lines are the template's and no agents: block is written"}
+                    return {"state": "written", "key": key, "note": f"the page was made from the template; the copy of the record onto it is retired ([pages] copy_project_lines = false), so its display-name: and status: lines are the template's"}
                 continue                                    # read it back and set the mirror lines on what was made
             if off:                                         # the page is there and the switch is off: nothing of the copy is written to it
                 return {"state": "retired", "key": key, "note": off}
-            guard = ""; ew = e; held = ""; only = False
-            if "agents" in e:
-                listed = {n.casefold() for n in e["agents"]} | {str(n).casefold() for n in drop} | {str(n).casefold() for n in e.get("former_agents") or []}
-                extra = [n for n in _pg.split_agents(_pg.frontmatter_text(content).get("agents"))[0] if n.casefold() not in listed]
-                if extra and rename:
-                    only = True; ew = {k: v for k, v in e.items() if k != "agents"}     # a rename edits the renamed agent's lines and leaves the page-only agents as they are
-                    held = f"the page lists {', '.join(extra)}, which the record does not: left as they are (agent-add lists them in the record, and the mirror then carries them)"
-                elif extra:
-                    guard = (f"the agents block of {key} was not written: the page lists {', '.join(extra)}, which the record does not: it was edited since the record last said, and the write would delete "
-                             f"{'that line' if len(extra) == 1 else 'those lines'}; list {'it' if len(extra) == 1 else 'them'} with agent-add (the record first), then mirror again")
-                    ew = {k: v for k, v in e.items() if k != "agents"}          # the name and status lines are still written
-            new, why = mirror_text(content, ew)
-            if new is not None and only:
-                new, why = rename_lines(new, rename[0], rename[1], {n.casefold() for n in e["agents"]})
+            new, why = mirror_text(content, e)
             if new is None:
-                return {"state": "failed", "key": key, "note": why + ("; " + guard if guard else "")}
+                return {"state": "failed", "key": key, "note": why}
             if new == content:
-                if guard:
-                    return {"state": "failed", "key": key, "note": guard}
-                if not dry:
-                    _expire_former(pid, content)
-                return {"state": "unchanged", "key": key, "note": held}
+                return {"state": "unchanged", "key": key, "note": ""}
             if dry:
-                return {"state": "would-write", "key": key, "note": f"{len(new.splitlines()) - len(content.splitlines()):+d} line(s) on {key}" + ("; " + (guard or held) if guard or held else "")}
+                return {"state": "would-write", "key": key, "note": f"{len(new.splitlines()) - len(content.splitlines()):+d} line(s) on {key}"}
             state, msg = _pd.put_state(io.put(key, new, rev))
             seen, _r = io.get(key)
-            same = seen is not None and seen != content and mirror_text(seen, ew)[0] == seen and (not only or rename_lines(seen, rename[0], rename[1], {n.casefold() for n in e["agents"]})[0] == seen)
-            if same:
-                if guard:
-                    return {"state": "failed", "key": key, "note": guard + " (the name and status lines were written)"}
-                _expire_former(pid, seen)
-                return {"state": "written", "key": key, "note": held}
+            if seen is not None and seen != content and mirror_text(seen, e)[0] == seen:
+                return {"state": "written", "key": key, "note": ""}
             note = f"the page store {'refused' if state == 'refused' else 'got no answer to' if state == 'unknown' else 'accepted'} the page write for {key} ({msg})" + ("" if state != "ok" else " but a read back does not show it")
             if state != "refused":
                 break                                       # accepted but not shown, or unknown: a second write could race the first
@@ -700,12 +537,12 @@ def _mirror_page(pid: str, io: Any = None, *, entry: dict | None = None, make_pa
 
 
 def mirror(pid: str, io: Any = None, *, entry: dict | None = None, make_page: bool = False, dry: bool = False, tries: int = MIRROR_TRIES, now: float | None = None, exclusive: bool = False,
-           drop: tuple = (), rename: tuple = ()) -> dict:
-    """Write the project's page mirror from its entry → {"state", "key", "note"}: `_mirror_page`'s answer (its text holds the states and the guard on a page that lists agents the record lacks). `rename` =
-    (old, new, the keys of the project's sub-pages), set by agent-rename only: the page's lines of the renamed agent follow it without the page-only agents being touched or failing the mirror, and
+           rename: tuple = ()) -> dict:
+    """Write the project's page mirror from its entry → {"state", "key", "note"}: `_mirror_page`'s answer (its text holds the states). `rename` =
+    (old, new, the keys of the project's sub-pages), set by agent-rename only:
     each sub-page whose `agent:` line names `old` gets `new` through the page store's revision-checked put (rename_sub_agent). A sub-page that cannot be written fails the answer (the record is right), with
     its key and why in `note`. A repeat of the same rename finds nothing left to change. Never raises."""
-    m = _mirror_page(pid, io, entry=entry, make_page=make_page, dry=dry, tries=tries, now=now, exclusive=exclusive, drop=drop, rename=rename)
+    m = _mirror_page(pid, io, entry=entry, make_page=make_page, dry=dry, tries=tries, now=now, exclusive=exclusive)
     try:
         if not rename or not rename[2] or m["state"] not in ("written", "unchanged", "would-write"):
             return m
@@ -739,8 +576,8 @@ def _today() -> str:
 
 
 def _finish(pid: str, ents: dict, changed: bool, dry: bool, io: Any, make_page: bool = False, extra: dict | None = None, timeline: str = "", by: str = "", tag: str = "",
-            mirror_now: bool = True, exclusive: bool = False, drop: tuple = (), warn: str = "", rename: tuple = ()) -> dict:
-    """The common end of a verb: the page mirror from the entry just written, then the timeline line (when the page was changed and the verb has one). `mirror_now` False leaves the mirror to the
+            mirror_now: bool = True, exclusive: bool = False, warn: str = "", rename: tuple = (), record_only: bool = False) -> dict:
+    """The common end of a verb: the page mirror from the entry just written, then the timeline line (when the page was changed and the verb has one; with `record_only`, a change the page mirrors nothing of, also when the page is unchanged). `mirror_now` False leaves the mirror to the
     caller (state "deferred"; call `mirror(pid, io)` later): a server that holds a lock across the check and the record write does not hold it across the page store."""
     e = ents.get(pid) or {}
     if not mirror_now:
@@ -750,8 +587,8 @@ def _finish(pid: str, ents: dict, changed: bool, dry: bool, io: Any, make_page: 
         io = _pd.page_io()
     if e and not dry:
         e = _entry_now(pid) or e                    # the record as it is now: a verb that finished later may have changed it since this one's transaction
-    m = mirror(pid, io, entry=e, make_page=make_page, dry=dry, exclusive=exclusive, drop=drop, rename=rename) if e else {"state": "none", "key": "", "note": ""}
-    if timeline and not dry and m["state"] == "written":
+    m = mirror(pid, io, entry=e, make_page=make_page, dry=dry, exclusive=exclusive, rename=rename) if e else {"state": "none", "key": "", "note": ""}
+    if timeline and not dry and m["state"] in (("written", "unchanged") if record_only else ("written",)):
         why = _timeline(io, m["key"], _today(), timeline, by, tag)
         if why:
             m = {**m, "note": (m["note"] + "; " if m["note"] else "") + f"the timeline line was not written ({why})"}
@@ -779,7 +616,7 @@ def create(name: str, scope: str, page: str = "", *, make_page: bool = False, ti
     """Make a project: its entry in the record (a new permanent id, the name, the scope, status active, `made` = who and when). `page` is the pointer: a page key of this instance's page store, or
     any link to another knowledge base, or nothing (the default: the project has no page and none is made). With a page key and `make_page` the page is made from the template (the mirror
     creates it); without `make_page` the key is only the pointer, whether or not the page exists. `mark` also writes the listed-on-purpose mark (the form's window for a first agent). A page some
-    project already points at, or a name some project has, is a 409; a sub-page (a key under another page, or a page with a `hub:` line) is a 400: only a top-level page can be a project's; an existing page whose `agents:` lists an agent that another board's project lists is a 409 too (an agent belongs to exactly one board). → {project, key, changed, entry, mirror, created}."""
+    project already points at, or a name some project has, is a 409; a sub-page (a key under another page, or a page with a `hub:` line) is a 400: only a top-level page can be a project's. → {project, key, changed, entry, mirror, created}."""
     name = " ".join(str(name or "").split())
     scope = str(scope or "").strip().lower()
     page = str(page or "").strip()
@@ -833,10 +670,6 @@ def create(name: str, scope: str, page: str = "", *, make_page: bool = False, ti
             row = ctx.raw.get(key)
             if isinstance(row, dict) and str(row.get("type") or "").strip().lower() == "project":
                 raise VerbError(409, f"{key} is a project page that has no entry in the record yet: the migration makes its entry, a new project is not made over it")
-            for n in (row.get("agents") or {}) if isinstance(row, dict) else ():       # an entry with no `agents` field reads the page's own map, so the agents of an existing page are listed on this board by the create
-                clash = _board_clash(n)
-                if clash:
-                    raise VerbError(409, clash)
             pid = ctx.key_ids().get(key, "")                      # an id the table reserved for this key is reused: one id per key
             fresh = not pid
             if pid and pid in ctx.ents:
@@ -886,7 +719,7 @@ def _forget_created(pid: str, made: dict, fresh: bool = True) -> None:
 
 def adopt(page: str, *, name: str = "", scope: str = "", by: str = "", io: Any = None, now: str | None = None, dry: bool = False) -> dict:
     """Make a project from a page that never had one: read the page once, from the page store, and write its entry from what it says (the name from its `display-name:` line, the scope the registry derives
-    from it, the status, the agents map with the front and background split, the hub), with `made` = who, when, `how: adopted` and the `revision` of the page that was read. From then on the entry is
+    from it, the status, the hub; no agent: `agent-add` lists them), with `made` = who, when, `how: adopted` and the `revision` of the page that was read. From then on the entry is
     the project and the page is only a copy the mirror writes: the page is not read for those fields again. The project's pending agents are folded into the entry, as at any first verb, and the project is listed on
     purpose (adopting is deliberate). `name` and `scope` override what the page says (a name the page gives that another project has, or none at all: the scope's name for the slug).
     Refused: a link or a key that is not a top-level page of this instance's page store (400), a sub-page, which is never a project (400), a page that is not `type: project` (400: set the type on the page first,
@@ -919,14 +752,9 @@ def adopt(page: str, *, name: str = "", scope: str = "", by: str = "", io: Any =
     own = str(fm.get("display-name") or "").strip()
     if not name and own and not NAME_RE.fullmatch(own):
         raise VerbError(400, f"the page's display-name: {own[:64]!r} is not a name an agent can be called after (letters, digits, . _ -, at most 64): change the line on the page, or give the name with --name")
-    agents, back = _pg.split_agents(fm.get("agents"))
     base = {"title": str(fm.get("title") or key), "type": "project", "status": str(fm.get("status") or ""), "org": str(fm.get("org") or ""), "tags": fm.get("tags") or []}
     if own:
         base.update(name_line=own)
-    if agents:
-        base["agents"] = agents
-    if back:
-        base["back_agents"] = back
 
     def work(ctx: Ctx) -> dict:
         up = ctx.owner(key)
@@ -964,11 +792,6 @@ def adopt(page: str, *, name: str = "", scope: str = "", by: str = "", io: Any =
         why = _name_taken(ctx, ent["name"], pid, own=key)
         if why:
             raise VerbError(409, f"{why}: a name belongs to one project; give the project another with --name (the page's display-name: line follows it)")
-        if ent["status"] != "archived":
-            for n in ent.get("agents") or {}:                         # the page's agents are listed on this board now: one that another board lists refuses here, as agent_add does
-                clash = _board_clash(n)
-                if clash:
-                    raise VerbError(409, clash)
         if ent["status"] != "archived":
             fold_pending(ent, ctx.d["pending_agents"].get(pid) or {})
         ctx.d["pending_agents"].pop(pid, None)
@@ -1211,7 +1034,7 @@ def _door_refuse(field: str, name: str) -> None:
 
 def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: str = "", role: str = "", by: str = "", io: Any = None, now: str | None = None, dry: bool = False, mirror_now: bool = True, pages: dict | None = None, moving_from: str = "", default_builder: bool = False) -> dict:
     """List an agent on the project's agents map with its mandate line (`front` False = a background agent), at the end of the map. `surface` is where a front agent talks with him: "" or "sala" (the default, never stored) or "slack"
-    (an agent that answers his Slack app messages, stored as `surface` on its entry); another value, a slack agent that is a background agent, the project's first agent (its keeper), or one named -main is refused (400). The record first, then the page's `agents:` block (mirror): there
+    (an agent that answers his Slack app messages, stored as `surface` on its entry); another value, a slack agent that is a background agent, the project's first agent (its keeper), or one named -main is refused (400). Written in the record: there
     is no state in which the page owes a line. A name already listed with the same front flag and mandate changes nothing; with another, it is a 409; so is a name another board's project lists (409, naming the board: retire it there first or pick another name). A pending entry of the same name is dropped.
     `moving_from` (agent_move's own call, and `project.py agent-add --moving-from`): the stackshot.toml of the one board the agent is being moved off; that board's listing of the name is no clash for this call (it is gone once the move ends). Every other board still is.
     `role` is the agent's stored role: a front agent always gets `front` (a `role` given for it must be front); a background agent gets `lead` or `builder` when given one, else none (the roster then reports `role-missing` until `agent_role` sets
@@ -1288,14 +1111,13 @@ def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: st
 
 
 def agent_mandate(project: str, name: str, mandate: str, *, by: str = "", io: Any = None, now: str | None = None, dry: bool = False, mirror_now: bool = True, pages: dict | None = None) -> dict:
-    """Change the mandate line of an agent already on the project's agents map: its side (front or background), its place in the map and who listed it stay as they are. The record first, then the
-    page's `agents:` block (mirror), so the page cannot undo the change: a hand edit of the page is not read and the next mirror write restores the record's line. The same line again changes nothing.
+    """Change the mandate line of an agent already on the project's agents map: its side (front or background), its place in the map and who listed it stay as they are. Written in the record. The same line again changes nothing.
     Refused: an empty line (400: the agent would have no mandate), a line with a backslash (400), a name that is not listed (404: list it with agent_add first; a pending entry only is not listed). → {project, key, changed, entry,
     mirror, name, front, mandate, previous}."""
     name = str(name or "").strip()
     mandate = " ".join(str(mandate or "").split())
     if "\\" in mandate:
-        raise VerbError(400, "a mandate line cannot contain a backslash; write it without (the page's agents block could not be read back with one)")
+        raise VerbError(400, "a mandate line cannot contain a backslash; write it without")
     if not mandate:
         raise VerbError(400, "the mandate line is empty: give the agent's new line in words (what it does, in one line); to take the agent off the map use agent_retire")
 
@@ -1320,7 +1142,7 @@ def agent_mandate(project: str, name: str, mandate: str, *, by: str = "", io: An
 
 def agent_background(project: str, name: str, *, by: str = "", io: Any = None, now: str | None = None, dry: bool = False, pages: dict | None = None) -> dict:
     """Turn a listed front agent into a background agent in place: its name, place in the map, mandate line and keeper mark stay, and the project's status is not touched (the agent stays on the map, so
-    no archive rule applies). The record first, then the page's `agents:` block (mirror). An agent already in the background changes nothing. Refused: a name that is not listed (404; a pending entry
+    no archive rule applies). Written in the record. An agent already in the background changes nothing. Refused: a name that is not listed (404; a pending entry
     only is not listed), an agent of another surface than sala (400: it is never a background agent). The answer's `lines` name the sessions whose roles.json entry changes, and its warning says when
     no front agent or no keeper mark is left on the project. → {project, key, changed, entry, mirror, result: "background" | "already background", name, front, lines}."""
     def work(ctx: Ctx) -> dict:
@@ -1356,7 +1178,7 @@ def agent_background(project: str, name: str, *, by: str = "", io: Any = None, n
     pages = pages if pages is not None else preread(project, io)
     out, ents, changed = txn(work, by=by, now=now, dry=dry, pages=pages)
     return _finish(out["pid"], ents, changed, dry, io, warn=out.get("warning", ""), extra={"result": out["result"], "name": out["name"], "front": False, "lines": out["lines"]}, by=by,
-                   timeline=f"{out['name']} is a background agent now (it was a front agent)" if out["result"] == "background" else "", tag=f"background-{out['name']}")
+                   timeline=f"{out['name']} is a background agent now (it was a front agent)" if out["result"] == "background" else "", tag=f"background-{out['name']}", record_only=True)
 
 
 def agent_role(project: str, name: str, role: str, *, by: str = "", io: Any = None, now: str | None = None, dry: bool = False, pages: dict | None = None) -> dict:
@@ -1445,7 +1267,7 @@ def _role_words(r: Any) -> str:
 
 
 def agent_retire(project: str, name: str, *, by: str = "", io: Any = None, now: str | None = None, dry: bool = False, pages: dict | None = None) -> dict:
-    """Take an agent off the project's agents map (and any pending entry of the name). The page's block follows (mirror), with a timeline line when the page changed. The map stays present when it
+    """Take an agent off the project's agents map (and any pending entry of the name). The project's page gets a timeline line. The map stays present when it
     is emptied (the project was staffed once). A name that is not listed changes nothing, with one exception: the project's own name (the page's `display-name:`) on a project that has no agents map at all
     is a one-session project's session leaving, so the record gets an empty agents map (the project was staffed once, by that session) and the answer is "line removed" with `own` true.
     → {project, key, changed, entry, mirror, result, name, front, left, own}, with `result` "line removed", "dropped" (it was only a pending entry) or "not listed". The verb only takes the agent off; the callers (tools/project.py agent-retire,
@@ -1523,9 +1345,9 @@ def agent_retire(project: str, name: str, *, by: str = "", io: Any = None, now: 
     moved = (f"; the keeper mark moved to {kp['to']}" if kp.get("to") else "; the keeper mark was cleared: no agent is left to take it") if kp else ""
     moved += (f"; {len(pm.get('moved') or [])} sub-page mark(s) moved to {pm['to']}" if pm.get("to") else f"; {len(pm.get('cleared') or [])} sub-page mark(s) removed" if pm else "")
     warn = "; ".join(w for w in (out.get("warning", ""), kp.get("problem", ""), pm.get("problem", "")) if w)
-    return _finish(out["pid"], ents, changed, dry, io, warn=warn, extra={k: out[k] for k in ("result", "name", "front", "left", "own", "keeper", "lines", "page_marks") if k in out}, by=by, drop=(out["name"],),
+    return _finish(out["pid"], ents, changed, dry, io, warn=warn, extra={k: out[k] for k in ("result", "name", "front", "left", "own", "keeper", "lines", "page_marks") if k in out}, by=by,
                    timeline=(f"{out['name']} retired; the project's own session, so its agents map is now empty" if out.get("own") else f"{out['name']} retired; its line removed from the agents map{moved}") if removed else "",
-                   tag=f"retire-{out['name']}")
+                   tag=f"retire-{out['name']}", record_only=True)
 
 
 # ----------------------------------------------------------------------------- agent_move: an agent's entry from one board's project to another board's project
@@ -1757,7 +1579,7 @@ def check_only_flag(body: dict[str, Any]) -> tuple[bool, _Refusal | None]:
 
 
 def agent_rename(project: str, old: str, new: str, *, by: str = "", io: Any = None, now: str | None = None, dry: bool = False, pages: dict | None = None, check: bool = False) -> dict:
-    """Rename an agent's entry in place: the same place in the map, front or background, the same mandate. The page follows by its own lines only (the mirror's `rename`): the renamed agent's `agents:` key, its name as a whole word in the mandate text of an agent the page lists and the record does not, and the `agent:` line of a sub-page that names it; a page that lists such agents is not failed, the answer's mirror note says which. Refused (404) when `old` is not listed and `new` is not either; `old` gone and `new`
+    """Rename an agent's entry in place: the same place in the map, front or background, the same mandate. The page side is the `agent:` line of a sub-page that names the old name (the mirror's `rename`). Refused (404) when `old` is not listed and `new` is not either; `old` gone and `new`
     listed is "already renamed"; both listed is a 409. The board's fields that name `old` (front, audit_agent, builder, the name of front_agent) are written with it, in the same write, once no project lists `old` any more; a retry of a rename takes the ones a
     rename left behind. → {project, key, changed, entry, mirror, result, old, new, front, mandate, [keeper], [page_marks], [board: the fields that followed]}.
     `check`: runs the same transaction (every refusal of the verb, the same VerbError) on a dry run and stops there: nothing is written, the page is not read or mirrored → {"ok": True, "checked": True, "renamed": False}."""
@@ -1810,7 +1632,7 @@ def agent_rename(project: str, old: str, new: str, *, by: str = "", io: Any = No
     out, ents, changed = txn(work, by=by, now=now, dry=dry or check, pages=pages)
     if check:
         return CHECKED_RENAME
-    return _finish(out["pid"], ents, changed, dry, io, warn=out.get("warning", ""), extra={k: out[k] for k in ("result", "old", "new", "front", "mandate", "keeper", "page_marks", "board") if k in out}, by=by, drop=(out["old"],), rename=(out["old"], out["new"], out.get("subs") or []))
+    return _finish(out["pid"], ents, changed, dry, io, warn=out.get("warning", ""), extra={k: out[k] for k in ("result", "old", "new", "front", "mandate", "keeper", "page_marks", "board") if k in out}, by=by, rename=(out["old"], out["new"], out.get("subs") or []))
 
 
 def _roles_moved(reg: dict, before: dict, after: dict) -> list[dict]:
@@ -2435,9 +2257,9 @@ def name_clash(name: str, key: str, pid: str, prefixes: list[str], reg: dict[str
 
 
 def agents_block_tail(m: dict[str, Any]) -> str:
-    """What an answer adds when the page's agents block was not written (the record is right already): "" when the mirror is in a state that needs no word."""
+    """What an answer adds when the page was not written (the record is right already): "" when the mirror is in a state that needs no word."""
     return ("" if m["state"] in ("none", "unchanged", "written", "would-write", "retired") else
-            f" The page's agents block was not updated ({m['note']}); the record is right and the next change to this project writes the page again.")
+            f" The page was not updated ({m['note']}); the record is right and the next change to this project writes the page again.")
 
 
 # post project-agent ---------------------------------------------------------
@@ -2647,17 +2469,17 @@ def name_verdicts(names: list[str], rec: dict[str, Any], entry: dict[str, Any], 
 
 
 def agent_added(rec: dict[str, Any], key: str, where: str, res: dict[str, Any], new: dict[str, Any]) -> _Refusal:
-    """The 200 of a listed agent; `_mirror` is the project's id when its page is to get the agents line (the caller writes it after the lock and pops the key)."""
+    """The 200 of a listed agent; `_mirror` is the project's id when it has a page to mirror (the caller writes it after the lock and pops the key)."""
     has_page = bool(res["key"])
     return 200, {"project": rec["id"], "key": key, "agent": {res["name"]: new}, "page_owed": False, "page_yaml": "", "_mirror": rec["id"] if has_page else "",
-                 "note": f"Listed {res['name']} on {where} in the project record" + (f" on the surface {new['surface']}" if new.get("surface") else "") + (f"; its page {key} gets the agents line from the record." if has_page else " (the project has no page).")
+                 "note": f"Listed {res['name']} on {where} in the project record" + (f" on the surface {new['surface']}" if new.get("surface") else "") + "."
                  + (f" Note: {res['warning']}." if res.get("warning") else "")}
 
 
 def agent_mirror_tail(m: dict[str, Any]) -> str:
     """What the answer of `post project-agent` adds for a mirror that failed or has no page."""
     if m["state"] == "failed":
-        return f" The page's agents block was not updated ({m['note']}); the record holds the agent, and the next change to this project writes the page again."
+        return f" The page was not updated ({m['note']}); the record holds the agent, and the next change to this project writes the page again."
     if m["state"] == "no-page":
         return f" Its page {m['key']} is not in the page store, so no page was written."
     return ""
@@ -2676,13 +2498,13 @@ def mandate_fields(body: dict[str, Any]) -> tuple[tuple[str, str, str, str] | No
     if "\n" in mandate or "\r" in mandate or len(mandate) > 600 or MANDATE_CONTROL.search(mandate):
         return None, (400, {"error": _MANDATE_TEXT})
     if "\\" in mandate:
-        return None, (400, {"error": "a mandate line cannot contain a backslash; write it without (the page's agents block could not be read back with one)"})
+        return None, (400, {"error": "a mandate line cannot contain a backslash; write it without"})
     return (project, name, mandate, sender), None
 
 
 def mandate_answer(rec: dict[str, Any], key: str, where: str, res: dict[str, Any], m: dict[str, Any], role: str) -> _Refusal:
     """The 200 of a changed (or unchanged) mandate line; `m` is the page mirror's state, `role` the agent's role (prj.agent_role)."""
-    tail = (f" The page's agents block was not updated ({m['note']}); the record holds the new line, and the next change to this project writes the page again." if m["state"] == "failed" else "")
+    tail = (f" The page was not updated ({m['note']}); the record holds the new line, and the next change to this project writes the page again." if m["state"] == "failed" else "")
     return 200, {"project": rec["id"], "key": key, "agent": {res["name"]: {"front": res["front"], "role": role, "mandate_line": res["mandate"]}}, "previous": res["previous"], "mirror": m,
                  "note": (f"{res['name']} on {where} already has this mandate line: nothing changed." if not res["changed"] and m["state"] in ("none", "unchanged") else
                           f"{res['name']} on {where} already had this mandate line in the project record; the page {key} was written from the record." if not res["changed"] and m["state"] == "written" else

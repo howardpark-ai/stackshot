@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from stackshot.core import config as _cfg
+from stackshot.core import filecache as _filecache
 from stackshot.core import xlock as _xlock
 from stackshot.notify import landed as _ld
 
@@ -52,6 +53,15 @@ def _load(strict: bool = False) -> dict[str, dict[str, Any]]:
         return {}
 
 
+def _read() -> dict[str, dict[str, Any]]:
+    """`_load` for a reader: the file is parsed again only when it was written (core/filecache.derived), and a read that fails is not kept. The records are shared, so they are not to be changed."""
+    p = path()
+    try:
+        return _filecache.derived(("landed", str(p)), [p], os.access(p, os.R_OK), lambda: _load(strict=True))      # the right to read is in the token: a chmod moves no stamp
+    except OSError:
+        return _load()      # says on stderr that the file cannot be read, and reads empty
+
+
 def _save(closes: dict[str, dict[str, Any]]) -> None:
     p = path()
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -88,7 +98,7 @@ def records(now: float | None = None, keep_days: float = _ld.KEEP_DAYS) -> list[
     """The closes on the list, newest first: [{gid, ts, outcome, by, project, cleared}]. Every close he has not cleared, of the last `keep_days` (60)."""
     now = time.time() if now is None else now
     with _LOCK:
-        d = _load()
+        d = _read()
     return _ld.listed(d, now, keep_days)
 
 

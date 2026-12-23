@@ -71,7 +71,7 @@ def for_item(gid: str, item: "dict[str, Any] | None" = None) -> str:
         if not _canvas.root().is_dir():
             return ""
         _meta = (item if item is not None else _svcstore._load(gid)).get("metadata") or {}
-        recs = _canvas.for_item(gid, _canvas.field_lead(_meta, str(_meta.get("ask") or "")))
+        recs = _canvas.standing_for_item(gid, _meta, str(_meta.get("ask") or ""))
         if not recs:
             return ""
         raw = _canvas.page(int(recs[0]["number"]), recs[0]["current"])

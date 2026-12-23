@@ -25,7 +25,7 @@ mention matcher of both render copies.
     tests/run-suite id_lookups     → exit 0 / 1"""
     import os, pathlib, re, sys
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     URL9 = "ht" + "tps://" + "x.example" + "/it" + "ems/9"  # a link to an item, built so no source line holds a literal items URL
     BW = "bo" + "ard"; BWC = BW.capitalize(); BWU = BW.upper()  # the id word, built so no source line holds the literal id shape
     tmp = _scratch.mkdtemp(prefix="idforms-"); T = pathlib.Path(tmp)
@@ -50,6 +50,7 @@ mention matcher of both render copies.
     from stackshot.web.ui import render as R2
     from stackshot.web.tools import get as WG
     from stackshot.projects import pages as PG
+    _stored_roles.follow(PG, T / "store", T / "brain")
     from stackshot.anchors import merge_log as ML
     from stackshot.audit import audit_run as AR
     from stackshot.waits import reports as WR
@@ -307,7 +308,7 @@ qualified one is left to be read; the new page serves and the old /items/<letter
     tests/run-suite id_lookups        → exit 0 / 1"""
     import json, os, re, sys, pathlib, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="devids-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
@@ -336,6 +337,7 @@ qualified one is left to be read; the new page serves and the old /items/<letter
     from stackshot.web import server
     from stackshot.web.tools import create as _wt_create
     from stackshot.projects import pages as _pages
+    _stored_roles.follow(_pages, T / "store", T / "brain")
     from stackshot.web import publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors
     _web_publish._publish = _wt_anchors._publish = lambda: None
@@ -410,7 +412,7 @@ from it counts as the item's. A board with its own issues_letter, a GitHub mirro
     tests/run-suite id_lookups     -> exit 0 / 1"""
     import json, os, re, sys, pathlib, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="madeids-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
@@ -448,6 +450,7 @@ from it counts as the item's. A board with its own issues_letter, a GitHub mirro
     from stackshot.web import publish as _web_publish
     from stackshot.web.tools import create as _wt_create, anchors as _wt_anchors
     from stackshot.projects import pages as _pages
+    _stored_roles.follow(_pages, T / "store", T / "brain")
     _web_publish._publish = _wt_anchors._publish = lambda: None
     _pages.cmd_registry(quiet=True)
     (T / "brain/projects/alpha.md").write_text("---\ntype: project\ntitle: Alpha\ndisplay-name: home\nagents:\n  home-here: talks to Oliver\nstatus: active\n---\n\n# x\n", encoding="utf-8")

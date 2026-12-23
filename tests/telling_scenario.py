@@ -17,7 +17,8 @@ the same reply lines. The expected values of the cases below were taken from mai
 import ast, contextlib, dataclasses, datetime as dt, json, os, pathlib, re, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
+import _stored_roles
 MAIN = os.environ.get("TELLING_MAIN") == "1"            # run against a checkout of main, where the telling still sits in server.py as `_tell_*`: print what each case gives there
 tmp = _scratch.mkdtemp(prefix="telling-"); T = pathlib.Path(tmp)
 sys.path.insert(0, STACK)
@@ -40,6 +41,7 @@ U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(("home-o
 (T / "store/anchors.json").write_text("{}"); (T / "store/next-id").write_text("900")
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/quill": {"title": "Quill", "name": "Quill", "org": "home", "tags": [], "type": "project", "session": "home-stew", "status": "active",
                                                                                "board": [], "board_open": 0, "agents": {"quill-agent": "the front", "marsh-builder": "the back"}, "back_agents": {"marsh-builder": "the back"}}}}))
+_stored_roles.backfill(T / "store")
 (T / "brain/projects/quill.md").write_text("---\ntitle: Quill\ndisplay-name: home-stew\nagents:\n  quill-agent: the front\n  background:\n    marsh-builder: the back\n---\n\n# Quill\n")
 (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a"} for n, u in U.items()})); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
 fails = []; ran = []

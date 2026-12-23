@@ -19,7 +19,7 @@ print no expected-by time and no `waiting:` line, and an old waiting.json is ign
 import asyncio, json, os, re, sys, pathlib, tempfile, time, logging
 import _stored_roles
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _midnight
+import _scratch, _instance, _stored_roles, _midnight
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="waitingtest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())

@@ -17,7 +17,8 @@ import contextlib, io, json, os, re, socket, sys, pathlib, tempfile, logging, ti
 BID_A = 9171
 BID_B = 9172
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="questiontest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -53,6 +54,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:500]}" if got is not None else ""))
 
 from stackshot.projects import pages as p
+_stored_roles.follow(p, T / "store", T / "brain")
 p.cmd_registry(quiet=True)
 from stackshot.web import server; from stackshot.service import mover_steps as _mover_steps; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.service import writes; from stackshot.fleet import client; from stackshot.model import ids as _model_ids; from stackshot.service import create as create_svc
 from stackshot.web.routes import client_api as _rt_client

@@ -38,7 +38,7 @@ PARTS = ("refusal_report", "catch_report")
 # ================================================================ part refusal_report: the count of refused board writes, and the small corrections the server makes instead of refusing
 def part_refusal_report():
     import ast, asyncio, contextlib, datetime as dt, io, json, logging, os, pathlib, re, subprocess, sys, time, types
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
     tmp = _scratch.mkdtemp(prefix="refusalrep-"); T = pathlib.Path(tmp)
     toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
@@ -1364,7 +1364,7 @@ def part_refusal_report():
 # ================================================================ part catch_report: a hook's catches and their daily count
 def part_catch_report():
     import contextlib, datetime as dt, io, json, os, re, socket, subprocess, sys, pathlib, logging, threading, time
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="catchrep-"); T = pathlib.Path(tmp)          # removed and locked by _scratch while the suite runs, whatever ends it
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = ""', f'session_links = "{tmp}/links"', 1); assert f'session_links = "{tmp}/links"' in toml   # the fixture registry, never the host's store
@@ -1403,6 +1403,7 @@ def part_catch_report():
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
 
     from stackshot.projects import pages as p
+    _stored_roles.follow(p, T / "store", T / "brain")
     p.cmd_registry(quiet=True)
     _stored_roles.backfill(T / "store")
     from stackshot.fleet import sessions_registry as sr

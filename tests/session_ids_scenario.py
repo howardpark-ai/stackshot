@@ -15,7 +15,8 @@ run changes nothing, holds and roles.json follow).
     tests/run-suite session_ids        → exit 0 / 1"""
 import hashlib, json, os, re, shlex, sys, pathlib, tempfile, logging, subprocess, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="sidtest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = ""', f'session_links = "{tmp}/sala"', 1); assert f'session_links = "{tmp}/sala"' in toml   # the fixture registry, never the host's sala store
@@ -70,6 +71,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:600]}" if got is not None else ""))
 
 from stackshot.projects import pages as p
+_stored_roles.follow(p, T / "store", T / "brain")
 p.cmd_registry(quiet=True)
 from stackshot.fleet import sessions_registry as sr; from stackshot.anchors import anchors as A; from stackshot.fleet import inbox; from stackshot.fleet import push
 sr.TTL = 0          # the directory is looked at on every call here: the test rewrites the registry at once (production trusts a look for a second)

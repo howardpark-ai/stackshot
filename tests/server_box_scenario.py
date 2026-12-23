@@ -93,11 +93,11 @@ check("unset is not noted", not any("[server] box" in n for n in cfg.notes()))
 # ---- the SessionStart hook renders no local brief where box = false
 HOOK = f"{STACK}/client/hooks/session-start.sh"
 toml_plain = toml
-def hook_with(box):
+def hook_with(box, payload="{}"):
     body = toml_plain if box is None else re.sub(r'(?m)^\[server\]\n', f'[server]\nbox = {box}\n', toml_plain, count=1)
     p = T / "hook.toml"; p.write_text(body, encoding="utf-8")
     env = {**os.environ, "STACKSHOT_CONFIG": str(p), "STACKSHOT_URL": "http://127.0.0.1:9", "HOME": str(T)}
-    return subprocess.run(["bash", HOOK], input="{}", capture_output=True, text=True, env=env, timeout=120).stdout.strip()
+    return subprocess.run(["bash", HOOK], input=payload, capture_output=True, text=True, env=env, timeout=120).stdout.strip()
 out_unset, out_false = hook_with(None), hook_with("false")
 check("SessionStart hook, the server away: unset renders the brief from the local store", len(out_unset) > 0, out_unset)
 check("…box = false renders nothing of its own", out_false == "", out_false)
@@ -106,6 +106,9 @@ for raw in ('"False"', '" false"', '"FALSE "', '" false "'):         # the strin
     check(f"…box = {raw} (a string) renders nothing of its own, as server_box() reads it as false", got == "", got)
 check("…box = true renders the brief, as unset does", len(hook_with("true")) > 0)
 check("…a value that is not a boolean reads as unset: the brief is rendered", len(hook_with('"maybe"')) > 0)
+got = hook_with(None, '{"source": "compact", "agent_id": "a1"}')
+check("SessionStart hook, a subagent's compaction (agent_id in the input): prints nothing", got == "", got)
+check("…the session's own compaction still gets the brief", len(hook_with(None, '{"source": "compact"}')) > 0)
 r = subprocess.run([sys.executable, f"{STACK}/stackshot/core/config.py", "server-box"], capture_output=True, text=True, env={**os.environ, "STACKSHOT_CONFIG": str(T / "hook.toml")}, timeout=60)
 check("config.py server-box prints the normalized value (empty for a value that is no boolean)", r.stdout.strip() == "" and r.returncode == 0, (r.stdout, r.stderr[-200:]))
 

@@ -10,6 +10,10 @@ CHECKOUT="$(cd "$HOOKS/../.." && pwd)"
 . "$HOOKS/_python.sh"
 [ -n "$PY" ] || exit 0
 PAYLOAD="$(cat)"
+# SessionStart also fires when a subagent's conversation is compacted; only then does its input carry agent_id. What is
+# printed here is for the session itself, so a subagent gets nothing.
+printf '%s' "$PAYLOAD" | $PY -c 'import json, sys
+sys.exit(0 if json.load(sys.stdin).get("agent_id") else 1)' 2>/dev/null && exit 0
 if brief="$($PY "$CHECKOUT/stackshot/fleet/client.py" get brief 2>/dev/null)"; then      # on a failure client.py prints its error on stdout: never shown
     printf '%s\n' "$brief"
 else

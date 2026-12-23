@@ -19,7 +19,7 @@ BID_A = 9160
 BID_B = 9161
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _form_pass
+import _scratch, _instance, _stored_roles, _form_pass
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="foryoutest-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"

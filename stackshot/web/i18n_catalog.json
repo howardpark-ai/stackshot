@@ -738,6 +738,8 @@
   "item.none": "none",
   "item.ask": "Ask",
   "item.canvas": "Canvas {n} · {title}",
+  "item.canvas_past": "Earlier question's canvas {n} · {title}",
+  "item.canvas_past_untitled": "Earlier question's canvas {n}",
   "item.ask.decide": "Decide",
   "item.ask.recommend": "Recommend",
   "item.ask.stakes": "Stakes",

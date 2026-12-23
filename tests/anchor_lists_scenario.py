@@ -20,7 +20,7 @@ that cannot be asked is one "skipped" line and never changes the answer.
 
     tests/run-suite anchor_lists        → exit 0 / 1"""
     import contextlib, shutil, http.server, io, json, logging, os, re, sys, threading
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     from pathlib import Path
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     tmp = _scratch.mkdtemp(prefix="boardstest-"); T = Path(tmp)         # removed (and locked while this runs) by _scratch
@@ -50,6 +50,7 @@ that cannot be asked is one "skipped" line and never changes the answer.
         for d in ("store/a", "state/anchor-hub", "secrets", "touch", "repo"): (root / d).mkdir(parents=True, exist_ok=True)
         (root / "stackshot.toml").write_text(toml_of(root, toml_extra), encoding="utf-8")
         (root / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": page("Alpha", keeper)}}))
+        _stored_roles.backfill(root / "store")
         (root / "store/next-id").write_text("10")
         for i, _u in enumerate(urls, 1):
             (root / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": "A thing. It lives here. Done when done.", "status": "open",
@@ -251,7 +252,7 @@ carries one sentence of the same kind. An offer never refuses a write. Covered:
     tests/run-suite anchor_lists        → exit 0 / 1"""
     import json, logging, os, pathlib, re, sys, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="ao3-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), gbrain=True)
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -278,6 +279,7 @@ carries one sentence of the same kind. An offer never refuses a write. Covered:
                                                                                     "back_agents": {"team-back": "the back", "home-other": "the other", "home-gone": "the third"}},
                                                               "projects/beta": {"title": "Beta", "name": "Beta", "org": "home", "tags": [], "type": "project",
                                                                                 "session": "", "status": "active", "board": [], "board_open": 0}}}))
+    _stored_roles.backfill(T / "store")
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\ndisplay-name: home-stew\nagents:\n  home-front: the front\n  background:\n    team-back: the back\n    home-other: the other\n    home-gone: the third\n---\n\n# Alpha\n")
     (T / "brain/projects/beta.md").write_text("---\ntitle: Beta\n---\n\n# Beta\n")
     (T / "store/next-id").write_text("900"); (T / "store/anchors.json").write_text("{}")
@@ -501,7 +503,7 @@ A create or an update that leaves a full GitHub pull URL in an open step or in i
     tests/run-suite anchor_lists        → exit 0 / 1"""
     import contextlib, io, json, logging, os, pathlib, re, sys, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="pranchor-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), keywords=True)
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -528,6 +530,7 @@ A create or an update that leaves a full GitHub pull URL in an open step or in i
                                                                                     "back_agents": {"team-back": "the back", "home-other": "the other", "home-gone": "the third"}},
                                                               "projects/beta": {"title": "Beta", "name": "Beta", "org": "home", "tags": [], "type": "project",
                                                                                 "session": "", "status": "active", "board": [], "board_open": 0}}}))
+    _stored_roles.backfill(T / "store")
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\ndisplay-name: home-stew\nagents:\n  home-front: the front\n  background:\n    team-back: the back\n    home-other: the other\n    home-gone: the third\n---\n\n# Alpha\n")
     (T / "brain/projects/beta.md").write_text("---\ntitle: Beta\n---\n\n# Beta\n")
     (T / "store/next-id").write_text("900"); (T / "store/anchors.json").write_text("{}")

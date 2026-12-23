@@ -19,7 +19,7 @@ SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
 import _scratch
 import _frontdoor_brains as fb
-from stackshot.core import frontdoor_config as fc
+from stackshot.core import frontdoor_config as fc, frontdoor_identity as ident
 from stackshot.frontdoor import provider as fdprov
 
 tmp = _scratch.mkdtemp(prefix="frontdoor-brains-")
@@ -44,6 +44,35 @@ async def main():
         {"name": "x", "kind": "brain", "url": "http://127.0.0.1:1/mcp", "token_file": "t", "board": "same"},
         {"name": "y", "kind": "brain", "url": "http://127.0.0.1:1/mcp", "token_file": "t", "board": "same"}]}})
     check("config: a second brain of the same board is left out and the note says why", any("already serves" in n and "'y'" in n for n in notes), notes)
+
+    # ---- the wall between two boards' brains, both ways: a member of one board's brain, then an agent signed in by its board's key
+    A.pages["only-alpha"], B.pages["only-beta"] = "secret-alpha", "secret-beta"
+    for who, mine, other, brain, slug in (("ann", "alpha", "beta", B, "only-beta"), ("cy", "beta", "alpha", A, "only-alpha")):
+        before = (len(brain.calls), dict(brain.pages))
+        async with two.client(who) as c:
+            for tool, args in (("get_page", {"slug": slug}), ("search", {"query": "secret"}), ("put_page", {"slug": slug, "content": "x"})):
+                e = await fb.refusal(c, tool, {**args, "board": other})
+                check(f"wall: {who} ({mine}) is refused {tool} on {other}'s brain", e == fdprov.not_your_board(other, [mine]), e)
+        check(f"wall: nothing {who} was refused reached {other}'s brain", (len(brain.calls), brain.pages) == before, (brain.calls[before[0]:], brain.pages))
+
+    alpha, beta = fb.Board("alpha"), fb.Board("beta")
+    alpha.start(); beta.start()
+    walled = fb.Door(tmp, {"brain-a": (A, "alpha"), "brain-b": (B, "beta")}, MEMBERS, "walled", boards={"alpha": alpha, "beta": beta}); doors.append(walled)
+    try:
+        for mine, other in (("alpha", "beta"), ("beta", "alpha")):
+            who = ident.agent(mine, f"{mine}-builder", "1700000000123")
+            before = (len(A.seen), len(B.seen), dict(A.pages), dict(B.pages))
+            async with walled.client(who) as c:
+                listed = sorted(t.name for t in await c.list_tools())
+                check(f"wall: an agent of {mine} is offered its board's tools and no brain tool", listed == ["brief"], listed)
+                for board in (other, mine, None):
+                    for tool, args in (("get_page", {"slug": f"only-{other}"}), ("put_page", {"slug": f"only-{other}", "content": "x"})):
+                        e = await fb.refusal(c, tool, {**args, **({"board": board} if board else {})})
+                        check(f"wall: an agent of {mine} is refused {tool} with board={board}", e == fdprov.not_offered(tool), e)
+            check(f"wall: no request of the {mine} agent reached a brain", (len(A.seen), len(B.seen), A.pages, B.pages) == before, (before, len(A.seen), len(B.seen)))
+    finally:
+        alpha.stop(); beta.stop()
+    del A.pages["only-alpha"], B.pages["only-beta"]
 
     # ---- the list
     async with fb.Client(fb.StreamableHttpTransport(A.url, headers={"authorization": "Bearer " + A.token}), mode="legacy") as c:

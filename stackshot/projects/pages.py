@@ -61,7 +61,7 @@ layer any session reads before acting. This script is the mechanism behind the r
   agent-listed <name>    (the fleet tool may ask it before a spawn or a rename) is this session name listed on its project's `agents` in the
                         project record (a background agent counts; one whose page line is still owed does not)? The project is the one
                         whose name prefix is the longest `<prefix>-` prefix of <name>, as the register and the client read `agent-name`
-                        pick it. A project the record has no entry for yet is read from its page's `display-name:` and `agents:` lines
+                        pick it. A project the record has no entry for yet is read from its page's `display-name:` line (it lists no agent)
                         the way the register derives its entry. Exit 0 = fine (listed: prints the mandate; or no such project; or
                         <name> is itself that prefix), 3 = not listed (one line: the project and the line to add),
                         2 = cannot tell (no brain here, or the project record cannot be read)
@@ -332,147 +332,40 @@ def lead_agents(lead, names):
         if m: hits.append((m.start(), str(n)))
     return [n for _, n in sorted(hits)]
 
-def rename_agent(content, old, new):
-    """A page's text with the `agents:` entry `old` renamed `new`, in place → (new_text, "") or (None, why). Only the entry's key changes: its
-    value (the mandate text), its line, its place in the map, front or under `background:`, and every other byte of the page stay as they are.
-    Handles the block map (`agents:` then indented `name: text` lines, `background:` one level down) and an inline `agents: {name: text, ...}`
-    on one line; a key written in quotes keeps its quotes. Refused (None, why) when the entry is not found exactly once in the agents block, or
-    when the renamed page does not read back as the old agents map with that one key changed (same order, same front/background split, same
-    mandates, same other fields): a shape this does not understand is never guessed at."""
-    lines = str(content).split("\n")
-    if not lines or lines[0].strip() != "---": return None, "the page has no frontmatter"
-    end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
-    if end is None: return None, "the page's frontmatter is not closed"
-    a = next((i for i in range(1, end) if re.match(r"^agents:(\s|$)", lines[i])), None)
-    if a is None: return None, "the page has no agents: map"
-    b = a + 1
-    while b < end and (not lines[b].strip() or lines[b][:1] in (" ", "\t")): b += 1      # the map's lines: indented (or blank) ones below `agents:`
-    key = re.escape(old)
-    inline = re.compile(r"""([{,]\s*)(['"]?)""" + key + r"""\2(\s*:)""")
-    block = re.compile(r"""^(\s+)(['"]?)""" + key + r"""\2(:(?:\s|$))""")
-    n_inline = len(inline.findall(lines[a]))
-    hits = [i for i in range(a + 1, b) if block.match(lines[i])]
-    if n_inline + len(hits) != 1:
-        return None, f"{old} is found {n_inline + len(hits)} times in the page's agents block, not once: the entry cannot be renamed in place"
-    if n_inline: lines[a] = inline.sub(lambda m: m.group(1) + m.group(2) + new + m.group(2) + m.group(3), lines[a], count=1)
-    else: lines[hits[0]] = block.sub(lambda m: m.group(1) + m.group(2) + new + m.group(2) + m.group(3), lines[hits[0]], count=1)
-    out = "\n".join(lines)
-    fm0, fm1 = frontmatter_text(content), frontmatter_text(out)
-    f0, b0 = split_agents(fm0.get("agents")); f1, b1 = split_agents(fm1.get("agents"))
-    ren = lambda d: [(new if k == old else k, v) for k, v in d.items()]
-    if list(f1.items()) != ren(f0) or list(b1.items()) != ren(b0):
-        return None, "the renamed page does not read back as the same agents map with one name changed: the entry cannot be renamed in place"
-    if {k: v for k, v in fm0.items() if k != "agents"} != {k: v for k, v in fm1.items() if k != "agents"}:
-        return None, "the renamed page's other fields would change: the entry cannot be renamed in place"
-    return out, ""
-
-def _inline_entry_span(line, name, _nested=False):
-    """In an inline flow map line (`agents: {a: x, b: y}`), the (start, end) of the entry `name` including one separating comma, or None when it is
-    not found exactly once. An entry's value ends at the next top-level `,` or the closing `}` (quotes and brackets inside a value are skipped).
-    An entry of an inline `background: {…}` is found inside it; the only entry of that inner map may go (it leaves `{}`)."""
-    o = line.find("{")
-    if o < 0: return None
-    spans, i, n = [], o + 1, len(line)
-    while i < n:
-        j = i; depth = 0; quote = ""
-        while j < n:
-            c = line[j]
-            if quote:
-                if c == quote: quote = ""
-            elif c in "'\"": quote = c
-            elif c in "[{": depth += 1
-            elif c == "]": depth -= 1
-            elif c == "}":
-                if depth == 0: break
-                depth -= 1
-            elif c == "," and depth == 0: break
-            j += 1
-        spans.append((i, j))
-        if j >= n or line[j] == "}": break
-        i = j + 1
-    pat = re.compile(r"""\s*(['"]?)""" + re.escape(name) + r"""\1\s*:(\s|$)""")
-    hit = [k for k, (a, b) in enumerate(spans) if pat.match(line[a:b])]
-    if not hit and not _nested:
-        for a, b in spans:
-            m = re.match(r"""\s*(['"]?)background\1\s*:\s*(?=\{)""", line[a:b])
-            if m:
-                r = _inline_entry_span(line[a + m.end():b], name, True)
-                if r: return a + m.end() + r[0], a + m.end() + r[1]
-        return None
-    if len(hit) != 1 or (len(spans) < 2 and not _nested): return None
-    k = hit[0]; a, b = spans[k]
-    if len(spans) == 1: return a, b
-    if k + 1 < len(spans): return a, spans[k + 1][0]            # not the last: the entry and the comma after it
-    return spans[k - 1][1], b                                    # the last: the comma before it and the entry
-
-def remove_agent(content, name):
-    """A page's text with the `agents:` entry `name` removed, and nothing else → (new_text, "") or (None, why). The entry's line goes, with the lines
-    indented deeper below it (a mandate that wraps or is folded with `>-`); every other byte of the page stays, the map around it as it was (an
-    emptied `background:` key stays as an empty key, which reads as a map with no agents). Handles the block map (`background:` one level down
-    too) and an inline `agents: {name: text, ...}` on one line. Refused (None, why) when the entry is not found exactly once in the agents block,
-    or when the edited page does not read back as the old agents map minus that one name (same order, same front/background split, same
-    mandates, same other fields): a shape this does not understand is never guessed at."""
-    lines = str(content).split("\n")
-    if not lines or lines[0].strip() != "---": return None, "the page has no frontmatter"
-    end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
-    if end is None: return None, "the page's frontmatter is not closed"
-    a = next((i for i in range(1, end) if re.match(r"^agents:(\s|$)", lines[i])), None)
-    if a is None: return None, "the page has no agents: map"
-    b = a + 1
-    while b < end and (not lines[b].strip() or lines[b][:1] in (" ", "\t")): b += 1
-    block = re.compile(r"""^(\s+)(['"]?)""" + re.escape(name) + r"""\2:(?:\s|$)""")
-    inline = _inline_entry_span(lines[a], name) if "{" in lines[a] else None
-    hits = [i for i in range(a + 1, b) if block.match(lines[i])]
-    found = (1 if inline else 0) + len(hits)
-    if found != 1:
-        return None, f"{name} is found {found} times in the page's agents block, not once: the entry cannot be removed in place"
-    if inline:
-        s, e = inline
-        lines[a] = lines[a][:s] + lines[a][e:]
-    else:
-        i = hits[0]; ind = len(block.match(lines[i]).group(1).replace("\t", "    ")); j = i + 1
-        while j < b:
-            if lines[j].strip():
-                if len(lines[j].replace("\t", "    ")) - len(lines[j].replace("\t", "    ").lstrip()) <= ind: break
-            else:       # a blank line belongs to the entry only when a deeper line follows it
-                k = j
-                while k < b and not lines[k].strip(): k += 1
-                if k >= b or len(lines[k].replace("\t", "    ")) - len(lines[k].replace("\t", "    ").lstrip()) <= ind: break
-            j += 1
-        del lines[i:j]
-    out = "\n".join(lines)
-    fm0, fm1 = frontmatter_text(content), frontmatter_text(out)
-    f0, b0 = split_agents(fm0.get("agents")); f1, b1 = split_agents(fm1.get("agents"))
-    if list(f1.items()) != [(k, v) for k, v in f0.items() if k != name] or list(b1.items()) != [(k, v) for k, v in b0.items() if k != name]:
-        return None, "the edited page does not read back as the same agents map without that one name: the entry cannot be removed in place"
-    if {k: v for k, v in fm0.items() if k != "agents"} != {k: v for k, v in fm1.items() if k != "agents"}:
-        return None, "the edited page's other fields would change: the entry cannot be removed in place"
-    return out, ""
-
 MARK = _kp.MARK   # the role of a row whose keeper is the agent a page's own `keeper:` line marks
 
-def mark_of(key, fms):
-    """The mark a page carries, from its frontmatter → (agent, role). The page's `keeper:` line first, when it names an agent of the page's own `agents:` map (role "mark"); else a sub-page takes the mark of the
+def record_names():
+    """{page key: the agents the project record lists for the project on that page}, the board's front agent served by a project among them. {} when the record cannot be read."""
+    try:
+        ents = _bf.laid(_pr.entries())
+        return {k: {str(n) for n in (ents[pid].get("agents") or {})} for k, pid in _pr.by_page(ents).items()}
+    except Exception: return {}
+
+def _mark_names(key, names):
+    """The names a `keeper:` line of the page `key` may mark: the record's agents of its own entry and of its top-level page's, and the board's front agent."""
+    return set(names.get(key, ())) | set(names.get("/".join(key.split("/")[:2]), ())) | ({_bf.get(_bf.FRONT)} - {""})
+
+def mark_of(key, fms, names):
+    """The mark a page carries, from its frontmatter → (agent, role). The page's `keeper:` line first, when it names an agent the project record lists (`names`, record_names(); role "mark"); else a sub-page takes the mark of the
     nearest page above it that has one (role "inherited"); else ("", ""). The page's `display-name:` line names the project, and keeps no one."""
     fm = fms.get(key) or {}
-    m, _ = _kp.page_mark(fm, split_agents(fm.get("agents"))[0])
+    m, _ = _kp.page_mark(fm, _mark_names(key, names))
     if m: return m, MARK
-    up = _mark_above(key, fms)
+    up = _mark_above(key, fms, names)
     return (up, "inherited") if up else ("", "")
 
-def _mark_above(key, fms):
+def _mark_above(key, fms, names):
     parts = key.split("/")
     for i in range(len(parts) - 1, 1, -1):
         p = "/".join(parts[:i])
         if p in fms:
-            s, _ = mark_of(p, fms)
+            s, _ = mark_of(p, fms, names)
             if s: return s
     return ""
 
-def keeper_problems(key, fms):
-    """The marks of this page that are ignored, one line each (`keeper:` naming no agent of its map, or not one name): [] for a page with none."""
-    fm = fms.get(key) or {}
-    return _kp.page_mark(fm, split_agents(fm.get("agents"))[0])[1]
+def keeper_problems(key, fms, names):
+    """The marks of this page that are ignored, one line each (`keeper:` naming no agent the record lists, or not one name): [] for a page with none."""
+    return _kp.page_mark(fms.get(key) or {}, _mark_names(key, names))[1]
 
 def git_ts(path, base=None):
     try:
@@ -608,9 +501,10 @@ def agent_listed(name, fms=None):
     if bad: return 2, "cannot tell: the project record cannot be read (" + " ".join(bad.split()) + ")"
     from stackshot.projects import project_verbs as _v, projects as _prj
     if fms is None: fms = read_pages()[0]
-    rows = {k: page_row(k, fm, fms) for k, fm in fms.items()}
+    names = record_names()
+    rows = {k: page_row(k, fm, fms, names=names) for k, fm in fms.items()}
     ents = _bf.laid(_pr.entries())                    # with the board's front_agent as the front's row where its project's map omits it
-    reg = _pr.apply(rows, ents)                       # the record laid over the pages' lines, as the server reads the registry
+    reg = _pr.apply(rows, ents)                       # the record laid over the page rows, as the server reads the registry
     held = {*_pr.by_page(ents), *_pr.by_former_key(ents)}
     projects = [(pid, e) for pid, e in sorted(ents.items()) if (e.get("status") or "active") != "archived"]
     for key, row in sorted(rows.items()):             # a page the record has no entry for: the entry the register derives, when the page names a project
@@ -682,26 +576,13 @@ def split_line(fm):
             return v if "/" in v or not v else _cfg.page_dirs()[0] + "/" + v
     return ""
 
-def _door_page(agents, back):
-    """The door on a page's own `agents:` block (a page written by hand, not through the project verbs): while `[front] back` is set, the board's front agent (`[front] agent`, else the board record's front) is no background
-    agent of any page, so its name is read out of the background entries here, and no row, entry derived from a row or listing carries it. Its front entry and keeper mark stand. Config and the record's stored fields only (this module
-    imports nothing from the service); a failed read leaves the block as written."""
-    try:
-        if not back or not str(_cfg.get("front", "back", default="") or "").strip(): return agents, back
-        front = (str(_cfg.get("front", "agent") or "").strip() or _bf.get(_bf.FRONT)).casefold()
-    except Exception: return agents, back
-    if not front or not any(str(n).casefold() == front for n in back): return agents, back
-    return ({n: v for n, v in agents.items() if not (n in back and str(n).casefold() == front)}, {n: v for n, v in back.items() if str(n).casefold() != front})
-
-def page_row(key, fm, fms, quiet=True):
+def page_row(key, fm, fms, quiet=True, names=None):
     """The registry row a page's own lines give (everything but what the publisher adds: `updated`, `mirror`, the keeper problems and the lead agents): the page's title, name, org, tags, type and status, its
-    keeper (`session` and `role`: a `keeper:` mark, or one inherited from the page above), its name line (`name_line`: its `display-name:`, which names the project and keeps no one), its `hub`, and its `agents` with the `back_agents` subset. The registry is built from it, and
+    keeper (`session` and `role`: a `keeper:` mark, or one inherited from the page above), its name line (`name_line`: its `display-name:`, which names the project and keeps no one), its `hub`. It holds no agents: those are the project record's, laid over the row by project_registry.apply (the page's `agents:` block is not read). The registry is built from it, and
     `agent_listed` lays the project record over the same rows, so the two read a page alike."""
     board = fm.get("board") or []
     if isinstance(board, str): board = [board] if board else []
-    who, role = mark_of(key, fms)               # `session` stays the registry's name for the page's keeper mark (a page's `keeper:` line, or the one above it)
-    agents, back = split_agents(fm.get("agents"))
-    agents, back = _door_page(agents, back)
+    who, role = mark_of(key, fms, record_names() if names is None else names)     # `session` stays the registry's name for the page's keeper mark (a page's `keeper:` line, or the one above it)
     row = {"title": fm.get("title") or key, "name": fm.get("name") or "", "org": fm.get("org") or "", "tags": fm.get("tags") or [], "type": fm.get("type") or "", "session": who,
            "status": fm.get("status") or "", "board": board,
            "board_row": str(fm.get("board_row") or "").strip().lower() in ("true", "yes", "row")}   # a sub-page that earns its own board row
@@ -712,35 +593,38 @@ def page_row(key, fm, fms, quiet=True):
     if hub: row["hub"] = hub
     split = split_line(fm)                      # a sub-page a split made follows the page this names (keeper.fields): only the line is recorded here, the registry resolves it
     if split: row[_kp.SPLIT_FROM] = split
-    if agents: row["agents"] = agents
-    if back: row["back_agents"] = back
     return row
+
+def _lay_leads(pages, files):
+    """Set `lead_agents` on the rows of `pages`: the agents of the page, its top-level page or its hub that the page's lead names (lead_agents()). The router's anchor-work rule (a notice from
+    a filtered anchor goes to the one that is not the -main agent) reads it from here. The agents are the project record's, laid as the server reads the registry: this board's entries, and on a
+    stub page another board's (anchors._lay_other_boards). `files` = {page key: the page's file}; a key with none keeps what its row holds."""
+    from stackshot.anchors import anchors as _anc
+    laid = _anc._lay_other_boards(_pr.apply(pages))
+    for key, f in files.items():
+        hub = (laid.get(key) or {}).get("hub")
+        cand = list(dict.fromkeys(n for k in (key, "/".join(key.split("/")[:2]), hub) for n in ((laid.get(k) or {}).get("agents") or {})))
+        led = lead_agents(lead_text(f), cand) if cand else []
+        if led: pages[key]["lead_agents"] = led
 
 def cmd_registry(quiet=False):
     if not reads_local(): print("no brain mirror here — the registry is built on the publisher", file=sys.stderr); return 0
     pages = {}; fms, rels, skipped = read_pages_ex(); gts = {}
+    names = record_names()
     for key, fm in fms.items():
         rel, f = rels[key]
         b = _brains.for_key(key); base = BRAIN if b.default else str(b.path)
         if b.name not in gts: gts[b.name] = git_times(base=base)
         gt = gts[b.name]
-        pages[key] = page_row(key, fm, fms, quiet)
+        pages[key] = page_row(key, fm, fms, quiet, names)
         pages[key]["updated"] = gt.get(rel) or git_ts(rel, base) or int(os.path.getmtime(f))
         pages[key]["mirror"] = (b.mirror_url if not b.default else _mirror()).format(key=key)
-        problems = keeper_problems(key, fms)
+        problems = keeper_problems(key, fms, names)
         if problems:
             pages[key]["keeper_problems"] = problems
             if not quiet:
                 for pr in problems: print(f"  ! {key}: {pr}", file=sys.stderr)
-        # The row's `agents` = every agent of the hub, front and background, flat {name: mandate}, as its keeper wrote them: every reader
-        # (the fleet tool's spawn, rename and recycle) sees the background ones too. `back_agents` = the background subset:
-        # sessions the person does not talk to, kept off the board's index. Front-only = agents minus back_agents.
-        agents = pages[key].get("agents") or {}; hub = pages[key].get("hub")
-        # `lead_agents` = the agents of this page, its top-level page or its hub that the page's lead names (lead_agents()); the router's
-        # anchor-work rule (a notice from a filtered anchor goes to the one that is not the -main agent) reads it from here.
-        cand = list(dict.fromkeys([*agents, *split_agents((fms.get("/".join(key.split("/")[:2])) or {}).get("agents"))[0], *split_agents((fms.get(hub or "") or {}).get("agents"))[0]]))
-        led = lead_agents(lead_text(f), cand) if cand else []
-        if led: pages[key]["lead_agents"] = led
+    _lay_leads(pages, {k: f for k, (_rel, f) in rels.items()})
     # The project record's fields (projects.py): the permanent id (minted once, kept in <store>/project-record.json), the key, the agents as
     # records. The rebuild runs under projects.py's lock, the one every write of the id file takes, and the file goes through a temp file in
     # the state dir (the store is committed with `add -A`; a temp file there could be swept in). Fail-open: the old fields are the registry.
@@ -1578,6 +1462,7 @@ def cmd_keeper():
     """SessionStart (startup, resume, compact): show the keeper of pages (the registry's `session` of an active page) their Current state."""
     try: payload = json.load(sys.stdin)
     except Exception: payload = {}
+    if payload.get("agent_id"): return 0      # a subagent's compaction (only its hook input carries agent_id): the pages and the shown mark are the session's own
     sid = sid_of(payload); name = session_name(sid)
     pages = keeper_pages(sid, name) if in_currency(sid, name) and (reads_local() or moved_away()) else []
     if not pages:

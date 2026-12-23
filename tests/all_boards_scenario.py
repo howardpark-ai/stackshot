@@ -18,7 +18,7 @@ Covers:
 import asyncio, json, logging, os, pathlib, re, socket, subprocess, sys, threading, time, types
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _page_files, _scratch, _instance
+import _page_files, _scratch, _instance, _stored_roles
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="all-boards-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.invalid"
@@ -86,6 +86,7 @@ now = time.time(); H = 3600; D = 86400
 (T / "fleet/a/sessions.json").write_text(json.dumps({BUILD_S: {"name": "alpha-build", "machine": "a", "seen": now}}))
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "work", "tags": [], "type": "project", "session": "alpha-build",
     "agents": {"alpha-build": "builds it"}, "back_agents": {"alpha-build": "builds it"}, "status": "active", "board": [], "board_open": 0}}}))
+_stored_roles.backfill(T / "store")
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
 
 
@@ -1185,18 +1186,22 @@ try:
         real_init, real_viewer, real_kept, made = _R.Board.__init__, _rows.viewer_of, _rows.kept_board, []
         def counting_init(self, *a, **k):
             made.append(k.get("open_only", False)); real_init(self, *a, **k)
-        def drawn_once():
+        def drawn_once(where="/"):
             made.clear(); _ab.clear(); _rows.clear()
-            return re.sub(r"data-ts=\"\d+\"|\d\d:\d\d", "T", req("/", ADA).text), len(made)
+            return re.sub(r"data-ts=\"\d+\"|\d\d:\d\d", "T", req(where, ADA).text), len(made)
         _R.Board.__init__, _rows.viewer_of = counting_init, lambda address: ""      # the shared page: what a board of one member draws
         try:
             reused, n_reused = drawn_once()
+            closed, n_closed = drawn_once("/closed")
             _rows.kept_board = lambda: None
             again, n_again = drawn_once()
+            closed_again, n_closed_again = drawn_once("/closed")
         finally:
             _R.Board.__init__, _rows.viewer_of, _rows.kept_board = real_init, real_viewer, real_kept
         check("`/` builds one Board less (the header's), and the page is the same", n_again == n_reused + 1 and reused == again,
               (n_reused, n_again, [(x, y) for x, y in zip(reused.split("<"), again.split("<")) if x != y][:3]))
+        check("`/closed` builds one Board less too, and the page is the same", n_closed_again == n_closed + 1 and closed == closed_again,
+              (n_closed, n_closed_again, [(x, y) for x, y in zip(closed.split("<"), closed_again.split("<")) if x != y][:3]))
 
         # ============================================================ the landing page inside the app shell (web/ui/fragment.py SHELL_SAFE)
         frag = req("/", ADA, headers={**LIST, "X-Sala-Shell": "1"}).text

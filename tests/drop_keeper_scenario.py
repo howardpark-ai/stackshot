@@ -10,7 +10,7 @@ doing the work (D9); the idle raise and its "Nag again" button (D5) are retired:
     tests/run-suite drop_keeper        → exit 0 / 1"""
 import json, os, re, sys, pathlib, tempfile, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="dropkeeper-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())

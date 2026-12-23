@@ -52,6 +52,26 @@ _EN = re.compile(r"(?<![\w-])(?:post(?:s|ed|ing)?|send(?:s|ing)?(?!\s+(?:me|us|b
                  r"|share[sd]?(?!\s+(?:(?:your|the|my|our)\s+)?screen\b)|sharing(?!\s+(?:(?:your|the|my|our)\s+)?screen\b)"
                  r"|(?<!going )(?<!look )(?<!looking )(?<!moving )(?<!straight )forward(?:s|ed|ing)?|submit(?:s|ted|ting)?(?!\s+(?:(?:the|a|an)\s+)?(?:form|pr|pull request)\b))(?![\w-])", re.I)
 STEMS = "post, send, paste, reply, draft, message, email, share, forward, submit"      # what the refusal and the docs name (the English words; [keywords.draft] adds others)
+# A hit counts as a request unless something shows it is not one.
+# A past form (submitted, sent) is a mention only when the words before it show who did it: a pronoun, a name, "the vendor" and the like, "has"/"had", or "that was". No such proof counts
+# in a sentence that asks for something to be done ("we want", "get", "should").
+_PAST = re.compile(r"ed$|^sent$", re.I)
+_ASKS = re.compile(r"\b(?:be|is|are|get(?:s|ting)?|have(?!\s+(?:\w+ed|sent)\b)|having|keep|make|ensure|needs?|wants?|wanted|like|expects?|prefer|should|must)\b", re.I)
+_NOT_AFTER = r"(?<!\bto )(?<!\bfor )(?<!\bwith )(?<!\bfrom )(?<!\bby )(?<!\bof )(?<!\bon )(?<!\bin )(?<!\bat )(?<!\bvia )"
+_NOT_NAME = r"(?!(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\b|(?:January|February|March|April|May|June|July|August|September|October|November|December)\b)"
+_DONE_BY = re.compile(
+    r"(?:\b(?i:he|she|they|who|someone|somebody|has|had)"
+    r"|\b(?i:that|which|who)\s+(?i:was|were|has been|had been)"
+    r"|(?<=[\w')] )" + _NOT_AFTER + _NOT_NAME + r"\b[A-Z][a-z]+"      # a name, not the sentence's first word
+    r"|(?<=[\w')] )" + _NOT_AFTER + r"\b(?i:the|our|their)\s+(?:[a-z]+\s+)?(?i:vendor|bank|team|client|supplier|lawyer|accountant|auditor|company|firm|board|office|counsel|investor|agent|manager|director|secretary)s?"
+    r")\s+(?:(?i:already|just|also|recently)\s+)?$")
+# "share" is also a noun. It is one only after a determiner, possessive or adjective (or "500 shares"), or in a stock phrase ("approve share issuance"), and never when an object follows it.
+_NOUN_LEAD = re.compile(r"(?:\b(?:a|an|the|my|your|his|its|our|their|per|preferred|common|ordinary|treasury|founder|outstanding|existing)"
+                        r"|(?<!\blet)(?<!\bit)(?<!\bthat)(?<!\bwhat)(?<!\bhere)(?<!\bthere)(?<!\bhe)(?<!\bshe)(?<!\bwho)['’]s)\s+$", re.I)
+_COUNT = re.compile(r"\b\d[\d,]*\s+$")
+_STOCK = re.compile(r"\s+(?:issuance|transfer|price|purchase)\b", re.I)
+_STOCK_LEAD = re.compile(r"\b(?:approve|sign|confirm|check|review|authori[sz]e|ratify|waive|of|for|on|this|that|these|those)\s+$", re.I)
+_OBJECT = re.compile(r"\s+(?:it|this|these|that|those|them|the|a|an|your|his|her|our|their|my|with)\b", re.I)
 _CODE = re.compile(r"`[^`\n]*`|\]\([^)\s]*\)|https?://\S+")            # a command in backticks, a link's address and a bare URL are not prose
 _LINK = re.compile(r"https?://[^\s<>\"`)\]]+", re.I)
 # A link that cannot hold the text: a GitHub issue, pull request or commit (a discussion about work, not the document), and the board's own item pages (the configured public base URL).
@@ -247,8 +267,19 @@ def names_text(step: Any) -> str:
     ign = _cfg.kw_alt("draft", "ignore_phrases")
     if ign:
         t = _cfg.kw_rx("draft.ignore", lambda a: a, (("draft", "ignore_phrases"),), re.I).sub(" ", t)
-    m = _extra().search(t) or _EN.search(t)
+    m = _extra().search(t) or next((m for m in _EN.finditer(t) if not _mention(t, m)), None)
     return m.group(0) if m else ""
+
+
+def _mention(t: str, m: re.Match) -> bool:
+    """Is there proof the English hit is no request: a past form that says who did it, or share(s) as the noun (stock)."""
+    lead = re.split(r"[.;:!?\n]", t[:m.start()])[-1]
+    word = m.group(0).lower()
+    if word in ("share", "shares"):
+        if _OBJECT.match(t, m.end()):
+            return False
+        return bool(_NOUN_LEAD.search(lead) or (word == "shares" and _COUNT.search(lead)) or (_STOCK.match(t, m.end()) and _STOCK_LEAD.search(lead)))
+    return bool(_PAST.search(word) and _DONE_BY.search(lead) and not _ASKS.search(lead + t[m.start():m.end()]))
 
 
 def has_link(*texts: Any) -> bool:

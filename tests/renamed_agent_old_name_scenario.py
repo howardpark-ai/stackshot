@@ -23,7 +23,8 @@ a project's pending map holds it (an old pending entry whose new name is registe
 A fake `sala` script stands in for the real one (STACKSHOT_SALA); fixture pages, no network.    tests/run-suite renamed_agent_old_name        → exit 0 / 1"""
 import contextlib, importlib.util, io, json, os, re, sys, pathlib, logging, stat, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="renamedagent-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), owner=True)
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
@@ -75,6 +76,7 @@ from stackshot.web.ui import render as ui_render
 page("projects/hand.md", "type: project\ntitle: Hand proj\ndisplay-name: home-hand-page\nagents:\n  home-hand-main: talks to the owner\nstatus: active")
 page("projects/plain.md", "type: project\ntitle: Plain proj\ndisplay-name: home-plain-page\nagents:\n  home-plain-main: stays as it is\nstatus: active")
 page("projects/line.md", "type: project\ntitle: Line proj\ndisplay-name: home-line-main\nkeeper: home-line-main\nagents:\n  home-line-main: talks to the owner\nstatus: active")
+_stored_roles.follow(p, T / "store", T / "brain")
 p.cmd_registry(quiet=True)
 text = lambda h: re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", h))
 def pid(key): return prj.ref(key)["id"]

@@ -446,7 +446,7 @@ def _jobalert_place(project: str) -> tuple[dict[str, Any] | None, str, str, bool
     front = _item_read._front_keepers(rec["key"], "job_alert")      # the one roster read of this call: _jobalert_open takes `fronted` from here
     keeper = front[0] if front else _anc.background_lead(rec["key"])      # a project that lists no front agent: its lead keeps the item (its page's keeper, else its background agent, the builder first), as the audit's chores of such a project go
     if not keeper:
-        return None, "", "", False, (409, {"error": f"no front agent is listed for {rec['key']} in {_item_read.FRONT_SRC}, and its page lists no background agent (or its hub's) to keep the item, so there is nobody to keep it; " + _item_read.FRONT_FIX})
+        return None, "", "", False, (409, {"error": f"no front agent is listed for {rec['key']} in {_item_read.FRONT_SRC}, and the project (or its hub) lists no background agent to keep the item, so there is nobody to keep it; " + _item_read.FRONT_FIX})
     return rec, why, keeper, bool(front), None
 
 

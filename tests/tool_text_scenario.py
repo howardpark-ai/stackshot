@@ -257,8 +257,8 @@ def _other(a):
     HEAVY_RUNS_ON = "${{ fromJSON(" + MERGE + FORK + "vars.HEAVY_RUNNER || '[\"ubuntu-latest\"]') }}"   # the heavy job (`measure`) runs where the repository variable says, else hosted
     LIGHT_RUNS_ON = "${{ fromJSON(" + MERGE + FORK + "vars.LIGHT_RUNNER || '[\"ubuntu-latest\"]') }}"   # the light jobs likewise
     LIGHT_JOBS = ("shards", "tool-text", "single-writer")
-    GATE_RUNS_ON = "${{ fromJSON(" + MERGE + "'[\"ubuntu-latest\"]') }}"   # the other jobs on the required check's path: a merge-queue entry follows QUEUE_RUNNER, every other event is hosted
-    GATE_JOBS = ("changes", "fast-check", "suites")
+    GATE_RUNS_ON = "${{ fromJSON((github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/main') && (vars.QUEUE_RUNNER || '[\"ubuntu-latest\"]') || '[\"ubuntu-latest\"]') }}"   # the gate jobs: a merge-queue entry and a push to main follow QUEUE_RUNNER, every other event is hosted
+    GATE_JOBS = ("changes", "fast-check", "proof", "suites")
     runs_on = [l.strip() for l in wf.splitlines() if l.strip().startswith("runs-on:")]   # every job runs on ubuntu-latest or has one of the three shapes above
     check("the workflow runs it on pull_request events only, on GitHub's hosted runners (ubuntu-latest), with the body in an environment variable and never in the shell text",
           "tools/tool_text.py touched" in wf and "github.event_name == 'pull_request'" in wf and len(runs_on) >= 2 and all(r.split("#")[0].strip() in ("runs-on: ubuntu-latest", "runs-on: " + HEAVY_RUNS_ON, "runs-on: " + LIGHT_RUNS_ON, "runs-on: " + GATE_RUNS_ON) for r in runs_on) and sum(r.startswith("runs-on: ${{") for r in runs_on) == 1 + len(LIGHT_JOBS) + len(GATE_JOBS)
@@ -269,7 +269,7 @@ def _other(a):
     for f in ("tests.yml", "clean-text.yml", "suitemap-refresh.yml"):
         text = (pathlib.Path(STACK) / ".github/workflows" / f).read_text(encoding="utf-8"); y = yaml.safe_load(text)
         sw[f] = [(n, j["runs-on"]) for n, j in y["jobs"].items()]
-    check("every job of tests.yml, clean-text.yml and suitemap-refresh.yml runs on ubuntu-latest, except tests.yml's `measure` (the repository variable HEAVY_RUNNER) and its light jobs (LIGHT_RUNNER), each else ubuntu-latest, and `changes`, `fast-check` and `suites` (ubuntu-latest except for a merge-queue entry) (a merge-queue entry follows QUEUE_RUNNER, a fork's pull request is always ubuntu-latest)",
+    check("every job of tests.yml, clean-text.yml and suitemap-refresh.yml runs on ubuntu-latest, except tests.yml's `measure` (the repository variable HEAVY_RUNNER) and its light jobs (LIGHT_RUNNER), each else ubuntu-latest, and `changes`, `fast-check`, `proof` and `suites` (ubuntu-latest except for a merge-queue entry and a push to main) (a merge-queue entry follows QUEUE_RUNNER, a fork's pull request is always ubuntu-latest)",
           all(r == (HEAVY_RUNS_ON if (f, n) == ("tests.yml", "measure") else LIGHT_RUNS_ON if f == "tests.yml" and n in LIGHT_JOBS else GATE_RUNS_ON if f == "tests.yml" and n in GATE_JOBS else "ubuntu-latest") for f, rs in sw.items() for n, r in rs)
           and sum(len(rs) for rs in sw.values()) == 13, sw)   # tests.yml: proof (main's read of the queue's run), changes (the fast-lane qualifier), fast-check (the fast lane's narrow checks), shards (the full run's shard plan), measure (the full run, a matrix), suites, tool-text, single-writer; one in clean-text.yml; suitemap-refresh.yml: shards, measure, refresh, report
 
@@ -522,7 +522,7 @@ def part_text():
 
 # ================================================================ part examples: the worked examples in the tools' text
 def part_examples():
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="examplestest-"); T = pathlib.Path(tmp)
     BOARD = "https://board.example.org"
 
@@ -558,6 +558,7 @@ def part_examples():
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project",
                                                                                     "session": "home-agent", "status": "active", "board": [], "board_open": 0,
                                                                                     "agents": {"home-alpha-main": "the front", "home-builder": "builds the code"}, "back_agents": {"home-builder": "builds the code"}}}}))
+    _stored_roles.backfill(T / "store")
     DESC = "- Goal: A thing, finished when it works"
 
 

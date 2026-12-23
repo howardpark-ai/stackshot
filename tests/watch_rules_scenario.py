@@ -31,7 +31,7 @@ timer), a done `check` (the server-run push the rule names), an ask_by (and the 
     import inspect as _inspect
     import asyncio, contextlib, datetime, importlib.util, io, json, os, re, sys, pathlib, tempfile, time, logging, hashlib
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="watchtest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -56,6 +56,7 @@ timer), a done `check` (the server-run push the rule names), an ask_by (and the 
                                                                                     "session": "home-stew", "status": "active", "board": [], "board_open": 0,
                                                                                     "agents": {"home-front": "the front", "team-back": "the back", "home-other": "the other"},
                                                                                     "back_agents": {"team-back": "the back", "home-other": "the other"}}}}))
+    _stored_roles.backfill(T / "store")
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\ndisplay-name: home-stew\nagents:\n  home-front: the front\n  background:\n    team-back: the back\n    home-other: the other\n---\n\n# Alpha\n")
     (T / "store/next-id").write_text("900"); (T / "store/anchors.json").write_text("{}")
     DESC = "- A thing\n- It lives here\n- Done when done"
@@ -276,7 +277,7 @@ An item that stores a wait_kind (time | item | anchor | relay | event) is watche
     tests/run-suite watch_rules        → exit 0 / 1"""
     import contextlib, datetime, html, importlib.util, io, json, os, re, sys, pathlib, tempfile, time, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="watcherstest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"), keywords=True)
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -303,6 +304,7 @@ An item that stores a wait_kind (time | item | anchor | relay | event) is watche
                                                                                     "back_agents": {"team-back": "the back", "home-other": "the other", "home-gone": "the third"}},
                                                               "projects/beta": {"title": "Beta", "name": "Beta", "org": "home", "tags": [], "type": "project",
                                                                                 "session": "", "status": "active", "board": [], "board_open": 0}}}))
+    _stored_roles.backfill(T / "store")
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\ndisplay-name: home-stew\nagents:\n  home-front: the front\n  background:\n    team-back: the back\n    home-other: the other\n    home-gone: the third\n---\n\n# Alpha\n")
     (T / "brain/projects/beta.md").write_text("---\ntitle: Beta\n---\n\n# Beta\n")
     (T / "store/next-id").write_text("900"); (T / "store/anchors.json").write_text("{}")
@@ -1330,7 +1332,7 @@ recorder) and proves that dropping the mark changes nothing about who is told:
     tests/run-suite watch_rules        -> exit 0 / 1"""
     import json, os, re, sys, pathlib, time, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="watchdeliv-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's fleet store

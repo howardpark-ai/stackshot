@@ -20,7 +20,7 @@ project, listed as an agent of another project of the record, or held on another
 the record lists is skipped as without the flag. A dry run prints the names it would drop, never the mandate text. A page in a brain marked shared is skipped (stackshot writes nothing there). A page with no `agents:` block is left alone
 and only counted. A page changed by someone else between the read and the put is refused by the page store's revision check and reported as failed: nothing is overwritten.
 
-Idempotent: a second run finds no block and changes nothing. While `[pages] copy_project_lines` is on, the next record verb on a project writes its agents block back onto the page: the run says so.
+Idempotent: a second run finds no block and changes nothing.
 
 Each board is a process of its own on that board's config (the page store and the record are the config's), so one board's pages are never mixed with another's. The record lives on the server box: off it the
 tool is refused (exit 1) with the line that runs it there. Stdlib plus the repo's modules, Python 3.11+. Exit 0; 1 when a page failed or a board could not be run; 2 for a bad argument."""
@@ -216,14 +216,15 @@ def work_page(io: Any, key: str, content: str, rev: str, reg: dict, apply: bool,
 
 
 def run_here(apply: bool, seed: bool, only: list[str], drop: bool = False) -> dict[str, Any]:
-    """The pages of this process's own board (its config's page store and record) → {board, apply, pages: [result], counts, warnings}."""
+    """The pages of this process's own board (its config's page store and record) → {board, apply, pages: [result], counts}."""
     if seed:
         from stackshot.service import front_turn
         front_turn.install_door()   # agent_add refuses the front agent a background place while [front] back is set
     guard = drop_guard() if drop else None
     io = _page_debt.page_io()
     reg_raw = _prj.registry_raw()
-    keys = sorted(k for k, row in reg_raw.items() if isinstance(row, dict) and row.get("agents") and (not only or k in only))
+    fms = _pages.read_pages()[0]     # the pages themselves: no registry row holds a page's block
+    keys = sorted(k for k, fm in fms.items() if k in reg_raw and _pages.split_agents(fm.get("agents"))[0] and (not only or k in only))
     out: list[dict[str, Any]] = []
     no_block = unread = 0
     for k in keys:
@@ -238,10 +239,7 @@ def run_here(apply: bool, seed: bool, only: list[str], drop: bool = False) -> di
         out.append(work_page(io, k, content, rev, reg_raw, apply, seed, guard))
     counts = {s: sum(1 for r in out if r["state"] == s) for s in (STRIP, STRIPPED, SKIPPED, FAILED)}
     counts["no_block"] = no_block
-    warnings = []
-    if _cfg.copy_project_lines():
-        warnings.append("[pages] copy_project_lines is on: the next record verb on a project writes its agents block back onto the page; turn it off first")
-    return {"board": "", "apply": apply, "pages": out, "counts": counts, "warnings": warnings}
+    return {"board": "", "apply": apply, "pages": out, "counts": counts}
 
 
 def lines_of(res: dict[str, Any]) -> list[str]:
@@ -251,7 +249,6 @@ def lines_of(res: dict[str, Any]) -> list[str]:
         names = f"  agents: {', '.join(r['agents'])}" if r["agents"] else ""
         out.append(f"{word} {r['key']}{names}" + (f"  → {r['detail']}" if r["detail"] else ""))
     c = res["counts"]
-    out += [f"warning: {w}" for w in res.get("warnings", [])]
     out.append(f"{c[STRIPPED] if res['apply'] else c[STRIP]} {'stripped' if res['apply'] else 'to strip'}, {c[SKIPPED]} skipped, {c[FAILED]} failed, {c['no_block']} without an agents block" + ("" if res["apply"] else "  (dry run: --apply writes)"))
     return out
 
@@ -267,7 +264,7 @@ def run_board(b: _boards.Board, apply: bool, seed: bool, only: list[str], drop: 
         return res
     except ValueError:
         tail = (r.stderr.strip().splitlines() or [""])[-1][:300]
-        return {"board": b.name, "apply": apply, "pages": [], "counts": {STRIP: 0, STRIPPED: 0, SKIPPED: 0, FAILED: 0, "no_block": 0}, "warnings": [], "error": f"exit {r.returncode}: {tail}"}
+        return {"board": b.name, "apply": apply, "pages": [], "counts": {STRIP: 0, STRIPPED: 0, SKIPPED: 0, FAILED: 0, "no_block": 0}, "error": f"exit {r.returncode}: {tail}"}
 
 
 def main(argv: list[str]) -> int:

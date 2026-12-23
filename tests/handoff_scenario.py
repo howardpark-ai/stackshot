@@ -26,7 +26,7 @@ An alive item has one mover. A write that changes it to a session other than the
     tests/run-suite handoff        → exit 0 / 1"""
 import contextlib, datetime, io, json, os, re, subprocess, sys, pathlib, tempfile, threading, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _midnight
+import _scratch, _instance, _stored_roles, _midnight
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="handofftest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())

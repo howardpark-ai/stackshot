@@ -24,7 +24,7 @@ injected clock, snapshot and sender; no network, no message really sent.
     tests/run-suite stale_passes       -> exit 0 / 1"""
     import io, json, os, re, sys, pathlib, time, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="stalefeed-"); T = pathlib.Path(tmp)
     toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -53,6 +53,7 @@ injected clock, snapshot and sender; no network, no message really sent.
     ALPHA = {"home-front": "the front", "team-back": "builds, merges and releases the code"}
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": "home-stew", "status": "active", "board": [], "board_open": 0,
                                                                                       "agents": ALPHA, "back_agents": {"team-back": ALPHA["team-back"]}}}}))
+    _stored_roles.backfill(T / "store")
     (T / "brain/projects/alpha.md").write_text("---\ntitle: alpha\ndisplay-name: home-stew\nagents:\n  home-front: the front\n  background:\n    team-back: builds, merges and releases the code\n---\n\n# alpha\n\n## Current state\n\nx\n\n<!-- timeline -->\n\n## Timeline\n", encoding="utf-8")
     (T / "store/next-id").write_text("1"); (T / "store/anchors.json").write_text("{}")
     DESC = "- A thing\n- It lives here\n- Done when done"
@@ -357,7 +358,7 @@ The records are copies of real shapes with generic names: a calendar wait to del
     import json, logging, os, pathlib, re, subprocess, sys, time
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="stalewaits-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), keywords=True)
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -379,6 +380,7 @@ The records are copies of real shapes with generic names: a calendar wait to del
     def proj(session, agents, back):
         return {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": session, **({"role": "mark"} if session else {}), "status": "active", "board": [], "board_open": 0, "agents": agents, "background": back, "back_agents": back}
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": proj("home-front", {"home-front": "the front", "team-back": "the back"}, {"team-back": "the back"})}}))
+    _stored_roles.backfill(T / "store")
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\ndisplay-name: home-owner\nkeeper: home-front\nagents:\n  home-front: the front\n  background:\n    team-back: the back\n---\n\n## Current state\n\n- Alpha runs.\n")
     (T / "store/next-id").write_text("900"); (T / "store/anchors.json").write_text("{}")
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
@@ -702,7 +704,7 @@ fake clock, no live store, no network, no message really sent.
   11 an offline mover: the wake is recorded and the History line is written (the message waits in the mover's queue)"""
     import io, json, os, re, sys, pathlib, time, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="stalewake-"); T = pathlib.Path(tmp)
     toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -727,6 +729,7 @@ fake clock, no live store, no network, no message really sent.
     AGENTS = {"home-main": "the front", "builder-a": "builds the code", "builder-b": "builds and releases the code"}
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": "home-main", "status": "active", "board": [], "board_open": 0,
                                                                                      "agents": AGENTS, "back_agents": {n: m for n, m in AGENTS.items() if not n.endswith("-main")}}}}))
+    _stored_roles.backfill(T / "store")
     back = "".join(f"    {n}: {m}\n" for n, m in AGENTS.items() if not n.endswith("-main")); front = "".join(f"  {n}: {m}\n" for n, m in AGENTS.items() if n.endswith("-main"))
     (T / "brain/projects/alpha.md").write_text(f"---\ntitle: projects/alpha\ndisplay-name: home-main\nagents:\n{front}  background:\n{back}---\n\n# alpha\n\n## Current state\n\nx\n\n<!-- timeline -->\n\n## Timeline\n", encoding="utf-8")
     (T / "store/next-id").write_text("1"); (T / "store/anchors.json").write_text("{}")

@@ -9,6 +9,7 @@ import re
 import sys
 from typing import Any
 
+from stackshot.model import canvas_field as _cf
 from stackshot.model.needs import _needs_kinds
 from stackshot.service import canvas as _canvas
 from stackshot.service import store as _svcstore
@@ -25,9 +26,9 @@ def note(gid: str, item: "dict[str, Any] | None" = None) -> str:
         ask = str(meta.get("ask") or "").strip()
         if it.get("status") != "open" or "decision" not in _needs_kinds(meta) or not ask or _LINK.search(ask):
             return ""
-        if str(meta.get("draft") or "").strip() or meta.get("links") or meta.get("canvas"):      # a draft, reference links and the canvas field are drawn beside the ask: something to open
+        if str(meta.get("draft") or "").strip() or meta.get("links") or _cf.current(meta):      # a draft, reference links and the canvas field are drawn beside the ask: something to open
             return ""
-        if _canvas.root().is_dir() and _canvas.for_item(gid):      # with no canvas store here no canvas names the item
+        if _canvas.root().is_dir() and _canvas.standing_for_item(gid, meta, ""):      # with no canvas store here no canvas names the item
             return ""
     except Exception as e:  # noqa: BLE001  — the write is saved; a line that fails is a stderr line, never a failed call
         print(f"ask page note: {gid} not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)

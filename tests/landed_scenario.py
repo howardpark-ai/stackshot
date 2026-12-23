@@ -20,7 +20,7 @@ Covers:
 import json, logging, os, pathlib, re, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _page_files, _scratch, _instance
+import _page_files, _scratch, _instance, _stored_roles
 tmp = _scratch.mkdtemp(prefix="landedtest-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 EMAIL = "oliver@example.org"
@@ -48,6 +48,7 @@ def page_entry(name, agents): return {"title": name.title(), "name": name.title(
                                       "updated": 1, "mirror": "https://example.invalid/" + name, "agents": {a: "builds" for a in agents}}
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": page_entry("alpha", ["work-osprey-main", "work-osprey-x"]),
                                                               "projects/beta": page_entry("beta", ["home-beta", "home-beta-x"])}}))
+_stored_roles.backfill(T / "store")
 for k, v in (("alpha", "ALPHA"), ("beta", "BETA")):
     (T / f"brain/projects/{k}.md").write_text(f"---\ntitle: {k.title()}\n---\n# {k.title()}\n\n## Current state\n\n{v}-STATE.\n\n<!-- timeline -->\n- 2026-10-01 | old\n")
 now0 = time.time(); DAY = 86400.0
@@ -155,6 +156,20 @@ ld.path().write_text(json.dumps({"closes": {"good": {"ts": K + 30, "outcome": "d
 check("a ts of Infinity, NaN or text does not raise: that record is skipped and the good one is listed", [r["gid"] for r in ld.records(now=K + 500)] == ["good"], ld.records(now=K + 500))
 check("…the next record() writes the file without the bad ones", ld.record("next", K + 40, "done") and set(ld._load()) == {"good", "next"} and "Infinity" not in ld.path().read_text(encoding="utf-8"))
 for g in ("good", "next", "old1", "new"): ld.forget(g)
+# a reader parses the file once while it is not written (the file is made old: a younger one is read again every time), and sees the next write at once
+ld.record("kept", K + 41, "done")
+os.utime(ld.path(), (K, K))
+_real_parse, parses = ld._ld.parse, []
+ld._ld.parse = lambda text: (parses.append(1), _real_parse(text))[1]
+try:
+    twice = [sorted(r["gid"] for r in ld.records(now=K + 500)) for _ in range(2)]
+    n_twice = len(parses)
+    ld.record("after-kept", K + 42, "done")
+    written = sorted(r["gid"] for r in ld.records(now=K + 500))
+finally:
+    ld._ld.parse = _real_parse
+check("an unwritten landed.json is parsed once for two reads, and a write is seen at the next read", n_twice == 1 and twice == [["kept"], ["kept"]] and written == ["after-kept", "kept"], (n_twice, twice, written))
+ld.forget("kept"); ld.forget("after-kept")
 # an entry the old code marked `seen` (the page opened once) was never cleared by Oliver: it is on the list again, and the next write drops the field
 ld.path().write_text(json.dumps({"closes": {"was-marked": {"ts": K + 50, "outcome": "done", "by": "", "project": "", "seen": K + 60}}}), encoding="utf-8")
 check("an entry stored by the old code as seen (`seen` set, no `cleared`) is uncleared: listed, and the next write drops the old field", [r["gid"] for r in ld.records(now=K + 500)] == ["was-marked"]
@@ -325,6 +340,7 @@ from stackshot.projects import projects as prj
 check("the page's scope for a project is projects.py's: derive_scope for the page, the picker's order", prj.scopes() == ["work", "home", "ops"] and [board().landed_scope(k)[0] for k in ("projects/alpha", "projects/beta", "ops/gamma", "")] == ["work", "home", "ops", "home"])
 reg = json.loads((T / "store/projects.json").read_text()); reg["pages"]["ops/gamma"] = page_entry("gamma", ["ops-gamma-main"]); reg["pages"]["projects/delta"] = page_entry("delta", ["home-delta"])
 (T / "store/projects.json").write_text(json.dumps(reg))
+_stored_roles.backfill(T / "store")
 MIX = {30: ("ops/gamma", "[home] gamma in the ops scope", t0 - 5000), 31: ("projects/delta", "[work] delta newest, an home project", t0 - 10), 32: ("", "[home] a close with no project", t0 - 9182)}
 for i, (pj, sj, ts) in MIX.items(): closed(i, ts, pj, sj)
 b = board(); pm = b.landed_html(); tree = scope_tree(pm)

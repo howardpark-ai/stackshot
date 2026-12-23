@@ -27,7 +27,7 @@ An entry (every field optional unless said):
     page           the pointer to the project's knowledge-base page: a page key of this instance's page store, or any link to another knowledge base; absent = the project has none
     former_keys    page keys the project's page had before ("projects/old-name"), so a stored key still finds the project
     former_names   names the project had before
-    former_agents  names of agents a retire or a rename took off the agents map (the page may list them until its mirror is written; the mirror does not take that for a line added by hand)
+    former_agents  names of agents a retire or a rename took off the agents map (at most the last 50; a keeper mark that names one is reported as `keeper-retired`)
     made, retired  {"at": ISO time, "by": who, "how": "made" | "adopted" | "migrated"}; `retired` only once the status is archived. `made.revision` (adopted only) is the revision of the page the entry was read from
 
 The section is versioned (`projects_schema`, 1) and sits beside the older tables of the file (`ids`, `pending_agents`, `marks`) whose schema stays 1: a code that

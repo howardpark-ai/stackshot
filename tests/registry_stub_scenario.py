@@ -1,6 +1,6 @@
-"""Scenario test for tests/_registry_stub.py, the pages-only replacement for `anchors.registry`, and its hook (tests/_registry_stub_hook/sitecustomize.py) -- fixture data, no live store, no network.
+"""Scenario test for tests/_registry_stub.py, the uncached replacement for `anchors.registry`, and its hook (tests/_registry_stub_hook/sitecustomize.py) -- fixture data, no live store, no network.
 
-Covers: on a bare fixture (no project record, no other board) the stub gives the same pages as the real `registry()`, as a LiveRegistry; a missing file gives {}; `uninstall()` puts the real function
+Covers: on a bare fixture (no other board) the stub gives the same pages as the real `registry()`, as a LiveRegistry, with and without a project record; a missing file gives {}; `uninstall()` puts the real function
 back and both calls are safe twice; an `install()` made before stackshot is imported waits for the import; the hook installs it in a
 process that has STACKSHOT_REGISTRY_STUB=1 and not otherwise, runs the sitecustomize it shadows, and leaves coverage's own start (COVERAGE_PROCESS_START, a .pth file) working.
 The run-suite wiring: a suite runs on the stub unless tests/registry_stub_optout.txt lists it, it is a *_check or STACKSHOT_REGISTRY_STUB=0 is set, and run-suite says which on stderr (a fake `uv` shows the
@@ -9,7 +9,7 @@ environment it hands the suite). Every opt-out name is a suite; a suite that is 
     tests/run-suite registry_stub        → exit 0 / 1"""
 import json, logging, os, pathlib, re, subprocess, sys
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
 tmp = _scratch.mkdtemp(prefix="regstub-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's fleet store
@@ -46,6 +46,14 @@ os.environ.pop("STACKSHOT_REGISTRY_STUB_LOG")
 check("with it, each call adds one byte to the file", (T / "calls").read_bytes() == b"..", (T / "calls").read_bytes() if (T / "calls").exists() else None)
 got["projects/gamma"] = {}
 check("each call is its own dict", "projects/gamma" not in A.registry())
+RS.uninstall()
+_stored_roles.write(T / "store", {"projects/beta": {}}, rows={"projects/beta": {"status": "active", "agents": {"beta-front": "the front"}}})
+want_rec = real()
+RS.install()
+check("with a project record the stub lays its agents on the page, as the real registry does",
+      (want_rec["projects/beta"].get("agents") == {"beta-front": "the front"}) and dict(A.registry()) == dict(want_rec), (A.registry(), want_rec))
+(T / "store/project-record.json").unlink()
+RS.uninstall()
 RS.install()
 check("a second install changes nothing", RS.installed() and A.registry() == want)
 RS.uninstall()

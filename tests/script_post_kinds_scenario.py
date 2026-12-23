@@ -50,7 +50,7 @@ with nothing filed; eight threads failing one job file one item; over HTTP (401 
 import contextlib, datetime, importlib, io, json, os, re, socket, sys, pathlib, logging, threading, time
 import _stored_roles
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
 tmp = _scratch.mkdtemp(prefix="scriptpostkindstest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = ""', f'session_links = "{tmp}/sala"', 1); assert f'session_links = "{tmp}/sala"' in toml   # the fixture registry, never the host's sala store
@@ -131,6 +131,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
 from stackshot.projects import pages as p
+_stored_roles.follow(p, T / "store", T / "brain")
 p.cmd_registry(quiet=True)
 _stored_roles.backfill(T / "store")
 from stackshot.fleet import sessions_registry as sr
@@ -1447,7 +1448,7 @@ def part_job_alert_lead():
     check("a project with a front agent is unchanged: its -main agent keeps the item", st == 200 and d["owner"] == "home-sparrow-main" and d["mover"] == "home-sparrow-builder", (st, d)); ok("front.service", "2026-12-07T02:00:00Z")
     n1 = len(items())
     st, e = failed("none.service", "2026-12-07T01:00:00Z", "projects/gamma")
-    check("a project with no agent at all is refused, in words that say the roster lists no front agent and the page no background agent, and how to fix it; nothing is filed", st == 409 and "no front agent is listed for projects/gamma in the board's roster" in e["error"] and ", and its page lists no background agent" in e["error"] and "post project-agent <project> <name> --role <role> --front" in e["error"] and len(items()) == n1
+    check("a project with no agent at all is refused, in words that say the roster lists no front agent and the page no background agent, and how to fix it; nothing is filed", st == 409 and "no front agent is listed for projects/gamma in the board's roster" in e["error"] and ", and the project (or its hub) lists no background agent" in e["error"] and "post project-agent <project> <name> --role <role> --front" in e["error"] and len(items()) == n1
           and ja._jobalert_open_items("none.service on host-l") == [], (st, e))
 
 fresh(); part_job_gap()

@@ -4,8 +4,8 @@ The keeper is the agent that keeps a project's pages current and hears the notic
 a separate name. Three places can mark it:
 
     the project record      an agent entry of a project's `agents` may carry `"keeper": true` (at most one per project: a second flag is ignored and reported)
-    the page                one optional flat frontmatter line `keeper: <agent name>`, beside `display-name:` (never inside the `agents:` map, so `split_agents`
-                            is unchanged). It counts only when the name is an agent on that page's own `agents:` map; otherwise it is ignored and reported
+    the page                one optional flat frontmatter line `keeper: <agent name>`, beside `display-name:` (a top-level line). It counts only when the record lists
+                            the name for that page's project or the top-level project above it, or it is the board's front agent; otherwise it is ignored and reported
     a sub-page's own mark   the entry of the project the sub-page sits under may hold `"page_keepers": {<sub-page key>: <agent name>}` (project_registry.apply lays it). The agent need not be on
                             that project's map: any agent a project lists will do (a mark naming nobody listed is ignored and reported). An empty name hands the page back to the keeper above it
 
@@ -84,8 +84,8 @@ def record_mark(agents) -> tuple[str, list]:
 
 
 def page_mark(fm, listed) -> tuple[str, list]:
-    """(the marked agent, problems) of a page's frontmatter `fm`: its `keeper:` line, when the name is one of `listed` (the page's own flat agents map). A line that names
-    no agent of the page, or is not one name, is ignored and gives one problem line; no line gives ("", []). Never raises."""
+    """(the marked agent, problems) of a page's frontmatter `fm`: its `keeper:` line, when the name is one of `listed` (the agents the project record lists for the page). A line that names
+    no such agent, or is not one name, is ignored and gives one problem line; no line gives ("", []). Never raises."""
     v = fm.get(KEY) if isinstance(fm, dict) else None
     if v is None:
         return "", []
@@ -95,16 +95,15 @@ def page_mark(fm, listed) -> tuple[str, list]:
     if not v:
         return "", []
     if v not in (listed or {}):
-        return "", [f"`keeper: {v}` names no agent on the page's `agents:` map; ignored"]
+        return "", [f"`keeper: {v}` names no agent the project record lists; ignored"]
     return v, []
 
 
 def row_mark(row) -> str:
-    """The agent a registry row itself marks ("" when none): its `session` when its role is "mark" and the agent is on the row's `agents`. A sub-page that only inherits a mark has role "inherited" and marks nothing."""
+    """The agent a registry row itself marks ("" when none): its `session` when its role is "mark" (the name was checked against the record's agents where the row was made). A sub-page that only inherits a mark has role "inherited" and marks nothing."""
     if not isinstance(row, dict) or row.get("role") != MARK:
         return ""
-    s = str(row.get("session") or "")
-    return s if s and s in (row.get("agents") or {}) else ""
+    return str(row.get("session") or "")
 
 
 def marked(key: str, reg: dict, _seen: tuple = ()) -> str:

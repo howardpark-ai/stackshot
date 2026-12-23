@@ -108,7 +108,7 @@ def _question(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     front = _item_read._front_keepers(key, "question")
     lead = "" if front else _anc.background_lead(key)      # a project that lists no front agent: its lead keeps the question, as item-open files it
     if not front and not lead:
-        return 409, {"error": f"no front agent is listed and no lead is known for {key} ({_item_read.FRONT_SRC}; a lead is a background agent on its page, or its hub's), so there is nobody to take the question after {_model.member_word()} answers; "
+        return 409, {"error": f"no front agent is listed and no lead is known for {key} ({_item_read.FRONT_SRC}; a lead is a background agent the record lists on the project, or on its hub), so there is nobody to take the question after {_model.member_word()} answers; "
                               + _item_read.FRONT_FIX + ", and a lead also serves"}
     keeper = front[0] if front else lead
     then = _front_turn.door_back() if _front_turn.door_refusal("then", [keeper]) else keeper      # while `[front] back` is set the front agent is no item's then (gates.gate_door_item): its back session takes the item, as that gate asks. The owner is not gated and stays the keeper

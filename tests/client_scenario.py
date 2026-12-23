@@ -50,7 +50,7 @@ PARTS = ("client", "caller_keys")
 # ================================================================ part client: the client API, step (a) of the client contract
 def part_client():
     import hashlib, json, os, re, socket, stat, sys, pathlib, tempfile, logging, time
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     sys.path.insert(0, STACK)
     tmp = _scratch.mkdtemp(prefix="clienttest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
@@ -65,6 +65,7 @@ def part_client():
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects"): (T / d).mkdir(parents=True)
     (T / "fleet/a/sessions.json").write_text("{}"); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "session": "sparrow", "status": "active", "board": [], "board_row": False, "updated": 1, "mirror": ""}}}))
+    _stored_roles.backfill(T / "store")
     (T / "store/a/1.json").write_text(json.dumps({"id": "1", "subject": "[home] item 1", "description": "A thing. It lives here. Done when done.", "status": "open", "metadata": {"owner": "sparrow", "project": "projects/alpha"}}))
     (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
@@ -411,6 +412,7 @@ def part_client():
         # ---- a SendMessage handover a box's hook reports (pages.py touch → POST /client/handover) names the background agent
         _reg46, _a1 = (T / "store/projects.json").read_text(), (T / "store/a/1.json").read_text()
         rg = json.loads(_reg46); rg["pages"]["projects/alpha"].update(agents={"sparrow-main": "front", "sparrow-bg": "back"}, back_agents={"sparrow-bg": "back"}); (T / "store/projects.json").write_text(json.dumps(rg))
+        _stored_roles.backfill(T / "store")
         M = "dddddddd-4444-4444-8444-444444444444"; (T / "fleet/a/sessions.json").write_text(json.dumps({M: {"name": "sparrow-main", "machine": "a", "url": "", "seen": "x"}}))
         m1 = lambda: json.loads((T / "store/a/1.json").read_text())["metadata"]
         r = c.post("/client/handover", json={"to": "sparrow-bg", "text": "a1 is yours", "sender": "sparrow-main"}); check("http: a handover without a token → 401", r.status_code == 401 and "needs" not in m1(), r.status_code)
@@ -439,9 +441,11 @@ def part_client():
         check("pages.py touch: the hook entry prints the server's line as one additionalContext", json.loads(printed or "{}") == {"hookSpecificOutput": {"hookEventName": "PostToolUse",
               "additionalContext": f"[stackshot] (named sparrow-bg in a1's needs: handover message from sparrow-main (SendMessage on {me}))"}} and m1().get("needs") == ["sparrow-bg"], printed)
         (T / "store/a/1.json").write_text(_a1); (T / "store/projects.json").write_text(_reg46); (T / "fleet/a/sessions.json").write_text("{}")
+        _stored_roles.backfill(T / "store")
         # ---- anchor-add: a hook adds the anchors of a pull request or an issue (POST /client/anchor-add, client.py post anchor-add -); the anchors tool's add, never its remove
         _anchors_raw = (T / "store/anchors.json").read_text()
         rg = json.loads(_reg46); rg["pages"]["projects/beta"] = {**rg["pages"]["projects/alpha"], "title": "Beta", "name": "Beta"}; (T / "store/projects.json").write_text(json.dumps(rg))
+        _stored_roles.backfill(T / "store")
         def _fx(n, project, status="open"):
             (T / f"store/a/{n}.json").write_text(json.dumps({"id": str(n), "subject": f"[home] anchor fixture {n}", "description": "A thing. It lives here. Done when done.", "status": status,
                                                               "metadata": {"owner": "sparrow", "project": project}}))
@@ -559,6 +563,7 @@ def part_client():
             check(f"client.py post anchor-add: {name_} → usage on stderr, exit 1, nothing sent", rc_ == 1 and not o_ and "usage: client.py post anchor-add" in e_ and len(anc()["projects/alpha"]) == n_, (rc_, o_, e_))
         for n in (2, 3, 4): (T / f"store/a/{n}.json").unlink()
         (T / "store/projects.json").write_text(_reg46); (T / "store/anchors.json").write_text(_anchors_raw)
+        _stored_roles.backfill(T / "store")
         os.remove(T / "secrets/client.token"); st, body = client.get("registry"); check("client.get without a token says how to get one", st == 401 and "mint" in body, (st, body))
 
     # ---- 5. a held poll when the server stops (the item follow-up): uvicorn cancels the handler once its graceful shutdown times out;
@@ -1313,7 +1318,7 @@ def part_client():
 # ================================================================ part caller_keys: a caller trusted by a key of its own
 def part_caller_keys():
     import base64, contextlib, io, json, logging, os, pathlib, re, stat, sys, time
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     sys.path.insert(0, STACK)
     BOARD = "https://board.example.org"
     tmp = _scratch.mkdtemp(prefix="callerkeys-"); T = pathlib.Path(tmp)
@@ -1337,6 +1342,7 @@ def part_caller_keys():
     (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a", "seen": now0} for n, u in U.items()}))
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "session": "home-stew", "status": "active",
                                                                                     "board": [], "board_open": 0, "agents": {"home-front": "the front", "team-back": "the back"}, "back_agents": {"team-back": "the back"}}}}))
+    _stored_roles.backfill(T / "store")
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\ndisplay-name: home-stew\nagents:\n  home-front: the front\n  background:\n    team-back: the back\n---\n\n# Alpha\n")
     (T / "store/next-id").write_text("900"); (T / "store/anchors.json").write_text("{}")
     (T / "state/waiting.json").write_text(json.dumps({"baseline": now0 - 100 * 86400, "seen": {}, "reported": []}))

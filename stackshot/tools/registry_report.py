@@ -1,17 +1,16 @@
 """tools/registry_report.py — the daily audit's project registry check: what is wrong with the project record and the pages it points at, each problem with the command that fixes it.
 
-A project is defined by its entry in the project record (project_registry.py); the page it points at is a copy stackshot writes three lines of (`display-name:`, `agents:`, `status:`). The record and the
+A project is defined by its entry in the project record (project_registry.py); the page it points at is a copy stackshot writes two lines of (`display-name:`, `status:`). The record and the
 pages are written by different hands, so they drift. This lists the problems, each with the fix, and the audit sends them to the project's -main agent (page_agent_report's recipients), once a day, until
 they are fixed. Read only: it changes no page, no record, and sends nothing. Stdlib plus the repo's modules, Python 3.11+. Beside tools/page_agent_report.py, which it is modeled on and shares its message with.
 
 What it flags (one finding is {"page", "line", "name", "fix", "project"}; the line is the kind):
 
-  page with no project          a top-level page that is `type: project`, active, and that no entry points at (nor ever did): the page is read by nobody for its agents, status or name. Fix: `tools/project.py adopt <page>`
+  page with no project          a top-level page that is `type: project`, active, and that no entry points at (nor ever did): the page is read by nobody for its status or name. Fix: `tools/project.py adopt <page>`
   project's page is gone        an active entry whose page pointer names a page that is neither in the registry nor in the page store. The project is kept (items, agents and history stay on the id); only the pointer is flagged
-  page lines differ             a project whose page does not mirror its entry: `display-name:`, `status:` or `agents:` read other than the record says (an edit made on the page to a mirrored line is not read), or the page lists an
-                                agent the record lacks, which stops the mirror from writing the block. Fix: `tools/project.py mirror <project>` (or, for the second kind, `agent-add` first)
-  agent on no live session      an agent of a project the page registry cannot show (an entry with no page of this store, so page_agent_report never reads its map), or a pending agent (listed through the form, its page line still owed)
-                                that sala does not know. Fix: `tools/project.py agent-retire` (or `agent-rename` when the session was renamed). A mirrored agent of a project with a page is page_agent_report's line, not repeated here
+  page lines differ             a project whose page does not mirror its entry: `display-name:` or `status:` read other than the record says (an edit made on the page to a mirrored line is not read). Fix: `tools/project.py mirror <project>`
+  agent on no live session      an agent of a project the page registry cannot show (an entry with no page of this store, so page_agent_report never reads it), or a pending agent (listed through the form, its page line still owed)
+                                that sala does not know. Fix: `tools/project.py agent-retire` (or `agent-rename` when the session was renamed). An agent of a project with a page is page_agent_report's line, not repeated here
   item id names no project      items that store a `project_id` that no entry has. Fix: re-file them to the project's page (`update` with `project`), which stores the right id
   open items on a key no project owns
                                 open items whose `project` names no project (no entry points at it, owns it as a sub-page or knew it as a former key). Fix: re-file them, or adopt the page when it is a project's
@@ -127,7 +126,7 @@ def no_project(ents: dict, reg: dict) -> list[dict[str, str]]:
         if _prj.is_sub_page(key, reg, e) or "/" in key.partition("/")[2] or key in cur or key in old:
             continue
         out.append(_f(key, LINE_NO_PROJECT, str(e.get("title") or key),
-                      f"no project owns this page, so its agents map is not a record: run `tools/project.py adopt {key}` (the page is a pointer after; add `--name <name>` if its display-name: line is missing, invalid (400) or taken (409))"))
+                      f"no project owns this page: run `tools/project.py adopt {key}` (the page is a pointer after; add `--name <name>` if its display-name: line is missing, invalid (400) or taken (409))"))
     return out
 
 

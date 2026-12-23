@@ -23,7 +23,7 @@ no session loses a role but the one the fixture meant to), and the command line 
     tests/run-suite keeper_marks        → exit 0 / 1"""
     import hashlib, json, logging, os, pathlib, re, subprocess, sys
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="keepermigrate-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -65,6 +65,7 @@ no session loses a role but the one the fixture meant to), and the command line 
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
     REC = T / "store/project-record.json"
     from stackshot.projects import pages as p; from stackshot.projects import projects as prj; from stackshot.projects import project_registry as pr; from stackshot.projects import keeper as kp
+    _stored_roles.follow(p, T / "store", T / "brain")
     from stackshot.projects import keeper_mark as km; from stackshot.projects import project_restore as rs; from stackshot.projects import project_verbs as pv
     from stackshot.anchors import anchors; from stackshot.router import router_live as rl; from stackshot.service import telling
     from stackshot import cli
@@ -260,10 +261,10 @@ no session loses a role but the one the fixture meant to), and the command line 
     new9, rows9 = km.build({TA: entry("projects/twin-a", name="lone-twin"), TB: entry("projects/twin-b", name="LONE-TWIN"), TC: entry("projects/twin-c", name="lone-twin")}, raw9, now=NOW9)
     check("... three of them, one of the names in another case: still one promotion, and only one entry lists the session",
           sum(1 for r in rows9 if r["action"] == "promote") == 1 and sum(1 for e in new9.values() if any(str(n).casefold() == "lone-twin" for n in (e.get("agents") or {}))) == 1, rows9)
-    # a name an agent of another project has through that project's page (an entry with no agents field reads the page's map)
-    _, rows9 = km.build({HE: entry("projects/held"), TC: entry("projects/twin-c", name="lone-held")}, raw9, now=NOW9)
+    # a name an agent of another project has in its record entry
+    _, rows9 = km.build({HE: entry("projects/held", agents={"lone-held": agent(True, "talks")}), TC: entry("projects/twin-c", name="lone-held")}, raw9, now=NOW9)
     act = {r["key"]: r for r in rows9}
-    check("a one-session name that an agent listed only on another project's page already has is refused (the names taken are read from the effective lists, not only the record's)",
+    check("a one-session name that another project's record entry already lists is refused",
           act["projects/held"]["action"] == "mark" and act["projects/held"]["agent"] == "lone-held" and act["projects/twin-c"]["action"] == "skip" and "an agent of another project already" in act["projects/twin-c"]["why"], rows9)
 
     # ---- 11. an entry that had agents (an empty map, or every agent retired) is not a one-session project: its name is the project's name
@@ -376,7 +377,7 @@ does not move. Fixture data, no live store, no network, no server process (a tem
     tests/run-suite keeper_marks        → exit 0 / 1"""
     import json, logging, os, pathlib, re, sys
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="keeperpagemarks-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -414,6 +415,7 @@ does not move. Fixture data, no live store, no network, no server process (a tem
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
     REC = T / "store/project-record.json"
     from stackshot.projects import pages as p; from stackshot.projects import projects as prj; from stackshot.projects import project_registry as pr; from stackshot.projects import keeper as kp
+    _stored_roles.follow(p, T / "store", T / "brain")
     p.cmd_registry(quiet=True)
     def raw(): return json.loads((T / "store/projects.json").read_text())["pages"]
     ids = {k: e["id"] for k, e in raw().items()}

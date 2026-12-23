@@ -41,7 +41,8 @@ a basis sent with such a date is dropped, the reply saying so). A bare date with
 needs no basis; a date does not leave the item active as a reminder (outside a hand-off's backstop): set no date to
 keep an item moving. A wait that can no longer end (a check whose pull request was closed unmerged) fails at once and
 tells the item's mover. clear_wait=true is how an update drops a stored wait (wait_kind and its fields), an event wait on a fleet event (recycle, fleet_op) included, and it alone is the whole call: an external in needs that stood for the wait goes with it, a session in needs stays; wait_anchor or
-wait_event of none and clear_wait_basis do not. To change a wait send the new wait_kind without clear_wait (the two
+wait_event of none alone and clear_wait_basis do not. An anchor wait becomes a dated check in one call with
+until=<day> and wait_kind, wait_anchor or wait_event "none" (all three fields go; wait_reason as for any date). To change a wait send the new wait_kind without clear_wait (the two
 do not go in one call); a stored wait_anchor or wait_event stays beside it unless the call sends another or "none". An update that newly adds needs=decision to an item that stores a wait is refused unless it
 also passes clear_wait=true: the wait would otherwise win and get would list a model conflict. clear_after=true clears
 the after list, as after=[] or after="none" do; some clients drop an empty list, so the flag always arrives. Whose move it is goes in mover; {{OWNER}}'s call is
@@ -348,7 +349,7 @@ Re-files the item under this page, as `(filed on X)` shows it, never the shown t
 A write that sets `step=` or needs="decision" carries `brief` and `happened` in that same call, and a decision a `Searched:` line in its brief, or it is refused. The item's brief (the item's own field, not the `brief` tool): labeled lines Question, Recommendation, Next, Risk (only when there is a real one); at most {{BRIEF_MAX}} characters. Written by the mover of the decision or step; the home panel shows it. Required on a write that puts a decision or a step to him (needs=decision, a changed ask or options, or a new or changed step=) when the item has none: that write is refused without it, and without happened. A decision's brief also needs a Searched: line (see brief), naming each closed decision that asked the same question. A write that does not pass it keeps the stored one; "none" or clear_brief=true removes it. A write that changes the step text (or his next line) while the item holds a brief and this call passes none, nor a clear, is refused as stale: pass a brief for the new step, or clear_brief=true. The reply notes when the step, his next lines and the brief are not in one language (Korean or English); never a refusal.
 
 ## param clear_canvas
-Remove the decision's canvas (the field); the same as canvas="none". Does not go with a canvas number. The ask and its options stay.
+Remove the item's canvas (the field); the same as canvas="none". The only way a stored canvas goes: an answer, clear_ask and a close keep it, as the earlier question's canvas, until a write passes canvas. Does not go with a canvas number. The ask and its options stay.
 
 ## param clear_brief
 Remove the item's brief (the field, not the `brief` tool); the same as brief="none". Does not go with a new brief. One of the two fixes for a step change refused because the kept brief was written for the earlier step.

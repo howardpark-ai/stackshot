@@ -5,6 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite agents_across_boards  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _stored_roles
 import _parts
 
 
@@ -41,6 +42,7 @@ holds, a page that lists agents of its own, a retired entry of the other board, 
     pj["pages"].update({"projects/widget": page(title="Widget"), "projects/moved": page(title="Moved"), "projects/dead": page(title="Dead"),
                         "projects/ownlist": page(title="Own list", agents={"home-front": "the front", "own-back": "the back"}, back_agents={"own-back": "the back"})})
     (T / "store/projects.json").write_text(json.dumps(pj))
+    _stored_roles.backfill(T / "store")
     SIDE_AGENTS = {"side-builder": ag(False, "builds and merges the project", role="builder")}
     BOTH = {"side-front": ag(True, "the front of the project"), "side-engineer": ag(False, "builds the project", role="builder")}
 
@@ -142,6 +144,7 @@ keeper that is gone is passed over for the page's next agent.
         pj = json.loads((T / "store/projects.json").read_text())
         pj["pages"].update(pages)
         (T / "store/projects.json").write_text(json.dumps(pj)); _fc.forget()
+        _stored_roles.write(T / "store", {k: {} for k in pages if pages[k].get("agents")})        # the record lists each page's agents and stores no builder
 
     # 1: active pages, the sub-page marks its keeper
     put({HUB: page(title="Hub", agents={"hubx-front": "front of the hub", **HUB_BACK}, back_agents=HUB_BACK),
@@ -181,8 +184,8 @@ a role-less agent with `front: true` is a background agent.
 
 Covers: the helper (role front, role lead and builder, no role with the flag true or false reading background, a role the record does not know, a role that rules over any flag, anything that is no entry);
 `parse` (a front-less entry with a valid role, a conflict either way refused, a role-less flag still accepted, neither accepted, a role that is not one still refused);
-the readers that take a record's agents (the registry overlay's background map, the keeper's builder and successor, the roster's front flag and its front-differs drift, the registry report); and that
-every writer of a front agent also stores `role: front` (the page seed, the pending fold, the board's front row).
+the readers that take a record's agents (the registry overlay's background map, the keeper's builder and successor, the roster's front flag, the registry report); and that
+every writer of a front agent also stores `role: front` (the pending fold, the board's front row).
 
     tests/run-suite agents_across_boards        → exit 0 / 1"""
     import os, sys
@@ -249,13 +252,10 @@ every writer of a front agent also stores `role: front` (the page seed, the pend
     PG = {"projects/x": {"agents": {"lab-x-main": "m", "lab-x-old": "m", "lab-x-eng": "b", "lab-x-leg": "b"}, "back_agents": {"lab-x-eng": "b", "lab-x-leg": "b"}}}
     ros = R.build_roster("lab", REC, PG)
     check("roster: a stored role says front (front-less agent too); a role-less agent with a stray flag true is background", ros.front_of_project("projects/x") == ("lab-x-main",) and not ros.entries["lab-x-old"].front and not ros.entries["lab-x-eng"].front and not ros.entries["lab-x-leg"].front, ros.front_of_project("projects/x"))
-    check("roster: the page marks the role-less flagged agent front, the record says background: front-differs drift for it alone, the record rules", [d.agent for d in ros.drift if d.kind == R.FRONT_DIFFERS] == ["lab-x-old"], [d for d in ros.drift if d.kind == R.FRONT_DIFFERS])
-    PG2 = {"projects/x": {"agents": PG["projects/x"]["agents"], "back_agents": {"lab-x-eng": "b", "lab-x-leg": "b", "lab-x-main": "m"}}}
-    check("roster: a page that calls a role-front agent background is front-differs drift, the record rules", [d.agent for d in R.build_roster("lab", REC, PG2).drift if d.kind == R.FRONT_DIFFERS] == ["lab-x-main", "lab-x-old"])
+    check("roster: the page's own side is not read: a page that lists the role-less flagged agent as front or the front agent as background changes nothing, and no drift line says so",
+          repr(ros.entries) == repr(R.build_roster("lab", REC, {"projects/x": {"agents": PG["projects/x"]["agents"], "back_agents": {"lab-x-main": "m"}}}).entries) and {d.kind for d in ros.drift} <= {R.ROLE_MISSING}, [d.line() for d in ros.drift])
 
     # ---- 4. every writer of a front agent stores role front
-    seed = pv.seed_agents({"agents": {"a-main": "m", "a-b": "b"}, "back_agents": {"a-b": "b"}})
-    check("writer: the page seed stores role front on a front agent and nothing else of the side; a background agent stores no role and no front key", seed["a-main"] == {"role": "front", "mandate_line": "m"} and seed["a-b"] == {"mandate_line": "b"}, seed)
     ent = {"agents": {}}
     pv.fold_pending(ent, {"p-main": {"front": True, "role": "main", "mandate_line": "m", "by": "x", "at": "t"}, "p-b": {"front": False, "role": "b", "mandate_line": "m"}})
     check("writer: the pending fold stores role front on a front agent (not the pending's own name-cut role), none on a background one, and no front key on either", ent["agents"]["p-main"]["role"] == "front" and "front" not in ent["agents"]["p-main"]

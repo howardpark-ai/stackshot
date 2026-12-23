@@ -244,8 +244,8 @@ That project has no page and none is made; add `--make-page --page projects/acme
 `[pages] flavor = "gbrain"`, so it refuses on plain pages), `archive` and `reopen`, `agent-add` (with `--surface slack` for an agent that answers the Slack app's messages), `agent-mandate`, `agent-role` (the stored role of an agent: front, lead or builder; `agent-add --role` sets it when listing a background agent), `board-set` (the board's front, audit agent or builder, kept in its roster's `fields`; `front_agent` holds the front's own mandate line and keeper flag), `agent-retire`,
 `agent-rename`, `agent-move` (an agent's entry to a project of another board), `mirror` and `show`; `--dry-run` writes nothing. `docs/projects.md` ("Projects: the record first")
 has the table (so does the docstring at the top of `stackshot/tools/project.py`; `--help` lists only the command names, and `<command> -h` the flags). The client API has the same verbs as `stackshot/fleet/client.py post project`, `post project-agent`, `post project-agent-mandate`, `post project-agent-rename` and `post project-agent-retire`; `stackshot/fleet/client.py post project -h` prints only a one-line usage. Each verb writes the record
-first and then, for a project with a page here, three lines of the page's frontmatter (`display-name:`,
-`agents:`, `status:`). On plain pages the server writes a page file into `paths.brain` and does not commit or
+first and then, for a project with a page here, two lines of the page's frontmatter (`display-name:`
+and `status:`; agents are kept in the record only). On plain pages the server writes a page file into `paths.brain` and does not commit or
 push it. A project with a page and an agent (`agent-add`) gets a default mover from that agent. A project with no page does not: every item filed on it needs an explicit mover, or `create` is refused with "names no mover".
 
 ## Optional pieces

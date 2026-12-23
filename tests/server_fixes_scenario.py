@@ -20,7 +20,7 @@ ask, changing an item the owner moves. Checked against a scratch store and confi
 import datetime as dt, json, logging, os, pathlib, re, sys, time
 import _stored_roles
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
 sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
 tmp = _scratch.mkdtemp(prefix="dateonlywait-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())

@@ -35,7 +35,7 @@ A board of two members (member-a the first, member-b with the alias MB). Covers:
     import html, json, logging, os, pathlib, re, subprocess, sys, time
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     sys.path.insert(0, STACK)
     tmp = _scratch.mkdtemp(prefix="answer-other-"); T = pathlib.Path(tmp)
     BOARD = "https://board.example.org"
@@ -709,7 +709,7 @@ Fixture data, no live store, no network, no tmux: the push is a fake script that
     tests/run-suite answer_routes        → exit 0 / 1"""
     import json, os, re, sys, pathlib, time, logging, subprocess
     SCR =os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="answerreach-"); T = pathlib.Path(tmp)
     toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -1320,7 +1320,7 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
     import hashlib, html.parser, json, logging, os, pathlib, re, subprocess, sys, time
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     sys.path.insert(0, STACK)
     tmp = _scratch.mkdtemp(prefix="frametest-"); T = pathlib.Path(tmp)
     BOARD = "https://board.example.org"

@@ -14,7 +14,8 @@ once and kept as before; what counts as a network error; gh's "error connecting"
     tests/run-suite unreadable        → exit 0 / 1"""
 import json, os, re, sys, pathlib, tempfile, logging, types, datetime
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="unreadtest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -33,6 +34,7 @@ for d in ("store/a", "fleet/a", "state/anchor-hub", "secrets", "touch", "repo"):
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
 page = lambda name, sess: {"title": name, "name": name, "org": "home", "tags": [], "type": "project", "name_line": sess, "agents": {sess + "-main": "talks"}, "status": "active", "board": [], "board_row": False, "updated": 1, "mirror": f"https://example.invalid/{name}"}
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": page("Alpha", "work-osprey"), "projects/beta": page("Beta", "home-beta")}}))
+_stored_roles.backfill(T / "store")
 def item(i, proj, owner): (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": "A thing. It lives here. Done when done.", "status": "open", "metadata": {"owner": owner, "project": proj}, "updated": 1.0}))
 item(1, "projects/alpha", A); item(3, "projects/beta", A)                      # beta is no pilot: its anchor reaches the keeper and the item's owner
 GM, DR, SL, OK = "https://mail.google.com/mail/u/0/#all/1111111111111111", "https://docs.google.com/document/d/AAAAAAAAAAAAAAAAAAAAAAAAA", "https://x.slack.com/archives/C0000000002", "https://x.slack.com/archives/C0000000001"

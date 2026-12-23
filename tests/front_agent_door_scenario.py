@@ -28,7 +28,7 @@ Covers:
     import contextlib, datetime, json, logging, os, pathlib, re, sys, threading, time
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="frontreroute-"); T = pathlib.Path(tmp)
     BOARD = "https://board.example.org"
     toml = _instance.apply(_instance.base_toml())
@@ -63,6 +63,7 @@ Covers:
         "projects/beta": page("Beta", {"other-front": DESK, "other-builder": BUILDS}, ("other-builder",)),
         "projects/solo": page("Solo", {"solo-front": DESK}, ()),
         "projects/quiet": page("Quiet", {"quiet-front": DESK}, ())}}))
+    _stored_roles.backfill(T / "store")
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n# Alpha\n\n## Current state\n\nALPHA-STATE.\n\n<!-- timeline -->\n- 2026-10-01 | old\n")
     now0 = time.time()
     def item(i, owner="my-builder", status="open", project="projects/beta", **meta):
@@ -360,7 +361,7 @@ Covers (the settings are read from a file with a `[front]` table, the roster fro
     import contextlib, json, logging, os, pathlib, re, sys, time
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="frontdoorboard-"); T = pathlib.Path(tmp)
     FRONT, BACK, BUILD = "other-front-agent", "dev-back-session", "stackshot-dev-builder"
     toml = _instance.apply(_instance.base_toml())
@@ -384,6 +385,7 @@ Covers (the settings are read from a file with a `[front]` table, the roster fro
     # no page lists the front agent: only the roster and the setting know it
     (T / "store/projects.json").write_text(json.dumps({"pages": {
         "projects/delta": page(title="Delta", name="Delta", agents={BACK: "front", BUILD: "builds it"}, back_agents={BUILD: "builds it"})}}))
+    _stored_roles.backfill(T / "store")
     (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
     # the roster as the board's own server holds it: the board is stackshot-dev, the front agent's entry is other-board's
     (T / "roster.json").write_text(json.dumps({"board": "stackshot-dev", "agents": {
@@ -743,12 +745,12 @@ Covers (the settings are read from a file with a `[front]` table; the record and
   5. No `back`: none of it is refused.
   6. The command line installs the hook; every importer of the page verbs that names a guarded verb installs it too (agent_rename included), and roles_migrate installs it for a writer it is handed as well as for its own.
   7. agent_rename: a background entry renamed to the front agent's name is refused, and so is a rename that carries the board's builder or audit agent field onto it; any other rename, and a front entry, go through.
-  8. A hand edit of a page's `agents:` block (a write through the brain tools, not through the verbs) that lists the front agent as a background agent is not read: the registry row, the entry derived from the page and the project's listing carry none of it.
+  8. A hand edit of a page's `agents:` block (a write through the brain tools, not through the verbs) is not read: the registry row, the entry derived from the page and the project's listing carry none of it.
 
     tests/run-suite front_agent_door   -> exit 0 / 1"""
     import json, logging, os, pathlib, re, sys
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="frontdoorpages-"); T = pathlib.Path(tmp)
     FRONT, BACK, BUILD, OTHER = "other-front-agent", "dev-back-session", "dev-builder", "dev-helper"
     toml = _instance.apply(_instance.base_toml())
@@ -787,6 +789,7 @@ Covers (the settings are read from a file with a `[front]` table; the record and
     from stackshot.core import board_fields as BF, config as C
     from stackshot.service import front_turn as _front_turn
     pages.cmd_registry(quiet=True)
+    _stored_roles.backfill(T / "store")          # the pages' agents as the board's record holds them
     def refused(fn):
         try:
             fn(); return None
@@ -898,6 +901,9 @@ Covers (the settings are read from a file with a `[front]` table; the record and
     page("projects/six", "  dev-main: talks to the owner about six\n  background:\n    dev-helper: helps")
     page("projects/seven", "  dev-solo: talks to the owner about seven")
     pages.cmd_registry(quiet=True)
+    _stored_roles.write(T / "store", {"projects/six": {}, "projects/seven": {}}, rows={**json.loads((T / "store/projects.json").read_text())["pages"],
+                        **{k: {**json.loads((T / "store/projects.json").read_text())["pages"][k], "agents": a, "back_agents": b} for k, a, b in (
+                            ("projects/six", {"dev-main": "talks to the owner about six", "dev-helper": "helps"}, {"dev-helper": "helps"}), ("projects/seven", {"dev-solo": "talks to the owner about seven"}, {}))}})
     pv.board_set("front", FRONT, by="cli")
     for kind in ("agent set", "record only"):
         shape(kind)
@@ -920,32 +926,21 @@ Covers (the settings are read from a file with a `[front]` table; the record and
         finally:
             C.get = real
 
-    # ---- 9. a hand edit of a page's `agents:` block (the brain tools write the page file, not the verbs): the front agent listed there as a background agent is not read
+    # ---- 9. a hand edit of a page's `agents:` block (the brain tools write the page file, not the verbs) is not read: the record alone says who a project's agents are
     for kind in ("agent set", "record only"):
         shape(kind)
         try:
             key = "projects/eight-" + kind.split()[0]
             page(key, "  dev-main: talks to the owner\n  background:\n    " + FRONT + ": helps\n    dev-helper: helps")
-            page(key + "-f", "  " + FRONT + ": talks to the owner")
             pages.cmd_registry(quiet=True)
             fms = pages.read_pages()[0]
             row = pages.page_row(key, fms[key], fms)
-            check(f"9 [{kind}] the registry row of the edited page does not list the front agent as a background agent", FRONT not in (row.get("agents") or {}) and FRONT not in (row.get("back_agents") or {}), row.get("agents"))
-            check(f"9 [{kind}] …the other agents stay", "dev-main" in row.get("agents", {}) and "dev-helper" in row.get("back_agents", {}), row.get("agents"))
+            check(f"9 [{kind}] the registry row of the edited page lists no agent from the page", not row.get("agents") and not row.get("back_agents"), row)
             ent = pv.derive_entry("", key, row, fms, None, "2026-01-01T00:00:00Z")
-            check(f"9 [{kind}] the entry derived from it does not list the front agent", FRONT not in (ent.get("agents") or {}), ent.get("agents"))
-            check(f"9 [{kind}] the project's listing does not show it", FRONT not in listed(key), list(listed(key)))
-            fms = pages.read_pages()[0]
-            row = pages.page_row(key + "-f", fms[key + "-f"], fms)
-            check(f"9 [{kind}] a page that lists the front agent as a front agent is read as before", FRONT in (row.get("agents") or {}), row.get("agents"))
+            check(f"9 [{kind}] the entry derived from it lists none", not ent.get("agents"), ent.get("agents"))
+            check(f"9 [{kind}] the project's listing does not show them", not listed(key), list(listed(key)))
         finally:
             C.get = real
-    C.get = lambda *k, **kw: "" if k == ("front", "back") else real(*k, **kw)
-    try:
-        fms = pages.read_pages()[0]; key = "projects/eight-agent"
-        check("9 no back session: the page is read as before", FRONT in (pages.page_row(key, fms[key], fms).get("agents") or {}))
-    finally:
-        C.get = real
 
     print(f"front_door_pages: {len(ran) - len(fails)} of {len(ran)} checks passed")
     sys.exit(1 if fails else 0)
@@ -965,7 +960,7 @@ A board with `[front] agent` and `[front] back` sends what is for the front agen
     import io, contextlib, datetime, json, logging, os, pathlib, re, sys, threading, time
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="frontdoorrouted-"); T = pathlib.Path(tmp)
     BOARD = "https://board.example.org"
     toml = _instance.apply(_instance.base_toml())
@@ -1001,6 +996,7 @@ A board with `[front] agent` and `[front] back` sends what is for the front agen
         "projects/solo": page("Solo", {"solo-front": DESK}, ()),
         "projects/quiet": page("Quiet", {"quiet-front": DESK}, ()),
         "projects/desk": page("Desk", {"my-back": BUILDS}, ("my-back",))}}))
+    _stored_roles.backfill(T / "store")
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n# Alpha\n\n## Current state\n\nALPHA-STATE.\n\n<!-- timeline -->\n- 2026-10-01 | old\n")
     now0 = time.time()
     def item(i, owner="my-builder", status="open", project="projects/beta", **meta):

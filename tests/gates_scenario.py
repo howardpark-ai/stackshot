@@ -48,7 +48,7 @@ M1, M2 = "5a1d1001-aaaa-4aaa-8aaa-000000000001", "5a1d1002-aaaa-4aaa-8aaa-000000
 
 # ================================================================ part gates: the write gates (service/gates.py)
 def part_gates():
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     MAIN = os.environ.get("GATES_MAIN") == "1"            # run against a checkout of main, where the gates still sit in server.py as `_gate_*`: print what each case gives there
     tmp = _scratch.mkdtemp(prefix="gates-"); T = pathlib.Path(tmp)
     sys.path.insert(0, STACK)
@@ -568,7 +568,7 @@ def part_gates():
 
 # ================================================================ part form: one refusal for the faults of a call
 def part_form():
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="formgatestest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -595,6 +595,7 @@ def part_form():
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
 
     from stackshot.projects import pages as p
+    _stored_roles.follow(p, T / "store", T / "brain")
     p.cmd_registry(quiet=True)
     from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route
     from stackshot.service import update as _update_svc
@@ -805,7 +806,7 @@ def part_form():
     check("7 a phrase that is no event beside a description with no goal: two faults, and the guards' own line on the phrase is not a third", len(fl) == 2 and fl[0].startswith("the description must open with its goal") and fl[1].startswith("wait_event 'whenever it feels right' is not an event"), (fl, skipped))
     res, made = upd(31, hold=True, wait_kind="anchor", wait_anchor=ANCHOR, ask_by=local_day(5))
     fl, skipped = parts(res)
-    check("7 an anchor wait that names no event beside an anchor that is not on the list: two mistakes, both come back", len(fl) == 2 and "and the event it expects" in fl[0] and fl[1].startswith("wait_anchor https://github.com/o/r/pull/9 is not on projects/example's anchors list"), (fl, skipped))
+    check("7 an anchor wait that names no event beside an anchor that is not on the list: two mistakes, both come back", len(fl) == 2 and "missing: the event it expects" in fl[0] and fl[1].startswith("wait_anchor https://github.com/o/r/pull/9 is not on projects/example's anchors list"), (fl, skipped))
     _cfg.CFG["model"]["guards"] = False
 
     # ================================================================ 8. one mistake is one problem, with the guards off and on, in the words main has for it

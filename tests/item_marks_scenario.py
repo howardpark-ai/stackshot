@@ -24,7 +24,7 @@ the ask, never inside the draft. Fixture data, no live store, no network, no ser
     tests/run-suite item_marks        -> exit 0 / 1"""
     import html, json, os, re, subprocess, sys, pathlib, time, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="ref-links-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), keywords=True)
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -46,6 +46,7 @@ the ask, never inside the draft. Fixture data, no live store, no network, no ser
     (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a", "seen": now0} for n, u in U.items()}))
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "session": "home-stew", "status": "active",
                                                                                     "board": [], "board_open": 0, "agents": {"home-front": "the front", "team-back": "the back"}, "back_agents": {"team-back": "the back"}}}}))
+    _stored_roles.backfill(T / "store")
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\ndisplay-name: home-stew\nagents:\n  home-front: the front\n  background:\n    team-back: the back\n---\n\n# Alpha\n")
     (T / "store/next-id").write_text("900"); (T / "store/anchors.json").write_text("{}")
     DESC = "- A thing\n- It lives here\n- Done when done"
@@ -304,7 +305,7 @@ is proved with a normal item beside it (the normal item is present, and unchange
     tests/run-suite item_marks        -> exit 0 / 1"""
     import datetime as dt, inspect, json, os, pathlib, re, sys, time, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="testflag-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's fleet store
@@ -324,6 +325,7 @@ is proved with a normal item beside it (the normal item is present, and unchange
     page = lambda **kw: {"title": "T", "name": "T", "org": "home", "tags": [], "type": "project", "session": "", "status": "active", "board": [], "board_open": 0, **kw}
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/delta": page(title="Delta", name="Delta", agents={MAIN: "talks to the owner about the delta project", BUILD: "builds it"},
                                                                                            back_agents={BUILD: "builds it"})}}))
+    _stored_roles.backfill(T / "store")
     (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
     fails = []; ran = []
@@ -499,7 +501,7 @@ read is dropped by the next save of that item, on any path. `clear_then` and the
     tests/run-suite item_marks        → exit 0 / 1"""
     import json, logging, os, pathlib, re, sys, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     sys.path.insert(0, STACK)
     tmp = _scratch.mkdtemp(prefix="thenstands-"); T = pathlib.Path(tmp)
     toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"), owner=True)
@@ -526,6 +528,7 @@ read is dropped by the next save of that item, on any path. `clear_then` and the
                                                                                        "session": "zed-stew", "status": "active", "board": [], "board_open": 0,
                                                                                        "agents": {"zed-front": "the front", "zed-back": "the back", "zed-helper": "the helper"},
                                                                                        "back_agents": {"zed-back": "the back", "zed-helper": "the helper"}}}}))
+    _stored_roles.backfill(T / "store")
     (T / "brain/projects/zedwork.md").write_text("---\ntitle: Zedwork\ndisplay-name: zed-stew\nagents:\n  zed-front: the front\n  background:\n    zed-back: the back\n    zed-helper: the helper\n---\n\n# Zedwork\n")
     (T / "store/next-id").write_text("900"); (T / "store/anchors.json").write_text("{}")
     DESC = "- A thing\n- It lives here\n- Done when done"

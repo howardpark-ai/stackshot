@@ -10,12 +10,11 @@ values the registry derives today, so that reading the entries first changes not
     tools/migrate_project_record.py --undo FILE               restores the record file the pass kept (FILE = its undo.json).
 
 An entry (see project_registry.py): the page's title and type, the name (the page's own `display-name:` when it has one), the scope the registry derives for it (a mark
-set on purpose first), status `archived` when the page's status is a retired word (else active), the agents in the order the page lists them (a `background:` agent is not
-front), the hub, the page key as `page`, `former_keys` from the redirect stubs that lead to the page and from the `aliases:` lines of the page, and `made` (and `retired`, for an
+set on purpose first), status `archived` when the page's status is a retired word (else active), no agents of its own (a page lists none), the hub, the page key as `page`, `former_keys` from the redirect stubs that lead to the page and from the `aliases:` lines of the page, and `made` (and `retired`, for an
 archived one) = {at: the run's time, by: "migration", how: "migrated"}.
 
 The pending agents the record holds (agents registered through the New session form whose page line is still owed) are folded into the agents of their project's entry (after the
-ones the page lists; an archived project does not keep one) and cleared from the pending table in the same write, so a session that runs under such a name is still a role of its
+ones it has; an archived project does not keep one) and cleared from the pending table in the same write, so a session that runs under such a name is still a role of its
 project; a pending agent of a project that has no entry stays pending. `--keep-pending` does neither. The undo copy holds them either way. Running it twice is a no-op: a project that
 has an entry is not rewritten (except that former keys it lacks are added), and a second pass with nothing to add, update or clear writes nothing and keeps no undo copy.
 
@@ -101,7 +100,7 @@ def plan(reg: dict, ids: dict, ents: dict, pending: dict, marks: dict, former: d
     `reg` is the registry from the pages alone (projects.registry_raw), `ids` = the record's id table (id → page key). The entries are the ones project_verbs.derive_entry makes (a project's first
     verb makes its entry with the same function, so a project the migration reaches later reads the same).
 
-    The pending agents of a project that has an entry (made now or before) are folded into its agents, after the ones the page lists, when the project is active, and cleared from the pending table either way
+    The pending agents of a project that has an entry (made now or before) are folded into its agents, after the ones it has, when the project is active, and cleared from the pending table either way
     (a project that is archived does not keep an agent that was only waiting for a page line); a pending agent of a project with no entry stays where it is. `--keep-pending` does neither. A project that already has
     an entry is not rewritten, except that the former keys the stubs and aliases give and the entry lacks are added (a project whose entry a verb made before this pass has none)."""
     import copy
@@ -142,7 +141,7 @@ def plan(reg: dict, ids: dict, ents: dict, pending: dict, marks: dict, former: d
                 if pid in add:
                     names = pv.fold_pending(ent, m)
                 else:
-                    own = ent.get("agents") if "agents" in ent else pv.seed_agents(reg.get(pr.page_key(ent)))
+                    own = ent.get("agents") or {}
                     tmp = {"agents": copy.deepcopy(own)}
                     names = pv.fold_pending(tmp, m)
                     if names:

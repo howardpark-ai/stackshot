@@ -98,7 +98,7 @@ SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 def _boot(prefix, dirs, tweak=None):
     """A temporary config and store folder: the base config pointed into a scratch folder (`tweak(toml, tmp)` may change it before it is written), the environment the code under test reads, the folders in `dirs`.
     Returns (tmp, T)."""
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix=prefix); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -135,6 +135,9 @@ def _kiwi(prefix):
     (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
     (T / "brain/projects/kiwi.md").write_text("---\ntype: project\ntitle: Kiwi\ndisplay-name: home-kiwi\nagents:\n  home-kiwi-main: talks to the owner\n"
                                                "  background:\n    home-kiwi-engineer: builds and merges\nstatus: active\n---\n\n# x\n", encoding="utf-8")
+    import _stored_roles
+    _stored_roles.write(T / "store", {"projects/kiwi": {"home-kiwi-engineer": "builder"}},
+                        rows={"projects/kiwi": {"agents": {"home-kiwi-main": "talks to the owner", "home-kiwi-engineer": "builds and merges"}, "back_agents": {"home-kiwi-engineer": "builds and merges"}}})
     return tmp, T, NAMES, U
 
 
@@ -154,6 +157,8 @@ def _alpha(prefix, hub=False):
     (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a", "seen": now0} for n, u in U.items()}))
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "session": "home-stew", "status": "active",
                                                                                     "board": [], "board_open": 0, "agents": {"home-front": "the front", "team-back": "the back"}, "back_agents": {"team-back": "the back"}}}}))
+    import _stored_roles
+    _stored_roles.backfill(T / "store")
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\ndisplay-name: home-stew\nagents:\n  home-front: the front\n  background:\n    team-back: the back\n---\n\n# Alpha\n")
     (T / "store/next-id").write_text("900"); (T / "store/anchors.json").write_text("{}")
     (T / "state/waiting.json").write_text(json.dumps({"baseline": now0 - 100 * 86400, "seen": {}, "reported": []}))

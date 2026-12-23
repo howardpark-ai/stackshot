@@ -85,12 +85,19 @@ def main():
     from stackshot.tools import strip_page_agents as S
     p.cmd_registry(quiet=True)
     IO = page_debt.PlainIO()
+    def listed(k):          # the record's agents, listed from the page's block (adopting a page lists none)
+        flat, back = p.split_agents(p.frontmatter_text(text(A, k)).get("agents"))
+        for n, m in flat.items():
+            pv.agent_add(k, n, n not in back, m, by="home-sparrow-main", io=IO, now="2026-11-06T01:00:00Z", mirror_now=False)
     for k in ("projects/alpha", "projects/inline", "projects/few", "projects/keep", "projects/plain"):
         pv.adopt(k, by="home-sparrow-main", io=IO, now="2026-11-06T01:00:00Z")
+    for k in ("projects/alpha", "projects/inline", "projects/few", "projects/keep"):
+        listed(k)
     page(A, "projects/few", pg("Few", "agents:\n  home-few-main: one\n  home-few-docs: two\n  background:\n    home-few-bot: three\n"))
     p.cmd_registry(quiet=True)
     rc, o, e = run("stackshot/projects/pages.py", "registry", cfg=cfg_b); assert rc == 0, (o, e)
     rc, o, e = run("stackshot/tools/project.py", "adopt", "projects/beta", cfg=cfg_b); assert rc == 0, (o, e)
+    rc, o, e = run("stackshot/tools/project.py", "agent-add", "projects/beta", "home-beta-main", "--front", "--mandate", "the other board's", cfg=cfg_b); assert rc == 0, (o, e)
     check("setup: the record of board main lists alpha with its three agents and few with one, and has no entry for nore", sorted(pr.entries()[pr.by_page()["projects/alpha"]]["agents"]) == ["home-sparrow-docs", "home-sparrow-engineer", "home-sparrow-main"]
           and len(pr.entries()[pr.by_page()["projects/few"]]["agents"]) == 1 and "projects/nore" not in pr.by_page(), sorted(pr.by_page()))
 
@@ -146,6 +153,8 @@ def main():
           and "role" not in fa["home-few-bot"] and "front" not in fa["home-few-bot"] and fa["home-few-docs"]["mandate_line"] == "two" and sorted(na) == ["home-nore-bot", "home-nore-main"], (fa, na))
     check("seed: the pages carry no agents block after, and nothing else changed on them", text(A, "projects/few").replace("agents:\n", "") != "" and "agents" not in _p.frontmatter_text(text(A, "projects/few")) and "agents" not in _p.frontmatter_text(text(A, "projects/nore"))
           and text(A, "projects/nore") == nore.replace("agents:\n  home-nore-main: no record\n  background:\n    home-nore-bot: also not\n", ""))
+    check("seed: an install that listed agents only on its pages has them in the record after, the keeper on the first one listed", pr.agent_is_front(na.get("home-nore-main") or {}) and not pr.agent_is_front(na.get("home-nore-bot") or {})
+          and na["home-nore-main"].get("mandate_line") == "no record" and na["home-nore-main"].get("keeper") is True and "keeper" not in na["home-nore-bot"], E.get(nid))
     check("seed: the sub-page's agent was not added to the project above", "home-sparrow-extra" not in E[pr.by_page()["projects/alpha"]]["agents"] and text(A, "projects/alpha/sub2") == sub2)
 
     # ---- 6. a page edited between the read and the put is not overwritten
@@ -154,7 +163,7 @@ def main():
             page(A, slug, text(A, slug) + "\n- **2026-12-01** | someone — a line written in between\n")
             return super().put(slug, content, rev)
     page(A, "projects/race", pg("Race", "agents:\n  home-race-main: x\n"))
-    p.cmd_registry(quiet=True); pv.adopt("projects/race", by="home-sparrow-main", io=IO, now="2026-11-06T01:00:00Z")
+    p.cmd_registry(quiet=True); pv.adopt("projects/race", by="home-sparrow-main", io=IO, now="2026-11-06T01:00:00Z"); listed("projects/race")
     content, rev = IO.get("projects/race")
     res = S.work_page(Racy(), "projects/race", content, rev, S._prj.registry_raw(), True, False)
     check("a page changed since it was read is refused by the revision check: failed, and the other writer's line is kept", res["state"] == "failed" and "someone — a line written in between" in text(A, "projects/race") and "agents:" in text(A, "projects/race"), res)
@@ -180,7 +189,7 @@ def main():
     MAND = "SECRETMANDATE"
     def old_page(slug, rec_main, old_names):          # the record is made from the page with the new name, then the page goes back to the old names
         page(A, slug, pg(slug.split("/")[1].title(), f"agents:\n  {rec_main}: new\n"))
-        p.cmd_registry(quiet=True); pv.adopt(slug, by="home-sparrow-main", io=IO, now="2026-11-06T01:00:00Z")
+        p.cmd_registry(quiet=True); pv.adopt(slug, by="home-sparrow-main", io=IO, now="2026-11-06T01:00:00Z"); listed(slug)
         body = "agents:\n" + "".join(f"  {n}: {MAND}\n" for n in old_names)
         page(A, slug, pg(slug.split("/")[1].title(), body)); p.cmd_registry(quiet=True)
     old_page("projects/dead", "dead-new-main", ["dead-old-main", "dead-old-bot"])

@@ -67,7 +67,8 @@ BID_78 = 9278
 BID_80 = 9280
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _stored_roles
+import _stored_roles
 tmp = _scratch.mkdtemp(prefix="auditrun-"); T = pathlib.Path(tmp)
 sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
 
@@ -1191,6 +1192,7 @@ check("a session its project's agents map has no line for: one message to the au
 check("…it is on the record's page_agents and in no item category", [(f["page"], f["line"]) for f in rec["page_agents"]["findings"]] == [("projects/alpha", "session off the map")] and "page agent lines" not in rec["by_category"], rec["page_agents"])
 LISTED = {"projects/alpha": {**OFFREG["projects/alpha"], "agents": {"alpha-main": "keeps it", "alpha-ghost": "builds it"}}}
 (T / "store/projects.json").write_text(json.dumps({"pages": LISTED}))      # the check reads the roster, which is built from the store, not from the registry handed to the run
+_stored_roles.backfill(T / "store")
 try:
     rec_clear(); rec = go(f_off, env_=env(sessions=lambda: ({"alpha-main", "alpha-ghost"}, set()), registry=lambda: LISTED))
 finally:
@@ -1203,6 +1205,7 @@ GREG = {"projects/delta": {"session": "delta", "role": "name", "status": "active
 _real_registry = _anc.registry
 _anc.registry = lambda: GREG                                    # the real Env.main_of reads the registry through anchors: give it the fixture, nothing else is stood in
 (T / "store/projects.json").write_text(json.dumps({"pages": GREG}))      # and the roster, which its front lookups ask, is built from the store
+_stored_roles.backfill(T / "store")
 try:
     genv = env(sessions=lambda: ({"alpha-main", "bravo-main", "delta-builder"}, set()), registry=lambda: GREG)
     genv.fallback = None                                        # no fallback lambda: Env.main_of takes the real anchors.fallback_main
@@ -1220,6 +1223,7 @@ try:
     BREG = {**GREG, "projects/theta": {"session": "theta", "role": "name", "status": "active", "agents": {"theta-docs": "writes the chapters"}, "back_agents": {"theta-docs": "writes the chapters"}}}
     _anc.registry = lambda: BREG
     (T / "store/projects.json").write_text(json.dumps({"pages": BREG}))
+    _stored_roles.backfill(T / "store")
     benv = env(sessions=lambda: ({"theta-docs", "delta-main"}, set()), registry=lambda: BREG)
     benv.fallback = None; benv.builder = None; benv.front_only_of = None
     check("a background-only project: the audit's tell, its named -main and the chase go to its own lead, the chase unmarked; a project with a front stays as before",
@@ -1846,7 +1850,10 @@ try:
     npf = _rr.no_project({}, {longkey: {"type": "project", "title": "Long"}})
     check("registry, the real 'page with no project' finding for a long key (" + str(len(longkey)) + " characters) keeps its --name hint and its closing parenthesis in the message line",
           len(npf) == 1 and f"adopt {longkey}" in AR.par_line(npf[0]) and "--name <name>" in AR.par_line(npf[0]) and AR.par_line(npf[0]).endswith("(409))"), AR.par_line(npf[0]) if npf else npf)
+    rec_path = T / "store/project-record.json"; kept_record = rec_path.read_text(encoding="utf-8")
+    rec_path.unlink()          # an instance that has made no record
     rec_clear(); rec = go(f33)
+    rec_path.write_text(kept_record, encoding="utf-8")
     check("registry, no hook handed in: the default reads the store's record (empty here) and is silent, the run is as before", rec["registry"]["checked"] is False and not [1 for to, t, fy in sent if "Project registry" in t], rec["registry"])
 finally:
     ROLES.pop("falcon-main", None)

@@ -29,7 +29,7 @@ for by the `<state>/roles-own.json` it would write. No sala is run (none is reac
     tests/run-suite roles_rosters       → exit 0 / 1"""
     import json, os, re, sys, pathlib, logging, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="rolesboards-"); T = pathlib.Path(tmp)       # removed, and locked while this runs, by _scratch (on a pass, a failing check or an exception)
     os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()                  # nothing of the host's boards folder
     base = _instance.apply(_instance.base_toml(), owner=True)
@@ -63,6 +63,7 @@ for by the `<state>/roles-own.json` it would write. No sala is run (none is reac
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
     from stackshot.projects import pages as p
+    _stored_roles.follow(p, main / "store", main / "brain")
     from stackshot.anchors import anchors as A
     from stackshot.projects import project_registry as PR
     from stackshot.core import boards as B
@@ -115,10 +116,12 @@ for by the `<state>/roles-own.json` it would write. No sala is run (none is reac
     check("4: a name only in the second board's record or an item of it is not merged (its roles-own.json is the one thing read)", not ({"only-in-record", "only-in-item"} & set(mine()["sessions"])), list(mine()["sessions"]))
 
     # ---- 5. the one-board check still sees the overlap
+    kept = (main / "store/project-record.json").read_bytes()       # this board's own agents, put back after the check
     (main / "store/project-record.json").write_text(json.dumps({"projects": {"m": {"page": "projects/mine", "agents": {"home-shared": "talks"}}}}))
     (dev / "store/project-record.json").write_text(json.dumps({"projects": {"x": {"page": "projects/dev", "agents": {"home-shared": "talks"}}}}))
     got = B.agent_boards(B.listing()[0])
     check("5: an agent on the record of both boards is still listed under both (board-check reports it)", {b for b, _ in got.get("home-shared", [])} == {"main", "dev"}, got)
+    (main / "store/project-record.json").write_bytes(kept)
 
     # ---- 6. three boards: the own-entries file, and the age cutoff
     dev2 = T / "boards/dev2"
@@ -192,7 +195,7 @@ The roster and the page lists differ in two ways here: the roster leaves an arch
     tests/run-suite roles_rosters      → exit 0 / 1"""
     import contextlib, io, json, logging, os, pathlib, re, sys, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="rolesfileroster-"); T = pathlib.Path(tmp)       # removed, and locked while this runs, by _scratch
     os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()
     toml = _instance.apply(_instance.base_toml())
@@ -221,12 +224,15 @@ The roster and the page lists differ in two ways here: the roster leaves an arch
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
     from stackshot.projects import pages as p
+    _stored_roles.follow(p, T / "store", T / "brain")
     from stackshot.anchors import anchors as A
     from stackshot.projects import project_registry as PR
     p.cmd_registry(quiet=True)
-    (T / "store/project-record.json").write_text(json.dumps({"projects": {DESK: {"name": "demo-desk", "agents": {
+    record = json.loads((T / "store/project-record.json").read_text(encoding="utf-8"))      # beside the pages' own entries: a project with no page
+    record["projects"][DESK] = {"name": "demo-desk", "agents": {
         CLERK: {"role": "front", "mandate_line": "answers at the desk"},
-        CHAT: {"role": "front", "mandate_line": "answers in chat", "surface": "slack"}}}}}), encoding="utf-8")
+        CHAT: {"role": "front", "mandate_line": "answers in chat", "surface": "slack"}}}
+    (T / "store/project-record.json").write_text(json.dumps(record), encoding="utf-8")
     RJ = T / "state/roles.json"
     t = time.time()
     def passes(*at):
@@ -304,7 +310,7 @@ def part_roles_match_sala():
 A fake `sala` script stands in for the real one (STACKSHOT_SALA); fixture pages, no network.    tests/run-suite roles_rosters        → exit 0 / 1"""
     import json, os, re, sys, pathlib, logging, stat, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="rolessala-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), owner=True)
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
@@ -369,11 +375,12 @@ print(json.dumps({{"schema": 1, "sessions": [{{"id": "id-" + n, "name": n, "stat
         ran.append(name)
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
     from stackshot.projects import pages as p
+    _stored_roles.follow(p, T / "store", T / "brain")
     from stackshot.anchors import anchors as A
     from stackshot.fleet import clients as C
     from stackshot.web import server
     from stackshot.projects import project_registry as _projects_registry
-    p.cmd_registry(quiet=True); R = json.loads((T / "store/projects.json").read_text())["pages"]
+    p.cmd_registry(quiet=True); R = A.registry()      # the published page rows with the record laid over them, as the server reads them
     check("(setup) the fixture registry lists the pages and their statuses", R["projects/fin"].get("status") == "done" and R["ops/multi-new"].get("hub") == "projects/act", {k: (v.get("status"), v.get("session")) for k, v in R.items()})
 
     # ---- 2. a name line holds no role; a listed agent keeps its role on a finished page too
@@ -507,7 +514,7 @@ def part_roster_pin():
     tests/run-suite roles_rosters      → exit 0 / 1"""
     import json, logging, os, pathlib, re, sys, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="rosterpin-"); T = pathlib.Path(tmp)       # removed, and locked while this runs, by _scratch
     os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()
     base = _instance.apply(_instance.base_toml(), owner=True)
@@ -546,6 +553,7 @@ def part_roster_pin():
         ran.append(name)
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
     from stackshot.projects import pages as p
+    _stored_roles.follow(p, T / "store", T / "brain")
     from stackshot.web import server  # noqa: F401  — installs the item readers' hooks
     from stackshot.anchors import anchors as A
     from stackshot.core import config as _cfg

@@ -1176,11 +1176,13 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
         if w.kind == "time":
             if not w.until and not recycle:
                 miss.append("a time wait needs its date: until=YYYY-MM-DD with wait_kind=\"time\" (a verifying state's end date is its until)")
+        elif w.kind in ("anchor", "relay") and not w.kind_explicit and (until_wait or _wt.stored_until(m)):
+            pass            # no stored kind beside a date: the saved item waits on that date alone (model.derive), though the working fields read as an anchor or relay wait
         elif w.kind == "anchor":
             if not (w.anchor or (anchored(item) if anchored else False)):
                 miss.append("an anchor wait names its anchor: wait_anchor=<url>, or an anchor scoped to the item (anchors tool)")
             if not w.event:
-                miss.append("and the event it expects: wait_event=<what you expect there>")
+                miss.append(("and " if miss else "") + "the event it expects: wait_event=<what you expect there>")
         elif w.kind == "item":
             if not w.after:
                 miss.append("an item wait names the items it waits after: after=[\"board#N\"]")
@@ -1194,7 +1196,8 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
             if not w.event and not delivered_hold(m):
                 miss.append(f"a relay wait names the party or event {H} relays: wait_event=<who or what>")
         if miss:
-            add("wait_input", f"{what} waits on {_wait_text(w, m)} but its input is missing: " + " ".join(miss) + "." + drop_hint)
+            instead = " To check back on a date instead, send wait_kind=\"none\" with until=<YYYY-MM-DD> and wait_reason." if w.kind == "anchor" else ""
+            add("wait_input", f"{what} waits on {_wait_text(w, m)} but its input is missing: " + " ".join(miss) + "." + instead + drop_hint)
         why = ctx.mover_problem(w.mover, project)
         if why:
             who = f"the mover who takes it then, {ctx.label(w.mover)}, {why}" if w.mover else "it names no mover to take it then (no session in needs, and no project builder or fallback agent)"
