@@ -106,9 +106,28 @@ class Brain:
     def url(self): return self.server.url + "/mcp"
 
 
+class Board(Brain):
+    """A stand-in board: the same server, with one board tool of its own in place of the page tools."""
+    def __init__(self, name):
+        self.name, self.token = name, f"BOARDTOK-{name}-0123456789abcdef"
+        self.pages, self.calls, self.seen = {}, [], []
+        m = FastMCP("board-" + name)
+
+        @m.tool
+        def brief() -> str:
+            """What is outstanding."""
+            return f"brief of {name}"
+
+        m.add_middleware(Record(self.calls))
+
+        @m.custom_route("/healthz", methods=["GET"])
+        async def healthz(request): return JSONResponse({"ok": True})
+        self.server = Server(Bearer(m.http_app(path="/mcp"), self.token, self.seen))
+
+
 class Door:
-    """The real front door over `brains` ({backend name: (Brain, the board it belongs to or "")}), as a reverse proxy would front it."""
-    def __init__(self, tmp, brains, members, name="door"):
+    """The real front door over `brains` ({backend name: (Brain, the board it belongs to or "")}) and `boards` ({board name: Board}), as a reverse proxy would front it."""
+    def __init__(self, tmp, brains, members, name="door", boards=None):
         t = pathlib.Path(tmp)
         def secret(fn, value):
             p = t / f"{name}-{fn}"; fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -121,6 +140,8 @@ class Door:
             be = {"name": n, "kind": "brain", "url": b.url, "token_file": secret(f"{n}.token", b.token)}
             if board: be["board"] = board
             backends.append(be)
+        for n, b in (boards or {}).items():
+            backends.append({"name": n, "kind": "board", "url": b.url, "token_file": secret(f"{n}.token", b.token)})
         cfg = {"frontdoor": {"listen_port": 8999, "identity_header": IDENT_HEADER, "identity_secret_file": secret("identity.key", "identity-secret-0123456789"),
                              "members_file": str(members_path), "health_cache_seconds": 0, "backends": backends}}
         self.settings, self.notes = fc.parse(cfg)
