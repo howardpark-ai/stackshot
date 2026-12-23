@@ -92,6 +92,7 @@ from stackshot.web.ui import fragment as _fragmod
 check("every page of the fragment registry (ui/fragment.py PAGES, which the route list is drawn from) is proved here, and nothing else is", set(PATHS) == {p.key for p in _fragmod.PAGES}, (sorted(PATHS), [p.key for p in _fragmod.PAGES]))
 # what moves or rewrites the page the script runs in; the fragment must hold none of it (the shell owns its own page), the page's own address is read through SSI_loc()
 NAV = re.compile(r"location\.(?:reload|assign|replace)\(|location\.href\s*=[^=]|(?<![\w.$])location\.(?:pathname|search|hash|href)\b|history\.(?:pushState|replaceState|back|forward|go)\b|window\.open\(")
+DRIVE = "top.location.href=a.pathname+a.search+a.hash;return"      # the one move a fragment makes itself: the Drive opener refuses to be framed (web/canvas_bar.py)
 FRAME_MARKS = ("<html", "<head>", "<body", "</body", 'id="layout"', 'id="panel"', 'id="panel-open"', 'id="panel-edge"', 'id="panel-scrim"', 'sbtn', 'id="reload"', 'id="totop"')
 app = server.mcp.http_app()
 COOKIE = _signin._ui_sign(json.dumps({"email": ADA, "exp": time.time() + 3600}))
@@ -117,7 +118,7 @@ with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=F
         check(f"{key}: the served boot is version 2 and its guard replaces an older one (compares with >=, never === 1)", "init.v=2;" in boot and bool(re.search(r"\.v>=2\)return", boot)) and "===1" not in boot, boot[:200])
         body = re.sub(r"<script data-ss-boot>.*?</script>", "", frag.text, flags=re.S)       # the init entry's own helpers read the document's address; every other script must not
         check(f"{key}: the fragment names the address it was drawn for (data-url)", f'data-url="{html.escape(path, quote=True)}"' in frag.text, frag.text[:300])
-        left = NAV.findall(body)
+        left = NAV.findall(body.replace(DRIVE, ""))
         check(f"{key}: no reload, navigation, history call or window.open is left in the fragment ({left[:3]})", not left, left)
         check(f"{key}: the full page keeps its own scripts as they were (no SSI_ helper in it)", "SSI_" not in full.text, key)
         titled = [bool(re.search(r'<(?:h1|p) class="site[" ]', t)) for t in (full.text, frag.text)]

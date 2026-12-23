@@ -593,9 +593,13 @@ def _url_own(u):
     if "\\" in str(u): return False                       # a browser reads "\" as "/": https://other.example\@board.example/x goes to the first host, urlsplit says the second
     try: return bool(own) and (urlsplit(str(u).strip()).hostname or "").lower() == own
     except ValueError: return False
+def _own_target(u):
+    """The target of a link on the board's own host: the Drive opener (web/routes/drive.py, at the root or under a board's prefix) refuses to be framed, so it takes the whole window; any other stays where it is."""
+    from urllib.parse import urlsplit
+    return ' target="_top"' if re.fullmatch(r"(?:/[^/]+)?/drive", urlsplit(str(u).strip()).path) else ""
 def _a_html(href, inner, own, rel="noopener"):
     """One link, `href` and `inner` already escaped: on the board's own host the same tab and no arrow, on any other host a new tab with `rel` and the arrow."""
-    return f'<a href="{href}">{inner}</a>' if own else f'<a href="{href}" target="_blank" rel="{rel}">{inner} ↗</a>'
+    return f'<a href="{href}"{_own_target(H.unescape(href))}>{inner}</a>' if own else f'<a href="{href}" target="_blank" rel="{rel}">{inner} ↗</a>'
 def _bare_link(addr):
     """A bare address → its link: href https://<address>, the short label of link_label, a new tab with rel="noopener noreferrer" (the board's own host: the same tab, see _a_html)."""
     u = "https://" + addr
@@ -682,7 +686,7 @@ def _md_own_links(state):
             if t.type == "link_close": own = False
 def _md_link_open(self, tokens, idx, options, env):
     t = tokens[idx]; m = t.meta or {}; href = esc(t.attrGet("href") or "")
-    if m.get("own"): return f'<a href="{href}">'                                    # the board's own host: the same tab
+    if m.get("own"): return f'<a href="{href}"{_own_target(t.attrGet("href"))}>'                                    # the board's own host: the same tab
     return f'<a href="{href}" target="_blank" rel="noopener{" noreferrer" if m.get("bare") else ""}">'
 def _md_link_close(self, tokens, idx, options, env): return "</a>" if (tokens[idx].meta or {}).get("own") else " ↗</a>"
 def _md_image(self, tokens, idx, options, env):   # no <img>: an image is its plain link, alt text (else the short label) as the words, no leading "!"
