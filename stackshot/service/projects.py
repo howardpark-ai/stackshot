@@ -130,7 +130,7 @@ def _project_agent_locked(machine: str, body: dict[str, Any], pages: dict | None
     if bad: return bad
     prefixes = _verbs.project_prefixes(rec, entry, reg)      # the name, else the page's slug: an agent is always <project>-<role>
     board = _verbs.board_name()
-    bad = _verbs.prefix_refusal(name, prefixes, where, board)
+    bad = _verbs.prefix_refusal(name, prefixes + _verbs.sub_page_prefixes(key, reg), where, board)
     if bad: return bad
     new = {"front": front, "role": role, "mandate_line": mandate, **({"surface": surface} if surface else {})}
     clash = _name_clash(name, key, rec["id"], prefixes, reg, board)
@@ -221,7 +221,7 @@ def _rename_target(project: str, old: str, new: str, sender: str, session: bool 
     if bad: return bad
     prefixes = _verbs.project_prefixes(rec, entry, reg)
     board = _verbs.board_name()
-    bad = None if session else _verbs.prefix_refusal(new, prefixes, key or rec["id"], board)
+    bad = None if session else _verbs.prefix_refusal(new, prefixes + _verbs.sub_page_prefixes(key, reg), key or rec["id"], board)
     if bad: return bad
     clash = _name_clash(new, key, rec["id"], prefixes, reg, board)
     if clash:

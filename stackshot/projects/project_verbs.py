@@ -2346,13 +2346,23 @@ def holds_agent(rec_entry: dict[str, Any] | None, *names: str) -> bool:
     return any(str(n).casefold() in folds for n in ((rec_entry or {}).get("agents") or {}))
 
 
+def listing_page(key: str, entry: dict[str, Any]) -> str:
+    """The page whose agents map lists the agents of the page `key` (`entry` its registry row): the page its `hub:` line names, else the top page of its key; `key` itself for a page that is no sub-page."""
+    return pr._norm_key(entry.get("hub")) or "/".join(key.split("/")[:2])
+
+
+def sub_page_prefixes(key: str, reg: dict[str, Any]) -> list[str]:
+    """The name prefixes of the sub-pages listed on the page `key`: a name under one is a name of that page's project too, because that page's map is where it is listed."""
+    return [q for k2, e2 in sorted(reg.items()) if k2 != key and isinstance(e2, dict) and listing_page(k2, e2) == key for q in prj._name_prefixes(k2, e2, reg)]
+
+
 def hub_refusal(rec: dict[str, Any], entry: dict[str, Any], how: str, held: bool = False) -> _Refusal | None:
     """The agents map lives on a hub page: a sub-page, or a page with a `hub:` line, is refused with the page to use; `how` says what to do there.
     `held`: the page's own record entry lists an agent the call is about (`holds_agent`), so the map is on this page and there is nothing to send the caller to."""
     key = rec["key"]
-    top = "/".join(key.split("/")[:2]); hub = str(entry.get("hub") or "")
-    if (key != top or hub) and not held:
-        return 400, {"error": f"{key} is not a hub page: the agents map is kept on {hub or top}; {how}"}
+    page = listing_page(key, entry)
+    if page != key and not held:
+        return 400, {"error": f"{key} is not a hub page: the agents map is kept on {page}; {how}"}
     return None
 
 
@@ -2402,7 +2412,7 @@ def name_clash(name: str, key: str, pid: str, prefixes: list[str], reg: dict[str
     """A name belongs to one project (every path, the form's too): the 409 text when another project's page map or pending list holds `name`, or when it
     starts with the longer name prefix of another project (team-alpha-docs-main under projects/alpha belongs to a project whose name is team-alpha-docs);
     "" when the name is free for the project `key` (id `pid`). The board's name (`board`) is no other project's prefix: a name that starts with it is the board's, whoever holds the project;
-    a project whose own prefix is longer than the board's name still claims the names under that prefix. `entries` is the project record's entries by id, `pending` the pending agents by id, `key_of` an id's page key."""
+    a project whose own prefix is longer than the board's name still claims the names under that prefix. A sub-page listed on `key` is no other project, so its prefix claims nothing from `key`. `entries` is the project record's entries by id, `pending` the pending agents by id, `key_of` an id's page key."""
     fold = name.casefold()
     mine = [*prefixes, *([board] if board else [])]
     own_pre = {x.casefold() for x in mine}
@@ -2411,6 +2421,7 @@ def name_clash(name: str, key: str, pid: str, prefixes: list[str], reg: dict[str
         if k2 == key or not isinstance(e2, dict): continue
         if any(str(n).casefold() == fold for n in (e2.get("agents") or {})):
             return f"{name} is already an agent of {k2}: a name belongs to one project"
+        if listing_page(k2, e2) == key: continue
         for q in prj._name_prefixes(k2, e2, reg):
             if q.casefold() not in own_pre and len(q) > longest and fold.startswith(q.casefold() + "-"):
                 return f"{name} starts with {q}-, the name of {k2}: an agent of {key} cannot take it; a name belongs to one project"
@@ -2610,7 +2621,7 @@ def name_verdict(name: str, rec: dict[str, Any], entry: dict[str, Any], reg: dic
         if bad:
             return code, bad[1]["error"]
     prefixes = project_prefixes(rec, entry, reg); board = board_name()
-    bad = prefix_refusal(name, prefixes, where, board)
+    bad = prefix_refusal(name, prefixes + sub_page_prefixes(key, reg), where, board)
     if bad:
         return "prefix", bad[1]["error"]
     clash = name_clash(name, key, rec["id"], prefixes, reg, entries, pending, key_of, board)
