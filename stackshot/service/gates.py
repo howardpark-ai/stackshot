@@ -348,7 +348,7 @@ def handed_back(value: str, sender: str, builder: list[str], meta: "dict[str, An
 
 
 def refuse_door(field: str, names: Any, current: Any = ()) -> None:
-    """A new write that puts the board's front agent in `field` (observers, then, needs, mover) is refused while `[front] back` names its one back session (front_turn.door_refusal); a name the field already stores (`current`) is no new write. Raises ToolError."""
+    """A new write that puts the board's front agent in `field` (observers, then, needs, mover) is refused while the board's `back` field names its one back session (front_turn.door_refusal); a name the field already stores (`current`) is no new write. Raises ToolError."""
     cur = [str(c).strip() for c in (current or []) if str(c).strip()] if not isinstance(current, str) else [current.strip()]
     new = [n for n in names if str(n or "").strip() and not any(_anc.same_session(n, c) for c in cur)]
     why = _front_turn.door_refusal(field, new) if new else ""
@@ -357,7 +357,7 @@ def refuse_door(field: str, names: Any, current: Any = ()) -> None:
 
 
 def gate_door_item(item: dict[str, Any], before: "dict[str, Any] | None" = None) -> None:
-    """The door's guard on the item as a write leaves it (`item`; `before`: as it stood, None for a create): while `[front] back` is set, the board's front agent is the mover, the `then`, in the needs or the observers of
+    """The door's guard on the item as a write leaves it (`item`; `before`: as it stood, None for a create): while the board's `back` field is set, the board's front agent is the mover, the `then`, in the needs or the observers of
     no item and opens no new step of its `next` (`<front>: ...`, or a bare sub-line it wrote itself), whichever way the name got there: a field the write sent (refuse_door already refused those, with the field named), a default the server filled (a mover or then it
     derived, a needs it added) or a next line. A name the item already held stays (`before`). Runs for every create and update (service/create.py, service/update.py), so the request item a message files (service/request_item.py) is
     judged too. Raises ToolError, naming the back session."""
@@ -480,7 +480,7 @@ def gate_needs_session(name: str, project: str, owner: str, also: str = "", by: 
     with the owner's words in `said_l` (`lazy_said`, read as `sibling_quote` reads them): the sibling is stored; without them the refusal ends with how to send them."""
     h = _hooks()
     name = name.strip()
-    refuse_door("needs", [name], current)      # the front agent is named in no new needs (`[front] back`), the item's own mover included
+    refuse_door("needs", [name], current)      # the front agent is named in no new needs (the board's `back` field), the item's own mover included
     nm = _anc.names()
     me = _anc.canonical(name, nm)
     same = lambda x: bool(x) and (x == name or _anc.canonical(x, nm) == me)
@@ -548,7 +548,7 @@ def gate_observers(observers: Any, current: Any = (), door: bool = True) -> list
         me = _anc.canonical(x, nm)
         known = _anc.is_id(x) or x in roles or nm.get(me, "") or any(n == x for n in nm.values())
         if door:
-            refuse_door("observers", [x], current)      # the front agent is no new observer (`[front] back`); tell_him is no observers list (door=False)
+            refuse_door("observers", [x], current)      # the front agent is no new observer (the board's `back` field); tell_him is no observers list (door=False)
         if not known:
             raise ToolError(f"Refused: observer {x!r} names no session: a pane's name, a transcript id, a cse_… id, or a session a project page lists")
         name = h.store_ref(nm.get(me, "") or x)

@@ -286,6 +286,7 @@ def txn(fn: Callable[[Ctx], Any], by: str = "", now: str | None = None, dry: boo
         if ctx.warn and isinstance(out, dict):
             out = {**out, "warning": ctx.warn}
         pr.parse({pr.SECTION: ctx.ents})
+        _one_front(cur, ctx.ents, d["extra"].get(_bf.SECTION))
         changed = _state(ctx) != before
         if changed and not dry:
             if ctx.ents:
@@ -301,6 +302,27 @@ def txn(fn: Callable[[Ctx], Any], by: str = "", now: str | None = None, dry: boo
             if kept is not None:
                 kept.finish()
         return out, ctx.ents, changed
+
+
+def _front_names(ents: dict) -> dict:
+    """{name casefolded: name} of the front agents of the projects that are not archived: the rows the registry's `agents` holds as fronts."""
+    return {str(n).casefold(): str(n) for e in ents.values() if e.get("status", "active") != "archived" for n, a in (e.get("agents") or {}).items() if pr.agent_is_front(a)}
+
+
+def _one_front(before: dict, after: dict, section: Any) -> None:
+    """A personal board has one front: a write that lists a front beside another is refused (409), whatever verb makes it. The one there is may be a project's agent or the board's `front` field (`section`, the
+    record's `board`), unless this write takes it off the maps (a rename). The registry holds the same rule for its rows (migration 0008), but its mirror never fails a record save, so the save is refused here.
+    A shared board may have several, and a record that holds two already can still be written while the write adds none."""
+    old, new = _front_names(before), _front_names(after)
+    added = new.keys() - old.keys()
+    if not added or _cfg.board_kind() != "personal":
+        return
+    board = str(section.get(_bf.FRONT) or "") if isinstance(section, dict) else ""
+    all_ = {**({} if not board or (board.casefold() in old and board.casefold() not in new) else {board.casefold(): board}), **new}
+    if len(all_) > 1:
+        held = sorted(v for k, v in all_.items() if k not in added) or sorted(all_.values())[:1]
+        second = sorted(v for v in all_.values() if v not in held)
+        raise VerbError(409, f"a personal board has one front agent, and {', '.join(held)} is it: {', '.join(second)} cannot be a second one (list it as a background agent, or retire the front first)")
 
 
 # ----------------------------------------------------------------------------- the page mirror
@@ -1025,7 +1047,7 @@ def _board_clash(name: str, skip: tuple = ()) -> str:
 
 
 def _door_refuse(field: str, name: str) -> None:
-    """While `[front] back` is set, the board's front agent takes no background place (a background entry of an agents map, its `lead` or `builder` role, the board's builder or audit agent): refused 400 with the way out, name the back session
+    """While the board's `back` field is set, the board's front agent takes no background place (a background entry of an agents map, its `lead` or `builder` role, the board's builder or audit agent): refused 400 with the way out, name the back session
     (front_turn.door_refusal, the text the item fields give). Its own front entry, its keeper mark and its `front` board field stand. A failed read lets the write through (front_turn answers "")."""
     why = DOOR_REFUSAL(field, [name])
     if why:
@@ -1218,10 +1240,11 @@ def agent_role(project: str, name: str, role: str, *, by: str = "", io: Any = No
 
 
 def board_set(field: str, name: str, *, by: str = "", dry: bool = False, mandate_line: str = "", keeper: bool = False) -> dict:
-    """Store which agent is the board's `field` (core/board_fields.py: front, audit_agent or builder) in the section `board` of the project record; an empty `name` takes the field off. The agent need not be on a project's
+    """Store which agent is the board's `field` (core/board_fields.py: front, back, audit_agent or builder) in the section `board` of the project record; an empty `name` takes the field off. The agent need not be on a project's
     map (the audit agent often is not). The field `front_agent` stores the front's own entry, {name, mandate_line, keeper}: `name` is the board's front (set it first) and `mandate_line` is required; it stands in for the
     front's line on the map of the project it serves (board_fields.lay_front_agent); taking the front off, or giving it another name, while `front_agent` is stored is refused (409). The record only, written under its lock in one atomic
-    write, and the roster file follows at once. The same value again changes nothing. Refused: a field the board does not have, a name that is no agent name, a front_agent with no mandate line (400).
+    write, and the roster file follows at once. The same value again changes nothing. Refused: a field the board does not have, a name that is no agent name, a front_agent with no mandate line (400); a `back` that is the board's front or a
+    project's front agent, and a `front` that is the board's `back` (400); on a personal board a `front` other than the front a project lists (409).
     → {field, name, previous, changed, fields}."""
     field = str(field or "").strip()
     name = str(name or "").strip()
@@ -1243,6 +1266,13 @@ def board_set(field: str, name: str, *, by: str = "", dry: bool = False, mandate
         except ValueError as e:
             raise VerbError(409, f"the record's board section is damaged ({e}): fix it by hand first") from None
         new = {k: v for k, v in cur.items() if k != field}
+        listed = _front_names(pr.parse({pr.SECTION: d["extra"].get(pr.SECTION, {}), pr.VERSION: d["extra"].get(pr.VERSION, pr.SCHEMA)}))
+        if name and field == _bf.FRONT and listed and name.casefold() not in listed and _cfg.board_kind() == "personal":
+            raise VerbError(409, f"a personal board has one front agent, and {', '.join(sorted(listed.values()))} is listed as it: retire that one first, or rename it (agent-rename takes the board's field with it)")
+        if name and field == _bf.BACK and name.casefold() in {*listed, str(cur.get(_bf.FRONT, "")).casefold()}:
+            raise VerbError(400, f"{name} is a front agent: the field back names the front's own back agent, another session")
+        if name and field == _bf.FRONT and name.casefold() == str(cur.get(_bf.BACK, "")).casefold():
+            raise VerbError(400, f"{name} is the board's back agent: take that off first (board-set back with an empty name)")
         if name:
             new[field] = {"name": name, "mandate_line": mandate_line, "keeper": bool(keeper)} if field == _bf.FRONT_AGENT else name
         try:

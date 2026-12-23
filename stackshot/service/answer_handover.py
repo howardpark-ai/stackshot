@@ -92,7 +92,7 @@ def _client_answer(key: str, words: Callable[[str, Any], Any] | None = None) -> 
 def _hand_to_mover(meta: dict[str, Any], who: str) -> str:
     """The one place an answer or a Done gives an item to its then-mover (a session, never he): mover = who, `then` cleared, and who is named in needs, first among the sessions, so the pending
     answer, the notice (notice_to) finds it and not the page's keeper. The decision path and the Done path both call this, so they cannot drift.
-    While `[front] back` is set the board's front agent is never the mover (the door): the item goes to the back session when it can take it now (_then_live), else to nobody (`then` cleared, mover left as it stands).
+    While the board's `back` field is set the board's front agent is never the mover (the door): the item goes to the back session when it can take it now (_then_live), else to nobody (`then` cleared, mover left as it stands).
     → who the item was handed to ("" when to nobody)."""
     if _front_turn.door_refusal("mover", [who]):
         back = _front_turn.door_back()
@@ -110,7 +110,7 @@ def _hand_to_mover(meta: dict[str, Any], who: str) -> str:
 def _then_live(then: str, meta: dict[str, Any]) -> bool:
     """Is `then` a session that can take an item now: a background agent of the item's project, or a session that is live or in the cloud? The one test every hand-over to a stored `then`
     makes (a decision answer, the end of a wait), so a retired, unknown or free-text name never becomes a mover."""
-    if _front_turn.door_refusal("mover", [then]):      # the board's front agent takes no item from a stored then while [front] back is set: the door (its back session is the way)
+    if _front_turn.door_refusal("mover", [then]):      # the board's front agent takes no item from a stored then while the board's `back` field is set: the door (its back session is the way)
         return False
     ctx = _mg.Ctx()
     if ctx.background_of(then, str(meta.get("project") or "")) or ctx.session_state(then) in ("live", "cloud"):

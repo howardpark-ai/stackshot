@@ -164,7 +164,7 @@ def twin(machine: str, body: dict[str, Any], add_anchor: AddAnchor, words: Words
         if not front:
             return 409, {"error": f"no front agent is listed for {key} in {_item_read.FRONT_SRC_OR_PAGE}, so nobody keeps the twin; " + _item_read.FRONT_FIX}
         owner = front[0]
-        mover = _sr._session_label(_front_turn.mover_for(key, owner)[0])      # the front agent keeps the twin; while `[front] back` is set its lead or the back session moves it
+        mover = _sr._session_label(_front_turn.mover_for(key, owner)[0])      # the front agent keeps the twin; while the board's `back` field is set its lead or the back session moves it
         subject = words("consent.twin.subject", source=vals["source"], condition=vals["condition"])
         line = words("consent.twin.line", pointer=pointer)
         have = {_watching.anchor_key(str(e.get("url") or "")) for e in _anc.load().get(key, [])}

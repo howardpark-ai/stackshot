@@ -463,7 +463,7 @@ def _jobalert_lead(key: str, builder: str) -> str:
 
 def _jobalert_open(project: str, unit: str, host: str, runs: list[str], count: int, machine: str, by: str, mark: str, placed: tuple | None = None) -> tuple[int, dict[str, Any]]:
     """File the item of a unit that stays failed: `runs` are its failed runs' times (the newest kept), `count` how many there were. Its mover is the project's lead (`_jobalert_lead`), never a member and never the
-    front agent while the project has a stand-in: with no builder, the project's stand-in (its marked keeper, else its -main agent, as the router's passes go), and where that is the board's front agent behind `[front] back`, the
+    front agent while the project has a stand-in: with no builder, the project's stand-in (its marked keeper, else its -main agent, as the router's passes go), and where that is the board's front agent behind the board's `back` field, the
     project's lead or the back session (front_turn.mover_for); only the keeper of record is the front agent."""
     rec, why, owner, fronted, bad = placed or _jobalert_place(project)      # `placed`: the caller read it already, so the roster is asked once for this filing
     if bad:
@@ -472,7 +472,7 @@ def _jobalert_open(project: str, unit: str, host: str, runs: list[str], count: i
     key = rec["key"]
     builder = _jobalert_lead(key, _admission.pick_for(key))      # the least-loaded builder (service/admission.py), else the first with a pane
     stand_in = _telling.stand_in_keeper(key) or owner
-    mover, as_ = (builder, "") if builder else _front_turn.mover_for(key, stand_in)      # never the board's front agent while `[front] back` is set: the create would be refused and the alert lost
+    mover, as_ = (builder, "") if builder else _front_turn.mover_for(key, stand_in)      # never the board's front agent while the board's `back` field is set: the create would be refused and the alert lost
     notes = [why] if why else ([str(rec["via"])] if rec.get("via") else [])
     if not builder:
         notes.append(f"{key} lists no builder, so this is with {mover}, " + (as_ or (("its front agent" if fronted else "its lead") if mover == owner else "its stand-in")))

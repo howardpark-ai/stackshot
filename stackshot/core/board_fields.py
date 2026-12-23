@@ -4,6 +4,8 @@ The settings file used to name them (`[front] agent`, `[audit] agent`, `[audit] 
 `project.py board-set` (projects/project_verbs.py `board_set`), read by the roster (core/roster.py `fields`, published as `fields` in roster.json) and by the readers that used to ask the settings.
 
     front          the board's one front agent: the contact of a project that lists no front, the agent a script's question or item is filed under
+    back           the front's own back agent: while set, the front takes no background work (fleet/front_door.py). A server from before this field reads a section that holds it as damaged, so take it
+                   off (`board-set back ""`) before going back to one
     audit_agent    the session that runs the board's audit and writes its run record
     builder        who the audit's build findings go to, and its unmoved findings for a project with no builder
 
@@ -21,9 +23,9 @@ from pathlib import Path
 from typing import Any, Mapping
 
 SECTION = "board"
-FRONT, AUDIT_AGENT, BUILDER = "front", "audit_agent", "builder"
+FRONT, BACK, AUDIT_AGENT, BUILDER = "front", "back", "audit_agent", "builder"
 FRONT_AGENT = "front_agent"
-FIELDS = (FRONT, AUDIT_AGENT, BUILDER)              # the fields that hold one agent name
+FIELDS = (FRONT, BACK, AUDIT_AGENT, BUILDER)             # the fields that hold one agent name
 _AGENT_KEYS = ("name", "mandate_line", "keeper")
 _CACHE: dict[str, Any] = {"sig": None, "fields": {}}
 

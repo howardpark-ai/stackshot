@@ -145,6 +145,7 @@ from stackshot.service import update as _update_svc
 import subprocess
 from stackshot.service import store as _service_store
 from stackshot.core import config as _cfg
+import _door
 from stackshot.web import page_debts as _pdebts
 from stackshot.github import ghsync as _gh
 from fastmcp.exceptions import ToolError
@@ -515,9 +516,9 @@ def part_terminal_prompt():
     st, cd = tp("clear", "home-dana-pane", None)
     check("...and it clears", st == 200 and cd["cleared"] == [od["item"]], (st, cd))
 
-    # ---- 1d. the door: with `[front] back` set the front agent takes no item's then, so the back session is the item's then and the keeper of record stays the owner
+    # ---- 1d. the door: with the board's `back` field set the front agent takes no item's then, so the back session is the item's then and the keeper of record stays the owner
     _front_was = dict(_cfg.CFG.get("front") or {})
-    _cfg.CFG["front"] = {**_front_was, "agent": "home-sparrow-main", "back": "home-sparrow-builder"}
+    _door.front({**_front_was, "agent": "home-sparrow-main", "back": "home-sparrow-builder"})
     try:
         st, od = tp("open", "home-sparrow-docs", Q)
         itd = item(od["item"]) if st == 200 else {"metadata": {}}; md = itd["metadata"]
@@ -525,7 +526,7 @@ def part_terminal_prompt():
               and sr._session_label(md.get("owner") or "") == "home-sparrow-main", (st, od, md.get("then"), md.get("owner")))
         tp("clear", "home-sparrow-docs", None)
     finally:
-        _cfg.CFG["front"] = _front_was
+        _door.front(_front_was)
     st, on = tp("open", "home-sparrow-docs", Q)
     check("no door set: the row's then is still the front agent", st == 200 and sr._session_label(item(on["item"])["metadata"].get("then") or "") == "home-sparrow-main", (st, on))
     tp("clear", "home-sparrow-docs", None)

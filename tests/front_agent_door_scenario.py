@@ -11,7 +11,7 @@ import _parts
 def part_front_door():
     """Scenario test for the front agent's single door - fixture data, no live store, no network, no server.
 
-`[front] back` (empty by default) names the one back session that stands at the board's front agent's door: a message or notice for the front agent goes to it, and a new write that puts the front agent in observers, then, needs or mover is refused.
+the board's `back` field (empty by default) names the one back session that stands at the board's front agent's door: a message or notice for the front agent goes to it, and a new write that puts the front agent in observers, then, needs or mover is refused.
 
 Covers:
   0. The key: empty by default, a value of the wrong kind reads as no door.
@@ -93,6 +93,7 @@ Covers:
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
 
     from stackshot.core import config as _cfg; from stackshot.router import routing; from stackshot.waits import held
+    import _door
     from stackshot.router import router as _router; from stackshot.router import router_live as _live
     from stackshot.web import server
     from stackshot.service import messaging as _messaging
@@ -125,7 +126,7 @@ Covers:
 
     def switches(listed=None):
         """Set the `[front]` table to `to_background_senders` alone (None leaves the key out)."""
-        _cfg.CFG["front"] = {} if listed is None else {"to_background_senders": listed}
+        _door.front({} if listed is None else {"to_background_senders": listed})
     def fresh():
         """Empty the held store, the push log, the message log, the failures and the stamps between checks, once the sends before are over."""
         settle()
@@ -196,15 +197,15 @@ Covers:
 
     ASK = "please build the export for the weekly page"
     def door(back="my-builder", agent="my-front"):
-        _cfg.CFG["front"] = {} if back is None else {"back": back, "agent": agent}
+        _door.front({} if back is None else {"back": back, "agent": agent})
     def lead(out): return out.startswith("Sent to my-builder, my-front's back session, instead of my-front")
     HIS = f"{mark()}\na3: decide whether the export ships"
 
     # ---- 0. the key
-    _cfg.CFG.pop("front", None)
+    _cfg.CFG.pop("front", None); _door.store("")
     check("0 no [front] table: no door", _front_turn.door_back() == "")
     for bad in (True, 3, ["x"]):
-        _cfg.CFG["front"] = {"back": bad}
+        _door.store(bad)
         check(f"0 back = {bad!r} reads as no door", _front_turn.door_back() == "")
     door()
     check("0 a set key is the door", _front_turn.door_back() == "my-builder" and _front_turn.door_for("my-front") == "my-builder" and _front_turn.door_for("other-front") == "" and _front_turn.door_for("my-builder") == "")
@@ -212,7 +213,7 @@ Covers:
     # ---- 1. no key: unchanged
     door(None); fresh(); out = msg("my-front", ASK, "my-docs"); settle()
     check("1 no key: a message to the front agent reaches it (held for its turn)", (len(got("my-front")) == 1 or waiting("my-front") == 1) and got("my-builder") == [] and waiting("my-builder") == 0, out)
-    _cfg.CFG["front"] = {"agent": "my-front"}; fresh(); out = msg("my-front", ASK, "my-docs"); settle()
+    _door.front({"agent": "my-front"}); fresh(); out = msg("my-front", ASK, "my-docs"); settle()
     check("1 agent but no back: the same", (len(got("my-front")) == 1 or waiting("my-front") == 1) and got("my-builder") == [] and waiting("my-builder") == 0, out)
 
     # ---- 2. a message to the front agent
@@ -334,7 +335,7 @@ Covers:
 def part_front_door_board():
     """Scenario test for the front agent's door on a board that runs as its own server - fixture data, no live store, no network, no server.
 
-Such a board sets `[front] back` and `[front] agent` in its own settings file, and its roster files the front agent under another board (here `other-board`, kind `user`, front), because another board's front agent
+Such a board sets the board's `back` field and `[front] agent` in its own settings file, and its roster files the front agent under another board (here `other-board`, kind `user`, front), because another board's front agent
 is that board's. `[front] agent` is the operator's word that the agent is this board's front, so it resolves whatever board the roster files it under (a name found only by the roster or a page is still held to the board's
 own roster board); without it the door never closed: observers, then, needs, mover and a message for the front agent went through.
 
@@ -371,7 +372,7 @@ Covers (the settings are read from a file with a `[front]` table, the roster fro
         toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    for key, val in (("agent", FRONT), ("back", BACK)):                          # this board's own settings file: the example's [front] table, its two keys set
+    for key, val in (("agent", FRONT),):                          # this board's own settings file: the example's [front] table, its agent set
         toml, n = re.subn(rf'(?m)^{key} = ""', f'{key} = "{val}"', toml, count=1); assert n == 1, key
     (T / "stackshot.toml").write_text(toml, encoding="utf-8")
     (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
@@ -402,6 +403,8 @@ Covers (the settings are read from a file with a `[front]` table, the roster fro
         return json.loads((T / f"store/{g[0]}/{g[1:]}.json").read_text())
 
     from stackshot.core import config as _cfg
+    import _door
+    _door.store(BACK)
     from stackshot.core import roster as _roster
     from stackshot.anchors import anchors as _anc
     from stackshot.projects import roster_read as _roster_read
@@ -444,15 +447,15 @@ Covers (the settings are read from a file with a `[front]` table, the roster fro
         finally: _liveness.pane_dead = real
 
     # the settings file's own [front] table
-    check("0 the settings file's table is read", _cfg.get("front", "back") == BACK and _cfg.get("front", "agent") == FRONT, _cfg.CFG.get("front"))
+    check("0 the settings file's table is read, and the record holds the back agent", _front_turn.door_back() == BACK and _cfg.get("front", "agent") == FRONT, _cfg.CFG.get("front"))
     check("0 the roster files the agent under another board", _anc._roster().board == "stackshot-dev" and _anc._roster().entries[FRONT].board == "other-board")
 
     # ---- 1. sole_front
     check("1 sole_front names the configured agent", _anc.sole_front() == FRONT, _anc.sole_front())
     check("1 front_agents-style lookups stay as they were: no page lists it", FRONT not in _anc.front_agents(_anc.registry().get("projects/delta") or {}))
-    _cfg.CFG["front"] = {"back": BACK, "agent": "no-such-agent"}
+    _door.front({"back": BACK, "agent": "no-such-agent"})
     check("1 a configured name the roster does not know stays none", _anc.sole_front() == "", _anc.sole_front())
-    _cfg.CFG["front"] = {"back": BACK, "agent": FRONT}
+    _door.front({"back": BACK, "agent": FRONT})
 
     # ---- 2. door_refusal and the gates
     for field in ("observers", "then", "needs", "mover"):
@@ -484,10 +487,10 @@ Covers (the settings are read from a file with a `[front]` table, the roster fro
         check("4 a back session that cannot take it keeps the door shut", _front_turn.door_for(FRONT) == BACK, _front_turn.door_for(FRONT))
 
     # ---- 5. agent unset: as today
-    _cfg.CFG["front"] = {"back": BACK}
+    _door.front({"back": BACK})
     check("5 agent unset: sole_front names none", _anc.sole_front() == "", _anc.sole_front())
     check("5 agent unset: no refusal", _front_turn.door_refusal("observers", [FRONT]) == "" and refused(gates.gate_observers, [FRONT]) == "" and _front_turn.door_for(FRONT) == "")
-    _cfg.CFG["front"] = {"back": BACK, "agent": FRONT}
+    _door.front({"back": BACK, "agent": FRONT})
 
     # ---- 6. a swallowed fault is logged
     class Grab(logging.Handler):
@@ -515,7 +518,7 @@ Covers (the settings are read from a file with a `[front]` table, the roster fro
         ents = {n: _roster.Entry(name=n, board="founder-board", kind="project", front=False) for n in ("founder-a", "founder-b", BACK, BUILD)}
         return _roster.Roster(board="founder-board", entries=ents)
     _roster_read.load_roster = founder_roster
-    _cfg.CFG["front"] = {"back": BACK, "agent": FRONT}
+    _door.front({"back": BACK, "agent": FRONT})
     check("7 the roster holds no entry for the front name", FRONT not in _anc._roster().entries, list(_anc._roster().entries))
     check("7 sole_front stays empty (its other callers see no change)", _anc.sole_front() == "", _anc.sole_front())
     for field in ("observers", "then", "needs", "mover"):
@@ -544,11 +547,11 @@ Covers (the settings are read from a file with a `[front]` table, the roster fro
     check("7 an [answer] first line is no pass: it goes to the back session", _msg._door_back(FRONT, "[answer]\nthe export ships Friday.", BUILD) == BACK)
     with back_dead():
         check("7 a back session that cannot take it keeps the door shut", _front_turn.door_for(FRONT) == BACK and _msg._door_back(FRONT, "x", BUILD) == BACK)
-    _cfg.CFG["front"] = {"agent": FRONT}
+    _door.front({"agent": FRONT})
     check("7 no back session: nothing is refused or routed", _front_turn.door_refusal("observers", [FRONT]) == "" and _front_turn.door_for(FRONT) == "")
 
     # ---- 8. no front at all: agent empty, no stored front, no roster entry
-    _cfg.CFG["front"] = {"back": BACK}
+    _door.front({"back": BACK})
     check("8 no front: sole_front and the door name none", _anc.sole_front() == "" and _anc.front_value() == "")
     check("8 no front: nothing is refused", _front_turn.door_refusal("observers", [FRONT]) == "" and refused(gates.gate_observers, [FRONT]) == "" and BACK not in refused(gates.gate_needs_session, FRONT, "projects/delta", BUILD))
     check("8 no front: nothing is routed", _front_turn.door_for(FRONT) == "" and _msg._door_back(FRONT, "x", BUILD) == "")
@@ -556,14 +559,14 @@ Covers (the settings are read from a file with a `[front]` table, the roster fro
     # ---- 9. sole_front's explicit-name rule: only `[front] agent` stands across boards
     _roster_read.load_roster = load_fixture_roster      # FRONT is filed under another board here
     (T / "store/project-record.json").write_text(json.dumps({"board": {"front": FRONT}}))
-    _cfg.CFG["front"] = {"back": BACK}
+    _door.front({"back": BACK})
     check("9 the stored front name is the board's record", _anc.front_value() == FRONT, _anc.front_value())
     check("9 agent empty: a stored front name the roster files under another board is not resolved", _anc.sole_front() == "", _anc.sole_front())
-    _cfg.CFG["front"] = {"back": BACK, "agent": FRONT}
+    _door.front({"back": BACK, "agent": FRONT})
     check("9 the explicit name resolves across boards", _anc.sole_front() == FRONT, _anc.sole_front())
     check("9 a copy of the registry does not take the explicit-name step", _anc.sole_front(dict(_anc.registry())) == "", _anc.sole_front(dict(_anc.registry())))
     (T / "store/project-record.json").unlink()
-    _cfg.CFG["front"] = {"back": BACK, "agent": FRONT}
+    _door.front({"back": BACK, "agent": FRONT})
 
     # ---- 10. the door's own log line does not name the agent
     check("10 door_for's logged line carries no agent name", all(FRONT not in l for l in names), names)
@@ -571,7 +574,7 @@ Covers (the settings are read from a file with a `[front]` table, the roster fro
     # ---- 11. pinned from the review of the configured-name change: `agent` empty, the record stores the front name, the roster files it under another board
     _roster_read.load_roster = load_fixture_roster
     (T / "store/project-record.json").write_text(json.dumps({"board": {"front": FRONT}}))
-    _cfg.CFG["front"] = {"back": BACK}
+    _door.front({"back": BACK})
     check("11 agent empty: sole_front does not resolve the other board's front", _anc.sole_front() == "", _anc.sole_front())
     why = _front_turn.door_refusal("observers", [FRONT])
     check("11 agent empty: the stored name is guarded (door_refusal answers a refusal naming the back session)", FRONT in why and BACK in why, why)
@@ -598,11 +601,11 @@ Covers (the settings are read from a file with a `[front]` table, the roster fro
             _roster_read.load_roster = lambda: _roster.Roster(board="stackshot-dev", entries={
                 FRONT: _roster.Entry(name=FRONT, board="stackshot-dev", kind="user", front=True),
                 BACK: _roster.Entry(name=BACK, board="stackshot-dev", kind="project", front=False), BUILD: _roster.Entry(name=BUILD, board="stackshot-dev", kind="project", front=False)})
-            (T / "store/project-record.json").write_text(json.dumps({"board": {"front": FRONT}})); _cfg.CFG["front"] = {"back": BACK}
+            (T / "store/project-record.json").write_text(json.dumps({"board": {"front": FRONT}})); _door.front({"back": BACK})
         elif kind == "other board":      # the dev board: the roster files the front under another board; `agent` set
-            _roster_read.load_roster = load_fixture_roster; _cfg.CFG["front"] = {"back": BACK, "agent": FRONT}
+            _roster_read.load_roster = load_fixture_roster; _door.front({"back": BACK, "agent": FRONT})
         else:      # the founder board: the roster has no entry for the front; `agent` set
-            _roster_read.load_roster = founder_roster; _cfg.CFG["front"] = {"back": BACK, "agent": FRONT}
+            _roster_read.load_roster = founder_roster; _door.front({"back": BACK, "agent": FRONT})
     def shape_off():
         p = T / "store/project-record.json"
         if p.exists(): p.unlink()
@@ -653,9 +656,9 @@ Covers (the settings are read from a file with a `[front]` table, the roster fro
         why = refused(gates.gate_door_item, probe, None)
         check(f"13 gate_door_item refuses a new {slot}, naming the back session", why.startswith("Refused: ") and BACK in why and slot in why, why)
     check("13 gate_door_item passes an item that names no front agent", refused(gates.gate_door_item, {"status": "open", "metadata": {"mover": BUILD, "next": f"{BUILD}: x", "observers": [BACK]}}, None) == "")
-    _cfg.CFG["front"] = {"agent": FRONT}
+    _door.front({"agent": FRONT})
     check("13 no back session: gate_door_item refuses nothing", refused(gates.gate_door_item, {"status": "open", "metadata": {"mover": FRONT}}, None) == "")
-    _cfg.CFG["front"] = {"back": BACK, "agent": FRONT}
+    _door.front({"back": BACK, "agent": FRONT})
     # the request a message files
     before = stored()
     try: _ri._create(subj("request"), BUILD, FRONT, "projects/delta", "m-1", {"by": BUILD, "to": FRONT}); why = ""
@@ -685,7 +688,7 @@ Covers (the settings are read from a file with a `[front]` table, the roster fro
         got = ah._decision_hand_over(meta, OWNER, BUILD)
         check(f"15 [{kind}] another session as then still takes the item", got == BUILD and meta.get("mover") == BUILD and "then" not in meta, (got, meta))
         shape_off()
-    shape_roster("other board"); _cfg.CFG["front"] = {"agent": FRONT}
+    shape_roster("other board"); _door.front({"agent": FRONT})
     meta = {"project": "projects/delta", "mover": OWNER, "then": FRONT, "needs": ["decision"]}
     check("15 no back session: a stored then naming the front agent takes the item as before", ah._decision_hand_over(meta, OWNER, FRONT) == FRONT and meta.get("mover") == FRONT, meta)
     shape_off()
@@ -716,7 +719,7 @@ Covers (the settings are read from a file with a `[front]` table, the roster fro
 
     # the tool texts: the new sentence sits at a sentence boundary and splits none of the old ones
     _TXT = pathlib.Path(__file__).resolve().parent.parent / "stackshot" / "web" / "tools" / "text"
-    _NEW = "While `[front] back` is set, the board's front agent takes no part in mover, then, needs, observers or a next line"
+    _NEW = "While the board's `back` field is set, the board's front agent takes no part in mover, then, needs, observers or a next line"
     for _f, _whole in (("create.md", ("by mover= or a step behind an open step.", "With no mover= an alive\nitem is moved by the project's builder")),
                        ("update.md", ("Every open item has a mover (the one party whose\nmove it is now:", "A list of waits still needs its until."))):
         _t = (_TXT / _f).read_text()
@@ -734,7 +737,7 @@ Covers (the settings are read from a file with a `[front]` table, the roster fro
 def part_front_door_pages():
     """Scenario test for the front agent's door on the project pages and the board's own agents - fixture data, no live store, no network, no server.
 
-While `[front] back` is set, the board's front agent (`[front] agent`) takes no background place: not a background entry of a project's agents map, not its `lead` or `builder` role, not the board's builder or audit
+While the board's `back` field is set, the board's front agent (`[front] agent`) takes no background place: not a background entry of a project's agents map, not its `lead` or `builder` role, not the board's builder or audit
 agent. Its own front entry and the board's `front` field stand (that is what makes it the front). Each refusal is a 400 that names the back session, with the same text the item fields give.
 
 Covers (the settings are read from a file with a `[front]` table; the record and the pages are the fixture's own):
@@ -760,7 +763,7 @@ Covers (the settings are read from a file with a `[front]` table; the record and
         toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    for key, val in (("agent", FRONT), ("back", BACK)):
+    for key, val in (("agent", FRONT),):
         toml, n = re.subn(rf'(?m)^{key} = ""', f'{key} = "{val}"', toml, count=1); assert n == 1, key
     (T / "stackshot.toml").write_text(toml, encoding="utf-8")
     (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
@@ -786,10 +789,12 @@ Covers (the settings are read from a file with a `[front]` table; the record and
 
     from stackshot.web import server, wiring  # noqa: F401  (installs the hooks)
     from stackshot.projects import pages, project_verbs as pv
-    from stackshot.core import board_fields as BF, config as C
+    from stackshot.core import board_fields as BF, config as C, config_notes
+    import _door
     from stackshot.service import front_turn as _front_turn
     pages.cmd_registry(quiet=True)
     _stored_roles.backfill(T / "store")          # the pages' agents as the board's record holds them
+    _door.store(BACK)
     def refused(fn):
         try:
             fn(); return None
@@ -818,12 +823,11 @@ Covers (the settings are read from a file with a `[front]` table; the record and
     check("2: another front agent may still turn into a background agent", r["changed"] and listed("projects/three")["dev-main"]["front"] is False, r)
 
     # ---- 3. agent_role: an entry listed before `back` was set
-    real = C.get
-    C.get = lambda *k, **kw: "" if k == ("front", "back") else real(*k, **kw)
+    _door.store("")
     try:
         pv.agent_add("projects/two", FRONT, False, "listed before the door", by="cli")
     finally:
-        C.get = real
+        _door.store(BACK)
     check("3: the entry was listed while no back session was set", FRONT in listed("projects/two") and listed("projects/two")[FRONT]["front"] is False)
     for role in ("lead", "builder"):
         e = refused(lambda: pv.agent_role("projects/two", FRONT, role, by="cli"))
@@ -835,7 +839,7 @@ Covers (the settings are read from a file with a `[front]` table; the record and
     for field in ("builder", "audit_agent"):
         e = refused(lambda: pv.board_set(field, FRONT, by="cli"))
         check(f"4: the front agent as the board's {field} is refused, naming the back session", door_text(e), e and e.message)
-    check("4: the record stored nothing", BF.fields() == {}, BF.fields())
+    check("4: the record stored nothing", BF.fields() == {"back": BACK}, BF.fields())
     r = pv.board_set("front", FRONT, by="cli")
     check("4: the front agent is stored as the board's front", r["changed"] and BF.get("front") == FRONT, r)
     r = pv.board_set("builder", BACK, by="cli")
@@ -844,14 +848,29 @@ Covers (the settings are read from a file with a `[front]` table; the record and
     check("4: a field is taken off as before", r["changed"] and BF.get("builder") == "", r)
 
     # ---- 5. no back session
-    C.get = lambda *k, **kw: "" if k == ("front", "back") else real(*k, **kw)
+    _door.store("")
     try:
         r = pv.board_set("builder", FRONT, by="cli")
         check("5: no back session: the front agent may be the board's builder", r["changed"] and BF.get("builder") == FRONT, r)
         r = pv.agent_add("projects/one", FRONT, False, "listed with no door", by="cli")
         check("5: no back session: the front agent may be listed as a background agent", r["changed"], r)
     finally:
-        C.get = real
+        _door.store(BACK)
+
+    # ---- 5b. the config line is read by nothing, and board_set keeps `front` and `back` apart
+    _door.store("")
+    was = C.CFG.get("front"); C.CFG["front"] = {**(was or {}), "back": BACK}
+    check("5b: `back` under [front] in the settings opens no door", _front_turn.door_back() == "", _front_turn.door_back())
+    check("5b: and the settings notes say it is read by nothing", any("[front] back is retired" in n for n in config_notes.notes(C.CFG)), config_notes.notes(C.CFG))
+    C.CFG["front"] = was
+    for name in ("dev-main", FRONT):
+        if name in listed("projects/three") and listed("projects/three")[name]["front"]:
+            e = refused(lambda: pv.board_set("back", name, by="cli"))
+            check(f"5b: a listed front agent ({name}) is refused as the back agent", e is not None and e.status == 400 and "front agent" in str(e.message), e and e.message)
+    r = pv.board_set("back", BACK, by="cli")
+    check("5b: the record stores the back agent, and the door is it", r["changed"] and _front_turn.door_back() == BACK, r)
+    e = refused(lambda: pv.board_set("front", BACK, by="cli"))
+    check("5b: the back agent is refused as the board's front", e is not None and e.status in (400, 409), e and e.message)
 
     check("0 the page verbs reach the door text through the hook the server installs", pv.DOOR_REFUSAL == _front_turn.door_refusal)
 
@@ -895,6 +914,7 @@ Covers (the settings are read from a file with a `[front]` table; the record and
     def tried(fn):
         try: return fn()
         except pv.VerbError as e: return {"changed": False, "error": str(e.message)}      # a step that sets the next one up: the checks after it say what failed
+    real = C.get
     def shape(kind):
         """The settings of a board: `agent` set (the board's own settings file), or empty with the front stored in the record (the owner's main board)."""
         C.get = real if kind == "agent set" else (lambda *k, **kw: "" if k == ("front", "agent") else real(*k, **kw))
@@ -949,7 +969,7 @@ Covers (the settings are read from a file with a `[front]` table; the record and
 def part_front_door_routed():
     """Scenario test for the front agent's door on the paths that are not the message tool - fixture data, no live store, no network, no server.
 
-A board with `[front] agent` and `[front] back` sends what is for the front agent to its back session. The message tool did (front_door scenarios); these paths delivered to the front agent all the same:
+A board with `[front] agent` and the board's `back` field sends what is for the front agent to its back session. The message tool did (front_door scenarios); these paths delivered to the front agent all the same:
   1. The router's pass to the front agent: placed there, or the fallback after the background agent could not be reached; the person there or away. The sender is told; the back session's own message passes.
      No other session reaches the front agent: its own question's answer and the result of work it handed over go to the back session too, by the message tool and the router.
   2. A batch line split by item mover, and a failed reroute filed for the front agent.
@@ -1027,6 +1047,7 @@ A board with `[front] agent` and `[front] back` sends what is for the front agen
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
 
     from stackshot.core import config as _cfg; from stackshot.router import routing; from stackshot.waits import held
+    import _door
     from stackshot.router import router as _router; from stackshot.router import router_live as _live
     from stackshot.web import server
     from stackshot.service import messaging as _messaging
@@ -1061,7 +1082,7 @@ A board with `[front] agent` and `[front] back` sends what is for the front agen
 
     def switches(listed=None):
         """Set the `[front]` table to `to_background_senders` alone (None leaves the key out)."""
-        _cfg.CFG["front"] = {} if listed is None else {"to_background_senders": listed}
+        _door.front({} if listed is None else {"to_background_senders": listed})
     def fresh():
         """Empty the held store, the push log, the message log, the failures and the stamps between checks, once the sends before are over."""
         settle()
@@ -1124,13 +1145,13 @@ A board with `[front] agent` and `[front] back` sends what is for the front agen
 
     FRONT, BACK = "solo-front", "my-back"
     ASK = "please build the export for the weekly page"
-    _cfg.CFG["front"] = {"back": BACK, "agent": FRONT}
+    _door.front({"back": BACK, "agent": FRONT})
     def sent(key, text, sender, **kw):
         """A real message to a project page with the switch off, so it is recorded and stashed as the relay does it -> the notice."""
-        keep = _cfg.CFG.get("front"); switches()
+        keep = _door.table(); switches()
         try:
             out = msg(key, text, sender, **kw); settle()
-        finally: _cfg.CFG["front"] = keep
+        finally: _door.front(keep)
         nid = re.search(r"router rules notice (\w+)", out).group(1)
         return next(n for n in routing.read(key) if n["id"] == nid)
     def act(n, target, key="projects/beta", prior=None, **ln):
@@ -1138,7 +1159,7 @@ A board with `[front] agent` and `[front] back` sends what is for the front agen
         return _live._act(n, key, key, line, _router.Context(), prior or {})
     HIS = f"{mark()}\na12: decide whether the export ships"      # his open item: the router gives the front agent a turn for it
     def door(listed=None):
-        _cfg.CFG["front"] = {"back": BACK, "agent": FRONT, **({} if listed is None else {"to_background_senders": listed})}
+        _door.front({"back": BACK, "agent": FRONT, **({} if listed is None else {"to_background_senders": listed})})
     def turns(who): return len(got(who))
     def nothing_to_front(): return got(FRONT) == [] and waiting(FRONT) == 0
     def at_back(): return turns(BACK) + waiting(BACK) >= 1
@@ -1156,7 +1177,7 @@ A board with `[front] agent` and `[front] back` sends what is for the front agen
         check(f"1 [{label}] the sender is told on its next turn, and gets no turn", waiting("my-builder") == 1 and got("my-builder") == [], (waiting_all(), pushes()))
     tried = {"status": "error", "target": "other-builder", "tries": _live.MAX_TRIES}
     fresh(); stamp("other-front", 1); n = sent("projects/beta", f"{mark()}\na3: decide whether the export ships", "my-builder")
-    _cfg.CFG["front"] = {"back": BACK, "agent": "other-front"}
+    _door.front({"back": BACK, "agent": "other-front"})
     res = act(n, "other-builder", rule="anchor-item", prior=tried); settle()
     check("1 the fallback to the front agent after a background agent could not be reached goes to the back session", got("other-front") == [] and waiting("other-front") == 0 and at_back(), (res, pushes(), waiting_all()))
     door()
@@ -1170,12 +1191,12 @@ A board with `[front] agent` and `[front] back` sends what is for the front agen
     check("1b a reply to the front agent's own question goes to the back session, and the reply says so", to_back_only() and out.startswith(f"Sent to {BACK}, {FRONT}'s back session"), (out, pushes(), waiting_all()))
     fresh(); asked(FRONT, "my-builder"); stamp(FRONT, 1); n = sent("projects/solo", ANSWER, "my-builder"); asked(FRONT, "my-builder"); res = act(n, FRONT, key="projects/solo"); settle()
     check("1b the router's answer to the front agent's own question goes to the back session", to_back_only() and waiting("my-builder") == 1, (res, pushes(), waiting_all()))
-    _cfg.CFG["front"] = {"back": BACK, "agent": FRONT, "result_turn_agents": [FRONT]}
+    _door.front({"back": BACK, "agent": FRONT, "result_turn_agents": [FRONT]})
     fresh(); asked(FRONT, "my-builder", question=False); out = msg(FRONT, ANSWER, "my-builder"); settle()
     check("1b the result of work the front agent handed over goes to the back session", to_back_only(), (out, pushes(), waiting_all()))
     fresh(); n = sent("projects/solo", ANSWER, "my-builder"); asked(FRONT, "my-builder", question=False); res = act(n, FRONT, key="projects/solo"); settle()
     check("1b the router's result pass goes to the back session", to_back_only(), (res, pushes(), waiting_all()))
-    _cfg.CFG["front"] = {"agent": FRONT}
+    _door.front({"agent": FRONT})
     fresh(); asked(FRONT, "my-builder"); stamp(FRONT, 1); out = msg(FRONT, ANSWER, "my-builder"); settle()
     check("1b with no back session the reply reaches the front agent, as before", turns(FRONT) == 1 and turns(BACK) == 0, (out, pushes(), waiting_all()))
     door()

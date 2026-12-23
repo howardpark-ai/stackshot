@@ -175,9 +175,9 @@ def fallback_taker(project: str = "", awake_only: bool = False) -> str:
     """The session a call that must not end at nobody is made to, first that can be read now: the board's operator ([fleet] operator_session: a name, alias or id; a renamed session is followed to its present name;
     one that is retired or whose pane is gone is skipped), the keeper of `project` (page_keeper), the lead of `project` (anchors.chore_main), then the operator whatever its state, so the call names someone and the
     journal says who. "" only when the board names no operator and no session of the project can be found. With `awake_only` a session counts only when `awake` (its pane takes a wake), and the last rung, the operator whatever its state, is not
-    taken: "" when none of the three is awake (the recovery request asks for it first and falls back to the plain answer). Each rung that names the board's front agent behind `[front] back` gives its back session (anchors.past_door). With no `project` the operator's own project stands in for it, as the keeper of a retired operator always did."""
+    taken: "" when none of the three is awake (the recovery request asks for it first and falls back to the plain answer). Each rung that names the board's front agent behind the board's `back` field gives its back session (anchors.past_door). With no `project` the operator's own project stands in for it, as the keeper of a retired operator always did."""
     op, known = operator_session()
-    op = _anc.past_door(op)          # the board's front agent behind `[front] back` is named by no pick: its back session stands in
+    op = _anc.past_door(op)          # the board's front agent behind the board's `back` field is named by no pick: its back session stands in
     registry = _sr.available()
     if op and (known or not registry) and _usable(op) and (not awake_only or awake(op)[0]):
         return op
@@ -241,7 +241,7 @@ def awake(name: str, now: float | None = None) -> tuple[bool, str]:
 
 def wake_taker(project: str = "", mover: str = "", now: float | None = None) -> tuple[str, list[str]]:
     """Who takes a wake or hand-over meant for `mover` (the item's mover, or the session handed the item): the first of its own session, the board's operator ([fleet] operator_session, fleet_builder), the keeper of `project`
-    (page_keeper) and the lead of `project` (anchors.chore_main) that is `awake`. A front agent is never on the order, whatever rung names it (the board's front agent behind `[front] back` too, which may be another board's: front_door.door_for): it is only the person's contact, and work for it does not arrive by fallback
+    (page_keeper) and the lead of `project` (anchors.chore_main) that is `awake`. A front agent is never on the order, whatever rung names it (the board's front agent behind the board's `back` field too, which may be another board's: front_door.door_for): it is only the person's contact, and work for it does not arrive by fallback
     (the mover itself is asked first, as ever). → (the session, the rungs passed over as "<rung> <name>: <why>"); ("", tried) when none is, and the caller records the wake undelivered. The mover itself comes back when it is awake:
     nothing is rerouted. Each session counts once."""
     now = time.time() if now is None else now

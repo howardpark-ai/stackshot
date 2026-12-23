@@ -150,6 +150,7 @@ for by the `<state>/roles-own.json` it would write. No sala is run (none is reac
 
     # ---- 7. a board with no folder for main: [board_create] main_state names the folder that holds main's roles-own.json
     from stackshot.core import config as _cfg
+    import _door
     nofolders = T / "empty-boards"; nofolders.mkdir()
     other_main = T / "other-main/state"; other_main.mkdir(parents=True)           # the state folder of a board this board has no folder for (its roles-own.json by path)
     BC = _cfg.CFG.setdefault("board_create", {}); BC["boards_dir"] = str(nofolders)  # nothing in boards_dir: the board of 2 to 6 is not listed any more
@@ -508,7 +509,7 @@ def part_roster_pin():
 
   1  front lookups    a project the roster lists a front agent of: every lookup answers that agent
   2  two boards       roles.json holds this board's agents and the second board's (its roles-own.json, its roster.json and the stub page its projects-own.json fills), each as the pages offer it
-  3  front door       with `[front] back` set, a line for the board's front agent goes to the back session, any other agent's to itself
+  3  front door       with the board's `back` field set, a line for the board's front agent goes to the back session, any other agent's to itself
   4  other unread     no roles-own.json of the second board, and its roster.json missing, over an hour old or not a roster: its agents keep their entries
 
     tests/run-suite roles_rosters      → exit 0 / 1"""
@@ -557,6 +558,7 @@ def part_roster_pin():
     from stackshot.web import server  # noqa: F401  — installs the item readers' hooks
     from stackshot.anchors import anchors as A
     from stackshot.core import config as _cfg
+    import _door
     from stackshot.fleet import front_door as FD
     from stackshot.model import contact as C
     from stackshot.projects import project_registry as PR
@@ -586,7 +588,7 @@ def part_roster_pin():
     check("2: the registry offers the second board's agents on the stub page", set(A.registry()["projects/moved"].get("agents") or {}) == {"dev-desk", "dev-hand"}, A.registry()["projects/moved"])
     check("2: roles.json holds both boards' agents", sessions() == WANT, sessions())
 
-    _cfg.CFG.setdefault("front", {}).update(agent="home-desk", back="home-hand")
+    _door.front({**(_cfg.CFG.get("front") or {}), "agent": "home-desk", "back": "home-hand"})
     got = (FD.door_front(), FD.door_for("home-desk"), FD.door_for("dev-desk"), FD.door_for("home-hand"))
     check("3: a line for the front agent goes to the back session, another agent's to itself", got == ("home-desk", "home-hand", "", ""), got)
 

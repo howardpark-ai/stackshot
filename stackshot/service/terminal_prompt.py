@@ -214,7 +214,7 @@ def _terminal_open(found: list[str], session: str, name: str, question: str, sen
     rec, front = cands[0]
     key = rec["key"]
     owner = front[0]
-    then = _front_turn.door_back() if _front_turn.door_refusal("then", [owner]) else owner      # while `[front] back` is set the front agent is no item's then (gates.gate_door_item): its back session takes the item; the owner is not gated
+    then = _front_turn.door_back() if _front_turn.door_refusal("then", [owner]) else owner      # while the board's `back` field is set the front agent is no item's then (gates.gate_door_item): its back session takes the item; the owner is not gated
     desc = _terminal_bullets(f"{name} is waiting in its terminal for {_asked(name)}'s answer", f"Opened by {sender} (a script on {machine}); it closes when the pane stops waiting")
     head_, tail_ = "Answer ", " in its terminal"      # a task, as every title is
     name_ = _svcstore._shown_ids(name)

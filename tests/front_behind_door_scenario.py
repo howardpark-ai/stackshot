@@ -1,7 +1,7 @@
-"""Scenario test for a board whose front agent stands behind its door (`[front] back`) - fixture data, no live store, no network, no server.
+"""Scenario test for a board whose front agent stands behind its door (the board's `back` field) - fixture data, no live store, no network, no server.
 
-While `[front] back` is set the board's front agent moves nothing and is told nothing: the project's lead, else the back session, stands in for it wherever the server picks a session. Three front agents are tried: one that is an
-agent of another board (only the session registry knows it), one a page here lists, and one with no `[front] back`, for which every answer stays as it was.
+While the board's `back` field is set the board's front agent moves nothing and is told nothing: the project's lead, else the back session, stands in for it wherever the server picks a session. Three front agents are tried: one that is an
+agent of another board (only the session registry knows it), one a page here lists, and one with no the board's `back` field, for which every answer stays as it was.
 
 Covers:
   1. The scripts' alerts (`post job-failed`, `post job-gap`, `post item-open`) on a project with a lead that builds nothing, with no agent at all, on a page under such a project's hub, and on the front agent's own project: each is
@@ -68,6 +68,7 @@ from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, crea
 from stackshot.anchors import anchors
 from stackshot.audit import audit_run
 from stackshot.core import config as cfg, filecache
+import _door
 from stackshot.health import route as health_route, seams as health_seams
 from stackshot.fleet import sessions_registry as sr
 from stackshot.model import model
@@ -101,8 +102,8 @@ def pushes():
 def fresh(): settle(); push_log.unlink(missing_ok=True)
 def to(name): return [p for p in pushes() if p[0] in (name, ID[name])]
 def front(agent, back=BACK):
-    """`[front] agent` and `[front] back` of this board; "" leaves `back` out."""
-    cfg.CFG["front"] = {"agent": agent, **({"back": back} if back else {})}
+    """This board's `[front] agent` setting and the `back` field of its record; "" leaves `back` out."""
+    _door.front({"agent": agent, **({"back": back} if back else {})})
     telling.FALLBACK_CACHE.clear()      # the default mover is kept for some seconds: a live board never changes its front agent within them
 def rd(g): return json.loads(next((T / "store").glob(f"?/{re.findall(r'[0-9]+', str(g))[-1]}.json")).read_text())
 def who(g, key): return sr._session_label(str(rd(g)["metadata"].get(key) or ""))
@@ -166,11 +167,11 @@ for kind, post in (("job-failed", job_failed), ("job-gap", gap)):
 front(CHIEF, back="")
 for kind, post in (("job-failed", job_failed), ("job-gap", gap), ("item-open", opened)):
     for project in ("projects/annex", "projects/void"):
-        filed(f"with no [front] back, {kind} on {project}: the front agent moves it, as before", post(project), CHIEF, CHIEF, "its front agent")
+        filed(f"with no `back`, {kind} on {project}: the front agent moves it, as before", post(project), CHIEF, CHIEF, "its front agent")
 front(FAR, back="")
 for project, want in (("projects/lodge", 200), ("projects/void", 409)):
     s, d = job_failed(project)
-    check(f"another board's front agent with no [front] back counts for nothing: job-failed on {project} answers {want}, as before", s == want and (s != 200 or who(d["item"], "mover") == LODGE == who(d["item"], "owner")), (s, d))
+    check(f"another board's front agent with no `back` counts for nothing: job-failed on {project} answers {want}, as before", s == want and (s != 200 or who(d["item"], "mover") == LODGE == who(d["item"], "owner")), (s, d))
 
 # ---- 2. every function that names a session to tell or to move something
 def picks(project):
@@ -200,14 +201,14 @@ for label, agent in (("another board's front agent", FAR), ("a front agent a pag
     check(f"{label}: it is still the contact of a project with no front agent, which says who the front agent is", same(anchors.contact_main("projects/void"), agent) and same(anchors.sole_front(), agent), (anchors.contact_main("projects/void"), anchors.sole_front()))
 front(CHIEF, back="")
 was = {p: (anchors.fallback_main(p), router_live.stand_in(p)) for p in ("projects/chief", "projects/lodge", "projects/void")}
-check("with no [front] back the front agent is named as before", all(same(x, CHIEF) for v in was.values() for x in v), was)
+check("with no `back` the front agent is named as before", all(same(x, CHIEF) for v in was.values() for x in v), was)
 # a keeper mark on the front agent
 pv.keeper("projects/chief", CHIEF, apply=True, io=router_page_debt.PlainIO(), by="cli", run_dir=T / "undo"); pages.cmd_registry(quiet=True)
-check("a page that marks the front agent as its keeper: with no [front] back it is its keeper", same(telling.page_keeper("projects/chief"), CHIEF) and same(anchors.notice_name("projects/chief"), CHIEF), telling.page_keeper("projects/chief"))
+check("a page that marks the front agent as its keeper: with no `back` it is its keeper", same(telling.page_keeper("projects/chief"), CHIEF) and same(anchors.notice_name("projects/chief"), CHIEF), telling.page_keeper("projects/chief"))
 front(CHIEF)
 for project in ("projects/chief", "projects/chief/notes"):
     got = picks(project)
-    check(f"…with [front] back the back session stands in for it: no function names the front agent on {project}", not [fn for fn, names in got.items() if any(same(n, CHIEF) for n in names) and not fn.startswith("Context.")]
+    check(f"…with `back` the back session stands in for it: no function names the front agent on {project}", not [fn for fn, names in got.items() if any(same(n, CHIEF) for n in names) and not fn.startswith("Context.")]
           and same(got["telling.page_keeper"][0], BACK) and same(telling.project_keeper(project), BACK), (got, telling.project_keeper(project)))
 s, d = job_failed("projects/chief")
 check("…and an alert of that page is filed and moved by the back session", s == 200 and who(d["item"], "mover") == BACK, (s, d))
@@ -269,7 +270,7 @@ r = handed(32, "projects/chief", wait_kind="relay", wait_event="the gardener cal
 check("…a waiting item is picked up by the back session when its wait ends, not by the front agent", r.get("to") == BACK and who(32, "mover") == BACK and not to(CHIEF), (r, rd(32)["metadata"], pushes()))
 front(INN, back="")
 r = handed(33, "projects/inn")
-check("with no [front] back the front agent takes it and is sent the one hand-off notice, as before", r.get("to") == INN and who(33, "mover") == INN and len(to(INN)) == 1, (r, rd(33)["metadata"], pushes()))
+check("with no `back` the front agent takes it and is sent the one hand-off notice, as before", r.get("to") == INN and who(33, "mover") == INN and len(to(INN)) == 1, (r, rd(33)["metadata"], pushes()))
 rows = json.loads((T / "fleet/a/sessions.json").read_text()); full = json.dumps(rows)
 rows[ID[FAR]] = {"name": FAR, "machine": "a", "url": "", "seen": "x"}; (T / "fleet/a/sessions.json").write_text(json.dumps(rows)); sr.reset()      # one fleet, two boards: the other board's front agent has its pane in the same heartbeat
 try:
@@ -279,9 +280,9 @@ try:
     def after(): return H.next_step(view, H.record_of(view), BUILD, "nobody took it", handoff_svc.handoff_env(now), gid="a34", cold_ok=False)
     for back, want in ((BACK, "recover"), ("", "move")):
         front(FAR, back=back); st = after()
-        check(f"a hand-off of another board's front agent that nobody took, [front] back {back or 'not set'}: " + ("it does not go back to that agent" if back else "it goes back to its sender, as before"), st.kind == want and bool(st.to and same(st.to, FAR)) == (not back), st)
+        check(f"a hand-off of another board's front agent that nobody took, `back` {back or 'not set'}: " + ("it does not go back to that agent" if back else "it goes back to its sender, as before"), st.kind == want and bool(st.to and same(st.to, FAR)) == (not back), st)
         rungs = [n for _rung, n in health_route.candidates(FAR, "", LODGE, "", health_seams.front)]
-        check(f"the board health check, [front] back {back or 'not set'}: " + ("that agent is no rung an item is rerouted to" if back else "a named operator is a rung, as before"), rungs == ([LODGE] if back else [FAR, LODGE]), rungs)
+        check(f"the board health check, `back` {back or 'not set'}: " + ("that agent is no rung an item is rerouted to" if back else "a named operator is a rung, as before"), rungs == ([LODGE] if back else [FAR, LODGE]), rungs)
 finally:
     (T / "fleet/a/sessions.json").write_text(full); sr.reset()
 
@@ -301,7 +302,8 @@ def retired(name):
 @contextlib.contextmanager
 def real_script(agent):
     """The server's sends go through the delivery script itself (fleet/push.py), run as it is with this board's `[front]` table in its settings; only its last step, the inbox, is the push log."""
-    (T / "door.toml").write_text(re.sub(r"(?ms)^\[front\][^\n]*\n.*?(?=^\[|\Z)", "", toml) + f'\n[front]\nagent = "{agent}"\nback = "{BACK}"\n', encoding="utf-8")
+    (T / "door.toml").write_text(re.sub(r"(?ms)^\[front\][^\n]*\n.*?(?=^\[|\Z)", "", toml) + f'\n[front]\nagent = "{agent}"\n', encoding="utf-8")
+    _door.store(BACK)
     (T / "realpush.py").write_text(f"import json, sys\nsys.path.insert(0, {STACK!r})\nfrom stackshot.fleet import push\npush.inbox_serves = lambda name: True\n"
                                    f"def into(name, text, sender='', ref=''):\n    open({str(push_log)!r}, 'a').write(json.dumps([name, text]) + '\\n'); print('delivered → ' + name); return 0\n"
                                    "push.deliver_inbox = into\nsys.exit(push.main(sys.argv[1:]))\n", encoding="utf-8")
