@@ -13,7 +13,7 @@ from stackshot.web import home as _home, whatschanged as _wc
 from stackshot.service import machines_panel as _mpanel
 from stackshot.model import option_labels as _ol, title_label as _tl, work as _work
 from stackshot.web.i18n import t as _t
-from stackshot.web.ui.render_state import (after_of, after_open, anchor, due_of, is_held, is_parked, item_href, needs_kind, needs_sessions, new_holds, num, observers_of,
+from stackshot.web.ui.render_state import (one_read, after_of, after_open, anchor, due_of, is_held, is_parked, item_href, needs_kind, needs_sessions, new_holds, num, observers_of,
     open_ask, options_of, outcome_of, outcome_word, proj_top, rid, rid_full, shown_full, shown_ref, wake_key, wake_of)
 from stackshot.web.ui.render_text import ago, cli_behind, esc, m_link, next_steps, sentences, when_words
 from stackshot.web.ui.render_parts import WATCH, _BODY_PAD_PX, _D2_FACE, _ITEM_PIN_STRIP_PX, _PANEL_PX, _PANEL_RESERVE_PX, _PANEL_TOP_PX, _num_ok
@@ -28,6 +28,7 @@ class BriefMixin:
         ym, ag, wt = (len(p[k]) for k in (_home.YOUR_MOVE, _home.AGENTS, _home.WAITING))
         return {"open": ym + ag + wt, "your_move": ym, "agents": ag, "alive": ym + ag, "waiting": wt}
 
+    @one_read()
     def brief(self) -> str:
         """The few lines a session sees at start."""
         if not self.rows: return "Board: empty.\n"
@@ -54,6 +55,7 @@ class BriefMixin:
             if len(self.basis_waits) > 8: lines.append(f"  and {len(self.basis_waits) - 8} more waits on a real-world date (the board's head lists them)")
         return "\n".join(lines) + "\n"
 
+    @one_read()
     def markdown(self) -> str:
         """The board as markdown (board.md in git)."""
         now, TITLE, PUB, FLEET, PKG_ORDER, SCOPES = self.now, self.title, self.pub, self.fleet, self.pkg_order, self.scopes
