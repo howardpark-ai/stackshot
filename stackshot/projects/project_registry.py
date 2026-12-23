@@ -586,9 +586,12 @@ def apply(reg: dict, ents: dict | None = None) -> dict:
     the module text), a field the entry does not hold stays the page's. `reg` itself is never changed; with no entries (or none that differs) it is returned as it is.
     A project with no page has no row in a registry keyed by page: it is reached by resolve(). The keeper follows the entry: a flagged agent is the row's keeper and the
     sub-pages under it inherit it; `keeper_agent` and `keeper_source` are read again for the pages an entry changes (and, when it changes a project's agents or marks one,
-    for the whole project). `ents` = the entries to lay (default: the record's own, `entries()`): a verb's dry run lays the entries a change would write, to read what it would do. Never raises."""
+    for the whole project). `ents` = the entries to lay (default: the record's own, `entries()`, with the sub-page marks the registry's table holds): a verb's dry run lays the entries a change would write, to read what it would do. Never raises."""
     try:
-        ents = _bf.laid(entries() if ents is None else ents)      # the board's front_agent stands for the front's line where the project's map omits it
+        if ents is None:
+            from stackshot.registry import agents as _agents
+            ents = _agents.lay_pages(entries(), _agents.marked())
+        ents = _bf.laid(ents)      # the board's front_agent stands for the front's line where the project's map omits it
         if not ents or not isinstance(reg, dict) or not reg:
             return reg
         return _lay_entries(reg, ents)
@@ -773,14 +776,14 @@ def _own_renames() -> dict[str, str]:
 
 def roster_build(ents: dict | None = None, pages: dict | None = None, others: dict | None = None, renames: dict | None = None, board: str | None = None, fields: dict | None = None, records: dict | None = None, table: bool = True) -> Any:
     """The roster (core/roster.py Roster) of this board from what is on disk, or from the arguments given (the record's entries, the page registry as the pages alone give it, the other boards' roles by board, the other boards' records by board).
-    This board's own agents take board and project from the registry's table (registry/agents.py), the project-less ones too; `table` False builds from the record alone, as a given `ents` does its entries."""
+    This board's own agents take board, project, role and keeper flag from the registry's table (registry/agents.py), the project-less ones too; `table` False builds from the record alone, as a given `ents` does its entries."""
     from stackshot.core import roster as _roster
     from stackshot.registry import agents as _agents
     rows, loose, away = _agents.laid() if table and board is None else ({}, [], [])     # a roster built for another board takes neither
     if ents is None:
         ents = entries()
         if rows:
-            ents = _agents.overlay(ents, rows, _agents.unheld(ents, rows, loose, away))
+            ents = _agents.overlay(ents, rows, _agents.unheld(ents, rows, loose, away), _agents.marked())
     from stackshot.projects import projects as _prj      # projects.py imports this module
     return _roster.build_roster(board or own_board_name(), ents, _prj.registry_raw() if pages is None else pages,
                                 _boards.other_roles_by_board() if others is None else others, _own_renames() if renames is None else renames, retired=_retired_words() | {"archived"},

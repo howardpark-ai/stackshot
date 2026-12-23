@@ -163,10 +163,10 @@ Skipped, with the reason printed, where there are no Postgres server binaries (i
                         c.execute("SELECT string_agg(column_name, ',' ORDER BY table_name, ordinal_position) FROM information_schema.columns WHERE table_schema = 'public'").fetchone()[0],
                         c.execute("SELECT count(*) FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE c.relnamespace = 'public'::regnamespace AND r.rolname <> 'registry'").fetchone()[0])
         a = state()
-        check("all six migrations are recorded, under their file names", a[0] == [(1, "0001_registry.sql"), (2, "0002_member_extra.sql"), (3, "0003_boards_roles.sql"), (4, "0004_boards_constraints.sql"), (5, "0005_agents.sql"), (6, "0006_projects.sql")], a[0])
+        check("all seven migrations are recorded, under their file names", a[0] == [(1, "0001_registry.sql"), (2, "0002_member_extra.sql"), (3, "0003_boards_roles.sql"), (4, "0004_boards_constraints.sql"), (5, "0005_agents.sql"), (6, "0006_projects.sql"), (7, "0007_agent_fields.sql")], a[0])
         check("the registry's tables exist", sorted(t for (t,) in a[1]) == sorted(TABLES + ("registry_state", "schema_migrations")), a[1])
         check("every registry table is empty", a[3] == [0] * len(TABLES), a[3])
-        check("registry_state is one row, not loaded, at schema version 6", len(a[2]) == 1 and a[2][0][1:] == (False, 6) and a[2][0][0] == 1, a[2])
+        check("registry_state is one row, not loaded, at schema version 7", len(a[2]) == 1 and a[2][0][1:] == (False, 7) and a[2][0][0] == 1, a[2])
         check("the tables are owned by the registry role", a[5] == 0, a[5])
         m2 = provision("--migrate")
         check("migrate (second run) says it is already current", m2.returncode == 0 and "migrations: already current" in m2.stdout, (m2.returncode, m2.stdout, m2.stderr[-300:]))
@@ -195,7 +195,7 @@ Skipped, with the reason printed, where there are no Postgres server binaries (i
             try: rdb.apply_migrations(c, d); refused = False
             except rdb.MigrationError: refused = True
             check("a migration applied under another name is refused", refused)
-            c.execute("DROP TABLE probe_one"); c.execute("DELETE FROM schema_migrations WHERE version = 2"); c.execute("INSERT INTO schema_migrations (version, name) VALUES (2, '0002_member_extra.sql'), (3, '0003_boards_roles.sql'), (4, '0004_boards_constraints.sql'), (5, '0005_agents.sql'), (6, '0006_projects.sql')")
+            c.execute("DROP TABLE probe_one"); c.execute("DELETE FROM schema_migrations WHERE version = 2"); c.execute("INSERT INTO schema_migrations (version, name) VALUES (2, '0002_member_extra.sql'), (3, '0003_boards_roles.sql'), (4, '0004_boards_constraints.sql'), (5, '0005_agents.sql'), (6, '0006_projects.sql'), (7, '0007_agent_fields.sql')")
         check("the registry tables are still empty and not loaded after all that", state() == a)
 
         # ---------------------------------------------------------------- the driver, from the lock
