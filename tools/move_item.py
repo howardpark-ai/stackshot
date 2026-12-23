@@ -1138,6 +1138,11 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--dry-run", action="store_true", help="print what would move and write nothing (the default)")
     mode.add_argument("--apply", action="store_true", help="move them")
     a = ap.parse_args(argv)
+    # off the server box the boards here are an old copy, so refuse before the access log line and the first read
+    why = _cfg.record_host_refusal("uv run --project ~/stackshot --extra server python ~/stackshot/tools/move_item.py", sys.argv[1:] if argv is None else argv)
+    if why:
+        print(f"move_item: {why}", file=sys.stderr)
+        return 1
     stats: dict[str, int] = {}
     ledger = _Ledger(a, stats)
     try:

@@ -292,7 +292,7 @@ finally:
     if had is None: RECF.unlink()
     else: RECF.write_text(had, encoding="utf-8")
 
-# the FAIL hint of a project id that did not follow its page: `projects rename` runs only on the server box, so off it the hint names the ssh form
+# the FAIL hint of a project id that did not follow its page: stub runs only on the server box, so it names the local command
 from stackshot.core import config as _cfgmod
 from stackshot.projects import projects as _prjmod
 def _boom(*_a, **_k): raise RuntimeError("boom")
