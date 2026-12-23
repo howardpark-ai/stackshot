@@ -6,7 +6,7 @@ runs on every box.
                                 <secrets>/clients.json; the token is written to <secrets>/client-tokens/<machine>.token (0600)
                                 for provisioning to carry to that box, and is never printed. Minting for the server box itself
                                 also installs it as <secrets>/client.token and points <secrets>/client.url at the local port. --member
-                                records whose token it is and --operations that it writes operations and server jobs: without them
+                                records whose token it is and --operations that an admin's token is used as the admin's on jobs: without them
                                 the token writes no job (`post job`). A re-mint keeps neither.
   client.py revoke <machine>    forget that machine's token, and its record in the server's client state (as `forget` does)
   client.py forget <machine>    delete that machine's record from the server's client state (<state>/clients/state.json) and nothing else:
@@ -329,7 +329,8 @@ runs on every box.
                                 the jobs record: every scheduled job, one record per name, with one row for each machine it is on. put creates it or changes it: a new job needs --class, --trigger and
                                 --description, a repeating one --schedule; a later put changes only the fields it names (an empty value clears one). The author is fixed at the first put. Class user has --job-board,
                                 a member and --runs-as (an agent of that board); operations has --job-board, no member, --runs-as if wanted; server has none of the three. Who writes: the machine's token must be a member's
-                                (`mint --member`); a user job is written by its member's token alone, an operations or server job by an operations token alone, and no put moves a job into or out of class user. The member
+                                (`mint --member`); a user job is switched and changed by its member and the board's owner, an operations job is switched by the board's owner and changed by the admin, a server job is the admin's alone
+                                (the admin = a --operations token of an admin of the instance), and no put moves a job into or out of class user. A user job's member
                                 and a new job's author are the token's member (--member and --author, if given, must name them). --schedule repeats: an `On...=value` line of [Timer], or a bare expression for OnCalendar. --sign-in repeats: the NAME of a sign-in the
                                 job may use, never its value. --machine, the account, --enabled and --switched-by are the job's row on one machine: a new job is put on this host under the caller's account
                                 (--scope system is root) unless they are named, and a later put touches a machine only when one of them is given. --job-board is the job's board; --board, as on every verb, the

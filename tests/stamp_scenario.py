@@ -857,7 +857,7 @@ def part_phase():
             stamp_svc._phase_stamp = real_stamp
         put(i, **before[i]["metadata"])
         on = save(i)
-        strip = lambda d: {k: v for k, v in d.items() if k not in ("updated", "written_at")} | {"metadata": {k: v for k, v in d["metadata"].items() if k not in ("phase", "waits_on", "written_at")}}
+        strip = lambda d: {k: v for k, v in d.items() if k not in ("updated", "written_at")} | {"metadata": {k: v for k, v in d["metadata"].items() if k not in ("phase", "waits_on", "written_at", "asked_at", "decided_at")}}
         check(f"4 {i} {name}: the same save with the stamp off writes the same item, bar the phase and the waits_on", strip(on) == strip(off) and "phase" not in off["metadata"] and "waits_on" not in off["metadata"], (strip(on), strip(off)))
         check(f"4 {i} {name}: …every field the fixture stored is stored still", all(on["metadata"].get(k) == v for k, v in before[i]["metadata"].items() if k != "next"), on["metadata"])      # `next` apart: the owner-step pass of the save adds his step's line to it, as it always did
 

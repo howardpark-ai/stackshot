@@ -6,7 +6,7 @@ they are fixed. Read only: it changes no page, no record, and sends nothing. Std
 
 What it flags (one finding is {"page", "line", "name", "fix", "project"}; the line is the kind):
 
-  page with no project          a top-level page that is `type: project`, active, and that no entry points at (nor ever did): the page is read by nobody for its status or name. Fix: `tools/project.py adopt <page>`
+  page with no project          a top-level page that is `type: project`, active, and that no entry points at (nor ever did): the page is read by nobody for its status or name. Fix: `tools/project.py adopt <page>`. A drill's marker page (`<name>-drill-<run stamp>-<n>`) is not one
   project's page is gone        an active entry whose page pointer names a page that is neither in the registry nor in the page store. The project is kept (items, agents and history stay on the id); only the pointer is flagged
   page lines differ             a project whose page does not mirror its entry: `display-name:` or `status:` read other than the record says (an edit made on the page to a mirrored line is not read). Fix: `tools/project.py mirror <project>`
   agent on no live session      an agent of a project the page registry cannot show (an entry with no page of this store, so page_agent_report never reads it), or a pending agent (listed through the form, its page line still owed)
@@ -73,6 +73,7 @@ LINE_KEEPER_RETIRED = "keeper-retired"
 LINE_KEEPER_NOT_DERIVED = "keeper-not-derived"
 LINE_KEEPER_PAGE = "keeper-page-ignored"
 SHOWN = 6                # items or ids named on one line; the rest are counted
+DRILL_MARKER = re.compile(r"-drill-\d{8}-\d{6}-\d+$")   # a page a rehearsal writes to prove that writes arrive: <name>-drill-<run stamp>-<n>
 
 
 # ---------------------------------------------------------------------------- small helpers
@@ -116,14 +117,14 @@ class _Reader:
 
 # ---------------------------------------------------------------------------- the checks
 def no_project(ents: dict, reg: dict) -> list[dict[str, str]]:
-    """Active `type: project` pages that are no sub-page and that no entry points at (or ever did)."""
+    """Active `type: project` pages that are no sub-page and that no entry points at (or ever did). A drill's marker page (DRILL_MARKER) is nobody's project."""
     cur, old = _pr.by_page(ents), _pr.by_former_key(ents)
     out = []
     for key in sorted(reg):
         e = reg[key]
         if not isinstance(e, dict) or str(e.get("type") or "").strip().lower() != "project" or not _prj.page_active(e):
             continue
-        if _prj.is_sub_page(key, reg, e) or "/" in key.partition("/")[2] or key in cur or key in old:
+        if _prj.is_sub_page(key, reg, e) or "/" in key.partition("/")[2] or key in cur or key in old or DRILL_MARKER.search(key):
             continue
         out.append(_f(key, LINE_NO_PROJECT, str(e.get("title") or key),
                       f"no project owns this page: run `tools/project.py adopt {key}` (the page is a pointer after; add `--name <name>` if its display-name: line is missing, invalid (400) or taken (409))"))

@@ -42,6 +42,7 @@ from stackshot.model.bullet_text import _clip_line
 from stackshot.model.needs import _NEEDS_KINDS, _canon_needs, _needs_of, _needs_store
 from stackshot.service import checks as _checks
 from stackshot.service import handoff as _handoff
+from stackshot.service import merge_progress as _mprog
 from stackshot.service import released_live as _live
 from stackshot.service import stall as _stallsvc
 from stackshot.service import telling as _telling
@@ -395,6 +396,7 @@ def proof_item(gid: str, n: int, key: str, live: str, anchored: set[str], dry: b
             for k in ("next", "next_by", "owner_step", "ask", "needs", "options", "after", "hold", "hold_set", "wake", "recycle", "recycle_at", "idle", "check", "watch_reason", "waiting", "wait_failed", "wait_basis", "wait_reason", "step_proof", *_states.DROP_ON_CLOSE, *_states.CLOSE_EXTRA, *_model.DROP_ON_CLOSE, *_watch.DROP_ON_CLOSE):
                 meta.pop(k, None)
             meta["outcome"], meta["reason"] = "done", reason
+            _mprog.note_settled(meta, key)
             it["status"] = "completed"; it["metadata"] = meta
             it["updated"] = it["state_updated"] = it["confirmed"] = now
             _writes.save(gid, it, note=(f"closed by {NAME}: {ref} is live{tests}, and its only open step was that release" if kind == _sp.PR_RELEASED
@@ -422,6 +424,7 @@ def proof_item(gid: str, n: int, key: str, live: str, anchored: set[str], dry: b
             cl[i] = {**cl[i], "status": _steps.DONE, "by": NAME, "at": now}
         meta["steps"] = _steps.stored(cl)
         step_proof_prune(meta, cl)      # a proof whose step is no longer open goes
+        _mprog.note_settled(meta, key)
     due = not already and not quiet      # a notice is owed; it is recorded as told even when the item has no holder to send it to, so a later pass does not owe it again
     tell = bool(mover) and due
     if due:

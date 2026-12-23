@@ -4,7 +4,7 @@ installed or started: the timers are files in a scratch folder.
 
 Covers: below 0009 both routes answer 503 with the command to run; the table's own constraints for each class and for a repeating job; the writer's rules (what a new job needs, the board, author, member,
 runs_as and sign-in rules, a later put changing only what it names, a change of class, archive); one job on two machines (its rows, a switch, a detach, a remove that takes both); the names a job may have; a renamed member and a member who is gone; which jobs each token reads; a member who left and an agent
-that moved are reported by a read; a member or agent rewrite is not stopped by a job; the client's verbs through the server's two dispatchers; the installed timers read from disk (package, snap and template
+that moved are reported by a read; a table of caller, job and action (the admin, a board's owner, a job's member, a colleague, the operations mark on a member who is no admin, a member of another board); a member or agent rewrite is not stopped by a job; the client's verbs through the server's two dispatchers; the installed timers read from disk (package, snap and template
 timers left out, a drop-in applied, a link to nothing kept) and each kind of drift with its exit code.
 
     tests/run-suite registry_jobs   -> exit 0 / 1
@@ -47,7 +47,7 @@ PWFILE = T / "registry.password"
 fd = os.open(PWFILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600); os.write(fd, (PASSWORD + "\n").encode()); os.close(fd)
 for d in ("store", "state", "home", "fleet"):
     (T / d).mkdir()
-toml = _instance.apply(_instance.base_toml())
+toml = _instance.set_person(_instance.apply(_instance.base_toml()), "Ann")      # the config's one person is the instance's admin
 for key, val in (("repo", T), ("store", T / "store"), ("markdown", T / "board.md"), ("brain", T / "pages"), ("state", T / "state"), ("secrets", T / "secrets"), ("project_touch", T / "touch"), ("rules", T / "RULES.md")):
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 assert not re.search(r"(?m)^\[registry_database\]", toml)
@@ -76,7 +76,7 @@ def sql(q, *args):
 svc._CLIENTS = T / "clients.json"
 def tokens(**more):
     svc._CLIENTS.write_text(json.dumps({"box": {"member": "Ann", "operations": True}, "ann": {"member": "ann"}, "bo": {"member": "Bo"}, "bo-ops": {"member": "bo", "operations": True},
-                                        "cy": {"member": "Cy"}, "bare": {}, "ops-only": {"operations": True}, "stranger": {"member": "dee"}, **more}))
+                                        "cy": {"member": "Cy"}, "di": {"member": "Di"}, "di-ops": {"member": "Di", "operations": True}, "bare": {}, "ops-only": {"operations": True}, "stranger": {"member": "dee"}, **more}))
 tokens()
 def post(token="box", /, **body): return svc.post(token, body)
 def listed(machine="", token="box"):
@@ -146,6 +146,8 @@ try:
         for name, board, kind, role in (("Ann", "ann", "personal", "owner"), ("Ann", "team", "shared", "owner"), ("Bo", "team", "shared", "member")):
             c.execute("INSERT INTO member_boards (member_id, board, ord, kind, role) SELECT id, %s, 0, %s, %s FROM members WHERE name = %s", (board, kind, role, name))
     sql("INSERT INTO agents (name, board) VALUES ('team-builder', 'team'), ('ann-helper', 'ann')")
+    sql("INSERT INTO members (name, ord) VALUES ('Di', 10)")      # on the team, no owner and no admin
+    sql("INSERT INTO member_boards (member_id, board, ord, kind, role) SELECT id, 'team', 0, 'shared', 'member' FROM members WHERE name = 'Di'")
 
     # ---------------------------------------------------------------- the table's own rules
     for cls in GOOD:
@@ -154,6 +156,72 @@ try:
         check(f"the table refuses {what}", not insert("bad", cls, **change))
     check("the table takes an operations row with runs_as", insert("ops-run", "operations", runs_as="team-builder"))
     sql("DELETE FROM jobs")
+
+    # ---------------------------------------------------------------- caller x job x action
+    sql("DELETE FROM jobs")
+    sql("INSERT INTO boards (name, kind) VALUES ('crew', 'shared')")
+    for name, board, role in (("Cy", "crew", "owner"), ("Bo", "crew", "member"), ("Di", "crew", "member")):
+        sql("INSERT INTO member_boards (member_id, board, ord, kind, role) SELECT id, %s, 1, 'shared', %s FROM members WHERE name = %s", board, role, name)
+    sql("INSERT INTO agents (name, board) VALUES ('crew-agent', 'crew'), ('crew-other', 'crew')")
+    JOBS = {"user": ("u-job", {"class": "user", "board": "crew", "member": "Bo", "runs_as": "crew-agent"}), "operations": ("o-job", {"class": "operations", "board": "crew"}),
+            "server": ("s-job", {"class": "server"})}
+    def fresh():
+        sql("DELETE FROM jobs")
+        for name, more in JOBS.values():
+            insert(name, more["class"], **{k: v for k, v in more.items() if k != "class"})
+            sql("INSERT INTO job_machines (job, machine, account, enabled) VALUES (%s, 'box', 'dev', true)", name)
+    def stored():
+        return sql("SELECT * FROM jobs ORDER BY name"), sql("SELECT * FROM job_machines ORDER BY job, machine")
+    def can(token, action, name):
+        if action == "read":
+            status, rows = listed(token=token)
+            return status == 200 and name in [r["name"] for r in rows]
+        body = {"switch": {"action": "put", "enabled": False, "here": HERE}, "change": {"action": "put", "description": "changed"}, "remove": {"action": "remove"}}[action]
+        status, d = post(token, name=name, **body)
+        return status == 200
+    # r = read, s = switch, c = change, x = remove. Ann is the admin and not on the board; Cy owns it; Bo is the user job's member; Di is a colleague; `di-ops` is Di's token with the operations mark
+    WANT = {"box": {"user": "rx", "operations": "rscx", "server": "rscx"},
+            "cy": {"user": "rsc", "operations": "rs", "server": ""},
+            "bo": {"user": "rscx", "operations": "r", "server": ""},
+            "di": {"user": "", "operations": "r", "server": ""},
+            "di-ops": {"user": "", "operations": "r", "server": ""},
+            "ann": {"user": "", "operations": "", "server": ""}}
+    for token, by_class in WANT.items():
+        for cls, want in by_class.items():
+            for letter, action in (("r", "read"), ("s", "switch"), ("c", "change"), ("x", "remove")):
+                fresh()
+                before = stored()
+                got = can(token, action, JOBS[cls][0])
+                check(f"{token} {'may' if letter in want else 'may not'} {action} a {cls} job", got == (letter in want) and (got or stored() == before), got)
+
+    fresh()
+    before = stored()
+    for what, token, body, why in (
+            ("a new operations job by a board's owner", "cy", {"name": "new-ops", "class": "operations", "board": "crew"}, "admin alone"),
+            ("a new operations job by the operations mark of a member who is no admin", "di-ops", {"name": "new-ops", "class": "operations", "board": "crew"}, "admin alone"),
+            ("a new server job by the operations mark of a member who is no admin", "di-ops", {"name": "new-srv", "class": "server"}, "admin alone"),
+            ("a move of a member's job to a board its owner does not own", "cy", {"name": "u-job", "board": "team", "runs_as": "team-builder"}, "may not switch or change"),
+            ("a new machine row on an operations job by the board's owner", "cy", {"name": "o-job", "machine": "second"}, "admin alone"),
+            ("a switch with a new account by the board's owner", "cy", {"name": "o-job", "enabled": False, "account": "root"}, "admin alone"),
+            ("a switch with an edit by the board's owner", "cy", {"name": "o-job", "enabled": False, "description": "mine now"}, "admin alone"),
+            ("an archive of an operations job by the board's owner", "cy", {"name": "o-job", "archived": True}, "admin alone"),
+            ("a change of a user job's member by the board's owner", "cy", {"name": "u-job", "member": "cy"}, "never changes")):
+        new = {"trigger": "on-demand", "description": "d"} if body["name"].startswith("new-") else {}
+        status, d = post(token, **{"action": "put", "here": HERE, **new, **body})
+        check(f"{what} is refused", status == 400 and why in d.get("error", ""), (status, d))
+    for token, name in (("di", "u-job"), ("di", "s-job"), ("di-ops", "s-job")):
+        status, d = post(token, action="put", name=name, description="x")
+        status2, d2 = post(token, action="remove", name=name)
+        check(f"the refusal {token} gets on {name} tells nothing of the record", status == 400 and status2 == 400 and d["error"] == d2["error"] == getattr(jobs, "HIDDEN", None), (d, d2))
+    check("no refusal changed a record", before == stored())
+    status, d = post("cy", action="put", name="o-job", enabled=False, switched_by="cy", here=HERE)
+    check("the board's owner switches an operations job and is named on it", status == 200 and [(m["enabled"], m["switched_by"]) for m in d["job"]["machines"]] == [(False, "Cy")], (status, d))
+    status, d = post("cy", action="put", name="u-job", runs_as="crew-other")
+    check("the board's owner changes a member's job, which stays the member's", status == 200 and (d["job"]["member"], d["job"]["runs_as"]) == ("Bo", "crew-other"), (status, d))
+    sql("DELETE FROM jobs")
+    sql("DELETE FROM member_boards WHERE board = 'crew'")
+    sql("DELETE FROM agents WHERE board = 'crew'")
+    sql("DELETE FROM boards WHERE name = 'crew'")
 
     # ---------------------------------------------------------------- the writer's rules
     for missing in ("class", "trigger", "board", "runs_as", "schedule", "description"):
@@ -192,25 +260,26 @@ try:
             ("a token of no known member", "stranger", {"action": "put", **NEW}, "no member's"),
             ("a token with no record", "gone", {"action": "put", **NEW}, "no member's"),
             ("a remove by a token with no member", "bare", {"action": "remove", "name": "nightly"}, "no member's"),
-            ("a put on another member's record", "ann", {"action": "put", "name": "nightly", "description": "taken"}, "another member's"),
-            ("a put on another member's record by an operations token", "box", {"action": "put", "name": "nightly", "script": "/x"}, "another member's"),
-            ("a remove of another member's record", "ann", {"action": "remove", "name": "nightly"}, "another member's"),
-            ("a remove of another member's machine row", "ann", {"action": "remove", "name": "nightly", "machine": "box"}, "another member's"),
-            ("a switch of another member's record", "ann", {"action": "put", "name": "nightly", "enabled": False, "here": HERE}, "another member's"),
-            ("a change of member", "bo", {"action": "put", "name": "nightly", "member": "ann"}, "token's member"),
+            ("a put on a colleague's record", "di", {"action": "put", "name": "nightly", "description": "taken"}, "neither see nor write"),
+            ("a put on a colleague's record with the operations mark", "di-ops", {"action": "put", "name": "nightly", "script": "/x"}, "neither see nor write"),
+            ("a remove of a colleague's record", "di", {"action": "remove", "name": "nightly"}, "neither see nor write"),
+            ("a remove of a member's record by the board's owner", "ann", {"action": "remove", "name": "nightly"}, "removed by the admin"),
+            ("a remove of a member's machine row by the board's owner", "ann", {"action": "remove", "name": "nightly", "machine": "box"}, "removed by the admin"),
+            ("a switch of a colleague's record", "di", {"action": "put", "name": "nightly", "enabled": False, "here": HERE}, "neither see nor write"),
+            ("a change of member", "bo", {"action": "put", "name": "nightly", "member": "ann"}, "never changes"),
             ("a new record naming another member", "ann", {"action": "put", "name": "theirs", **mine, "member": "bo"}, "token's member"),
             ("another member as switched_by", "bo", {"action": "put", "name": "nightly", "enabled": False, "switched_by": "ann", "here": HERE}, "never another member"),
-            ("a new operations job from a member token", "ann", {"action": "put", "name": "ops", **mine, "class": "operations"}, "operations token"),
-            ("a padded class word from a member token", "ann", {"action": "put", "name": "ops", **mine, "class": " operations "}, "operations token"),
-            ("a new server job from a member token", "ann", {"action": "put", "name": "srv", **mine, "class": "server", "board": "", "runs_as": ""}, "operations token"),
+            ("a new operations job from a member token", "ann", {"action": "put", "name": "ops", **mine, "class": "operations"}, "admin alone"),
+            ("a padded class word from a member token", "ann", {"action": "put", "name": "ops", **mine, "class": " operations "}, "admin alone"),
+            ("a new server job from a member token", "ann", {"action": "put", "name": "srv", **mine, "class": "server", "board": "", "runs_as": ""}, "admin alone"),
             ("a user job turned into an operations job", "bo-ops", {"action": "put", "name": "nightly", "class": "operations"}, "into or out of class user")):
         status, d = post(token, **body)
         check(f"{what} is refused", status == 400 and why in d.get("error", ""), (status, d))
     status, d = post(action="put", **{**mine, "name": "ops", "class": "operations"})
     check("an operations token records an operations job, with no member", status == 200 and d["job"]["member"] is None and d["job"]["author"] == "Ann", (status, d))
-    for what, body in (("put", {"action": "put", "name": "ops", "description": "taken"}), ("remove", {"action": "remove", "name": "ops"})):
+    for what, body, why in (("put", {"action": "put", "name": "ops", "description": "taken"}, "admin alone"), ("remove", {"action": "remove", "name": "ops"}, "removed by the admin")):
         status, d = post("ann", **body)
-        check(f"a member token's {what} of an operations job is refused", status == 400 and "operations token" in d["error"], (status, d))
+        check(f"the board owner's {what} of an operations job is refused", status == 400 and why in d["error"], (status, d))
     status, d = post(action="put", name="ops", **{"class": "user"}, runs_as="team-builder")
     check("an operations job is not turned into a user job", status == 400 and "into or out of class user" in d["error"], (status, d))
     post(action="remove", name="ops")
@@ -309,18 +378,18 @@ try:
     sql("DELETE FROM member_boards WHERE member_id = (SELECT id FROM members WHERE name = 'Dee')")
     sql("DELETE FROM members WHERE name = 'Dee'")
     status, d = post("ann", action="remove", name="orphan")
-    check("a member token does not remove a job whose member is gone", status == 400 and "another member's" in d["error"], (status, d))
+    check("the board's owner does not remove a job whose member is gone", status == 400 and "removed by the admin" in d["error"], (status, d))
     status, d = post(action="remove", name="orphan")
-    check("the operations mark removes a job whose member is gone", (status, d) == (200, {"removed": True}), (status, d))
+    check("the admin removes a job whose member is gone", (status, d) == (200, {"removed": True}), (status, d))
     post("bo", action="put", **{**mine, "name": "squat"})
     status, d = post(action="remove", name="squat")
-    check("the operations mark removes another member's job", (status, d) == (200, {"removed": True}), (status, d))
+    check("the admin removes another member's job", (status, d) == (200, {"removed": True}), (status, d))
 
     # which jobs a token reads
     post("ann", action="put", **{**mine, "name": "private", "board": "ann", "runs_as": "ann-helper", "args": "--mine"})
     post(action="put", **{**mine, "name": "duty", "class": "operations"})
     post(action="put", name="srv", **{"class": "server"}, trigger="on-demand", description="a server job", here=HERE)
-    for token, want in (("box", ["duty", "nightly", "private", "srv"]), ("bo-ops", ["duty", "nightly", "private", "srv"]), ("ann", ["duty", "nightly", "private"]), ("bo", ["duty", "nightly"]), ("cy", [])):
+    for token, want in (("box", ["duty", "nightly", "private", "srv"]), ("bo-ops", ["duty", "nightly"]), ("ann", ["duty", "nightly", "private"]), ("bo", ["duty", "nightly"]), ("cy", [])):
         status, rows = listed(token=token)
         check(f"the {token} token reads {want}", status == 200 and [r["name"] for r in rows] == want, (status, rows))
     for token in ("bare", "ops-only", "gone"):
@@ -358,18 +427,23 @@ try:
     one = next((r for r in rows if r["name"] == "nightly"), {}) if status == 200 else {}
     check("a read reports a member who left, and who gets the failures", one.get("member") == "Bo" and one.get("member_left") is True and one.get("member_now") == "Ann", (status, rows))
     check("a read reports a runs_as that left the board", one.get("runs_as_gone") is True, one)
-    status, d = post("bo", action="put", name="nightly", description="the nightly export, again")
-    check("a record that no longer holds can still be edited", status == 200, (status, d))
+    status, d = post("bo", action="put", name="nightly", description="taken back")
+    status2, rows = listed(token="bo")
+    check("a member who left the board neither writes nor reads their job there", status == 400 and "neither see nor write" in d["error"] and status2 == 200 and rows == [], (d, rows))
+    status, d = post("ann", action="put", name="nightly", description="the nightly export, again")
+    check("a record that no longer holds can still be edited, by the board's owner", status == 200, (status, d))
     sql("DELETE FROM agents")
     sql("DELETE FROM members")
     check("a rewrite of members and agents is not stopped by a job", sql("SELECT count(*) FROM jobs") == [(1,)])
     status, d = post("bo", action="remove", name="nightly")
     check("a member who is gone writes no more", status == 400 and "no member's" in d["error"], (status, d))
     sql("INSERT INTO members (name, ord) VALUES ('Bo', 9)")
+    sql("INSERT INTO member_boards (member_id, board, ord, kind, role) SELECT id, 'team', 0, 'shared', 'owner' FROM members")
     status, d = post("bo", action="remove", name="nightly")
     status2, d2 = post("bo", action="remove", name="nightly")
     check("remove deletes once", (status, d, status2, d2) == (200, {"removed": True}, 200, {"removed": False}), (d, d2))
     check("and takes every machine's row", sql("SELECT count(*) FROM job_machines WHERE job = 'nightly'") == [(0,)])
+    sql("DELETE FROM member_boards")
     check("another action is refused", post("bo", action="drop", name="nightly")[0] == 400)
     sql("DELETE FROM jobs")
 
