@@ -154,16 +154,61 @@ def collect(store: Path, now: float, days: float, own: str = "") -> tuple[list[d
     return rows, unread
 
 
-def open_ages(store: Path, now: float) -> list[float | None]:
-    """The age in seconds, from the day it was made (service/item_times.py), of each item of `store` that is not completed; None where it cannot be told."""
+def open_ages(store: Path, now: float) -> tuple[list[float | None], list[str]]:
+    """The age in seconds, from the day it was made (service/item_times.py), of each item of `store` that is not completed; None where it cannot be told. With them, the items whose file cannot be read."""
     out: list[float | None] = []
+    bad: list[str] = []
     for p in sorted(Path(store).glob("*/*.json")):
         try:
             cur = json.loads(p.read_text(encoding="utf-8"))
             if cur.get("status") == "completed" or _cstore.is_test(cur):
                 continue
         except (OSError, ValueError, AttributeError):
+            bad.append(_gh.shown(p.parent.name + p.stem))
             continue
         made = _item_times.of(p.parent.name + p.stem, now, Path(store)).created
         out.append(None if made is None else max(0.0, now - made))
-    return out
+    return out, bad
+
+
+def quantile(xs: list[float], p: float) -> float:
+    xs = sorted(xs)
+    k = (len(xs) - 1) * p
+    i = int(k)
+    return xs[i] if i + 1 >= len(xs) else xs[i] + (xs[i + 1] - xs[i]) * (k - i)
+
+
+def duration(minutes: float | None) -> str:
+    """A number of minutes as a person reads it: "8m", "14h 46m", and from two days up "22d"."""
+    if minutes is None:
+        return "n/a"
+    m = int(minutes)
+    if m < 60:
+        return f"{m}m"
+    return f"{m // 60}h {m % 60:02d}m" if m < 2 * 1440 else f"{round(m / 1440)}d"
+
+
+def stats(rows: list[dict[str, Any]], key: str = "minutes") -> dict[str, Any]:
+    xs = [r[key] for r in rows]
+    return {"n": len(xs), "median": quantile(xs, 0.5) if xs else None, "p90": quantile(xs, 0.9) if xs else None}
+
+
+def by_repo(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """{repository: stats} over the items that went live there; an item with pull requests in two repositories counts once in each."""
+    found: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        for repo, minutes in r["repos"].items():
+            found.setdefault(repo, []).append({"minutes": minutes})
+    return {repo: stats(xs) for repo, xs in sorted(found.items())}
+
+
+def combine(boards: list[dict[str, Any]], unreadable: list[dict[str, str]], per_day: dict[str, float | None]) -> dict[str, Any]:
+    """The figures over the given boards only, so what a reader may not see is cut before anything is added up: the repository cards, the repositories with merges and no live time, the open
+    items per board, the boards that could not be read and the number of items left out."""
+    rows = [r for b in boards for r in b["items"]]
+    repos = [{"repo": repo, "name": repo.split("/")[-1], **s, "median_text": duration(s["median"]), "p90_text": duration(s["p90"]), "per_day": per_day.get(repo)}
+             for repo, s in by_repo(rows).items()]
+    repos.sort(key=lambda r: (-r["n"], r["repo"]))
+    unrecorded = [x.split("/")[-1] for x in sorted({repo for r in rows for repo in r["merged_repos"]} - {r["repo"] for r in repos})]
+    return {"repos": repos, "unrecorded": unrecorded, "open": [{"board": b["board"], **b["open"]} for b in boards],
+            "unread": [f"{u['board']}: {u['why']}"[:300] for u in unreadable], "left_out": sum(b["left_out"] for b in boards)}

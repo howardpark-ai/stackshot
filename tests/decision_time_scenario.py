@@ -192,8 +192,8 @@ check("11 the median day's merges of the live checkout", repos.get("acme/other",
 check("11 a repository with merges and no live time is named", rec.get("unrecorded") == ["dark"] and repos.get("acme/own", {}).get("name") == "own", rec.get("unrecorded"))
 opened = {x["board"]: x for x in rec.get("open", [])}
 check("11 each board's open items and their age", opened.get("second-board", {}).get("n") == 1 and opened["second-board"]["oldest_text"] == "5d" and rec.get("unread") == [], rec.get("open"))
-r = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import release_speed_report as R; print([R.duration(x) for x in (0, 59.4, 143, 886, 2879, 2880, 31680)])",
-                    os.path.join(STACK, "tools")], capture_output=True, text=True)
+r = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); from stackshot.service.decision_time import duration; print([duration(x) for x in (0, 59.4, 143, 886, 2879, 2880, 31680)])",
+                    STACK], capture_output=True, text=True, env={**os.environ, "STACKSHOT_CONFIG": str(CONFIG), "HOME": str(T / "home")})
 check("11 how a duration reads", r.stdout.strip() == "['0m', '59m', '2h 23m', '14h 46m', '47h 59m', '2d', '22d']", r.stdout + r.stderr)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} passed")

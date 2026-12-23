@@ -664,6 +664,8 @@
   "runners.decision.p90_many": "p90 {p90} · {n} items",
   "runners.decision.counting": "Counting the finished items. The figure appears here when the count ends.",
   "runners.decision.none": "No item with a live pull request in these days.",
+  "runners.decision.unreadable": "The items could not be read, so there is no figure.",
+  "runners.decision.left_out": "Items left out, their History not usable: {n}",
   "runners.decision.unrecorded": "No live times recorded: {repos}",
   "runners.decision.per_day": "PRs live / day: {list}",
   "runners.decision.open": "Open: {list}",

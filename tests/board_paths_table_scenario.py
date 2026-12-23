@@ -10,7 +10,7 @@ A path that reads the main board only skips a board made later, and nothing says
 The fixture is a scratch folder (config, home, stores, states and boards folder); no real home, token or board is read, and it is removed when the run ends.
 
     tests/run-suite board_paths_table   -> exit 0 / 1"""
-import importlib.util, json, os, pathlib, re, sys, time
+import argparse, importlib.util, json, os, pathlib, re, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -95,6 +95,14 @@ def p_projects():
     return got & held
 
 
+def p_decision():
+    """The count over every board, each board's own run stood in for."""
+    spec = importlib.util.spec_from_file_location("decision_time_report", os.path.join(STACK, "tools/decision_time_report.py"))
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    m.board_run = lambda args, config, own: {"items": [], "open": [], "left_out": [], "unreadable_open": [], "board": pathlib.Path(config).parent.name if config else ""}
+    return {b["board"] for b in m.all_boards(argparse.Namespace(days=14), "", time.time())["boards"]} & (OTHERS | {"main"})
+
+
 PROBES = {      # row id -> function returning the names of the other boards the path covers
     "audit-tick": lambda: {n for n, _c, _t in all_boards.run(dry=True)} - {"main"},
     "health-tick": lambda: {n for n, _c, _t in health_boards.run(dry=True)} - {"main"},
@@ -122,9 +130,11 @@ PROBES = {      # row id -> function returning the names of the other boards the
     "translation-names-report": p_listing,
     "decision-canvas-migrate": p_listing,
     "board-personal": lambda: {n for n, _k in personal_boards.kinds_in(str(BD))},
+    "decision-time": p_decision,
     "audit-red-minutes": lambda: set(red_minutes.view(0.0)["boards"]) - {_boards.main_name() or _boards.MAIN},
 }
 STATIC = {      # row id -> [(file, text it must hold)]: the call the probe stands for in a function that does much more than list the boards
+    "decision-time": [("tools/decision_time_report.py", "boards.listing()")],
     "minute-runner": [("install.sh", "boards.board_units()")],
     "client-released": [("stackshot/fleet/client.py", "listing(client_only=True)")],
     "autospawn-load": [("stackshot/service/autospawn.py", "_boards.listing()")],

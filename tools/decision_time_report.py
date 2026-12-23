@@ -27,24 +27,10 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(_HERE), _HERE]
-from release_speed_report import duration, num, quantile  # noqa: E402
+from release_speed_report import num, quantile  # noqa: E402
 from test_trim_report import github_slug  # noqa: E402
 
 BOARD_TIMEOUT = 900      # s: one board's run
-
-
-def stats(rows: list[dict], key: str = "minutes") -> dict:
-    xs = [r[key] for r in rows]
-    return {"n": len(xs), "median": quantile(xs, 0.5) if xs else None, "p90": quantile(xs, 0.9) if xs else None}
-
-
-def by_repo(rows: list[dict]) -> dict[str, dict]:
-    """{repository: stats} over the items that went live there; an item with pull requests in two repositories counts once in each."""
-    found: dict[str, list[dict]] = {}
-    for r in rows:
-        for repo, minutes in r["repos"].items():
-            found.setdefault(repo, []).append({"minutes": minutes})
-    return {repo: stats(xs) for repo, xs in sorted(found.items())}
 
 
 def ages(seconds: list) -> dict:
@@ -84,28 +70,29 @@ def board_run(args: argparse.Namespace, config: str, own: str) -> dict:
 
 
 def all_boards(args: argparse.Namespace, own: str, now: float) -> dict:
+    """The record over every board, and beside it each board's own rows under its config file ("" this process's), so a reader is given only the boards they are on."""
     from stackshot.core import boards, instance  # noqa: PLC0415
+    from stackshot.service import decision_time  # noqa: PLC0415
     listed, skipped = boards.listing()
     home = boards.home_beside()
-    rows: list[dict] = []
-    opened: list[dict] = []
-    unread = [f"{name}: {why}" for name, why in skipped]
+    got: list[dict] = []
+    unreadable = [{"config": str(boards.boards_dir() / name / "stackshot.toml"), "board": name, "why": why} for name, why in skipped]
     for b in listed + ([home] if home else []):
         try:
             rec = board_run(args, b.config, own)
         except (OSError, ValueError, subprocess.SubprocessError) as e:
-            unread.append(f"{b.name}: {e}"[:300])
+            unreadable.append({"config": b.config, "board": b.name, "why": str(e)[:200]})
             continue
-        rows += rec["items"]
-        opened.append({"board": rec["board"] or (instance.NAME if b.name == boards.MAIN else b.name), **ages(rec["open"])})
-    repos = [{"repo": repo, "name": repo.split("/")[-1], **s, "median_text": duration(s["median"]), "p90_text": duration(s["p90"]), "per_day": per_day(repo, own, int(args.days), now)}
-             for repo, s in by_repo(rows).items()]
-    repos.sort(key=lambda r: (-r["n"], r["repo"]))
-    unrecorded = [x.split("/")[-1] for x in sorted({repo for r in rows for repo in r["merged_repos"]} - {r["repo"] for r in repos})]
-    return {"generated": now, "days": args.days, "repos": repos, "unrecorded": unrecorded, "open": opened, "unread": unread}
+        got.append({"config": b.config, "board": rec["board"] or (instance.NAME if b.name == boards.MAIN else b.name), "open": ages(rec["open"]),
+                    "items": [{"repos": r["repos"], "merged_repos": r["merged_repos"]} for r in rec["items"]],
+                    "left_out": len({x["item"] for x in rec["left_out"]} | set(rec["unreadable_open"]))})
+    found = sorted({repo for b in got for r in b["items"] for repo in r["repos"]})
+    merges = {repo: per_day(repo, own, int(args.days), now) for repo in found}
+    return {"generated": now, "days": args.days, "boards": got, "unreadable": unreadable, "per_day": merges, **decision_time.combine(got, unreadable, merges)}
 
 
 def summary(rows: list[dict]) -> dict:
+    from stackshot.service.decision_time import stats  # noqa: PLC0415
     flags: dict[str, int] = {}
     for r in rows:
         for f in r["flags"]:
@@ -157,13 +144,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         now = time.time()
         rows, left_out = decision_time.collect(store, now, args.days, own)
-        opened = decision_time.open_ages(store, now) if args.open else []
+        opened, bad = decision_time.open_ages(store, now) if args.open else ([], [])
     except OSError as e:
         print(f"decision_time_report: cannot read {store}: {e}", file=sys.stderr)
         return 2
-    record = {"days": args.days, "items": rows, "summary": summary(rows), "left_out": left_out, "by_repo": by_repo(rows)}
+    record = {"days": args.days, "items": rows, "summary": summary(rows), "left_out": left_out, "by_repo": decision_time.by_repo(rows)}
     if args.open:
-        record.update(open=opened, board=str(cfg.get("behind_frontdoor", "board_name") or ""))
+        record.update(open=opened, unreadable_open=bad, board=str(cfg.get("behind_frontdoor", "board_name") or ""))
     print(json.dumps(record, sort_keys=True) if args.json else render(record, lambda t: dt.datetime.fromtimestamp(t, cfg.tz()).strftime("%Y-%m-%d %H:%M")))
     return 0
 

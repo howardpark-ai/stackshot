@@ -527,16 +527,6 @@ def num(x) -> str:
     return "n/a" if x is None else f"{x:,.1f}".rstrip("0").rstrip(".")
 
 
-def duration(minutes) -> str:
-    """A number of minutes as a person reads it: "8m", "14h 46m", and from two days up "22d"."""
-    if minutes is None:
-        return "n/a"
-    m = int(minutes)
-    if m < 60:
-        return f"{m}m"
-    return f"{m // 60}h {m % 60:02d}m" if m < 2 * 1440 else f"{round(m / 1440)}d"
-
-
 def evaluate(th: dict, rec: dict) -> list[dict]:
     out = []
     med = rec["stages"]["open_to_live"]["median"]
@@ -590,7 +580,7 @@ def decision_time(client: str | None, now: dt.datetime) -> tuple[dict | None, li
             out.append(f"{'repo':26} {'items':>5} {'median':>9} {'p90':>9}")
             out += [f"{x['name']:26} {x['n']:>5} {x['median_text']:>9} {x['p90_text']:>9}" for x in got["repos"]]
         else:
-            out.append("no item with a live pull request")
+            out.append("no figure: the items could not be read" if got.get("left_out") or got["unread"] else "no item with a live pull request")
         if got["unrecorded"]:
             out.append("no live times recorded: " + ", ".join(got["unrecorded"]))
         merged = ", ".join(f"{x['name']} {x['per_day']:g}" for x in got["repos"] if x.get("per_day") is not None)
@@ -600,6 +590,8 @@ def decision_time(client: str | None, now: dt.datetime) -> tuple[dict | None, li
             out.append("open: " + ", ".join(f"{o['board']} {o['n']} (median {o['median_text']}, oldest {o['oldest_text']})" for o in got["open"]))
         if got["unread"]:
             out.append("not read, so not counted: " + ", ".join(x.split(":")[0] for x in got["unread"]))
+        if got.get("left_out"):
+            out.append(f"items left out, their History not usable: {got['left_out']}")
         age = (now.timestamp() - got["generated"]) / 86400
         if age >= 1:
             out.append(f"note: the decision-to-live figure was counted {int(age)} days ago")
