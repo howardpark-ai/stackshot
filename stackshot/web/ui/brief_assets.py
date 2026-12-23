@@ -421,10 +421,10 @@ if(e.key==='Enter'){e.preventDefault();e.stopPropagation();fresh();return}
 if(!d)return;e.preventDefault();e.stopPropagation();widen(wide()+d*(e.shiftKey?64:16),true)});
 var rz=0;window.addEventListener('resize',function(){if(rz)return;rz=requestAnimationFrame(function(){rz=0;W.apply(W.read());grip()})})}
 function mark(){all('li.irow.is-open').forEach(function(li){li.classList.remove('is-open')});var li=cur&&rowFor(cur.k);if(li)li.classList.add('is-open')}
-// the sheet is modal: the rest of the page is inert under it. The panel on a wide screen is not, the lists stay in use beside it
+// the sheet is modal: what stands beside it is inert under it (its siblings, never an ancestor: in a fragment a shell's own element holds the sheet). The panel on a wide screen is not, the lists stay in use beside it
 function lay(){var on=!!cur,n=on&&MQ.matches;root.classList.toggle('sheet',n);scrim.hidden=!n;if(n)P.setAttribute('aria-modal','true');else P.removeAttribute('aria-modal');
 inerted.forEach(function(e){e.inert=false});inerted=[];
-if(n)[].forEach.call(body.children,function(e){if(e!==P&&e!==scrim&&e!==toast&&!e.inert&&e.tagName!=='SCRIPT'){e.inert=true;inerted.push(e)}})}
+if(n)[].forEach.call(P.parentNode.children,function(e){if(e!==P&&e!==scrim&&e!==toast&&!e.inert&&e.tagName!=='SCRIPT'){e.inert=true;inerted.push(e)}})}
 function param(){var q=new URLSearchParams(location.search),k=q.get('item')||'',i=k.indexOf('/');if(ownb()&&i<0)return '';if(i>0&&k.slice(0,i)===ownb())k=k.slice(i+1);return !q.has('sent')&&KEY.test(k)?k:''}      // this board's own item, named in the address (`?item=<this board>/<id>`), is the bare id the page keys it by; where this page has a board name (the shell) a bare `?item=<id>` names no board and opens nothing
 // opening from the list adds one history entry; going on to another item replaces it, so one Back returns to the lists
 // the address keeps the page's own scope (`?board=a,b`; after a row's send that scope is in `scope`, `board` being the marker) and adds the open item: `?board=other&item=other/a2`
