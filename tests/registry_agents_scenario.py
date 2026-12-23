@@ -295,7 +295,7 @@ try:
             store.Writer(c, 5).put_members([("Ada", {"boards": ["main", "dev"]})])
             store.Writer(c, 5).put_addresses({"dev": "dev-room"})
         check("the registry writer works beside the table", rows() == kept and c.execute("SELECT count(*) FROM member_boards").fetchone()[0] == 2)
-        check("applying the migrations again changes nothing", rdb.apply_migrations(c) == [])
+        check("applying the migrations again changes nothing", rdb.apply_migrations(c, through=6) == [])
 
     # ---------------------------------------------------------------- each record save keeps its board's rows
     record(HOME_STORE, HOME_RECORD); record(dev_store, DEV_RECORD)
@@ -654,11 +654,79 @@ print(pass_(empty), pass_(empty))
     check("a connection the server stopped answering on is cut, and the next publish reads again", out == "False False" and got == ["failed"], (got, out))
     (RELAY / f".s.PGSQL.{PORT}").unlink()
 
+    # ---------------------------------------------------------------- 0007: role, keeper flag and kept pages on the row
+    def facts(): return {r[0]: r[1:] for r in sql("SELECT name, role, keeper, keeper_pages FROM agents")}
+    record(HOME_STORE, HOME_RECORD); record(dev_store, DEV_RECORD)
+    run("--apply")
+    rc, out, err = run()
+    check("at schema 6 the backfill says the columns are missing and writes no fact", rc == 0 and "migration 0007" in out and "insert 0, update 0, delete 0, changed cells 0, refusals 0" in out, (rc, out, err))
+    prov = provision("--through", "7")
+    check("0007 applies, and no row has a written fact", prov.returncode == 0 and schema() == 7 and list(facts().values()) == [(None, None, [])] * len(facts()), (prov.stderr[-300:], facts()))
+    check("a role that is none of the three is refused", isinstance(refused("UPDATE agents SET role = 'boss', keeper = false WHERE name = 'alpha-main'"), psycopg.errors.CheckViolation))
+    check("a role or a page on a row with no written flag is refused", isinstance(refused("UPDATE agents SET role = 'front' WHERE name = 'alpha-main'"), psycopg.errors.CheckViolation)
+          and isinstance(refused("UPDATE agents SET keeper_pages = '{projects/alpha/notes}' WHERE name = 'alpha-main'"), psycopg.errors.CheckViolation))
+    check("an earlier release's insert still passes", refused(ins + "('old-style', 'main', NULL)") is None)
+    rc, out, err = run()
+    check("the dry run lists the facts, changes no cell and writes nothing", rc == 0 and "facts alpha-main: role front, keeper yes, pages none" in out and "agent facts to write 5" in out
+          and "changed cells 0" in out and list(facts().values()) == [(None, None, [])] * len(facts()), (rc, out, err))
+    rc, out, err = run("--apply")
+    written = {"alpha-main": ("front", True, []), "alpha-builder": ("builder", False, []), "beta-helper": (None, False, []), "dev-main": ("front", False, []), "dev-lead": ("lead", False, [])}
+    check("--apply writes each listed agent's facts", rc == 0 and "facts of 5 written" in out and facts() == written, (rc, out, err, facts()))
+    rc, out, err = run()
+    check("and has nothing left to write", rc == 0 and "agent facts to write 0" in out, (rc, out, err))
+
+    notes, plan_page = "projects/alpha/notes", "projects/alpha/plan"
+    swapped = with_agents(HOME_RECORD, ALPHA, {"alpha-main": {"role": "front"}, "alpha-builder": {"role": "lead", "keeper": True}}, page_keepers={notes: "alpha-builder", plan_page: ""})
+    rc, _took, err = save(CONFIG, swapped)
+    after = {**written, "alpha-main": ("front", False, []), "alpha-builder": ("lead", True, [notes])}
+    check("a save writes a changed role, flag and page", rc == 0 and said(err) == [] and facts() == after, (rc, err, facts()))
+    moved = with_agents(swapped, ALPHA, swapped[ALPHA]["agents"], page_keepers={notes: "alpha-main"})
+    rc, _took, err = save(CONFIG, moved)
+    check("and moves a page from one row to the other", rc == 0 and said(err) == [] and (facts()["alpha-builder"][2], facts()["alpha-main"][2]) == ([], [notes]), (rc, err, facts()))
+    save(CONFIG, swapped)
+
+    FACTS = ("import json\nfrom stackshot.projects import project_registry as pr\n"
+             "ros = pr.roster_build(others={}, renames={})\n"
+             f"reg = pr.apply({{k: {{}} for k in ('projects/alpha', {notes!r}, {plan_page!r})}})\n"
+             "print(json.dumps([{n: [e.front, sorted({r for m in e.projects for r in m.roles})] for n, e in ros.entries.items() if n.startswith('alpha-')},\n"
+             f"                  [reg[k].get('session', '') for k in ({notes!r}, {plan_page!r})]]))\n")
+
+    def read_facts():
+        done = subprocess.run([sys.executable, "-c", FACTS], capture_output=True, text=True, cwd=STACK,
+                              env={**ENV, "STACKSHOT_CONFIG": str(CONFIG), "PYTHONPATH": STACK}, timeout=120, stdin=subprocess.DEVNULL)
+        check("the roster and the registry are read", done.returncode == 0, done.stderr[-600:])
+        return json.loads(done.stdout.splitlines()[-1])
+
+    publish(CONFIG, 1)
+    recorded = [{"alpha-main": [True, []], "alpha-builder": [False, ["keeper", "lead"]]}, ["alpha-builder", ""]]
+    check("an agreeing table reads as the record does", read_facts() == recorded, read_facts())
+    with admin("registry") as c:
+        c.execute("UPDATE agents SET role = 'builder', keeper = true, keeper_pages = %s WHERE name = 'alpha-main'", ([notes, plan_page],))
+        c.execute("UPDATE agents SET role = 'front', keeper = false, keeper_pages = '{}' WHERE name = 'alpha-builder'")
+    lines, got, _listed = publish(CONFIG, 3)
+    check("a fact that differs is one line", len(lines) == 1 and "alpha-builder: record role lead, keeper yes" in lines[0] and got == [("refused", "differs")], (lines, got))
+    held = [{"alpha-main": [False, ["builder", "keeper"]], "alpha-builder": [True, []]}, ["alpha-main", "alpha-main"]]
+    check("the roster takes role, front and keeper from the table, and the registry the kept pages", read_facts() == held, read_facts())
+    copy = json.loads(copy_file.read_text(encoding="utf-8"))
+    copy_file.write_text(json.dumps({**copy, "behind": 1}), encoding="utf-8")
+    check("a copy marked behind leaves them to the record", read_facts() == recorded, read_facts())
+    copy_file.write_text(json.dumps(copy), encoding="utf-8")
+    with admin("registry") as c:
+        c.execute("UPDATE agents SET role = NULL, keeper = NULL, keeper_pages = '{}' WHERE board = 'main'")
+    publish(CONFIG, 1)
+    check("and so does a row no writer has written", read_facts() == recorded, read_facts())
+    record(HOME_STORE, HOME_RECORD)
+    run("--apply")
+
     # ---------------------------------------------------------------- the documented way back
     part = (pathlib.Path(STACK) / "docs/front-door/130-the-registry-database.md").read_text(encoding="utf-8")
     def documented(head):
         block = part.split(head, 1)[1].split("**Writing.**", 1)[0]
         return block.split("```sql\n", 1)[1].split("```", 1)[0] if "```sql\n" in block else "SELECT 1"
+    with as_registry() as c:
+        c.execute(documented("**Role, keeper flag and kept pages.**"))
+    check("the documented SQL takes the database back to schema 6", schema() == 6 and sql("SELECT count(*) FROM schema_migrations WHERE version = 7") == [(0,)]
+          and sql("SELECT count(*) FROM information_schema.columns WHERE table_name = 'agents' AND column_name IN ('role', 'keeper', 'keeper_pages')") == [(0,)])
     with as_registry() as c:
         c.execute(documented("**The projects table.**"))
     check("the documented SQL takes the database back to schema 5", sql("SELECT to_regclass('public.projects') IS NULL, schema_version FROM registry_state") == [(True, 5)]
