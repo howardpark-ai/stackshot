@@ -373,7 +373,8 @@ def kept_as_written(number: int) -> bool:
     """Is the current page of canvas `number` one that is served as stored (page_nodes.as_written)? Such a canvas, its title with it, is never translated (`canvas_page`, `Translator.canvas`)."""
     try:
         rec = _canvas.read(number)
-        data = None if rec is None or rec["current"] is None else _canvas.page(number, rec["current"])
+        current = (rec or {}).get("current")
+        data = None if current is None else _canvas.page(number, current)
         return data is not None and _cnodes.as_written(data.decode("utf-8"))
     except (_canvas.Unreadable, OSError, UnicodeDecodeError):
         return False
