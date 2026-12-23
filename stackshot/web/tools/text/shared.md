@@ -216,7 +216,7 @@ box_online, recycle, job_ok <job> (a failing job's next green run, .service or n
 many); job_run is not reported: wait on job_ok <job>.
 A wait on a decision or an event names it: wait_event="item_answered <decision item>" for an answer, after=[<item>] for a close, a fleet event, or a wait_anchor; a relay wait whose words read as an approval, answer, merge or release and that names no item or anchor is refused, since nothing would wake the item.
 box_online <machine> waits for a machine to be online (its puller checking in, within the minutes the server counts as
-online): the server reads it itself and the item turns within a minute or two of the machine's return, so an item
+online; not proof ssh reaches it): the server reads it itself and the item turns within a minute or two of the machine's return, so an item
 waiting on a date for an offline machine says wait_event="box_online <machine>" with that date as until instead; the
 machine must be one the fleet knows (an unknown name is refused with the known ones). The backstop must be after now,
 and a day (until=YYYY-MM-DD) falls due at 00:00 of that day in the instance timezone, so today's date is already
@@ -413,7 +413,7 @@ new notice there that reaches the server and passes the project's keeper wakes t
 close, landing or completion is not woken by a routine push or CI line on the fleet's own PR (only by one that says
 merged or closed). A relay wait: the party or news {{OWNER}} relays, never a decision or an event the server can watch (an approval, an answer, a merge, a release): those are named, as item_answered <decision item> or a fleet event in an event wait, after=[<item>], or a wait_anchor, and a relay wait in such words is refused. An event wait: the fleet event, one of
 {{EVENT_FORMS}} (live today: pr_released, pr_merged, box_online, recycle, job_ok <job>, item_answered <item> and every fleet_op form; job_run is not
-reported, wait on job_ok <job> instead; box_online <machine> ends when that machine is online and is refused while it already is, or for
+reported, wait on job_ok <job> instead; box_online <machine> ends when that machine is online (its puller checked in; ssh may still fail) and is refused while it already is, or for
 a machine the fleet does not know; an item waiting on a date for an offline machine says wait_event="box_online
 <machine>" with that date as until instead). "none" clears it.
 
