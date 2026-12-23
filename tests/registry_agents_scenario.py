@@ -4,7 +4,7 @@ Only a THROWAWAY Postgres cluster: initdb in a scratch folder, a unix socket in 
 Covers: a dry run below 0005 lists the rows and writes nothing, and --apply is refused there; migration 0005 and its checks (a board `boards` does not hold, a name that differs only in case, a padded name, a project that is no id);
 a dry run, --apply and a second dry run with nothing left to do and no changed cell; an archived project's agents get no row; a moved, a renamed and a removed agent are updated, inserted and deleted, a row of a board that was not read is left;
 --apply is refused, with nothing written, for a board with no `boards` row, a name on two boards, an agent on two projects, a record that cannot be read and a run under another board's config; the registry writer works beside the table.
-A publish of the roster reads the table: a difference or a failed read is one line, and the record answers.
+A publish of the roster reads the table: the roster and roles take board and project from it, a difference or a failed read is one line, and the record answers without a usable copy.
 A project-less agent: --add and --remove write and delete its row, a record save and the backfill keep it, and the next publish lists it. The reader writes a difference once across a failed read, starts once for publishes at once,
 says nothing of a board with no record file and cuts a connection the server stopped answering on.
 
@@ -412,15 +412,72 @@ try:
     lines, got, listed = publish(CONFIG, 1)
     check("one pass that finds a difference is not written down yet", (lines, got) == ([], []), (lines, got))
     lines, got, listed = publish(CONFIG, 3)
-    check("a difference two passes find is one line, and the record answers", len(lines) == 1 and "beta-helper: record main/" in lines[0] and "table no row" in lines[0]
-          and "stale-ghost: record does not list it" in lines[0] and got == [("refused", "differs")] and listed == mine, (lines, got, listed))
+    table = sorted([*mine, "stale-ghost"])
+    check("a difference two passes find is one line, the table answers and a recorded agent with no row stays", len(lines) == 1 and "beta-helper: record main/" in lines[0] and "table no row" in lines[0]
+          and "stale-ghost: record does not list it" in lines[0] and got == [("refused", "differs")] and listed == table, (lines, got, listed))
     broken.write_text(text.replace(f'host = "{SOCK}"', f'host = "{T / "no-socket"}"'), encoding="utf-8")
     lines, got, listed = publish(broken, 3)
-    check("an unreadable table is one line, and the roster is published", len(lines) == 1 and "not read (OperationalError)" in lines[0] and got == [("error", "failed")]
-          and listed == mine and PASSWORD not in lines[0], (lines, got, listed))
+    check("an unreadable table is one line, and its last copy answers", len(lines) == 1 and "not read (OperationalError)" in lines[0] and got == [("error", "failed")]
+          and listed == table and PASSWORD not in lines[0], (lines, got, listed))
+    copy_file = T / "home-state" / "registry-agents.json"
+    copy = json.loads(copy_file.read_text(encoding="utf-8"))
+    copy_file.write_text(json.dumps({**copy, "saved_at": copy["saved_at"] - 4 * 86400}), encoding="utf-8")
+    lines, got, listed = publish(broken, 1)
+    check("a copy older than the maximum age is not used: the record answers", listed == mine, (lines, listed))
+    copy_file.write_text(json.dumps(copy), encoding="utf-8")
     broken.write_text(text.split("[registry_database]")[0] + "[frontdoor]\n", encoding="utf-8")
     lines, got, listed = publish(broken, 3)
-    check("with no [registry_database] table nothing is read", (lines, got, listed) == ([], [], mine), (lines, got, listed))
+    check("with no [registry_database] table nothing is read, and the record answers", (lines, got, listed) == ([], [], mine), (lines, got, listed))
+
+    # ---------------------------------------------------------------- a save and the copy
+    BUILT = ("import json\nfrom stackshot.anchors import anchors\nfrom stackshot.projects import project_registry as pr\n"
+             "ros = pr.roster_build(others={}, renames={})\nroles = anchors.file_roles(None, None, {}, ros)\n"
+             "print(json.dumps([{n: [m.id for m in e.projects] for n, e in ros.entries.items()}, {n: r['project'] for n, r in roles.items()}]))\n")
+
+    def built():
+        """({agent: project ids} of the roster, {agent: project key} of roles.json) as the next publish would build them."""
+        done = subprocess.run([sys.executable, "-c", BUILT], capture_output=True, text=True, cwd=STACK,
+                              env={**ENV, "STACKSHOT_CONFIG": str(CONFIG), "PYTHONPATH": STACK}, timeout=120, stdin=subprocess.DEVNULL)
+        check("the roster and roles are built", done.returncode == 0, done.stderr[-600:])
+        return json.loads(done.stdout.splitlines()[-1])
+
+    save(CONFIG, with_agents(HOME_RECORD, BETA, {"beta-helper": {}, "beta-new": {}}))
+    save(CONFIG, HOME_RECORD)                       # a save that changes nothing writes nothing, so the rows are repaired through one that does
+    ros, roles = built()
+    check("a save that writes the rows is read at once", sorted(roles) == mine and ros["beta-helper"] == [BETA], (ros, roles))
+    keys = dict(roles)
+    with admin("registry") as c:
+        c.execute("UPDATE agents SET project = %s WHERE name = 'beta-helper'", (ALPHA,))
+    publish(CONFIG, 1)
+    ros, roles = built()
+    check("the roster and roles take an agent's project from the table", ros["beta-helper"] == [ALPHA] and roles["beta-helper"] == keys["alpha-main"], (ros, roles))
+    with admin("registry") as c:
+        c.execute("DELETE FROM agents WHERE name = 'beta-helper'")
+    publish(CONFIG, 1)
+    ros, roles = built()
+    check("a recorded agent whose row is lost keeps the record's answer in both", ros.get("beta-helper") == [BETA] and roles.get("beta-helper") == keys["beta-helper"], (ros, roles))
+    with admin("registry") as c:
+        c.execute("INSERT INTO agents (name, board, project) VALUES ('beta-helper', 'elsewhere', %s)", (ALPHA,))
+    publish(CONFIG, 1)
+    ros, roles = built()
+    check("an agent the table places on another board is not on this one", "beta-helper" not in ros and "beta-helper" not in roles, (ros, roles))
+
+    added = with_agents(HOME_RECORD, BETA, {"beta-helper": {}, "beta-new": {}})
+    broken.write_text(text.replace(f'host = "{SOCK}"', f'host = "{T / "no-socket"}"'), encoding="utf-8")
+    save(broken, added)
+    lines, got, listed = publish(broken, 1)
+    check("after a save that could not write the rows the record answers", listed == sorted([*mine, "beta-new"]), (lines, listed))
+    lines, got, listed = publish(CONFIG, 1)
+    check("and goes on answering while the table differs", listed == sorted([*mine, "beta-new"]), (lines, listed))
+    with admin("registry") as c:
+        c.execute("UPDATE agents SET board = 'main', project = %s WHERE name = 'beta-helper'", (BETA,))
+        c.execute("INSERT INTO agents (name, board, project) VALUES ('beta-new', 'main', %s)", (BETA,))
+    publish(CONFIG, 1)
+    check("until a publish finds them the same", "behind" not in json.loads(copy_file.read_text(encoding="utf-8")), copy_file.read_text(encoding="utf-8"))
+    with admin("registry") as c:
+        c.execute("DELETE FROM agents WHERE board = 'main'")
+    lines, got, listed = publish(CONFIG, 1)
+    check("a board with no row in the table keeps the record's agents", listed == sorted([*mine, "beta-new"]), (lines, listed))
 
     # ---------------------------------------------------------------- a project-less agent
     broken.write_text(text.replace(f'host = "{SOCK}"', f'host = "{T / "no-socket"}"'), encoding="utf-8")

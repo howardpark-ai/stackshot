@@ -207,7 +207,7 @@ SEND_WAIT = 120.0      # seconds the pass waits for a report's push, above the p
 def report_to(project: str) -> str:
     """Who hears of a refusal: the lead the roster stores for `project` (its `lead`, else its `builder`, as the router resolves it: anchors.stored_lead); never a front agent; "" when none."""
     try:
-        got = _anc.stored_lead(project, lambda: _anc.builder_of(project), "autospawn_report")
+        got = _anc.stored_lead(project, lambda: _anc.builder_of(project), "autospawn_report") or _anc.builder_of(project)      # builder_of: the stand-in where the stored builder is retired
     except Exception:  # noqa: BLE001
         got = []
     return got[0] if got else ""

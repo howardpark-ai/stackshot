@@ -34,7 +34,7 @@ from typing import Any
 from stackshot import paths as _paths
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
-from stackshot.registry.agents import Plan, Row, Source, add, agents_of, has_table, name_of, plan, remove, rows_of, write
+from stackshot.registry.agents import Plan, Row, Source, add, agents_of, has_table, name_of, overlay, plan, remove, rows_of, write
 from stackshot.registry import connect as _connect
 from stackshot.registry import store as _store
 
@@ -71,20 +71,6 @@ def sources() -> list[Source]:
     return out
 
 
-def overlay(entries: dict, rows: dict[str, str]) -> dict:
-    """The record's entries with each agents map cut to the agents the planned rows place there (`rows`: name -> project id, of one board). An archived entry, or one with no agents map,
-    is as it is: the roster reads the first as gone and takes the second's agents from its page."""
-    out = {}
-    for i, e in entries.items():
-        if "agents" not in e or e.get("status", "active") == "archived":
-            out[i] = e
-            continue
-        kept = {n: a for n, a in e["agents"].items() if rows.get(n) == i}
-        kept.update({n: {} for n, project in rows.items() if project == i and n not in kept})
-        out[i] = {**e, "agents": kept}
-    return out
-
-
 def view(rows: dict[str, str] | None) -> dict[str, dict[str, Any]]:
     """{agent: {cell: value}} of the roster.json and roles.json this process's board would publish, from the files alone (`rows` None) or with the planned rows laid over the record.
     Writes nothing; sala is not asked, so no entry says whether its session is live."""
@@ -93,8 +79,8 @@ def view(rows: dict[str, str] | None) -> dict[str, dict[str, Any]]:
     if rows is not None:
         real = _pr.entries
         _pr.entries = lambda: overlay(real(), rows)
-    ros = _pr.roster_build(loose=())
-    roles = _anc.file_roles(_anc.registry(), None, {}, _pr.roster_build(others={}, renames={}, loose=()), None)
+    ros = _pr.roster_build(table=False)
+    roles = _anc.file_roles(_anc.registry(), None, {}, _pr.roster_build(others={}, renames={}, table=False), None)
     out: dict[str, dict[str, Any]] = {}
     for name, e in ros.to_json()["agents"].items():
         out[name] = {"roster board": e["board"], "roster front": e["front"], "roster surface": e["kind"],

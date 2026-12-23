@@ -1081,9 +1081,9 @@ def _held_here(key: str, hub: str) -> bool:
         return True
 
 
-def _role_holder(project: str, role: str, worded: Callable[[], list[str]], reader: str, gone: Callable[[str], bool] | None = None) -> list[str]:
+def _role_holder(project: str, role: str, worded: Callable[[], list[str]], reader: str, gone: Callable[[str], bool] | None = None, retired_too: bool = False) -> list[str]:
     """[the roster's lead or builder of `project`], [] where it stores none. A page that reads through a hub asks the roster for its own key, then its hub's,
-    and a stored holder is passed over when it is `gone`, or is a front agent of some project, as background_ranked passes one over: a front agent gets no hand-off notice.
+    and a stored holder is passed over when it is a retired session (unless `retired_too`) or `gone`, or is a front agent of some project, as background_ranked passes one over: a front agent gets no hand-off notice.
     `worded()`, the mandate wording's answer, stands only for no project key and for a retired project, which the roster does not list."""
     key = str(project or "").strip().strip("/")
     if not key:
@@ -1094,14 +1094,14 @@ def _role_holder(project: str, role: str, worded: Callable[[], list[str]], reade
     if not _held_here(key, hub):
         return []
     def usable(n: str) -> bool:
-        return not (gone and gone(n)) and (session_roles().get(n) or {}).get("role") != "front"
+        return not (gone and gone(n)) and (retired_too or not _sr.retired(n)) and (session_roles().get(n) or {}).get("role") != "front"
     got = _roster_read.role_of(key, role, reader, usable=usable, load=_roster, then=hub if hub != key else "")
     return got if got or not laid_from_other_board(key, registry()) else worded()      # as roster_fronts: where the roster does not answer for agents laid from another board's record, that record's page answers
 
 
 def _roster_background(project: str, reader: str, gone: Callable[[str], bool] | None = None) -> list[str]:
     """The background agents the roster lists on the pages whose hub is the project's hub: those of the project's own key first, then of its hub, then of the hub's other pages; in each, a keeper first, then by name.
-    A surface agent, one `gone` and a front agent of any project are left out. [] when the roster cannot be read."""
+    A surface agent, a retired session, one `gone` and a front agent of any project are left out. [] when the roster cannot be read."""
     key = str(project or "").strip().strip("/")
     try:
         ros, reg = _roster(), registry()
@@ -1112,7 +1112,7 @@ def _roster_background(project: str, reader: str, gone: Callable[[str], bool] | 
         hits = []
         for n, e in ros.entries.items():
             mine = [m for m in e.projects if not m.front and hub_of(m.project, reg) == hub] if key else []
-            if mine and e.kind != "surface" and not e.front and n not in front and not (gone and gone(n)):
+            if mine and e.kind != "surface" and not e.front and n not in front and not (_sr.retired(n) or (gone and gone(n))):
                 hits.append((min((0 if m.project == key else 1 if m.project == hub else 2, "keeper" not in m.roles) for m in mine), n))
         return [n for _rank, n in sorted(hits)]
     except Exception as exc:  # noqa: BLE001
@@ -1177,11 +1177,30 @@ def background_agent(project: str, reg: dict[str, dict[str, Any]] | None = None)
 
 
 def builder_of(project: str, reg: dict[str, dict[str, Any]] | None = None) -> list[str]:
-    """The project's BUILDER: the one the roster stores (`reg` None); for a registry passed in, the first background agent of background_ranked of class 0 or 1. A list of one, or none."""
+    """The project's BUILDER: the one the roster stores (`reg` None; where that one is retired, builder_stand_in's); for a registry passed in, the first background agent of background_ranked of class 0 or 1. A list of one, or none."""
     def worded() -> list[str]:
         ranked = background_ranked(project, reg)
         return [ranked[0][2]] if ranked and ranked[0][0] < 2 else []
-    return _role_holder(project, "builder", worded, "builder_of") if reg is None else worded()
+    if reg is not None:
+        return worded()
+    got, passed = _stored_past_retired(project, worded, "builder_of")
+    return got or (_roster_background(project, "builder_of")[:1] if passed else [])
+
+
+def builder_stand_in(project: str, reader: str) -> list[str]:
+    """Who builds for a project whose stored builder is retired: the first live background agent the roster lists (_roster_background). [] when a stored builder can be named, or none retired was passed over."""
+    got, passed = _stored_past_retired(project, lambda: [], reader)
+    return _roster_background(project, reader)[:1] if passed and not got else []
+
+
+def _stored_past_retired(project: str, worded: Callable[[], list[str]], reader: str) -> tuple[list[str], bool]:
+    """(_role_holder's stored builder, whether it passed over a retired one to get there), in one reading of the roster."""
+    passed: list[str] = []
+    def seen(n: str) -> bool:
+        if _sr.retired(n):
+            passed.append(n)
+        return False
+    return _role_holder(project, "builder", worded, reader, gone=seen), bool(passed)
 
 
 def own_background(project: str, reg: dict[str, dict[str, Any]]) -> list[str]:
@@ -1203,9 +1222,10 @@ def own_background(project: str, reg: dict[str, dict[str, Any]]) -> list[str]:
         return []
 
 
-def stored_builder(project: str, worded: Callable[[], list[str]], reader: str, gone: Callable[[str], bool] | None = None) -> list[str]:
-    """[the builder the roster stores for `project`], [] where it stores none or the one it stores is `gone` (_role_holder, which `worded` is for)."""
-    return _role_holder(project, "builder", worded, reader, gone=gone)
+def stored_builder(project: str, worded: Callable[[], list[str]], reader: str, gone: Callable[[str], bool] | None = None, retired_too: bool = False) -> list[str]:
+    """[the builder the roster stores for `project`], [] where it stores none or the one it stores is a retired session or `gone` (_role_holder, which `worded` is for). `retired_too`: a retired one is
+    named as well, for a caller that delivers nothing to the name."""
+    return _role_holder(project, "builder", worded, reader, gone=gone, retired_too=retired_too)
 
 
 def stored_lead(project: str, worded: Callable[[], list[str]], reader: str, gone: Callable[[str], bool] | None = None) -> list[str]:

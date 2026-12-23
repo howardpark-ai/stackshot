@@ -47,6 +47,7 @@ from stackshot.web.routes import search_json as _routes_search_json
 from stackshot.web import page_notes as _page_notes
 from stackshot.web import page_assets as _page_assets
 from stackshot.web.routes import join as _routes_join
+from stackshot.web.routes import github_hook as _routes_github_hook
 from stackshot.web.routes import my_boards as _routes_my_boards
 from stackshot.web.routes import sessions_proxy as _routes_sessions_proxy
 from stackshot.web.ui import fragment as _fragment_mod
@@ -579,6 +580,7 @@ def build(
     _routes_answers.register(mcp, answer=answer)
     _routes_memo_files.register(mcp)      # the files of a memo-box note: upload and the two downloads (web/routes/memo_files.py)
     _routes_ui_api.register(mcp, contact_label=contact_label, runner_status=runner_status, phase_sweep_status=phase_sweep_status)
+    _routes_github_hook.register(mcp)      # `POST /hook/github`: GitHub's webhook for the CI runners page, 404 until [runners] webhook_secret_file is set (web/routes/github_hook.py)
     _routes_join.register(mcp)      # `GET /join`, the setup page an invite's link names, only on a board that can invite (web/routes/join.py); before the catch-all
     _routes_my_boards.register(mcp)      # `GET /boards`, the signed-in person's boards; a 404 on a board that reads no front door's members file (web/routes/my_boards.py); before the catch-all
     _routes_sessions_proxy.register(mcp)      # `/sessions/...`: the sessions manager's pages for the board's owner, passed through to its private listener when [sessions_proxy] names one (web/routes/sessions_proxy.py); before the catch-all
