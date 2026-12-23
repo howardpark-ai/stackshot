@@ -1671,14 +1671,25 @@ def dur(s: float) -> str:
     return _i18n.t("runners.dur_m", n=m) if m < 60 else _i18n.t("runners.dur_hm", h=m // 60, m=f"{m % 60:02d}")
 
 
+def since(ts: float, now: float) -> str:
+    """A span of time from `ts` to `now`, drawn so that an open page counts it on by itself (ui/runners.py _JS reads data-since)."""
+    return f'<span class="since" data-since="{int(ts)}">{_html.escape(dur(now - ts))}</span>'
+
+
+def with_since(key: str, ts: float, now: float, **fields: Any) -> str:
+    """The words of `key`, escaped, with since(ts, now) where they say {dur}."""
+    return _html.escape(_i18n.t(key, dur="\x01", **fields)).replace("\x01", since(ts, now))
+
+
 def asof_html(snap: dict[str, Any], now: float) -> str:
     """The lines above the table that say how old it is: when it was read and how long ago, whether a rebuild is running now, and, only when no rebuild has landed for longer
     than one takes (snap["stale"], serve()), that it was not refreshed since. Both copies of the page draw it."""
     import datetime as dt
     when = f'{dt.datetime.fromtimestamp(snap["ts"], _cfg.tz()).strftime("%H:%M:%S")} {_cfg.tz_abbr()}'
     age = max(0, int(now - snap["ts"]))
-    bits = [_i18n.t("runners.updated", when=when)] + ([_i18n.t("runners.ago", dur=dur(age))] if age >= 5 else []) + ([_i18n.t("runners.refreshing")] if snap.get("refreshing") else [])
-    out = f'<p class="sub rasof">{_html.escape(" · ".join(bits))}</p>'
+    ago = f'<span class="rago"{"" if age >= 5 else " hidden"}> · {with_since("runners.ago", snap["ts"], now)}</span>'
+    busy = " · " + _html.escape(_i18n.t("runners.refreshing")) if snap.get("refreshing") else ""
+    out = f'<p class="sub rasof">{_html.escape(_i18n.t("runners.updated", when=when))}{ago}{busy}</p>'
     if snap.get("stale"):
         out += f'<p class="rstale" role="status">{_html.escape(_i18n.t("runners.stale", when=when))}</p>'
     return out

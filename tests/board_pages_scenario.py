@@ -786,6 +786,22 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
             _stopping._EVENT = real_event
         check("a client that disconnects mid-hold: the request ends and its slot is free before any write or the limit", held and freed and not _web_board_home._HOLDS, (held, freed, len(_web_board_home._HOLDS)))
         r = get("/render-stamp?after=abc"); check("an after that is no number: the plain answer", r.status_code == 200 and r.json().get("ts") == cur, r.text)
+        # the event stream of the same address (web/live.py): its first look alone
+        from stackshot.web import live as _live
+        kept = (_stopping.stopping, _live.EVERY_S); looks = []
+        _stopping.stopping, _live.EVERY_S = (lambda: bool(looks) or looks.append(1)), 0.0
+        try:
+            r = get("/render-stamp?live=1")
+            check("the stream of /render-stamp answers the signed-in viewer with the held copy's stamp as its first event, never stored",
+                  r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream") and r.headers["cache-control"] == "no-store" and r.text.startswith("data: {") and '"ts":' in r.text, (r.status_code, r.text[:200]))
+            looks.clear(); os.environ["STACKSHOT_AUTH"] = "oauth"          # this part runs with sign-in off: asked for here
+            try:
+                r = get("/render-stamp?live=1", cookie="x", headers={"sec-fetch-mode": "cors"})
+            finally:
+                os.environ["STACKSHOT_AUTH"] = "off"
+            check("... and no event to a request that is not signed in", r.status_code == 401 and not r.headers["content-type"].startswith("text/event-stream"), (r.status_code, r.text[:200]))
+        finally:
+            _stopping.stopping, _live.EVERY_S = kept
     finally:
         gate.set(); settle(); r2.Board = real_board; _wapp._board_home_drop(); _web_board_home._BOARD_HOME.update(html=None, drawn=0, failed=0.0)
 

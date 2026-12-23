@@ -460,7 +460,7 @@ Covers:
 const fs = require('fs'), vm = require('vm');
 const src = fs.readFileSync(0, 'utf8');
 const answers = JSON.parse(process.argv[1]);            // the status the stub answers, per call, then the last one repeats
-const calls = [], timers = [], listeners = {}, docListeners = {}, events = [];
+const calls = [], timers = [], listeners = {}, docListeners = {}, events = [], streams = [];
 function el() { return new Proxy(function(){}, { get: (t, k) => k === 'className' ? (t.className || '') : k === 'hidden' ? !!t.hidden : (k in t ? t[k] : (k === 'addEventListener' ? () => {} : k === 'querySelector' ? () => el() : k === 'getAttribute' ? () => null : k === 'content' ? '100' : () => el())), set: (t, k, v) => { t[k] = v; return true; } }); }
 const opts = JSON.parse(process.argv[2] || '{}');
 const rel = { className: 'fab', _a: { 'aria-label': 'Reload' }, hasAttribute(k) { return k in this._a }, getAttribute(k) { return k in this._a ? this._a[k] : null }, setAttribute(k, v) { this._a[k] = v } };       // the floating #reload
@@ -469,13 +469,19 @@ const doc = { querySelector: (s) => /stackshot-rendered/.test(s) ? { content: '1
   getElementById: (id) => id === 'conn' ? conn : id === 'reload' ? rel : el(), addEventListener: (n, f) => { (docListeners[n] = docListeners[n] || []).push(f) }, dispatchEvent: (e) => { events.push(e.type); (docListeners[e.type] || []).forEach(f => f(e)); return true }, activeElement: null, hidden: false };
 const win = { addEventListener: (n, f) => { (listeners[n] = listeners[n] || []).push(f) }, scrollY: 0, getSelection: () => '' };
 if (opts.draft) win.ssBrief = global_ssBrief = { draft: () => true };       // a draft in hand: a newer board is told, not reloaded
-let i = 0, stepAns = null;       // stepAns: the answer the steps below force on every request
+let i = 0, stepAns = null;       // stepAns: the answer the steps below force on every request and stream
 const clock = { off: 0 };
+function ES(url) {       // the event stream: a 200 sends one event, anything else is a lost connection
+  const self = this; this.url = url; this.closed = false; streams.push(this); this.addEventListener = () => {}; this.close = () => { self.closed = true };
+  setImmediate(() => { if (self.closed) return; const st = stepAns ? stepAns.st : answers[0]; if (st === 200) self.onmessage({ data: JSON.stringify({ ts: (stepAns && stepAns.ts) || opts.ts || 100 }) }); else self.onerror() });
+}
+win.EventSource = ES;
 var global_ssBrief;
 const ctx = { document: doc, window: win, get ssBrief() { return global_ssBrief }, location: { pathname: '/', search: '', reload() {} }, Event: function(n) { this.type = n }, CustomEvent: function(n) { this.type = n }, sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
   DOMParser: function() { this.parseFromString = () => { if (opts.fail) throw new Error('page'); return {} } }, Date: class extends Date { static now() { return super.now() + clock.off } }, JSON, Object, String, Math, Promise, isNaN, parseInt,
   fetch: (u) => { calls.push(u); const st = stepAns ? stepAns.st : answers[Math.min(i++, answers.length - 1)]; return Promise.resolve({ ok: st >= 200 && st < 300, status: st, redirected: false, json: () => Promise.resolve({ ts: (stepAns && stepAns.ts) || opts.ts || 100 }), text: () => Promise.resolve('') }) },
-  setTimeout: (f, ms) => { timers.push([f, ms]); return timers.length }, clearTimeout: () => {}, setInterval: () => 0, console };
+  setTimeout: (f, ms) => { timers.push([f, ms]); return timers.length }, clearTimeout: (n) => { if (timers[n - 1]) timers[n - 1][2] = true }, setInterval: () => 0, EventSource: ES, console };
+Object.defineProperty(ctx, 'ssWatch', { get: () => win.ssWatch });
 vm.createContext(ctx);
 vm.runInContext(src, ctx);
 const tick = () => new Promise(r => setImmediate(r));
@@ -485,11 +491,16 @@ const tick = () => new Promise(r => setImmediate(r));
   for (const ev of ['focus', 'online']) (listeners[ev] || []).forEach(f => f({}));
   (docListeners['visibilitychange'] || []).forEach(f => f({}));
   (listeners['pageshow'] || []).forEach(f => f({ persisted: true }));
-  timers.slice().forEach(([f]) => { try { f() } catch (e) {} });
+  timers.slice().forEach(([f, ms, off]) => { if (!off && ms < 60000) try { f() } catch (e) {} });       // a pending reconnect (the 60 s one is the watchdog)
   for (let n = 0; n < 5; n++) await tick();
+  let hidden = null;
+  if (opts.hide) {
+    doc.hidden = true; (docListeners['visibilitychange'] || []).forEach(f => f({})); const open = streams.filter(s => !s.closed).length, asked = streams.length;
+    doc.hidden = false; (docListeners['visibilitychange'] || []).forEach(f => f({})); for (let n = 0; n < 5; n++) await tick(); hidden = [open, streams.length - asked];
+  }
   const snaps = [];       // opts.steps: each answer is forced on the next poll (the clock moves on past its 2 s throttle); the classes of #reload and #conn after each
   for (const s of (opts.steps || [])) { stepAns = s; clock.off += 3000; (listeners['online'] || []).forEach(f => f({})); for (let n = 0; n < 8; n++) await tick(); snaps.push(rel.className + '/' + conn.className + '/' + (conn.hidden ? 'hidden' : 'shown')) }
-  console.log(JSON.stringify({ first, snaps, total: calls.length, state1, state2: connState(), rel: rel.className + '|' + rel._a['aria-label'], timers: timers.length, urls: calls, events }));
+  console.log(JSON.stringify({ first, snaps, total: calls.length, opens: streams.length, hidden, state1, state2: connState(), rel: rel.className + '|' + rel._a['aria-label'], pending: timers.filter(t => !t[2] && t[1] < 60000).length, urls: calls, events }));
 })();
 """
     def run_live(statuses, opts=None):
@@ -499,8 +510,8 @@ const tick = () => new Promise(r => setImmediate(r));
         return json.loads(p.stdout.strip().splitlines()[-1])
     if NODE:
         out = run_live([401])
-        check("the page's polling script: the first 401 stops it (one request; focus, online, visibility, pageshow and every timer ask for no more)", out["first"] == 1 and out["total"] == 1, out)
-        check("…it shows the Signed out line, and no timer is set to ask again", "out|shown" in out["state2"] and out["timers"] == 0, out)
+        check("the page's live script: a refused stream asks once, and the 401 stops it (focus, online, visibility, pageshow and every timer ask for no more)", out["first"] == 1 and out["total"] == 1 and out["opens"] == 1, out)
+        check("…it shows the Signed out line, and no timer is set to ask again", "out|shown" in out["state2"] and out["pending"] == 0, out)
         check("…and tells the page's other scripts once (stackshot:signedout)", out["events"].count("stackshot:signedout") == 1, out["events"])
         check("…the floating Reload is not a pill in the signed-out state (class fab, its own label)", run_live([401])["rel"] == "fab|Reload", run_live([401])["rel"])
         out = run_live([200], {"ts": 200, "draft": True, "fail": True})
@@ -510,10 +521,10 @@ const tick = () => new Promise(r => setImmediate(r));
               out["state1"] == "conn new|shown" and out["snaps"] == ["fab/conn down/shown", "fab new/conn new/shown", "fab/conn/hidden"], out)
         out = run_live([500, 500, 500])
         check("…and an unreachable board is the strip, not the pill: the floating Reload keeps its own label", "down|shown" in out["state2"] and out["rel"] == "fab|Reload", out)
-        out = run_live([200])
-        check("the polling script still polls while signed in (the stub's first answer 200: later asks are made)", out["total"] > out["first"] >= 1, out)
+        out = run_live([200], {"hide": True})
+        check("signed in with nothing new: one stream and no request; hidden closes it, shown opens one again", out["total"] == 0 and out["hidden"] == [0, 1], out)
         out = run_live([500, 500, 500])
-        check("…and a server that is only unreachable (500) is retried, as before, with the can't-reach line", out["total"] > 1 and "down|shown" in out["state2"], out)
+        check("…and a server that is only unreachable (500) is retried, with the can't-reach line", out["opens"] > 1 and "down|shown" in out["state2"], out)
     else:
         print("note: node is not installed, the page script's checks are skipped")
     if NODE:
@@ -544,28 +555,30 @@ const tick=()=>new Promise(r=>setImmediate(r));
           and __import__("stackshot.web.i18n", fromlist=["t"]).t("panel.order_signin", "en") == "The order is changed on this page but was not saved: sign in to the board to keep it.")     # the sentence is in the string table now; the script picks it by a 401/403
     check("the page's banner has a Signed out line with a link that opens the page again (a visit signs in)", '<span class="c-out">Signed out — <a href="/" id="conn-signin">sign in again</a></span>' in HOME
           and ".conn.out .c-out{display:inline}" in HOME and 'href=""' not in HOME)
-    check("the Runners page's script stops asking after a 401 (it keeps a flag, and neither the timer nor the visibility event asks again)", "if(r.status===401)throw 'login'" in RN._JS and "if(busy||gone)return" in RN._JS and "if(e==='login')gone=true" in RN._JS)
+    check("the Runners page's script stops asking after a 401 (it keeps a flag and closes the stream)", "if(r.status===401)throw 'login'" in RN._JS and "if(busy||gone)return" in RN._JS and "if(e==='login'){gone=true;if(W)W.stop()}" in RN._JS)
     if NODE:
         rjs = RN._JS % (json.dumps("UTC"), json.dumps("UTC"))
         rjs = re.sub(r"^<script>|</script>$", "", rjs)
         # The real head defines window.SST/SSD/SSI before any page script (the stub's window is not its global, so SST is also put on the global as a browser has it).
         rjs = re.sub(r"^<script>|</script>$", "", R._SST_HEAD) + ";var SST=window.SST;" + rjs
         RH = r"""
-const fs = require('fs'), vm = require('vm'); const calls = []; const intervals = []; const dl = {};
+const fs = require('fs'), vm = require('vm'); const calls = []; const intervals = []; const dl = {}; const streams = [];
+function ES(){ const s = this; streams.push(s); s.addEventListener = () => {}; s.close = () => {}; setImmediate(() => s.onerror()) }
 function el(){ return new Proxy(function(){}, { get: (t,k)=> k in t ? t[k] : (k==='getAttribute' ? ()=> '0' : k==='hasAttribute' ? ()=> false : k==='classList' ? {contains:()=>false} : ()=> el()), set:(t,k,v)=>{t[k]=v;return true} }) }
-const ctx = { window: {}, document: { getElementById: ()=> el(), addEventListener:(n,f)=>{(dl[n]=dl[n]||[]).push(f)}, hidden:false }, Intl, Date, URLSearchParams, FormData: function(){}, AbortController: undefined,
+const ctx = { window: { addEventListener(){}, EventSource: ES }, EventSource: ES, document: { querySelector: ()=> null, getElementById: ()=> el(), addEventListener:(n,f)=>{(dl[n]=dl[n]||[]).push(f)}, hidden:false }, Intl, Date, URLSearchParams, FormData: function(){}, AbortController: undefined,
   fetch:(u)=>{ calls.push(u); return Promise.resolve({ok:false,status:401,headers:{get:()=>'text/plain'},text:()=>Promise.resolve('')}) },
   setTimeout:(f,ms)=>0, clearTimeout:()=>{}, setInterval:(f,ms)=>{intervals.push(f);return 1}, console };
+Object.defineProperty(ctx, 'ssWatch', { get: () => ctx.window.ssWatch });
 vm.createContext(ctx); vm.runInContext(fs.readFileSync(0,'utf8'), ctx);
 const tick=()=>new Promise(r=>setImmediate(r));
-(async()=>{ intervals.forEach(f=>f()); for(let n=0;n<5;n++) await tick(); const first=calls.length;
+(async()=>{ for(let n=0;n<5;n++) await tick(); intervals.forEach(f=>f()); for(let n=0;n<5;n++) await tick(); const first=calls.length;
   intervals.forEach(f=>f()); (dl['visibilitychange']||[]).forEach(f=>f()); for(let n=0;n<5;n++) await tick();
-  console.log(JSON.stringify({first,total:calls.length})) })();
+  console.log(JSON.stringify({first,total:calls.length,opens:streams.length})) })();
 """
         p = subprocess.run([NODE, "-e", RH], input=rjs, capture_output=True, text=True, timeout=60)
         ok = p.returncode == 0
         res = json.loads(p.stdout.strip().splitlines()[-1]) if ok and p.stdout.strip() else {}
-        check("the Runners page's script, run on a stub page: after the first 401 the interval and the visibility event ask for no more", ok and res.get("first") == 1 and res.get("total") == 1, (p.stderr[:300], res))
+        check("the Runners page's script, run on a stub page: after the first 401 the interval, the visibility event and the stream ask for no more", ok and res.get("first") == 1 and res.get("total") == 1 and res.get("opens") == 1, (p.stderr[:300], res))
 
     shutil.rmtree(tmp, ignore_errors=True)
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed", flush=True)

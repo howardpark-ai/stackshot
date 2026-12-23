@@ -143,7 +143,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         got = req(path, ADA)
         csp = got.headers.get("content-security-policy", "")
         check(f"{label} {b['route']}: a signed-in person gets the shell page, to be framed by the board's own page ({got.status_code}, {got.headers.get('x-frame-options')})",
-              got.status_code == 200 and "<iframe" in got.text and got.headers.get("x-frame-options") == "SAMEORIGIN" and "frame-ancestors 'self'" in csp and "data-ss-fragment" not in got.text, (got.status_code, got.headers.get("location"), csp))
+              got.status_code == 200 and "<iframe" in got.text and got.headers.get("x-frame-options") == "SAMEORIGIN" and "frame-ancestors 'self'" in csp and 'data-ss-fragment="1"' not in got.text,(got.status_code, got.headers.get("location"), csp))
         out = req(path, None, {"Sec-Fetch-Mode": "navigate"})
         check(f"{label} {b['route']}: signed out it is no page ({out.status_code})", out.status_code in (302, 401) and "<iframe" not in out.text, dict(out.headers))
     r2 = req(LIST, ADA, HDR)

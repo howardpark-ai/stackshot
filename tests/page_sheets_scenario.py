@@ -13,7 +13,7 @@ def part_page_poll():
 
 Covers:
   * the home page's live script takes the stamp's `v` (the shell and block fingerprints of the server's copy) and, when it equals the page's own, takes the new stamp without
-    fetching the page; the long poll and the 60 s poll both pass `v` on;
+    fetching the page; the event stream's handler passes `v` on;
   * the Runners page's refresh skips the table's innerHTML replace when the table text is the one already drawn, and keeps the scroll position when it does replace;
   * the three resize handlers (header height, answer-box growth, brief panel width) run at most once per animation frame;
   * the gzip helper: what it compresses, what it leaves alone, Vary.
@@ -37,13 +37,14 @@ Covers:
     check("live script: seen() takes the stamp's v", "function seen(ts,v)" in live)
     check("live script: an equal v takes the stamp without fetching the page (quiet before update)", "if(same(v)){quiet(ts);return}" in live and live.index("if(same(v))") < live.index("return update(ts)"))
     check("live script: same() compares the answer's v with the page's shell|blocks metas", "v===SH.content+'|'+BM.content" in live)
-    check("live script: the 60 s poll and the long poll both pass d.v", "seen(d.ts,d.v)" in live and live.count("seen(d.ts,d.v)") == 2, live.count("seen(d.ts,d.v)"))
+    check("live script: the stream's answer passes d.v", live.count("seen(d.ts,d.v)") == 1 and "function heard(d)" in live, live.count("seen(d.ts,d.v)"))
     check("live script: quiet() moves the stamp meta and the rendered line's data-ts", "M.content=String(ts)" in live and "setAttribute('data-ts',String(ts))" in live and "g.className=g.className.replace" in live)
 
     js = runners._JS
     check("runners refresh: the table is replaced only when its html changed", "if(d.html!==shown){" in js and "shown=d.html" in js)
     check("runners refresh: the scroll position is kept across a replace", "var y=window.scrollY;box.innerHTML=d.html" in js and "window.scrollTo(0,y)" in js)
-    check("runners refresh: the data-ts, stale flag and refresh follow-up still run on an unchanged table", js.index("if(d.html!==shown)") < js.index("last=d.ts;") < js.index("quick++<10"))
+    check("runners refresh: the data-ts and stale flag are still set on an unchanged table",
+          "last=d.ts;" in js and "box.setAttribute('data-stale','1')" in js and js.index("if(d.html!==shown)") < js.index("V=d.v;mark(d);count()"))
 
     src = open(os.path.join(STACK, "stackshot/web/ui/render_js.py"), encoding="utf-8").read()
     bsrc = open(os.path.join(STACK, "stackshot/web/ui/brief_assets.py"), encoding="utf-8").read()

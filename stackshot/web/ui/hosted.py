@@ -10,7 +10,7 @@ from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.web import i18n as _i18n
-from stackshot.web.runners import _now, dur as _dur
+from stackshot.web.runners import _now, since as _since, with_since as _with_since
 from stackshot.web.ui import explain as _xp
 from stackshot.web.ui.runners import _ref_name
 
@@ -38,7 +38,7 @@ def _job(j: dict[str, Any], row: dict[str, Any], repo: str, now: float, queued: 
     href = f"https://github.com/{full}/pull/{int(j['pr'])}" if j.get("pr") else j.get("url") or (f"https://github.com/{full}/tree/{urllib.parse.quote(j['branch'], safe='/')}" if j.get("branch") else "")
     what = f'<a href="{_e(href)}" target="_blank" rel="noopener">{_e(name)}</a>' if href else _e(name)
     since = j.get("created") if queued else j.get("started")
-    tail = f'<span class="rtail"> · {_e(_i18n.t("runners.hosted.waiting", dur=_dur(now - since)) if queued else _dur(now - since))}</span>' if since else ""
+    tail = f'<span class="rtail"> · {_with_since("runners.hosted.waiting", since, now) if queued else _since(since, now)}</span>' if since else ""
     word = _i18n.t("runners.hosted.queued" if queued else "runners.hosted.running")
     return (f'<li class="rn rhj {"queued" if queued else "running"}"><span class="rdot" aria-hidden="true"></span><b class="rname">{_e(j.get("job") or repo)}</b> '
             f'<span class="rst">{_e(word)}</span> <span class="rjob"><span class="rwhat">{what}</span>{tail}</span></li>')

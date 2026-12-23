@@ -168,10 +168,10 @@ def send_and_wait(pg):
 
 
 def poll(pg, until=None):
-    """bring the page back to the front as a person does, until `until` (a JavaScript test) holds"""
+    """make the page reconnect its event stream, which answers with the current state, until `until` (a JavaScript test) holds"""
     for _ in range(5):
-        pg.wait_for_timeout(2100)                # the page asks for the stamp at most every two seconds
-        pg.evaluate("() => window.dispatchEvent(new Event('focus'))")
+        pg.wait_for_timeout(2100)                # a draw under way can finish
+        pg.evaluate("() => window.dispatchEvent(new Event('online'))")
         if not until: return
         try:
             pg.wait_for_function(until, timeout=2500); return
@@ -817,7 +817,7 @@ def sc_failed_load(pg, say):
     m = fresh(); home(pg); open_(pg, m); pg.evaluate("() => { window.sameDocument = true }")
     again = re.compile(rf"/items/a{m}/brief(\?.*)?$")      # every read of it from here on: the read after the send, and any the live refresh asks for
     pg.route(again, lambda r: r.fulfill(status=500, body="broken"))
-    pg.route("**/render-stamp", lambda r: r.fulfill(status=500, body="held back"))      # the lists stay as they are, so the row below is the one that was marked
+    pg.route(re.compile(r"/render-stamp(\?.*)?$"), lambda r: r.fulfill(status=500, body="held back"))      # the lists stay as they are, so the row below is the one that was marked
     pg.click("#brief .acard:has-text('Ship')"); pg.click("#brief button[name=act]")
     soon(pg, "() => !!document.querySelector('#brief .bretry')")
     text = pg.inner_text("#brief"); r = rowstate(pg, m)

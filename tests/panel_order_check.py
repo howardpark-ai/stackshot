@@ -176,8 +176,8 @@ try:
         bumps[0] += 1; d = json.loads(hub_json.read_text()); d["receivers"][f"hook-new{bumps[0]}"] = {"ok": True, "checked": "2026-10-30 10:00:00"}
         hub_json.write_text(json.dumps(d)); time.sleep(1.1); _wapp._board_home_drop()
     def tick(pg):
-        pg.evaluate("window.dispatchEvent(new Event('focus'))"); pg.wait_for_timeout(2300)      # the first poll starts the new draw, the second sees its stamp
-        pg.evaluate("window.dispatchEvent(new Event('focus'))"); pg.wait_for_timeout(1500)
+        pg.evaluate("window.dispatchEvent(new Event('online'))"); pg.wait_for_timeout(2300)      # the first poll starts the new draw, the second sees its stamp
+        pg.evaluate("window.dispatchEvent(new Event('online'))"); pg.wait_for_timeout(1500)
     ctx = ctx_for(1280, "light"); pg = ctx.new_page(); pg.goto(BOARD + "/"); settle(pg, 800)
     pg.evaluate("window.__sw=0;document.addEventListener('stackshot:swapped',()=>{window.__sw++})")
     conn_new = "(()=>{const c=document.getElementById('conn');return !c.hidden&&c.classList.contains('new')})()"
