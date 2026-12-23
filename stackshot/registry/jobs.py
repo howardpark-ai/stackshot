@@ -31,7 +31,8 @@ TIMER_KEYS = ("OnCalendar", "OnBootSec", "OnStartupSec", "OnActiveSec", "OnUnitA
 MACHINE = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 ACCOUNT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}")
 SIGN_IN = re.compile(r"[a-z0-9][a-z0-9_.-]{0,47}")
-NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:@-]*")     # safe as a unit file name: no `/`, no leading `-` or `.`; `..` is refused beside it
+NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:@ -]*")     # a unit file's name, or a Windows task's with its spaces: no `/`, no leading `-` or `.`; `..` is refused beside it
+CALENDAR = re.compile(r"(?i)[0-9*]|(?:minutely|hourly|daily|weekly|monthly|quarterly|semiannually|yearly|annually|(?:mon|tue|wed|thu|fri|sat|sun)(?:day|sday|nesday|rsday|urday)?)\b")     # how a calendar expression starts
 NAME_MAX, TEXT_MAX, LIST_MAX = 120, 1000, 20
 _COLUMNS = ("name", *FIELDS, "created", "updated", "archived")
 _PLACE = ("machine", "account", "enabled", "switched_by", "switched_at")
@@ -69,7 +70,7 @@ def name_of(value: Any) -> str:
     if not name:
         raise Refused("name is the job's timer name without `.timer`")
     if not NAME.fullmatch(name) or ".." in name:
-        raise Refused("name is a unit file's name: letters, digits, `_`, `.`, `:`, `@` and `-`, no `..`, and it starts with a letter, a digit or `_`")
+        raise Refused("name is a unit file's or a task's name: letters, digits, spaces, `_`, `.`, `:`, `@` and `-`, no `..`, and it starts with a letter, a digit or `_`")
     return name
 
 
@@ -100,6 +101,8 @@ def schedule_of(value: Any) -> list[str]:
             key, val = "OnCalendar", s
         if not val:
             raise Refused("a schedule line has no value")
+        if key == "OnCalendar" and not CALENDAR.match(val):     # a Windows trigger such as AtLogOn must not be stored as a calendar line
+            raise Refused(f"schedule: {val} is no calendar expression, and a logon or startup trigger is no timer line, so it is not recorded")
         out.append(f"{key}={val}")
     return out
 

@@ -245,13 +245,25 @@ try:
     check("and neither wrote a thing", sql("SELECT machine FROM job_machines ORDER BY machine") == [("box",), ("second",)])
 
     # a job's name is a unit file's name
-    for bad in ("../nightly", "a/b", "-x", "a..b", ".hidden", "a b"):
+    for bad in ("../nightly", "a/b", "-x", "a..b", ".hidden"):
         status, d = post("bo", action="put", **{**mine, "name": bad})
         status2, d2 = post("bo", action="remove", name=bad)
         check(f"the name {bad!r} is refused", status == 400 and status2 == 400 and "unit file" in d["error"], (d, d2))
     status, d = post("bo", action="put", **{**mine, "name": "backup@nas.daily:x_1"})
     check("a unit file's name with `@`, `.` and `:` is taken", status == 200, (status, d))
     post("bo", action="remove", name="backup@nas.daily:x_1")
+    status, d = post("bo", action="put", **{**mine, "name": "Nightly Backup Task"})
+    check("a task name with spaces, as Windows has, is taken", status == 200 and d["job"]["name"] == "Nightly Backup Task", (status, d))
+    post("bo", action="remove", name="Nightly Backup Task")
+
+    # a schedule line that is no calendar expression is refused, never stored as one: a Windows trigger is no timer line
+    for bad in ("AtLogOn", "AtStartup", "LogonTrigger", "ONLOGON", "At log on", "OnCalendar=AtLogOn"):
+        status, d = post("bo", action="put", **{**mine, "name": "windows-task", "schedule": [bad]})
+        check(f"the schedule line {bad!r} is refused", status == 400 and "calendar expression" in d["error"], (status, d))
+    good = ["weekly", "Mon..Fri 09:00", "Saturday", "*-*-* 02:00", "09:00", "OnCalendar=Daily Asia/Seoul"]
+    status, d = post("bo", action="put", **{**mine, "name": "calendars", "schedule": good})
+    check("calendar expressions are still taken", status == 200 and len(d["job"]["schedule"]) == len(good), (status, d))
+    post("bo", action="remove", name="calendars")
 
     # a renamed member is the same member; the operations mark removes any job
     post("bo", action="put", **{**mine, "name": "renamed"})

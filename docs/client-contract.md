@@ -475,7 +475,7 @@ write, `POST /client/job-gap`, `Authorization: Bearer <machine token>`, body `{"
 
 The registry database keeps one record per scheduled job, keyed by its name (migration `0009_jobs.sql`): table `jobs` holds the job, table `job_machines` one row for each machine it is on. The record is what a timer is made from; a timer with no record was made by hand.
 
-- **The job:** `description` (and `description_ko`), `class` (`user`, `operations`, `server`), `trigger` (`repeating`, `on-demand`, `one-off`), `schedule` (the timer's `On...=` lines; a repeating job needs one), `board`, `author` (set once, when the job is created), `member`, `runs_as`, `lane`, `project`, `repo`, `script`, `args`, `sign_ins` (the names of the sign-ins the job may use, never a value), `created`, `updated`, `archived` (empty: not archived; a finished one-off keeps its record).
+- **The job:** `description` (and `description_ko`), `class` (`user`, `operations`, `server`), `trigger` (`repeating`, `on-demand`, `one-off`), `schedule` (the timer's `On...=` lines; a repeating job needs one; an `OnCalendar` value that is no calendar expression, such as a Windows logon or startup trigger, is refused), `board`, `author` (set once, when the job is created), `member`, `runs_as`, `lane`, `project`, `repo`, `script`, `args`, `sign_ins` (the names of the sign-ins the job may use, never a value), `created`, `updated`, `archived` (empty: not archived; a finished one-off keeps its record).
 - **The row on a machine:** `machine`, `account` (the system account it runs as there), `enabled`, `switched_by`, `switched_at`.
 
 ```
@@ -491,7 +491,7 @@ stackshot/fleet/client.py get job-drift [--json] [--board <name>]    # exit 0 no
 | `operations` | needed | none | an agent of the board, or none |
 | `server` | none | none | none |
 
-- **The name** is a unit file's name: letters, digits, `_`, `.`, `:`, `@` and `-`, no `..`, starting with a letter, a digit or `_`, at most 120.
+- **The name** is a unit file's name, or a Windows task's: letters, digits, spaces, `_`, `.`, `:`, `@` and `-`, no `..`, starting with a letter, a digit or `_`, at most 120.
 - **`put` creates or changes.** A new job needs a class, a trigger and a description; a later `put` changes only what it names, and an empty value clears a field the class does not need. A later `--author` is ignored and the answer says so. A change between `operations` and `server` takes off what the new class does not have, and the answer says so.
 - **Machines.** A new job is put on the calling host, under the caller's account, unless `--machine`, `--account` or `--scope` says otherwise. A later `put` touches a machine's row only when it names one of those or `--enabled`; naming a machine the job is not on adds it, except with `--enabled no`, which is refused (there is nothing to switch off there). An empty `--machine` is refused, for `put` and for `remove`. `switched_at` and `switched_by` are written when the job is switched on or off. `remove` deletes the job; with `--machine` it deletes that machine's row, and refuses the last one.
 - **The checks.** The board exists; the member of a user job is a member of the job's board (a move to a board its member is not on is refused); `runs_as` is an agent the roster has on that board; `switched_by` is a member or an agent. A move to another board (`--job-board`) checks the member and `runs_as` again.
