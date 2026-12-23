@@ -93,7 +93,7 @@ def install_door() -> None:
 
 
 def door_refusal(field: str, names: Iterable[str]) -> str:
-    """The refusal line of a new write that puts the board's front agent in `field` (observers, then, needs or mover) while `[front] back` is set: "" when no name in `names` is the front agent or no `back` is set."""
+    """The refusal line of a new write that puts the board's front agent in `field` (observers, then, needs or mover) while the board's `back` field is set: "" when no name in `names` is the front agent or no `back` is set."""
     try:
         back = door_back()
         front = _door_front() if back else ""
@@ -108,7 +108,7 @@ def door_refusal(field: str, names: Iterable[str]) -> str:
 
 def mover_for(project: str, keeper: str) -> tuple[str, str]:
     """Who moves an item of `project` that the server files with no builder to name, and what that session is to the project in the item's own words -> (session, words). `keeper` is who would move it: the item's front agent, or what
-    anchors.stand_in gives. While `[front] back` is set the door refuses the board's front agent as a mover (door_refusal), so an item that would be its own goes to the project's lead (anchors.background_lead), else to the back session.
+    anchors.stand_in gives. While the board's `back` field is set the door refuses the board's front agent as a mover (door_refusal), so an item that would be its own goes to the project's lead (anchors.background_lead), else to the back session.
     (keeper, "") for any other keeper, with no `back` and on any failure."""
     try:
         back = door_back()

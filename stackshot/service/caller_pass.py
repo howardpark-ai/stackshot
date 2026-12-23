@@ -276,7 +276,7 @@ def _raise_item(fp: str, entry: dict[str, Any]) -> str:
                 ask = _ask_line(short, str(entry.get("sender", "")))
                 options = [{"label": APPROVE, "line": "Trust this key for its sender label", "recommended": False},
                            {"label": REJECT, "line": "Drop the key; nothing changes", "recommended": True}]
-                then = _front_turn.door_back() if _front_turn.door_refusal("then", [front[0]]) else front[0]      # while `[front] back` is set the front agent is no item's then (gates.gate_door_item): its back session takes the item; the owner is not gated and stays the front agent
+                then = _front_turn.door_back() if _front_turn.door_refusal("then", [front[0]]) else front[0]      # while the board's `back` field is set the front agent is no item's then (gates.gate_door_item): its back session takes the item; the owner is not gated and stays the front agent
                 _writes.QUESTION.on = True
                 try:
                     gid, _reply = _create_svc.create_item(subject=fit_subject(_svcstore._shown_ids(subject)), description=desc, project=rec["key"], owner=front[0], then=then,

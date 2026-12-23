@@ -219,7 +219,7 @@ def run_here(apply: bool, seed: bool, only: list[str], drop: bool = False) -> di
     """The pages of this process's own board (its config's page store and record) → {board, apply, pages: [result], counts}."""
     if seed:
         from stackshot.service import front_turn
-        front_turn.install_door()   # agent_add refuses the front agent a background place while [front] back is set
+        front_turn.install_door()   # agent_add refuses the front agent a background place while the board's `back` field is set
     guard = drop_guard() if drop else None
     io = _page_debt.page_io()
     reg_raw = _prj.registry_raw()

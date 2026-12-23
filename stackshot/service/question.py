@@ -111,7 +111,7 @@ def _question(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         return 409, {"error": f"no front agent is listed and no lead is known for {key} ({_item_read.FRONT_SRC}; a lead is a background agent the record lists on the project, or on its hub), so there is nobody to take the question after {_model.member_word()} answers; "
                               + _item_read.FRONT_FIX + ", and a lead also serves"}
     keeper = front[0] if front else lead
-    then = _front_turn.door_back() if _front_turn.door_refusal("then", [keeper]) else keeper      # while `[front] back` is set the front agent is no item's then (gates.gate_door_item): its back session takes the item, as that gate asks. The owner is not gated and stays the keeper
+    then = _front_turn.door_back() if _front_turn.door_refusal("then", [keeper]) else keeper      # while the board's `back` field is set the front agent is no item's then (gates.gate_door_item): its back session takes the item, as that gate asks. The owner is not gated and stays the keeper
     desc, why = _question_text(text, machine, sender, f"{key} lists no front agent, so this is kept by {keeper}, its lead" if lead else "")
     if why:
         return 400, {"error": why}

@@ -104,6 +104,7 @@ folder, the route through Starlette's test client and the client script in proce
 
     from stackshot.web import server
     from stackshot.core import config as _cfg
+    import _door
     from stackshot.service import telling
     from stackshot.web import board_home
     from stackshot.web import publish as _web_publish
@@ -268,7 +269,7 @@ items whose consent is state A for member-a). The PERSONAL board is this process
 `GET /client/consents` over HTTP, hands the row to the personal board's `POST /client/consent-twin`, and checks:
 
   * a first call makes one twin on the personal board: the anchor is on the project's anchors, the item waits on it, carries the mark `consent_twin = "<board>#<item>"`, and holds no text of the shared item;
-  * while `[front] back` is set the twin of a project of the board's front agent is made too: the front agent keeps it, the back session moves it;
+  * while the board's `back` field is set the twin of a project of the board's front agent is made too: the front agent keeps it, the back session moves it;
   * a repeat call answers the same twin and writes nothing; a second shared item makes a second twin (the anchor is already on the project);
   * each refusal (a field outside the nine, a state other than A, another member, another sender, an anchor that is not the member's own, no such project, `enforce_from` unset, a shared board, no token)
     leaves the personal store exactly as it was;
@@ -320,6 +321,7 @@ items whose consent is state A for member-a). The PERSONAL board is this process
         BOARD_NAME, ITEM = ROW["item"].split("#") if "#" in ROW["item"] else ("shared-board", ROW["item"])      # the shown id has no board prefix on a one-board instance
 
         from stackshot.core import config as _cfg
+        import _door
         from stackshot.fleet import client
         TB.wire("personal")
         from stackshot.web import server
@@ -394,7 +396,7 @@ items whose consent is state A for member-a). The PERSONAL board is this process
             s4, d4 = post(BODY)
             check("closed: a call after the twin closed makes a new one", s4 == 200 and d4.get("made") is True and d4.get("twin") not in (d.get("twin"), d3.get("twin")), (s4, d4))
 
-            # ---- the project's front agent is the board's one front agent and stands behind its back session (`[front] back`): the twin is made all the same, kept by the front agent and moved by the back session
+            # ---- the project's front agent is the board's one front agent and stands behind its back session (the board's `back` field): the twin is made all the same, kept by the front agent and moved by the back session
             def close_twins():
                 for p in (T / "store").glob("*/*.json"):
                     j = json.loads(p.read_text())
@@ -406,12 +408,12 @@ items whose consent is state A for member-a). The PERSONAL board is this process
             front_was = _cfg.CFG.get("front")
             try:
                 for back, mover in (("alpha-build", "alpha-build"), ("", "alpha-main")):
-                    close_twins(); _cfg.CFG["front"] = {"agent": "alpha-main", **({"back": back} if back else {})}
+                    close_twins(); _door.front({"agent": "alpha-main", **({"back": back} if back else {})})
                     s5, d5 = post(BODY)
-                    check(f"[front] back {back or 'not set'}: the twin is made, kept by the front agent and moved by {mover}", s5 == 200 and d5.get("made") is True and mover_of(d5) == (mover, "alpha-main"), (s5, d5))
+                    check(f"`back` {back or 'not set'}: the twin is made, kept by the front agent and moved by {mover}", s5 == 200 and d5.get("made") is True and mover_of(d5) == (mover, "alpha-main"), (s5, d5))
             finally:
+                _door.front(front_was)
                 if front_was is None: _cfg.CFG.pop("front", None)
-                else: _cfg.CFG["front"] = front_was
 
             # ---- the shared board never changed
             check("shared board: untouched by every call", tree(SH / "store") == shared_before)
@@ -498,6 +500,7 @@ The SHARED board is a child server (tests/_twoboards.py): three items that wait 
         def swaits(i): return sitem(i)["metadata"].get("wait_kind") == "anchor" and bool(sitem(i)["metadata"].get("wait_anchor"))
 
         from stackshot.core import config as _cfg
+        import _door
         from stackshot.fleet import client
         TB.wire("personal")
         from stackshot.web import server
@@ -651,6 +654,7 @@ state B with a ticked summary); the PERSONAL board is this process (one member, 
         sitem = lambda i: json.loads((SHD / f"store/a/{i}.json").read_text())
 
         from stackshot.core import config as _cfg
+        import _door
         from stackshot.fleet import client
         TB.wire("personal")
         from stackshot.web import server

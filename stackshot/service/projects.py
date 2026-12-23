@@ -40,7 +40,7 @@ from stackshot.service import contacts as _contacts
 
 
 log = logging.getLogger(__name__)
-_front_turn.install_door()  # the page and board verbs refuse the front agent a background place while [front] back is set
+_front_turn.install_door()  # the page and board verbs refuse the front agent a background place while the board's `back` field is set
 PASS_NOT_FORM = ("refused: a pass opens only the New session form's calls: `sender` must be the key's label, or start with it and a `-`; "
                  "a caller that is not the form has no use for a pass")
 
