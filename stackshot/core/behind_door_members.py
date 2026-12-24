@@ -25,6 +25,7 @@ RACY_SECONDS = 2.0                           # a members file younger than this 
 # ------------------------------------------------------------------------------------------------ the members
 
 _cache: dict[str, tuple[tuple[int, int, int, int], bool, dict[str, _files.Member]]] = {}
+failed_reads = 0      # how often the members could not be read, so that a caller can tell that "nobody" from one who is not listed
 
 
 def _nothing_at(p: str) -> bool:
@@ -51,6 +52,7 @@ def _read_members(path: str) -> dict[str, _files.Member]:
             sig = (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
         except OSError:
             pass
+    global failed_reads
     have = _cache.get(p)
     if have is not None and st is not None and have[0] == sig and have[1]:
         return have[2]
@@ -63,6 +65,7 @@ def _read_members(path: str) -> dict[str, _files.Member]:
         if _log._SERVING or not _nothing_at(p):      # a reading-only tool on a machine that never held the file has nothing to say; a file that is there and fails says so everywhere
             _log._tell(str(e))
         _cache.pop(p, None)
+        failed_reads += 1
         return {}
     if st is not None:
         _cache[p] = (sig, time.time() - st.st_mtime > RACY_SECONDS, data)
@@ -78,6 +81,22 @@ def people(cfg: dict[str, Any] | None = None) -> tuple[tuple[str, tuple[str, ...
     if not s.members_file or not _door.name_ok(s.board):
         return ()
     return tuple((m, rec.aliases, rec.emails) for m, rec in _read_members(s.members_file).items() if s.board in rec.boards)
+
+
+def records_for_sign_in(cfg: dict[str, Any] | None = None) -> dict[str, _files.Member] | None:
+    """This board's members for the question whether an address may sign in (service/sign_in_check.py): {member: Member}; None when this board does not read its members from a front door.
+    Raises when they cannot be read, where `people` answers nobody: a no from a list nobody read would end sign-ins that are good. The last good copy stands in as everywhere."""
+    s = _door.settings(cfg)
+    if not s.members:
+        return None
+    if not s.members_file or not _door.name_ok(s.board):
+        raise _files.FileError("[behind_frontdoor] names no usable members_file and board_name")
+    p = os.path.expanduser(s.members_file)
+    db = _files.database_members(p)
+    if db is not None and not db[3]:
+        raise _files.FileError("the registry database does not hold the entry fields, so no admin mark can be read")
+    records = _files.member_records(db[0]) if db is not None else _files.read_member_records(p)
+    return {m: rec for m, rec in records.items() if s.board in rec.boards}
 
 
 def members_file_absent(cfg: dict[str, Any] | None = None) -> bool:

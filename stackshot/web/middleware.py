@@ -25,6 +25,7 @@ from stackshot.core import retired_inputs as _retired
 from stackshot.model import model as _model
 from stackshot.github import ghsync as _gh
 from stackshot.service import agent_keys as _agent_keys
+from stackshot.service import member_scope as _scope
 from stackshot.service import member_sources as _member_sources
 from stackshot.model.ids import _item_url, item_head, _norm_id
 from stackshot.service.store import _path
@@ -238,8 +239,11 @@ class _MembersOnly(_MW):
         return await call_next(context)
 
     async def on_call_tool(self, context, call_next):  # type: ignore[override]
-        _oauth._who()
-        return await call_next(context)
+        token = _scope.CALLER.set(_oauth._who())      # refuses someone who is no member; the name is what service/member_scope.py asks about further down
+        try:
+            return await call_next(context)
+        finally:
+            _scope.CALLER.reset(token)
 
     async def on_initialize(self, context, call_next):  # type: ignore[override]
         result = await call_next(context)

@@ -182,6 +182,7 @@ ALLOWED_TODAY = {
     ("stackshot/router/router_live.py", "_front_route", "R2"): (2, "fix pending: the sender is compared case-folded to the target and to the background agent's name", "`anchors.same_session` on both compares"),
     ("stackshot/service/catches.py", "_role_of", "R2"): (1, "fix pending: after the registry-aware `_role_name`, a case-folded name scan of the roles map is the fallback", "the roles map is read by permanent id, so the fallback goes"),
     ("stackshot/service/create.py", "create_item", "R2"): (1, "safe: tests the `agent` argument for the keyword none, not a session", "none needed"),
+    ("stackshot/service/member_scope.py", "restricted", "R1"): (1, "safe: `p.name` is a member's key, not a session's", "none needed"),
     ("stackshot/service/messaging.py", "_reachable", "R1"): (1, "fix pending: scans the heartbeat index rows for a row whose name equals `who`", "`registry.resolve(who)` and a lookup by permanent id"),
     ("stackshot/service/messaging.py", "_idset", "R1"): (1, "fix pending: scans the heartbeat index rows for a row whose name equals `who`", "`registry.names_of(who)` gives the spellings"),
     ("stackshot/service/messaging.py", "_builder_named", "R2"): (1, "fix pending: the builder's name (through `_role_name`) is compared case-folded to the raw sender name", "`anchors.same_session(who, sname)`"),
