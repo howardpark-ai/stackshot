@@ -547,7 +547,7 @@ try:
     for argv in (("--operations",), ("--member",), ("--nope", "x")):
         rc, out, err = cli("mint", "laptop-bo", *argv)
         check(f"mint {' '.join(argv)} is refused and mints nothing", rc == 1 and svc._rights("laptop-bo") == ("", False) and "laptop-bo" not in pathlib.Path(client.CLIENTS).read_text(), (rc, out, err))
-    # a jobs-only token opens the two jobs routes and nothing else, and no later mint widens it
+    # a jobs-only token opens the two jobs routes and the decision-time read and nothing else, and no later mint widens it
     client_api._CLIENTS = client.CLIENTS
     rc, out, err = cli("mint", "box-jobs", "--member", "Ann", "--operations", "--jobs-only")
     made = pathlib.Path(client.TOKENS) / "box-jobs.token"
@@ -555,7 +555,7 @@ try:
     def request(what):
         return types.SimpleNamespace(headers={"authorization": bearer}, path_params={"what": what} if what else {}, query_params={}, scope={})
     check("mint --jobs-only mints a token with its member and mark", rc == 0 and svc._rights("box-jobs") == ("Ann", True), (rc, out, err))
-    for what in ("job", "jobs"):
+    for what in ("job", "jobs", "decision-time"):
         check(f"a jobs-only token opens /client/{what}", client_api._client_machine(bearer, request(what)) == "box-jobs")
     for what in ("message", "whoami", "poll", "job-gap", ""):
         check(f"a jobs-only token opens no other route ({what or 'one with no verb'})", client_api._client_machine(bearer, request(what)) == "")

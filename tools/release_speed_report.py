@@ -50,8 +50,8 @@ is `release_speed:<repo>/<median|flakes>`: the same flags give the same marker, 
 `--dry-run`) prints what would be sent and calls nothing; `--client PROGRAM` names another client program.
 
 After the stages, the report prints the decision-to-live figure per repository (tools/decision_time_report.py, over the server's last 14 days): the item store is on the server's machine, so the
-report reads the server's record (`client.py get decision-time`, with this machine's token, which must be an admin's or an operations token) and computes none of it. A read that fails is a
-`note:` line.
+report reads the server's record (`client.py get decision-time`) and computes none of it. The token must be a site admin's or an operations token: where `~/.config/stackshot/jobs/stackshot.toml`
+exists, the read runs with it (STACKSHOT_CONFIG), so with that folder's jobs-only sign-in, else with this machine's token. A read that fails is a `note:` line.
 
 State file: `${XDG_STATE_HOME:-~/.local/state}/stackshot/release-speed/<repo>.json` (--state-dir replaces the folder), written atomically; it is
 what the next run compares with (the open -> live median and the flake count of the previous run). A previous record that cannot be used is started
@@ -570,8 +570,13 @@ def render(rec: dict, prev: dict | None, days: float | None, notes: list[str]) -
 def decision_time(client: str | None, now: dt.datetime) -> tuple[dict | None, list[str]]:
     """(the server's record, its lines): the decision-to-live figure, per repository. The item store is on the server's machine, so this reads what the server counted (`client.py get
     decision-time`) and computes none of it. A read that fails is one note line; the report stands."""
+    env = dict(os.environ)
+    jobs = os.path.expanduser("~/.config/stackshot/jobs/stackshot.toml")     # the job commands' own sign-in: a machine's token may be no admin's
+    if os.path.isfile(jobs):
+        env.pop("STACKSHOT_CLIENT_PASS", None)
+        env["STACKSHOT_CONFIG"] = jobs
     try:
-        r = subprocess.run(TR.client_command(client) + ["get", "decision-time"], capture_output=True, text=True, timeout=30)
+        r = subprocess.run(TR.client_command(client) + ["get", "decision-time"], capture_output=True, text=True, timeout=30, env=env)
         got = json.loads(r.stdout) if r.returncode == 0 else None
         if not isinstance(got, dict):
             raise ValueError(((r.stdout.strip() or r.stderr.strip()).splitlines() or [f"exit {r.returncode}"])[-1][:200])
