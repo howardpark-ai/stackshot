@@ -21,7 +21,7 @@ _FENCE = re.compile(r"^\s*(```|~~~)")
 
 
 def refs(text: str) -> list[str]:
-    """The items a step line names, as board#N, in order, once each."""
+    """The items a step line names, as <id_prefix()>#N, in order, once each."""
     out: list[str] = []
     for n in _REF.findall(text):
         r = f"{_gh.id_prefix()}#{n}"
@@ -31,7 +31,7 @@ def refs(text: str) -> list[str]:
 
 
 def steps(compiled_truth: str | None) -> list[tuple[str, list[str]]]:
-    """[(the step's text, [board#N, ...])] of every plan section of the page's compiled truth, in page order. No plan: []."""
+    """[(the step's text, [<id_prefix()>#N, ...])] of every plan section of the page's compiled truth, in page order. No plan: []."""
     out: list[tuple[str, list[str]]] = []
     level = 0               # the heading level of the plan section being read; 0 = not in one
     fenced = False

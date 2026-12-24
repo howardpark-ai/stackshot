@@ -38,6 +38,7 @@ Enforced by code today:
 
 - A shared board refuses an anchor on a person's own account, and its anchor hub drops routes of those accounts.
 - A personal board's anchors on those accounts are added only for its owner and the owner's agents.
+- On a shared board, a member who is no admin, and an agent listed as theirs, name only what the board already has: a GitHub repository in the board's config or in an anchor no such member added, a Notion, Slack, Drive or Gmail link only as such an anchor, and a cloud session only one an item holds. The server reads these with its own sign-ins, so a public repository is no exception.
 - A shared board never keeps a twin item; only a personal board does.
 - An agent is listed on one board only, except a personal board's user agent.
 

@@ -270,13 +270,13 @@ recheck its steps — fixture items made by the test, no live store, no network,
     n0 = len(told); closes(4005, reason=f"made {SH(4006)} unnecessary"); c = named_told(n0)
     check("1 named in the reason only", len(c) == 1 and c[0][0] == "g4006", c)
 
-    real_names = _gh.id_names
-    _gh.id_names = lambda: ("board", "orchard")
+    real_names = _gh.text_names      # the words a matcher of stored text reads
+    _gh.text_names = lambda: ("board", "orchard")
     try:
         item(4007, subject="[home] closed names by the other form"); item(4008, needs=[OTHER], mover="home-other", subject="[home] open item four", next="home-other: do it")
         n0 = len(told); closes(4007, outcome_text=f"- Replaces the step in orchard#4008\n- Finished when it ships"); c = named_told(n0)
     finally:
-        _gh.id_names = real_names
+        _gh.text_names = real_names
     check("1 named as <board name>#N", len(c) == 1 and c[0][0] == "g4008" and c[0][1] == OTHER, c)
 
     # ---- 2. batching and the limit

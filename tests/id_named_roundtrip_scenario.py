@@ -222,6 +222,9 @@ WRAPS = {"id_forms", "forms_rx", "index_by_forms", "as_shown"}        # a produc
 KEY_CALLS = {"get", "setdefault", "pop", "add", "discard", "remove", "index", "count", "startswith", "endswith", "escape", "compile", "search", "match", "fullmatch", "findall", "finditer"}
 SKIP_FILES = {"stackshot/version.py"}                                  # its shown() is the version's text, no item id
 ALLOWED = {
+    ("stackshot/model/model_guards.py", "add"): "the ref is written with id_prefix(), the word every lookup's keys carry (id_forms of shown); only repeats are compared",
+    ("stackshot/waits/wait_end.py", "_item_refs"): "the refs are written with id_prefix() and looked up in an index keyed by every form (index_by_forms / by_shown_of)",
+    ("stackshot/waits/wait_loop.py", "waits_on"): "the refs are written with id_prefix() and looked up in an index keyed by every form (by_shown_of)",
     ("stackshot/tools/migrate_model.py", "main"): "one run's own maps: every key and every lookup is made by the same shown() in the same run",
     ("stackshot/tools/migrate_model.py", "<lambda>"): "the same run's sets, as main",
     ("stackshot/web/render.py", "shown"): "the board's display cut of the board word (#7): text, no lookup",
@@ -341,10 +344,10 @@ CENSUS = {
         ("tools/refusal_report.py", "_item_key"), ("waits/reports.py", "_IDS"), ("waits/wait_end.py", "_ITEM_WORD"), ("web/plan_steps.py", "_REF"), ("web/middleware.py", "_ID_LIKE"), ("web/middleware.py", "_LINK_RX"),
         ("web/middleware.py", "_unlink_ids"), ("web/render.py", "_BOARD_MENTION"), ("web/tools/get.py", "_BOARD_REF_RX"), ("web/ui/render_parts.py", "_BOARD_MENTION"))},
     **{("stackshot/" + f, o): NORM for f, o in (
-        ("fleet/client.py", "_select_board"), ("model/ids.py", "_item_gid"), ("model/ids.py", "_norm_id"), ("model/model_guards.py", "add"), ("projects/pages.py", "_other_item_facts"), ("projects/pages.py", "tid_of"),
-        ("router/router_live.py", "_item_refs_loose"), ("router/router_live.py", "_item_refs_plain"), ("service/agent_names.py", "_item_refs"), ("service/asks.py", "_ask_lookup"),
-        ("health/parked.py", "_TOKEN"), ("service/update_waits.py", "_wait_refs"), ("waits/wait_end.py", "_item_refs"),
-        ("waits/wait_loop.py", "waits_on"), ("web/client_answer.py", "_answered"), ("web/client_item.py", "payload"), ("web/tools/get.py", "_next_names_lines"))},
+        ("fleet/client.py", "_select_board"), ("model/ids.py", "_item_gid"), ("model/ids.py", "_norm_id"), ("projects/pages.py", "_other_item_facts"), ("projects/pages.py", "tid_of"),
+        ("service/agent_names.py", "_item_refs"), ("service/asks.py", "_ask_lookup"),
+        ("health/parked.py", "_TOKEN"), ("service/update_waits.py", "_wait_refs"),
+        ("web/client_answer.py", "_answered"), ("web/client_item.py", "payload"), ("web/tools/get.py", "_next_names_lines"))},
     **{("stackshot/" + f, o): GRAMMAR for f, o in (
         ("model/field_gates.py", "_NOT_WORDS"), ("model/migration.py", "resolve"), ("model/rebullet.py", "_ID_RX"), ("router/router.py", "_FINDING"), ("router/router.py", "_TOKEN"), ("service/request_item.py", "_LEAD_ID"))},
     ("stackshot/projects/pages.py", "_ITEM_TOKEN_TMP"): TMP,
