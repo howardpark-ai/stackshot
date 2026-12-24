@@ -191,6 +191,7 @@ class _Draw:
         self.since = 0.0                              # when it took the running place
         self.go = threading.Event()                   # set when it takes that place
         self.done: Future = Future()
+        self.hung = False                             # given up as hung: a read waiting on it leaves it
 
 
 _draws: dict[tuple[str, str, int, bool], list[_Draw]] = {}      # the same key -> the draw under way and at most one queued behind it, which takes every reader the first began too early for
@@ -214,6 +215,7 @@ def _left(key: tuple[str, str, int, bool]) -> float:
     with _lock:
         q = _draws.get(key)
         if q and time.monotonic() - q[0].since >= HUNG_SECONDS:
+            q[0].hung = True
             _leave(q)
         return max(0.0, q[0].since + HUNG_SECONDS - time.monotonic()) if q else 0.0
 
@@ -299,9 +301,10 @@ def read(viewer: str, page: int = 1, closed_rows: bool = True) -> dict[str, Any]
                 pass
             break
         while not d.done.done():
-            wait([d.done], timeout=_left(key))
-            if d not in _draws.get(key, ()):      # given up as hung, or over
+            left = _left(key)
+            if d.hung:      # given up, by this read's _left or another's: the seconds left are the next draw's
                 break
+            wait([d.done], timeout=left)
         if d.done.done():
             return d.done.result()
     with _lock:
