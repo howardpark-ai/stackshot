@@ -1,11 +1,11 @@
 """Scenario test for `POST /client/may-sign-in` (service/sign_in_check.py; docs/client-contract.md, *May this address sign in?*) - made-up data, a temp folder, the route through Starlette's test
 client, no live store, no network.
 
-Covers: a yes for the member marked admin and for no other; an unknown address; an unmarked list and an unreadable one; the machine token, a session's `sala` key and a sender the key is not;
+Covers: a yes for the member marked admin and for no other; an unknown address; an unmarked list; records that cannot be read (503) and the last good copy; the machine token, a session's `sala` key and a sender the key is not;
 bad bodies; the mark in `[[members]]`; the log line of every question; no line anywhere holding an address.
 
     tests/run-suite sign_in  -> exit 0 / 1"""
-import contextlib, hashlib, io, json, logging, os, pathlib, re, secrets, sys, time
+import contextlib, hashlib, io, json, logging, os, pathlib, re, secrets, sys, time, types
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _form_pass
@@ -23,7 +23,9 @@ for d in ("store/a", "fleet", "state/anchors", "brain/projects", "secrets", "tou
     (T / d).mkdir(parents=True)
 
 from starlette.testclient import TestClient
-from stackshot.core import config as cfg
+from stackshot.core import config as cfg, frontdoor_files as files, members, registry_snapshot as snapshot
+from stackshot.registry import reader
+from stackshot.service import caller_pass
 from stackshot.web import server, wiring  # noqa: F401  (installs the hooks)
 
 fails, ran = [], []
@@ -120,8 +122,58 @@ check("a body that is no object is 400 and logged", status == 400 and len(lines(
 listed()
 answered("an unmarked list answers no to its first member", ask(ADA), False, "no_owner_list", "member-a")
 answered("an unmarked list answers no to an unknown address", ask(CY), False, "no_owner_list", None)
+LIST.write_text("{}", encoding="utf-8")
+answered("an empty list that reads marks nobody", ask(BEA), False, "no_owner_list", None)
+
+
+def unavailable(label):
+    n = len(lines())
+    got = ask(BEA)
+    check(label, got[0] == 503 and got[1].get("code") == "unavailable" and "allowed" not in got[1], got)
+    line = lines()[-1]
+    check(f"{label}: logged", len(lines()) == n + 1 and (line["reason"], line["outcome"], line["detail"]["answer"]) == ("unavailable", "error", "none"), line)
+
+
+LIST.unlink(); unavailable("a missing list is no answer")
+listed(raw="{not json"); unavailable("a list that is not JSON is no answer")
+listed(raw='{"member-b": {"boards": ["alp'); unavailable("a half-written list is no answer")
+LIST.write_bytes(b'{"member-b": {"display_name": "\xed\x95'); unavailable("a list cut inside a character is no answer")
+listed("member-b")
+cfg.CFG["behind_frontdoor"]["board_name"] = ""
+unavailable("a board with no name reads no list, so there is no answer")
+cfg.CFG["behind_frontdoor"]["board_name"] = "alpha"
+real = members.sign_in_list
+members.sign_in_list = lambda: (_ for _ in ()).throw(RuntimeError(BEA))
+unavailable("any error while reading is no answer")
+members.sign_in_list = real
+
+real_read = reader.read
+reader.read = lambda: types.SimpleNamespace(state="down", quiet=False)
+unavailable("a registry database that is down with no copy is no answer")
+reader.read = lambda: types.SimpleNamespace(state="database", extras=None, members=[("member-b", ["alpha"])])
+unavailable("a database that holds no entry fields is no answer")
+reader.read = real_read
+
+snapshot.serving()
+answered("a good read, kept as the last good copy", ask(BEA), True, "admin", "member-b")
 listed(raw="{not json")
-answered("a list that cannot be read answers no", ask(BEA), False, "no_owner_list", None)
+answered("the last good copy answers while the source is down", ask(BEA), True, "admin", "member-b")
+real_now = snapshot._now
+snapshot._now = lambda: real_now() + snapshot.DEFAULT_MAX_AGE + 60
+unavailable("a copy past its age is no answer")
+snapshot._now = real_now
+cfg.CFG["registry_snapshot"] = {"max_age_seconds": 0}
+unavailable("copies turned off: no answer")
+del cfg.CFG["registry_snapshot"]
+
+notes = []
+files.member_records([(ADA, {"boards": ["alpha"], "emails": [BEA, "x", ""], "aliases": [""], "display_name": CY}), (ADA.upper(), []),
+                      (CY, {"boards": ["alpha"], "emails": [BEA]}), ("m\u00e9@example.org", [])], notes)
+check("warnings about a list keyed by addresses print none", len(notes) >= 6 and not any("@example" in n.lower() for n in notes), notes)
+
+ask_line = caller_pass._ask_line("0123456789abcdef", "sala-web")
+check("the approval question says what the web server's key may ask", "may sign in" in ask_line and "member names" in ask_line and len(ask_line) <= caller_pass.ASK_MAX, ask_line)
+check("another key's question does not", "may sign in" not in caller_pass._ask_line("0123456789abcdef", "sala"))
 
 LIST.write_text(json.dumps({BEA: {"boards": ["alpha"], "emails": [BEA], "admin": True}}), encoding="utf-8")
 answered("a member known only by an address is not named", ask(BEA), True, "admin", None)

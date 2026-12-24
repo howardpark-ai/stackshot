@@ -183,11 +183,14 @@ def admins() -> list[Person]:
     return [p for p in people if p.admin] or people[:1]
 
 
-def marked_admins() -> frozenset[str]:
-    """The names of the members explicitly marked admin, with no first-member fallback (`admins` has one): a front door's list marks them on their entries, any other board in `[[members]]`."""
+def sign_in_list() -> list[tuple[str | None, tuple[str, ...], bool]]:
+    """(name, sign-in addresses, explicitly marked admin) for each member, for the question whether an address may sign in: the name is None for a member known only by an address, and the mark has no
+    first-member fallback (`admins` has one). A front door's list marks a member on the entry, any other board in `[[members]]`. Raises when a front door's list cannot be read."""
     from stackshot.core import behind_door_members as _door
-    door = _door.marked_admins()
-    return door if door is not None else frozenset(p.name for p in members() if p.admin)
+    door = _door.records_for_sign_in()
+    if door is None:
+        return [(None if "@" in p.name else p.name, p.emails, p.admin) for p in members()]
+    return [(rec.display_name or None if "@" in key else " ".join(key.split()), rec.emails, rec.admin) for key, rec in door.items()]
 
 
 def is_admin_email(address: Any) -> bool:

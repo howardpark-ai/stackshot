@@ -1,7 +1,7 @@
 """sign_in_check.py: whether an email address may sign in to the fleet tool's web server, which keeps no list of its own and asks here (docs/client-contract.md, *May this address sign in?*).
 
 `POST /client/may-sign-in` `{sender, address, door}` with a pass of the key approved under `sala-web` -> `{allowed, reason, member, expires_at}`. A yes is only for a member explicitly marked admin
-(`members.marked_admins`). No line written here holds the address, the body or the sender: they are what a caller typed."""
+(`members.sign_in_list`). Member records that cannot be read are no answer (503), never a no. No line written here holds the address, the body or the sender: they are what a caller typed."""
 from __future__ import annotations
 
 import datetime as dt
@@ -9,13 +9,12 @@ import time
 from typing import Any
 
 from stackshot.core import access_log as _access
-from stackshot.core import behind_door_members as _door
 from stackshot.core import members as _members
 from stackshot.fleet import caller_keys as _keys
 from stackshot.service import caller_pass as _caller_pass
 
 VERB = "may-sign-in"
-CALLER = "sala-web"         # the sender of the web server's key, exactly: a session's `sala` key covers this name on other calls and may not ask this
+CALLER = _caller_pass.SIGN_IN_SENDER         # the sender of the web server's key, exactly: a session's `sala` key covers this name on other calls and may not ask this
 TTL = 600                   # seconds a yes or a no is good for
 DOORS = ("relay", "app", "tailnet")
 KST = dt.timezone(dt.timedelta(hours=9), "KST")
@@ -26,8 +25,8 @@ def _web_key(machine: str) -> bool:
     return bool(entry) and entry.get("sender") == CALLER
 
 
-def _log(door: Any, reason: str, answer: str, member: str | None = None) -> None:
-    _access.event("may_sign_in", "refused" if answer == "none" else "ok", actor=member or "unknown", reason=reason,
+def _log(door: Any, reason: str, answer: str, member: str | None = None, outcome: str = "") -> None:
+    _access.event("may_sign_in", outcome or ("refused" if answer == "none" else "ok"), actor=member or "unknown", reason=reason,
                   detail={"door": door if door in DOORS else "invalid", "answer": answer, "at": dt.datetime.now(KST).strftime("%Y-%m-%d %H:%M:%S KST")})
 
 
@@ -41,24 +40,17 @@ def _refuse(status: int, code: str, error: str, door: Any) -> tuple[int, dict[st
     return status, {"error": error, "code": code}
 
 
-def _shown(person: _members.Person) -> str | None:
-    """The member's name, or None for a member known only by an address."""
-    if "@" not in person.name:
-        return person.name
-    return next((shown for shown in map(_door.display_name_of, person.emails) if shown), None)
-
-
 def _decide(address: str) -> tuple[str, str | None]:
     """(the reason, the member's name or None) for an address. Raises when the records cannot be read."""
-    admins = _members.marked_admins()
+    people = _members.sign_in_list()
     wanted = address.strip().lower()
-    person = next((p for p in _members.members() if wanted in (e.lower() for e in p.emails)), None) if wanted.isascii() else None      # a look-alike letter that lowers to ASCII is nobody's
-    member = _shown(person) if person else None
-    if not admins:
+    found = next((p for p in people if wanted in (e.lower() for e in p[1])), None) if wanted.isascii() else None      # a look-alike letter that lowers to ASCII is nobody's
+    member = found[0] if found else None
+    if not any(admin for _name, _emails, admin in people):
         return "no_owner_list", member
-    if person is None:
+    if found is None:
         return "unknown_address", None
-    return ("admin" if person.name in admins else "not_admin"), member
+    return ("admin" if found[2] else "not_admin"), member
 
 
 def check(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -74,8 +66,9 @@ def check(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         return _refuse(400, "door", "door = " + " | ".join(DOORS), door)
     try:
         reason, member = _decide(address)
-    except Exception:  # noqa: BLE001  — records that cannot be read mark nobody; the error's text may name an address, so it is not logged
-        reason, member = "no_owner_list", None
+    except Exception:  # noqa: BLE001  — whatever stopped the read, there is no answer; the error's text may name an address, so it is not logged
+        _log(door, "unavailable", "none", outcome="error")
+        return 503, {"error": "the member records cannot be read, so there is no answer; ask again", "code": "unavailable"}
     expires = int(time.time()) + TTL
     allowed = reason == "admin"
     _log(door, reason, "yes" if allowed else "no", member)
