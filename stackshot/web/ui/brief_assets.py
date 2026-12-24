@@ -471,12 +471,18 @@ setTimeout(function(){if(SENDING[k]!==s)return;delete SENDING[k];lockAll();failu
 // a row's send is over (ui/render.py _ANSWER_JS says so before it opens the reply's page, on a refusal and when no reply came): it is no longer in flight. A reply ends its stored marker too; with no reply the marker stays, so the page opened again within minutes still says to check the item
 document.addEventListener('stackshot:replied',function(e){var f=e.target,k=f&&f.closest?keyOf(f.closest('li.irow.hrow')):'';if(!k)return;
 if(SENDING[k]&&SENDING[k].row)delete SENDING[k];if(D[k]&&!(e.detail&&e.detail.lost))delete D[k].s;save();if(!(e.detail&&e.detail.ok))lockAll()});
-// the panel opens from a row's title link alone: a click on the title (not one with a modifier key, which keeps the link's own new tab) opens it; a click anywhere else on the row does nothing of its own
+// the panel opens from a row's title link alone: a click on the title (not one with a modifier key, which keeps the link's own new tab) opens it; a click anywhere else on the row does nothing of its own.
+// Listened in the capture phase: a shell that hosts the page takes every plain click on a link without a target (another board's title) to the item's page, unless the click was already taken here
 document.addEventListener('click',function(e){if(e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;var a=e.target.closest&&e.target.closest('a.ir-link'),li=a&&a.closest(ROW);
-var k=li&&keyOf(li);if(!k)return;e.preventDefault();open(k,cur?'step':'click')});
+var k=li&&keyOf(li);if(!k)return;e.preventDefault();open(k,cur?'step':'click')},true);
 P.addEventListener('click',function(e){var b=e.target.closest('[data-bact]');if(b){var a=b.getAttribute('data-bact');if(a==='prev')step(-1);else if(a==='next')step(1);else if(a==='close')close();else if(a==='top')$('.bbody',V).scrollTop=0;
 else if(a==='full'&&ownb()&&history.state&&history.state.brief&&!(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)){e.preventDefault();location.replace(b.getAttribute('href'))}return}
-if(e.target.closest('.bnext'))nextOpen()});
+if(e.target.closest('.bnext')){nextOpen();return}
+// a plain click on a link in the item's text to another item (its whole address, on this host) opens that item here
+var l=!(e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)&&e.target.closest('a[href]');
+if(!l||!V.contains(l)||l.target||l.hasAttribute('download')||l.origin!==location.origin||l.search||l.hash)return;
+var to=keyAt('',l.pathname);if(ownb()&&to.indexOf(ownb()+'/')===0)to=to.slice(ownb().length+1);
+if(to&&cur&&to!==cur.k){e.preventDefault();open(to,'step')}});
 scrim.addEventListener('click',close);
 // the panel's own Back to top floats at the foot of the item's text, above an answer bar stuck there; with no item drawn, or no room above the bar, it is put away
 var T=$('#brief-totop');

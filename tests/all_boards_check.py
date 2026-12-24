@@ -19,6 +19,8 @@ and the answer's post, from a loopback server of its own, which records every ad
   - the Closed review (`/closed`, all boards, a subset, one board): a title of a New or a Last 14 days row, this board's and another's, opens the side panel on that page (the path stays `/closed`, the selection in the query stays, the chips
     and the lists never change, Back and Escape close it there), and a Control-click keeps the link's own way;
   - every list page opens an item in place (`/`, `/closed` and a search of the board, all boards and one): a tap on a row's title opens the side panel with the item and leaves the path, the rest of the query, the chips (the marked one) and the left view as they were;
+  - a shell that hosts the page (SHELL: it takes a plain click on an item link without a target, as the hosting app does) never takes a row's title or a link in the panel's text to another item: both open in the
+    panel, on that item's board; a Control- or Shift-click stays the browser's;
   - the light and dark grounds differ, and there is no script error.
 
     tests/run-suite all_boards_check     -> exit 0 / 1
@@ -168,7 +170,9 @@ class H1(http.server.BaseHTTPRequestHandler):
             sent = '<div class="bsent" data-ok="1"><p class="isent ok">Sent</p></div>' if "sent=" in self.path else ""
             asks = '<form class="ianswer" method="post" action="/items/%s/answer"></form>' % m.group(2) if sent and b == "barn" else ""
             return self._send(200, f'<article class="bitem" data-fp="{b}-{m.group(2)}"><div class="bbody">{sent}<h1 id="brief-title">{b} item {m.group(2)}</h1>'
-                                   f'<a class="inlink" href="/items/{m.group(2)}/files">files</a><form class="plain" method="post" action="/items/{m.group(2)}/answer"></form>{asks}</div></article>', "text/html; charset=utf-8")
+                                   f'<a class="inlink" href="/items/{m.group(2)}/files">files</a>'
+                                   + ("" if m.group(2) in ("a900", "a901") else f'<a class="rel" href="/items/a900">related</a><a class="abs" href="{URL}{"barn/" if b == "barn" else ""}items/a901">related</a>')
+                                   + f'<form class="plain" method="post" action="/items/{m.group(2)}/answer"></form>{asks}</div></article>', "text/html; charset=utf-8")
         if self.path == "/?board=main":
             return self._send(200, page_one, "text/html; charset=utf-8")
         if path == "/search":      # a search of this board (the shell names it: `?board=main`)
@@ -227,6 +231,9 @@ PAIR = r"""() => { const o = {}, s = {}; let side_n = 0, tabbed = 0, marked = 0;
 # the panel's key matcher on made-up rows: the other board's good row, a link that names another board, a longer path, an own row
 KEYS = r"""() => { const t = (bd, href) => { const li = document.createElement('li'); li.className = 'irow hrow'; if (bd) li.setAttribute('data-bd', bd); li.innerHTML = '<a class="ir-link" href="' + href + '">x</a>'; document.body.appendChild(li); const r = window.ssBrief.takes(li.firstChild); li.remove(); return r; };
   return [t('barn', '/barn/items/a1'), t('barn', '/other/items/a1'), t('', '/x/y/items/a1'), t('', '/items/a1'), t('barn', '/?board=barn&item=barn/a1'), t('barn', '/?board=other&item=other/a1'), t('', '/?board=main&item=a1'), t('', '/?board=main&item=x/y/a1'), t('barn', '/?item=barn/a1'), t('barn', '/?item=other/a1'), t('', '/?item=a1'), t('', '/?item=x/y/a1'), t('', '/?item=barn/a1'), t('', '/?item=main/a1'), t('', '/?item=main/x/a1'), t('', '/main/items/a1'), t('', '/barn/items/a1')]; }"""
+# the hosting app's click rule, registered before the page's own scripts: a plain click on an item link without a target goes to the item's page (recorded here), unless the click was already taken
+SHELL = r"""window.__shell = []; document.addEventListener('click', e => { if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; const a = e.target.closest && e.target.closest('a[href]');
+  if (!a || (a.target && a.target !== '_self') || a.hasAttribute('download') || a.origin !== location.origin || !a.pathname.includes('/items/')) return; e.preventDefault(); window.__shell.push(a.pathname) })"""
 OFF = r"""() => [...document.querySelectorAll('section.bsec.off')].map(s => ({id: s.id, count: s.querySelectorAll('.count').length, rows: s.querySelectorAll('li').length, why: (s.querySelector('p.why') || {}).textContent || ''}))"""
 grounds = {}
 
@@ -238,7 +245,7 @@ with sync_playwright() as p:
     for scheme in ("light", "dark"):
         for width, phone in ((390, True), (1280, False)):
             tag = f"{width} px, {scheme}"
-            ctx = br.new_context(viewport={"width": width, "height": 800}, color_scheme=scheme, **({"has_touch": True, "is_mobile": True} if phone else {})); pg = ctx.new_page(); errs = []; pg.add_init_script(PAD_INIT)
+            ctx = br.new_context(viewport={"width": width, "height": 800}, color_scheme=scheme, **({"has_touch": True, "is_mobile": True} if phone else {})); pg = ctx.new_page(); errs = []; pg.add_init_script(PAD_INIT); pg.add_init_script(SHELL)
             pg.on("pageerror", lambda e, errs=errs: errs.append(str(e))); ASKED.clear(); pg.goto(URL); pg.wait_for_timeout(500)
             g = pg.evaluate(GEOM)
             check(f"{tag}: the page does not scroll sideways", g["sw"] <= g["vw"] + 0.5, (g["sw"], g["vw"]))
@@ -415,6 +422,21 @@ with sync_playwright() as p:
                     st = shot()
                     check(f"{tag}: Back closes the panel on {want!r} and leaves the page at /", not st["shown"] and st["path"] == "/" and "item=" not in st["search"], st)
                     ASKED.clear()
+                for row, base in (("main", ""), ("barn", "/barn")):
+                    title = pg.locator(f'a.ir-link[href="/{row}/items/{n}"]').first
+                    for cls, to in (("rel", "a900"), ("abs", "a901")):
+                        title.scroll_into_view_if_needed(); title.click(force=True); pg.wait_for_timeout(500); ASKED.clear()
+                        pg.click(f"#brief-main a.{cls}"); pg.wait_for_timeout(500)
+                        st = shot(); got = (st, asked_brief(), pg.evaluate("() => window.__shell"), len(ctx.pages))
+                        check(f"{tag}: a click on the {cls} link to another item inside {row}'s brief opens that board's item in the panel", st["shown"] and st["path"] == "/" and st["title"] == f"{row} item {to}" and got[1] == [f"{base}/items/{to}/brief"] and got[2] == [] and got[3] == 1, got)
+                        pg.go_back(); pg.wait_for_timeout(400)
+                for key in ("Control", "Shift"):
+                    title = pg.locator(f'a.ir-link[href="/barn/items/{n}"]').first
+                    title.scroll_into_view_if_needed(); title.click(force=True, modifiers=[key]); pg.wait_for_timeout(500)
+                    check(f"{tag}: a {key}-click on another board's title leaves the panel shut and the page at /", not shot()["shown"] and shot()["path"] == "/", shot())
+                    for extra in ctx.pages[1:]: extra.close()
+                check(f"{tag}: the shell took no click", pg.evaluate("() => window.__shell") == [], pg.evaluate("() => window.__shell"))
+                ASKED.clear()
                 pg.locator(f'a.ir-link[href="/barn/items/{n}"]').first.click(force=True); pg.wait_for_timeout(400)
                 check(f"{tag}: the address of the open item names its board (?item=barn/{n}), so a reload or a sent link opens that board's item", pg.evaluate("() => new URLSearchParams(location.search).get('item')") == f"barn/{n}", pg.url)
                 pg.keyboard.press("Escape"); pg.wait_for_timeout(300)

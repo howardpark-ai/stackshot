@@ -12,7 +12,7 @@ from mcp_types import Icon as _Icon
 from starlette.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 
 from stackshot import version as _version
-from stackshot.core import android_link as _android, config as _cfg, instance as _inst, members as _members, readonly as _ro, store as _store
+from stackshot.core import android_link as _android, config as _cfg, instance as _inst, invites as _invites, members as _members, readonly as _ro, store as _store
 from stackshot.core import timing as _timing
 from stackshot.core.instance import NAME
 from stackshot.github import ghsync as _gh
@@ -40,7 +40,7 @@ from stackshot.web.tools import rules as _tool_rules
 from stackshot.web.tools import invite as _tool_invite
 from stackshot.web.tools import autonomy as _tool_autonomy
 from stackshot.web import canvas_guard as _canvas_guard, door_guard as _door_guard, frame_guard as _frame_guard, refusal_drain as _refusal_drain, requestlog as _requestlog, stopping as _stopping
-from stackshot.web.middleware import _AgentKeys, _ArgShape, _Fingerprint, _LinkIds, _MembersOnly, _ReadOnly, _RefusalLog, _RetiredInputs
+from stackshot.web.middleware import _AgentKeys, _ArgShape, _Fingerprint, _LinkIds, _MemberSources, _MembersOnly, _ReadOnly, _RefusalLog, _RetiredInputs
 from stackshot.web.routes import client_api as _routes_client_api
 from stackshot.web.routes import answers as _routes_answers
 from stackshot.web.routes import memo_files as _routes_memo_files
@@ -325,7 +325,8 @@ class BoardAddress:
         return "%2f" in low or "%5c" in low or "%2e" in low or "%00" in low
 
     def _address(self, scope: dict[str, Any]) -> tuple[str, str]:
-        """("root", "") for a request this wrapper leaves alone, ("own", the path the routes see) for this board's address, ("alias", the path after it) for one of the board's aliases, ("none", "") for any other board's."""
+        """("root", "") for a request this wrapper leaves alone, ("own", the path the routes see) for this board's address, ("alias", the path after it) for one of the board's aliases, ("none", "") for any other board's.
+        ("join", "/join") is this board's setup page, `/<name>/join`, open to anyone on a board that can invite ([invites]): the address an invite's link names."""
         path = str(scope.get("path") or "/")
         raw = bytes(scope.get("raw_path") or b"").split(b"?", 1)[0].decode("latin-1")
         if path == "/" or not path.startswith("/"):
@@ -341,6 +342,8 @@ class BoardAddress:
         if not own or self._tricked(path, raw):
             return "none", ""
         rest = path[len(first) + 1:] or "/"
+        if rest == "/join" and first == self.prefix[1:] and _invites.settings().on:
+            return "join", rest
         return ("none", "") if rest.split("/")[1] in _MACHINE_PATHS else ("alias" if alias else "own", rest)
 
     @staticmethod
@@ -417,6 +420,9 @@ class BoardAddress:
             await self.app(scope, receive, send)
             return
         where, rest = self._address(scope)
+        if where == "join":      # ahead of the sign-in and member check: the reader is not signed in yet
+            await self.app({**scope, "path": rest, "raw_path": rest.encode("utf-8")}, receive, send)
+            return
         if where != "none" and scope.get("method") in ("GET", "HEAD"):      # the sala app's session (web/app_root_session.py), asked ahead of every check below that sends a browser to the sign-in
             from starlette.requests import Request
             seen = Request(scope)
@@ -568,6 +574,7 @@ def build(
     mcp.add_middleware(_RetiredInputs())
     mcp.add_middleware(_ArgShape(mcp))
     mcp.add_middleware(_AgentKeys())    # the shadow check of the board-boundary write rule: off by default (service/agent_keys.py)
+    mcp.add_middleware(_MemberSources())      # innermost: what a member who is no admin may name on a shared board (service/member_sources.py)
     _routes_sessions_proxy.install_framed_open(mcp)      # an item, canvas, Closed or Projects opened as a whole page goes to the manager's frame (chat_at_root)
     install_board_address(mcp)      # [web] path_prefix: the board's pages at /<name>/..., and the one answer for any other board's address (BoardAddress). Innermost, so the guards outside it treat its answers as a route's
     _door_guard.install(mcp)      # a board behind a front door checks the signed identity of a call to /mcp (web/door_guard.py); with no [behind_frontdoor] identity_secret_file it touches nothing. Before the request log's wrapper, so the log is the outermost and sees a refusal too

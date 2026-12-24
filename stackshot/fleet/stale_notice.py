@@ -61,10 +61,10 @@ def classify(text: Any) -> tuple[str, list[str]]:
 
 
 def _item_rx() -> "re.Pattern[str]":
-    """_ITEM for this board's id words (ghsync.id_word, read at each call); the board word alone when ghsync cannot be read."""
+    """_ITEM for this board's id words (ghsync.text_word, read at each call); the board word alone when ghsync cannot be read."""
     try:
         from stackshot.github import ghsync as _gh
-        w = _gh.id_word()
+        w = _gh.text_word()
     except Exception:  # noqa: BLE001
         w = "board"
     return re.compile(_ITEM.replace("<B>", w))

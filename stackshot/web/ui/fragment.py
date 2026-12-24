@@ -185,6 +185,11 @@ INLINE_SAFE: tuple[tuple[str, str], ...] = (      # the one inline handler (the 
 _READ = re.compile(r"(?<![\w.$])location\.(pathname|search|hash|href)\b(?!\s*=[^=])")      # the page's own address, read: the one the fragment was drawn for, not the shell's
 
 
+def bare_top(markup: str) -> str:
+    """`markup` with its header's site title taken out; `bare` hides the row the title leaves while the updated time is fresh (render_brief.py)."""
+    return _SITE.sub("", markup.replace('<header class="top">', '<header class="top bare">', 1), count=1)
+
+
 def shell_safe(s: str) -> str:
     """The text of a page script with each SHELL_SAFE text replaced and every read of the page's own address (`location.pathname`, `.search`, `.hash`, `.href`) taken from `SSI_loc()`."""
     for old, new in SHELL_SAFE:
@@ -211,8 +216,8 @@ def to_fragment(page: str, lang: str | None = None, url: str | None = None) -> s
     tail = re.sub(r"</body>\s*</html>\s*$", "", tail.rstrip())
     from stackshot.web.ui import render_js as _js
     body = _PANEL_OPEN.sub("", body, count=1)
-    if url and _BOARD_VIEW.fullmatch(url.split("?", 1)[0]):      # the board view: `bare` hides the row the title leaves while the updated time is fresh (render_brief.py)
-        body = _SITE.sub("", body.replace('<header class="top">', '<header class="top bare">', 1), count=1)
+    if url and _BOARD_VIEW.fullmatch(url.split("?", 1)[0]):      # the board view
+        body = bare_top(body)
     words = []
     lg = lang if isinstance(lang, str) and lang != _i18n.DEFAULT else None
     if lg:

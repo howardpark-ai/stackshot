@@ -1162,7 +1162,7 @@ it cannot it asks the mover a specific question; a wait for an event no type rep
     for pth in (T / "store/g").glob("*.json"): pth.unlink()
     from stackshot.core import board_names as _bn
     SALA, ENG = "team-back", "team-front"
-    R_OPEN = {"board#" "1159": "g1159", "board#" "1166": "g1166", "board#" "1161": "g1161"}
+    R_OPEN = {"north#1159": "g1159", "north#1166": "g1166", "north#1161": "g1161", "board#" "1166": "g1166"}      # as the reader writes a ref: the board's own name (below), "board" on a board with none (the shape check of 8701)
     for n_ in (1159, 1161, 1166): item(n_, f"{SALA}: open work", mover=SALA)
     own_name_was = _bn._own_name
     _bn._own_name = lambda: "north"        # the board the texts come from names its items "north#N"; the scratch board has no name of its own
