@@ -6,6 +6,7 @@ page as before. The board root and an item page are drawn by the real app (a mad
   - without the header the page is the full page (html, body, the panel, the panel button, and no Sessions icon, for the owner either) and carries the same Vary;
   - a signed-out request with the header gets a bare 401: no body, no redirect;
   - a fragment dropped into a host element of a scratch page renders (the page's own header and main) and its scripts run, raising no script error;
+  - a host's own elements that share an id with the fragment's (decoys before the mount point) are neither read nor written, and each kind's own action acts on the fragment's elements;
   - the pages proved here are the pages of the registry the route list is drawn from (ui/fragment.py PAGES; tests/fragment_routes_scenario.py proves the list itself);
   - the Open items page (`/open`, four tabs, one per state) is swapped in like the others; opened as a page at 1280, 800 and 390 px its four tabs render inside the screen, the tab asked is marked, and a tap on another tab changes the address and the rows;
   - the item's page and its brief page pin one line under the header (the id with its board name as a link to the item, the subject cut with an ellipsis, whole in a click tip), in view while the page scrolls, at 1280 and 390 px, light and dark;
@@ -49,6 +50,8 @@ now = time.time(); H = 3600
     "confirmed": now - 3 * H, "metadata": {"project": "projects/alpha", "mover": "alpha-build", "next": "alpha-build: build it"}}))
 (T / "store/a/2.json").write_text(json.dumps({"id": "2", "subject": "[work] the question for ada", "description": "- A fixture item.", "status": "open", "updated": now - 3 * H, "state_updated": now - 3 * H,
     "confirmed": now - 3 * H, "metadata": {"project": "projects/alpha", "needs": ["decision"], "ask": "Decide: ship it? · Recommend: yes · Stakes: low · By: Fri", "next": "ada: decide"}}))
+(T / "store/a/3.json").write_text(json.dumps({"id": "3", "subject": "[work] the closed job", "description": "- A fixture item.", "status": "completed", "updated": now - H, "state_updated": now - H,
+    "confirmed": now - H, "metadata": {"project": "projects/alpha", "outcome": "done"}}))      # an outcome, else the Closed page's New section draws no row
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "status": "active"}}}))
 (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
 git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
@@ -80,6 +83,8 @@ _signin._auth_mode = lambda: "google"
 _audit.status = lambda *a, **k: {"enabled": True, "running": False, "last": None}
 _ov.card = lambda *a, **k: {"groups": [], "note": ""}
 _runners.enabled = lambda: False
+from stackshot.service import landed as _landed
+check("the fixture has one closed item on the Closed page", _landed.record("a3", now - H, "done"))
 
 HDR = {"X-Sala-Shell": "1"}
 BOARD_VIEW = ("home", "item")      # the views a shell draws as its board view
@@ -116,9 +121,11 @@ with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=F
         check(f"{key}: the fragment holds the page's main, its marker, its styles and its init entry", all(x in frag.text for x in ('<main', 'data-ss-fragment="1"', "<style data-ss-style>", "window.SSI_init", 'data-ss-part')), frag.text[:300])
         check(f"{key}: the fragment is no longer than the full page", len(frag.text) < len(full.text), (len(frag.text), len(full.text)))
         boot = (re.search(r"<script data-ss-boot>(.*?)</script>", frag.text, flags=re.S) or [0, ""])[1]
-        check(f"{key}: the served boot is version 2 and its guard replaces an older one (compares with >=, never === 1)", "init.v=2;" in boot and bool(re.search(r"\.v>=2\)return", boot)) and "===1" not in boot, boot[:200])
+        check(f"{key}: the served boot is version 3 and its guard replaces an older one (compares with >=, never === 1)", "init.v=3;" in boot and bool(re.search(r"\.v>=3\)return", boot)) and "===1" not in boot, boot[:200])
         body = re.sub(r"<script data-ss-boot>.*?</script>", "", frag.text, flags=re.S)       # the init entry's own helpers read the document's address; every other script must not
         check(f"{key}: the fragment names the address it was drawn for (data-url)", f'data-url="{html.escape(path, quote=True)}"' in frag.text, frag.text[:300])
+        loose = re.findall(r"""(?<![\w.$])document\.(?:getElementById\(|querySelector(?:All)?\(['"][^'"]*#)[^)]{0,30}""", body)
+        check(f"{key}: no script of the fragment looks an id up in the whole document ({loose[:3]})", not loose, loose)
         left = NAV.findall(body.replace(DRIVE, ""))
         check(f"{key}: no reload, navigation, history call or window.open is left in the fragment ({left[:3]})", not left, left)
         check(f"{key}: the full page keeps its own scripts as they were (no SSI_ helper in it)", "SSI_" not in full.text, key)
@@ -135,6 +142,7 @@ with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=F
     for u in OPEN_URLS:
         OPEN_FULL[u] = c.get(u, follow_redirects=False)
         check(f"{u}: the full page answers 200 ({OPEN_FULL[u].status_code})", OPEN_FULL[u].status_code == 200)
+check("the closed fragment's New section holds the closed item with its Clear", 'class="lclear"' in FRAG["closed"].text)
 check("the project page names the project", "alpha" in FRAG["project"].text.lower(), FRAG["project"].text[:300])
 check("the brief fragment is the item's brief", "agent job" in FRAG["brief"].text, FRAG["brief"].text[:300])
 check("the item fragment names the item", "agent job" in FRAG["item"].text, FRAG["item"].text[:300])
@@ -182,7 +190,21 @@ def newer_home() -> str:
     return t
 
 
+# The host's own elements, ahead of the mount point, under ids the board's pages use too: a page script must leave every one of them alone
+DECOYS = ('<div id="decoys" hidden><span id="conn" class="host-pill" hidden>host</span><form id="se-form"><input type="checkbox" name="x"></form><section id="new"><h2 class="lsec"><span class="count">host</span></h2></section>'
+          f'<div id="rn-body">host</div><p id="rn-note">host</p><p id="rn-result">host</p><div id="{BLOCK}">host</div></div>')
+HOST = HOST.replace('<div id="host"></div>', DECOYS + '<div id="host"></div>', 1)
+DECOY_STATE = "() => document.getElementById('decoys').outerHTML"
+POSTS = []
+
+
 class H1(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        POSTS.append(self.path)
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers()
+        self.wfile.write(json.dumps({"ok": True, "changed": 1, "text": "switched"}).encode())
+
     def do_GET(self):
         p = self.path.split("?", 1)[0]
         if p == "/render-stamp":
@@ -221,6 +243,39 @@ class H1(http.server.BaseHTTPRequestHandler):
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H1)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 ORIGIN = f"http://127.0.0.1:{srv.server_address[1]}"
+def act(pg, key, label):
+    """The kind's own action in the host, on the fragment's own elements."""
+    if key == "closed":
+        count = "() => document.querySelector('#host #new h2.lsec .count').textContent"
+        row = "() => document.querySelector('#host #new li.lrow').classList.contains('lcleared')"
+        before, n = pg.evaluate(count), len(POSTS)
+        pg.locator("#host #new form.lclear button").first.click(); pg.wait_for_timeout(300)
+        cleared = [pg.evaluate(row), pg.evaluate(count)]
+        check(f"{label}: Clear dims the fragment's line and drops its count ({before} to {cleared})", cleared == [True, str(int(before) - 1)], cleared)
+        pg.locator("#host #new form.lundo button").first.click(); pg.wait_for_timeout(300)
+        back = [pg.evaluate(row), pg.evaluate(count)]
+        check(f"{label}: Undo puts the line and the count back ({back}, {POSTS[n:]})", back == [False, before] and POSTS[n:] == ["/landed/clear", "/landed/unclear"], (back, POSTS[n:]))
+    elif key == "runners":
+        pg.evaluate("""() => document.querySelector('#host #rn-body').insertAdjacentHTML('beforeend',
+          '<form class="mact" method="post" action="/runners/switch"><input type="hidden" name="act" value="off"><button type="submit">off</button></form>')""")
+        pg.locator("#host form.mact button").click(); pg.wait_for_timeout(600)
+        said = pg.evaluate("() => [document.querySelector('#host #rn-result').textContent, document.querySelector('#host #rn-note').textContent]")
+        check(f"{label}: the switch's answer and the failed re-read are written in the fragment ({said})", said[0] == "switched" and bool(said[1]), said)
+    elif key == "search":
+        pg.evaluate("() => { window.__sub = []; document.addEventListener('submit', e => { e.preventDefault(); window.__sub.push(e.target.closest('#host') ? 'fragment' : 'host') }) }")
+        chips = pg.evaluate("""() => { const c = document.querySelector('#host #se-form input:not([type=search]):not([type=hidden]), #host #se-form select');
+          if (c) c.dispatchEvent(new Event('change', {bubbles: true}));
+          document.querySelector('#decoys input[name=x]').dispatchEvent(new Event('change', {bubbles: true}));
+          return !!c }""")
+        sent = pg.evaluate("() => window.__sub")
+        check(f"{label}: a change on the fragment's filter submits the fragment's form, one on the host's does nothing ({chips}, {sent})", chips and sent == ["fragment"], sent)
+    elif key == "open":
+        pg.evaluate("() => { window.__tab = null; document.addEventListener('click', e => { const a = e.target.closest('a.otab'); if (a) { window.__tab = a.getAttribute('href'); e.preventDefault() } }) }")
+        pg.locator('#host nav.otabs a.otab[data-state="active"]').click()
+        href = pg.evaluate("() => window.__tab")
+        check(f"{label}: a tab is a link to its own address ({href})", href == "/open?state=active", href)
+
+
 # what the shell does after a swap: the fragment's scripts run as inserted (a contextual fragment), then SSI_init(host)
 MOUNT = """async (key) => {
   const t = await (await fetch('/frag/' + key)).text(), h = document.getElementById('host');
@@ -252,6 +307,7 @@ try:
                 pg = ctx.new_page(); errs = []
                 pg.on("pageerror", lambda e, errs=errs: errs.append(str(e)[:200]))
                 pg.goto(ORIGIN + "/host", wait_until="load")
+                decoys = pg.evaluate(DECOY_STATE)
                 label = f"{key} at {width} px"
                 pg.evaluate(MOUNT, key)
                 st0 = pg.evaluate(STATE)
@@ -283,14 +339,16 @@ try:
                 pg.evaluate("() => { window.__n = 0 }")
                 pg.mouse.click(5, 5); pg.wait_for_timeout(100)
                 check(f"{label}: one click runs the fragment's click handler once, after three inits ({pg.evaluate('() => window.__n')})", pg.evaluate("() => window.__n") == 1)
+                act(pg, key, label)
+                check(f"{label}: the host's own elements under the same ids are untouched", pg.evaluate(DECOY_STATE) == decoys, pg.evaluate(DECOY_STATE))
                 # a shell tab that loaded an older boot: it must be replaced by the served one, its bindings removed once, and the served one kept when it runs again
                 bootjs = pg.evaluate("() => document.querySelector('#host script[data-ss-boot]').textContent")
                 old = pg.evaluate("""(js) => { let calls = [];
-                  const o = function(r){ calls.push(r && r.nodeType) }; o.v = 1; window.SSI_init = o; window.__oldcalls = calls;
+                  const o = function(r){ calls.push(r && r.nodeType) }; o.v = 2; window.SSI_init = o; window.__oldcalls = calls;
                   const run = () => { const s = document.createElement('script'); s.text = js; document.head.appendChild(s); document.head.removeChild(s) };
                   run(); const first = window.SSI_init; run();
                   return {v: first.v, replaced: first !== o, again: window.SSI_init === first, teardown: calls.length, empty: calls[0] === 11, nav: typeof window.SSI_nav}; }""", bootjs)
-                check(f"{label}: a boot of version 2 replaces an older one, tears it down once, and runs once more as a no-op ({old})", old["v"] == 2 and old["replaced"] and old["again"] and old["teardown"] == 1 and old["empty"] and old["nav"] == "function", old)
+                check(f"{label}: a boot of version 3 replaces an older one, tears it down once, and runs once more as a no-op ({old})", old["v"] == 3 and old["replaced"] and old["again"] and old["teardown"] == 1 and old["empty"] and old["nav"] == "function", old)
                 check(f"{label}: no script error ({errs[:2]})", not errs, errs)
                 ctx.close()
         for key in KO:
@@ -325,6 +383,18 @@ try:
             check(f"{label}: the rows changed with the tab ({b['rows']})", len(b["rows"]) == 1 and "agent job" in b["rows"][0], b)
             check(f"{label}: no script error ({errs[:2]})", not errs, errs)
             ctx.close()
+        # What the lookup costs: 20 SSI_init runs of the home fragment as served, against the same parts looking ids up in the whole document, sampled in turns.
+        ctx = br.new_context(); pg = ctx.new_page(); pg.goto(ORIGIN + "/host", wait_until="load")
+        pg.evaluate(MOUNT, "home")
+        ms = pg.evaluate("""() => { const h = document.getElementById('host'), ps = Array.from(h.querySelectorAll('script[data-ss-part]')), now = ps.map(p => p.textContent),
+            was = now.map(t => t.replaceAll('SSI_id(', 'document.getElementById(').replaceAll('SSI_in().', 'document.')), out = {now: [], was: []};
+          const run = (name, texts) => { ps.forEach((p, i) => p.textContent = texts[i]); const t = performance.now(); window.SSI_init(h); out[name].push(performance.now() - t) };
+          for (let i = 0; i < 20; i++) { if (i % 2) { run('now', now); run('was', was) } else { run('was', was); run('now', now) } }
+          const med = a => { a.sort((x, y) => x - y); return (a[9] + a[10]) / 2 };
+          return {now: med(out.now), was: med(out.was)}; }""")
+        print(f"SSI_init of the home fragment, median of 20: {ms['now']:.2f} ms, whole-document lookups {ms['was']:.2f} ms", flush=True)
+        check(f"the home fragment's init costs no more than 1.2 times the whole-document lookups ({ms})", ms["now"] <= 1.2 * ms["was"] + 0.5, ms)      # 0.5 ms: the browser's timer noise on a run of a few ms
+        ctx.close()
         # The home's live update inside a host. Where it used to reload the page (a render whose frame differs) it must leave the host's page alone and ask the shell instead; where it swaps blocks it swaps them
         # in the fragment, fetching the address the fragment was drawn for, as a fragment. (The stand-in board answers the stamp and the page.)
         for width, phone in ((1280, False), (390, True)):
@@ -344,7 +414,7 @@ try:
                 check(f"{label}: the fragment names the address it asks for again ({addr})", addr == "/", addr)
                 pg.evaluate("() => window.SSI_init(document.getElementById('host'))")
                 pg.wait_for_timeout(4500)
-                st = pg.evaluate("() => ({marker: window.__marker, nav: window.__nav, swapped: window.__swapped, mark: !!document.getElementById('swap-mark'), conn: (document.getElementById('conn') || {}).className, shown: document.getElementById('conn') ? !document.getElementById('conn').hidden : null})")
+                st = pg.evaluate("() => ({marker: window.__marker, nav: window.__nav, swapped: window.__swapped, mark: !!document.getElementById('swap-mark'), conn: (document.querySelector('#host #conn') || {}).className, shown: document.querySelector('#host #conn') ? !document.querySelector('#host #conn').hidden : null, host: document.querySelector('#decoys #conn').outerHTML})")
                 check(f"{label}: the host's page was not reloaded or navigated (marker {st['marker']!r}, {HITS['host']} visit)", st["marker"] == "same page" and HITS["host"] == 1, (st, HITS))
                 check(f"{label}: the update asked for the page again as a fragment ({HITS['page'][:2]})", bool(HITS["page"]) and all(h == "1" for h in HITS["page"]), HITS)
                 if mode == "block":
@@ -354,6 +424,7 @@ try:
                     check(f"{label}: the shell was asked to fetch the fragment again ({st['nav']})", len(st["nav"] or []) == 1 and st["nav"][0].get("href") == "" and st["nav"][0].get("replace") is True, st)
                     if mode == "shell":
                         check(f"{label}: with no one to take that, the banner says a newer page is there ({st['conn']})", st["shown"] and "new" in (st["conn"] or "").split(), st)
+                check(f"{label}: the host's own connection pill keeps its class and stays hidden ({st['host']})", st["host"] == '<span id="conn" class="host-pill" hidden="">host</span>', st["host"])
                 check(f"{label}: no script error ({errs[:2]})", not errs, errs)
                 ctx.close()
         # The pinned item line: on the item's page and its brief page one line (the id with its board name as a link to the item, then the subject) stays under the header while the page scrolls, at 1280 and 390 px, light and dark.
