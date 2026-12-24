@@ -451,6 +451,11 @@ def session_account(email: str, sub: str) -> str:
 
 def session_holds(email: str, sub: str) -> bool:
     """Whether a browser session of `email`, begun by the Google account `sub`, still holds: an invited address needs the very account its entry has recorded now."""
+    return session_standing(email, sub) is True
+
+
+def session_standing(email: str, sub: str) -> bool | None:
+    """`session_holds`, with None when the members cannot be read, which says nothing of the account."""
     path = _members_path()
     if path is None:
         return True
@@ -458,7 +463,7 @@ def session_holds(email: str, sub: str) -> bool:
         held = _held(_document(path), email.strip().lower())
     except _files.FileError as e:
         _log._tell(str(e))
-        return False
+        return None
     return not held or (bool(sub) and all(_pin_of(v) == sub and sub not in _former(v) for v in held))
 
 

@@ -23,6 +23,8 @@ The terminal (`/sessions/tty/...`, `/sessions/terminal`) is passed on like any o
   * the subprotocol the manager chooses from the browser's offer (ttyd's `tty`) is the one accepted; text and binary frames go both ways without a size cap; a socket with no frame in either direction for WS_IDLE_SECONDS is closed;
     when either side closes, the other is closed with the same code.
 
+An open terminal socket and an answer still being sent ask again every RECHECK_SECONDS whether their caller's account still stands (`_Account`), and are closed when it does not (the socket with 1008), with one line in the log.
+
 With `chat_at_root = true` in `[sessions_proxy]` (off by default) the manager's page addresses live at the root of this address (ROOT_PAGE): `GET|HEAD` of `/chat`, `/s/<name>`, `/overview`, `/machines`, `/usage`, `/new`, `/side`, `/find`, `/harness`,
 `/board`, `/jobs`, `/jobs/<name>[/on/<machine>]` and `/lane/<id>` are passed on as the same path (same sign-in, owner check, key, `X-Forwarded-Prefix: /sessions`, query kept; `root_page`), and their old addresses under `/sessions/` answer a 301 to them
 (query kept; `/sessions/` itself to `/chat`, `search` to `/find`, `list` to `/overview`, `schedules` to `/jobs`). The terminal, the assets, the API and every other address under `/sessions/` are unchanged. A signed-in member who is no owner is sent from `/board`
@@ -56,7 +58,9 @@ from starlette.routing import WebSocketRoute
 from starlette.websockets import WebSocket
 
 from stackshot.core import config as _cfg
+from stackshot.core import behind_door_members as _door_members
 from stackshot.core import frontdoor_files as _files
+from stackshot.core import invites as _invites
 from stackshot.core import members as _members
 from stackshot.core import readonly as _ro
 from stackshot.core import sessions_proxy_config as _conf
@@ -73,6 +77,7 @@ METHODS = ("GET", "HEAD", "POST", "PUT", "DELETE", "PATCH")
 BODY_METHODS = ("POST", "PUT", "PATCH")      # the methods whose body is read (DELETE's is not)
 WS_IDLE_SECONDS = 3600.0      # a terminal socket with no frame either way for this long is closed
 WS_CLOSE_POLICY = 1008      # a refused socket: policy violation (a browser sees a 403 on the upgrade, as nothing was accepted)
+RECHECK_SECONDS = 5.0      # how often an open socket or answer asks whether its caller's account still stands
 _NO_STORE = {"Cache-Control": "no-store"}
 FORWARD = ("accept", "accept-encoding", "accept-language", "cache-control", "content-type", "if-modified-since", "if-none-match", "if-range", "last-event-id", "pragma", "range", "user-agent")
 _DROP_ANSWER = frozenset({"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade", "set-cookie", "server"})
@@ -353,6 +358,75 @@ async def proven_address(request: HTTPConnection, script: bool = False) -> tuple
     return who, None
 
 
+class _Account:
+    """The account a connection was let in for, asked again while it is open: by the proof that opened it (`proven_address`), the board's own sign-in or sala's answer for the app's cookie.
+    The board's own sign-in that has only reached its end date since is still standing: this is about the account. The app's cookie is sala's to judge, and its refusal of an expired one ends
+    the connection. Members that cannot be read, sala not answering, its listener refusing our key and the relay being off say nothing about the account and keep it open."""
+
+    def __init__(self, conn: HTTPConnection, who: str) -> None:
+        self.who = who
+        email, sub = _signin._ui_cookie_account(conn)
+        # by the rule `proven_address` let it in by: the board's sign-in when it holds, else the app's cookie (an old board cookie of the same address may sit beside it)
+        self.cookie = None if _signin._ui_signed_address(conn) == who or not _sala.enabled() else _sala.cookie_of(conn)
+        self.sub = sub if self.cookie is None and email == who else ""
+
+    async def stands(self) -> bool | None:
+        """False when the account has no access any more, None when that cannot be told now."""
+        if self.cookie is not None:
+            v = await _sala.verify(self.cookie)
+            if v.kind == "ok":
+                self.who = v.email
+            elif v.about_cookie:
+                return False
+        failed = _door_members.failed_reads
+        if self.cookie is None:
+            holds = _invites.session_standing(self.who, self.sub)
+            if not holds:
+                return holds
+        if is_owner(self.who):
+            return True
+        return None if _door_members.failed_reads != failed else False
+
+    async def removed(self, what: str) -> None:
+        """Returns once the account no longer stands, after logging that `what` is closed for it. A check that fails keeps the connection and is logged once."""
+        said = False
+        while True:
+            await asyncio.sleep(RECHECK_SECONDS)
+            try:
+                stands = await self.stands()
+            except Exception as e:  # noqa: BLE001  (whatever failed, it is no answer about the account; the class only)
+                if not said:
+                    said = True
+                    print(f"sessions_proxy: could not check the account of {what} ({e.__class__.__name__}), which stays open", file=sys.stderr, flush=True)
+                continue
+            if stands is False:
+                print(f"sessions_proxy: closed {what}: its account has no access any more", file=sys.stderr, flush=True)
+                return
+
+
+async def _while_it_stands(parts: Any, account: _Account) -> Any:
+    """The answer body `parts` (an async generator) as it arrives, ended when the account is removed, also while the manager is sending nothing."""
+    gone = asyncio.ensure_future(account.removed("an answer being sent"))
+    part = None
+    try:
+        while True:
+            part = asyncio.ensure_future(parts.__anext__())
+            await asyncio.wait((part, gone), return_when=asyncio.FIRST_COMPLETED)
+            if gone.done():
+                return
+            try:
+                got = part.result()
+            except StopAsyncIteration:
+                return
+            yield got
+    finally:
+        gone.cancel()
+        if part is not None and not part.done():
+            part.cancel()
+            await asyncio.gather(part, return_exceptions=True)      # it must have let go of `parts` before that is closed
+        await parts.aclose()
+
+
 def _relay_settings(s: _conf.Settings) -> Any:
     """The relay's settings for a call of the sessions page: the `[sala_app]` limits when that table is on, else the defaults, always the address, name and key of `[sessions_proxy]`."""
     from stackshot.core import sala_app_config as _ac
@@ -424,7 +498,10 @@ async def _pass_on(request: Request, s: _conf.Settings, who: str, path: str) -> 
     if path == UPLOAD_PATH or path == UPLOAD_CHUNKED or path.startswith(UPLOAD_CHUNKED + "/"):      # the page's attachment (one POST of a file and its GET) and its chunks (PUT, DELETE), streamed by the relay, never held, up to the relay's own cap
         from stackshot.web import sala_relay as _relay      # here, not at the top: that module imports this one
         route = _relay.Route(headers=((USER_HEADER, who), (PREFIX_HEADER, PREFIX), *_chat_root_headers(s)), own_origin=True, methods=METHODS)
-        return await _relay.relay(request, path, route, _relay_settings(s))
+        answer = await _relay.relay(request, path, route, _relay_settings(s))
+        if isinstance(answer, StreamingResponse):
+            answer.body_iterator = _while_it_stands(answer.body_iterator, _Account(request, who))
+        return answer
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > MAX_BODY:
         return _text(413, "request too large")
@@ -465,7 +542,7 @@ async def _pass_on(request: Request, s: _conf.Settings, who: str, path: str) -> 
         await resp.aclose()
         await client.aclose()
         return Response(status_code=resp.status_code, headers=headers)
-    return StreamingResponse(chunks(), status_code=resp.status_code, headers=headers)
+    return StreamingResponse(_while_it_stands(chunks(), _Account(request, who)), status_code=resp.status_code, headers=headers)
 
 
 def _ws_origin_refused(conn: HTTPConnection) -> bool:
@@ -507,6 +584,7 @@ async def sessions_socket(ws: WebSocket) -> None:
     except Exception as e:  # noqa: BLE001  (a connection, certificate, handshake or timeout failure: one sentence, the class only)
         print(f"sessions_proxy: the sessions manager did not take the socket ({e.__class__.__name__})", file=sys.stderr, flush=True)
         return await ws.close(code=1011)
+    account = _Account(ws, who)
     await ws.accept(subprotocol=up.subprotocol)
     last = time.monotonic()
     closing = {"code": 1000}
@@ -539,11 +617,14 @@ async def sessions_socket(ws: WebSocket) -> None:
             await asyncio.sleep(left)
 
     tasks = [asyncio.ensure_future(f()) for f in (to_manager, to_browser, idle)]
+    tasks.append(gone := asyncio.ensure_future(account.removed("a terminal socket")))
     cancelled: BaseException | None = None
     try:
         await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
     except asyncio.CancelledError as e:      # the server is stopping: still close both sides
         cancelled = e
+    if gone.done() and not gone.cancelled():
+        closing["code"] = WS_CLOSE_POLICY
     for t in tasks:
         t.cancel()
     for step in (asyncio.gather(*tasks, return_exceptions=True), up.close(code=closing["code"]), ws.close(code=closing["code"])):

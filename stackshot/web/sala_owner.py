@@ -43,9 +43,11 @@ class Verdict:
     kind: str           # "ok", "no" or "down"
     email: str = ""
     expires: int | None = None      # on "ok": when sala's cookie ends (epoch seconds, `X-Auth-Request-Expires`), None when sala sent none or none that is a whole number
+    about_cookie: bool = False      # on "no": sala itself refused the cookie, not the listener's door refusing our key, nor the relay being off
 
 
 NO = Verdict("no")
+REFUSED = Verdict("no", about_cookie=True)
 DOWN = Verdict("down")
 _now = time.monotonic      # the tests move this
 _cache: dict[str, tuple[float, Verdict]] = {}
@@ -93,8 +95,8 @@ async def _ask(value: str, s: _conf.Settings) -> Verdict:
     try:
         req = client.build_request("GET", s.url + VERIFY_PATH, headers={"host": s.host, "cookie": f"{COOKIE}={value}", _sp.KEY_HEADER: key}, extensions={"sni_hostname": s.host})
         resp = await asyncio.wait_for(client.send(req), TIMEOUT_SECONDS)
-        if resp.status_code == 401:
-            return NO
+        if resp.status_code == 401:      # sala's verify marks its refusal `no-store`; the key door's empty 401 does not
+            return REFUSED if "no-store" in resp.headers.get("cache-control", "").lower() else NO
         email = (resp.headers.get(EMAIL_HEADER) or "").strip()
         if resp.status_code == 200 and email and email.isprintable() and email.isascii():
             raw = (resp.headers.get(EXPIRES_HEADER) or "").strip()
