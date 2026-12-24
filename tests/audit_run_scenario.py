@@ -1186,6 +1186,17 @@ check("sala lists no session: the same, nothing flagged", rec["page_agents"]["ch
 def boom(): raise RuntimeError("sala exploded")
 rec_clear(); rec = go(f26, env_=env(sessions=boom, registry=lambda: PREG))
 check("a check that raises is a check not made: the run goes on and finishes its record", rec["finished"] is not None and rec["page_agents"]["checked"] is False and "failed" in rec["page_agents"]["note"], rec["page_agents"])
+from stackshot.core import boards as BD
+def broken(*a, **k): raise RuntimeError("board listing broke")
+_users, BD.user_agents = BD.user_agents, broken
+try:
+    rec_clear(); rec = go(f26, env_=env(sessions=lambda: SESS_OK, registry=lambda: PREG))
+finally:
+    BD.user_agents = _users
+failed = rec["page_agents"].get("failed") or []
+check("a board name check that raises is on the record as a failure, one line for each of the two checks", len(failed) == 2 and "two boards" in failed[0] and "agent names" in failed[1] and all("board listing broke" in f for f in failed), rec["page_agents"])
+check("...the other page agent lines are still made, and the run's summary names the failures", rec["page_agents"]["checked"] is True and len(rec["page_agents"]["findings"]) == 3
+      and any("two boards not checked" in t and "agent names not checked" in t for to, t, fy in sent if to == "projects/example"), (rec["page_agents"], [t for to, t, fy in sent if to == "projects/example"]))
 rec_clear(); sent.clear(); out = []
 res = AR.run(dry=True, now=now, items=f26, anchors={}, env=env(sessions=lambda: SESS_OK, registry=lambda: PREG), rubric=RUBRIC_TEXT, out=out.append)
 check("a dry run lists the page agent lines and sends nothing, writes no record", any("[page-agents] projects/bravo" in l for l in out) and len(res["page_agents"]["findings"]) == 3 and sent == [] and list((T / "state/audit").glob("run-*.json")) == [], (out, sent))

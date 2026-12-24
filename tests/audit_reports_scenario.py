@@ -496,6 +496,10 @@ def part_page_agent_report():
     under_min = ({f"mu{i}-main" for i in range(1)} | {f"mu{i}" for i in range(4)}, set())   # 3 of 4 agent names unknown, but under the minimum: the cap does not apply
     r = PAR.scan(many(4), under_min)
     check("under the minimum of unknown names the cap does not apply, whatever the share", r["checked"] is True and len(r["findings"]) == 3, r)
+    named = [{"page": PAR.PAGE_BOARDS, "line": line, "name": "mu-dup", "fix": "f"} for line in (PAR.LINE_BOARDS, PAR.LINE_NAME)]
+    for label, sess in (("unreadable", None), ("empty", (set(), set())), ("partial", cut)):
+        r = PAR.scan(BIG, sess, boards=named)
+        check(f"the two board name findings need no session list: kept when it is {label}", r["checked"] is False and r["findings"] == named, r)
     def flat(n):
         return {f"projects/fl{i}": {"session": "", "role": "inherited", "status": "active", "agents": {f"fl{i}-main": "x"}, "back_agents": {}} for i in range(n)}
     r = PAR.scan(flat(40), ({f"fl{i}-main" for i in range(30)}, set()))                 # 10 of 40 names unknown: a quarter exactly, not over it
