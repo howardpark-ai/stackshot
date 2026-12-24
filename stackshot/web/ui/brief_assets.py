@@ -10,6 +10,7 @@ import html as _html
 from stackshot.web.i18n import t as _t
 from stackshot.web.ui import PREFIX
 from stackshot.web.ui.canvas import FIT_JS, LINKS_JS
+from stackshot.web.ui.send_js import LEFT_JS
 
 _NARROW = "(max-width:799.98px)"      # the complement of min-width:800px, the width the summary panel docks from
 DEFAULT_W = 560      # the panel's width in px on a wide screen until a person drags it (a narrower window still gives it 48vw)
@@ -195,6 +196,7 @@ JS = r"""(function(){
 if(!window.fetch||!window.DOMParser||!window.URLSearchParams)return;
 var P=document.getElementById('brief'),FULL=document.getElementById('brief-page'),V=P?document.getElementById('brief-main'):FULL;
 if(!V)return;
+@LEFT@
 var ID=/^([a-z][0-9]+|[1-9][0-9]*|board-tmp-[a-z0-9-]*[a-z0-9]-[1-9][0-9]*)$/,KEY=/^(?:[a-z][a-z0-9-]{1,31}\/)?([a-z][0-9]+|[1-9][0-9]*|board-tmp-[a-z0-9-]*[a-z0-9]-[1-9][0-9]*)$/,ADDR=/^(?:\/([A-Za-z0-9._-]+))?\/items\/([^\/?#]+)$/,OWN='@ROOT@'.slice(1),STORE='ss-brief-drafts',LIMIT=30000,
 D={},SENDING={},ANSWERED={},LINE={},LINEKEEP=120000,stored=true,armed=false,cur=null,toast=document.getElementById('brief-toast'),tt=0;
 function $(s,r){return (r||document).querySelector(s)}
@@ -224,7 +226,7 @@ var s=a&&/^\/\?(?:board=[^&#]+&)?item=([^&#]+)$/.exec(h);if(s){var sk='';try{sk=
 if(!b)return m&&(h===page(m[1])||x&&x[1]&&x[1]===ownb()&&h===x[0])&&KEY.test(m[1])?m[1]:'';return x&&ID.test(x[2])&&x[1]===b&&KEY.test(b+'/'+x[2])?b+'/'+x[2]:''}
 function ownb(){var p=document.getElementById('brief');return p&&p.getAttribute('data-own')||''}      // this page's own board's name (panel_html), the name its rows' links carry
 function rows(){return all(ROW).filter(function(li){return li.getClientRects().length&&keyOf(li)})}
-function rowFor(k){return all(ROW).filter(function(li){return keyOf(li)===k})[0]||null}
+function rowFor(k){return left()?null:all(ROW).filter(function(li){return keyOf(li)===k})[0]||null}
 function rowForm(li){return li?$('form.hanswer',li):null}
 // ---- a form and its draft
 function form(r){return r?$('form.ianswer',r):null}
@@ -245,7 +247,7 @@ function save(){Object.keys(D).forEach(function(k){if(!holds(D[k]))delete D[k]})
 if(stored)try{if(Object.keys(D).length)sessionStorage.setItem(STORE,JSON.stringify(D));else sessionStorage.removeItem(STORE)}catch(e){stored=false}
 guard()}
 // leaving is asked about only when it would lose something: a send from the brief is under way, or this browser keeps no draft and there is one
-function warn(e){e.preventDefault();e.returnValue=''}
+function warn(e){if(left())return;e.preventDefault();e.returnValue=''}
 function guard(){var need=Object.keys(SENDING).some(function(k){return !SENDING[k].row})||(!stored&&Object.keys(D).some(function(k){var d=D[k];return !SENDING[k]&&!!(d.c||d.t||d.h)}));
 if(need!==armed){armed=need;window[need?'addEventListener':'removeEventListener']('beforeunload',warn)}}
 // the one place a field he touched goes into the draft
@@ -285,7 +287,7 @@ if(b.value===v){b._label=b.innerHTML;b.setAttribute('aria-busy','true')}});var E
 function unlock(f){if(!f.hasAttribute('data-lock'))return;f.removeAttribute('data-lock');f.removeAttribute('aria-busy');var tk=$('input[name=token]',f);
 all('button[name=act]',f).forEach(function(b){if(b.getAttribute('data-spent')==='lock'){b.removeAttribute('data-spent');b.disabled=!(tk&&tk.value)}
 if(b._label!==undefined){b.innerHTML=b._label;delete b._label;b.removeAttribute('aria-busy')}});var E=$('.aerr',f);if(E&&(E.textContent===SST('js.send.sending')||E.textContent===SST('js.send.busy'))){E.textContent='';E.hidden=true}sync(f)}
-function lockAll(){var l=[],f=boxForm();if(f)l.push([cur.k,f]);all('li.irow.hrow').forEach(function(li){var r=rowForm(li),k=keyOf(li);if(r&&k)l.push([k,r])});
+function lockAll(){if(left())return;var l=[],f=boxForm();if(f)l.push([cur.k,f]);all('li.irow.hrow').forEach(function(li){var r=rowForm(li),k=keyOf(li);if(r&&k)l.push([k,r])});
 l.forEach(function(p){var s=SENDING[p[0]];if(s)lock(p[1],s.v);else unlock(p[1])})}
 // the draft changed by something other than typing: say it everywhere the item shows
 function both(k){if(cur&&cur.k===k){var f=boxForm();if(f)put(k,f,false);notes()}var r=rowForm(rowFor(k));if(r&&D[k])put(k,r,false);rowNote(k)}
@@ -314,7 +316,8 @@ function(code){if(SENDING[k])return;SENDING[k]={v:''};if(toast&&toast.getAttribu
 function answered(k,code,snap){var rec=snap.rec.indexOf(code)>=0,d=entry(k);delete d.s;
 if(rec){if(d.t===snap.t)d.t='';if(d.c===snap.c)d.c='';delete d.e;delete d.x;if(!d.c&&!d.t)d.f=''}
 save();
-load(page(k)+'/brief?sent='+encodeURIComponent(code)).then(function(a){delete SENDING[k];guard();
+if(left())return;      // the page was left: the draft above is all the reply ends
+load(page(k)+'/brief?sent='+encodeURIComponent(code)).then(function(a){if(left())return;delete SENDING[k];guard();
 var s=$('.bsent',a),ok=!!s&&s.getAttribute('data-ok')==='1',said=s?($('.isent',s)||s).textContent:noticeOf(code,1),here=!!cur&&cur.k===k;
 if(ok&&here)yours(s,[snap.l||snap.c,snap.t.trim()].filter(Boolean).join(': '));      // the panel stays on the item: the notice names his answer, then what happens next (drawn by the server under it)
 if(ok){if(!!form(a)&&rowFor(k))rowAgain(k,said);else{ANSWERED[k]=1;rowSent(k,said)}}else if(rec)rowReset(k);      // an item that still asks keeps its row usable (the row is drawn again from the page); one that does not is dimmed as Sent
@@ -323,7 +326,7 @@ if(here&&snap.quiet.indexOf(code)>=0)failure(k,said);
 else if(here){cur.n++;cur.sent=ok?s.cloneNode(true):null;cur.sentFp=a.getAttribute('data-fp')||'';render(a);show()}
 else if(!rec)failure(k,said);
 rowNote(k);if(!ok)window.dispatchEvent(new Event('focus'))},      // refused: the row is behind, so ask for the lists now; a sent one stays dimmed until their next refresh
-function(){delete SENDING[k];guard();lockAll();
+function(){if(left())return;delete SENDING[k];guard();lockAll();
 if(rec){ANSWERED[k]=1;rowSent(k,SST('js.brief.sent'));if(cur&&cur.k===k)unread(k)}
 else failure(k,SST('js.answer.nothing_sent',{why:noticeOf(code,1)}));
 window.dispatchEvent(new Event('focus'))})}
@@ -518,4 +521,4 @@ takes:function(a){return !!a&&a.classList.contains('ir-link')&&!!keyOf(a.closest
 function tint(){fitIn(document)}
 if(window.MutationObserver){new MutationObserver(tint).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});new MutationObserver(tint).observe(document.body,{childList:true,subtree:true})}
 tint();
-restore();var k0=param();if(k0)open(k0,'load')})();""".replace("__NARROW__", _NARROW).replace("@FIT@", FIT_JS + LINKS_JS + _TO_ITEM).replace("@ROOT@", PREFIX)
+restore();var k0=param();if(k0)open(k0,'load')})();""".replace("__NARROW__", _NARROW).replace("@LEFT@", LEFT_JS).replace("@FIT@", FIT_JS + LINKS_JS + _TO_ITEM).replace("@ROOT@", PREFIX)
