@@ -126,7 +126,9 @@ def _fragment(request, resp):
         _fragment_mod.vary(resp)
         if resp.status_code != 200 or not _fragment_mod.wanted(request.headers):
             return resp
-        out = _fragment_mod.to_fragment(bytes(resp.body).decode("utf-8"), _request_lang(request), request.url.path + ("?" + request.url.query if request.url.query else ""))
+        from stackshot.web.ui import render as r2
+        page = r2.apply_panel_order(bytes(resp.body).decode("utf-8"), _uiprefs.panel_order(_signin._ui_email(request)))      # the cards a fragment keeps (/audits) come in the person's order
+        out = _fragment_mod.to_fragment(page, _request_lang(request), request.url.path + ("?" + request.url.query if request.url.query else ""))
         if out is None:
             return resp
         resp.body = out.encode("utf-8")

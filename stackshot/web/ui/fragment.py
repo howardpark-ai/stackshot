@@ -148,15 +148,16 @@ _MACH_NOTE = re.compile(r'<p (?:id="recycle" )?class="mnote[^"]*"[^>]*>.*?</p>',
 _PANEL_RULE = re.compile(r"#panel(?= |>section)")      # a style rule for what is inside the panel; the panel's own box rules are left alone
 
 
-def _audit_cards(page: str) -> str:
-    """The Audits page's side-panel cards, as one block for its fragment: "" for a viewer whose panel holds none. The sections keep the person's order (the page is drawn in it)."""
+def _audit_cards(page: str, lang: str) -> str:
+    """The Audits page's side-panel cards, as one block for its fragment: "" for a viewer whose panel holds none. The sections keep the order `page` has them in (web/app.py `_fragment` puts the person's in).
+    `lang` is the page's: the request's own language is no longer set when a fragment is made, so a word added here is looked up in `lang`."""
     from stackshot.web.ui import render_chrome as C
     out = []
     for sid, sec in C._PSEC_RX.findall(page):
         if sid in _CARD_SECTIONS:
             out.append(_GRIP.sub("", sec))
         elif sid == "machines" and (notes := "".join(_MACH_NOTE.findall(sec))):      # the machine cards are not kept, so the notes get the section's heading
-            out.append(f'<section><h2 class="hdr">{html.escape(C.panel_label(sid))}</h2>{notes}</section>')
+            out.append(f'<section><h2 class="hdr">{html.escape(_i18n.t("panel.sec." + sid, lang))}</h2>{notes}</section>')
     cards = "".join(out)
     return f'<div class="ss-cards">{cards}</div>' if cards else ""
 
@@ -248,7 +249,7 @@ def to_fragment(page: str, lang: str | None = None, url: str | None = None) -> s
     tail = _FRAME.sub("", tail, count=1)
     tail = re.sub(r"^\s*</div>", "", tail, count=1)      # the end of #layout
     if _AUDITS_MAIN in body:
-        body = body.removesuffix("</main>") + _audit_cards(page) + "</main>"
+        body = body.removesuffix("</main>") + _audit_cards(page, lang or _i18n.DEFAULT) + "</main>"
         styles = _PANEL_RULE.sub(":is(#panel,.ss-cards)", styles)
     for s in _shell_owned(body):
         body, tail = body.replace(s, ""), tail.replace(s, "")

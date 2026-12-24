@@ -12,7 +12,7 @@ Covers:
   * one registry: a page added to `PAGES` is listed, a page taken out is not, and no listed page is a canvas, the join page or a route the registry lacks; the canvas is a box a shell frames (`boxes`), listed apart and answered whole;
   * a signed-in person who is on no list of the board gets the board's one 404 for the list and for a fragment, not the list;
   * a fragment request at `/bd/...` is signed in by the same cookie as the page, and the signed-out page request (no header) still gets the sign-in redirect, now with the Vary;
-  * the Audits fragment keeps the panel cards a shell shows nowhere else (the Audit card, the GitHub calls, the Anchor hub receivers, the machine list's notes, the recycle line), and its Audit now buttons work:
+  * the Audits fragment keeps the panel cards a shell shows nowhere else (the Audit card, the GitHub calls, the Anchor hub receivers, the machine list's notes, the recycle line), in the person's section order and language, and its Audit now buttons work:
     the fragment's script, run in node against a stand-in of the few elements, posts to /audit/now and writes the answer;
   * the front door's Caddyfile keeps the header and the cookie on the way to the board (no line that removes or rewrites either).
 
@@ -293,6 +293,23 @@ try:
     check(f"{label} it keeps no reorder grip, no panel and no machine card, and the panel's card styles reach the block", "pgrip-" not in cards and '<aside id="panel"' not in frag and 'class="pc mach' not in cards
           and ":is(#panel,.ss-cards) .ghc" in frag, cards[:300])
     check(f"{label} neither another page's fragment nor the full Audits page has the block", '<div class="ss-cards">' not in other and '<div class="ss-cards">' not in full and "/audit/now" not in other, "/closed, /audits")
+    from stackshot.web import uiprefs as _uiprefs
+    (T / "locale").mkdir(exist_ok=True)
+    (T / "locale/ko.json").write_text(json.dumps({"panel.sec.machines": "Machines (ko)"}))      # a second language with a made-up word
+    ui = _cfg.CFG.setdefault("ui", {})
+    had_dir, ui["locale_dir"] = ui.get("locale_dir"), str(T / "locale")
+    try:
+        _uiprefs.set_lang(ADA, "ko"); _uiprefs.set_panel_order(ADA, ["audit-panel", "anchorhub", "machines", "runners", "projects-panel"])
+        with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
+            c.cookies.set(_signin._UI_COOKIE, COOKIE[ADA])
+            said = c.get(PRE + "/audits", headers=HDR).text
+    finally:
+        _uiprefs.set_lang(ADA, "en"); _uiprefs.set_panel_order(ADA, list(_uiprefs.PANEL_SECTIONS))
+        ui["locale_dir"] = had_dir
+    said = said[said.find('<div class="ss-cards">'):said.find("</main>")]
+    check(f"{label} the machine notes' heading is in the person's language", ">Machines (ko)</h2>" in said, re.findall(r'<h2 class="hdr">[^<]*</h2>', said))
+    at = [said.find(m) for m in ('id="audit-panel"', 'id="anchorhub"', 'id="recycle"')]
+    check(f"{label} the kept sections come in the person's order", -1 not in at and at == sorted(at), at)
     if not shutil.which("node"):
         print("node is not here: the Audit now buttons of the Audits fragment are not run")
     else:
