@@ -111,7 +111,7 @@ def page_debt_fallback(key: str, moved: dict[str, dict[str, Any]], debts: list[t
         except Exception:
             back = ""
     try:
-        marked = _router_live.marked_in(key, _anc.registry())      # a project that marks its keeper: that agent keeps the page, builder or not (the gates answer it)
+        marked = _anc.sub_mark(key, _anc.registry()) or _router_live.marked_in(key, _anc.registry())      # a sub-page's own mark, else a project that marks its keeper: that agent keeps the page, builder or not (the gates answer it)
     except Exception:
         marked = ""
     try:

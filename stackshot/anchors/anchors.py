@@ -1001,6 +1001,13 @@ def marked_for(root: str, reg: dict[str, dict[str, Any]]) -> str:
     return past_door(_kp.marked(hub, reg), reg) if hub and hub != root and (reg.get(hub) or {}).get("agents") else ""
 
 
+def sub_mark(project: str, reg: dict[str, dict[str, Any]]) -> str:
+    """The keeper mark that reaches a sub-page (its own, else the nearest above it: keeper.marked), "" for a top-level page and with no mark. A sub-page that is a project of its own carries its mark on its
+    row, while marked_for reads the top-level page's only. Read through past_door, as marked_for is."""
+    key = str(project or "").strip().strip("/")
+    return past_door(_kp.marked(key, reg), reg) if key.count("/") >= 2 else ""
+
+
 def notice_name(project: str, reg: dict[str, dict[str, Any]] | None = None, roots: list[str] | None = None) -> str:
     """The name a project's notices are addressed to: the agent its top-level page marks as its keeper, else the session its notices fall to (fallback_main). The `display-name:` line names the project and keeps no one. "" for a key that names no page, or when no session can be named."""
     r = pilot_root(project, roots)
