@@ -241,6 +241,9 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         names = {x.split(";")[0] for x in parts}
         check(f"{label} {path} says where its time went ({r.status_code}, {parts})", r.status_code == 200 and want_phases | {"total", "cpu"} <= names and all(entry.fullmatch(x) for x in parts), parts)
     check(f"{label} a signed-out answer and a JSON answer carry no timing", "server-timing" not in req(PRE + "/open").headers and "server-timing" not in req(LIST, ADA).headers)
+    out, out_in = req("/ui/logout"), req("/ui/logout", ADA)
+    check(f"{label} the sign-out page says no timing to a caller with no sign-in ({out.status_code}, {out.headers.get('server-timing')})", out.status_code == 200 and "server-timing" not in out.headers, dict(out.headers))
+    check(f"{label} and says it to a signed-in one", out_in.status_code == 200 and "server-timing" in out_in.headers, dict(out_in.headers))
     said = io.StringIO()
     with contextlib.redirect_stderr(said):
         req(PRE + "/open", ADA)

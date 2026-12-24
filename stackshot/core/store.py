@@ -82,9 +82,23 @@ def _next_id() -> str:
     return f"{LETTER}{nxt}"
 
 
+_writes = 0      # moved by wrote(): a reader that keeps what it drew from the item files compares writes()
+
+
+def wrote() -> None:
+    """An item file was written by this process (called after the file is in place)."""
+    global _writes
+    _writes += 1
+
+
+def writes() -> int:
+    return _writes
+
+
 def _write_item(p: Path, item: dict[str, Any]) -> None:
     """Write one item's file whole: a temp file beside it, then a rename over it, so a reader never sees half of it."""
     tmp = p.with_name(f".{p.name}.tmp")
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(item, f, ensure_ascii=False, indent=1)
     os.replace(tmp, p)
+    wrote()
