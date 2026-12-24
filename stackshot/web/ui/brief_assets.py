@@ -501,9 +501,9 @@ window.addEventListener('popstate',function(){history.scrollRestoration='auto';v
 window.addEventListener('pageshow',function(e){if(!e.persisted)return;var was=D;if(stored)D=read()||D;
 Object.keys(SENDING).forEach(function(k){if(SENDING[k].row)delete SENDING[k]});lost();
 all('li.irow.hrow').forEach(function(li){var k=keyOf(li),r=rowForm(li);if(!k)return;if(r&&!li.classList.contains('sent')&&(was[k]||D[k]))put(k,r,false);rowNote(k)});lockAll();if(cur&&!SENDING[cur.k])latest()});
-// the live refresh reloads the whole page when its frame changed: not while a send is under way, or while an answer is half-written in a box that is still there
-// (a draft of an item that has left the lists is kept in the browser and holds nothing up). takes: a title's link opens the panel, in the installed app too.
-window.ssBrief={draft:function(){if(Object.keys(SENDING).length)return true;return Object.keys(D).some(function(k){var d=D[k];if(!(d.c||d.t||(!stored&&d.h)))return false;if(!stored)return true;
+// the live refresh reloads the whole page when its frame changed: not while a send is under way, while the panel shows what was just answered (a reload would draw the item without it), or while an answer
+// is half-written in a box that is still there (a draft of an item that has left the lists is kept in the browser and holds nothing up). takes: a title's link opens the panel, in the installed app too.
+window.ssBrief={draft:function(){if(Object.keys(SENDING).length||(cur&&cur.sent))return true;return Object.keys(D).some(function(k){var d=D[k];if(!(d.c||d.t||(!stored&&d.h)))return false;if(!stored)return true;
 var li=rowFor(k);return !!(cur&&cur.k===k&&boxForm())||!!(li&&rowForm(li)&&!li.classList.contains('sent'))})},
 row:function(f,code){var li=f.closest('li.irow.hrow')||f.closest('li'),k=keyOf(li);if(!k){rowDim(li,noticeOf(code,1));return true}      // a row whose link names no item this script reads is still marked sent in place: the page never reloads for a row
 var p=chosen(f);SENDING[k]={v:''};answered(k,code,{c:p?p.value:'',l:p?label(p):'',t:noteOf(f),rec:noticeOf(code,0)==='ok'?[code]:[],quiet:[]});return true},      // a row's send answered with `code`: the row says Sent in place, as the panel's own send does
