@@ -736,6 +736,49 @@ check("member's machine: no catch is recorded for another's pane", status == 403
 status, out = caught("plainbox", 11, PRIVATE, "sam-laptop")
 check("a token with no member records a catch for any pane, as before", status == 200, (status, out))
 
+# nothing a held caller puts in `sender` picks the project or who is told; the roles, the builders and the hold are stood in for
+from stackshot.anchors import anchors as _anchors
+from stackshot.service import agents as _agents
+from stackshot.service import catches as _catches
+from stackshot.service import telling as _telling
+
+OUTSIDER, OUTSIDE_BUILDER, MADE_UP = "far-sparrow-main", "far-sparrow-builder", "cse_x"
+ROLES = {OUTSIDER: {"role": "front", "project": "projects/far"}, "sam-laptop": {"role": "front", "project": "projects/alpha"}, "sam-helper": {"role": "front", "project": "projects/far"}}
+told = []
+kept = _anchors.session_roles, _agents._builder_agent, _telling.hold_notice
+_anchors.session_roles = lambda: ROLES
+_agents._builder_agent = lambda project: {"projects/alpha": BUILDER, "projects/far": OUTSIDE_BUILDER}.get(project, "")
+_telling.hold_notice = lambda to, text, kind, **kw: told.append((to, text)) or True
+
+
+def filed(machine, n, pane, sender):
+    """One catch, each in an hour of its own so that each may tell -> (status, project, told)."""
+    at = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=n)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    status, out = code(machine, "catch", hook="fixture-watch", id=f"catch-{n}", t=at, pane=pane, kind="message", sender=sender)
+    return status, out.get("project"), out.get("told")
+
+
+try:
+    before = len(told)
+    status, project, to = filed("sambox", 20, MADE_UP, OUTSIDER)
+    check("member's machine: a made-up cloud id is no pane of theirs", status == 403 and len(told) == before, (status, project, to))
+    status, project, to = filed("sambox", 21, "sam-laptop", OUTSIDER)
+    check("member's machine: its pane's catch is filed under the pane's project and told to that builder", (status, project, to) == (200, "projects/alpha", BUILDER), (status, project, to))
+    check("member's machine: the word about it does not name the sender", OUTSIDER not in told[-1][1], told[-1][1])
+    stored_senders = [json.loads(ln)["sender"] for f in (T / "state/catches").glob("*.jsonl") for ln in f.read_text().splitlines() if '"catch-21"' in ln]
+    check("member's machine: nor does the stored line", stored_senders == [""], stored_senders)
+    ROLES.pop("sam-laptop")
+    before = len(told)
+    status, project, to = filed("sambox", 22, "sam-laptop", OUTSIDER)
+    check("member's machine: a pane with no project takes none from the sender, and no one is told", (status, project, to, len(told)) == (200, "", "", before), (status, project, to))
+    status, project, to = filed("sambox", 23, "sam-helper", "")
+    check("member's machine: no builder outside the board is told", (status, to, len(told)) == (200, "", before), (status, project, to))
+    for n, (machine, label) in enumerate((("plainbox", "a token with no member"), ("patbox", "an admin's token"), (PASS, "a pass")), 24):
+        status, project, to = filed(machine, n, MADE_UP, OUTSIDER)
+        check(f"{label}: the sender's project and builder, as before", (status, project, to) == (200, "projects/far", OUTSIDE_BUILDER), (status, project, to))
+finally:
+    _anchors.session_roles, _agents._builder_agent, _telling.hold_notice = kept
+
 # the fleet's own snapshots and another machine's events are not a member's to write
 for verb, body in (("agent-state", {"agents": []}), ("machines", {"machines": []})):
     status, out = code("sambox", verb, **body)
