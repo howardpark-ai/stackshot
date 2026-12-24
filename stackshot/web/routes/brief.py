@@ -1,6 +1,6 @@
 """brief.py: the route of GET /items/{key}/brief, one item's brief: the short view for deciding (the page itself is ui/brief.py).
 
-The home page's panel reads this same route with a script's fetch (Sec-Fetch-Dest: empty) and is given the article alone; a page load gets the whole page, and in the `/` shell is sent to the item's one address, `/<board>/items/{key}`,
+The home page's panel reads this same route with a script's fetch (Sec-Fetch-Dest: empty) and is given the article alone; a shell's fetch of the fragment (X-Sala-Shell, ui/fragment.py) gets the whole page to cut it from; a page load gets the whole page, and in the `/` shell is sent to the item's one address, `/<board>/items/{key}`,
 which draws the same page (`drawn`, called by routes/board_pages.py). It is behind the board's sign-in exactly as the item's page is, and takes the same answer box for the viewer;
 who may answer is not decided here: the form posts to the item's own answer route (routes/answers.py) with its own gates. A GET writes nothing.
 
@@ -20,7 +20,7 @@ from stackshot.web.auth import signin as _signin
 from stackshot.web.auth.signin import _ui_guard
 from stackshot.web.routes import my_boards as _my_boards
 from stackshot.web.routes.board_pages import _answer_box
-from stackshot.web.ui import item_words, under
+from stackshot.web.ui import fragment as _fragment, item_words, under
 from stackshot.core import timing as _timing
 
 
@@ -48,8 +48,9 @@ async def item_brief(request: Request) -> Response:
     g = _ui_guard(request)
     if g is not None:
         return g
-    bare = request.headers.get("sec-fetch-dest") == "empty"      # a script's fetch (the home panel); a page load, a frame or a client that says nothing gets the whole page
-    if not bare and _my_boards.enabled() and not _my_boards.render_read(request):      # in the shell the full view is the item's own address
+    shell = _fragment.wanted(request.headers)      # a shell's fetch of the fragment: a script's fetch too, but the fragment is cut from the whole page, at this address
+    bare = not shell and request.headers.get("sec-fetch-dest") == "empty"      # a script's fetch (the home panel); a page load, a frame or a client that says nothing gets the whole page
+    if not bare and not shell and _my_boards.enabled() and not _my_boards.render_read(request):      # in the shell the full view is the item's own address
         return _my_boards.full_redirect(request, at)
     if (every := _my_boards.needs_board(request)) is not None:      # an article fetch at a bare `/items/<key>/brief` names no board
         return every

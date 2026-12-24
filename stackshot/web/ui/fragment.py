@@ -13,7 +13,8 @@ Shape (one element, no document wrapper):
     <script type="text/plain" data-ss-part>JS</script> ...  the page's scripts, inert until SSI_init runs them, in page order
     <script data-ss-boot>...</script>                 defines window.SSI_init (the one script that must run as inserted)
   </div>
-The home (address "/") also drops the header's site title, a link to "/": a shell's own bars name the page. Its updated time then shows only once it is stale.
+The home (address "/") and an item page also drop the header's site title, a link to "/": a shell's own bars name the page. Every other page drops it where the header opens under the account title (a server
+of several boards); on a one-board server the title stays, since it names the board. Without the title the updated time shows only once it is stale.
 Left out: html/head/body, #layout, the summary panel (#panel and its edge, scrim), the panel button, the floating reload and to-top buttons, the theme and colour-tool scripts and every
 script that drives the panel or the header's height: the shell owns these.
 """
@@ -134,6 +135,7 @@ _SCRIPT = re.compile(r"<script>(.*?)</script>", re.S)
 _FRAME = re.compile(r'<div id="panel-edge".*?<div id="panel-scrim"></div>', re.S)
 _SITE = re.compile(r'<(h1|p) class="site(?: acct-n)?">.*?</\1>', re.S)      # the header's site title, in each form render_chrome.py and my_boards_links.py draw it
 _BOARD_VIEW = re.compile(r"/(?:items/[^/]+/?)?")      # the paths the shell draws as its board view: the home and an item page
+_ACCOUNT_TITLE = '<p class="site acct-n">'      # the title of a header on a server of several boards (my_boards_links.account_title)
 _PANEL_OPEN = re.compile(r'<button\b[^>]*\bid="panel-open"[^>]*>.*?</button>', re.S)      # by its id: its labels are in the page's language
 
 
@@ -226,7 +228,7 @@ def to_fragment(page: str, lang: str | None = None, url: str | None = None) -> s
     tail = re.sub(r"</body>\s*</html>\s*$", "", tail.rstrip())
     from stackshot.web.ui import render_js as _js
     body = _PANEL_OPEN.sub("", body, count=1)
-    if url and _BOARD_VIEW.fullmatch(url.split("?", 1)[0]):      # the board view
+    if _ACCOUNT_TITLE in body or url and _BOARD_VIEW.fullmatch(url.split("?", 1)[0]):      # the board view, and every page of a several-board server
         body = bare_top(body)
     words = []
     lg = lang if isinstance(lang, str) and lang != _i18n.DEFAULT else None
