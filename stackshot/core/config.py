@@ -41,6 +41,7 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
     _here = _os.path.dirname(_os.path.abspath(__file__))
     _sys.path[:] = [_os.path.dirname(_os.path.dirname(_here))] + [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
 
+import contextlib
 import os
 import re
 import shlex
@@ -513,8 +514,8 @@ def _host_resolve(role: str) -> str | None:
         return val
     with _HOST_LOCK:
         lock = _HOST_ROLE_LOCKS.setdefault(role, threading.Lock())
-    from stackshot.core import timing as _timing      # here: this file also runs as a script
-    with _timing.phase("hostlookup"), lock:
+    timing = sys.modules.get("stackshot.core.timing")      # loaded only where pages are timed; never imported here: a partial checkout of this file does without it
+    with timing.phase("hostlookup") if timing else contextlib.nullcontext(), lock:
         done, val = peek()              # another thread may have asked while this one waited
         if done:
             return val

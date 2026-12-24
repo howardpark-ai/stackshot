@@ -47,6 +47,7 @@ import shlex
 import socket
 import stat
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -54,7 +55,6 @@ from typing import Any, Iterable, Sequence
 
 from stackshot.core import config as _cfg
 from stackshot.core import passmemo as _pm
-from stackshot.core import timing as _timing
 from stackshot.core import xlock as _xlock
 from stackshot.core.lines import newline_lines
 
@@ -584,11 +584,12 @@ def mirror_dir(path: "str | os.PathLike[str]", patterns: Iterable[str] = ("*",),
         return Path(path)
     s = _spec(remote_of(path), tuple(patterns), pid_key)
     s.keep = s.keep or keep
-    _copy_in_pass(s, background=keep)
+    timing = sys.modules.get("stackshot.core.timing")      # as in config.py: never imported here
+    with timing.phase("boxcopy") if timing else contextlib.nullcontext():
+        _copy_in_pass(s, background=keep)
     return s.local
 
 
-@_timing.timed("boxcopy")
 def _copy_in_pass(s: _Spec, background: bool = False) -> None:
     """`_refresh` under the pass's and the round's limits (core/passmemo.py). Inside a round of the minute set a folder is copied at most once for all of its ticks, and once the round has spent
     `round_seconds` on copies a folder that has a good copy is served as held. Inside a pass of its own (a read of every open item) a folder is copied at most once. Elsewhere: `_refresh`."""
