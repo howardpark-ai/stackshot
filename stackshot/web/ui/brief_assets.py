@@ -207,10 +207,10 @@ function keyAt(p,k){var m=ADDR.exec(p+k);if(!m||!ID.test(m[2]))return '';return 
 function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e}
 function btn(cls,text,fn){var b=el('button',cls,text);b.type='button';if(fn)b.addEventListener('click',fn);return b}
 function link(k,cls,text){var a=el('a',cls,text);a.setAttribute('href',page(k.indexOf('/')<0&&ownb()?ownb()+'/'+k:k));return a}      // the page of an item, the board named where the page has a board name (an item address with no board is no address there)
-// another board's article comes drawn for that board: a root-relative address in it that does not already start with the board's name is put under it, so a form posts and a link goes to the board it is of
+// another board's article comes drawn for that board: a root-relative address in it that does not already start with the board's name is put under it, so a form posts and a link goes to the board it is of. A `/?board=` address (the canvas line) is the shell's own, at the root already
 function under(n,k){var i=k.indexOf('/');if(i<0)return;var b='/'+k.slice(0,i);all('form',n).forEach(function(f){f.setAttribute('data-base',b);f.setAttribute('data-board',b.slice(1))});      // a form of another board asks that board for its token and returns to this page naming it
 all('[href],[action],[src]',n).forEach(function(e){['href','action','src'].forEach(function(x){var v=e.getAttribute(x);
-if(v&&v.charAt(0)==='/'&&v.charAt(1)!=='/'&&v!==b&&v.indexOf(b+'/')!==0&&v.indexOf(b+'?')!==0&&!/^\/(ui\/|fonts\/|favicon|manifest|apple-touch|icon-)/.test(v))e.setAttribute(x,b+v)})})}
+if(v&&v.charAt(0)==='/'&&v.charAt(1)!=='/'&&v!==b&&v.indexOf(b+'/')!==0&&v.indexOf(b+'?')!==0&&!/^\/(\?board=|ui\/|fonts\/|favicon|manifest|apple-touch|icon-)/.test(v))e.setAttribute(x,b+v)})})}
 // a canvas frame is as tall as its page, so the panel is the one thing that scrolls: the page (served with ?fit=1) posts its height to this window, and only the frame it came from is sized, within 120 to 20000 px.
 // A frame drawn again (the panel redrawn) starts at the height its page last gave, and with the board's theme in its address before it is inserted, so it is asked for once.
 @FIT@
