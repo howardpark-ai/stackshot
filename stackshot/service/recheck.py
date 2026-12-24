@@ -241,7 +241,7 @@ def _found(p: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
                 return "", []
             change = f'{shown} was renamed from "{_lines.cut(p.get("old"), 200)}" to "{subject}".'
         from stackshot.core.instance import BOARD_URL  # noqa: PLC0415
-        rx = _lines.item_forms_re(_gh.id_forms(shown), BOARD_URL, gid[1:])
+        rx = _lines.item_forms_re(_gh.id_forms(shown), _gh.item_link(BOARD_URL, gid))
         matches = lambda line, project, own: bool(rx.search(line))      # noqa: E731
     elif kind == "session":
         old, new = p["old"], p["new"]

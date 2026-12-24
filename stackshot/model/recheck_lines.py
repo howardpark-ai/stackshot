@@ -30,11 +30,11 @@ def cut(text: Any, cap: int = LINE_CHARS) -> str:
     return t if len(t) <= cap else t[:cap].rstrip() + " ..."
 
 
-def item_forms_re(forms: Iterable[str], board_url: str = "", number: str = "") -> re.Pattern[str]:
-    """A matcher of one item: each way this board writes its id, and a link to its page on this board."""
+def item_forms_re(forms: Iterable[str], link: str = "") -> re.Pattern[str]:
+    """A matcher of one item: each way this board writes its id, and `link`, the address of its page (ghsync.item_link)."""
     parts = [rf"(?<![\w/#-]){re.escape(f)}(?![\w-])" for f in forms if f]
-    if board_url and number:
-        parts.append(rf"{re.escape(board_url.rstrip('/'))}/items/{re.escape(number)}(?!\d)")
+    if link:
+        parts.append(rf"{re.escape(link)}(?!\d)")
     return re.compile("|".join(parts) or r"(?!)", re.I)
 
 
