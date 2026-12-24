@@ -197,13 +197,13 @@ if ROLE == "first":
     with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=False)) as c:
         r, bea = sign_in(c, BEA, "/team/")
         check("a member of the shared board only is signed in and sent back to the page asked for", r.status_code == 302 and r.headers["location"] == "/team/" and bool(bea), (r.status_code, r.headers.get("location"), r.text[:200]))
-        check("...with a line in the access log", len(logged(BEA, "ok")) == 1, lines)
+        check("...with a line in the access log, saying they are no member of this board", [x["reason"] for x in logged(BEA, "ok")] == ["other_board"], lines)
         for who, email in (("an unknown account", EVE), ("a person on no board", CYD), ("a person listed on a brain only", GUS)):
             r, got = sign_in(c, email, "/team/")
             check(f"{who} is refused at sign-in, with no cookie", r.status_code == 403 and not got, (r.status_code, r.text[:200]))
             check(f"{who}: the refusal is in the access log", len(logged(email, "refused")) == 1, lines)
         r, ada = sign_in(c, ADA, "/")
-        check("the first board's member signs in as before", r.status_code == 302 and bool(ada), (r.status_code, r.text[:200]))
+        check("the first board's member signs in as before", r.status_code == 302 and bool(ada) and [x["reason"] for x in logged(ADA, "ok")] == [""], (r.status_code, r.text[:200], lines))
         if bea:
             def as_bea(path, **headers):
                 c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, bea)
