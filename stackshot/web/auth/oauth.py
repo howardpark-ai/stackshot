@@ -11,6 +11,7 @@ import sys
 
 from fastmcp.exceptions import ToolError
 
+from stackshot.core import access_log as _access
 from stackshot.core import behind_door as _door
 from stackshot.core import behind_door_settings as _door_settings
 from stackshot.core import config as _cfg
@@ -35,11 +36,12 @@ def _barred(claims: dict) -> str:
 
 
 def _redirect_uris() -> list[str]:
-    """The redirect URIs a client may ask for: [auth] allowed_client_redirect_uris and the board's own callback, and on a board that can invite people those of the
-    apps its setup page names (`invites.APP_REDIRECT_URIS`)."""
+    """The redirect URIs a client may ask for: [auth] allowed_client_redirect_uris and the board's own callback, and those of the apps the setup page names
+    (`invites.APP_REDIRECT_URIS`) where `invites.takes_app_sign_ins`."""
     out = list(_cfg.CFG["auth"].get("allowed_client_redirect_uris") or []) + [str(_cfg.CFG["auth"]["base_url"]).rstrip("/") + "/ui/callback"]
-    if _invites.settings().on:
+    if _invites.takes_app_sign_ins():
         out += [u for u in _invites.APP_REDIRECT_URIS if u not in out]
+        _access.event("app_callbacks", "ok", board=_signin._board(), reason="invites_on" if _invites.settings().on else "first_board")      # once a start: the provider is built once
     return out
 
 
@@ -135,7 +137,7 @@ def _auth():
     return p
 
 
-AGENT_LABEL = "agent:"      # what `_who` answers for an agent signed in by its key: not a member's name or address (a member's key is a name with no colon, an address has an @)
+AGENT_LABEL = _ident.AGENT_LABEL
 
 
 def _agent() -> str:

@@ -51,17 +51,20 @@ def _kind_notes(cfg: dict[str, Any] | None) -> list[str]:
 
 
 def _agent_keys_notes(cfg: dict[str, Any] | None) -> list[str]:
-    """The line for `[agent_keys] mode` when it is no word of off, observe, enforce: it reads as off (service/agent_keys.py), so the shadow check does nothing and no agent key signs in."""
+    """The lines for `[agent_keys]`: a `mode` that is no word of off, observe, enforce (it reads as off, service/agent_keys.py, so the shadow check does nothing and no agent key signs in), and a key rule's day that is no YYYY-MM-DD date (the rule stays off)."""
     from stackshot.core import config as _c
     tab = _c.get("agent_keys", cfg=cfg)
     if tab is None:
         return []
+    out = []
     raw = tab.get("mode") if isinstance(tab, dict) else None
-    if isinstance(raw, str) and raw.strip().casefold() in ("off", "observe", "enforce"):
-        return []
-    if isinstance(tab, dict) and raw is None:
-        return []
-    return [f"[agent_keys] mode = {raw!r} is not off, observe or enforce, so it reads as off: the sender check does nothing and no agent key signs in"]
+    if not isinstance(tab, dict) or (raw is not None and not (isinstance(raw, str) and raw.strip().casefold() in ("off", "observe", "enforce"))):
+        out.append(f"[agent_keys] mode = {raw!r} is not off, observe or enforce, so it reads as off: the sender check does nothing and no agent key signs in")
+    for key in ("no_key_log_from", "wrong_key_log_from"):
+        day = tab.get(key) if isinstance(tab, dict) else None
+        if day is not None and _c.iso_day(day) is None:
+            out.append(f"[agent_keys] {key} = {day!r} is not a date (YYYY-MM-DD), so that key rule is off and refuses nothing")
+    return out
 
 
 def _consent_notes(cfg: dict[str, Any] | None) -> list[str]:

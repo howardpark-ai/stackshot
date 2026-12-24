@@ -61,7 +61,7 @@ FORMER = "former_subs"                # inside it: the Google accounts of an ear
 PAGE_PATH = "/join"                   # the setup page the link names (web/routes/join.py)
 LOCK_SECONDS = 2.0                    # the longest a change waits for another change of the file
 
-# The redirect URIs of the apps the setup page names, added to [auth] allowed_client_redirect_uris while registering is on. Each is the one its app documents:
+# The redirect URIs of the apps the setup page names, added to [auth] allowed_client_redirect_uris where `takes_app_sign_ins`. Each is the one its app documents:
 # exact hosts and paths. (A loopback entry written with no port takes any port, as RFC 8252 section 7.3 asks of a native app that picks one at run time.)
 APP_REDIRECT_URIS = (
     # ChatGPT, the stable callback it uses with a server that names itself in its authorization answers (RFC 9207), which this sign-in does.
@@ -123,6 +123,14 @@ def wanted(cfg: dict[str, Any] | None = None) -> bool:
     return bool(_admins(_cfg.get(TABLE, cfg=cfg)))
 
 
+def takes_app_sign_ins(cfg: dict[str, Any] | None = None) -> bool:
+    """Whether this board's sign-in takes `APP_REDIRECT_URIS`: a board that can invite people, and the first board behind a front door. Every member's app signs in at the first
+    board, whichever board invited them, and that board needs no `[invites]` of its own."""
+    door = _door.settings(cfg)
+    first = door.board == _names.OWNER_BOARD and bool(door.members_file and door.verify_file)
+    return first or parse(cfg)[0].on
+
+
 def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
     """(the settings, the problems) of the config `cfg` (the running one when None). Off, with the reason, unless everything registering needs is there. Never raises."""
     t = _cfg.get(TABLE, cfg=cfg)
@@ -159,7 +167,8 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
     if _cfg.get("frontdoor_signin", "accept_portal_token", cfg=cfg) is True:
         out.append(f"[{TABLE}] is on and [frontdoor_signin] accept_portal_token is true: whoever holds the board's machine token reaches the front door as its identity, "
                    f"and invites as that member where the member is an admin")
-    return Settings(True, admins, base + PAGE_PATH, mcp_url, door.board, door.members_file, _brain_of(cfg, door)), out
+    at = "" if door.board == _names.OWNER_BOARD else _cfg.path_prefix(cfg)      # the root addresses of a shared host are the first board's, so another board's page is under its name
+    return Settings(True, admins, base + at + PAGE_PATH, mcp_url, door.board, door.members_file, _brain_of(cfg, door)), out
 
 
 def settings(cfg: dict[str, Any] | None = None) -> Settings:

@@ -709,9 +709,9 @@ def part_brief():
         scripts = [s for s in hd.scripts if "window.ssBrief={" in s]
         check("its script is there once", len(scripts) == 1, len(scripts))
         check("the live refresh leaves a page with a draft in the panel alone and tells the panel of a newer board", any("ssBrief.draft()){newer=true;return}" in s and "stackshot:newer" in s and "dispatchEvent(new CustomEvent('stackshot:newer'" in s for s in hd.scripts))
-        at = {mark: next((n for n, s in enumerate(hd.scripts) if mark in s), -1) for mark in ("window.ssBrief={", "SK='ss-home-scroll'", "ssBrief.takes(a)")}
-        check("the installed app's link rule leaves a title the panel takes, and the panel's script reads the address before the home script clears it",
-              0 <= at["ssBrief.takes(a)"] < at["window.ssBrief={"] < at["SK='ss-home-scroll'"] and "takes:function(a)" in scripts[0], at)
+        at = {mark: next((n for n, s in enumerate(hd.scripts) if mark in s), -1) for mark in ("window.ssBrief={", "SK='ss-home-scroll'")}
+        check("the panel takes a title before the installed app's link rule hears the click, and its script reads the address before the home script clears it",
+              0 <= at["window.ssBrief={"] < at["SK='ss-home-scroll'"] and "open(k,cur?'step':'click')},true)" in scripts[0] and "takes:function(a)" in scripts[0], at)
         check("the panel opens from a row's title link alone: no click elsewhere on the row, no button, a modifier click left to the link", "e.target.closest('a.ir-link')" in scripts[0] and "e.ctrlKey||e.metaKey||e.shiftKey||e.altKey" in scripts[0] and "bopen" not in scripts[0] and "pills" not in scripts[0])
         check("the box script and the attach script (the paperclip) take a form put in by the script (the send-key script listens on the document, so it needs no re-run)", sum(s.count("addEventListener('stackshot:inserted'") for s in hd.scripts) == 2 and sum("document.addEventListener('stackshot:inserted',all)" in s for s in hd.scripts) == 1, [s.count("stackshot:inserted") for s in hd.scripts])
         links = [a.get("href") for t, a in hd.tags if t == "a" and "ir-link" in (a.get("class") or "").split()]

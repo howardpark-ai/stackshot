@@ -200,6 +200,7 @@ The keys are grouped in three pages by what they set: [Configuration](configurat
 | `agents_box.prompts_dir` | `"~/.local/state/stackshot/prompts"` | Where the prompt hook on the agents' box writes its stamps. | if used |
 | `agents_box.mirror_dir` | `<paths.state>/agentbox` | Where the copies of the box's files are kept. | |
 | `agent_keys.mode` | `"off"` | The shadow check of the board-boundary write rule for the sender a call claims, and (`observe` or `enforce`) the sign-in of an agent by its key: `off`, `observe` or `enforce` (see **[Agent keys: `[agent_keys] mode`](#agent-keys-agent_keys-mode)**). Live. | |
+| `agent_keys.no_key_log_from`, `.wrong_key_log_from` | none | The day a key rule starts to log; after that day and three full days it refuses (see **[Agent keys: the key rules](#agent-keys-the-key-rules)**). Live. | |
 | `server.host`, `.port`, `.path` | `"127.0.0.1"`, `8020`, `"/mcp"` | Where the server listens and where the connector is served. | |
 
 ## Agent keys: `[agent_keys] mode`
@@ -239,7 +240,7 @@ Exit 0 on success, 1 when the store cannot be read or written, 2 for a bad call.
 
 ## Agent keys: the key on a direct connection
 
-Stage three: a caller that connects straight to the board may send its agent key in one request header, `X-Stackshot-Agent-Key` (the name is not case sensitive). With `[agent_keys] mode` at `observe` or `enforce`, the server looks the key up in the store for each tool call that writes, keeps the agent it proves for the rest of that call (`agent_keys.VERIFIED`, a context variable; `agent_keys.verified()` reads it), and compares it with the `sender` the call writes. Nothing is blocked, in any mode. With `off` (the default) the header and the key file are not read and nothing is recorded.
+Stage three: a caller that connects straight to the board may send its agent key in one request header, `X-Stackshot-Agent-Key` (the name is not case sensitive). With `[agent_keys] mode` at `observe` or `enforce`, the server looks the key up in the store for each tool call that writes, keeps the agent it proves for the rest of that call (`agent_keys.VERIFIED`, a context variable; `agent_keys.verified()` reads it), and compares it with the `sender` the call writes. Reading the header blocks nothing in any mode; only a dated [key rule](#agent-keys-the-key-rules) refuses a write over it. With `off` (the default) the header and the key file are not read and nothing is recorded.
 
 A write whose key proves nobody, or proves another agent than its sender, writes one `agent_key_mismatch` line to the access log: `outcome` `observed`, `tool`, `board` (the call's `board` argument, else empty), `actor` (the verified agent, or `?` when the key proves nobody), `reason` `sender-differs` or `key-unknown`, and `detail.claimed` (the sender the call wrote). A name is kept only when it has the shape of a session name, else `?`. A call with no key writes nothing, and the line never holds a key. A sender written as an old name or alias of the key's agent is the same agent where the sessions registry can tell; where it cannot, the two names are compared without case. A key that cannot be checked writes one stderr line and the call goes on. The store file is read again only when its inode, time or size changes, so a revoke or a new key shows at the next call.
 
@@ -263,13 +264,35 @@ Stage five: a client that connects with `Authorization: Bearer ssk_...` (an agen
 | `off` (also a missing key or a value that is no mode) | Refused (401) like any bearer the board does not know. The store is not read. One `agent_key_refused` line, reason `mode-off`. Every other call is exactly as before. |
 | `observe`, `enforce` | Signs in when the store holds the key for this board, with the same restrictions in both. |
 
-The mode decides only what the board-boundary rule does to a call with no key: `observe` logs it, `enforce` refuses it. A signed-in agent is held to the rule in both.
+The mode decides only what the board-boundary rule does to the claimed sender of a call with no key: `observe` logs it, `enforce` refuses it. A signed-in agent is held to the rule in both. Whether a missing key is itself refused is a [key rule](#agent-keys-the-key-rules).
 
 Each request is checked against the store: the file is read again when its inode, time or size changes, so a key revoked with `agent_keys.py revoke` is refused at the next call, with no restart. A call of an agent already signed in (a request that came through the front door, or the board's own sign-in) is checked again at the call, against the stamp of the key it signed in with (the key's issue time in the store): a key issued again for the same agent ends the old sign-in at once, even inside the 300 seconds a signed identity from the front door is otherwise valid for. A key is never sent to Google or to another sign-in. That holds for a key with something around it too (a second space or a tab after `Bearer`, a quote): it is refused as `malformed`.
 
 The writer of the agent's call is the agent, whatever the call says. An argument that names a writer must name this agent (by its name in any case, an old name or its permanent id), else the call is refused before the tool runs (`sender-differs`): `sender` on every tool that takes one, `owner` and `owner_name` of `create` and `update`, and `agent` inside `work` of `update`, given as an object or as JSON text. An argument that names who a write is for (`mover`, `needs`, `agent`, `next`, `to` and the like) may name anyone, as for any caller. `ARGS` in `stackshot/service/tool_access.py` puts every argument of every tool that can write in one of these classes, and a test fails on one it does not hold. Every write of the agent, with its own name, an empty sender or none, and on a tool that takes no sender, is refused when the roster does not list the agent or lists it on another board, unless it is a personal board's user agent; a `message` of an agent listed on another board goes through, logged as `cross-board-message`. A write with no sender goes as the agent: a tool that takes a sender gets the agent's name, so a step status is the agent's own (never the item's mover's), and the stage-four record keeps it as the verified writer (`written_by_verified`, the message log's `verified`).
 
 Each sign-in writes one `agent_key_signin` line (`outcome` `ok`) and each refusal one `agent_key_refused` line, with `actor` (the agent, `?` when the key proves nobody), `board` and `reason`: `mode-off`, `malformed` (holds a key's prefix and is not exactly a key), `key-unknown` (no such key; a revoked or replaced one is this too, and so is a key that stopped working because another session took its name; that refusal names the agent), `wrong-board` (the key's entry is for another board, or a call named another board), `board-name` (this board's name is not a lower-case board name of 2 to 32 letters, digits and hyphens, so it cannot be written in an agent identity: set `[behind_frontdoor] board_name`), `board-unnamed` (the sign-in service has no `board_name` for the board that answered), `sender-differs` (a write names another writer), `check-failed` (the check itself raised, so nobody is signed in). These lines are not rate-limited: every refusal is a line, and one call can write more than one. No line holds a key, a part of one or a hash.
+
+## Agent keys: the key rules
+
+Two rules hold a write to its key. Each is off until its `[agent_keys]` line names a day, and works with `mode` at `observe` or `enforce`, on the board whose config holds it:
+
+```toml
+[agent_keys]
+mode = "observe"
+no_key_log_from = "2027-01-04"       # a write with no agent key
+wrong_key_log_from = "2027-01-04"    # a write with another agent's key
+```
+
+The named day and the three full days after it only log. From 00:00 of the fourth day, in `[instance] timezone`, the write is refused: with the lines above, from 2027-01-08. No second edit is needed. Name the day you write the line, or a later one: an earlier day shortens the logging by as much.
+
+| Line | The write it is about | Not held to it |
+|---|---|---|
+| `no_key_log_from` | A write that claims a `sender`, is not signed in by an agent key, and whose `X-Stackshot-Agent-Key` header is absent or proves nobody (`no-key`). | A member of the board; a personal board's user agent, which writes through the front door with no key; a `message` by another board's agent; a call with no `sender`. |
+| `wrong_key_log_from` | A write whose `X-Stackshot-Agent-Key` proves another agent than its `sender` (`sender-differs`). | A call with no `sender`. An agent signed in by its key is refused at once, without this line ([sign-in by key](#agent-keys-sign-in-by-key)). |
+
+While it only logs, each such write adds one `agent_key_shadow` line: `outcome` `observed`, `tool`, `board`, `reason` (`no-key` or `sender-differs`) and `detail.refused_from`, the first day of refusal. `actor` is the claimed sender, or for `sender-differs` the key's agent with the sender in `detail.claimed`. Each refusal adds one `agent_key_refused` line with the same fields, less `refused_from`. A value that is no `YYYY-MM-DD` date leaves the rule off, and a config note says so.
+
+A `sender`, a member's name included, is a label the caller types. A rule that lets a label through with no key cannot tell who typed it. Before the fourth day, read the `no-key` lines: a user agent among them is not recognized as one on this board and would be refused.
 
 ## Brain spend cap
 

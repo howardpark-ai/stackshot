@@ -89,7 +89,7 @@ class LookupMixin:
             self._mnames = {k[5:] for k in self.sess if k.startswith("name:") and k[5:] not in mach
                             and self.sess_href(k[5:])}   # the names with a live pane (sess_href): each links to its view
             alt = "".join(re.escape(n) + "|" for n in sorted(self._mnames, key=len, reverse=True))
-            self._mrx = re.compile(_MSKIP + r"|(?<![\w-])(?P<m>" + _BOARD_MENTION.replace("<B>", _gh.id_word()) + "|" + alt + r"[a-z]\d+)(?![\w-]|\.\d)", re.S)
+            self._mrx = re.compile(_MSKIP + r"|(?<![\w-])(?P<m>" + _BOARD_MENTION.replace("<B>", _gh.text_word()) + "|" + alt + r"[a-z]\d+)(?![\w-]|\.\d)", re.S)
         return self._mrx
     def mentions(self, h, own=""):
         """Escaped HTML → the same, with every inline mention of a board item or a session linked:

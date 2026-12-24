@@ -785,7 +785,10 @@ def part_off():
     check("off: no invite tool", "invite" not in d["tools"] and "brief" in d["tools"], d["tools"])
     check("off: nothing about newcomers in the instructions", "just joined" not in d["instructions"] and "invite tool" not in d["instructions"], d["instructions"][-400:])
     check("off: no setup page, and no route for one", d["status"] != 200 and "/{name:path}" in d["routes"] and "/join" not in d["routes"], (d["status"], d["body"], d["routes"]))
-    check("off: the redirect URIs are the configured ones and the board's own callback", d["uris"] == d["configured"] + [BASE_URL + "/ui/callback"], d["uris"])
+    check("off: the first board behind a front door still takes the apps' redirect URIs, where every member's app signs in", d["uris"] == d["configured"] + [BASE_URL + "/ui/callback", *invites.APP_REDIRECT_URIS], d["uris"])
+    for name, door in (("another board behind the door", {"board_name": "side", "members_file": "/m", "verify_secret_file": "/v"}), ("no token check", {"board_name": "main", "members_file": "/m"}),
+                       ("no members_file", {"board_name": "main", "verify_secret_file": "/v"}), ("no front door", None)):
+        check(f"off: {name}: no app redirect URI is added", not invites.takes_app_sign_ins({"behind_frontdoor": door} if door else {}))
 
 
 # the front door's words, with no invitation at all

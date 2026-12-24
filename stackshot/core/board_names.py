@@ -4,6 +4,8 @@
     NAME          → the rule as regex text, the one grammar a pattern builds on when it reads a board's name (an item id is <name>#N)
     id_names()    → the words an item id of this board may start with before the #: "board", and this board's own name when it has one
     id_word()     → id_names() as a regex group, (?:board|<name>|<alias>...)
+    text_names(), text_word()
+                  → the same two for matching a text the board holds: without "board" where `board#N` cannot mean this board (old_form_is_own)
     id_prefix()   → the one word an item id is written with: the board's own name, else "board" (an alias is read, never written)
     aliases_of(name), canonical(name), alias_problems(...)
                   → the board's aliases, `[board] aliases` of the config (see "Aliases" below)
@@ -221,6 +223,30 @@ def id_names() -> tuple[str, ...]:
     if not name or name == "board":
         return ("board",)
     return ("board", name, *(a for a in aliases_of(name, own=name) if a != "board"))
+
+
+def old_form_is_own() -> bool:
+    """Whether `board#N` in a text the board holds names this board's item N. The form carries no board name, so it means the numbers of the board it was written for. A board created with its own name
+    (`[behind_frontdoor] board_name` set and not `main`, the first board's id) and counting its own numbers (`[github] issue_ids` not true) has never written the form: there it was copied or quoted from an
+    earlier single board and names none of this board's items. A board with no such name, the first board, and a board numbered by its issues do read it. Ids a caller types are read either way (id_names)."""
+    try:
+        from stackshot.core import config as _cfg
+        own = str(_cfg.get("behind_frontdoor", "board_name") or "").strip().lower()
+        ids = _cfg.get("github", "issue_ids")
+    except Exception:
+        return True
+    return own in ("", "main") or ids is True or str(ids).strip().lower() in ("true", "1", "yes")
+
+
+def text_names() -> tuple[str, ...]:
+    """id_names() as a matcher of a stored text reads them: without "board" where the old form is not this board's (old_form_is_own)."""
+    names = id_names()
+    return names if len(names) == 1 or old_form_is_own() else names[1:]
+
+
+def text_word() -> str:
+    """text_names() as a regex group."""
+    return "(?:" + "|".join(re.escape(n) for n in text_names()) + ")"
 
 
 def id_prefix() -> str:

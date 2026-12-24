@@ -113,7 +113,7 @@ mention matcher of both render copies.
         check("ask_leaves: a gate names both forms", AL.depends_on(f"Go after zebra#5 lands, and once {BW}#6 is merged, and when other#7 lands.") == ["5", "6"], AL.depends_on(f"Go after zebra#5 lands, and once {BW}#6 is merged, and when other#7 lands."))
         check("ask_leaves: a list of both forms", AL.depends_on(f"waiting on zebra#5 and {BW}#6 to land") == ["5", "6"], AL.depends_on(f"waiting on zebra#5 and {BW}#6 to land"))
         d = MG.deferral_refs(f"once zebra#5 lands, then more\nafter {BW}#6 ships")
-        check(f"model_guards: deferral names both forms as {BW}#N", [r for _l, rs in d for r in rs] == [f"{BW}#5", f"{BW}#6"], d)
+        check("model_guards: deferral names both forms as the board's own", [r for _l, rs in d for r in rs] == ["zebra#5", "zebra#6"], d)
         check("model_guards: another name is no deferral", MG.deferral_refs("once other#5 lands") == [], MG.deferral_refs("once other#5 lands"))
         check("model_guards: 'until zebra#5' is a precise wait", any(lbl == "until a date or item" and rx.search("wait until zebra#5") for lbl, rx in MG._PRECISE))
         check("get: next names both forms", WG._BOARD_REF_RX.findall(f"then zebra#5 and {BW}#6, not other#7") == ["5", "6"], WG._BOARD_REF_RX.findall(f"then zebra#5 and {BW}#6, not other#7"))
@@ -215,7 +215,7 @@ mention matcher of both render copies.
             raw = {"a1": ("open", (), (f"{BW}#2",)), "a2": ("open", (), ())}
             check(f"wait_loop name={nm!r}: a words link to {BW}#2 finds the item", WLP.links(raw, bs) == {("a1", "a2"): WLP.WORDS}, (bs, WLP.links(raw, bs)))
             step = "wait for " + f"{pre}#2" + " to land"
-            check(f"wait_loop name={nm!r}: reads of a step that waits on {pre}#2 gives {BW}#2", WLP.waits_on(step) == [f"{BW}#2"], WLP.waits_on(step))
+            check(f"wait_loop name={nm!r}: reads of a step that waits on {pre}#2 gives {pre}#2", WLP.waits_on(step) == [f"{pre}#2"], WLP.waits_on(step))
             idx = G.index_by_forms(items, NR.shown)      # the audit passes' index (audit_checks.filing_findings, audit_run)
             check(f"wait_end name={nm!r}: the audit's index finds {BW}#2 and {pre}#2", idx.get(f"{BW}#2") == "a2" and idx.get(f"{pre}#2") == "a2", idx)
             check(f"wait_end name={nm!r}: …and no other board's name, no unknown number", idx.get("other#2") is None and idx.get(f"{BW}#9") is None, idx)
@@ -274,11 +274,10 @@ A new match is either a writer (route it through shown) or a key (add its file a
     NEEDLE = re.compile(re.escape(WORD) + r"#(?:\{|%d)")      # an f-string hole or a %d format
     KEY = {   # file (relative to stackshot/) -> how many such lines it may hold; each builds the key form to be read by norm, or stores it
         "model/ids.py": 1,                    # _norm_id of a bare number
-        "model/model_guards.py": 1,           # a ref handed to norm
         "anchors/merge_log.py": 3,            # refs are stored in the one canonical form: a later rename must not strand them
         "service/asks.py": 1, "service/update_waits.py": 1, "web/tools/get.py": 1,
         "fleet/client.py": 2,                 # a bare number handed to the board as the form every board reads (its norm)
-        "service/agent_names.py": 1, "router/router_live.py": 3, "waits/wait_end.py": 1, "waits/wait_loop.py": 1,
+        "service/agent_names.py": 1,
     }
     found = {}
     for p in sorted(pathlib.Path(STACK, "stackshot").rglob("*.py")):

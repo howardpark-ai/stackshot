@@ -63,6 +63,7 @@ KEY_PREFIX = "ssk_"                              # an agent key starts with this
 AGENT_WRONG_BOARD = "wrong-board"                # the `reason` of an `agent_key_refused` line for a call that names another board than the agent's
 KEY_VIA = "agent-key"                           # the `via` of a board's token check that was answered for an agent key
 _AGENT = "!agent:"
+AGENT_LABEL = "agent:"      # what `oauth._who` answers for an agent signed in by its key: not a member's name or address (a member's key is a name with no colon, an address has an @)
 _AGENT_BOARD = r"[a-z][a-z0-9-]{1,31}"           # a board's name (core/board_names.py)
 _AGENT_NAME = r"[A-Za-z0-9][A-Za-z0-9-]{0,60}"   # an agent's name (the key store's NAME)
 _AGENT_SID = r"[0-9]{1,20}"                      # the store's stamp of a key (digits)
