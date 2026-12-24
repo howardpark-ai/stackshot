@@ -80,7 +80,7 @@ A second, shorter record answers one question: how did a person land on this pag
 
 ## Where a page's time goes
 
-A page's answer to a GET or HEAD (2xx, HTML) carries a `Server-Timing` header, readable in a browser's network panel or with `curl -D -`. A page answer or redirect that took more than 0.8 s to start also prints one line in the server's log, `slow page: page=open_page status=200 auth=3ms ... total=912ms` (`page` is the handler's name, not the address). Both otherwise hold phase names and milliseconds only, and a standby copy sends them too.
+A page's answer to a signed-in GET or HEAD (2xx, HTML) carries a `Server-Timing` header, readable in a browser's network panel or with `curl -D -`. A page answer or redirect that took more than 0.8 s to start also prints one line in the server's log, `slow page: page=open_page status=200 auth=3ms ... total=912ms` (`page` is the handler's name, not the address). Both otherwise hold phase names and milliseconds only, and a standby copy sends them too. A request with no sign-in that holds gets no header, the sign-out page included.
 
 | Phase | What it times |
 |---|---|

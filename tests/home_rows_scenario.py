@@ -369,6 +369,8 @@ decided the Done chip's words (and every other word of the rows) for the other: 
   2  the other order (Korean first) gives the same
   3  a viewer's copy and another viewer's copy stay apart, and `clear()` drops every language's copy
   4  a read that arrives while the same rows are being drawn waits for that draw; one that arrives after `clear()` draws anew, and a failed draw is not shared
+  5  a write with no answer in it (the publish a write calls, an item file written by the store or the GitHub sync) ends the kept copy and the joining of a draw under way
+  6  a reader waits for another's draw no longer than WAIT_SECONDS, then draws for itself, and later readers do not wait on the stuck one
 
     tests/run-suite home_rows      -> exit 0 / 1"""
     import json, os, re, sys, pathlib
@@ -435,11 +437,13 @@ decided the Done chip's words (and every other word of the rows) for the other: 
     # 4 reads that overlap a draw
     import threading
     began, go = threading.Semaphore(0), threading.Event()
-    fail_first = []
+    fail_first, first_only = [], []
     def held_draw(viewer, page=1, closed_rows=True):
         drawn.append((viewer, _i18n.current()))
         n = len(drawn)
-        began.release(); go.wait(10)
+        began.release()
+        if n == 1 or not first_only:
+            go.wait(10)
         if fail_first and n == 1:
             raise RuntimeError("draw failed")
         return {"v": _rows.VERSION, "n": n}
@@ -475,6 +479,35 @@ decided the Done chip's words (and every other word of the rows) for the other: 
     fail_first.append(True)
     a, b = overlapping()
     check("4 a failed draw raises for its own reader only: the waiting one draws again", a == "draw failed" and b == {"v": _rows.VERSION, "n": 2}, (drawn, a, b))
+    fail_first.clear()
+
+    import threading as _th, types
+    from stackshot.core import store as _store
+    from stackshot.github import ghsync as _gh
+    from stackshot.web import publish as _pub
+    _pub._PUB_TIMER = types.SimpleNamespace(is_alive=lambda: True)      # a publish is already scheduled: _publish() does its in-process part only
+    for what, write in (("the publish a write calls", _pub._publish),
+                        ("an item file the store writes", lambda: _store._write_item(T / "w.json", {})),
+                        ("an item file the GitHub sync writes", lambda: _gh._write_item(T / "w.json", {}))):
+        a, b = overlapping(between=write, joins=False)
+        check(f"5 {what}: a read after it does not take the older draw", len(drawn) == 2 and (a["n"], b["n"]) == (1, 2), (drawn, a, b))
+        write()
+        read("", "en")
+        check(f"5 {what}: the kept copy is drawn again", len(drawn) == 3, drawn)
+
+    wait, _rows.WAIT_SECONDS = _rows.WAIT_SECONDS, 0.2
+    first_only.append(True)
+    _rows.clear(); drawn.clear(); go.clear()
+    while began.acquire(blocking=False):
+        pass
+    stuck = _th.Thread(target=read, args=("", "en"), daemon=True); stuck.start(); began.acquire(timeout=10)
+    got = []
+    second = _th.Thread(target=lambda: got.append(read("", "en")), daemon=True); second.start(); second.join(5)
+    check("6 a reader of a stuck draw draws for itself after WAIT_SECONDS", stuck.is_alive() and got == [{"v": _rows.VERSION, "n": 2}], (drawn, got))
+    third = read("", "en")
+    check("6 and the next reader does not wait on the stuck one", stuck.is_alive() and third["n"] == 3, (drawn, third))
+    go.set(); stuck.join(10)
+    _rows.WAIT_SECONDS = wait
 
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.exit(1 if fails else 0)

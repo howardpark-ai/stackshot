@@ -182,8 +182,9 @@ def _start_ok(t: Start) -> bool:
 
 _lock = threading.Lock()
 _gen = 0      # moved by clear(): a draw begun before it is not kept
-_kept: dict[tuple[str, str, int, bool], tuple[float, dict[str, Any]]] = {}      # (language, viewer, page, closed_rows) -> (when, rows)
-_drawing: dict[tuple[str, str, int, bool], Future] = {}      # the same key -> the draw under way since the last clear(): a second reader waits for it, two draws at once would each take twice as long
+_kept: dict[tuple[str, str, int, bool], tuple[float, tuple[int, int], dict[str, Any]]] = {}      # (language, viewer, page, closed_rows) -> (when, (_gen, store writes) before the draw, rows)
+_drawing: dict[tuple[str, str, int, bool], tuple[tuple[int, int], Future]] = {}      # the same key -> ((_gen, store writes) when it began, the draw under way): a second reader waits for it, two draws at once would each take twice as long
+WAIT_SECONDS = 1.0      # how long that reader waits before it draws for itself
 
 
 _made: contextvars.ContextVar[list | None] = contextvars.ContextVar("stackshot_home_board", default=None)      # the request's place for the Board its rows were drawn from
@@ -242,33 +243,42 @@ def _lists(viewer: str, page: int, closed_rows: bool) -> dict[str, Any]:
 
 
 def read(viewer: str, page: int = 1, closed_rows: bool = True) -> dict[str, Any]:
-    """The rows for `viewer` ("" for the shared page), in the request's language, from the copy kept for CACHE_SECONDS or drawn now. `page` is the page of the Last 14 days rows (CLOSED_ROWS to a page). The copy is kept per language: the rows hold the words of the draw (the Done chip's), and the board's own page and the front door's read ask in different languages. `closed_rows` False leaves the rows of the Closed page (lists `closed` and `landed`) undrawn and empty, for a page that shows only the four home lists; the counts are the same. A read that arrives while the same rows are being drawn waits for that draw."""
+    """The rows for `viewer` ("" for the shared page), in the request's language, from the copy kept for CACHE_SECONDS or drawn now. `page` is the page of the Last 14 days rows (CLOSED_ROWS to a page). The copy is kept per language: the rows hold the words of the draw (the Done chip's), and the board's own page and the front door's read ask in different languages. `closed_rows` False leaves the rows of the Closed page (lists `closed` and `landed`) undrawn and empty, for a page that shows only the four home lists; the counts are the same. A read that arrives while the same rows are being drawn waits for that draw, up to WAIT_SECONDS. Neither a kept copy nor a draw under way is taken once clear() was called or this process wrote an item file after it began."""
+    from stackshot.core import store as _store
     from stackshot.web import i18n as _i18n
     key = (_i18n.current(), viewer, page, closed_rows)
     now = time.monotonic()
     with _lock:
+        seen = (_gen, _store.writes())
         have = _kept.get(key)
-        if have and now - have[0] < CACHE_SECONDS:
-            return have[1]
-        gen = _gen
+        if have and have[1] == seen and now - have[0] < CACHE_SECONDS:
+            return have[2]
         under = _drawing.get(key)
-        if under is None:
-            mine = _drawing[key] = Future()
+        if under is None or under[0] != seen:
+            under = None
+            mine = Future()
+            _drawing[key] = (seen, mine)
     if under is not None:
-        got = under.result()
+        try:
+            got = under[1].result(timeout=WAIT_SECONDS)
+        except TimeoutError:
+            got = None
+            with _lock:
+                if _drawing.get(key) is under:      # a stuck draw: later readers do not wait on it
+                    del _drawing[key]
         return got if got is not None else _draw(viewer, page, closed_rows)
     got = None
     try:
         got = _draw(viewer, page, closed_rows)
     finally:
         with _lock:
-            if _drawing.get(key) is mine:
+            if _drawing.get(key, (None, None))[1] is mine:
                 del _drawing[key]
         mine.set_result(got)      # None when the draw raised: each waiter then draws for itself
     with _lock:
-        if gen != _gen:
+        if seen != (_gen, _store.writes()):
             return got
-        _kept[key] = (time.monotonic(), got)
+        _kept[key] = (time.monotonic(), seen, got)
         while len(_kept) > CACHE_MAX:
             _kept.pop(min(_kept, key=lambda k: _kept[k][0]))
     return got
