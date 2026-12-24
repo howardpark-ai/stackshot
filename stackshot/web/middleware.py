@@ -281,7 +281,7 @@ def _member_label() -> str:
         return ""      # a caller `_who` refuses gets no further than `_MembersOnly`, which runs outside this and has refused the call
     if not who or who.startswith(_oauth.AGENT_LABEL):
         return ""
-    p = _members.person_of_email(who) or next((m for m in _members.members() if m.name == who), None)      # a front door signs a member who has no address by name
+    p = _members.person_of_email(who) or _members.person_of(who)      # a front door signs a member who has no address by name
     return "" if p is None or p in _members.admins() else _members.write_label(p)
 
 
