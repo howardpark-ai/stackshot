@@ -505,23 +505,40 @@ try:
             check("... `/frontdoor/home-rows?closed=0` draws no row of the Closed page and keeps every count and the four home lists",
                   bare["lists"]["closed"] == [] and bare["lists"]["landed"] == [] and _rows.valid(bare) and bare["counts"] == two["counts"] and len(c.get(P, headers=sign("ada")).json()["lists"]["closed"]) == 50, bare["counts"])
             import contextlib, gc, io
+            from stackshot.core import config as _cfg
             from stackshot.core import timing as _timing
             from stackshot.web.ui import render as R
             # a slow answer of the board's own route says where its time went, the collection in it included
             limit, _timing.SLOW_MS, drawn_lists, said = _timing.SLOW_MS, 0.0, R.Board.home_lists, io.StringIO()
+            from stackshot.web.ui import releasing as _rel
+            run = _rel._run      # one release runs, so the lists ask systemctl and read its stage
             def collecting(self, *a, **k):
                 gc.collect()
                 return drawn_lists(self, *a, **k)
             try:
                 R.Board.home_lists = collecting
+                _rel._run = lambda argv: "stackshot-release-7.service loaded active running\n" if "list-units" in argv else ""
                 _rows.clear()
                 with contextlib.redirect_stderr(said):
                     got = c.get(P + "?closed=0", headers=sign("ada"))
             finally:
-                _timing.SLOW_MS, R.Board.home_lists = limit, drawn_lists
+                _timing.SLOW_MS, R.Board.home_lists, _rel._run = limit, drawn_lists, run
             line = [x for x in said.getvalue().splitlines() if x.startswith("slow page: ")]
             check("... a slow answer of `/frontdoor/home-rows` leaves one line of names and times (load, lists, cards, gc), and no header", got.status_code == 200 and "server-timing" not in got.headers and len(line) == 1
-                  and re.fullmatch(r"slow page: page=home_rows status=200( [a-z]+=\d+ms)+", line[0]) is not None and all(f" {k}=" in line[0] for k in ("load", "lists", "cards", "gc", "cpu", "total")), said.getvalue())
+                  and re.fullmatch(r"slow page: page=home_rows status=200(( openrows=\d+)|( [a-z]+=\d+ms))+", line[0]) is not None and all(f" {k}=" in line[0] for k in ("load", "lists", "cards", "gc", "cpu", "total")), said.getvalue())
+            check("... and the parts of `lists`: the sorting into lists, the final sort, the release stages with their systemctl call, and the number of open rows", len(line) == 1
+                  and all(f" {k}=" in line[0] for k in ("classify", "sort", "scoped", "stages", "prlinks", "releaselog", "releases", "systemctl")) and re.search(r" openrows=[1-9]\d* ", line[0]) is not None, said.getvalue())
+            queued_was = _cfg.model_queued_behind
+            said = io.StringIO()
+            try:
+                _timing.SLOW_MS, _cfg.model_queued_behind = 0.0, lambda: True
+                _rows.clear()
+                with contextlib.redirect_stderr(said):
+                    c.get(P + "?closed=0", headers=sign("ada"))
+            finally:
+                _timing.SLOW_MS, _cfg.model_queued_behind = limit, queued_was
+            line = [x for x in said.getvalue().splitlines() if x.startswith("slow page: ")]
+            check("... with the queued-behind rule on, the line times the queue map and, inside it, the front-agent check and the session names", len(line) == 1 and all(f" {k}=" in line[0] for k in ("behind", "front", "names")), said.getvalue())
             _ab.clear()
             req("/", ADA)
             check("... the home page, which shows no Closed page row, asks another board for none", CLOSEDQ["barn"][-1] == "0", CLOSEDQ["barn"][-3:])

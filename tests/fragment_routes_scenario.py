@@ -255,7 +255,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     finally:
         _timing.SLOW_MS = limit
     slow = [x for x in said.getvalue().splitlines() if x.startswith("slow page: ")]
-    check(f"{label} a slow page leaves one line, of names and times alone ({slow})", len(slow) == 1 and re.fullmatch(r"slow page: page=open_page status=200( [a-z]+=\d+ms)+", slow[0]) is not None and " total=" in slow[0] and " draw=" in slow[0], said.getvalue())
+    check(f"{label} a slow page leaves one line, of names and times alone ({slow})", len(slow) == 1 and re.fullmatch(r"slow page: page=open_page status=200(( openrows=\d+)|( [a-z]+=\d+ms))+", slow[0]) is not None and " total=" in slow[0] and " draw=" in slow[0], said.getvalue())
 
 # ---- the front door passes the header and the cookie on (docs/front-door.md): the splitter's Caddyfile names neither, rewrites no request header and strips only the identity headers
 if MODE == "prefix":

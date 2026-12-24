@@ -513,7 +513,8 @@ def _host_resolve(role: str) -> str | None:
         return val
     with _HOST_LOCK:
         lock = _HOST_ROLE_LOCKS.setdefault(role, threading.Lock())
-    with lock:
+    from stackshot.core import timing as _timing      # here: this file also runs as a script
+    with _timing.phase("hostlookup"), lock:
         done, val = peek()              # another thread may have asked while this one waited
         if done:
             return val

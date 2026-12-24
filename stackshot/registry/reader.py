@@ -17,6 +17,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
+from stackshot.core import timing as _timing
 from stackshot.core import registry_snapshot as _snapshot
 from stackshot.registry import connect as _connect
 from stackshot.registry.store import BOARDS_SCHEMA, boards_of, entry_of
@@ -153,7 +154,7 @@ def read() -> Read | None:
         _snapshot.say_once(logging.WARNING, f"registry: {off}")
     s = _connect.settings()
     ttl = s.cache if s else _connect.DEFAULT_CACHE
-    with _lock:
+    with _timing.phase("registrydb"), _lock:
         if _cached is not None:
             window = max(ttl, _connect.FAILURE_WINDOW) if _cached[1].state == "down" else ttl
             if 0 <= _now() - _cached[0] < window:

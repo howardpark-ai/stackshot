@@ -80,7 +80,7 @@ A second, shorter record answers one question: how did a person land on this pag
 
 ## Where a page's time goes
 
-A page's answer to a signed-in GET or HEAD (2xx, HTML) carries a `Server-Timing` header, readable in a browser's network panel or with `curl -D -`. A page answer or redirect that took more than 0.8 s to start, and a board's `home_rows` answer to the all-boards page (JSON, no header) that did, also prints one line in the server's log, `slow page: page=open_page status=200 auth=3ms ... total=912ms` (`page` is the handler's name, not the address). Both otherwise hold phase names and milliseconds only, and a standby copy sends them too. A request with no sign-in that holds gets no header, the sign-out page included.
+A page's answer to a signed-in GET or HEAD (2xx, HTML) carries a `Server-Timing` header, readable in a browser's network panel or with `curl -D -`. A page answer or redirect that took more than 0.8 s to start, and a board's `home_rows` answer to the all-boards page (JSON, no header) that did, also prints one line in the server's log, `slow page: page=open_page status=200 auth=3ms ... total=912ms` (`page` is the handler's name, not the address). Both otherwise hold phase names and milliseconds only (the line also the `openrows` count), and a standby copy sends them too. A request with no sign-in that holds gets no header, the sign-out page included.
 
 | Phase | What it times |
 |---|---|
@@ -90,8 +90,25 @@ A page's answer to a signed-in GET or HEAD (2xx, HTML) carries a `Server-Timing`
 | `home` | The board home: the kept copy, the wait behind another draw of it, or a new draw. |
 | `load` | Reading the board from the store. |
 | `draw` | Drawing the page. |
-| `lists` | Sorting a board's open items into the home lists, for the all-boards page. |
+| `lists` | Sorting a board's open items into the home lists, for the all-boards page. Holds `classify`, `sort` and `stages`; `lists` less those three is time no part names. |
 | `cards` | Drawing that board's rows of those lists. |
+| `classify` | Reading each open row and putting it into its list. Holds `behind`, and `scoped` when the queue asks first. |
+| `behind` | The queued-behind map over the open rows. Holds `front` and `names`. |
+| `front` | Asking, for each on-agent candidate, whether its mover is a front agent (the session roles). |
+| `names` | Looking up each candidate mover's session name. |
+| `scoped` | Mapping the anchors to the items they are scoped to. |
+| `sort` | The final sort of the lists. |
+| `stages` | Which items wait for a running release, and each release's stage. Holds `releases`, `prlinks` and `releaselog`. |
+| `prlinks` | Finding the pull requests each item's anchors and open steps name. |
+| `releaselog` | Reading the running releases' logs. |
+| `systemctl` | The `systemctl` calls inside `releases`. |
+| `gitorigin` | The one `git remote get-url` of a process. |
+| `sessionfile` | Waiting for and re-reading the session registry files. |
+| `boxcopy` | Looking after the local copy of the files of another box, the wait for a copy included. |
+| `registry` | Building the page registry again after a file or setting changed. |
+| `registrydb` | Reading the registry database, or its kept answer, with the wait for another reader. |
+| `hostlookup` | Waiting for and running a `[hosts]` lookup command. |
+| `openrows` | A count, not a time: the open rows the lists were made from. |
 | `gc` | Garbage collection in the server process while the request ran; it stops every thread. |
 | `releases` | Asking systemd (and the release notes a release box left) which releases run. Part of `draw`. |
 | `cpu` | CPU time of the threads in `load`, `draw`, `lists` and `cards`. Far less than those together means they waited. |
