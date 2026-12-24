@@ -9,13 +9,14 @@ Covers:
   * the key file: missing, empty, too weak, or of a loose mode is 403 for every request and nothing is sent; it is read again when its modification time changes (no restart);
   * the terminal's page passes like any other address; tricked addresses are 404 and not sent; bare `/sessions` goes to `/sessions/`; the answer's Set-Cookie is dropped and its Location is put under `/sessions`;
   * PUT, DELETE and PATCH pass with the same checks as POST (owner, Origin, 1 MiB body cap), and the chunked upload's PUT streams a body above that cap through the relay; any other method is a 405;
+  * an account removed while its terminal or live stream is open: both are closed; sala's "no" closes, sala not answering does not;
   * the terminal's WebSocket against a fake TLS upstream: text and binary frames both ways, the two trusted headers and the `tty` subprotocol upstream, the Origin in the upstream's name, no browser cookie or forged
     identity header, a close on either side closes the other (same code), an idle socket is closed; refused (and nothing sent upstream) for no sign-in, a non-owner, a foreign, `null` or missing Origin, a standby copy, no table;
   * the event stream's first chunk is handed on while the upstream is still holding the rest;
   * the Sessions link is on the owner's page and nobody else's.
 
     tests/run-suite sessions_proxy        → exit 0 / 1"""
-import asyncio, datetime, http.server, json, logging, os, pathlib, re, socket, ssl, sys, threading, time
+import asyncio, contextlib, io, datetime, http.server, json, logging, os, pathlib, re, socket, ssl, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
@@ -82,6 +83,7 @@ os.environ["SSL_CERT_FILE"] = str(T / "ca.pem")
 
 seen = []          # one dict per request the upstream got
 gate = threading.Event()
+held = threading.Event()      # holds the `/held/stream` answer open after its first chunk
 sni_names = []
 answer_with = []     # holding a status: the upstream answers every request with it, as a proxy in front of a manager that is not running does
 
@@ -98,6 +100,10 @@ class Up(http.server.BaseHTTPRequestHandler):
         seen.append({"method": self.command, "path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}, "body": body, "sni": sni_names[-1] if sni_names else None})
         if answer_with:
             self.send_response(answer_with[-1]); self.send_header("Content-Length", "0"); self.end_headers(); return
+        if self.path.startswith("/held/"):
+            self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.send_header("Transfer-Encoding", "chunked"); self.end_headers()
+            self.wfile.write(b"b\r\ndata: one\n\n\r\n"); self.wfile.flush()
+            held.wait(20); return
         if self.path.startswith("/stream"):
             self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.send_header("Transfer-Encoding", "chunked"); self.end_headers()
             for part in (b"data: one\n\n", None, b"data: two\n\n"):
@@ -119,6 +125,7 @@ class Up(http.server.BaseHTTPRequestHandler):
 
 # the terminal's socket: a second fake upstream (websockets, same certificate), because the HTTP one above cannot upgrade
 import websockets.asyncio.server as _wss
+import websockets.exceptions
 ws_seen, ws_closed, ws_ready, ws_state = [], [], threading.Event(), {}
 
 
@@ -129,6 +136,8 @@ async def _ws_handler(conn):
             if m == "close-me":
                 await conn.close(4001, "bye"); return
             await conn.send(("echo:" + m) if isinstance(m, str) else bytes(reversed(m)))
+    except websockets.exceptions.ConnectionClosedError:      # the board closed for a removed account (1008)
+        pass
     finally:
         ws_closed.append((conn.request.path, conn.close_code))
 
@@ -473,6 +482,131 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     _sp.WS_IDLE_SECONDS = _orig_idle
     check("traffic in either direction keeps a socket open past the idle time", alive)
     _cfg.CFG["sessions_proxy"] = dict(TABLE)
+
+    # ------------------------------------------------------------ an account removed while a connection is open: the server closes it
+    _sp.RECHECK_SECONDS = 0.1
+    members = _cfg.CFG["members"]
+    without_ada = [m for m in members if ADA not in m["emails"]]
+
+    closes = {}
+
+    def after(w):      # what an open socket does once the server has had time to look again: its close code, or "open"
+        if id(w) in closes:      # a closed socket has nothing more to send, so asking it again would wait for good
+            return closes[id(w)]
+        time.sleep(1.0)
+        try:
+            w.send_text("k")
+            w.receive_text()
+            return "open"
+        except WebSocketDisconnect as e:
+            closes[id(w)] = e.code
+            return e.code
+
+    _cfg.CFG["sessions_proxy"] = dict(WSTABLE)
+    log = io.StringIO()
+    with contextlib.redirect_stderr(log):
+        with c.websocket_connect("/sessions/tty/ws?arg=removed", **wsargs()) as w:
+            kept = after(w)
+            _cfg.CFG["members"] = without_ada
+            gone = after(w)
+    _cfg.CFG["members"] = members
+    check("a terminal whose account still stands stays open", kept == "open", kept)
+    check("removing the account closes its open terminal, both sides", gone == 1008 and closed_with("removed") == 1008, (gone, ws_closed[-3:]))
+    check("the close is logged, once", log.getvalue().count("closed a terminal socket") == 1, log.getvalue())
+
+    _cfg.CFG["sessions_proxy"] = dict(TABLE)
+
+    async def held_stream():
+        from starlette.requests import Request
+        scope = {"type": "http", "method": "GET", "path": "/sessions/held/stream", "raw_path": b"/sessions/held/stream", "query_string": b"", "scheme": "https", "server": ("board.example.invalid", 443),
+                 "headers": [(b"host", b"board.example.invalid"), (b"cookie", f"{_signin._UI_COOKIE}={COOKIE[ADA]}".encode())]}
+        it = (await _sp.sessions(Request(scope))).body_iterator.__aiter__()
+        first = await asyncio.wait_for(it.__anext__(), 8)
+        _cfg.CFG["members"] = without_ada
+        try:
+            await asyncio.wait_for(it.__anext__(), 5)
+            return first, "another chunk"
+        except StopAsyncIteration:
+            return first, "ended"
+        except asyncio.TimeoutError:
+            return first, "open"
+        finally:
+            _cfg.CFG["members"] = members
+    first, end = asyncio.run(held_stream())
+    held.set()
+    check("removing the account ends its open live stream", first == b"data: one\n\n" and end == "ended", (first, end))
+
+    # the sala app's cookie as the proof: sala's own "no" closes, no answer from sala does not
+    _cfg.CFG["sessions_proxy"] = dict(WSTABLE)
+    _real_sala = (_sp._sala.enabled, _sp._sala.cookie_of, _sp._sala.verify)
+    said = {"v": _sp._sala.Verdict("ok", ADA)}
+
+    async def verdict(_value):
+        return said["v"]
+    _sp._sala.enabled, _sp._sala.cookie_of, _sp._sala.verify = (lambda: True), (lambda _conn: "made-up"), verdict
+    try:
+        with c.websocket_connect("/sessions/tty/ws?arg=sala", **wsargs(who=None)) as w:
+            said["v"] = _sp._sala.DOWN
+            unanswered = after(w)
+            said["v"] = _sp._sala.NO
+            not_about_it = after(w)
+            said["v"] = getattr(_sp._sala, "REFUSED", _sp._sala.NO)
+            refused_now = after(w)
+    finally:
+        _sp._sala.enabled, _sp._sala.cookie_of, _sp._sala.verify = _real_sala
+    check("sala not answering leaves the terminal open", unanswered == "open", unanswered)
+    check("a refusal that is not about the sign-in (our key, the relay off) leaves it open", not_about_it == "open", not_about_it)
+    check("sala no longer knowing the sign-in closes the terminal", refused_now == 1008, refused_now)
+
+    # members that cannot be read, or a check that fails, say nothing about the account
+    door = T / "members.json"
+    listed = json.dumps({"ada": {"boards": ["main"], "emails": [ADA]}})
+    door.write_text(listed, encoding="utf-8")
+    real_owner = _sp.is_owner
+
+    def broken(*_a):
+        raise OSError("made-up")
+    log = io.StringIO()
+    _cfg.CFG["behind_frontdoor"] = {"members_file": str(door), "board_name": "main"}
+    try:
+        with contextlib.redirect_stderr(log):
+            with c.websocket_connect("/sessions/tty/ws?arg=half", **wsargs()) as w:
+                door.write_text(listed[:20], encoding="utf-8")
+                half = after(w)
+                door.write_text(listed, encoding="utf-8")
+                _sp.is_owner = broken
+                failing = after(w)
+                _sp.is_owner = real_owner
+                door.write_text(json.dumps({"bea": {"boards": ["main"], "emails": [BEA]}}), encoding="utf-8")
+                dropped = after(w)
+    finally:
+        _sp.is_owner = real_owner
+        del _cfg.CFG["behind_frontdoor"]
+    check("a half-written members file leaves the terminal open", half == "open", half)
+    check("a check that fails leaves it open and is logged once", failing == "open" and log.getvalue().count("could not check the account") == 1, (failing, log.getvalue()[-600:]))
+    check("an account dropped from the members file closes it", dropped == 1008, dropped)
+    _cfg.CFG["sessions_proxy"] = dict(TABLE)
+
+    # an invited address whose board cookie no longer holds, let in on the sala app's cookie: the recheck judges it by that proof
+    from stackshot.core import invites as _invites
+    invited = json.dumps({"ada": {"boards": ["main"], "emails": [ADA], _invites.KEY: {"by": BEA, "at": "2026-01-01T00:00:00+00:00", _invites.PIN: "made-up-account"}}})
+    door.write_text(invited, encoding="utf-8")
+    _cfg.CFG["sessions_proxy"] = dict(WSTABLE)
+    _cfg.CFG["behind_frontdoor"] = {"members_file": str(door), "board_name": "main"}
+    _sp._sala.enabled, _sp._sala.cookie_of, _sp._sala.verify = (lambda: True), (lambda _conn: "made-up"), verdict
+    said["v"] = _sp._sala.Verdict("ok", ADA)
+    old_holds = _invites.session_holds(ADA, "")
+    try:
+        with c.websocket_connect("/sessions/tty/ws?arg=oldcookie", **wsargs()) as w:
+            by_sala = after(w)
+            said["v"] = _sp._sala.REFUSED
+            by_sala_gone = after(w)
+    finally:
+        _sp._sala.enabled, _sp._sala.cookie_of, _sp._sala.verify = _real_sala
+        del _cfg.CFG["behind_frontdoor"]
+    _cfg.CFG["sessions_proxy"] = dict(TABLE)
+    check("a board cookie that no longer holds, beside a good sala cookie: the terminal stays open", not old_holds and by_sala == "open", (old_holds, by_sala))
+    check("... and sala's own refusal still closes it", by_sala_gone == 1008, by_sala_gone)
 
     # ------------------------------------------------------------ /chat and /s/<name> at the root: the switch `chat_at_root`
     d, probs = _spc.parse({"sessions_proxy": {**TABLE, "chat_at_root": "yes"}})
