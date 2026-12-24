@@ -525,6 +525,36 @@ def part_existing_member():
     reset_members()
 
 
+def part_voyage():
+    """[board_create] voyage_env_file: the key it holds goes into the new brain.env and nowhere else; a file that gives none is refused before anything is made."""
+    shutil.rmtree(BOARDS, ignore_errors=True); reset_members()
+    key = "fake-voyage-key-" + "k" * 16
+    env = T / "voyage.env"
+    st = bc.settings_of({"board_create": {"voyage_env_file": str(env)}})
+    check("voyage: the setting is read from [board_create]", st.voyage_env_file == str(env), st.voyage_env_file)
+    st = bc.Settings(boards_dir=str(BOARDS), members_file=str(MEMBERS), server=SERVER, gbrain_program="/opt/fake/gbrain", voyage_env_file=str(env))
+    for what, text, mode in (("missing", None, 0), ("without the key", "OTHER=1\n# VOYAGE_API_KEY=x\n", 0o600), ("with an empty key", "VOYAGE_API_KEY=\n", 0o600), ("open to others", f"VOYAGE_API_KEY={key}\n", 0o644)):
+        env.unlink(missing_ok=True)
+        if text is not None:
+            env.write_text(text); env.chmod(mode)
+        fake = Fake()
+        e = raised(make, fake=fake, st=st)
+        check(f"voyage: a file {what} is refused, naming it, and nothing is made", isinstance(e, bc.CreateError) and str(env) in str(e) and key not in str(e) and not BOARDS.exists() and "create" not in fake.calls, (e, fake.calls))
+    env.write_text(f"OTHER=not-copied\nexport VOYAGE_API_KEY=\"{key}\"\n"); env.chmod(0o600)
+    out = []
+    plan = make(fake=Fake(), st=st, sink=out.append)
+    benv = BOARDS / "lab" / "secrets" / "brain.env"
+    lines = benv.read_text().splitlines()
+    check("voyage: brain.env holds the key once, nothing else of that file, 0600", lines.count(f"VOYAGE_API_KEY={key}") == 1 and "OTHER" not in benv.read_text() and stat.S_IMODE(benv.stat().st_mode) == 0o600)
+    said = "\n".join(out)
+    check("voyage: the run says the key was copied and from which file", f"VOYAGE_API_KEY copied from {env}" in said, said)
+    others = "".join(f.read_text(errors="replace") for f in (BOARDS / "lab").rglob("*") if f.is_file() and f != benv)
+    check("voyage: the key is in no output, plan or other file", key not in said + bc.render_plan(plan) + others)
+    env.unlink()
+    again = raised(make, fake=Fake(), st=st)
+    check("voyage: a repeat on a board that has its brain.env does not need the file", again is None and benv.read_text().splitlines() == lines, again)
+
+
 def part_refusals():
     shutil.rmtree(BOARDS, ignore_errors=True); reset_members()
     fake = Fake()
@@ -1127,7 +1157,7 @@ def part_psql():
 
 
 try:
-    for part in (part_name, part_plan, part_run, part_runnable, part_repeat, part_existing_member, part_refusals, part_failures, part_cli, part_existing_brain, part_minter, part_socket, part_handover_text, part_psql):
+    for part in (part_name, part_plan, part_run, part_runnable, part_repeat, part_existing_member, part_voyage, part_refusals, part_failures, part_cli, part_existing_brain, part_minter, part_socket, part_handover_text, part_psql):
         try:
             part()
         except Exception:      # noqa: BLE001

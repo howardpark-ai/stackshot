@@ -1558,7 +1558,7 @@ def setup_main(argv: list[str]) -> int:
                                    "a read-and-write-only token for it (written to a 0600 file, never printed), its secrets/oauth.env (a new machine token, and placeholders to replace for the "
                                    "Google client id and secret) and secrets/frontdoor.token (the same machine token), and members (an address that an existing member already holds adds the board to that member, and the plan says so per address; an address nobody holds becomes a new member); "
                                    "with --yes make what the plan marks new. A second run changes nothing. It sends no mail and starts nothing. "
-                                   "A made brain embeds with voyage:voyage-4: put the operator's Voyage key after VOYAGE_API_KEY= in secrets/brain.env, or nothing is found by meaning. "
+                                   "A made brain embeds with voyage:voyage-4: VOYAGE_API_KEY is copied into its secrets/brain.env from the private env file [board_create] voyage_env_file names; with none named, put the operator's Voyage key there yourself, or nothing is found by meaning. "
                                    "With --brain-url the board uses a brain that already runs and the pieces of a made brain are marked skipped. "
                                    "The database server is read from [board_create.brain_server] of the config, the gbrain program from [board_create] gbrain_program.")
     b.add_argument("name", help="the board's name: 2 to 32 lower-case letters, digits and hyphens, a letter first; `howard` and `howardpark` are kept for the first board")

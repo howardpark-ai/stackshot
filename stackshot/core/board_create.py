@@ -355,6 +355,7 @@ class Settings:
     members_file: str = ""
     server: ServerSettings = ServerSettings()
     gbrain_program: str = "gbrain"   # the gbrain program: the one that makes the token and the one the brain's unit runs (a name or a path)
+    voyage_env_file: str = ""        # a private env file holding the operator's VOYAGE_API_KEY, copied into a new brain's brain.env; "" = that line is left empty
     backends: tuple[Any, ...] = ()   # the front door's [[frontdoor.backends]] (frontdoor_config.Backend): the ids and addresses a new board's address must not take
 
 
@@ -375,7 +376,19 @@ def settings_of(cfg: dict[str, Any]) -> Settings:
     members = str(t.get("members_file") or _tbl(cfg, "frontdoor").get("members_file") or "")
     from stackshot.core import frontdoor_config as _fc      # at the call: that module reads core/config, which reads this one's neighbours
     return Settings(boards_dir=str(t.get("boards_dir") or DEFAULT_BOARDS_DIR), members_file=members, server=server,
-                    gbrain_program=str(t.get("gbrain_program") or "gbrain"), backends=_fc.parse(cfg)[0].backends)
+                    gbrain_program=str(t.get("gbrain_program") or "gbrain"),
+                    voyage_env_file=str(t.get("voyage_env_file") or ""), backends=_fc.parse(cfg)[0].backends)
+
+
+def _voyage_key(s: Settings) -> str:
+    """The operator's Voyage key from `[board_create] voyage_env_file`, "" when that is unset. CreateError names the file when it gives no key."""
+    if not s.voyage_env_file:
+        return ""
+    from stackshot.core import frontdoor_files as files
+    try:
+        return files.read_env_value(s.voyage_env_file, "VOYAGE_API_KEY", "voyage_env_file")
+    except files.FileError as e:
+        raise CreateError(str(e)) from None
 
 
 def check_kind(kind: str, members: tuple[str, ...]) -> str:
@@ -651,7 +664,11 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
         lines.append(Line("brain database", f"none: the board uses the existing brain at {brain_url}; no login or database is made and the database server is not asked", SKIPPED))
         reached, address = True, ""
     else:
-        lines.append(Line("brain secret", f"{p['brain_env']}  (the brain's database address with its password, read by that unit, 0600; its VOYAGE_API_KEY= is left empty: put the operator's Voyage key there, or nothing is found by meaning)", has(p["brain_env"])))
+        voyage = "its VOYAGE_API_KEY= is left empty: put the operator's Voyage key there, or nothing is found by meaning"
+        if s.voyage_env_file and not p["brain_env"].exists():
+            _voyage_key(s)      # asked here so a file that gives no key is refused before anything is made
+            voyage = f"its VOYAGE_API_KEY is copied from {os.path.expanduser(s.voyage_env_file)}"
+        lines.append(Line("brain secret", f"{p['brain_env']}  (the brain's database address with its password, read by that unit, 0600; {voyage})", has(p["brain_env"])))
         if p["token"].exists():
             tok_state, tok_where = PRESENT, ""
         elif minter is None:
@@ -740,9 +757,13 @@ def _env_value(v: str) -> str:
 VOYAGE_PLACEHOLDER = "# The operator's Voyage key, for embeddings: put the value after the = by hand, then restart the brain's unit. Until then nothing is found by meaning. Never overwritten by a repeat run.\nVOYAGE_API_KEY=\n"
 
 
-def _env_file(url: str, extra: dict[str, str]) -> str:
-    """The text of `secrets/brain.env`: the database address, then the variables a socket server needs (PGHOST, PGPORT, PGUSER, PGPASSWORD), then `VOYAGE_API_KEY=` empty, for the owner to fill (the embeddings key gbrain reads)."""
-    return "".join(f"{k}={_env_value(v)}\n" for k, v in {"GBRAIN_DATABASE_URL": url, **extra}.items()) + VOYAGE_PLACEHOLDER
+def _env_file(url: str, extra: dict[str, str], voyage_key: str = "", voyage_from: str = "") -> str:
+    """The text of `secrets/brain.env`: the database address, then the variables a socket server needs (PGHOST, PGPORT, PGUSER, PGPASSWORD), then `VOYAGE_API_KEY=` (the embeddings key gbrain reads):
+    `voyage_key`, copied from the file `voyage_from`, or empty for the owner to fill."""
+    text = "".join(f"{k}={_env_value(v)}\n" for k, v in {"GBRAIN_DATABASE_URL": url, **extra}.items())
+    if not voyage_key:
+        return text + VOYAGE_PLACEHOLDER
+    return text + f"# The operator's Voyage key, for embeddings, copied by `stackshot board-create` from {voyage_from}. Never overwritten by a repeat run.\nVOYAGE_API_KEY={_env_value(voyage_key)}\n"
 
 
 def uv_program() -> str:
@@ -894,6 +915,8 @@ def apply(plan: Plan, s: Settings, req: Request, server: BrainServer | None, ren
     p = paths_of(plan.home, plan.name)
     if not existing and minter is None and not p["token"].exists():
         raise CreateError(f"the gbrain program {s.gbrain_program!r} is not found, so nothing is made: set [{TABLE}] gbrain_program")
+    voyage_key = "" if existing or p["brain_env"].exists() else _voyage_key(s)      # read before the first thing is made
+    voyage_from = os.path.expanduser(s.voyage_env_file)
     fresh = plan.home_is_new
     login = plan.login
     had_login, had_db = (False, False) if existing else server.state(login, login)
@@ -921,7 +944,9 @@ def apply(plan: Plan, s: Settings, req: Request, server: BrainServer | None, ren
             _write_new(p["door_token"], mtoken + "\n", 0o600)
         _write_new(p["verify"], _secrets.token_hex(32) + "\n")
         if not existing:
-            _write_new(p["brain_env"], _env_file(plan.address.replace(f'//{login}@', f'//{login}:{password}@', 1), server.env(login, password)), 0o600)
+            _write_new(p["brain_env"], _env_file(plan.address.replace(f'//{login}@', f'//{login}:{password}@', 1), server.env(login, password), voyage_key, voyage_from), 0o600)
+            if voyage_key:
+                say(f"  brain.env: VOYAGE_API_KEY copied from {voyage_from}")
             _write_new(p["brain_unit"], brain_unit_text(plan.name, shutil.which(s.gbrain_program) or s.gbrain_program, p["brain_env"], p["gbrain_home"], req.brain, p["spend_log"].with_name("brain-ai-calls.jsonl")), 0o644)
             _write_new(p["spend_log"], "", 0o600)
         _write_new(p["roster"], _empty_roster_text(plan.name), 0o644)       # the board's roster starts empty (core/roster.py): its server rewrites it once it has agents
