@@ -64,6 +64,19 @@ def surfaces(m):
     """The three ways a module turns item text into HTML: a line (linkify), a Next line (md_inline) and a block (md_block, its <p> taken off)."""
     return {"linkify": m.linkify, "md_inline": m.md_inline, "md_block": lambda t: re.sub(r"^<p>(.*)</p>\n$", r"\1", m.md_block(t), flags=re.S)}
 
+# -- each link is rendered once: the HTML parses to plain <a> tags with the expected attributes and nothing else
+from html.parser import HTMLParser
+from stackshot.web import render as text_render
+class Tags(HTMLParser):
+    def __init__(self, markup):
+        super().__init__(); self.seen = []; self.feed(markup); self.close()
+    def handle_starttag(self, tag, attrs): self.seen.append((tag, sorted(k for k, _ in attrs)))
+for name, mod in (("ui/render.py", ui_render), ("render.py", text_render)):
+    for mark in ("<", ">"):
+        for text in (f"[a](https://one.invalid/{mark}https://two.invalid/data-one/data-two=1//)", f"[see https://two.invalid/x](https://one.invalid/{mark})"):
+            out = mod.linkify(text)
+            check(f"{name} linkify: each link rendered once for {text!r}", Tags(out).seen == [("a", ["href", "rel", "target"])], out)
+
 for mod_name, m in (("ui/render.py", ui_render),):
     for surf, fn in surfaces(m).items():
         def ck(name, cond, got=None): check(f"{mod_name} {surf}: {name}", cond, got)
