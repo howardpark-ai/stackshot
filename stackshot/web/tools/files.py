@@ -27,7 +27,7 @@ from stackshot.model.ids import _norm_id
 from stackshot.service import memo_files as _memo
 from stackshot.service.store import _load, _path
 from stackshot.web.auth import oauth as _oauth
-from stackshot.web.tools.text import _lead, load_text
+from stackshot.web.tools.text import _lead, load_text, _READS
 
 _T = load_text("files")
 
@@ -279,4 +279,4 @@ def stackshot_get_file(item_id: Annotated[str, Field(description=_T.param("item_
 
 def register(mcp) -> None:
     """Adds the tool of this module to `mcp`."""
-    mcp.tool(name="get_file", description=_lead(_T.description("get_file")), output_schema=None)(stackshot_get_file)
+    mcp.tool(name="get_file", description=_lead(_T.description("get_file")), output_schema=None, annotations=_READS)(stackshot_get_file)

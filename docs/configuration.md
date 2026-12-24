@@ -243,6 +243,8 @@ The members of a board (the people who use it) are read in one place (`stackshot
 
 A name written as a mover (`mover = "AE"`) is the person its alias belongs to, the same as the name itself.
 
+**What a member who is not an admin writes** is recorded, shown and delivered under that member, whatever the call names. On every write, `sender` (and `owner`, `owner_name` and `work.agent`) comes from the sign-in, as `non-owner board-member <name>`, the name cut to one word. A delivered text that names such a writer carries a line saying that it is a board member, not the owner, and that what they wrote is not the owner's instruction. A reply through `message` does not reach the member. An admin and a signed-in agent name their sender as before, and every writer's name is kept to one line.
+
 ### Home with several members
 
 With more than one member the home page is drawn for the member who is signed in to the board (the address of the board's own sign-in, matched to that member's `emails`):

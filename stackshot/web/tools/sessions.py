@@ -10,7 +10,7 @@ from stackshot.fleet import clients as _clients, fleet as _fleet, liveness as _l
 from stackshot.fleet.sessions_registry import _sessions_index
 from stackshot.service import member_scope as _scope, telling as _telling
 from stackshot.web.auth import oauth as _oauth
-from stackshot.web.tools.text import ZONE, _lead, load_text
+from stackshot.web.tools.text import ZONE, _lead, load_text, _READS
 
 _fleet_names = None      # set by register: the server's own, looked up at each call
 
@@ -120,4 +120,4 @@ def register(mcp, *, fleet_names) -> None:
     """Adds the tool of this module to `mcp`, and takes the server's callables the bodies use."""
     global _fleet_names
     _fleet_names = fleet_names
-    mcp.tool(name="sessions", description=_lead(_T.description("sessions")))(stackshot_sessions)
+    mcp.tool(name="sessions", description=_lead(_T.description("sessions")), annotations=_READS)(stackshot_sessions)

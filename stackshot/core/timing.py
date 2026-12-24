@@ -2,7 +2,7 @@
 
 `install(mcp)` wraps the HTTP app. The wrapper holds one dict per GET or HEAD request in a context variable, so the code that draws a page (worker threads and tasks inherit the context) adds to it
 with `phase`, `timed` or `in_thread`; with no request held they do nothing. A phase is wall time, summed over its repeats, and may hold other phases (docs/request-log.md lists which); one entered
-inside itself counts once. The header goes on a 2xx HTML answer; the line is printed for one, or a redirect, that took more than SLOW_MS to start."""
+inside itself counts once. The header goes on a 2xx HTML answer to a signed-in request (`signed_in`, called by the sign-in's own reads); the line is printed for one, or a redirect, that took more than SLOW_MS to start."""
 from __future__ import annotations
 
 import contextlib
@@ -18,6 +18,7 @@ SLOW_MS = 800.0
 _held: "contextvars.ContextVar[dict[str, float] | None]" = contextvars.ContextVar("stackshot.timing", default=None)
 _open: "contextvars.ContextVar[frozenset[str]]" = contextvars.ContextVar("stackshot.timing.open", default=frozenset())
 _lock = threading.Lock()
+_who: "contextvars.ContextVar[list[bool] | None]" = contextvars.ContextVar("stackshot.timing.who", default=None)
 _page: "contextvars.ContextVar[list[str] | None]" = contextvars.ContextVar("stackshot.timing.page", default=None)
 
 
@@ -26,6 +27,13 @@ def page(name: str) -> None:
     held = _page.get()
     if held is not None:
         held.append(name)
+
+
+def signed_in() -> None:
+    """The request showed a sign-in that holds: its page answer may say where its time went. A request that never says so gets no header."""
+    held = _who.get()
+    if held is not None:
+        held.append(True)
 
 
 def add(name: str, ms: float, longest: bool = False) -> None:
@@ -97,21 +105,23 @@ class Timing:
             return
         rec: dict[str, float] = {}
         named: list[str] = []
-        token, label = _held.set(rec), _page.set(named)
+        who: list[bool] = []
+        token, label, asker = _held.set(rec), _page.set(named), _who.set(who)
         t0 = time.perf_counter()
 
         async def out(message: dict[str, Any]) -> None:
             if message.get("type") == "http.response.start":
-                message = _answered(message, rec, (time.perf_counter() - t0) * 1000, named)
+                message = _answered(message, rec, (time.perf_counter() - t0) * 1000, named, bool(who))
             await send(message)
         try:
             await self.app(scope, receive, out)
         finally:
             _held.reset(token)
             _page.reset(label)
+            _who.reset(asker)
 
 
-def _answered(message: dict[str, Any], rec: dict[str, float], total: float, named: list[str]) -> dict[str, Any]:
+def _answered(message: dict[str, Any], rec: dict[str, float], total: float, named: list[str], signed: bool) -> dict[str, Any]:
     """The response's start message, with the header when it is a page. A failure here sends the message as it was."""
     try:
         status = int(message.get("status") or 0)
@@ -123,7 +133,7 @@ def _answered(message: dict[str, Any], rec: dict[str, float], total: float, name
             phases = [*rec.items(), ("total", total)]
         if total > SLOW_MS:
             print(f"slow page: page={named[0] if named else '-'} status={status} " + " ".join(f"{k}={v:.0f}ms" for k, v in phases), file=sys.stderr, flush=True)
-        if page:
+        if page and signed:
             message = {**message, "headers": [*headers, (b"server-timing", ", ".join(f"{k};dur={v:.1f}" for k, v in phases).encode("ascii"))]}
     except Exception as e:  # noqa: BLE001  — a timing that cannot be written never costs the page
         print(f"page timing not written: {e.__class__.__name__}", file=sys.stderr, flush=True)

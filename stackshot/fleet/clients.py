@@ -62,6 +62,7 @@ from pathlib import Path
 from typing import Any
 
 from stackshot import paths as _paths
+from stackshot.core import access_log as _access
 from stackshot.core.nowindow import quiet as _quiet
 from stackshot.core import agentbox as _ab
 from stackshot.core import config as _cfg
@@ -353,6 +354,28 @@ def placeholder(name: str, user: str = "", src: str = "") -> bool:
     return src != "user" and PLACEHOLDER_ANY.fullmatch(name) is not None
 
 
+_BRIDGE = re.compile(r"(?:session|cse)_([0-9A-Za-z]{20,60})")   # one cloud session in two spellings: the CLI's session file (what a report carries) writes `session_X`, its transcript and the session itself `cse_X`
+
+
+def bridged(cloud_id: str) -> list[str]:
+    """The transcript ids whose reports named the cloud session `cloud_id` (either spelling) as their bridge; [] for any other string."""
+    m = _BRIDGE.fullmatch(cloud_id)
+    if not m:
+        return []
+    return [u for u, s in load()["sessions"].items() if (b := _BRIDGE.fullmatch(str(s.get("bridge") or ""))) and b[1] == m[1]]
+
+
+def _log_bridge(uuid: str, name: str, old: str, new: str) -> None:
+    """One `session_bridge` access-log line when a report moves a row to another cloud session: the sender check takes a `cse_` id for the agent of the row that holds it. The two spellings of one id are the same
+    bridge; a value of another shape is written `?`, never as sent."""
+    a, b = _BRIDGE.fullmatch(old), _BRIDGE.fullmatch(new)
+    if (a[1] if a else old) == (b[1] if b else new):
+        return
+    shown = lambda v, m: f"cse_{m[1]}" if m else ("?" if v else "")
+    agent = name.casefold()
+    _access.event("session_bridge", actor=agent if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,60}", agent) else "?", detail={"uuid": uuid, "from": shown(old, a), "to": shown(new, b)})
+
+
 def _upsert(st: dict[str, Any], letter: str, rec: dict[str, Any], via: str, now: float, renamed: list[tuple[str, str]] | None = None) -> dict[str, Any] | None:
     uuid = str(rec.get("uuid") or rec.get("sessionId") or "").strip().lower()
     if not UUID.match(uuid):
@@ -388,7 +411,9 @@ def _upsert(st: dict[str, Any], letter: str, rec: dict[str, Any], via: str, now:
         s["name"] = name; s["name_source"] = src
         _REJECTED.pop(uuid, None)
     s.pop("url", None); s.pop("bridged", None)                               # links come from the fleet tool's store (session_links), not the report
-    for k in ("cli", "status"):
+    if rec.get("bridge"):
+        _log_bridge(uuid, str(s.get("name") or ""), str(s.get("bridge") or ""), str(rec["bridge"]))
+    for k in ("bridge", "cli", "status"):       # a bridge the report no longer has is kept: the session's cloud id stays its own
         if rec.get(k):
             s[k] = str(rec[k])
     if "stopped" in rec:                                                     # puller 7: why the pane's last turn ended in an error, "" when it did not (a hook's record has no key: left as it was)

@@ -17,7 +17,7 @@ from stackshot.service import telling as _telling
 from stackshot.web.auth import oauth as _oauth
 from stackshot.service import gates as _gates
 from stackshot.web.publish import _publish
-from stackshot.web.tools.text import _ANCHOR_SHAPES, _GMAIL_TERMS, _lead, load_text
+from stackshot.web.tools.text import _ANCHOR_SHAPES, _GMAIL_TERMS, _lead, load_text, _CHANGES
 
 _T = load_text("anchors")
 
@@ -247,4 +247,4 @@ def register(mcp, *, evw_boxes, machine_state) -> None:
     global _evw_boxes, _machine_state
     _evw_boxes = evw_boxes
     _machine_state = machine_state
-    mcp.tool(name="anchors", description=_lead(_ANCHORS_DESC))(stackshot_anchors)
+    mcp.tool(name="anchors", description=_lead(_ANCHORS_DESC), annotations=_CHANGES)(stackshot_anchors)

@@ -24,9 +24,10 @@ it with the rule named. Covers:
 
   12  key rules  `no_key_log_from` and `wrong_key_log_from`: a write with no key, or with another agent's, goes through and is logged for three full days after the day named, then is refused; the
                  personal board's user agent, a member, a cross-board message, a signed-in agent and a call with no sender are not held to them; unset or `off`, as before
+  13  session ids  a sender that is a transcript id of the key's agent, or the cse_ id a report ties to one, is that agent; another agent's or an unmapped id is refused and logged by id; an unquoted TOML date switches a rule on
 
     tests/run-suite agent_keys_shadow         -> exit 0 / 1"""
-import asyncio, datetime as dt, io, json, os, pathlib, re, sys, types, contextlib, zoneinfo
+import asyncio, dataclasses, datetime as dt, io, json, os, pathlib, re, sys, tomllib, types, contextlib, zoneinfo
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -344,12 +345,12 @@ def at(day, hour=12, minute=0): return dt.datetime(2026, 12, day, hour, minute, 
 def set_rules(m, no_key=None, wrong_key=None):
     tab = {"mode": m, "no_key_log_from": no_key, "wrong_key_log_from": wrong_key}
     _cfg.CFG["agent_keys"] = {k: v for k, v in tab.items() if v is not None}
-def judged(args, proven="", tool="update", signed=""):
+def judged(args, proven="", tool="update", signed="", world=WORLD):
     """(the ToolError text or "", the new (event, outcome, actor, reason, detail) lines)"""
     before = {e: len(lines_of(e)) for e in (ak.EVENT, ak.REFUSED_EVENT)}
     err = io.StringIO(); text = ""
     with contextlib.redirect_stderr(err):
-        try: ak.check(tool, args, world=lambda: WORLD, proven=proven, signed=signed)
+        try: ak.check(tool, args, world=lambda: world, proven=proven, signed=signed)
         except ToolError as e: text = str(e)
     new = [r for e, n in before.items() for r in lines_of(e)[n:]]
     return text, [(r["event"], r["outcome"], r["actor"], r["reason"], r.get("detail")) for r in new]
@@ -426,7 +427,88 @@ try:
     check("middleware: a write with another agent's key is refused and the tool does not run", st[0] == "refused" and "belongs to" in st[1] and st[2] == [], st)
 finally:
     ak.time.time = _real_time; ak.time.monotonic = _orig_mono; _mw.get_http_headers = _real_headers
-check("the docs name both keys", all(w in (pathlib.Path(STACK) / "docs/configuration-integrations.md").read_text(encoding="utf-8") for w in ("no_key_log_from", "wrong_key_log_from")))
+# 13 session ids  a sender that is a session id of the key's own agent is that agent; an unquoted date switches a rule on
+from stackshot.fleet import sessions_registry as _sr
+OWN, THEIRS, FRESH, NOBODY = (f"00000000-0000-4000-8000-00000000000{c}" for c in "abcd")
+CSE = {k: "cse_" + str(i) * 24 for i, k in enumerate(("own", "fresh", "theirs", "nobody", "shared", "stale"))}
+REG = T / "sala/a/session-registry.json"; REG.parent.mkdir(parents=True, exist_ok=True)
+REG.write_text(json.dumps({"schema": 1, "machine": "a", "sessions": {i: {"id": i, "name": n, "state": "live", "transcripts": [{"id": t}]} for i, n, t in (
+    ("10000000-0000-4000-8000-000000000001", "home-front", OWN), ("10000000-0000-4000-8000-000000000002", "team-back", THEIRS))}}), encoding="utf-8"); _sr.reset()
+class Fleet(dict):      # the fleet view: a fresh transcript of home-front that the registry does not list yet
+    by_name = {"home-front": FRESH}
+_real_names = ak._anc.names
+ak._anc.names = lambda: Fleet({FRESH: "home-front"})
+IDS = dataclasses.replace(WORLD, names_of_id=ak._names_of_id)      # as load_world has it
+from stackshot.fleet import clients as _clients
+def report(uuid, bridge):      # a machine's report spells the cloud session `session_…`; the session names itself `cse_…`
+    return {"uuid": uuid, **({} if bridge is None else {"bridge": bridge.replace("cse_", "session_")})}
+_clients.checkin("example-box", [report(OWN, CSE["own"]), report(THEIRS, CSE["theirs"])])
+_clients.register("example-box", report(FRESH, CSE["fresh"]))
+_clients.checkin("example-box", [report(OWN, None), report(THEIRS, ""), report(FRESH, "")])      # a later report with no bridge
+try:
+    ak.time.time = lambda: at(14, 0, 0)
+    set_rules(ak.OBSERVE, wrong_key="2026-12-10")
+    for label, sender in (("a transcript id the registry holds", OWN), ("a transcript id only the fleet view holds", FRESH),
+                          ("its cloud session id", CSE["own"]), ("the cloud session id of a pane only the fleet view holds", CSE["fresh"])):
+        got = judged({"sender": sender}, proven="home-front", world=IDS)
+        check(f"the key's own agent by {label} is not refused", got == ("", []), got)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            try: signed = ak.sign("update", {"sender": sender}, "home-front")
+            except ToolError as e: signed = str(e)
+        check(f"a signed-in agent by {label} writes as itself", signed == {"sender": "home-front"}, signed)
+    for label, sender in (("another agent's session id", THEIRS), ("a session id nothing maps", NOBODY),
+                          ("another agent's cloud session id", CSE["theirs"]), ("a cloud session id no report names", CSE["nobody"])):
+        e, got = judged({"sender": sender}, proven="home-front", world=IDS)
+        check(f"{label} is refused, and the line keeps the id",
+              "belongs to home-front" in e and [x for x in got if x[0] == ak.REFUSED_EVENT] == [(ak.REFUSED_EVENT, "refused", "home-front", ak.SENDER_DIFFERS, {"claimed": sender})], (e, got))
+    for label, bridge, uuids, ok in (("an earlier transcript no list names shares it", CSE["stale"], (OWN, NOBODY), True), ("two agents' panes both name it", CSE["shared"], (OWN, THEIRS), False)):
+        for u in uuids:
+            _clients.register("example-box", report(u, bridge))
+        e, got = judged({"sender": bridge}, proven="home-front", world=IDS)
+        check(f"a cloud session id: {label}: " + ("the agent's" if ok else "refused"), (e, got) == ("", []) if ok else "belongs to home-front" in e, (e, got))
+    set_rules(ak.OBSERVE)
+    for text, on in (("2026-12-10", True), ("2026-12-10T00:00:00", False)):
+        _cfg.CFG["agent_keys"]["no_key_log_from"] = tomllib.loads(f"d = {text}")["d"]
+        e, got = judged(KEYLESS)
+        said = [n for n in _notes.notes(_cfg.CFG) if "[agent_keys]" in n]
+        check(f"the unquoted TOML value {text} " + ("switches the rule on with no note" if on else "is no date: the rule is off and a note says so"),
+              ("no agent key" in e and not said) if on else (e == "" and len(said) == 1), (e, said))
+    # 14 the bridge is logged  a row's bridge that changes, and a cse_ writer a write is taken by through it
+    def moved(): return [(r["actor"], r["detail"]) for r in lines_of("session_bridge") if r["detail"]["uuid"] == NOBODY]
+    with contextlib.redirect_stderr(io.StringIO()):
+        for bridge in (CSE["nobody"], CSE["own"], CSE["own"], None, ""):      # section 13 left NOBODY on the stale bridge
+            _clients.register("example-box", report(NOBODY, bridge))
+        _clients.register("example-box", {"uuid": NOBODY, "bridge": CSE["own"]})      # the other spelling of the same session
+        _clients.checkin("example-box", [{"uuid": NOBODY, "name": "team-back", "bridge": "not a session id"}])
+    check("a changed bridge is one line with the ids and the agent; a repeat, the other spelling and no bridge are none",
+          moved()[-3:] == [("?", {"uuid": NOBODY, "from": CSE["stale"], "to": CSE["nobody"]}), ("?", {"uuid": NOBODY, "from": CSE["nobody"], "to": CSE["own"]}),
+                           ("team-back", {"uuid": NOBODY, "from": CSE["own"], "to": "?"})] and "not a session id" not in json.dumps(moved()), moved())
+    _clients.register("example-box", report(OWN, CSE["own"]))
+    set_rules(ak.OBSERVE)
+    _real_world, _real_agent = ak.load_world, _mw._oauth._agent
+    ak.load_world = lambda: IDS
+    def through(sender, key="", signed="", tool="update"):
+        _mw._oauth._agent = lambda: signed
+        n = len(lines_of("agent_key_bridge"))
+        asyncio.run(drive2(tool, {"item_id": "1", "sender": sender}, {H: key} if key else {}))
+        return [(r["actor"], r["board"], r.get("tool"), r["detail"]) for r in lines_of("agent_key_bridge")[n:]]
+    try:
+        one = [("home-front", "main", "update", {"claimed": CSE["own"]})]
+        for label, kw in (("with its key", {"key": KEY}), ("with no key", {}), ("by a signed-in agent", {"signed": "home-front"})):
+            got = through(CSE["own"], **kw)
+            check(f"a write {label} by a cloud session id is one line", got == one, got)
+        for label, sender, kw in (("a name", "home-front", {"key": KEY}), ("a read", CSE["own"], {"tool": "get"}), ("another agent's key", CSE["theirs"], {"key": KEY}),
+                                  ("an id no report names", CSE["nobody"], {}), ("a refused sign-in", CSE["theirs"], {"signed": "home-front"})):
+            got = through(sender, **kw)
+            check(f"{label}: no line for the bridge", got == [], got)
+        check("no line holds a key", KEY not in json.dumps(lines_of("agent_key_bridge") + lines_of("session_bridge")))
+    finally:
+        ak.load_world, _mw._oauth._agent, _mw.get_http_headers = _real_world, _real_agent, _real_headers
+finally:
+    ak.time.time = _real_time; ak._anc.names = _real_names; REG.unlink(); _sr.reset()
+
+check("the docs name both keys",all(w in (pathlib.Path(STACK) / "docs/configuration-integrations.md").read_text(encoding="utf-8") for w in ("no_key_log_from", "wrong_key_log_from")))
 
 print(("ok" if not fails else "FAILED") + f": agent keys shadow scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush()
 os._exit(1 if fails else 0)

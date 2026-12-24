@@ -86,6 +86,21 @@ def read_secret(path: str, what: str = "secret_file", min_len: int = MIN_SECRET)
     return v
 
 
+def read_env_value(path: str, name: str, what: str) -> str:
+    """The value of `name` in the env file `path`, a private file like a secret file (`export ` and a pair of quotes come off; the last line of a name counts). `what` names the key in a message.
+    FileError when the file cannot be used or holds no usable value; the message holds nothing from the file."""
+    value = ""
+    for line in _read_text(path, what).splitlines():
+        key, eq, rest = line.strip().removeprefix("export ").partition("=")
+        if eq and key.strip() == name:
+            value = rest.strip()
+            if len(value) > 1 and value[0] == value[-1] and value[0] in "\"'":
+                value = value[1:-1]
+    if not value or not value.isprintable() or any(c.isspace() for c in value):
+        raise FileError(f"{what} {os.path.expanduser(path)} holds no usable {name}")
+    return value
+
+
 @dataclass(frozen=True)
 class Member:
     """One member of the members file: the backends the member is on, the other names a line of a board's `next` may open with, and the sign-in addresses that are this member."""
@@ -94,6 +109,7 @@ class Member:
     emails: tuple[str, ...] = ()
     display_name: str = ""      # the name the pages show for this member (an object entry's `display_name`, white space collapsed); "" = none written
     unhosted: tuple[str, ...] = ()      # boards of `boards` recorded in the registry and hosted nowhere yet (an object entry's `unhosted`): no list shows them
+    admin: bool = False      # an object entry's `"admin": true`, read by the sign-in question alone (`members.sign_in_list`)
 
 
 def _names(v: object) -> tuple[str, ...]:
@@ -143,30 +159,38 @@ def member_records(pairs: list[tuple[str, object]], notes: list[str] | None = No
     said = notes if notes is not None else []
     parsed: list[tuple[str, Member]] = []
     keys: dict[str, str] = {}                           # folded key -> the key as written, of the member that has it
-    for key, v in pairs:
+    place: dict[str, int] = {}                          # key -> where it stands in the source, for a line that must not print it
+
+    def named(key: str) -> str:
+        """A key as a line says it: a key that is an address is never printed (the lines go to the log)."""
+        return f"the address-keyed entry {place[key]}" if "@" in key else repr(key)
+
+    for at, (key, v) in enumerate(pairs, 1):
+        place.setdefault(key, at)
         if _fold(key) in keys:
-            said.append(f"members_file lists {key!r} and {keys[_fold(key)]!r}: they are one name (case and spacing aside), so only the first is a member")
+            second = f"the address-keyed entry {at}" if "@" in key else repr(key)
+            said.append(f"members_file lists {second} and {named(keys[_fold(key)])}: they are one name (case and spacing aside), so only the first is a member")
             continue
         keys[_fold(key)] = key
         if any(not " " <= c <= "~" for c in key):
-            said.append(f"members_file: the key {key!r} is not printable ASCII, which the front door's headers cannot carry, so that member cannot sign in through it: "
+            said.append(f"members_file: the key {named(key)} is not printable ASCII, which the front door's headers cannot carry, so that member cannot sign in through it: "
                         f"use an ASCII key and put the other spelling in aliases")
         if isinstance(v, dict):
             emails: list[str] = []
-            for e in _listed(v.get("emails"), f"an entry of the emails of {key!r}", said):
+            for e in _listed(v.get("emails"), f"an entry of the emails of {named(key)}", said):
                 if "@" in e:
                     emails.append(e.lower())
                 else:
-                    said.append(f"members_file: an entry of the emails of {key!r} has no @, so it is not read")
+                    said.append(f"members_file: an entry of the emails of {named(key)} has no @, so it is not read")
             if not emails and "@" in key:
                 emails = [key]
-            aliases = _listed(v.get("aliases"), f"an alias of {key!r}", said)
+            aliases = _listed(v.get("aliases"), f"an alias of {named(key)}", said)
             shown = v.get("display_name")
             shown = " ".join(shown.split()) if isinstance(shown, str) else ""
             if shown and "@" in shown:
-                said.append(f"members_file: the display_name of {key!r} has an @, so it is not read (a name is never an address)")
+                said.append(f"members_file: the display_name of {named(key)} has an @, so it is not read (a name is never an address)")
                 shown = ""
-            parsed.append((key, Member(_names(v.get("boards")), aliases, tuple(dict.fromkeys(emails)), shown, _names(v.get("unhosted")))))
+            parsed.append((key, Member(_names(v.get("boards")), aliases, tuple(dict.fromkeys(emails)), shown, _names(v.get("unhosted")), v.get("admin") is True)))
         else:
             parsed.append((key, Member(_names(v), (), (key,))))
     owner: dict[str, str] = {}                          # folded name or address -> the key of the member that has it
@@ -177,7 +201,7 @@ def member_records(pairs: list[tuple[str, object]], notes: list[str] | None = No
             if owner.setdefault(_fold(x), key) == key:
                 kept.append(x)
             else:
-                said.append(f"members_file: {what} of {key!r} is already {owner[_fold(x)]!r}'s, so it is not read for {key!r}")
+                said.append(f"members_file: {what} of {named(key)} is already {named(owner[_fold(x)])}'s, so it is not read for {named(key)}")
         return tuple(kept)
 
     done: dict[str, Member] = {}
@@ -187,7 +211,7 @@ def member_records(pairs: list[tuple[str, object]], notes: list[str] | None = No
         for key, _m in group:
             owner.setdefault(_fold(key), key)           # the keys of a group before any alias or address of it
         for key, m in group:
-            done[key] = Member(m.boards, own(key, m.aliases, "an alias"), own(key, m.emails, "an address"), m.display_name, m.unhosted)
+            done[key] = Member(m.boards, own(key, m.aliases, "an alias"), own(key, m.emails, "an address"), m.display_name, m.unhosted, m.admin)
     return {key: done[key] for key, _m in parsed}       # in the file's order
 
 
