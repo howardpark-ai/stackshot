@@ -31,7 +31,7 @@ What counts as a leftover (a page that is retired, done or moved is skipped; so 
                    builder, never to a page's agent. Each board's own run reports the agents it lists
 
 When sala's session list cannot be read (no fleet store configured, no sala, a timeout, a failing call) or is empty, nothing that needs it is flagged and the report says it was not checked: every name would look stale.
-The two board name findings (`agent on two boards`, `agent name off its board's convention`) need no session list and are kept. A name check that fails is named in `failed`.
+The two board name findings (`agent on two boards`, `agent name off its board's convention`) need no session list and are kept. A name check that fails, or a board it cannot read, is named in `failed`.
 A list that is cut short but not empty has the same effect on most names, so it is refused the same way: when `UNKNOWN_MIN` or more of the distinct names read are unknown and they are more than `UNKNOWN_SHARE` of all the distinct
 names read, the same holds and the note says the list looks partial (a real run flags a few names of a few hundred).
 
@@ -213,30 +213,42 @@ def offmap(items: Any, reg: dict[str, dict[str, Any]], sessions: Sessions, nm: d
     return out
 
 
-def _not_checked(what: str, ex: Exception, failed: list[str] | None) -> list[dict[str, str]]:
-    """A board name check that failed: said on stderr and added to `failed`, so a caller's record does not read as clean. → no findings."""
-    said = f"{what} not checked ({type(ex).__name__}: {ex})"
+def _failure(said: str, failed: list[str] | None) -> None:
+    """A part of a board name check that was not made: said on stderr and added to `failed`, so a caller's record does not read as clean."""
     print(f"page_agent_report: {said}", file=sys.stderr)
     if failed is not None:
         failed.append(said)
+
+
+def _not_checked(what: str, ex: Exception, failed: list[str] | None) -> list[dict[str, str]]:
+    """A board name check that failed (`_failure`). → no findings."""
+    _failure(f"{what} not checked ({type(ex).__name__}: {ex})", failed)
     return []
+
+
+def _boards_unread(what: str, unread: list[tuple[str, str]], failed: list[str] | None) -> None:
+    """A `_failure` for each board a name check could not read, once: such a board is not one with no agents."""
+    for board, why in dict(unread).items():
+        _failure(f"{what}: board {board} not read ({why})", failed)
 
 
 def two_boards(failed: list[str] | None = None) -> list[dict[str, str]]:
     """The `agent on two boards` findings of this board (the main board of the process): each agent it lists that another board lists too, one of the boards being shared, and that is no personal board's user agent. A board
-    that cannot be read lists nobody (`boards.agent_boards`). Never raises: a failed read gives none and is added to `failed`."""
+    that cannot be read is added to `failed`; the findings are those of the boards that can be read. Never raises: a failed read gives none and is added to `failed`."""
     try:
-        boards = _boards.listing()[0]
+        boards, unread = _boards.listing()
+        unread = list(unread)
         mine = next(b.name for b in boards if b.main)
         kind = {b.name: b.kind for b in boards}
         users = _boards.user_agents(boards)
         held: dict[str, dict[str, Any]] = {}
-        for agent, where in _boards.agent_boards(boards).items():
+        for agent, where in _boards.agent_boards(boards, unread).items():
             h = held.setdefault(agent.casefold(), {"name": agent, "on": {}})
             for b, label in where:
                 h["on"].setdefault(b, label)
     except Exception as ex:  # noqa: BLE001
         return _not_checked("agents on two boards", ex, failed)
+    _boards_unread("agents on two boards", unread, failed)
     out = []
     for fold, h in sorted(held.items()):
         on = h["on"]
@@ -249,7 +261,7 @@ def two_boards(failed: list[str] | None = None) -> list[dict[str, str]]:
 
 def off_names(of: _boards.Board | None = None, name: str | None = None, failed: list[str] | None = None) -> list[dict[str, str]]:
     """The `agent name off its board's convention` findings of this board (the main board of the process): each agent on the `agents` map of one of its projects (an archived project is skipped by `boards.agent_boards`)
-    whose name does not start with `<board name>-` and that is neither in `[board] name_exempt` (`boards.name_exempt`) nor a personal board's user agent, and that no other board's own roles hold. A board with no name of its own is not checked. `of` and `name` give another board of the listing and the name its agents carry (tools/board_leftover_report.py asks each board in turn); the default is this board. Never raises: a failed read gives none and is added to `failed`."""
+    whose name does not start with `<board name>-` and that is neither in `[board] name_exempt` (`boards.name_exempt`) nor a personal board's user agent, and that no other board's own roles hold. A board with no name of its own is not checked. `of` and `name` give another board of the listing and the name its agents carry (tools/board_leftover_report.py asks each board in turn); the default is this board. A board that cannot be read is added to `failed`. Never raises: a failed read gives none and is added to `failed`."""
     try:
         boards = _boards.listing()[0]
         main = of or next(b for b in boards if b.main)
@@ -257,10 +269,13 @@ def off_names(of: _boards.Board | None = None, name: str | None = None, failed: 
         users = _boards.user_agents(boards)
         exempt = _boards.name_exempt()
         own_key = _boards.roster_name_of(main) if of is not None and not of.main else None      # another board's run: its own roles are not "elsewhere"
-        elsewhere = {n.strip().casefold() for key, roles in _boards.other_roles_by_board().items() if key != own_key for n in roles}      # a record file can list another board's agents too: an agent another board's own roles hold is that board's, whose own run checks it
-        held = _boards.agent_boards([main]) if board else {}
+        unread: list[tuple[str, str]] = []      # `other_roles_by_board` adds the board folders the listing skipped too
+        elsewhere = {n.strip().casefold() for key, roles in _boards.other_roles_by_board(unreadable=unread).items() if key != own_key for n in roles}      # a record file can list another board's agents too: an agent another board's own roles hold is that board's, whose own run checks it
+        held = _boards.agent_boards([main], unread) if board else {}
     except Exception as ex:  # noqa: BLE001
         return _not_checked("agent names", ex, failed)
+    if board:
+        _boards_unread("agent names", unread, failed)
     prefix = f"{board.casefold()}-"
     out = []
     for agent, where in sorted(held.items()):
