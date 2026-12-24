@@ -736,7 +736,7 @@ finally:
     _relsvc._release_green = kept_green
 
 # the session reports of a member's machine
-PLAIN, PLAIN_NAME = uid(960), "plain-pane"
+PLAIN, PLAIN_NAME = uid(980), "plain-pane"
 code("plainbox", "register", uuid=PLAIN, name=PLAIN_NAME)
 status, out = code("sambox", "seen", uuid=PLAIN)
 check("member's machine: another machine's session is not marked alive", out == {"ok": False}, (status, out))
@@ -746,20 +746,20 @@ status, out = code("sambox", "register", uuid=PLAIN, name="sam-took-it")
 check("member's machine: another machine's session id is not registered", status == 403 and named(PLAIN) == PLAIN_NAME, (status, out, named(PLAIN)))
 polled("sambox", [{"uuid": PLAIN, "name": "sam-took-it"}])
 check("member's machine: nor taken by a poll", named(PLAIN) == PLAIN_NAME, named(PLAIN))
-status, out = code("sambox", "register", uuid=uid(961), name=PLAIN_NAME)
-check("member's machine: another machine's session name is not registered", status == 403 and not named(uid(961)), (status, out))
-polled("sambox", [{"uuid": uid(962), "name": PRIVATE}])
-check("member's machine: a poll records no other's name", not named(uid(962)), named(uid(962)))
+status, out = code("sambox", "register", uuid=uid(981), name=PLAIN_NAME)
+check("member's machine: another machine's session name is not registered", status == 403 and not named(uid(981)), (status, out))
+polled("sambox", [{"uuid": uid(982), "name": PRIVATE}])
+check("member's machine: a poll records no other's name", not named(uid(982)), named(uid(982)))
 polled("sambox", [{"uuid": MINE, "name": "sam-laptop"}])
 status, out = code("sambox", "register", uuid=MINE, name="sam-laptop-2")
 check("member's machine: renames its own session", status == 200 and named(MINE) == "sam-laptop-2", (status, out))
 status, out = code("sambox", "seen", uuid=MINE)
 check("member's machine: marks its own session alive", out == {"ok": True}, (status, out))
 code("sambox", "register", uuid=MINE, name="sam-laptop")
-polled("sambox", [{"uuid": uid(963), "name": "sam-pane-new"}])
-check("member's machine: a poll records its own new session", named(uid(963)) == "sam-pane-new", named(uid(963)))
-status, out = code("patbox", "register", uuid=uid(966), name=PRIVATE)
-check("an admin's token registers any name as before", status == 200 and named(uid(966)) == PRIVATE, (status, out))
+polled("sambox", [{"uuid": uid(983), "name": "sam-pane-new"}])
+check("member's machine: a poll records its own new session", named(uid(983)) == "sam-pane-new", named(uid(983)))
+status, out = code("patbox", "register", uuid=uid(986), name=PRIVATE)
+check("an admin's token registers any name as before", status == 200 and named(uid(986)) == PRIVATE, (status, out))
 
 
 # a name another board's roster places, which no session holds
@@ -774,9 +774,9 @@ _roster_read.load_roster = lambda: _TwoBoards(one_board())
 try:
     status, out = register("sambox", "home-sparrow-side", OWN["home-sparrow-main"])
     check("member's machine: another board's agent is not listed here while it runs nowhere", status == 409, (status, out))
-    status, out = code("sambox", "register", uuid=uid(964), name="home-sparrow-side")
+    status, out = code("sambox", "register", uuid=uid(984), name="home-sparrow-side")
     check("member's machine: nor registered as a session", status == 403, (status, out))
-    status, out = code("plainbox", "register", uuid=uid(965), name="home-sparrow-side")
+    status, out = code("plainbox", "register", uuid=uid(985), name="home-sparrow-side")
     check("a token with no member registers it as before", status == 200, (status, out))
 finally:
     _roster_read.load_roster = one_board
@@ -803,6 +803,33 @@ for who in ("agent:helper", OWNER):
     check(f"{who}: a write under any sender, as before", ok, text)
 item(1, mover=BUILDER)
 (T / "secrets/clients.json").write_text(clients)
+
+# another session's transcript id given as a session's name: a waiting line is matched by it
+VICTIM = FOREIGN[OTHER]      # known from the heartbeat alone, no registry row
+for n, (label, name) in enumerate((("a heartbeat session's id", VICTIM), ("that id in capitals", VICTIM.upper()), ("an id nobody holds", uid(999)))):
+    claim = uid(970 + n)
+    registered = post("sambox", "register", uuid=claim, name=name)[0]
+    got, waits = lines_for(name, lambda: post("sambox", "drain", uuid=claim, name=name)[1]["deliveries"])
+    check(f"member's machine: {label} as a name is not registered and drains nothing", registered == 403 and not got and waits, (registered, got))
+    got, waits = lines_for(name, lambda: polled("sambox", [{"uuid": claim, "name": name}]))
+    check(f"member's machine: a poll naming {label} takes nothing", not got and waits, got)
+    _reports.register("sambox", {"uuid": claim, "name": name})      # a record that already carries it
+    got, waits = lines_for(name, lambda: post("sambox", "drain", uuid=claim)[1]["deliveries"])
+    check(f"member's machine: a record named {label} drains nothing", not got and waits, got)
+    _held.add(name, "message", FOR_THEM)
+    status, out = post("sambox", "held", uuid=claim)
+    check(f"member's machine: the notices held for {label} are not handed to it", status == 200 and not out["text"] and not out["ids"], (status, out))
+    _held.ack(claim, name, ids=_held.lease(claim, name, now=time.time() + _held.LEASE + 1)[1])
+    status, out = post("sambox", "inbox-hold", keys=[name])
+    check(f"member's machine: holds no inbox by {label}", status == 403, (status, out))
+    pushed.clear()
+    ok, text, sent = direct("machine:sambox", BUILDER, sender=name)
+    check(f"member's machine: sends nothing as {label}", not ok and not sent, (text, sent))
+status, out = post("sambox", "register", uuid=uid(973), name=uid(973))
+check("member's machine: a session named by its own id is registered", status == 200, (status, out))
+status, out = post("plainbox", "register", uuid=uid(974), name=VICTIM)
+got, _ = lines_for(VICTIM, lambda: post("plainbox", "drain", uuid=uid(974))[1]["deliveries"])
+check("a token with no member takes by any name, as before", status == 200 and len(got) == 1, (status, out, got))
 
 print(f"member_sessions: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
