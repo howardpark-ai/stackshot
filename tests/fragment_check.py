@@ -51,7 +51,7 @@ now = time.time(); H = 3600
 (T / "store/a/2.json").write_text(json.dumps({"id": "2", "subject": "[work] the question for ada", "description": "- A fixture item.", "status": "open", "updated": now - 3 * H, "state_updated": now - 3 * H,
     "confirmed": now - 3 * H, "metadata": {"project": "projects/alpha", "needs": ["decision"], "ask": "Decide: ship it? · Recommend: yes · Stakes: low · By: Fri", "next": "ada: decide"}}))
 (T / "store/a/3.json").write_text(json.dumps({"id": "3", "subject": "[work] the closed job", "description": "- A fixture item.", "status": "completed", "updated": now - H, "state_updated": now - H,
-    "confirmed": now - H, "metadata": {"project": "projects/alpha"}}))
+    "confirmed": now - H, "metadata": {"project": "projects/alpha", "outcome": "done"}}))      # an outcome, else the Closed page's New section draws no row
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "status": "active"}}}))
 (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
 git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
@@ -142,6 +142,7 @@ with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=F
     for u in OPEN_URLS:
         OPEN_FULL[u] = c.get(u, follow_redirects=False)
         check(f"{u}: the full page answers 200 ({OPEN_FULL[u].status_code})", OPEN_FULL[u].status_code == 200)
+check("the closed fragment's New section holds the closed item with its Clear", 'class="lclear"' in FRAG["closed"].text)
 check("the project page names the project", "alpha" in FRAG["project"].text.lower(), FRAG["project"].text[:300])
 check("the brief fragment is the item's brief", "agent job" in FRAG["brief"].text, FRAG["brief"].text[:300])
 check("the item fragment names the item", "agent job" in FRAG["item"].text, FRAG["item"].text[:300])
