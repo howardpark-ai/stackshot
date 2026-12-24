@@ -587,6 +587,27 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("an account dropped from the members file closes it", dropped == 1008, dropped)
     _cfg.CFG["sessions_proxy"] = dict(TABLE)
 
+    # an invited address whose board cookie no longer holds, let in on the sala app's cookie: the recheck judges it by that proof
+    from stackshot.core import invites as _invites
+    invited = json.dumps({"ada": {"boards": ["main"], "emails": [ADA], _invites.KEY: {"by": BEA, "at": "2026-01-01T00:00:00+00:00", _invites.PIN: "made-up-account"}}})
+    door.write_text(invited, encoding="utf-8")
+    _cfg.CFG["sessions_proxy"] = dict(WSTABLE)
+    _cfg.CFG["behind_frontdoor"] = {"members_file": str(door), "board_name": "main"}
+    _sp._sala.enabled, _sp._sala.cookie_of, _sp._sala.verify = (lambda: True), (lambda _conn: "made-up"), verdict
+    said["v"] = _sp._sala.Verdict("ok", ADA)
+    old_holds = _invites.session_holds(ADA, "")
+    try:
+        with c.websocket_connect("/sessions/tty/ws?arg=oldcookie", **wsargs()) as w:
+            by_sala = after(w)
+            said["v"] = _sp._sala.REFUSED
+            by_sala_gone = after(w)
+    finally:
+        _sp._sala.enabled, _sp._sala.cookie_of, _sp._sala.verify = _real_sala
+        del _cfg.CFG["behind_frontdoor"]
+    _cfg.CFG["sessions_proxy"] = dict(TABLE)
+    check("a board cookie that no longer holds, beside a good sala cookie: the terminal stays open", not old_holds and by_sala == "open", (old_holds, by_sala))
+    check("... and sala's own refusal still closes it", by_sala_gone == 1008, by_sala_gone)
+
     # ------------------------------------------------------------ /chat and /s/<name> at the root: the switch `chat_at_root`
     d, probs = _spc.parse({"sessions_proxy": {**TABLE, "chat_at_root": "yes"}})
     check("chat_at_root is false by default, a value that is no boolean reads as false with a note", not _spc.settings().chat_at_root and not d.chat_at_root and any("chat_at_root" in n for n in probs), probs)

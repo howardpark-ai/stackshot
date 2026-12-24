@@ -360,15 +360,15 @@ async def proven_address(request: HTTPConnection, script: bool = False) -> tuple
 
 class _Account:
     """The account a connection was let in for, asked again while it is open: by the proof that opened it (`proven_address`), the board's own sign-in or sala's answer for the app's cookie.
-    A sign-in that has only reached its end date since is still standing: this is about the account. Only an answer about the account ends it: members that cannot be read, sala not
-    answering, its listener refusing our key and the relay being off say nothing about it."""
+    The board's own sign-in that has only reached its end date since is still standing: this is about the account. The app's cookie is sala's to judge, and its refusal of an expired one ends
+    the connection. Members that cannot be read, sala not answering, its listener refusing our key and the relay being off say nothing about the account and keep it open."""
 
     def __init__(self, conn: HTTPConnection, who: str) -> None:
         self.who = who
         email, sub = _signin._ui_cookie_account(conn)
-        board = email == who
-        self.sub = sub if board else ""
-        self.cookie = None if board else _sala.cookie_of(conn)
+        # by the rule `proven_address` let it in by: the board's sign-in when it holds, else the app's cookie (an old board cookie of the same address may sit beside it)
+        self.cookie = None if _signin._ui_signed_address(conn) == who or not _sala.enabled() else _sala.cookie_of(conn)
+        self.sub = sub if self.cookie is None and email == who else ""
 
     async def stands(self) -> bool | None:
         """False when the account has no access any more, None when that cannot be told now."""
