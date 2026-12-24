@@ -15,7 +15,7 @@ import _scratch
 import tool_text as tt
 
 READ_ONLY = {"autonomy", "brief", "get", "get_file", "rules", "sessions"}
-DESTRUCTIVE = {"anchors", "bump_versions", "canvas", "complete", "confirm", "invite", "route", "update"}
+DESTRUCTIVE = {"anchors", "bump_versions", "canvas", "complete", "confirm", "invite", "message", "route", "update"}
 fails = []; ran = []
 def check(name, cond, got=None):
     ran.append(name)

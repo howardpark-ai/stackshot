@@ -7,7 +7,7 @@ from pydantic import Field
 
 from stackshot.web.auth import oauth as _oauth
 from stackshot.web.tools.notes import _off_map_note_to
-from stackshot.web.tools.text import MSG_MAX, _lead, load_text, _ADDS
+from stackshot.web.tools.text import MSG_MAX, _lead, load_text, _CHANGES
 
 _T = load_text("message", {"MSG_MAX": str(MSG_MAX)}, late=("INBOX_FLAG", "INBOX_FLAG_MINUTES"))
 
@@ -40,4 +40,4 @@ def register(mcp, *, inbox_flag_minutes, message) -> None:
     global _inbox_flag_minutes, _message
     _inbox_flag_minutes = inbox_flag_minutes
     _message = message
-    mcp.tool(name="message", description=_lead(_message_desc()), annotations=_ADDS)(stackshot_message)
+    mcp.tool(name="message", description=_lead(_message_desc()), annotations=_CHANGES)(stackshot_message)
