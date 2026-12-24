@@ -132,6 +132,7 @@ from stackshot.service import wait_fixes as _wait_fixes  # noqa: E402  — the o
 from stackshot.web import runners as _runners  # noqa: E402  — the Runners page: its snapshot and its rebuild are set up by `_start_background` (runners.py)
 from stackshot.web import hosted as _hosted  # noqa: E402  — the Runners page's GitHub-hosted section (hosted.py)
 from stackshot.web import search as _search  # noqa: E402  — the board's search index: its loop is started by `_start_background` (search.py)
+from stackshot.core import invites as _invites  # noqa: E402  — registrations; here only for the day invitations began to expire (core/invites.py)
 from stackshot.core import vouches as _vouches  # noqa: E402  — what sala vouched for: the kept ones are read at the start (core/vouches.py)
 from stackshot.core import store as _store  # noqa: E402  — the store's path, for the standby backstop and the store directory below (core/store.py)
 from stackshot.service import create as _create_svc  # noqa: E402  — the request map's folder, made below (service/create.py)
@@ -293,6 +294,7 @@ def _start_background() -> list[str]:
     _roles_start.start()
     _lap("roles.json and projects.json started")
     _vouches.load()                                  # the vouches the last process kept: the expired ones leave the file now, not at the next relay
+    _invites.live_since()                            # the first start that ends invitations writes the day: one with no recorded time counts from it
     _stallsvc.stall_pause_reload()
     _stallsvc.stall_pause_check()                    # a pause of the stall pass read at the start begins its clock now (or keeps the one in <state>/stall_pause.json) and logs its end time
     for _n in _cfg.notes():                 # a setting missing from the one-file config that changes behaviour silently (the page rules off): a pause of the stall pass, with its end

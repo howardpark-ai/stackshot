@@ -87,6 +87,20 @@ def account(members):
     return json.loads(members.read_text(encoding="utf-8")).get(NEW, {}).get("invited", {}).get("google_sub")
 
 
+def age(members, days):
+    """The invitation of NEW, as if an admin last sent it `days` days ago."""
+    import datetime, json
+    got = json.loads(members.read_text(encoding="utf-8"))
+    got[NEW]["invited"]["at"] = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)).isoformat(timespec="seconds")
+    members.write_text(json.dumps(got), encoding="utf-8")
+
+
+async def resends(B, label, headers, mode):
+    async with B.client(headers, mode) as c:
+        r = await text_of(c, "invite", {"address": NEW})
+        B.check(f"{label} ({mode}): the admin sends the invitation again", isinstance(r, str) and "sent again." in r, r)
+
+
 async def text_of(c, tool, args):
     r = await outcome(c.call_tool(tool, args))
     return r if isinstance(r, Exception) else r.content[0].text
@@ -184,6 +198,9 @@ def part_direct():
             check(f"added, not signed in yet: no account is recorded ({mode})", account(members) == "", members.read_text())
             refused("an invitee whose address Google does not report as verified", "token-new-unverified", mode, barred("unverified"))
             refused("a signed-in stranger, once someone is invited", "token-stranger", mode, sentence(STRANGER))
+            age(members, 8)
+            refused("an invitee whose invitation has expired", "token-new", mode, barred("expired"))
+            asyncio.run(resends(B, "after it expired", bearer("token-alice"), mode))
             asyncio.run(member_is_answered(B, "an invitee after being added", bearer("token-new"), mode))
             check(f"the first verified sign-in records its account ({mode})", account(members) == "111", members.read_text())
             asyncio.run(writes_and_does_not_invite(B, T, "an invitee after being added", bearer("token-new"), mode))
@@ -300,6 +317,9 @@ def part_door():
             asyncio.run(admin_invites(D, f"{L} adding the invitee", proxy("token-alice"), mode, {"address": NEW}))
             refused(f"{L} an invitee whose address Google does not report as verified", "token-new-unverified", mode, barred("unverified"))
             check(f"{L} nothing recorded by an unverified sign-in ({mode})", account(members) == "", members.read_text())
+            age(members, 8)
+            refused(f"{L} an invitee whose invitation has expired", "token-new", mode, barred("expired"))
+            asyncio.run(resends(D, f"{L} after it expired", proxy("token-alice"), mode))
             answered(f"{L} an invitee after being added", "token-new", mode)
             check(f"{L} the first verified sign-in records its account ({mode})", account(members) == "111", members.read_text())
             asyncio.run(writes_and_does_not_invite(D, T, f"{L} an invitee after being added", proxy("token-new"), mode))

@@ -317,7 +317,7 @@ def part_signup():
         invites.register(ANN, "zed", invites.Settings(board="side", members_file=str(MEMBERS)))
     finally:
         access_log.event = real_event
-    check("signup: register writes personal_board_due for a new entry only (not for a repeat, not for a person already in the file)", lines == ["invite_created", "personal_board_due", "invite_created"], lines)
+    check("signup: register writes personal_board_due for a new entry only (not for a repeat, not for a person already in the file)", lines == ["invite_created", "personal_board_due", "invite_created", "invite_created"], lines)
 
 
 try:

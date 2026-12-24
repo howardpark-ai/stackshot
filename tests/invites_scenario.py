@@ -21,7 +21,7 @@ Covers:
 What each of these callers then reads and writes, tool by tool, is tests/invites_access_scenario.py.
 
     tests/run-suite invites         -> exit 0 / 1"""
-import asyncio, base64, shutil, contextlib, hashlib, json, logging, os, pathlib, re, socket, stat, subprocess, sys, threading, time, tomllib
+import asyncio, base64, shutil, contextlib, datetime, hashlib, json, logging, os, pathlib, re, socket, stat, subprocess, sys, threading, time, tomllib
 from dataclasses import replace
 from urllib.parse import quote
 
@@ -96,6 +96,13 @@ def check(name, cond, got=None):
     ran.append(name)
     if not cond:
         fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:600]}" if got is not None else ""), flush=True)
+
+
+def age(days, address="new@example.com", minutes=0):
+    """The invitation of `address`, as if an admin last sent it `days` days (and `minutes` minutes) ago."""
+    then = datetime.datetime.now(_cfg.tz()) - datetime.timedelta(days=days, minutes=minutes)
+    got = members(); got[address]["invited"]["at"] = then.isoformat(timespec="seconds"); REAL_MEMBERS.write_text(json.dumps(got))
+    return got[address]["invited"]["at"]
 
 
 def raised(fn, *a, **kw):
@@ -178,8 +185,11 @@ def part_file():
     check("register: the other entries are as they were", {k: got[k] for k in BASE_MEMBERS} == BASE_MEMBERS, got)
     check("register: the file keeps its mode, and the link to it stays a link", stat.S_IMODE(os.stat(REAL_MEMBERS).st_mode) == 0o640 and MEMBERS.is_symlink(), oct(os.stat(REAL_MEMBERS).st_mode))
     check("register: no part file is left", not [p for p in (T / "real").iterdir() if p.name.startswith(".members-")], list((T / "real").iterdir()))
+    old = age(3)
+    check("register again: an invitation nobody has joined is sent again, and nothing but its time changes", invites.register("new@example.com", "carl", S) == (False, False)
+          and members()["new@example.com"]["invited"]["at"] > old and {**members()["new@example.com"]["invited"], "at": ""} == {"by": "alice", "at": "", "google_sub": ""}
+          and members()["new@example.com"]["boards"] == ["main"], members()["new@example.com"])
     before = os.stat(REAL_MEMBERS).st_ino
-    check("register again: nothing changes, nothing is written", invites.register("new@example.com", "alice", S) == (False, False) and os.stat(REAL_MEMBERS).st_ino == before)
     for label, address in (("a key written by hand", "carol@example.com"), ("an address of a hand entry", "alice@example.com")):
         e = raised(invites.register, address, "alice", S)
         check(f"register: {label} is refused and the file is untouched", isinstance(e, invites.InviteError) and "not registered this way" in str(e) and os.stat(REAL_MEMBERS).st_ino == before, e)
@@ -404,6 +414,91 @@ def part_admit():
         check(f"admit: {label} recorded between the read and the lock is refused, and stands", said == why and pin() == written, (said, pin()))
 
 
+# ================================================================ 3b. an invitation nobody joins ends
+def part_expiry():
+    new = "new@example.com"
+    since = T / "state" / invites.SINCE_FILE
+    reset_members()
+    invites.register(new, "alice", S)
+    age(7, minutes=-2)
+    check("expiry: two minutes short of seven days the sign-in is taken", invites.admit(new, "111", True) == "" and members()[new]["invited"]["google_sub"] == "111")
+    reset_members()
+    invites.register(new, "alice", S)
+    age(7, minutes=2)
+    before = REAL_MEMBERS.read_bytes()
+    log = _access._file(time.time())
+    _access._seen.clear()
+    seen = len(log.read_text(encoding="utf-8").splitlines()) if log.exists() else 0
+    check("expiry: after seven days it is refused, and nothing is written", invites.admit(new, "111", True) == "expired" and REAL_MEMBERS.read_bytes() == before)
+    lines = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()[seen:]]
+    check("expiry: the refusal is one line of the access log, with the address and no account id", [(x["event"], x["outcome"], x["account"], x["reason"]) for x in lines] == [("invite_refused", "refused", new, "expired")]
+          and "111" not in json.dumps(lines), lines)
+    check("expiry: an unverified sign-in is still told that first", invites.admit(new, "111", False) == "unverified")
+    ended = members()[new]["invited"]["at"]
+    check("expiry: the admin's list has the date and writes nothing", [a for a, _t in invites.pending(S)] == [new]
+          and invites.pending(S)[0][1] == datetime.datetime.fromisoformat(ended) + datetime.timedelta(days=7) and members()[new]["invited"]["at"] == ended, invites.pending(S))
+    check("expiry: sent again, it is taken", invites.register(new, "alice", S) == (False, False) and members()[new]["invited"]["at"] > ended and invites.admit(new, "111", True) == "")
+    check("expiry: once joined it leaves the list", invites.pending(S) == [])
+
+    age(100)
+    ino, kept = os.stat(REAL_MEMBERS).st_ino, members()[new]["invited"]["at"]
+    check("expiry: a person who has joined is let in, however old the invitation", invites.admit(new, "111", True) == "" and invites.session_holds(new, "111"))
+    check("expiry: ... and an admin's call writes nothing of theirs", invites.register(new, "alice", S) == (False, True) and os.stat(REAL_MEMBERS).st_ino == ino and members()[new]["invited"]["at"] == kept)
+    invites.register(new, "alice", replace(S, board="side"))
+    invites.join(new, ("extra",), str(MEMBERS))
+    check("expiry: ... nor does another board of theirs", members()[new]["invited"]["at"] == kept and members()[new]["boards"] == ["main", "side", "extra"], members()[new])
+
+    for label, add in (("another board's invite", lambda: invites.register(new, "alice", replace(S, board="side"))), ("a board joined to the entry", lambda: invites.join(new, ("side",), str(MEMBERS)))):
+        reset_members()
+        invites.register(new, "alice", S)
+        old = age(8)
+        add()
+        check(f"expiry: {label} sends a waiting invitation again", members()[new]["invited"]["at"] > old and invites.admit(new, "111", True) == "", members()[new])
+
+    reset_members({new: {"boards": ["main"], "emails": [new], "invited": {"google_sub": ""}}})
+    since.unlink(missing_ok=True)
+    check("expiry: with no recorded time it counts from the first day of the rule, which is written once", invites.admit(new, "111", False) == "unverified" and invites.pending(S)[0][1] is not None and since.exists())
+    first = since.read_text()
+    check("expiry: ... and the day stands", invites.live_since() is not None and since.read_text() == first)
+    since.write_text((datetime.datetime.now(_cfg.tz()) - datetime.timedelta(days=8)).isoformat(timespec="seconds"))
+    check("expiry: ... so it ends seven days after that day", invites.admit(new, "111", True) == "expired")
+    since.write_text("not a time\n")
+    check("expiry: a day that cannot be read ends nothing", invites.admit(new, "111", True) == "")
+    since.unlink()
+    reset_members({new: {"boards": ["main"], "emails": [new], "invited": {"google_sub": ""}}})
+    real_ro = _ro.is_read_only
+    _ro.is_read_only = lambda: True
+    try:
+        check("expiry: a read-only copy writes no day and ends nothing", invites.live_since() is None and not since.exists())
+    finally:
+        _ro.is_read_only = real_ro
+
+    # an admin's tool: the date in the reply, the waiting list, and nothing written by listing
+    reset_members()
+    saved, saved_get = _cfg.CFG["behind_frontdoor"], deps.get_access_token
+    _cfg.CFG["behind_frontdoor"] = {k: v for k, v in saved.items() if k != "identity_secret_file"}
+    from types import SimpleNamespace
+    deps.get_access_token = lambda: SimpleNamespace(claims={"email": "alice@example.com", "sub": "900", "email_verified": "true"})
+    try:
+        check("tool: with nothing waiting the list says so", _tool.stackshot_invite() == "No invitation of board main is waiting for a first sign-in.", _tool.stackshot_invite())
+        day = lambda d: _tool._when(datetime.datetime.now(_cfg.tz()) + datetime.timedelta(days=d)).rsplit(" ", 2)[0]      # without the clock and the zone
+        out = _tool.stackshot_invite(new)
+        check("tool: the reply gives the expiry date, in the board's zone", f"The invitation expires {day(7)} " in out and " +04 unless" in out, out)
+        age(8)
+        ino = os.stat(REAL_MEMBERS).st_ino
+        out = _tool.stackshot_invite("")
+        check("tool: the list says an invitation has expired, and writes nothing", f"- {new}: expired {day(-1)} " in out and os.stat(REAL_MEMBERS).st_ino == ino, out)
+        out = _tool.stackshot_invite(new)
+        check("tool: sending it again says so with the new date", "(has not signed in yet); sent again." in out and f"The invitation expires {day(7)} " in out, out)
+        check("tool: the list then has the new date", f"- {new}: expires {day(7)} " in _tool.stackshot_invite(), _tool.stackshot_invite())
+        check("tool: taking back needs an address", _tool.BAD_ADDRESS in str(raised(_tool.stackshot_invite, "", True)))
+        invites.admit(new, "111", True)
+        out = _tool.stackshot_invite(new)
+        check("tool: a joined person's reply gives no date", "(has signed in); nothing changed." in out and "expires" not in out, out)
+    finally:
+        _cfg.CFG["behind_frontdoor"], deps.get_access_token = saved, saved_get
+
+
 # ================================================================ 4. the chain: board, sign-in service, front door
 GOOGLE = {}                                                                   # token -> the claims Google's check would give
 _real_verify = server.mcp.auth.verify_token
@@ -547,6 +642,21 @@ def part_chain():
             check("sign-in service: a refusal is not cached", not svc.cache or all("new@example.com" != v[1] for v in svc.cache.values()), dict(svc.cache))
             check("verify: nothing was recorded", members()["new@example.com"]["invited"]["google_sub"] == "")
 
+            # an invitation past its seven days: every way in says so
+            age(8)
+            late = google("late", "new@example.com", "111")
+            direct = httpx.get(board + "/frontdoor/verify", headers={"authorization": "Bearer " + late, "x-stackshot-verify": ident.sign(pathlib.Path(VERIFY).read_text().strip().encode(), "token-check")}, timeout=30)
+            check("verify: an expired invitation is 403 not_admitted with the reason", direct.status_code == 403 and direct.json() == {"error": "not_admitted", "why": "expired", "email": "new@example.com"}, (direct.status_code, direct.text))
+            gone = verify(late).headers.get("x-verified-user", "")
+            check("sign-in service: passes an expired invitation on as a refusal", ident.barred_of(gone) == ("expired", "new@example.com"), gone)
+            _n, e = through(gone, listing)
+            check("front door: says the invitation has expired", _n is None and "new@example.com signed in and is not let in. This invitation has expired. Ask the board's admin for a new one." in e, (_n, e))
+            check("verify: an expired sign-in records nothing", members()["new@example.com"]["invited"]["google_sub"] == "")
+            out, e = invite("alice", "new@example.com")
+            check("tool: sending it again over the connector gives the date", not e and "sent again." in out and "The invitation expires " in out, (out, e))
+            listed, e = invite("alice", "")
+            check("tool: an empty address lists the waiting invitations over the connector", not e and "- new@example.com: expires " in listed, (listed, e))
+
             # the first join
             first = google("first", "new@example.com", "111")
             r = verify(first)
@@ -667,6 +777,11 @@ def part_direct():
             cookie_of = lambda r: next((v.split(";")[0].split("=", 1)[1].strip('"') for k, v in r.headers.multi_items() if k == "set-cookie" and v.startswith("stackshot_ui=")), "")
             r, sess = callback(google("ui-unv", "new@example.com", "111", "false"))
             check("web: an unverified invited address gets no session and is told why", r.status_code == 403 and not sess and r.text.startswith("new@example.com is not let in. Google does not report"), (r.status_code, r.text))
+            age(8)
+            r, sess = callback(google("ui-late", "new@example.com", "111"))
+            check("web: an expired invitation gets no session and one line that says whom to ask", r.status_code == 403 and not sess
+                  and r.text == "new@example.com is not let in. This invitation has expired. Ask the board's admin for a new one.", (r.status_code, r.text))
+            invites.register("new@example.com", "alice", S)
             r, sess = callback(google("ui-ok", "new@example.com", "111"))
             check("web: the verified one gets a session", r.status_code == 302 and sess and see(sess).status_code == 200, (r.status_code, r.text))
             data = json.loads(_signin._ui_unsign(sess) or "{}")
@@ -876,7 +991,7 @@ def part_walk():
 
 
 try:
-    for part in (part_settings, part_file, part_brain, part_admit, part_words, part_service, part_chain, part_direct, part_open, part_walk, part_off):
+    for part in (part_settings, part_file, part_brain, part_admit, part_expiry, part_words, part_service, part_chain, part_direct, part_open, part_walk, part_off):
         try:
             part()
         except Exception:      # noqa: BLE001

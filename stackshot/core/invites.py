@@ -12,6 +12,10 @@ checked by the board, which is the sign-in server: the Google sign-in has to rep
 (`sub`), and every later one has to be that account, and not one an earlier registration of the address was taken off its last board with (`admit`; the words for a refusal are `frontdoor_identity.REFUSALS`). A members entry without `invited` is not touched by anything here, and a board with no
 `[behind_frontdoor] members_file` is not affected at all.
 
+An invitation nobody has joined ends `DAYS` days after an admin last sent it (`invited.at`, which registering the address again, or adding a board to it, sets anew):
+from then on `admit` refuses it as `expired`. One with no recorded time counts from the day this board first ran the rule (`live_since`). Once an account has joined,
+the time says nothing.
+
 The check holds for any invited entry of the members file, whether or not this board registers people. Registering is on only with `[invites]`:
 
     admins    the members (their names in the members file) who may register and remove an address. Missing or empty: off, and the board has no `invite` tool
@@ -56,10 +60,13 @@ from stackshot.registry import store as _regstore
 TABLE = "invites"
 KEY = "invited"                       # the key of a members entry the board wrote
 PIN = "google_sub"                    # inside it: the id of the Google account that joined first ("" until one has)
+SENT = "at"                           # inside it: when an admin last sent the invitation; one nobody has joined ends DAYS after it
 REMOVED = "removed_from"              # inside it: the boards taken off an entry that kept its recorded account for others; registering one of them again is refused until that account is let go
 FORMER = "former_subs"                # inside it: the Google accounts of an earlier registration taken off its last board; they are refused on any later registration of the address
 PAGE_PATH = "/join"                   # the setup page the link names (web/routes/join.py)
 LOCK_SECONDS = 2.0                    # the longest a change waits for another change of the file
+DAYS = 7                              # an invitation nobody has joined holds this many days
+SINCE_FILE = "invite_expiry_since"    # in [paths] state: when this board first ran the rule that ends an invitation (`live_since`)
 
 # The redirect URIs of the apps the setup page names, added to [auth] allowed_client_redirect_uris where `takes_app_sign_ins`. Each is the one its app documents:
 # exact hosts and paths. (A loopback entry written with no port takes any port, as RFC 8252 section 7.3 asks of a native app that picks one at run time.)
@@ -76,7 +83,7 @@ APP_REDIRECT_URIS = (
 )
 
 # Why a Google sign-in is refused by a registration: the keys of frontdoor_identity.REFUSALS.
-UNVERIFIED, OTHER_ACCOUNT, UNRECORDED, UNREADABLE = "unverified", "other_account", "unrecorded", "unreadable"
+UNVERIFIED, OTHER_ACCOUNT, UNRECORDED, UNREADABLE, EXPIRED = "unverified", "other_account", "unrecorded", "unreadable", "expired"
 
 _ADDRESS = re.compile(r"[a-z0-9._%+'-]{1,64}@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
 _URL = re.compile(r"https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:/[A-Za-z0-9._~/-]*)?")      # nothing a shell, JSON or a page reads as more than text
@@ -266,6 +273,52 @@ def _pin_of(value: Any) -> str | None:
     return inv.get(PIN, "")
 
 
+def _now() -> datetime.datetime:
+    return datetime.datetime.now(_cfg.tz())
+
+
+def _time_of(text: Any) -> datetime.datetime | None:
+    """The time `text` writes (ISO 8601; one with no zone is the board's), None when it writes none."""
+    try:
+        t = datetime.datetime.fromisoformat(text)
+    except (TypeError, ValueError):
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=_cfg.tz())
+
+
+def live_since() -> datetime.datetime | None:
+    """When this board first ran the rule that ends an invitation: `[paths] state`/invite_expiry_since, written once (the server does at its start). An invitation
+    with no recorded time counts from it. None while it can be neither read nor written, and such an invitation then does not end."""
+    p = _cfg.state(SINCE_FILE)
+    try:
+        if not p.exists() and not _ro.is_read_only():
+            with contextlib.suppress(FileExistsError), open(p, "x", encoding="utf-8") as f:
+                f.write(_now().isoformat(timespec="seconds") + "\n")
+        return _time_of(p.read_text(encoding="utf-8").strip())
+    except (OSError, UnicodeError):
+        return None
+
+
+def _ends(value: Any) -> datetime.datetime | None:
+    """When the invitation of the invited entry `value` ends if nobody joins it; None when there is no time to count from, so it does not end."""
+    inv = value.get(KEY)
+    sent = (_time_of(inv.get(SENT)) if isinstance(inv, dict) else None) or live_since()
+    return sent + datetime.timedelta(days=DAYS) if sent else None
+
+
+def _expired(held: list[Any]) -> bool:
+    """Whether the invited entries `held` of one address are an invitation that has ended: no account has joined with any of them, and the time of each is up."""
+    if not held or any(_pin_of(v) != "" for v in held):
+        return False
+    now = _now()
+    return all(end is not None and end <= now for end in map(_ends, held))
+
+
+def _send(value: Any) -> None:
+    """The invitation of `value` is sent now: its DAYS start over."""
+    value[KEY][SENT] = _now().isoformat(timespec="seconds")
+
+
 def _members_path() -> str | None:
     """The members file this board checks registrations against: None when it reads no members file, "" when it was told to and the key names no file."""
     door = _door.settings()
@@ -376,7 +429,7 @@ def _refusal(held: list[Any], account: str, verified: Any) -> str:
         return UNREADABLE
     if any(p and p != account for p in pins):
         return OTHER_ACCOUNT
-    return ""
+    return EXPIRED if _expired(held) else ""
 
 
 def admit(email: Any, sub: Any, verified: Any) -> str:
@@ -406,14 +459,13 @@ def admit(email: Any, sub: Any, verified: Any) -> str:
     recorded: list[bool] = []
 
     def pin(doc: _Object) -> tuple[str, bool]:
+        now_held = _held(doc, address)
+        why = _refusal(now_held, account, verified)      # what is read under the lock decides
+        if why:
+            return why, False
         changed = False
-        for value in _held(doc, address):
-            have = _pin_of(value)
-            if have is None:
-                return UNREADABLE, False
-            if have and have != account:
-                return OTHER_ACCOUNT, False
-            if not have:
+        for value in now_held:
+            if not _pin_of(value):
                 value[KEY][PIN] = account
                 changed = True
         recorded[:] = [changed]
@@ -478,8 +530,20 @@ def has_former(address: str, s: Settings) -> bool:
         return False
 
 
+def pending(s: Settings) -> list[tuple[str, datetime.datetime | None]]:
+    """The invitations of this board nobody has joined: (address, when it ends or ended), the soonest end first. Changes no entry. InviteError when the members
+    cannot be read."""
+    try:
+        doc = _document(s.members_file)
+    except _files.FileError as e:
+        raise InviteError(str(e)) from None
+    got = {k.strip().lower(): _ends(v) for k, v in doc.pairs if isinstance(v, dict) and KEY in v and _listed_on(v, s.board) and _pin_of(v) == ""}
+    return sorted(got.items(), key=lambda x: (x[1] is None, x[1].timestamp() if x[1] else 0, x[0]))
+
+
 def register(address: str, by: str, s: Settings) -> tuple[bool, bool]:
-    """Register `address` (as `address_of` gives it) on this board and its brain (`s.brain`), by the admin `by`. (whether the file changed, whether an account has joined with it already)."""
+    """Register `address` (as `address_of` gives it) on this board and its brain (`s.brain`), by the admin `by`. (whether the registration is new or gained a board,
+    whether an account has joined with it already). An invitation nobody has joined is thereby sent again: its DAYS start over, which is written."""
     wanted_names = [s.board, *([s.brain] if s.brain else [])]
     created: list[bool] = []      # set when this call wrote a new entry: only a person new to the file is due a personal board
 
@@ -489,7 +553,8 @@ def register(address: str, by: str, s: Settings) -> tuple[bool, bool]:
             created[:] = [True]
             doc[address] = _Object([])
             doc[address].update({"boards": wanted_names, "emails": [address],
-                                 KEY: {"by": by, "at": datetime.datetime.now(_cfg.tz()).isoformat(timespec="seconds"), PIN: ""}})
+                                 KEY: {"by": by, SENT: "", PIN: ""}})
+            _send(doc[address])
             return (True, False), True
         key, value = holders[0]
         if (len(holders) != 1 or key.strip().lower() != address or not isinstance(value, dict) or _pin_of(value) is None
@@ -500,7 +565,9 @@ def register(address: str, by: str, s: Settings) -> tuple[bool, bool]:
         missing = [n for n in wanted_names if n not in value["boards"]]
         if s.board not in missing:
             value["boards"].extend(missing)
-            return (bool(missing), joined), bool(missing)
+            if not joined:
+                _send(value)
+            return (bool(missing), joined), bool(missing) or not joined
         gone = value[KEY].get(REMOVED)
         if joined and isinstance(gone, list) and s.board in gone:
             raise InviteError(f"{address} was removed from board {s.board}, and the entry still holds the Google account of the earlier registration (it is on other boards): "
@@ -508,6 +575,8 @@ def register(address: str, by: str, s: Settings) -> tuple[bool, bool]:
         if isinstance(gone, list):
             value[KEY][REMOVED] = [b for b in gone if b != s.board]
         value["boards"].extend(missing)
+        if not joined:
+            _send(value)
         return (True, joined), True
     got = _change(s.members_file, add, "invite_created", by, address, s.board)
     if created:
@@ -517,7 +586,7 @@ def register(address: str, by: str, s: Settings) -> tuple[bool, bool]:
 
 def join(member: str, boards: tuple[str, ...], path: str, by: str = "") -> bool:
     """Put each of `boards` not yet there on the boards of the entry `member` (its key in the members file `path`), as the file's lock and rename do for a registration. Nothing else of the entry
-    (aliases, emails, `invited`) is touched. Whether the file changed. InviteError when the file cannot be used or the entry has no list of boards."""
+    (aliases, emails, `invited`) is touched, but that a board added to an invitation nobody has joined starts its DAYS again. Whether the file changed. InviteError when the file cannot be used or the entry has no list of boards."""
     def add(doc: _Object) -> tuple[bool, bool]:
         found = [v for k, v in doc.pairs if k == member]
         if len(found) != 1:
@@ -528,6 +597,8 @@ def join(member: str, boards: tuple[str, ...], path: str, by: str = "") -> bool:
             raise InviteError(f"the entry of member {member} has no list of boards: change that entry in the file")
         missing = [b for b in boards if b not in have]
         have.extend(missing)
+        if missing and isinstance(value, dict) and KEY in value and _pin_of(value) == "":
+            _send(value)
         hosted = False
         if isinstance(value, dict) and isinstance(value.get("unhosted"), list):      # a board joined with its backends is hosted now: the lists show it
             now = {*boards, *(b.removesuffix("-brain") for b in boards)}
