@@ -5,6 +5,7 @@ with `phase`, `timed` or `in_thread`; with no request held they do nothing. A ph
 inside itself counts once. The header goes on a 2xx HTML answer to a signed-in request (`signed_in`, called by the sign-in's own reads); the line is printed for one, a redirect, or a `home_rows` answer, that took more than SLOW_MS to start."""
 from __future__ import annotations
 
+import atexit
 import contextlib
 import contextvars
 import functools
@@ -159,6 +160,7 @@ def install(mcp: Any) -> None:
     plain = mcp.http_app
     if _collected not in gc.callbacks:
         gc.callbacks.append(_collected)
+        atexit.register(gc.callbacks.remove, _collected)      # the interpreter's last collections run with `time` already cleared, and each would print a traceback
 
     def http_app(*a: Any, **kw: Any) -> Any:
         return Timing(plain(*a, **kw))
