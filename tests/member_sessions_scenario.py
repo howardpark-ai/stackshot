@@ -407,6 +407,107 @@ ok, text, sent = direct("machine:sambox", BUILDER, sender=HELPER)
 check("member's machine: an agent listed as theirs still sends by its id", ok and len(sent) == 1, (text, sent))
 (T / "sala/a/session-registry.json").write_text(registry)
 
+# ---------------------------------------------------------------- a member's machine takes and holds its own sessions' lines alone
+import time
+from starlette.requests import Request
+from stackshot.fleet import inbox as _inbox, inbox_holds as _holds
+from stackshot.waits import held as _held
+from stackshot.web.routes import client_api as _client_api
+
+
+def post(machine, verb, **body):
+    return _client_api._client_post(machine, verb, body)
+
+
+def polled(machine, sessions):
+    """One `/client/poll` of `machine` reporting `sessions` → the deliveries. The token check is stood in for."""
+    body = json.dumps({"sessions": sessions, "wait": 0, "partial": True}).encode()
+    async def receive(): return {"type": "http.request", "body": body, "more_body": False}
+    was, _client_api._client_machine = _client_api._client_machine, lambda authorization, request=None: machine
+    try:
+        req = Request({"type": "http", "method": "POST", "path": "/client/poll", "query_string": b"", "path_params": {"what": "poll"}, "headers": []}, receive)
+        return json.loads(asyncio.run(_client_api.client_write(req)).body)["deliveries"]
+    finally:
+        _client_api._client_machine = was
+
+
+def held_keys():
+    return {r["key"] for r in _holds.listing()["holds"]}
+
+
+THEIR_KEYS = [FOREIGN[PRIVATE], PRIVATE]
+status, out = post("plainbox", "inbox-hold", keys=THEIR_KEYS)
+check("a token with no member holds any session's inbox, as before", status == 200 and set(THEIR_KEYS) <= held_keys(), (status, out))
+for verb in ("inbox-release", "inbox-hold"):
+    answers = [post("sambox", verb, keys=keys) for keys in (THEIR_KEYS, [PRIVATE], [OTHER], [uid(999)], ["no-such-session"])]
+    check(f"member's machine: {verb} of a session that is not theirs is refused", all(s == 403 for s, _ in answers), answers)
+    check(f"member's machine: {verb} is refused in the same words whether or not a hold is there", len({json.dumps(o) for _, o in answers}) == 1, answers)
+    check(f"member's machine: a refused {verb} changes no hold", held_keys() == set(THEIR_KEYS), held_keys())
+    status, out = post("sambox", verb, keys=["sam-laptop", PRIVATE])
+    check(f"member's machine: {verb} naming one other session beside its own is refused whole", status == 403 and held_keys() == set(THEIR_KEYS), (status, out, held_keys()))
+for label, keys in (("its own session", [MINE, "sam-laptop"]), ("the board's own session", [OWN[NOTES], NOTES])):
+    held_ = post("sambox", "inbox-hold", keys=keys)
+    check(f"member's machine: holds the inbox of {label}", held_[0] == 200 and set(keys) <= held_keys(), held_)
+    lifted = post("sambox", "inbox-release", keys=keys)
+    check(f"member's machine: releases the inbox of {label}", lifted[0] == 200 and not set(keys) & held_keys(), lifted)
+for machine in ("patbox", "plainbox"):
+    post(machine, "inbox-hold", keys=THEIR_KEYS)
+    status, out = post(machine, "inbox-release", keys=THEIR_KEYS)
+    check(f"{machine}: releases any session's hold, as before", status == 200 and not set(THEIR_KEYS) & held_keys(), (status, out))
+
+FOR_THEM = "a line for the owner's session"
+
+
+def lines_for(name, take):
+    """Queue one line for the session `name`, run `take` → (the ids it was handed, whether the line still waits). The line is removed after."""
+    line = _inbox.put(name, FOR_THEM, "hub")
+    got = [i for d in take() for i in d["ids"]]
+    waits = bool(_inbox.peek([line]))
+    _inbox.ack([line])
+    return got, waits
+
+
+for n, name in enumerate((PRIVATE, OTHER)):
+    claim = uid(930 + n)
+    got, waits = lines_for(name, lambda: post("sambox", "drain", uuid=claim, name=name)[1]["deliveries"])
+    check(f"member's machine: a drain claiming the name {name!r} takes nothing", not got and waits, got)
+    check(f"member's machine: that drain records no session as {name!r}", claim not in _reports.sessions_on("sambox"), _reports.sessions_on("sambox").get(claim))
+    claim = uid(932 + n)
+    registered = post("sambox", "register", uuid=claim, name=name)[0]
+    got, waits = lines_for(name, lambda: post("sambox", "drain", uuid=claim, name=name)[1]["deliveries"])
+    check(f"member's machine: a session it registered as {name!r} takes nothing", registered == 200 and not got and waits, (registered, got))
+    claim = uid(934 + n)
+    got, waits = lines_for(name, lambda: polled("sambox", [{"uuid": claim, "name": name}]))
+    check(f"member's machine: a poll reporting {name!r} takes nothing", not got and waits, got)
+    _held.add(name, "message", FOR_THEM)
+    status, out = post("sambox", "held", uuid=claim)
+    check(f"member's machine: the notices held for {name!r} are not handed to it", status == 200 and not out["text"] and not out["ids"], (status, out))
+    _held.ack(claim, name, ids=_held.lease(claim, name, now=time.time() + _held.LEASE + 1)[1])
+got, waits = lines_for(PRIVATE, lambda: post("sambox", "drain", uuid=FOREIGN[PRIVATE], name="sam-renamed")[1]["deliveries"])
+check("member's machine: a drain claiming another session's id takes nothing", not got and waits, got)
+
+mine = [_inbox.put("sam-laptop", "a line for sam", "hub")]
+status, out = post("sambox", "drain", uuid=MINE, name="sam-laptop")
+check("member's machine: a drain takes its own session's lines", status == 200 and [d["ids"] for d in out["deliveries"]] == [mine], (status, out))
+_inbox.ack(mine)
+mine = [_inbox.put("sam-laptop", "another line for sam", "hub")]
+got = polled("sambox", [{"uuid": MINE, "name": "sam-laptop"}])
+check("member's machine: a poll takes its own session's lines", [d["ids"] for d in got] == [mine], got)
+_inbox.ack(mine)
+fresh = [_inbox.put("sam-new-pane", "a line for a new pane", "hub")]
+status, out = post("sambox", "drain", uuid=uid(940), name="sam-new-pane")
+check("member's machine: a session of its own that the server has not seen is recorded and takes its lines", status == 200 and [d["ids"] for d in out["deliveries"]] == [fresh], (status, out))
+_inbox.ack(fresh)
+_held.add("sam-laptop", "message", "a held line for sam")
+status, out = post("sambox", "held", uuid=MINE)
+check("member's machine: the notices held for its own session are handed to it", status == 200 and "a held line for sam" in out["text"], (status, out))
+_held.ack(MINE, "sam-laptop", ids=out["ids"])
+for machine, name, claim in (("patbox", PRIVATE, uid(950)), ("plainbox", OTHER, uid(951))):
+    line = _inbox.put(name, FOR_THEM, "hub")
+    got = [i for d in post(machine, "drain", uuid=claim, name=name)[1]["deliveries"] for i in d["ids"]]
+    check(f"{machine}: a drain takes the lines of the name it reports, as before", line in got, got)
+    _inbox.ack([line])
+
 # ---------------------------------------------------------------- one rule for who is held
 from stackshot.service import member_scope as _scope, member_sources as _msrc
 _cfg.CFG.instance = {"members": [{"name": "Pat Example", "emails": [OWNER]}]}
