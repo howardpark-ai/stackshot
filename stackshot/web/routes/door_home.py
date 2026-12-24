@@ -20,6 +20,7 @@ from stackshot.core import behind_door as _door
 from stackshot.core import behind_door_settings as _door_settings
 from stackshot.core import frontdoor_identity as _ident
 from stackshot.core import members as _members
+from stackshot.core import timing as _timing
 from stackshot.web import home_rows as _rows
 from stackshot.web import i18n as _i18n
 
@@ -52,6 +53,7 @@ async def member_of(mcp: Any, request: Request) -> tuple[str, Response | None]:
 
 def make(mcp: Any):
     async def home_rows(request: Request) -> Response:
+        _timing.page("home_rows")      # a slow answer leaves its line, as a slow page does
         try:
             who, refused = await member_of(mcp, request)
             if refused is not None:
