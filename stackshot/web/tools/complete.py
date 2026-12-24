@@ -9,7 +9,7 @@ from stackshot.core import config as _cfg
 from stackshot.service import update as _update_svc
 from stackshot.web.auth import oauth as _oauth
 from stackshot.web.tools.notes import _SENDER_MIRROR, _sender_required
-from stackshot.web.tools.text import _HAPPENED_PARAM, _OUTCOME_PARAM, _OUTCOME_TEXT_PARAM, _REASON_PARAM, _SAID_PARAM, _lead, load_text, _WRITES
+from stackshot.web.tools.text import _HAPPENED_PARAM, _OUTCOME_PARAM, _OUTCOME_TEXT_PARAM, _REASON_PARAM, _SAID_PARAM, _lead, load_text, _CHANGES
 
 _FD = _cfg.freshness_days()
 _T = load_text("complete", {"SENDER_MIRROR_STRIPPED": _SENDER_MIRROR.strip(), "CALL_DAYS": f"{_FD['call_days']:g}", "AGENT_DAYS": f"{_FD['agent_days']:g}",
@@ -48,5 +48,5 @@ def register(mcp, *, sender_not_owner) -> None:
     """Adds the tools of this module to `mcp`, and takes the server's callables the bodies use."""
     global _sender_not_owner
     _sender_not_owner = sender_not_owner
-    mcp.tool(name="complete", description=_lead(_COMPLETE_DESC), annotations=_WRITES)(stackshot_complete)
-    mcp.tool(name="confirm", description=_lead(_T.description("confirm")), annotations=_WRITES)(stackshot_confirm)
+    mcp.tool(name="complete", description=_lead(_COMPLETE_DESC), annotations=_CHANGES)(stackshot_complete)
+    mcp.tool(name="confirm", description=_lead(_T.description("confirm")), annotations=_CHANGES)(stackshot_confirm)

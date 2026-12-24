@@ -12,7 +12,7 @@ from stackshot.service import canvas_page as _page
 from stackshot.service import canvas_write as _w
 from stackshot.web.auth import oauth as _oauth
 from stackshot.web.tools.notes import _sender_required
-from stackshot.web.tools.text import _lead, load_text, _WRITES
+from stackshot.web.tools.text import _lead, load_text, _CHANGES
 
 _T = load_text("canvas", {"CAP_MIB": str(_store.MAX_BYTES // (1024 * 1024)), "TITLE_MAX": str(_store.TITLE_MAX), "SCREEN_CHARS": str(_page.SCREEN_CHARS), "READ_KB": str(_w.READ_CAP // 1000)})
 ACTIONS = ("add", "update", "history", "undo", "list", "read")
@@ -63,4 +63,4 @@ def stackshot_canvas(action: Annotated[str, Field(description=_T.param("action")
 
 def register(mcp) -> None:
     """Adds the tool of this module to `mcp`."""
-    mcp.tool(name="canvas", description=_lead(_T.description("canvas")), annotations=_WRITES)(stackshot_canvas)
+    mcp.tool(name="canvas", description=_lead(_T.description("canvas")), annotations=_CHANGES)(stackshot_canvas)

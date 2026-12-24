@@ -4,7 +4,7 @@ A client reads a tool with no annotation as one that writes and may destroy, and
   * every tool the server's source registers is in the listing (the one a board has only with [invites] included), so none escapes the checks below;
   * every tool says readOnlyHint and, unless it only reads, destructiveHint (the spec reads a missing one as true);
   * the read-only tools are exactly the set below: a tool that writes for any of its arguments is not one of them;
-  * no tool says it destroys: what each one deletes or overwrites stays recoverable (a change that makes one unrecoverable marks it, and names it here).
+  * destructiveHint has the spec's meaning: false for a tool that only adds, true for one that may change or remove what is already there (the set below).
 
     tests/run-suite tool_annotations      -> exit 0 / 1"""
 import asyncio, os, pathlib, sys
@@ -15,7 +15,7 @@ import _scratch
 import tool_text as tt
 
 READ_ONLY = {"autonomy", "brief", "get", "get_file", "rules", "sessions"}
-DESTRUCTIVE: set[str] = set()
+DESTRUCTIVE = {"anchors", "bump_versions", "canvas", "complete", "confirm", "invite", "route", "update"}
 fails = []; ran = []
 def check(name, cond, got=None):
     ran.append(name)
