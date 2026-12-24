@@ -164,6 +164,7 @@ DATA = {"barn": lambda: as_board("barn", agents=14), "quiet": lambda: {"v": 2, "
 MODE = {"barn": "ok", "lag": "slow", "bad": "error", "nope": "refuse", "quiet": "ok", "hidden": "ok"}
 HITS = {n: [] for n in STAND}      # per stand-in: one (member the identity names or None, whether the bearer is this board's own token) for each request
 LANGS = {n: [] for n in STAND}      # per stand-in: the `lang` query of each request (None when it carried none)
+CLOSEDQ = {n: [] for n in STAND}      # per stand-in: the `closed` query of each request ("0": no Closed page row is asked for)
 
 
 def stand_in(name):
@@ -171,6 +172,7 @@ def stand_in(name):
         who = _ident.verify(SECRET.encode(), request.headers.get(_ident.HEADER))
         HITS[name].append((who, request.headers.get("authorization") == "Bearer " + TOKENS[name]))
         LANGS[name].append(request.query_params.get("lang"))
+        CLOSEDQ[name].append(request.query_params.get("closed"))
         if not who or request.headers.get("authorization") != "Bearer " + TOKENS[name]:
             return PlainTextResponse("refused", status_code=403)
         mode = MODE[name]
@@ -498,6 +500,13 @@ try:
             check("... the board's own route takes the page too: `/frontdoor/home-rows?page=2` answers rows 51 to 54 of the closed list and says it is page 2", two["closed_page"] == 2 and len(two["lists"]["closed"]) == 4 and two["counts"]["closed"] == 54 and _rows.valid(two) and len(c.get(P, headers=sign("ada")).json()["lists"]["closed"]) == 50 and c.get(P + "?page=zz", headers=sign("ada")).json()["closed_page"] == 1, two.get("closed_page"))
             old = req("/closed?board=barn&page=2", ADA)
             check("... another board of an older release (its answer has no `closed_page`, whatever page was asked) draws its first rows and no pager, never a link to a page it would not draw", old.status_code == 200 and 'class="lpager"' not in old.text and "barn shipped" in old.text, old.status_code)
+            check("... the Closed page asks another board for its Closed page rows", CLOSEDQ["barn"][-1] is None, CLOSEDQ["barn"][-3:])
+            bare = c.get(P + "?closed=0", headers=sign("ada")).json()
+            check("... `/frontdoor/home-rows?closed=0` draws no row of the Closed page and keeps every count and the four home lists",
+                  bare["lists"]["closed"] == [] and bare["lists"]["landed"] == [] and _rows.valid(bare) and bare["counts"] == two["counts"] and len(c.get(P, headers=sign("ada")).json()["lists"]["closed"]) == 50, bare["counts"])
+            _ab.clear()
+            req("/", ADA)
+            check("... the home page, which shows no Closed page row, asks another board for none", CLOSEDQ["barn"][-1] == "0", CLOSEDQ["barn"][-3:])
             # what the Clear form's 303 keeps of the page it came from
             from_ = lambda ref: c.post("/landed/clear", data={"keys": ""}, headers={"Origin": BOARD, **({"Referer": ref} if ref else {})}, follow_redirects=False).headers.get("location")
             c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE[ADA])
