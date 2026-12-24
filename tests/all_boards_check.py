@@ -12,6 +12,7 @@ and the answer's post, from a loopback server of its own, which records every ad
   - the step's Done chip posts act=done to its own board the same way;
   - a list of 12 rows shows all 12 and no "Show N more" fold; a grey section shows its name and reason and no count;
   - every "?" opens its explanation on a click or tap, inside the window, and Escape closes it; a fold opens and closes on a tap of its summary;
+  - the canvas line of a decision opens its board's canvas on a click or tap: on a home row (this board's and two other boards'), in the side panel, on the item page and on the item's full view in the shell;
   - `/?board=main`, the same page filtered to one board (`scope-<width>-<scheme>.png`): no sideways scroll, the header's title is the board's name, one section, its chip marked;
   - one shell, one address per view (light only): the Closed card of `/` is plain `/closed` with all of the boards and keeps a subset in the query (`/closed?board=main`, `?board=main,barn`); on `/` and on `/closed`, from all of the boards and from a subset, a tap
     on EACH chip (the all chip and every board's) stays on that view's path and changes only the selection (all: no query; a board: `?board=<name>`), with that chip marked;
@@ -136,6 +137,8 @@ if SHOTS_DIR:
 # the server the browser opens: the page, the token routes of this board and of the other, the answer's post
 import http.server, threading
 ASKED = []      # (method, path) of every request but the page and its icons
+HOME = [page]      # the page at `/`
+DRAWN = {}      # path -> a page drawn by the real renderer, served in place of the stand-ins below
 
 
 class H1(http.server.BaseHTTPRequestHandler):
@@ -146,6 +149,11 @@ class H1(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?")[0]
+        m = re.fullmatch(r"/\?board=([^&]+)&canvas=(\d+)", self.path)
+        if m:      # where a canvas line leads: a stand-in that says which board's canvas was opened
+            return self._send(200, f'<!doctype html><title>canvas</title><p id="opened">{m[1]} canvas {m[2]}</p>', "text/html; charset=utf-8")
+        if path in DRAWN:
+            return self._send(200, DRAWN[path], "text/html; charset=utf-8")
         icon = _look_assets.asset(self.path)      # the logo beside the title: the real icon file, as the board's route serves it
         if icon is not None:
             self.send_response(200); self.send_header("Content-Type", icon[0]); self.send_header("Content-Length", str(len(icon[1]))); self.end_headers(); self.wfile.write(icon[1]); return
@@ -168,7 +176,7 @@ class H1(http.server.BaseHTTPRequestHandler):
         if path == "/closed" or (path == "/" and "board=" in self.path):      # the shell's other views: the Closed review and any scope of the home, drawn by the real renderer for the scope the address names
             return self._send(200, shell_page(path, self.path.partition("?")[2]), "text/html; charset=utf-8")
         if path == "/":
-            return self._send(200, page, "text/html; charset=utf-8")
+            return self._send(200, HOME[0], "text/html; charset=utf-8")
         self._send(404, "")
 
     def do_POST(self):
@@ -518,6 +526,53 @@ with sync_playwright() as p:
                 for extra in ctx.pages[1:]: extra.close()
             check(f"{tag}: no script error", not errs, errs)
             ctx.close()
+
+    # the canvas line of a decision's row. Another board's rows go through `_rows.checked` before they are placed, as web/all_boards.py does with that board's answer
+    d = json.loads((T / "store/a/2.json").read_text()); d["metadata"]["canvas"] = 1
+    (T / "store/a/2.json").write_text(json.dumps(d))
+    (T / "state/canvas/1").mkdir(parents=True)
+    (T / "state/canvas/1/canvas.json").write_text(json.dumps({"schema": 1, "number": 1, "title": "Shape", "item": "a2", "current": {"sha256": "0" * 64, "bytes": 1, "modified": now}, "versions": []}))
+    _rows._kept.clear()      # the rows read at the start are kept for a while: draw them again, with the canvas on the item
+    drawn = lambda b: json.dumps(board_rows(b))
+    link = r"/\?board=[^&\"\\]*&amp;canvas="
+    check("the board's own renderer draws the canvas line of the decision", bool(re.search(link + "1", drawn("main"))), drawn("main")[:300])
+    named = lambda b: json.loads(re.sub(link, f"/?board={b}&amp;canvas=", drawn(b)))      # each board's rows name that board in the address
+    mine, theirs = named("main"), lambda b: _rows.checked(named(b), b)
+    reads = [_ab.Read("main", "main", "ok", mine), _ab.Read("barn", "barn", "ok", theirs("barn")), _ab.Read("shed", "shed", "ok", theirs("shed"))]
+    HOME[0] = _mb.with_account(_mb.page(tuple((r.id, r.name) for r in reads), member=True, reads=reads), "ada@example.invalid")
+    # the same line in the side panel, on the item page and on the item's full view in the shell, for an item of another board (that board's server draws these, so no row check runs on them)
+    from stackshot.web.ui import brief as _brief, render as _render
+    B = _render.Board(str(T / "store"))
+    of_barn = lambda html: re.sub(link, "/?board=barn&amp;canvas=", html)
+    DRAWN["/barn/items/a2/brief"] = of_barn(_brief.article(B, "a2", None)[0])
+    DRAWN["/barn/items/a2"] = of_barn(B.item_html("a2"))
+    DRAWN["/full-view"] = of_barn(_brief.page(B, "a2", None))
+
+    for width, phone in ((390, True), (1280, False)):
+        ctx = br.new_context(viewport={"width": width, "height": 800}, **({"has_touch": True, "is_mobile": True} if phone else {})); pg = ctx.new_page()
+        press = lambda target: target.tap() if phone else target.click()
+
+        def opens(where, b, line):
+            try: press(line.first); pg.wait_for_url("**canvas=1", timeout=5000)
+            except Exception: pass      # the check below says where the page stayed
+            said = pg.evaluate("() => (document.getElementById('opened') || {}).textContent || ''")
+            check(f"{width} px: the canvas line {where} of board {b} opens its canvas", said == f"{b} canvas 1", (pg.url, said))
+
+        def home():
+            pg.goto(URL); pg.wait_for_timeout(400)
+            pg.evaluate("() => document.querySelectorAll('details.fold').forEach(d => d.open = true)")
+
+        for b in ("main", "barn", "shed"):
+            home()
+            opens("on a home row", b, pg.locator(f'#your-move details[data-fold$=".{b}"] li.irow .askcanvas a'))
+        home()
+        press(pg.locator('#your-move a.ir-link[href="/barn/items/a2"]').first)
+        pg.wait_for_selector("#brief:not([hidden]) #brief-main .askcanvas a", timeout=10000)
+        opens("in the side panel", "barn", pg.locator("#brief #brief-main .askcanvas a >> visible=true"))
+        for where, path in (("on the item page", "barn/items/a2"), ("on the full view", "full-view")):
+            pg.goto(URL + path); pg.wait_for_timeout(400)
+            opens(where, "barn", pg.locator(".askcanvas a >> visible=true"))
+        ctx.close()
     br.close()
 check("the page's ground differs between light and dark", grounds.get("light") and grounds.get("dark") and not grounds["light"] & grounds["dark"], grounds)
 print(("ok" if not fails else "FAILED") + f": all-boards check, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

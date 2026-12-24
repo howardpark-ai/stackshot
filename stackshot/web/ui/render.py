@@ -162,6 +162,7 @@ from stackshot.anchors.anchors import hub_of as _hub_of   # the page a key belon
 # not. routes/board_pages.py serves a request whose ?v= is the version of the bytes it sends as immutable; any other, as before.
 # The icon and font files, their versions and addresses are the shared ones (render.py): static files at their root addresses, served once for both UIs.
 from stackshot.web.render import ICON_DIR, asset_version, ICON_V, icon_href, FONT_DIR, FONT_FAMILY, FONT_SLICES, font_href
+from stackshot.core import timing as _timing
 
 
 
@@ -177,6 +178,7 @@ class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
     """The board's data, read once: items, sessions, projects, anchors, versions, the hub's status — and what is drawn from it."""
     PANEL_READS_LOG = False      # True reads the History for the brief panel as the page once did (tests/panel_history_check.py compares the two)
 
+    @_timing.timed("load", cpu=True)
     @one_read()
     def __init__(self, data_dir: str, now=None, viewer: str = "", open_only: bool = False):
         """`viewer`: the member the home page is drawn for (the signed-in one). On a board of several members Your move holds only what names that member, another member's move is listed under
@@ -305,6 +307,7 @@ class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
     COMPLETED_PAGE = 25          # rows to a page of the Completed section on the Landed page
 
     @one_read()
+    @_timing.timed("draw", cpu=True)
     def html(self) -> str:
         """The board's home as one HTML page."""
         now, TITLE, PUB, FLEET, PKG_ORDER, OWNER, SCOPES = self.now, self.title, self.pub, self.fleet, self.pkg_order, self.owner, self.scopes
