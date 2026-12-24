@@ -36,7 +36,7 @@ def path() -> Path:
 
 
 def _valid(d: Any) -> bool:
-    return isinstance(d, dict) and all(isinstance(d.get(k), list) for k in ("repos", "unrecorded", "open", "unread", "boards", "unreadable")) and isinstance(d.get("generated"), (int, float))
+    return isinstance(d, dict) and all(isinstance(d.get(k), list) for k in ("repos", "unrecorded", "open", "unread", "boards", "unreadable")) and isinstance(d.get("merged"), dict) and isinstance(d.get("generated"), (int, float))
 
 
 def read() -> dict[str, Any] | None:
@@ -93,12 +93,12 @@ def _member_of(config: str, viewer: str) -> bool:
 
 
 def seen_by(record: dict[str, Any], viewer: str) -> dict[str, Any] | None:
-    """The record over the boards `viewer` is a member of, added up from those alone; None when they are on none of them."""
+    """What the CI runners page draws: the record's last PAGE_HOURS before its count, over the boards `viewer` is a member of, added up from those alone; None when they are on none of them."""
     boards = [b for b in record["boards"] if _member_of(b["config"], viewer)]
     unreadable = [u for u in record["unreadable"] if _member_of(u["config"], viewer)]
     if not boards and not unreadable:
         return None
-    return {"generated": record["generated"], "days": record["days"], **_decision_time.combine(boards, unreadable, record["per_day"])}
+    return {"generated": record["generated"], **_decision_time.recent(boards, unreadable, record["merged"], record["generated"] - _decision_time.PAGE_HOURS * 3600)}
 
 
 def _site_admins() -> list[_members.Person]:

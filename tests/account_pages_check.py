@@ -129,10 +129,10 @@ _runners.serve = lambda: {"hosted": HOSTED, "ts": time.time(), "runners": [{"nam
                           "switch": {"box-a": {"ok": True, "mode": "on"}}, "route": {}, "recent": RECENT}
 from stackshot.service import decision_figure as _figure      # the decision-to-live cards at the top of Runners, from a record handed here (nothing counts it)
 def _went(name, n, minutes, slow):
-    return [{"repos": {f"o/{name}": slow if i >= n * 85 // 100 else minutes}, "merged_repos": ["o/ai-hub", "o/gbrain"]} for i in range(n)]
-_figure.DATA = {"generated": time.time(), "days": 14, "unreadable": [], "per_day": {"o/stackshot": 29, "o/salamander": 30},
-                "boards": [{"config": "", "board": "stackshot-dev", "left_out": 0, "open": {"n": 74, "median_text": "1d", "oldest_text": "22d"}, "items": _went("stackshot", 756, 143, 886)},
-                           {"config": "", "board": "a-board-with-a-long-name", "left_out": 2, "open": {"n": 14, "median_text": "26d", "oldest_text": "74d"}, "items": _went("salamander", 212, 2879, 31680)}]}
+    return [{"repos": {f"o/{name}": slow if i >= n * 85 // 100 else minutes}, "merged_repos": ["o/ai-hub", "o/gbrain"], "completed": time.time()} for i in range(n)]
+_figure.DATA = {"generated": time.time(), "days": 14, "unreadable": [], "per_day": {"o/stackshot": 29, "o/salamander": 30}, "merged": {"o/stackshot": 29, "o/salamander": 30},
+                "boards": [{"config": "", "board": "stackshot-dev", "left_out": 0, "recent_left_out": 0, "open": {"n": 74, "median_text": "1d", "oldest_text": "22d"}, "items": _went("stackshot", 756, 143, 886)},
+                           {"config": "", "board": "a-board-with-a-long-name", "left_out": 2, "recent_left_out": 2, "open": {"n": 14, "median_text": "26d", "oldest_text": "74d"}, "items": _went("salamander", 212, 2879, 31680)}]}
 
 PAGES = {}
 ACCOUNT = ("/runners", "/audits")      # the pages of the account: no board's counts, chips or search
