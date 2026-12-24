@@ -24,11 +24,16 @@ time and takes the new reason; a pull request that stops being skipped, closes o
 Second check: an item whose `next` line says a step waits for a pull request ("waits for PR 482") while no wait is stored on it (no `after`, no event wait, no date) is flagged once per wording: a History line
 and a notice to its mover to store an event wait (pr_released or pr_merged) or remove the line.
 
+Merge queue removals (same pass): a pull request that leaves the merge queue unmerged keeps no mark on the pull request itself (its `updated_at` does not move), so for the open, non-draft pull requests
+tied to an item (waiting, held and owner's-lane items included) the newest queue event is read, one GraphQL query per repository for `QUEUE_BATCH` of them, and `merge_progress.queue_line` writes it on the item.
+A removal because it merged is none; a query that fails writes nothing and is made again next pass.
+
 A service module: it reads the store and writes an item only through `writes.save` under the item lock. A suite that replaces a function or the clock of the pass sets it on this module (and `time` here).
 
 Imports point down only: this module imports the domain, core and the services beside it, never web/ and never audit/."""
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import json
 import os
@@ -48,6 +53,7 @@ from stackshot.core import config as _cfg
 from stackshot.core.store import _item_files
 from stackshot.github import ghsync as _gh
 from stackshot.model import holders as _holders
+from stackshot.model import merge_tie as _mtie
 from stackshot.model.ids import _norm_id
 from stackshot.service import checks as _checks
 from stackshot.service import ladder as _laddersvc
@@ -193,6 +199,62 @@ def _queue_entries(repo: str, branch: str = "main") -> set[int] | None:
     except Exception as e:  # noqa: BLE001  — unknown, not queued: the pass goes on as it did before the merge queue was read
         print(f"green pr: {repo} merge queue not read: {e.__class__.__name__}: {str(e)[:120]}", file=sys.stderr, flush=True)
         return None
+
+
+QUEUE_BATCH = 50      # pull requests asked about in one query
+_EVENT_FIELDS = ("state timelineItems(last: 1, itemTypes: [ADDED_TO_MERGE_QUEUE_EVENT, REMOVED_FROM_MERGE_QUEUE_EVENT]) "
+                 "{ nodes { __typename ... on AddedToMergeQueueEvent { createdAt } ... on RemovedFromMergeQueueEvent { reason createdAt } } }")
+
+
+def _queue_events(repo: str, numbers: list[int]) -> dict[int, tuple[bool, float, str]]:
+    """{number: (removed, epoch, reason)}: the newest merge queue event of each of the pull requests `numbers` of `repo` that is still open and has one. A removal whose reason is "merged" is left out.
+    A batch that cannot be read adds nothing: never raises."""
+    out: dict[int, tuple[bool, float, str]] = {}
+    org, _, name = repo.partition("/")
+    for i in range(0, len(numbers), QUEUE_BATCH):
+        batch = numbers[i:i + QUEUE_BATCH]
+        query = ("query($org: String!, $repo: String!) { repository(" + "own" + "er: $org, name: $repo) { "
+                 + " ".join(f"p{int(n)}: pullRequest(number: {int(n)}) {{ {_EVENT_FIELDS} }}" for n in batch) + " } }")
+        try:
+            r = _checks.check_gh(repo).request("POST", "/graphql", {"query": query, "variables": {"org": org, "repo": name}}, read=True)
+            if not isinstance(r, dict) or r.get("errors"):
+                print(f"green pr: {repo} queue events not read: {str(r)[:120]}", file=sys.stderr, flush=True)
+                continue
+            got = (r.get("data") or {}).get("repository") or {}
+            for n in batch:
+                p = got.get(f"p{int(n)}") or {}
+                nodes = [x for x in ((p.get("timelineItems") or {}).get("nodes") or []) if x]
+                if p.get("state") != "OPEN" or not nodes:
+                    continue
+                removed = nodes[-1]["__typename"] == "RemovedFromMergeQueueEvent"
+                reason = str(nodes[-1].get("reason") or "")
+                if removed and reason.lower() == "merged":
+                    continue
+                out[int(n)] = (removed, dt.datetime.fromisoformat(str(nodes[-1]["createdAt"]).replace("Z", "+00:00")).timestamp(), reason)
+        except Exception as e:  # noqa: BLE001  — unknown: nothing is written, the next pass asks again
+            print(f"green pr: {repo} queue events not read: {e.__class__.__name__}: {str(e)[:120]}", file=sys.stderr, flush=True)
+    return out
+
+
+def _queue_removals(rows: list[dict[str, Any]], now: float) -> list[str]:
+    """Write the merge queue removals (and re-entries) of the listed pull requests on the items tied to them. → the items written."""
+    rows = [r for r in rows if not r["draft"]]      # a draft cannot be queued
+    if not rows:
+        return []
+    ties = _mp._merge_tied([{"repo": r["repo"], "n": r["n"], "refs": r["refs"]} for r in rows], now, waiting=True)
+    waiting = getattr(ties, "waiting", set())
+    want: dict[str, list[tuple[int, str, dict[str, str]]]] = {}
+    for row, key, tied in ties:
+        if any(g not in waiting or how != _mtie.WORDS for g, how in tied.items()):
+            want.setdefault(_cfg.canon_repo(row["repo"]), []).append((int(row["n"]), key, tied))
+    acted: list[str] = []
+    for repo, prs in want.items():
+        events = _queue_events(repo, [n for n, _key, _tied in prs])
+        for n, key, tied in prs:
+            if n in events:
+                removed, at, reason = events[n]
+                acted += _mp.queue_line(key, tied, waiting, removed, at, reason, now)
+    return acted
 
 
 def queued(repo: str, n: int, auto_merge: Any, now: float, entries: set[int] | None = None) -> bool:
@@ -470,6 +532,11 @@ def _green_pass(now: float, st: dict[str, Any]) -> list[str]:
     except Exception as e:  # noqa: BLE001  — the link is an extra: the pass goes on without it
         acted_link = []
         print(f"green pr: pr link failed: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    try:
+        acted_queue = _queue_removals(rows, now)
+    except Exception as e:  # noqa: BLE001  — the queue lines never stop the pass
+        acted_queue = []
+        print(f"green pr: queue removals not written: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     tied = _mp._merge_tied([{"repo": r["repo"], "n": r["n"], "refs": r["refs"]} for r in rows], now) if rows else []
     anchored = _rlive.released_anchors()
     live: dict[str, list[str]] = {}
@@ -482,7 +549,7 @@ def _green_pass(now: float, st: dict[str, Any]) -> list[str]:
         if _cfg.canon_repo(key.partition("#")[0]) in listed and key not in live:
             del prs[key]      # merged or closed, or no live item is tied to it now (a wait, a hold, a close): the clock is dropped
     _skip_drop(st.setdefault("skipped", {}), live, listed)
-    acted: list[str] = list(acted_link)
+    acted: list[str] = [*acted_link, *acted_queue]
     mq: dict[tuple[str, str], set[int] | None] = {}      # per repository and base branch, one read a pass
     for key, gids in live.items():
         row = by_key[key]

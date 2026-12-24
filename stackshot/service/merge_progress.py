@@ -12,6 +12,9 @@ A pull request that goes live gets its own line on the same items (`live_pass`):
 "PR <n> live <HH:MM> (live check passed at <commit>)" and a History line with the proof, whether the item is waiting or not, once (the key in `metadata.live_seen`); it completes nothing, ticks nothing and tells nobody (the
 settle path of `released` does that, and a merge notice already told the mover).
 
+A pull request that leaves the merge queue unmerged is written on the same items (`queue_line`, called by the green pull request pass, which reads the queue events): "PR <n> removed from the merge queue
+<HH:MM> (<GitHub's reason>)" and a History line, once per removal (`metadata.queue_seen`), and "PR <n> back in the merge queue <HH:MM>" when it is queued again after such a line. Nobody is told.
+
 `_merge_progress_tick` is the minute pass (a wake-hook entry); `_merge_tied` is the tie the last-activity pass and the event pass share (`_TiedRows` carries its `problem`).
 
 A service module: it reads the store and writes an item only through `writes.save` under the item lock, and it reaches nothing in the surface. A suite that replaces one of these functions sets it on this module (and
@@ -23,6 +26,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -303,6 +307,61 @@ def live_pass(key: str, proof: str, now: float, dry: bool = False) -> list[dict[
     if not dry:
         _stamp_settled(LIVE_AT, {key: now})
     return rows
+
+
+QUEUE_SEEN = "queue_seen"      # metadata: {key: [epoch of the queue event, "removed" or "queued"]}, the newest queue line written for each pull request: one line per removal over polls and restarts
+# RemovedFromMergeQueueEvent's reason, lower case, as release.sh words it (`ghq_reason`)
+QUEUE_WHY = {"failed_checks": "the merge group failed its required checks", "checks_timed_out": "the merge group's checks timed out", "merge_conflict": "a merge conflict with main",
+             "manual": "removed from the queue by hand", "branch_protection_failure": "branch protection failed for the merge group"}
+
+
+def _queue_why(reason: str) -> str:
+    """The words for a removal reason. A value not known here is quoted, cut to the plain characters such a value has; none at all is said."""
+    r = str(reason or "").strip().lower()
+    if r in QUEUE_WHY:
+        return QUEUE_WHY[r]
+    r = " ".join(re.sub(r"[^a-z0-9_-]", " ", r).split())[:60]
+    return f'GitHub gives the reason as "{r}"' if r else "GitHub gave no reason"
+
+
+def queue_line(key: str, tied: dict[str, str], waiting: set[str], removed: bool, at: float, reason: str, now: float) -> list[str]:
+    """The newest merge queue event of the open, unmerged pull request `key` ("owner/repo#n"): `removed` (with GitHub's `reason`) or added, at the epoch `at`. On each open item of `tied` (`_merge_tied`;
+    one of `waiting` by a firm tie only, as the merge line) a removal not older than `_MERGE_BACKLOG_S` writes its timeline and History line, and an entry after a removal line writes "back in the merge
+    queue", so the item does not go on reading as removed. An event no newer than the one on the item writes nothing. → the ids saved; an item that cannot be read or saved is logged and left out."""
+    ref = _rlive.pr_shown(key)
+    saved: list[str] = []
+    for gid, how in sorted(tied.items()):
+        if gid in waiting and how == _mtie.WORDS:
+            continue      # a stray mention on an item that waits: not a tie
+        try:
+            with _writes.ITEM_LOCK:
+                it = _svcstore._load(gid)
+                meta = it.get("metadata")
+                if it.get("status") != "open" or not isinstance(meta, dict):
+                    continue
+                seen = meta.get(QUEUE_SEEN) if isinstance(meta.get(QUEUE_SEEN), dict) else {}
+                last = seen.get(key)
+                if last and at <= float(last[0]):
+                    continue
+                if removed:
+                    if at < now - _MERGE_BACKLOG_S:
+                        continue
+                    why = _queue_why(reason)
+                    line, what = f"{ref} removed from the merge queue {_clock(at)} ({why})", f"{ref} left the merge queue unmerged ({why}), and {_mtie.HOW[how]}"
+                elif last and last[1] == "removed":
+                    line, what = f"{ref} back in the merge queue {_clock(at)}", f"{ref} is in the merge queue again, and {_mtie.HOW[how]}"
+                else:
+                    continue
+                meta[QUEUE_SEEN] = dict([*((k, v) for k, v in seen.items() if k != key), (key, [at, "removed" if removed else "queued"])][-_MERGE_PROG_KEEP:])
+                _timeline.add(meta, line, NAME, now)
+                _stall.note(meta, now, what)
+                it["metadata"] = meta
+                it["updated"] = now
+                _writes.save(gid, it, note=f"{NAME}: {what}", activity=_activity.EVENT)
+                saved.append(gid)
+        except Exception as e:  # noqa: BLE001  — one item that cannot be read or saved never stops the others
+            print(f"queue line: {gid} not written for {key}: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    return saved
 
 
 def _merge_progress_tick(now: float | None = None) -> list[str]:
