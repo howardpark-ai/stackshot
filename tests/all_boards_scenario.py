@@ -1249,21 +1249,26 @@ try:
 
         # ---- `/` loads the store once: the Board the shared rows are drawn from draws the page around them (web/home_rows.py keep_board)
         from stackshot.web.ui import render as _R
-        real_init, real_viewer, real_kept, made = _R.Board.__init__, _rows.viewer_of, _rows.kept_board, []
+        real_init, real_viewer, real_kept, real_barn, made = _R.Board.__init__, _rows.viewer_of, _rows.kept_board, DATA["barn"], []
         def counting_init(self, *a, **k):
             made.append(k.get("open_only", False)); real_init(self, *a, **k)
         def drawn_once(where="/"):
             made.clear(); _ab.clear(); _rows.clear()
-            return re.sub(r"data-ts=\"\d+\"|\d\d:\d\d", "T", req(where, ADA).text), len(made)
+            page = req(where, ADA).text
+            for rx, kept in _R._VOLATILE:      # the ages, which tick between two draws: the text the board's own block fingerprints leave out
+                page = rx.sub(kept, page)
+            return re.sub(r"data-ts=\"\d+\"|\d\d:\d\d", "T", page), len(made)
         _R.Board.__init__, _rows.viewer_of = counting_init, lambda address: ""      # the shared page: what a board of one member draws
         try:
+            barn = DATA["barn"]()
+            DATA["barn"] = lambda: barn      # drawn beforehand: the stand-in runs in this process, so a read of its own would count here and could take this board's kept copy before the request draws its own
             reused, n_reused = drawn_once()
             closed, n_closed = drawn_once("/closed")
             _rows.kept_board = lambda: None
             again, n_again = drawn_once()
             closed_again, n_closed_again = drawn_once("/closed")
         finally:
-            _R.Board.__init__, _rows.viewer_of, _rows.kept_board = real_init, real_viewer, real_kept
+            _R.Board.__init__, _rows.viewer_of, _rows.kept_board, DATA["barn"] = real_init, real_viewer, real_kept, real_barn
         check("`/` builds one Board less (the header's), and the page is the same", n_again == n_reused + 1 and reused == again,
               (n_reused, n_again, [(x, y) for x, y in zip(reused.split("<"), again.split("<")) if x != y][:3]))
         check("`/closed` builds one Board less too, and the page is the same", n_closed_again == n_closed + 1 and closed == closed_again,
