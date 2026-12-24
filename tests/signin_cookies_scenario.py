@@ -15,6 +15,7 @@ Covers:
   * `render-cookie issue` writes one line `stackshot_ui=<value>` to ~/.config/stackshot/render-cookie, mode 0600, through a temp file in the same folder (renamed over the target), and prints the id, the expiry date and the path: the
     value is in no stdout, no stderr, no access-log line (journal or file), no state file; a second issue replaces the file and the first cookie stays valid; list shows both, revoke marks one;
   * the cookie is served for GET and HEAD of the page views (home, an item page, a canvas address, a static file) and refused 403 for POST, PUT, PATCH and DELETE and for GET of the API, the token routes, the MCP route and sign-out;
+  * the pages sala draws inline (/fragment-routes.json, /audits, a project's page), whole and as fragments, are served for GET and HEAD with no form token filled in, refused for POST, and their near misses stay refused; /audits stays the admin's;
   * it is not renewed (no Set-Cookie on a visit two hours on) and a revoked one, an expired one (the clock moves), one that this server did not sign and an unknown id are refused 403 from the next request;
   * every refusal and every change leaves an access-log line with the id (the method and path for a refused request), never the value; the command refuses off the server box and with a wrong call.
 
@@ -45,9 +46,12 @@ Covers:
     for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "STACKSHOT_AUTH", "BOARD_MCP_AUTH", "STACKSHOT_READ_ONLY"): os.environ.pop(k, None)
     for d in ("store/a", "state/site", "secrets"): (T / d).mkdir(parents=True)
     (T / "names.tsv").write_text("# hostname\tfleet\tletter\n")
-    (T / "store/projects.json").write_text(json.dumps({"pages": {}}))
+    (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha"}}}))
     (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
     (T / "state/site/favicon.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"/>')
+    # one open decision on a project, so the project's page has a row with an answer form to look at
+    (T / "store/a/1.json").write_text(json.dumps({"id": "1", "subject": "[work] pick a colour", "description": "- A fixture item.", "status": "open", "updated": 1_799_990_000.0, "state_updated": 1_799_990_000.0, "confirmed": 1_799_990_000.0,
+                                                  "metadata": {"project": "projects/alpha", "needs": ["decision"], "ask": "Decide: red or blue? · Recommend: red · Stakes: low · By: Mon", "next": "ada: decide the colour"}}))
 
     from stackshot.web import server
     from stackshot.core import access_log as _access
@@ -131,9 +135,36 @@ Covers:
         for method, path in (("POST", "/"), ("POST", "/prefs/lang"), ("DELETE", "/canvas/1")):
             r = c.request(method, path, headers=HDR, content=b"{}")
             check(f"{method} {path} is refused 403", r.status_code == 403, r.status_code)
-        for path in ("/client/brief", "/mcp", "/token", "/authorize", "/register", "/ui/logout", "/ui/login", "/ui/callback", "/answer-tokens", "/items/a1/files/x/y", "/runners.json", "/runners/x", "/open-counts.json", "/fragment-routes.json", "/board.md", "/audit/status", "/healthz"):
+        for path in ("/client/brief", "/mcp", "/token", "/authorize", "/register", "/ui/logout", "/ui/login", "/ui/callback", "/answer-tokens", "/items/a1/files/x/y", "/runners.json", "/runners/x", "/open-counts.json", "/board.md", "/audit/status", "/healthz"):
             r = c.get(path, headers={**HDR, **NAV}, follow_redirects=False)
             check(f"GET {path} (not a page view) is refused 403", r.status_code == 403 and "set-cookie" not in r.headers, (r.status_code, r.text[:100]))
+        # ------------------------------------------------------------- the pages sala draws inline
+        for path in ("/fragment-routes.json", "/audits", "/projects/alpha"):
+            for form, extra in (("", {}), (" as a fragment", {"X-Sala-Shell": "1"})):
+                r = c.get(path, headers={**HDR, **NAV, **extra}, follow_redirects=False)
+                check(f"GET {path}{form} is served, sets no cookie", r.status_code == 200 and "set-cookie" not in r.headers, (r.status_code, r.text[:200]))
+                if extra and not path.endswith(".json"):
+                    check(f"GET {path}{form} is the content-only form", "<main" in r.text and not r.text.lstrip().lower().startswith("<!doctype"), r.text[:100])
+                check(f"GET {path}{form} carries no filled form token", not any(re.findall(r'name="(?:token|csrf)"[^>]*value="([^"]*)"', r.text)), path)
+                if path.startswith("/projects/"):
+                    check(f"GET {path}{form} draws the answer form whose token stays empty", 'name="token" value=""' in r.text, r.text[:200])
+            r = c.head(path, headers={**HDR, **NAV}, follow_redirects=False)
+            check(f"HEAD {path} is served", r.status_code == 200, r.status_code)
+            for method in ("POST", "PUT", "DELETE"):
+                r = c.request(method, path, headers=HDR, content=b"{}")
+                check(f"{method} {path} is refused 403", r.status_code == 403 and r.text.startswith("refused: a render cookie reads pages only"), (r.status_code, r.text[:100]))
+        for path in ("/fragment-routes", "/fragment-routes.json.bak", "/x/fragment-routes.json", "/audits/", "/audits/x", "/audits.json", "/audit", "/audit/now", "/projects/", "/projects/alpha/", "/projects/alpha/sub",
+                     "/projects/.alpha", "/projectsx/alpha", "/notadir/alpha", "/client/alpha"):
+            r = c.get(path, headers={**HDR, **NAV}, follow_redirects=False)
+            check(f"GET {path} (near a page view) is refused 403", r.status_code == 403 and r.text.startswith("refused:"), (r.status_code, r.text[:100]))
+        from stackshot.web.auth import admin as _admin
+        _is_admin = _admin.is_admin
+        _admin.is_admin = lambda request: False
+        try:
+            r = c.get("/audits", headers={**HDR, **NAV}, follow_redirects=False)
+        finally:
+            _admin.is_admin = _is_admin
+        check("GET /audits for an address that is no admin is still the admin's 403: the cookie brings no admin rights", r.status_code == 403 and "board's admin" in r.text.replace("&#x27;", "'"), (r.status_code, r.text[:100]))
         # ============================================================= 4. no renewal, no upgrade
         CLOCK[0] = T0 + 2 * 3600
         r = c.get("/", headers={**HDR, **NAV}, follow_redirects=False)

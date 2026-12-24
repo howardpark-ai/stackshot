@@ -1510,7 +1510,7 @@ try:
             mk = _rt_ui._runners_token_maker(_rq())
             check("a signed-in request that is not a render cookie gets a token maker (the viewer's token)", mk is not None and mk("box-b") == tok("box-b"))
             check("a request the render cookie guard let through (MARK in its scope) gets no token maker", _rt_ui._runners_token_maker(_rq(**{_rcm.MARK: "feedfeedfeedfeed"})) is None)
-            check("the render cookie's check allows GET and HEAD of /runners and /open, not their feeds or writes", all(_rcm.is_page_view(m, p) == "" for m in ("GET", "HEAD") for p in ("/runners", "/open")) and all(_rcm.is_page_view(m, p) != "" for m in ("GET", "POST") for p in ("/runners.json", "/runners/switch", "/runners/x", "/open-counts.json", "/fragment-routes.json")) and _rcm.is_page_view("POST", "/runners") != "" and _rcm.is_page_view("POST", "/open") != "")
+            check("the render cookie's check allows GET and HEAD of /runners and /open, not their feeds or writes", all(_rcm.is_page_view(m, p) == "" for m in ("GET", "HEAD") for p in ("/runners", "/open")) and all(_rcm.is_page_view(m, p) != "" for m in ("GET", "POST") for p in ("/runners.json", "/runners/switch", "/runners/x", "/open-counts.json")) and _rcm.is_page_view("POST", "/runners") != "" and _rcm.is_page_view("POST", "/open") != "")
             # read-only copy: refused first, and no buttons drawn
             from stackshot.core import readonly
             try:

@@ -5,8 +5,8 @@
 logged nowhere. <state>/render-cookies.json keeps the id, the issue and expiry times and the revoked time of each cookie, never a value. `list` shows them; `revoke <id>` marks one revoked.
 
 The board checks the cookie in one place: `RenderCookieGuard`, a pure ASGI wrapper around the HTTP app (installed by web/app.py). A request whose cookie is signed and carries `ro` is served only when the cookie
-is in the state file, not revoked and not expired (read from the file on each such request, so no cache outlives a revocation), and only for GET or HEAD of a path in `PAGE_VIEWS`; any other request gets a plain
-403 and a line in the access log (id, method, path; never the value). A request with no `ro` cookie is not looked at. A request it lets through carries MARK in its scope, and then the board answers a page at the board's own address (`/<name>/canvas/<n>`, `/<name>/items/<id>`, `/<name>/`, `/<name>/closed`, `/<name>/projects`) itself instead of
+is in the state file, not revoked and not expired (read from the file on each such request, so no cache outlives a revocation), and only for GET or HEAD of a path in `PAGE_VIEWS` or of a project's page (`_project_page_rx`); any other request gets a plain
+403 and a line in the access log (id, method, path; never the value). A request with no `ro` cookie is not looked at. A request it lets through carries MARK in its scope, and then the board answers a page at the board's own address (`/<name>/canvas/<n>`, `/<name>/items/<id>`, `/<name>/`, `/<name>/closed`, `/<name>/projects`, a project's page) itself instead of
 redirecting to its place in the `/` shell: that shell is served by the server at `/`, whose own state file does not hold this board's cookies, so the redirect would end in a 403 there. The cookie is never renewed (signin._ui_renewed skips it) and no route that mints a
 cookie or a token is in `PAGE_VIEWS`.
 
@@ -34,7 +34,7 @@ COOKIE_FILE = "~/.config/stackshot/render-cookie"      # what a headless rendere
 STATE_FILE = "render-cookies.json"                      # under <paths.state>: ids and times only
 
 # The paths a read-only cookie may GET or HEAD, with the board's own address (/<name>) taken off: the signed-in page views and the static files they load. Everything else is refused 403, whatever the method:
-# the API (/client, /prefs, /colors, /answer*, /audit*, /runners*), the MCP and OAuth routes (/mcp, /authorize, /token, /register, /consent, /auth, /keys, /frontdoor ...), the sign-in routes (/ui/login,
+# the API (/client, /prefs, /colors, /answer*, /audit/..., /runners/... and /runners.json), the MCP and OAuth routes (/mcp, /authorize, /token, /register, /consent, /auth, /keys, /frontdoor ...), the sign-in routes (/ui/login,
 # /ui/callback, /ui/logout), attachments (/items/<id>/files...), board.md and the other site files. Add a path here only when it is a page that changes nothing and hands out no credential.
 _KEY = r"[A-Za-z0-9_.-]+"
 PAGE_VIEWS = (
@@ -49,6 +49,8 @@ PAGE_VIEWS = (
     r"/open",                                                                       # the Open items page (its count feed /open-counts.json is not a page and stays refused)
     r"/render-stamp",                                                               # an open page's poll: when the home was drawn and its fingerprints, both in the home's own head
     r"/runners",                                                                    # the CI runners page: a GET changes nothing, and for a render cookie it is drawn with no switch button and no form token (ui_api._runners_token_maker); /runners.json, /runners/switch and any other /runners/... stay refused
+    r"/fragment-routes\.json",                                                      # the pages the app can draw inline and their boxes: route patterns and titles
+    r"/audits",                                                                     # the Audits page: a GET only reads the run records; its Audit now button posts to /audit/now, refused here by its method. The admin's page (web/auth/admin.py): 403 when the cookie's address is not an admin
 )
 _PAGE_RX = re.compile("|".join(f"(?:{p})" for p in PAGE_VIEWS))
 
@@ -199,7 +201,13 @@ def is_page_view(method: str, path: str) -> str:
     rest = _mbl.unprefixed_rest(page[1:])      # with no path prefix nothing takes `/<name>` off an item's address: the item's page alone is read there, as at `/items/<id>`
     if re.fullmatch("items/" + _KEY, rest):
         page = "/" + rest
-    return "" if _PAGE_RX.fullmatch(page) else REFUSE_PATH
+    return "" if _PAGE_RX.fullmatch(page) or _project_page_rx().fullmatch(page) else REFUSE_PATH
+
+
+def _project_page_rx() -> re.Pattern[str]:
+    """A project's page, `/<page dir>/<slug>`: a [pages] dir (read now, as the route reads it) and one segment, never any `/<a>/<b>`. Nothing but project pages is served under a page dir; a page's answer forms
+    hold no token (the page's script fetches them from /answer-tokens, which is refused)."""
+    return re.compile("/" + _cfg.page_dirs_re() + r"/[A-Za-z0-9_][A-Za-z0-9_.-]*")
 
 
 def _payload(raw: str) -> tuple[bool, dict[str, Any]]:
