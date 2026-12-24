@@ -44,6 +44,8 @@ def restore(meta: dict[str, Any], then: str, now: float, what: str = "") -> None
     _watch.end_wait(meta)
     who = rec.get("who") or _members.first().name
     meta["state"], meta["step"] = "your-step", rec["step"]
+    if meta.get(_hs.SENT_KEY) == "":      # a script's route's line, taken by the wait unanswered (owner_steps.route_wait_dropped): the step is asked now, so it is sent and the route's own again
+        meta[_hs.ROUTE_KEY] = meta[_hs.SENT_KEY] = rec["step"]
     if rec.get("step_lines") is not None:
         meta["step_lines"] = rec["step_lines"]
     then = then or _model.norm_who(meta.get("then")) or _model.norm_who(meta.get("mover"))

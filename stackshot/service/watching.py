@@ -230,7 +230,7 @@ def watch_fire(gid: str, cause: str, now: float, out: dict[str, list[tuple[str, 
         noted = _parked_step.armed(meta)
         if noted:      # a step he postponed is his again, whoever picks the wait up (waits/parked_step.py)
             _parked_step.restore(meta, mod.then if _members.is_member(post) else post, now, what)
-            mover, his_steps = meta["mover"], True
+            mover, his_steps = _members.first_name(), True      # a member's move, whichever member (meta.mover names them): no session is messaged
         elif ask_him:
             asked = "dropit" if chased else "relay"
             ask = _watch.drop_ask(meta) if chased else _watch.relay_ask(meta)

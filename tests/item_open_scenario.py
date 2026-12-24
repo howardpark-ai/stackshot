@@ -781,22 +781,22 @@ finally:
     _ghsync.letter = letter_
 close(ref)
 
-# a note of his that parks the item: nothing is written while it waits; the step the park dropped before he answered is asked again after the wake
+# a note of his that parks the item: nothing is written while it waits; his step stays open, counts as sent, and is his again after the wake (waits/parked_step.py)
 from stackshot.service import wakes as _wakes_svc
 def wake_all():
     _wakes_svc.wake_pass(now=datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=30)); settle()
 for i_, words in enumerate(("I'll do it tomorrow evening", "I'll do it next week", "I'll do it on Friday")):
     mk = f"plugin_sync:park{i_}"; g_ = opened(mk)
     note(g_, words)
-    check(f"parked setup ({words}): the item waits, no step of his is open, his step is dropped", is_waiting(g_) and his_open(g_) == [] and ("Oliver: " + S1, "dropped") in steps_of(g_) and meta_of(g_).get("until") and own(g_) is None, (meta_of(g_), steps_of(g_)))
+    check(f"parked setup ({words}): the item waits, his step stays open and the route's own", is_waiting(g_) and his_open(g_) == mine(S1) and meta_of(g_).get("until") and own(g_) == S1, (meta_of(g_), steps_of(g_)))
     untouched(f"parked ({words}): the same step again writes no step", g_, mk, S1)
     untouched(f"parked ({words}): a newer step writes no step onto the waiting item", g_, mk, S2)
     check(f"parked ({words}): the step not set is not recorded as sent", sent(g_) != S2, sent(g_))
-    check(f"parked ({words}): no step counts as sent", sent(g_) == "", meta_of(g_))
+    check(f"parked ({words}): the step on his list counts as sent", sent(g_) == S1, meta_of(g_))
     wake_all()
-    check(f"parked ({words}): the wake ends the wait", not is_waiting(g_) and meta_of(g_).get("state") != "your-step", meta_of(g_))
-    asks(f"after the wait ({words}): the step the park dropped before he answered is asked again", g_, mk, S1, [S1])
-    untouched(f"after the wait ({words}): once asked again it is sent", g_, mk, S1)
+    check(f"parked ({words}): the wake ends the wait and asks him the step again", not is_waiting(g_) and meta_of(g_).get("state") == "your-step" and meta_of(g_).get("step") == S1 and his_open(g_) == mine(S1) and own(g_) == S1 and sent(g_) == S1, (meta_of(g_), steps_of(g_)))
+    untouched(f"after the wait ({words}): the same step again writes nothing", g_, mk, S1)
+    asks(f"after the wait ({words}): a newer step replaces the one handed back", g_, mk, S2, [S2])
     close(g_)
 
 # a session's wait on a date, and on another item
@@ -828,11 +828,14 @@ g_, blocker = opened("plugin_sync:again-blocked"), opened("plugin_sync:again-blo
 by_builder(g_, wait_kind="item", after=[blocker])
 def unblock(): isy("close", marker="plugin_sync:again-blocker"); settle(); wake_all()
 asked_again("a wait on another item", "plugin_sync:again-blocked", g_, unblock)
-for tag, kw in (("an item with no record, parked", {}), ("an item with no record, held by a session", None)):
-    mk = f"plugin_sync:again-old{int(kw is None)}"; g_ = opened(mk); forget(g_, *RECORD)
-    if kw is None: held(g_)
-    else: note(g_, "I'll do it next week")
-    asked_again(tag, mk, g_)
+g_ = opened("plugin_sync:again-old"); forget(g_, *RECORD); held(g_)
+asked_again("an item with no record, held by a session", "plugin_sync:again-old", g_)
+g_ = opened("plugin_sync:parked-old"); forget(g_, *RECORD); note(g_, "I'll do it next week")
+check("an item with no record, parked: the item waits and his step stays open", is_waiting(g_) and his_open(g_) == mine(S1), (meta_of(g_), steps_of(g_)))
+wake_all()
+check("an item with no record, parked: the wake asks him the step again", not is_waiting(g_) and meta_of(g_).get("state") == "your-step" and meta_of(g_).get("step") == S1 and his_open(g_) == mine(S1), (meta_of(g_), steps_of(g_)))
+untouched("an item with no record, parked: after the wake the same step writes nothing", g_, "plugin_sync:parked-old", S1)
+close(g_)
 # a park whose first write after it is the one that ends the wait: the line stood through the wait and that write drops it
 g_ = opened("plugin_sync:again-late")
 def parked_by_hand(m_):
@@ -905,7 +908,7 @@ held_then("held, then a note that names a later time", "plugin_sync:held-later",
 held_then("held, then withdrawn", "plugin_sync:held-none", lambda g: by_builder(g, step="none"), True)
 held_then("held, then replaced", "plugin_sync:held-new", lambda g: by_builder(g, step=S3), True)
 held_then("held, then the same step set again", "plugin_sync:held-same", lambda g: by_builder(g, step=S1), False)
-# a line dropped with no wait behind it stays sent; so does an old item's first line another writer wrote; an item no route filed gets no record
+# a line dropped with no wait behind it stays sent; an old item's first line another writer wrote gets no record; nor does an item no route filed
 g_ = opened("plugin_sync:nowait"); edit_meta(g_, lambda m_: [m_.pop(k_, None) for k_ in ("state", "step", "phase", "waits_on")] + [m_.update(mover="home-sparrow-builder", needs=[])])
 by_builder(g_, description="- the builder looked at it")
 check("a drop with no wait: the line is gone, the item does not wait, the step stays sent", not is_waiting(g_) and ("Oliver: " + S1, "dropped") in steps_of(g_) and sent(g_) == S1, (meta_of(g_), steps_of(g_)))
@@ -914,8 +917,8 @@ close(g_)
 g_ = opened("plugin_sync:otherwriter"); forget(g_, *RECORD)
 edit_meta(g_, lambda m_: m_["next_by"][0].__setitem__(0, "home-sparrow-builder"))
 note(g_, "I'll do it next week"); wake_all()
-check("an old item parked, first line another writer's: nothing is recorded", sent(g_) is None and his_open(g_) == [], (meta_of(g_), steps_of(g_)))
-untouched("an old item parked, first line another writer's: the step is not asked again", g_, "plugin_sync:otherwriter", S1)
+check("an old item parked, first line another writer's: nothing is recorded, and his step is his again after the wake", sent(g_) is None and own(g_) is None and his_open(g_) == mine(S1) and meta_of(g_).get("state") == "your-step", (meta_of(g_), steps_of(g_)))
+untouched("an old item parked, first line another writer's: the route writes no second step", g_, "plugin_sync:otherwriter", S1)
 close(g_)
 g_ = opened("plugin_sync:unmarked"); forget(g_, "item_sync", *RECORD); held(g_)
 check("an item no route filed, held: its step is dropped and no route record is added", his_open(g_) == [] and "item_sync_sent" not in meta_of(g_), (meta_of(g_), steps_of(g_)))
