@@ -514,10 +514,13 @@ with TestClient(app) as c:
     check("question-close, a handed-over question: he answers it first", _answer_svc._answer(_model_ids._norm_id(gs), "Cut", "Yes, cut it.", "answer") in ("decision", "done"), snap(gs))
     def set_step(shown, status):      # the step is a line of the item's next written by the other session (open), or that line ticked (done)
         from stackshot.model import nextlines as _nl
-        p_ = _service_store._path(_model_ids._norm_id(shown)); it_ = json.loads(p_.read_text(encoding="utf-8")); meta_ = it_["metadata"]; line_ = "home-sparrow-engineer: apply the cut"
-        if status == "open": _nl.set_rows(meta_, [(line_, "home-sparrow-engineer")]); meta_["steps"] = [{"text": line_, "status": "open", "by": "", "at": 0}]
-        else: _nl.set_rows(meta_, []); meta_["steps"] = [{"text": line_, "status": "done", "by": "home-sparrow-engineer", "at": 1}]
-        p_.write_text(json.dumps(it_), encoding="utf-8")
+        from stackshot.core import store as _cs
+        # the answer's push thread reads this item when it records its result: write as the server does (the item lock, then the file replaced whole), so it never reads a half-written file
+        with writes.ITEM_LOCK:
+            p_ = _service_store._path(_model_ids._norm_id(shown)); it_ = json.loads(p_.read_text(encoding="utf-8")); meta_ = it_["metadata"]; line_ = "home-sparrow-engineer: apply the cut"
+            if status == "open": _nl.set_rows(meta_, [(line_, "home-sparrow-engineer")]); meta_["steps"] = [{"text": line_, "status": "open", "by": "", "at": 0}]
+            else: _nl.set_rows(meta_, []); meta_["steps"] = [{"text": line_, "status": "done", "by": "home-sparrow-engineer", "at": 1}]
+            _cs._write_item(p_, it_)
     set_step(gs, "open")
     before_refused = snap(gs)
     rc, o, e = qclose("--request-id", "qc-owed-step", "--sender", "qc-script", "--reason", "answered and applied")
