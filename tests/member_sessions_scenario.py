@@ -673,6 +673,8 @@ SCRIPTS = {"handover": {"to": NOTES, "text": "please take a1 over"},
            "item-sync": {"action": "open", "marker": "fixture:sync", "project": "alpha", "subject": "[home] the fixture condition is handled", "description": "- Goal: the fixture thing is done", "step": "Look at it", "mover": "Pat Example", "then": BUILDER},
            "consent-stop": {"item": "a1", "consent": "c1"}}
 for verb, body in SCRIPTS.items():
+    if verb == "question":      # a held caller's label on it is never written: the last section
+        continue
     before = stored()
     for sender in (PRIVATE, FOREIGN[PRIVATE], "Pat Example"):
         status, out = code("sambox", verb, sender=sender, **body)
@@ -1005,11 +1007,6 @@ for sender in (PRIVATE, "Pat Example"):
     check(f"member's machine: and nothing is written as by {sender}", bool(rows) and not any(t in text for t in (f"by {sender}", f"{sender} via", f"{sender} (a script")), text)
     check(f"member's machine: and {sender} moves neither its project nor whose move it is", [{k: x["metadata"].get(k) for k in ("project", "mover", "then", "needs")} for x in rows] == led, (led, rows))
 
-for label in ("sala", "sala-choice", "sala-bg-agents", "sala-web"):
-    status, out = code("sambox", "question", sender=label, **{**SCRIPTS["question"], "request_id": f"fixture-{label}"})
-    check(f"member's machine: a question under the label {label} is filed", status == 200, (status, out))
-status, out = code("sambox", "question-close", sender="sala-choice", request_id="fixture-sala-choice", reason="answered at the pane")
-check("member's machine: and the parked choice is retired under its label", status == 200, (status, out))
 _cfg.CFG["job_gap"] = {"repos": {"example-org/example-repo": "projects/alpha"}}
 status, out = code("sambox", "job-gap", action="open", timer="fixture.timer", code="no-lane", repo="example-org/example-repo", sender="sala-unit-gaps")
 check("member's machine: a job gap is filed under the watcher's label", status == 200, (status, out))
@@ -1019,8 +1016,51 @@ for verb, body in (("project-list", {"key": "projects/epsilon"}), ("project", {"
     status, out = code("sambox", verb, sender="sala-web", **body)
     check(f"member's machine: `post {verb}` under the form's label is judged by the route", status != 403, (status, out))
 before = stored()
-status, out = code("sambox", "question", sender="sala-stuck", **{**SCRIPTS["question"], "request_id": "fixture-other-route"})
-check("member's machine: a label is taken on its own route alone", status == 403 and stored() == before, (status, out))
+status, out = code("sambox", "job-gap", action="open", timer="fixture.timer", code="no-lane", repo="example-org/example-repo", sender="sala-stuck")
+check("member's machine: a label is taken on its own write alone", status == 403 and stored() == before, (status, out))
+
+
+# a parked question (sala's contrib/question-board.py): the sender is the run's label, often its folder's name, and the request id is the question's own
+def parked(box, label, rid, **extra):
+    return code(box, "question", sender=label, **{**SCRIPTS["question"], "request_id": rid, **extra})
+
+
+def retire(box, label, rid, **extra):
+    return code(box, "question-close", sender=label, request_id=rid, reason="answered at the pane", **extra)
+
+
+def filed_item(out):
+    n = str(out.get("item") or "").rsplit("#", 1)[-1].lstrip("as")
+    return next((x for f in (T / "store").glob("?/*.json") if (x := json.loads(f.read_text())).get("id") == n), {})
+
+
+for label, rid in (("fixture-folder", "0123456789a1"), (PRIVATE, "0123456789a2"), ("Pat Example", "0123456789a3"), ("sala-choice", "0123456789a4")):
+    status, out = parked("sambox", label, rid)
+    it = filed_item(out)
+    text = json.dumps(it)
+    check(f"member's machine: a parked question labelled {label} is filed as sala's", status == 200 and "Filed by sala (a script on sambox)" in it.get("description", ""), (status, out, it))
+    check(f"member's machine: and nothing on it is written as by {label}", bool(it) and not any(x in text for x in (f"by {label}", f"{label} (a script")), text)
+    status, again = parked("sambox", label, rid)
+    check(f"member's machine: filed again under {label} it is the same item", status == 200 and again.get("repeat") is True and again.get("item") == out.get("item"), (status, out, again))
+    status, miss = retire("sambox", "another-folder", rid)
+    check(f"member's machine: another label does not retire the question of {label}", status == 200 and miss.get("closed") is False and filed_item(out).get("status") == "open", (status, miss))
+    status, done = retire("sambox", label, rid)
+    it = filed_item(out)
+    text = json.dumps(it)
+    check(f"member's machine: {label} retires it, written as sala's", status == 200 and done.get("closed") is True and "Closed by sala (a script on sambox)" in text
+          and not any(x in text for x in (f"by {label}", f"{label} (a script")), (status, done, text))
+
+status, theirs = parked("plainbox", "fixture-folder", "0123456789b1")
+check("a token with no member files a question under its own label, as before", status == 200 and "Filed by fixture-folder (a script on plainbox)" in filed_item(theirs).get("description", ""), (status, theirs))
+status, out = retire("sambox", "fixture-folder", "0123456789b1", machine="plainbox")
+check("member's machine: the label and id of another machine's question retire nothing", status == 200 and out.get("closed") is False and filed_item(theirs).get("status") == "open", (status, out))
+status, out = parked("sambox", "fixture-folder", "0123456789b1", machine="plainbox")
+check("member's machine: and find nothing: it files an item of its own", status == 200 and out.get("repeat") is False and out.get("item") != theirs.get("item"), (status, theirs, out))
+for label, rid in (("x\x1fplainbox\x1ffixture-folder", "0123456789b1"), ("fixture-folder", "0123456789b1\x1f")):
+    status, out = retire("sambox", label, rid + "x")
+    check("member's machine: no separator of the matching key is taken in a label or an id", status == 400 and filed_item(theirs).get("status") == "open", (status, out))
+status, out = retire("plainbox", "fixture-folder", "0123456789b1")
+check("a token with no member retires its own, under its own label", status == 200 and out.get("closed") is True and "Closed by fixture-folder (a script on plainbox)" in json.dumps(filed_item(theirs)), (status, out))
 
 print(f"member_sessions: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

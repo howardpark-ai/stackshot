@@ -65,7 +65,7 @@ def _question_text(text: str, machine: str, sender: str, kept_by: str = "") -> t
     return "\n".join(out + [_bt.clip_bullet(f"- Filed by {sender} (a script on {machine})", line_max)]), ""
 
 
-def _question(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+def _question(machine: str, body: dict[str, Any], written: str = "") -> tuple[int, dict[str, Any]]:
     """`client.py post question --project P --ask "…" --subject "…" --request-id T [--option "label=line" …] [--recommended label] [--sender label] [--test]`
     (the question text on stdin): file an open needs=decision item on project P for the owner, filed under the project's front agent (its
     -main agent first, as the create tool's owner refusals name them) or, when it lists none, its lead, written by a script on `machine` named `sender`. It goes
@@ -75,7 +75,7 @@ def _question(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     default prefix, and every filing is safe to repeat. The call is idempotent per (machine, sender, request_id): the same triple again
     answers the same item and files nothing, kept in the server's request map (REQUESTS in service/create.py, <state>/requests.json) like a tool create's
     request_id; an entry whose item is gone files anew. The text is written as `- ` bullets, each clipped to the line limit; too many lines or characters is a 400. The description ends
-    with the bullet "- Filed by <sender> (a script on <machine>)". -> (status, {item, project, owner, repeat}). The decision is the member's: mover is the member the ask's Decide part names, else the first member (a board of several refuses a decision that names none)."""
+    with the bullet "- Filed by <sender> (a script on <machine>)". `written` (the client API's own, never the body's) is the name the item shows in place of `sender`, which then only keys the request map. -> (status, {item, project, owner, repeat}). The decision is the member's: mover is the member the ask's Decide part names, else the first member (a board of several refuses a decision that names none)."""
     project, ask, sender, subject, rid = (str(body.get(k) or "").strip() for k in ("project", "ask", "sender", "subject", "request_id"))
     text = body.get("text") if isinstance(body.get("text"), str) else ""
     options = body.get("options")
@@ -92,8 +92,9 @@ def _question(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     sender = sender or "client.py"
     if len(sender) > 80 or any(ord(c) < 32 or ord(c) == 127 for c in sender):
         return 400, {"error": "sender = the script's own label: one line of at most 80 characters (nightly-job, size-watch)"}
+    written = written or sender
     try:
-        _owner_words._sender_not_owner(sender)
+        _owner_words._sender_not_owner(written)
     except ToolError as e:
         return 400, {"error": str(e)}
     try:
@@ -112,7 +113,7 @@ def _question(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
                               + _item_read.FRONT_FIX + ", and a lead also serves"}
     keeper = front[0] if front else lead
     then = _front_turn.door_back() if _front_turn.door_refusal("then", [keeper]) else keeper      # while the board's `back` field is set the front agent is no item's then (gates.gate_door_item): its back session takes the item, as that gate asks. The owner is not gated and stays the keeper
-    desc, why = _question_text(text, machine, sender, f"{key} lists no front agent, so this is kept by {keeper}, its lead" if lead else "")
+    desc, why = _question_text(text, machine, written, f"{key} lists no front agent, so this is kept by {keeper}, its lead" if lead else "")
     if why:
         return 400, {"error": why}
     try:
@@ -122,7 +123,7 @@ def _question(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
                 subject = fit_subject(_svcstore._shown_ids(subject))      # a script's subject is said short within the limit (ids expanded first, no cut mark), never refused: a script's item must not be lost on a 400
                 member = (_mg.named_in(_os.decide_of(ask)) or _members.first()).name if _mg.many() else ""      # on a board of one nothing is named. The decision is a member's: the one the ask's Decide part names, else the first (a board of several refuses a decision that names none)
                 gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=keeper, then=then, needs=["decision"], ask=ask, options=options, mover=member,      # the project's -main agent takes it after the member
-                                           by=f"{sender} (a script on {machine})", request_id=f"question\x1f{machine}\x1f{sender}\x1f{rid}", test=body.get("test") is True)
+                                           by=f"{written} (a script on {machine})", request_id=f"question\x1f{machine}\x1f{sender}\x1f{rid}", test=body.get("test") is True)
             finally:
                 _writes.QUESTION.on = False
         meta = _svcstore._load(gid).get("metadata") or {}
@@ -132,12 +133,13 @@ def _question(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
                  "repeat": _reply.startswith("already created")}
 
 
-def _question_close(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+def _question_close(machine: str, body: dict[str, Any], written: str = "") -> tuple[int, dict[str, Any]]:
     """`client.py post question-close --request-id T [--reason "<why>"] [--sender L]`: the script that filed a question with `post question` retires it. The item is found by the same
     (machine, sender, request_id) triple the filing is remembered by (REQUESTS in service/create.py), so a call closes only the item that triple filed, never one another sender, machine or
     token filed. A reason that starts with "moot" closes it as dropped, any other (or none) as done; the close is the update's own (outcome, reason, the end state in outcome_text), which also
     ends the item's ask and its need for the owner's decision. A reason over [close] reason_max is a 400, not cut. An item that is already closed (by this route, by a session or by the owner)
     is a 200 that does nothing, and so is a triple the map does not know or whose item is gone.
+    `written` as for `_question`.
     -> (status, {item, closed, note})."""
     rid, sender, reason = (str(body.get(k) or "").strip() for k in ("request_id", "sender", "reason"))
     if not rid:
@@ -161,11 +163,11 @@ def _question_close(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, 
                 return 200, {"item": _gh.shown(gid), "closed": False, "note": f"{_gh.shown(gid)} already closed"}
             moot = reason.lower().startswith("moot")
             reason = reason or _CLOSE_REASON_DEFAULT
-            text = _terminal._terminal_bullets(f"{'Dropped' if moot else 'Closed'} by {sender} (a script on {machine}): {reason}")
+            text = _terminal._terminal_bullets(f"{'Dropped' if moot else 'Closed'} by {written or sender} (a script on {machine}): {reason}")
             _writes.QUESTION.on = _writes.TERMINAL_ROW.on = True      # a script's write: no alarm-word judgement, no session told
             try:
                 with _writes.close_write():
-                    _update_svc._update(gid, outcome_text=text, status="completed", outcome="dropped" if moot else "done", reason=reason, sender=f"{sender} (a script on {machine})")
+                    _update_svc._update(gid, outcome_text=text, status="completed", outcome="dropped" if moot else "done", reason=reason, sender=f"{written or sender} (a script on {machine})")
             finally:
                 _writes.QUESTION.on = _writes.TERMINAL_ROW.on = False
     except ToolError as e:

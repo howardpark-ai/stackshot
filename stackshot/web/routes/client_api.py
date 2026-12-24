@@ -236,8 +236,9 @@ _SOURCE_VERBS = ("anchor-add", "question", "item-open", "item-sync", "project") 
 _NOT_SOURCES = ("sender", "text", "options", "action", "marker", "request_id")      # fields of those that name no source, or are prose the server reads none out of
 _PROMPT_LABEL = "sala-stuck"      # the one label a held caller's terminal prompt is written under
 # the fixed labels the fleet tool's scripts write under, per write: no session's or member's name, taken from a held caller on that write alone
-_SCRIPT_LABELS = {"terminal-prompt": (_PROMPT_LABEL,), "question": ("sala", "sala-choice", "sala-bg-agents", "sala-web"), "question-close": ("sala-choice",),
-                  "job-gap": ("sala-unit-gaps",), "project": ("sala-web",), "project-list": ("sala-web",)}
+_SCRIPT_LABELS = {"terminal-prompt": (_PROMPT_LABEL,), "job-gap": ("sala-unit-gaps",), "project": ("sala-web",), "project-list": ("sala-web",)}
+_QUESTION_LABEL = "sala"      # what a held caller's parked question is written under; the label it sends only finds the item again
+_OWN_LABEL = ("message", "question", "question-close")      # the writes that judge or replace `sender` themselves
 
 
 def _holds_machine(machine: str) -> bool:
@@ -257,7 +258,7 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
         sender, pane = "", str(body.get("pane") or "").strip()
     if what == "terminal-prompt" and sender:     # the label is only written on the item, so whatever a held caller sends is replaced; its `session` is what is judged
         sender = body["sender"] = _PROMPT_LABEL
-    if what != "message" and sender and sender not in _SCRIPT_LABELS.get(what, ()) and not _scope.may_send_as(who, sender):
+    if what not in _OWN_LABEL and sender and sender not in _SCRIPT_LABELS.get(what, ()) and not _scope.may_send_as(who, sender):
         return 403, {"error": "sender = your own name, an agent listed as yours or a session this machine reports"}
     if what in ("handover", "repoint") and to and not _scope.own(to):
         return 403, {"error": "to = a session of this board"}
@@ -298,6 +299,7 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
 
 def _client_verb(machine: str, what: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     """The write `what` names, for a caller `_client_post` let through."""
+    written = _QUESTION_LABEL if what in ("question", "question-close") and _holds_machine(machine) else ""      # the name a question shows in place of a held caller's label
     if what == "recycled":      # the fleet tool's end-of-recycle hook: the waits-for-recycle field comes off what the recycle covered
         sk = body.get("skipped") or []
         sk = sk.split() if isinstance(sk, str) else sk
@@ -447,9 +449,9 @@ def _client_verb(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
     if what == "project-list":  # ... and lists a hidden one again (client.py post project-list)
         return _project_list(machine, body)
     if what == "question":      # a script files a question for the owner as a needs=decision item (client.py post question)
-        return _question_svc._question(machine, body)
+        return _question_svc._question(machine, body, written)
     if what == "question-close":      # the script retires the question it filed (client.py post question-close)
-        return _question_svc._question_close(machine, body)
+        return _question_svc._question_close(machine, body, written)
     if what == "terminal-prompt":   # sala: a pane waiting in its terminal is a row in the owner's Your move list (client.py post terminal-prompt open | clear)
         return _terminal_prompt_svc._terminal_prompt(machine, body)
     if what == "job-gap":       # sala: a gap in a scheduled job is one item per (timer, code), moved by the owning repo's builder (client.py post job-gap open | clear)
