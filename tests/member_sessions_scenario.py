@@ -247,7 +247,10 @@ check("member: the board holds its own project", owns("Sam Example", "projects/a
 # ---------------------------------------------------------------- a quote looked up in a session's transcript
 def quote(who, words, sender, session=None):
     """One update that carries the quote: what the reply says of it, with the words blanked."""
-    said = words if session is None else [{"tag": "Acked-by", "quote": words, "msg": words, "session": session}]
+    said = words
+    if session is not None:      # the entry names the transcript's one message by its uuid (transcript() above)
+        msg = uid(int({**OWN, **FOREIGN}.get(session, session)[-3:]) + 1000)
+        said = [{"tag": "Acked-by", "quote": words, "msg": msg, "session": session}]
     ok, text, _sent = tool(who, "update", item_id="a1", sender=sender, said=said, description="- Goal: the fixture thing is done\n- It lives here\n- Done when all is done")
     stored = json.loads((T / "store/a/1.json").read_text())["metadata"]
     checked = [(e.get("session"), e.get("why", "")) for e in stored.get("said") or [] if e.get("quote") == words]
@@ -259,12 +262,13 @@ ok, text, checked = quote(OWNER, PHRASE, FOREIGN[PRIVATE])
 check("admin: a quote from another session is checked there", ok and checked and checked[0] == (FOREIGN[PRIVATE], ""), (text, checked))
 ok, text, checked = quote(OWNER, WRONG, FOREIGN[PRIVATE])
 check("admin: words that session never held are refused", not ok, (text, checked))
-ok, text, checked = quote(MEMBER, PHRASE, OWN[NOTES])
+# a member's write goes on under the member's own label, whatever `sender` the call named, so the entry is what names the session its words are looked for in
+ok, text, checked = quote(MEMBER, PHRASE, OWN[NOTES], OWN[NOTES])
 check("member: a quote from an own session is checked there", ok and checked and checked[0] == (OWN[NOTES], ""), (text, checked))
-ok, text, checked = quote(MEMBER, WRONG, OWN[NOTES])
+ok, text, checked = quote(MEMBER, WRONG, OWN[NOTES], OWN[NOTES])
 check("member: words an own session never held are refused", not ok, (text, checked))
-for label, sender, session in (("another session as sender", FOREIGN[PRIVATE], None), ("another session's name as sender", PRIVATE, None),
-                               ("a transcript no list holds", LOCAL, None), ("another session in the entry", OWN[NOTES], FOREIGN[PRIVATE])):
+for label, sender, session in (("another session", FOREIGN[PRIVATE], FOREIGN[PRIVATE]), ("another session's name", PRIVATE, PRIVATE),
+                               ("a transcript no list holds", LOCAL, LOCAL), ("another session in the entry, an own one as sender", OWN[NOTES], FOREIGN[PRIVATE])):
     right, wrong = quote(MEMBER, PHRASE, sender, session), quote(MEMBER, WRONG, sender, session)
     check(f"member: {label}: the reply does not tell whether the words were typed there", right[:2] == wrong[:2], (right, wrong))
     check(f"member: {label}: the quote is not marked as found", all(why for _s, why in right[2]), right)
