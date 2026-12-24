@@ -1416,7 +1416,8 @@ def part_caller_keys():
     from stackshot.web.colorcombos import WEB_LABEL as WL
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     from cryptography.hazmat.primitives import serialization
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    # client_api imports `_publish` by name, so it needs the stub too: the real one starts a 5-second timer that rebuilds store/projects.json from the brain pages, and the rows this part wrote by hand change under its later checks
+    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = _client_api_mod._publish = lambda: None
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
 
