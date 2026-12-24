@@ -13,6 +13,7 @@ from starlette.responses import FileResponse, HTMLResponse, PlainTextResponse, R
 
 from stackshot import version as _version
 from stackshot.core import android_link as _android, config as _cfg, instance as _inst, members as _members, readonly as _ro, store as _store
+from stackshot.core import timing as _timing
 from stackshot.core.instance import NAME
 from stackshot.github import ghsync as _gh
 from stackshot.web import i18n as _i18n, uiprefs as _uiprefs
@@ -250,6 +251,7 @@ def _custom_route_ro(path, methods, **kw):
         @functools.wraps(fn)
         async def guarded(request):
             path = request.url.path
+            _timing.page(fn.__name__)
             if not _ro.is_read_only():
                 grant = await _app_root.grant_for(request)      # None for nearly every request: the sala app's cookie at the root, for the owner (web/app_root_session.py)
                 cookie = _app_root.begin(request, grant)
@@ -259,7 +261,8 @@ def _custom_route_ro(path, methods, **kw):
                         resp = await fn(request)
                 finally:
                     _i18n.reset_current(tok)
-                resp = _gzipped(request, _page_assets.externalize(request, _app_root.finish(_ui_renewed(request, _android_links(request, _board_menu(request, _panel_ordered(request, _fragment(request, _search_box(request, resp)))))), request, grant, cookie)))
+                with _timing.phase("post"):      # the rewrites of the drawn answer, gzip included
+                    resp = _gzipped(request, _page_assets.externalize(request, _app_root.finish(_ui_renewed(request, _android_links(request, _board_menu(request, _panel_ordered(request, _fragment(request, _search_box(request, resp)))))), request, grant, cookie)))
                 if request.method == "POST" and path.startswith(_UI_WRITES) and not path.startswith(_UI_WRITES_KEEP_HOME) and not path.endswith("/send-report"):      # a write from a page of the board: the home is drawn again on its next read
                     _board_home_drop()
                 return resp
@@ -573,6 +576,7 @@ def build(
     _canvas_guard.install(mcp)      # the isolation headers of every answer under /canvas and /mockup (web/canvas_guard.py): in front of every route's sign-in guard, and around the frame guard, whose headers it replaces there
     _stopping.install(mcp)      # a held client poll ends at once when the server is told to stop (web/stopping.py); touches nothing else
     _refusal_drain.install(mcp)      # a status of 400 or more leaves only after the request's body is read, so the client is not reset (web/refusal_drain.py). Around every layer that refuses; inside the request log
+    _timing.install(mcp)      # `Server-Timing` on page GETs and a line for a slow one (core/timing.py): around every layer above, inside the request log
     _requestlog.install(mcp)      # the HTTP app is served inside the request log's wrapper, outside every other layer
     _custom_route_plain = mcp.custom_route
     mcp.custom_route = _custom_route_ro

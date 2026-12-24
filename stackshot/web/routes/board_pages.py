@@ -41,6 +41,7 @@ from stackshot.web.routes import sessions_proxy as _sessions_proxy
 from stackshot.web.auth.signin import _APP_ICON_DIR, _APP_ICONS, _FONT_PATHS, _UI_PUBLIC, _ui_guard
 from stackshot.web.ui import item_words as _item_words, under
 from stackshot.web.board_home import _BOARD_GEN_LOCK, _STREAMS, _board_home_changed, _board_home_slot, _hold_enter, _hold_leave, use_viewer as _use_viewer, viewer as _viewer
+from stackshot.core import timing as _timing
 
 
 ZONE = _cfg.tz()
@@ -142,7 +143,7 @@ async def _item_page(request: Request, gid: str):
         return board.item_html(gid, answer=box, **kw)
     try:
         with _item_words.reading(request.cookies):      # the thread the page is drawn in takes the context along
-            page = await run_in_threadpool(draw)
+            page = await _timing.in_thread(draw)
         return HTMLResponse(page, headers={"Cache-Control": "no-store"})
     except KeyError:
         return PlainTextResponse("no such item", status_code=404)
@@ -158,7 +159,7 @@ async def _details_page(request: Request, key: str):
         return shell
     try:
         rmod, chips = _ui_mods()[0], _my_boards.admin_chips(request)
-        page = await run_in_threadpool(lambda: rmod.Board(str(_store.STORE)).routing_html(key, chips=chips))
+        page = await _timing.in_thread(lambda: rmod.Board(str(_store.STORE)).routing_html(key, chips=chips))
     except KeyError:
         return PlainTextResponse("no such project", status_code=404)
     if _my_boards.enabled() and _legacy.names_boards(request.url.query):      # in the shell (`/<page key>?board=<name>`): its items open in the shell too
@@ -299,6 +300,7 @@ def _stamp_past(page: str, held: str | None) -> str:
     return page.replace(f'<meta name="stackshot-rendered" content="{new}">', f'<meta name="stackshot-rendered" content="{old + 1}">', 1)
 
 
+@_timing.timed("home")
 def _board_home() -> str | None:
     """The root home page as HTML: the kept one while it is younger than _BOARD_HOME_TTL_S, else drawn now; the last good one if a draw fails (and for _BOARD_FAIL_BACKOFF_S after it, with no new draw); None before the first."""
     with _BOARD_HOME_LOCK:
@@ -348,8 +350,7 @@ async def board_home(request: Request):
         return g
     if (every := _my_boards.needs_board(request)) is not None:      # `/index.html` at the root names no board: with the `/` shell it is every board, never this one's home
         return every
-    from starlette.concurrency import run_in_threadpool
-    page = await run_in_threadpool(_board_home)
+    page = await _timing.in_thread(_board_home)
     if page is None:
         return PlainTextResponse("board not rendered yet", status_code=503)
     return HTMLResponse(page, headers={"Cache-Control": "no-store"})

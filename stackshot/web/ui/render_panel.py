@@ -21,6 +21,7 @@ from stackshot.web.i18n import t as _t
 from stackshot.web.ui.render_text import _update_word, ago, cli_behind, esc, when_words
 from stackshot.web.render import icon_href
 from stackshot.web.ui.render_parts import LIST_ORDER, _num_ok, _run_stale_s
+from stackshot.core import timing as _timing
 
 
 class PanelMixin:
@@ -68,6 +69,7 @@ class PanelMixin:
         return len(steps), f'<ol class="plan">{li}</ol>'
 
     @one_read()
+    @_timing.timed("draw", cpu=True)
     def routing_html(self, k, chips: str = "") -> str:
         """The project's details page behind a row's watch light: its items, its sessions, its anchors, then every notice
         delivered for it, newest first — time, source, gist, whom it was for, the ruling and reason. Titled by the
@@ -120,6 +122,7 @@ class PanelMixin:
                 + (f'<script>(function(){{{_LACT_JS}}})();</script>' if 'data-at="' in items_body else '') + '</main>' + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _COPY_JS + _CARDS_JS + _attach.bundle() + f'<script>{_HOME_JS}</script>' + _ANSWER_JS + _SENDKEY_JS + _BFCACHE_JS + '</body></html>')
 
     @one_read()
+    @_timing.timed("draw", cpu=True)
     def projects_html(self, chips: str = "") -> str:
         """The Projects page (GET /projects, behind the board's sign-in): the list of projects and their running agents (projects_table). A project's items and watch are on its own page."""
         e = esc
@@ -137,6 +140,7 @@ class PanelMixin:
         return _open.counts(self.home_lists())
 
     @one_read()
+    @_timing.timed("draw", cpu=True)
     def open_html(self, asked: str = "", chips: str = "") -> str:
         """The Open items page (GET /open, behind the board's sign-in, drawn on request): the home page's four lists as four tabs, each a link with its count (`?state=mine|active|release|waiting`, the board's address kept in the shell).
         `asked` is the address's `state`; none, or a word that is none of the four, draws the default tab (open_items.default: Your move when it holds anything, else In progress). The lists are home_lists and the rows are the

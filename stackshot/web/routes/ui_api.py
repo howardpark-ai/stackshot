@@ -27,6 +27,7 @@ from stackshot.web.ui import fragment as _fragment, open_items as _open_items, u
 from stackshot.web.routes.board_pages import _details_key, _ui_mods
 from stackshot.web.routes import search_json as _search_json
 from stackshot.web.routes.client_api import _client_machine
+from stackshot.core import timing as _timing
 
 
 _contact_label, _runner_status, _phase_sweep_status = None, None, None      # the server's own, set by register()
@@ -293,8 +294,6 @@ async def site_search(request: Request):
     g = _ui_guard(request)
     if g is not None:
         return g
-    from starlette.concurrency import run_in_threadpool
-
     rmod, smod, _ = _ui_mods()
     from stackshot.web.routes import my_boards as _mb
     if (every := _mb.needs_board(request)) is not None:      # `/search` at the root names no board: with the `/` shell it goes to every board, never this one's search
@@ -308,7 +307,7 @@ async def site_search(request: Request):
             from stackshot.web import all_boards_view as _view, ui as _ui
             html = _view.item_links(html, name, _ui.PREFIX)
         return html
-    return HTMLResponse(await run_in_threadpool(page), headers={"Cache-Control": "no-store"})
+    return HTMLResponse(await _timing.in_thread(page), headers={"Cache-Control": "no-store"})
 
 
 async def landed_moved(request: Request):
@@ -326,8 +325,6 @@ async def landed_page(request: Request):
     g = _ui_guard(request)
     if g is not None:
         return g
-    from starlette.concurrency import run_in_threadpool
-
     from stackshot.web.routes import my_boards as _mb
     own = bool(request.scope.get("board_own_address"))
     if _mb.enabled() and not (own and _mb.render_read(request)):      # a render cookie reads the board's own Closed page at `/<board>/closed`, not its place in the shell (my_boards_links.render_read)
@@ -340,7 +337,7 @@ async def landed_page(request: Request):
 
     def page() -> str:
         return rmod.Board(str(_store.STORE)).landed_html(**kw)
-    return HTMLResponse(await run_in_threadpool(page), headers={"Cache-Control": "no-store"})
+    return HTMLResponse(await _timing.in_thread(page), headers={"Cache-Control": "no-store"})
 
 
 async def projects_page(request: Request):
@@ -351,12 +348,10 @@ async def projects_page(request: Request):
     from stackshot.web.routes import my_boards as _mb
     if (shell := _mb.view_redirect(request, "/projects")) is not None:      # `/<board>/projects` is `/projects?board=<board>` in the `/` shell
         return shell
-    from starlette.concurrency import run_in_threadpool
-
     from stackshot.web.ui import render as r2
 
     chips = _mb.admin_chips(request)      # the `/` shell's header (account title and chips), '' where there is no shell
-    return HTMLResponse(await run_in_threadpool(lambda: r2.Board(str(_store.STORE)).projects_html(chips=chips)), headers={"Cache-Control": "no-store"})
+    return HTMLResponse(await _timing.in_thread(lambda: r2.Board(str(_store.STORE)).projects_html(chips=chips)), headers={"Cache-Control": "no-store"})
 
 
 async def open_page(request: Request):
@@ -368,13 +363,11 @@ async def open_page(request: Request):
     from stackshot.web.routes import my_boards as _mb
     if (shell := _mb.view_redirect(request, _open_items.ROUTE)) is not None:      # `/<board>/open` is `/open?board=<board>` in the `/` shell
         return shell
-    from starlette.concurrency import run_in_threadpool
-
     from stackshot.web.ui import render as r2
 
     chips = _mb.admin_chips(request)      # the `/` shell's header (account title and chips), '' where there is no shell
     asked = str(request.query_params.get("state") or "")
-    return HTMLResponse(await run_in_threadpool(lambda: r2.Board(str(_store.STORE)).open_html(asked, chips=chips)), headers={"Cache-Control": "no-store"})
+    return HTMLResponse(await _timing.in_thread(lambda: r2.Board(str(_store.STORE)).open_html(asked, chips=chips)), headers={"Cache-Control": "no-store"})
 
 
 async def open_counts(request: Request):
@@ -464,7 +457,6 @@ async def site_runners(request: Request):
     from stackshot.web.routes import my_boards as _mb
     if (plain := _mb.account_redirect(request, "/runners")) is not None:      # an account page: `/<board>/runners` and `/runners?board=<name>` are plain `/runners`, no board picked
         return plain
-    from starlette.concurrency import run_in_threadpool
     token = _runners_token_maker(request)
 
     rmod, _, nmod = _ui_mods()
@@ -472,7 +464,7 @@ async def site_runners(request: Request):
 
     def page() -> str:
         return nmod.page_html(rmod.Board(str(_store.STORE)), _runners.serve_live(), token, viewer)     # the last snapshot at once; a rebuild (GitHub and ssh) runs in its own thread
-    return HTMLResponse(await run_in_threadpool(page), headers={"Cache-Control": "no-store"})
+    return HTMLResponse(await _timing.in_thread(page), headers={"Cache-Control": "no-store"})
 
 
 async def fragment_routes(request: Request):
@@ -577,11 +569,9 @@ async def audits_page(request: Request):
     from stackshot.web.routes import my_boards as _mb
     if (plain := _mb.account_redirect(request, "/audits")) is not None:      # an account page: `/<board>/audits` and `/audits?board=<name>` are plain `/audits`, no board picked
         return plain
-    from starlette.concurrency import run_in_threadpool
-
     from stackshot.web.ui import render as r2
 
-    return HTMLResponse(await run_in_threadpool(lambda: r2.Board(str(_store.STORE)).audits_html(runner=_runner_status())), headers={"Cache-Control": "no-store"})
+    return HTMLResponse(await _timing.in_thread(lambda: r2.Board(str(_store.STORE)).audits_html(runner=_runner_status())), headers={"Cache-Control": "no-store"})
 
 
 def _autospawn_status() -> dict[str, Any]:
