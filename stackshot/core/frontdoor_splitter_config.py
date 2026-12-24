@@ -215,7 +215,7 @@ def board_routes_text(cfg: dict[str, Any] | None = None) -> str:
     the start check holds the unit to `values`, and the routes live in the Caddyfile only."""
     found = board_routes(cfg)[0]
     return ("\t\t# the other boards of [[frontdoor.backends]], each at /<its name> and under /<its name>/ (written by install.sh from the front door's config)\n" if found else "") \
-        + "".join(f"\t\t@b_{a} path /{a} /{a}/*\n\t\treverse_proxy @b_{a} {hp}\n" for a, hp in found)
+        + "".join(f"\t\t@b_{a} path /{a} /{a}/*\n\t\treverse_proxy @b_{a} {hp} {{\n\t\t\timport restart_wait_send\n\t\t}}\n" for a, hp in found)
 
 
 _STRIP = re.compile(r"(?m)^\t\trequest_header -\S+\n")

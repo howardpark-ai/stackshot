@@ -14,6 +14,24 @@
 	}
 }
 
+# What every proxy below does while its service restarts: a request whose connection is refused is tried again for up to 15 s (every 250 ms)
+# instead of answering with a connect error. Only a failed connect is retried: "method NONE" matches no request, so one that a service has
+# taken is never sent to it again (without it Caddy re-sends a GET whose connection was cut).
+(restart_wait) {
+	lb_try_duration 15s
+	lb_try_interval 250ms
+	lb_retry_match {
+		method NONE
+	}
+}
+
+# The same for a proxy that forwards a request body. The body (up to 4 MB) is read before the connect: with an unread body Caddy does not
+# see that the caller has gone, and would deliver the write after the caller gave up. Not for forward_auth, whose check must leave the body.
+(restart_wait_send) {
+	import restart_wait
+	request_buffers 4MB
+}
+
 http://:@LISTEN_PORT@ {
 	bind 127.0.0.1
 	route {
@@ -30,18 +48,21 @@ http://:@LISTEN_PORT@ {
 		forward_auth @mcp @SIGNIN_ADDR@ {
 			uri /verify
 			copy_headers X-Verified-User>@IDENTITY_HEADER@
+			import restart_wait
 		}
-		reverse_proxy @mcp @DOOR_ADDR@
-		# the machines' own calls (/client/*: the puller's held poll, the hooks) keep a plain proxy: each has its own timeout and its own way
-		# to treat a refused connection, and a retry here would hold a 50 s poll for up to 15 s more before it starts
+		reverse_proxy @mcp @DOOR_ADDR@ {
+			import restart_wait_send
+		}
+		# the machines' own calls (/client/*: the puller's held poll, the hooks). A held poll can start up to 15 s late: its 50 to 55 s then
+		# still ends inside the puller's own timeout (the wait plus 20 s).
 		@client path /client /client/*
-		reverse_proxy @client @BOARD_ADDR@
+		reverse_proxy @client @BOARD_ADDR@ {
+			import restart_wait_send
+		}
 		@BOARD_ROUTES@
-		# the board and its pages: while the board restarts, a request whose connection is refused is tried again for up to 15 s (every 250 ms)
-		# instead of answering with a connect error. Only a failed connect is retried, never a request the board has taken.
+		# the board and its pages
 		reverse_proxy @BOARD_ADDR@ {
-			lb_try_duration 15s
-			lb_try_interval 250ms
+			import restart_wait_send
 		}
 	}
 }
