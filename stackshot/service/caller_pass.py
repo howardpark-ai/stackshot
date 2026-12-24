@@ -228,6 +228,7 @@ def _open_items(fp: str) -> list[tuple[str, dict[str, Any]]]:
     return _marked_items().get(fp or "", [])
 
 
+SIGN_IN_SENDER = "sala-web"        # the one sender whose key may also ask whether an address may sign in (service/sign_in_check.py)
 ASK_MAX = 240                      # the board's limit for an ask line, in characters
 
 
@@ -236,8 +237,9 @@ def _ask_line(short: str, sender: str) -> str:
     is shortened here to keep the line inside the board's limit (the item's description holds it whole). The sender is in a code span, so the board never draws anything the caller wrote as a link."""
     for cut in (len(sender), 24, 16, 8):
         s = sender if cut == len(sender) else sender[:cut - 1] + "…"
-        ask = (f"Decide: whether key {short} may call as `{s}` · Recommend: {REJECT} unless you enrolled it · "
-               f"Stakes: it gets the whole New session form (register an agent, rename, retire, For you) and every `{s}-…` label · By: no date")
+        gets = (f"it can ask who may sign in and is told member names, plus the New session form and `{s}-…`" if sender == SIGN_IN_SENDER
+                else f"it gets the whole New session form (register an agent, rename, retire, For you) and every `{s}-…` label")
+        ask = f"Decide: whether key {short} may call as `{s}` · Recommend: {REJECT} unless you enrolled it · Stakes: {gets} · By: no date"
         if len(ask) <= ASK_MAX:
             return ask
     return ask
@@ -266,8 +268,10 @@ def _raise_item(fp: str, entry: dict[str, Any]) -> str:
                     return ""
                 rec, front = got
                 max_lines, line_max = _description_limits()
+                asks = ["It can ask whether any email address may sign in, and is told the name of the member who has it"] if entry.get("sender") == SIGN_IN_SENDER else []
                 desc = _bt.bullets("\n".join([
                     f"A caller asked to be trusted by a key of its own: label `{entry.get('label', '')}`, sender `{entry.get('sender', '')}`",
+                    *asks,
                     f"The key's fingerprint starts {short} (the whole of it is in `stackshot client keys list` on the server box)",
                     f"Approve on this item, or run `stackshot client keys approve {short}` on the server box; Reject drops the key",
                     "Until you answer, the key is trusted for nothing",
