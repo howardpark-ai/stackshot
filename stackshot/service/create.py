@@ -282,7 +282,7 @@ def create_item(
             ask = ask_sent.strip()      # an ask that is not in the form is words, not state: the checks of the decision below read it as sent (they read a misshaped ask up to its first " · ") and its fault is listed with theirs
     for f_ in _fg.bare_url_faults({"description": description, "next": next, "ask": ask}, session=_writes.session_next()):
         fc.add(f_, text=True)
-    for f_ in _fg.bare_board_id_faults({"subject": subject, "description": description, "next": next, "ask": ask, "goal": goal, "brief": brief, "wait_event": wait_event, "happened": happened}, session=_writes.session_next()):
+    for f_ in _fg.bare_board_id_faults({"subject": subject, "description": description, "next": next, "ask": ask, "goal": goal, "brief": brief, "wait_event": wait_event, "happened": happened, "wait_reason": wait_reason}, session=_writes.session_next()):
         fc.add(f_, text=True)      # the old single-board id form does not say which board: a session writes `<board name>#N`
     n_opts = fc.count
     opts = fc.call_text(h.gate_options, options, links=not _writes.question())
