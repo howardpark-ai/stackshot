@@ -62,6 +62,7 @@ from stackshot.anchors import anchors as _anc
 from stackshot.core import access_log as _access
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_identity as _ident
+from stackshot.core import members as _members
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.model import work as _work
 from stackshot.service import agent_key_store as _store
@@ -406,6 +407,39 @@ def _work_of(value: Any, agent: str) -> dict[str, Any]:
 
 
 _NESTED = {"work.agent": (_work_agent, _work_of)}      # how a writer argument that is a key of a structured one is read and written; `sign` fails on a nested writer path with no entry
+
+
+def sign_member(tool: str, args: Any, label: str) -> Any:
+    """The arguments of a write by a signed-in member who does not run the board, as the tool gets them: every argument that names the writer (`tool_access.writer_args`) is that member's `label`, whatever the
+    call named. `sender` is always set, the agent of `work` is replaced where the call named one, and the other writer inputs are left out. A read is as it was."""
+    a = dict(args) if isinstance(args, dict) else {}
+    if not _tools.is_write(tool, a):
+        return args
+    for path in _tools.writer_args(tool):
+        top, _, key = path.partition(".")
+        if key:
+            read, write = _NESTED[path]
+            if read(a.get(top)):
+                a[top] = write(a[top], label)
+        elif top == "sender":
+            a[top] = label
+        else:
+            a.pop(top, None)
+    return a
+
+
+def one_line(tool: str, args: Any) -> Any:
+    """The arguments of a call with each writer's name on one line and free of control characters (`members.plain_line`); the arguments themselves when there is nothing to change."""
+    if not isinstance(args, dict) or not _tools.is_write(tool, args):
+        return args
+    changed: dict[str, Any] = {}
+    for path in _tools.writer_args(tool):
+        top, _, key = path.partition(".")
+        read, write = _NESTED[path] if key else (lambda v: v, lambda _, name: name)
+        named = read(args.get(top))
+        if isinstance(named, str) and (clean := _members.plain_line(named)) != named:
+            changed[top] = write(args[top], clean)
+    return {**args, **changed} if changed else args
 
 
 def sign(tool: str, args: Any, agent: str) -> Any:
