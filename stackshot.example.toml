@@ -1206,6 +1206,14 @@ enabled = false                                     # true = the server sends it
 # model = "global.anthropic.claude-haiku-5-5"       # the Bedrock model id
 # daily_cap_usd = 1                                 # the most the server spends in one day (KST). Unset, or not a number above zero, means no call
 
+[recheck]                                           # after a close, a merge or a rename, a model judges the lines that mention it and the wrong ones go to their keeper (docs/line-recheck.md)
+enabled = false                                     # true = the server sends those lines to a Claude model on Amazon Bedrock. Turning it on takes a restart
+# aws_profile = ""                                  # the AWS profile whose credentials make the call; unset = boto3's own default chain
+# region = ""                                       # the AWS region; unset = the profile's
+# model = "global.anthropic.claude-sonnet-5-6"      # the Bedrock model id
+# daily_cap_usd = 0.10                              # the most spent in one day (KST). Unset, or not a number above zero, means no call
+# settle_minutes = 30                               # how long after the event the lines are read, so a keeper can fix them first
+
 [keywords]                                          # extra words for the matchers that read free text. They ship with English words only; a language the instance writes in adds its own here.
 # Each list ADDS to the English words (it never replaces them), and a missing section or key is an empty list: the English behavior, exactly. A "words" list holds literal words or
 # phrases (case-insensitive where the script has case; a space inside a phrase stands for any run of white space); a "patterns" list holds regular expressions (Python `re` syntax).
@@ -1297,10 +1305,3 @@ skip_test_items = true                              # a test item (made with the
 # no_key_log_from = "2027-01-04"                    # Unset: nothing. A date, quoted or not. The day this line is written: a write that claims a sender and carries no agent key is logged that day and the three full days after it, then refused (here from 2027-01-08), in "observe" and "enforce". A member and a personal board's user agent are not held to it.
 # wrong_key_log_from = "2027-01-04"                 # The same wait, then refusal, for a write whose `X-Stackshot-Agent-Key` belongs to another agent than its sender. (An agent signed in by its key is refused that at once already.)
 
-[recheck]                                           # after a close, a merge or a rename, a model judges the lines that mention it and the wrong ones go to their keeper (docs/line-recheck.md)
-enabled = false                                     # true = the server sends those lines to a Claude model on Amazon Bedrock. Turning it on takes a restart
-# aws_profile = ""                                  # the AWS profile whose credentials make the call; unset = boto3's own default chain
-# region = ""                                       # the AWS region; unset = the profile's
-# model = "global.anthropic.claude-sonnet-5-6"      # the Bedrock model id
-# daily_cap_usd = 0.10                              # the most spent in one day (KST). Unset, or not a number above zero, means no call
-# settle_minutes = 30                               # how long after the event the lines are read, so a keeper can fix them first

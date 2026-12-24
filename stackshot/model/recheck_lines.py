@@ -71,7 +71,7 @@ def item_lines(description: Any, next_text: Any) -> list[tuple[str, str]]:
     return out
 
 
-def prompt(change: str, where: str, line: str) -> str:
+def question(change: str, where: str, line: str) -> str:
     return f"<change>\n{change}\n</change>\n<where>\n{where}\n</where>\n<line>\n{cut(line)}\n</line>"
 
 

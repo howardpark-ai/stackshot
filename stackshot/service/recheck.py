@@ -329,7 +329,7 @@ def _judge(model: Any, s: Settings, row: dict[str, Any]) -> bool:
         if why:
             _say(why)
             return False
-        reply = model(_lines.SYSTEM, _lines.prompt(row["change"], row["where"], row["line"]), _lines.MAX_TOKENS)
+        reply = model(_lines.SYSTEM, _lines.question(row["change"], row["where"], row["line"]), _lines.MAX_TOKENS)
         usd = _spend.price(s.model, reply.input_tokens, reply.output_tokens)
         _spend.record(log, _spend.DAILY, usd)
     verdict, reason = _lines.parse(reply.text)
