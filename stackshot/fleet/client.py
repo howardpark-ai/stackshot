@@ -328,7 +328,7 @@ runs on every box.
                             [--schedule <expr> ...] [--description <text>] [--description-ko <text>] [--lane <lane>] [--project <page>] [--repo <dir>] [--script <path>] [--args <text>] [--sign-in <name> ...]
                             [--archived yes|no] [--machine <host>] [--scope user|system | --account <user>] [--enabled yes|no [--switched-by <name>]] [--board <name>]
   client.py post job remove <name> [--machine <host>] [--board <name>]
-  client.py get jobs [--machine <host> | --all] [--board <name>]
+  client.py get jobs [--machine <host> | --all] [--json] [--board <name>]
   client.py get job-drift [--json] [--board <name>]
                                 the jobs record: every scheduled job, one record per name, with one row for each machine it is on. put creates it or changes it: a new job needs --class, --trigger and
                                 --description, a repeating one --schedule; a later put changes only the fields it names (an empty value clears one). The author is fixed at the first put. Class user has --job-board,
@@ -339,9 +339,10 @@ runs on every box.
                                 job may use, never its value. --machine, the account, --enabled and --switched-by are the job's row on one machine: a new job is put on this host under the caller's account
                                 (--scope system is root) unless they are named, and a later put touches a machine only when one of them is given. --job-board is the job's board; --board, as on every verb, the
                                 board the call goes to (--project does not move it). remove deletes the job; with --machine only its row on that machine. get jobs lists this machine's jobs, one line for each job and
-                                machine, tab-separated (machine, account, name, class, trigger, board, member, runs as, schedule, enabled|disabled|archived, description; `-` = none). get job-drift holds the timers of
+                                machine, tab-separated (machine, account, name, class, trigger, board, member, runs as, schedule, enabled|disabled|archived, description; `-` = none); --json prints {"jobs": [...]}, each record whole. get job-drift holds the timers of
                                 ~/.config/systemd/user and /etc/systemd/system (not a package's, snapd's or a template) against them: unrecorded (a timer made by hand), missing (a repeating job with no timer),
-                                schedule, archived (a timer of an archived job), member-left, runs-as-gone. Exit 0 no drift · 3 drift · 1 not checked, refused or misused. It reads the caller's account and root;
+                                schedule, archived (a timer of an archived job), member-left, runs-as-gone. Exit 0 no drift · 3 drift · 1 not checked, refused or misused. It reads the caller's account and root; a system timer
+                                also counts for the User= of its service when a record names that account;
                                 another account's jobs are checked as that account.
   client.py post catch (- | --hook <name> --id <id> --t <ISO time with offset> --pane <session> --kind <kind> [--sender <raw sender>] [--outcome <text>] [--first <text>])
                                 for a front agent's hook: a turn that signed off with a no-ask phrase after a turn a trigger started is one "catch" in the server's catch log. `-` reads the fields
@@ -1851,7 +1852,7 @@ JOB_USAGE = ('usage: client.py post job put <name> [--class user|operations|serv
              '                           [--schedule <expr> ...] [--description <text>] [--description-ko <text>] [--lane <lane>] [--project <page>] [--repo <dir>] [--script <path>] [--args <text>] [--sign-in <name> ...]\n'
              '                           [--archived yes|no] [--machine <host>] [--scope user|system | --account <user>] [--enabled yes|no [--switched-by <name>]] [--board <name>]\n'
              '       client.py post job remove <name> [--machine <host>] [--board <name>]\n'
-             '       client.py get jobs [--machine <host> | --all] [--board <name>]\n'
+             '       client.py get jobs [--machine <host> | --all] [--json] [--board <name>]\n'
              '       client.py get job-drift [--json] [--board <name>]')
 JOB_PUT_FLAGS = {"--class": "class", "--trigger": "trigger", "--job-board": "board", "--author": "author", "--member": "member", "--runs-as": "runs_as", "--description": "description",
                  "--description-ko": "description_ko", "--lane": "lane", "--project": "project", "--repo": "repo", "--script": "script", "--args": "args", "--switched-by": "switched_by"}
@@ -1905,10 +1906,13 @@ def _job_records(machine: str) -> tuple[list | None, str]:
 
 
 def jobs_list(argv: list[str]) -> int:
-    """`get jobs [--machine H | --all]`: the records of this machine (or of H, or of every machine), one line each."""
+    """`get jobs [--machine H | --all] [--json]`: the records of this machine (or of H, or of every machine), one line each.
+    --json: `{"jobs": [...]}`, each record with every field as the server answers it."""
+    as_json, argv = "--json" in argv, [x for x in argv if x != "--json"]
     if argv not in ([], ["--all"]) and not (len(argv) == 2 and argv[0] == "--machine"): print(JOB_USAGE, file=sys.stderr); return 1
     rows, why = _job_records("" if argv == ["--all"] else argv[1] if argv else _this_host())
     if rows is None: print(f"stackshot: jobs not read {why}"[:1200], file=sys.stderr); return 1
+    if as_json: print(json.dumps({"jobs": rows}, ensure_ascii=False)); return 0
     for r in rows:
         member = f"{r['member_now'] or 'nobody'} (was {r['member']})" if r.get("member_left") else r["member"]
         runs_as = r["runs_as"] + " (not an agent of the board)" if r.get("runs_as_gone") else r["runs_as"]
@@ -1927,10 +1931,10 @@ def job_drift_check(argv: list[str]) -> int:
     machine, account = _this_host(), getpass.getuser()
     rows, why = _job_records(machine)
     if rows is None: print(f"stackshot: job drift not checked {why}"[:1200], file=sys.stderr); return 1
-    timers = _drift.installed(_drift.USER_DIR, _drift.SYSTEM_DIR, account)
+    timers = _drift.under_users(rows, _drift.installed(_drift.USER_DIR, _drift.SYSTEM_DIR, account), _drift.SYSTEM_DIR)
     every = _drift.drift(rows, timers, (account, "root"))
     found, unread = [x for x in every if x[0] != "not-checked"], [x for x in every if x[0] == "not-checked"]
-    others = sorted({m["account"] for r in rows for m in r["machines"]} - {account, "root"})
+    others = sorted({m["account"] for r in rows for m in r["machines"] if (m["account"], r["name"]) not in timers} - {account, "root"})
     if others: print(f"stackshot: not checked here: the jobs of {', '.join(others)} (run it as that account)", file=sys.stderr)
     if argv: print(json.dumps({"machine": machine, "timers": len(timers), "drift": [dict(zip(("kind", "account", "name", "detail"), x)) for x in found], "not_checked": others, "unread": [{"account": who, "name": name} for _, who, name, _ in unread]}, ensure_ascii=False))
     else:
