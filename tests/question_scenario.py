@@ -286,6 +286,15 @@ tk = dict(subject="[home] a tool thing", description="- Goal: A thing\n- It live
 t1 = _wt_create.stackshot_create(**tk); tg = _model_ids._norm_id(t1.split()[1]); _service_store._path(tg).unlink()
 t2 = _wt_create.stackshot_create(**tk)
 check("the create tool: a request id whose item is gone creates anew instead of failing", t2.startswith("created ") and _model_ids._norm_id(t2.split()[1]) != tg, t2[:120])
+# a tool create's request_id is plain text, so it never matches the key a question is remembered by
+def tool_create(rid):
+    try: return _wt_create.stackshot_create(**{**tk, "request_id": rid})
+    except ToolError as e: return str(e)
+n_rid = len(items()); got = tool_create(f"question\x1f{me}\x1fq-script\x1fpark-17")
+check("the create tool refuses a request id with a control character", got.startswith("request_id = ") and len(items()) == n_rid, got[:160])
+got = tool_create(f"question\x1f{me}\x1fq-script\x1fpark-20"); st, r8 = q(request_id="park-20")
+check("…so a question filed after it is its own new item", st == 200 and r8["repeat"] is False and len(items()) == n_rid + 1, (got[:160], r8))
+check("…and tab, newline and DEL are refused too", all(tool_create(f"a{c}b").startswith("request_id = ") for c in "\t\n\x7f") and len(items()) == n_rid + 1)
 # concurrency: one triple from many threads is one item; different ids from many threads all land in the map
 import threading
 n3 = len(items()); res = []
