@@ -101,14 +101,12 @@ def decide(tool: str, args: Any, world: World) -> tuple[str, str, str]:
         return "", "", ""
     board = a.get("board").strip() if isinstance(a.get("board"), str) and a["board"].strip() else world.board
     key = sender.casefold()
-    if world.is_person(sender) or key in world.user_agents:      # a user agent writes on every board, one whose roster does not list it included
+    if world.is_person(sender) or world.user_agents.intersection(n.casefold() for n in (sender, *world.names_of_id(sender))):      # a user agent, by name or session id, writes on every board, one whose roster does not list it included
         return "", "", ""
     home = world.board_of(key)
     if home is None:      # a caller may write its session id: it is judged by the first name of that session the roster lists
         key, home = next(((n.casefold(), world.board_of(n.casefold())) for n in world.names_of_id(sender) if world.board_of(n.casefold()) is not None), (key, None))
     if home is None:
-        if any(n.casefold() in world.user_agents for n in world.names_of_id(sender)):
-            return "", "", ""
         return UNKNOWN_SENDER, sender, board
     if home.casefold() != board.casefold():
         return (CROSS_MESSAGE if tool == "message" else OTHER_BOARD), sender, board

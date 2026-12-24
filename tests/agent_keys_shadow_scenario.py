@@ -173,6 +173,12 @@ for t in ("create", "update", "canvas", "message"):
 check("live world: a message of another agent of the home board arrives", judged("message", "home-lead") == ak.CROSS_MESSAGE, judged("message", "home-lead"))
 check("live world: its write is still refused, as another board's", judged("update", "home-lead") == ak.OTHER_BOARD, judged("update", "home-lead"))
 check("live world: a name no board lists is still unknown, for a message too", judged("message", "stranger") == ak.UNKNOWN_SENDER, judged("message", "stranger"))
+# the user agent sending by its session id, on a board whose roster lists it elsewhere and on one that does not list it
+for where, board_of in (("lists it", {"home-front": "main"}.get), ("does not list it", lambda _: None)):
+    w = ak.World(board="second", board_of=board_of, is_person=lambda _: False, user_agents=frozenset({"home-front"}), names_of_id=lambda i: ["Home-Front"] if i == "session_e1" else [])
+    for t in ("update", "message"):
+        got = ak.decide(t, {"sender": "session_e1"}, w)[0]
+        check(f"the user agent's {t} by session id passes on a board that {where}", got == "", got)
 del _cfg.CFG["board_create"]
 ak._cache = None
 
