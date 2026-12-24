@@ -288,15 +288,18 @@ def fallback_mover(project: str) -> str:
     return clean(_wt.fallback_mover(clean(project)))
 
 
-def _defaults(m: dict[str, Any], today: str) -> tuple[str, str]:
-    """(the default mover, the default `then`): section 3's defaults when the writer names none. The mover is the owner when needs holds decision (or the state is his: your-call,
-    your-step), else the first agent session in needs, else the project's builder, else its -main agent (fallback_mover; never the item's creator). `then` is the first agent
-    session in needs, else none: an item does not remember who created it as the one that takes it after the owner."""
-    kinds, sess = _states.kinds_of(m), _states.sessions_of(m)
-    then = sess[0] if sess else ""
-    if "decision" in kinds or today in OWNER_STATES:
-        return item_person(m).name, then
-    return then or fallback_mover(clean(m.get("project"))), then
+def _default_then(m: dict[str, Any]) -> str:
+    """The default `then` (section 3): the first agent session in needs, else none: an item does not remember who created it as the one that takes it after the owner."""
+    sess = _states.sessions_of(m)
+    return sess[0] if sess else ""
+
+
+def _default_mover(m: dict[str, Any], today: str) -> str:
+    """The default mover (section 3) when the writer names none: the owner when needs holds decision (or the state is his: your-call, your-step), else the first agent session in needs, else the
+    project's builder, else its -main agent (fallback_mover; never the item's creator). Asked only for an item that stores no mover: fallback_mover reads the registry and the roster."""
+    if "decision" in _states.kinds_of(m) or today in OWNER_STATES:
+        return item_person(m).name
+    return _default_then(m) or fallback_mover(clean(m.get("project")))
 
 
 def owner_state(m: dict[str, Any], today: str) -> bool:
@@ -434,14 +437,13 @@ def derive(item: dict[str, Any], now: float | None = None, after_open: Callable[
                 again = f". To ask {his} again, send one update with decision in needs, clear_wait=true and clear_hold=true"
             conflicts.append(f"{head}; to keep it, {call} {end}{' in an update of its own, not beside waits' if kind_set == _wl.LIST else ''}{' and wait_basis=<what it waits on, with its date YYYY-MM-DD>' if kind_set == 'time' else ''}: {why}, and a new until alone leaves it and this line standing{again}")
     if not waiting:
-        mv_d, then_d = _defaults(m, today)
         mover_s, then_s = norm_who(m.get("mover")), norm_who(m.get("then"))
-        mover = mover_s or mv_d
+        mover = mover_s or _default_mover(m, today)
         h_state = owner_state(m, today)
         if mover_s and (h_state or today == "doing") and _members.is_member(mover_s) != h_state:      # a stored mover against the state it stands in
             whose = f"{item_person(m).name}'s" if h_state else "an agent's"
             conflicts.append(f"mover={mover_s} on an item whose state is {today}, which is {whose} move")
-        then = (then_s or then_d) if _members.is_member(mover) else ""         # `then` stands only while the owner is the mover; beside an agent mover a stored one is not read
+        then = (then_s or _default_then(m)) if _members.is_member(mover) else ""         # `then` stands only while the owner is the mover; beside an agent mover a stored one is not read
         stray = [k for k in ("wait_anchor", "wait_event", "ask_by") if _first(m, k)]
         if stray:
             conflicts.append(f"{', '.join(stray)} stored on an alive item, which waits on nothing")
@@ -483,10 +485,8 @@ def derive(item: dict[str, Any], now: float | None = None, after_open: Callable[
         backstop = su or wake
         if kind == "item":
             due = not (after_open(item) if after_open else _wt.after_of(m)) and bool(_wt.after_of(m))
-    mv_d, _ = _defaults(m, today)
     picker_s = stored_picker(m)        # the stored mover is the picker
-    post_d = item_person(m).name if kind == "relay" else mv_d       # a relay's ask-by day turns the item to him (section 4); the rest the section 3 chain
-    picker = picker_s or post_d
+    picker = picker_s or (item_person(m).name if kind == "relay" else _default_mover(m, today))      # a relay's ask-by day turns the item to him (section 4); the rest the section 3 chain
     then_s = norm_who(m.get("then")) if _members.is_member(picker) else ""         # `then` stands only while he is the one who picks the item up
     wait = Wait(kind=kind, kind_explicit=explicit, until=until, backstop=backstop,
                 anchor=_first(m, "wait_anchor") if kind == "anchor" else "",
@@ -540,10 +540,9 @@ UNSTAMPED: dict[str, Any] = {"count": 0}      # reads of an open item that store
 def _alive_of(item: dict[str, Any], mod: Model) -> Model:
     """An alive reading for an item that stores `phase` alive while the fields read it as waiting (the clock or a write has since changed them and the sweep has not restamped it yet): the mover and `then` as section 3's defaults give them."""
     m = item.get("metadata") or {}
-    mv_d, then_d = _defaults(m, mod.today)
     mover_s, then_s = norm_who(m.get("mover")), norm_who(m.get("then"))
-    mover = mover_s or mv_d
-    then = (then_s or then_d) if _members.is_member(mover) else ""
+    mover = mover_s or _default_mover(m, mod.today)
+    then = (then_s or _default_then(m)) if _members.is_member(mover) else ""
     return Model(ALIVE, mod.today, mod.today_derived, mover, bool(mover_s), then, bool(then_s) and bool(then), clean(m.get("wake")), None, mod.conflicts)
 
 

@@ -651,7 +651,7 @@ def _wait_label(env: Env, it: dict[str, Any], today: str, post: str) -> str:
     step in the meantime: the one who asks him, `then` of section 3's defaults)."""
     if post and not _members.is_member(post):
         return env.label(post)
-    return env.label(_model._defaults(it.get("metadata") or {}, today)[1])
+    return env.label(_model._default_then(it.get("metadata") or {}))
 
 
 def _anchor_seen(env: Env, plan: Plan, gid: str, it: dict[str, Any], set_: dict[str, Any]) -> None:
