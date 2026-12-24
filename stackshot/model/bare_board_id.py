@@ -15,7 +15,7 @@ from urllib.parse import unquote
 
 OLD_WORD = "board"
 _HASH = "#"
-RX = re.compile(r"(?<![\w\-/])" + OLD_WORD + _HASH + r"([1-9][0-9]*)(?![\w])", re.I)      # the old form: no word character, hyphen or slash before it, a number after it
+RX = re.compile(r"(?<![\w\-/])" + OLD_WORD + _HASH + r"([1-9][0-9]*)(?![0-9a-z_])", re.I)      # the old form: no word character, hyphen or slash before it, a number after it, then no ASCII letter or digit (a language may write a particle against it)
 _FENCE = re.compile(r"```.*?```|~~~.*?~~~", re.S)
 _SPAN = re.compile(r"`[^`\n]*+`")
 _MD_AFTER = re.compile(r"\s*\]\(\s*<?([^)\s>]+)")                  # `](url` straight after a link's words
