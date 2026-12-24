@@ -72,9 +72,10 @@ True marks the new item as a test item, one a proof or a live check makes: the h
 What the step waits on that is not available now (a reply, a build or test still running, a window the work needs, a
 resource that is down), at least {{WAIT_GUARD_REASON_MIN}} characters: wait_reason="the nightly run finishes at
 03:00". Required when this write sets an until, or a line of your own next dated later than today, on an item you move,
-or it is refused (a model may refuse it too when the step could be done now). Not stored on the item. A park
-(wait_kind="time" with wait_basis), a wait on another item (after) and needs decision or external need none. A date after by,
-due or before is a deadline, not a wait. A wait, park or hold whose reason or step names Chrome or a connected browser is refused, because a visual check runs headless on a server box: do the render now (`render-page <url|file>`), or state the try with `headless try: render-page <what you ran> failed at <its failing step text>` in the reason, which lifts the refusal.
+or it is refused (a model may refuse it too when the step could be done now). A wait on a date alone keeps it (`get` shows
+`wait reason:`, and the board health check reads it as what the wait is for) until that wait ends or its date changes; it
+counts for no other check. A park (wait_kind="time" with wait_basis), a wait on another item (after) and needs decision or
+external need none. A date after by, due or before is a deadline, not a wait. A wait, park or hold whose reason or step names Chrome or a connected browser is refused, because a visual check runs headless on a server box: do the render now (`render-page <url|file>`), or state the try with `headless try: render-page <what you ran> failed at <its failing step text>` in the reason, which lifts the refusal.
 
 ## description create
 Create a board item: something {{OWNER}} would ask "is X done?" about (a deliverable a session owns, a decision or

@@ -497,6 +497,20 @@ def derive(item: dict[str, Any], now: float | None = None, after_open: Callable[
     return Model(WAITING, today, derived, "", False, then_s, bool(then_s), "", wait, tuple(conflicts), *_list_of(m, kind))
 
 
+def keep_wait_reason(item: dict[str, Any], wait_reason: str, after_open: Callable[[dict[str, Any]], Any]) -> None:
+    """The reason a bare until was accepted with, on an open item's metadata (create and update): stored from wait_reason while the item waits on that date alone, bound to it, and dropped with any other wait or another date."""
+    meta = item["metadata"]
+    try:
+        wait = derive(item, time.time(), lambda i_: after_open(i_.get("metadata") or {})).wait
+    except Exception:  # noqa: BLE001  — a wait the model cannot read keeps no reason
+        wait = None
+    on_date = wait is not None and wait.kind == "time" and wait.by_until and bool(wait.until)
+    if on_date and wait_reason.strip() and not _wt.basis_of(meta):
+        meta["wait_reason"] = {"text": clean(wait_reason), "wake": _wt.wake_value(meta)}
+    elif not (on_date and _wt.reason_of(meta)):
+        meta.pop("wait_reason", None)
+
+
 def _list_of(m: dict[str, Any], kind: str) -> tuple[tuple[WaitLine, ...], str]:
     """(the lines, the mode) of a wait on a list as the model carries them; ((), "") for any other wait."""
     if kind != _wl.LIST:

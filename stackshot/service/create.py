@@ -230,6 +230,7 @@ def create_item(
     wait_mode: str = "",
     test: bool = False,
     told_by_caller: bool = False,
+    wait_reason: str = "",
 ) -> tuple[str, str]:
     """Every gate and every write of the create tool, without its identity check (_who: the tool checks it, the client API's
     question write is proved by its machine token instead) -> (the new item's id, the tool's reply). The one place an item is
@@ -447,6 +448,8 @@ def create_item(
         if line_ := _consent_ask.refusal({"status": "open", "created": time.time(), "metadata": meta}, None, owner):
             fc.add(line_)
     fc.raise_now()                         # every gate has run: what was found is refused together, nothing is stored
+    if wait_reason.strip():
+        _model.keep_wait_reason({"status": "open", "metadata": meta}, wait_reason, h.after_open)
     h.record_fixes(meta, fixes)             # what the server fixed in this create (server_fixes.py): the mark and a History line
     if list_note:
         _stall.note(meta, time.time(), list_note)
