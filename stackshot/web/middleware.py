@@ -329,8 +329,15 @@ class _MemberSources(_MW):
     async def on_call_tool(self, context, call_next):  # type: ignore[override]
         msg = context.message
         name, args = str(getattr(msg, "name", "") or ""), getattr(msg, "arguments", None)
-        if (_ro_tool_changes(name, args) or name == "canvas") and (why := _member_sources.refusal(name, args, _oauth._who())):
-            raise ToolError(why)
+        if _ro_tool_changes(name, args) or name == "canvas":
+            who = _oauth._who()
+            sender = str(args.get("sender") or "").strip() if isinstance(args, dict) else ""
+            # `message` says this itself (service/messaging.py); a signed-in member's `sender` is their label by now (_AgentKeys), an agent key's is as it wrote it
+            if name != "message" and sender and not _scope.may_send_as(who, sender):
+                mine = _scope.own_name_of(who)
+                raise ToolError("Refused: you write under your own name" + (f" (sender={mine!r})" if mine else "") + " or an agent listed as yours")
+            if why := _member_sources.refusal(name, args, who):
+                raise ToolError(why)
         return await call_next(context)
 
 

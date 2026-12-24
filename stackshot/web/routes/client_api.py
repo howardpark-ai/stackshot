@@ -59,6 +59,7 @@ from stackshot.service import job_gap as _job_gap
 from stackshot.service import jobs as _jobs_svc
 from stackshot.service import machines_list as _machines_svc
 from stackshot.service import member_scope as _scope
+from stackshot.service import member_sources as _member_sources
 from stackshot.service import messaging as _messaging
 from stackshot.service.client_reads import NO_SUCH_READ as _NO_SUCH_READ
 from stackshot.service import migrations as _migrations
@@ -230,8 +231,56 @@ def _not_their_keys(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, 
     return 403, {"error": "keys = sessions of your own or of this board"}
 
 
+_FLEET_WIDE = ("agent-state", "machines")      # each replaces one snapshot of the whole fleet
+_SOURCE_VERBS = ("anchor-add", "question", "item-open", "item-sync", "project")      # the writes whose fields the server reads repositories and pages from
+_NOT_SOURCES = ("sender", "text", "options", "action", "marker", "request_id")      # fields of those that name no source, or are prose the server reads none out of
+
+
+def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]] | None:
+    """(status, why) when `who` is held to what is its own (service/member_scope.py) and this write reaches past it; None when it may go on. `message` is judged where the
+    tool's messages are (service/messaging.py)."""
+    if not _scope.restricted(who):
+        return None
+    if what in _FLEET_WIDE:
+        return 403, {"error": f"{what} is the whole fleet's to write"}
+    sender, to, pane = (str(body.get(k) or "").strip() for k in ("sender", "to", "session"))
+    if what != "message" and sender and not _scope.may_send_as(who, sender):
+        return 403, {"error": "sender = your own name, an agent listed as yours or a session this machine reports"}
+    if what in ("handover", "repoint") and to and not _scope.own(to):
+        return 403, {"error": "to = a session of this board"}
+    if what == "terminal-prompt" and pane and not _scope.may_send_as(who, pane):
+        return 403, {"error": "session = a session of your own"}
+    if what == "register":
+        uuid = str(body.get("uuid") or body.get("sessionId") or "").strip().lower()
+        if not _scope.may_report(who, uuid, str(body.get("name") or "").strip()):
+            return 403, {"error": "uuid and name = a session of your own"}
+    if what == "event" and str(body.get("machine") or machine) != machine:
+        return 403, {"error": "machine = the machine of this token"}
+    if what == "seen" and str(body.get("uuid") or "").lower() not in _clients.sessions_on(machine):
+        return 200, {"ok": False}      # as for a session the server does not know
+    if what in _SOURCE_VERBS:
+        if what == "anchor-add":
+            tool, args = "anchors", {k: body.get(k) for k in ("project", "add")}
+        else:
+            tool, args = "create", {k: v for k, v in body.items() if k not in _NOT_SOURCES}
+        if why := _member_sources.refusal(tool, args, who):
+            return 403, {"error": why}
+    return None
+
+
 def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    """One write of the client API → (status, JSON). `machine` is the token's, never the body's."""
+    """One write of the client API → (status, JSON). `machine` is the token's, never the body's. The token is the caller of the whole write (member_scope.CALLER), as
+    the signed-in identity is of a tool call, so the write gates judge what it names."""
+    who = _scope.MACHINE + machine
+    held_as = _scope.CALLER.set(who)
+    try:
+        return _held_refusal(who, machine, what, body) or _client_verb(machine, what, body)
+    finally:
+        _scope.CALLER.reset(held_as)
+
+
+def _client_verb(machine: str, what: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """The write `what` names, for a caller `_client_post` let through."""
     if what == "recycled":      # the fleet tool's end-of-recycle hook: the waits-for-recycle field comes off what the recycle covered
         sk = body.get("skipped") or []
         sk = sk.split() if isinstance(sk, str) else sk
@@ -314,7 +363,7 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
             return 400, {"error": str(e)}
     if what == "message":       # a script sends a message the way a session's `message` tool does
         to, text, sender = (str(body.get(k) or "") for k in ("to", "text", "sender"))
-        if str(body.get("release") or "") == "green" and text.strip() and sender.strip():   # release.sh's green result: log-only (the turn rule's second build)
+        if str(body.get("release") or "") == "green" and text.strip() and sender.strip() and not _scope.restricted(_scope.MACHINE + machine):   # release.sh's green result: log-only (the turn rule's second build)
             try:
                 res = _relsvc._release_green(to, text, sender.strip(), machine, str(body.get("pr") or ""))
             except Exception as e:  # noqa: BLE001  — what the log-only path cannot do is delivered as before, never lost
@@ -466,8 +515,12 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
         d, f = body.get("delivered") or [], body.get("failed") or []
         if not (isinstance(d, list) and isinstance(f, list)):
             return 400, {"error": "delivered and failed are lists of line ids"}
-        acked = _inbox.peek([str(x) for x in d])           # step 2: the lines are gone once acked; a hand-off notice among them is the delivery of its hand-off
-        removed = _inbox.ack([str(x) for x in d], [str(x) for x in f])
+        who = _scope.MACHINE + machine
+        d, f = ([str(x) for x in ids] for ids in (d, f))
+        if _scope.restricted(who):
+            d, f = (_scope.own_lines(who, _inbox.peek(ids)) for ids in (d, f))
+        acked = _inbox.peek(d)           # step 2: the lines are gone once acked; a hand-off notice among them is the delivery of its hand-off
+        removed = _inbox.ack(d, f)
         if acked:
             _handoff.handoff_acked(acked)
         return 200, {"removed": removed}
@@ -502,6 +555,8 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
         if not _scope.may_take(_scope.MACHINE + machine, uuid, claimed):    # before the record below: a claimed name that is another's is not written down either
             return 200, {"deliveries": []}
         if rec is None:
+            if not _scope.may_report(_scope.MACHINE + machine, uuid, claimed):
+                return 200, {"deliveries": []}
             try:
                 rec = _clients.register(machine, {"uuid": uuid, "name": str(body.get("name") or "")})
             except ValueError as e:
@@ -518,6 +573,14 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
     if what == "canvas-import":      # one page of a canvas moved in, off unless [canvas] import is true (service/canvas.py)
         return _canvas_svc.post(machine, body)
     return 404, {"error": _NO_SUCH_WRITE + ": message | handover | held | inbox-hold | inbox-release | project-agent | project-agent-mandate | project-agent-rename | project-agent-retire | project-agent-move | project | project-list | question | question-close | terminal-prompt | job-gap | job | catch | anchor-add | item-open | item-sync | job-failed | job-ok | cap-words | state | rebullet | bare-board-id | register | seen | poll | ack | drain | recycled | recycle-due | released | sweep-released | sweep-step-proof | page-debt | backfill-contact | repoint | event | setup-result | agent-state | machines | canvas-import | answer | may-sign-in"}
+
+
+def _may_report(machine: str, sessions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The sessions of a poll the server may record: all of them, or for a token held to its own, those `member_scope.may_report` lets through."""
+    who = _scope.MACHINE + machine
+    if not _scope.restricted(who):
+        return sessions
+    return [x for x in sessions if _scope.may_report(who, str(x.get("uuid") or x.get("sessionId") or "").strip().lower(), str(x.get("name") or "").strip())]
 
 
 _BODY_CUT = "the body ended before it was complete"
@@ -627,6 +690,7 @@ async def client_write(request: Request):
             wait = min(_POLL_MAX, max(0.0, float(body.get("wait") or 0)))
         except Exception:
             wait = 0.0
+        sessions = await run_in_threadpool(_may_report, machine, sessions)
         await run_in_threadpool(_clients.checkin, machine, sessions, body.get("facts") if isinstance(body.get("facts"), dict) else {}, bool(body.get("partial")))
         current = await run_in_threadpool(_clients.current, machine)        # what is current, so a box behind it updates itself when idle (puller 9)
         live = {str(x.get("uuid") or x.get("sessionId") or "").lower(): str(x.get("name") or "") for x in sessions}
