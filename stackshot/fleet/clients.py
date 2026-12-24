@@ -376,10 +376,25 @@ def _log_bridge(uuid: str, name: str, old: str, new: str) -> None:
     _access.event("session_bridge", actor=agent if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,60}", agent) else "?", detail={"uuid": uuid, "from": shown(old, a), "to": shown(new, b)})
 
 
+def _yield_to(st: dict[str, Any], uuid: str, letter: str, rec: dict[str, Any]) -> None:
+    """What a member's machine reported (`member`, set by member_scope.as_reported) gives way to a report that is no member's: another machine's record of the id `uuid` is dropped,
+    and the member sessions that hold the cloud session id the report names lose it."""
+    if rec.get("member"):
+        return
+    held = st["sessions"].get(uuid)
+    if held and held.get("member") and held.get("machine") != letter:
+        del st["sessions"][uuid]
+    if m := _BRIDGE.fullmatch(str(rec.get("bridge") or "")):
+        for s in st["sessions"].values():
+            if s.get("member") and (b := _BRIDGE.fullmatch(str(s.get("bridge") or ""))) and b[1] == m[1]:
+                del s["bridge"]
+
+
 def _upsert(st: dict[str, Any], letter: str, rec: dict[str, Any], via: str, now: float, renamed: list[tuple[str, str]] | None = None) -> dict[str, Any] | None:
     uuid = str(rec.get("uuid") or rec.get("sessionId") or "").strip().lower()
     if not UUID.match(uuid):
         return None
+    _yield_to(st, uuid, letter, rec)
     held = st["sessions"].get(uuid)
     if held and _lv.running(held) and held.get("machine") not in (None, letter):
         # a transcript id lives on one machine. While the machine that holds it is online and reported it lately, another
@@ -423,6 +438,10 @@ def _upsert(st: dict[str, Any], letter: str, rec: dict[str, Any], via: str, now:
         else:
             s.pop("stopped", None)
     s["machine"] = letter; s["seen"] = _iso(now); s["via"] = via
+    if rec.get("member"):
+        s["member"] = True
+    else:
+        s.pop("member", None)
     s.pop("gone", None)                                                      # reported: live again
     st["sessions"][uuid] = s
     return s

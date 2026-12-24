@@ -547,9 +547,18 @@ def register(address: str, by: str, s: Settings) -> tuple[bool, bool]:
     wanted_names = [s.board, *([s.brain] if s.brain else [])]
     created: list[bool] = []      # set when this call wrote a new entry: only a person new to the file is due a personal board
 
+    def own_label(doc: _Object) -> None:
+        """InviteError when another entry listed on this board or its brain would be written under the same member label (`members.write_label`) as `address`."""
+        from stackshot.core import members as _members
+        label = lambda name: _members.write_label(_members.Person(name)).casefold()
+        for k, v in doc.pairs:
+            if k.strip().lower() != address and label(k) == label(address) and any(_listed_on(v, n) for n in wanted_names):
+                raise InviteError(f"{address} would be written under the same member name as {k}, a member of this board: use another address")
+
     def add(doc: _Object) -> tuple[tuple[bool, bool], bool]:
         holders = [(k, v) for k, v in doc.pairs if _holds(k, v, address, aliases=True)]
         if not holders:
+            own_label(doc)
             created[:] = [True]
             doc[address] = _Object([])
             doc[address].update({"boards": wanted_names, "emails": [address],
@@ -568,6 +577,7 @@ def register(address: str, by: str, s: Settings) -> tuple[bool, bool]:
             if not joined:
                 _send(value)
             return (bool(missing), joined), bool(missing) or not joined
+        own_label(doc)
         gone = value[KEY].get(REMOVED)
         if joined and isinstance(gone, list) and s.board in gone:
             raise InviteError(f"{address} was removed from board {s.board}, and the entry still holds the Google account of the earlier registration (it is on other boards): "

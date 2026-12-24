@@ -1095,6 +1095,11 @@ try:
     status, out = code("sambox", "register", uuid=uid(1105), name="sam-work", bridge=CSE_MINE)
     status, out = code("sambox", "register", uuid=uid(1106), name="sam-work", bridge=CSE_MINE)
     check("member's machine: its own cloud id is recorded on each of its sessions", sorted(_reports.bridged(CSE_MINE)) == [uid(1105), uid(1106)], (status, out, _reports.bridged(CSE_MINE)))
+    CSE_LATE = "cse_" + "3d" * 12
+    status, out = code("sambox", "register", uuid=uid(1102), name="sam-helper", bridge=CSE_LATE)
+    status, out = code("plainbox", "register", uuid=OWN[NOTES], name=NOTES, bridge=CSE_LATE)
+    check("a cloud id a member's machine reported first goes to the token with no member that names it", status == 200 and _reports.bridged(CSE_LATE) == [OWN[NOTES]] and _agent_keys._names_of_id(CSE_LATE) == [NOTES],
+          (status, out, _reports.bridged(CSE_LATE), _agent_keys._names_of_id(CSE_LATE)))
 finally:
     (T / "sala/a/session-registry.json").write_text(registry)
     sr.reset()
