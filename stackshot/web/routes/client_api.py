@@ -58,6 +58,7 @@ from stackshot.service import job_alert as _job_alert
 from stackshot.service import job_gap as _job_gap
 from stackshot.service import jobs as _jobs_svc
 from stackshot.service import machines_list as _machines_svc
+from stackshot.service import member_scope as _scope
 from stackshot.service import messaging as _messaging
 from stackshot.service.client_reads import NO_SUCH_READ as _NO_SUCH_READ
 from stackshot.service import migrations as _migrations
@@ -217,6 +218,16 @@ def _stale_wake_after_release(body: dict[str, Any]) -> None:
         return
     from stackshot.health import stale_wait_wake as _stale_wake  # noqa: PLC0415  — health/ sits outside the layers
     _stale_wake.check_later("release")
+
+
+def _not_their_keys(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]] | None:
+    """(403, why) when the token is held to its own sessions (service/member_scope.py) and `keys` names one that is not theirs; None otherwise. The answer is the same whether or not a hold is there."""
+    keys = body.get("keys")
+    keys = [keys] if isinstance(keys, str) else keys if isinstance(keys, list) else []
+    who = _scope.MACHINE + machine
+    if all(_scope.may_hold(who, k.strip()) for k in keys if isinstance(k, str) and k.strip()):
+        return None
+    return 403, {"error": "keys = sessions of your own or of this board"}
 
 
 def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -468,6 +479,8 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
         if rec is None:
             return 200, {"text": "", "ids": []}
         name = str(rec.get("name") or "")
+        if not _scope.may_take(_scope.MACHINE + machine, uuid, name):
+            return 200, {"text": "", "ids": []}
         if "ack" in body:       # the hook printed these lines: they go (until then they are leased, and offered again when the lease runs out)
             ids = body.get("ack")
             if not (isinstance(ids, list) and all(isinstance(x, str) for x in ids)):
@@ -477,14 +490,17 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
         text, ids = _held.lease(uuid, name)
         return 200, {"text": text, "ids": ids}
     if what == "inbox-hold":    # a fleet tool on another box holds a pane's inbox across its relaunch (kept in the API's own held-api-<source>.txt, which the server's readers count with held-<source>.txt, with a time that expires)
-        return _inbox_holds.api_hold(body)
+        return _not_their_keys(machine, body) or _inbox_holds.api_hold(body)
     if what == "inbox-release":     # ... and lifts it
-        return _inbox_holds.api_release(body)
+        return _not_their_keys(machine, body) or _inbox_holds.api_release(body)
     if what == "drain":         # no puller on the machine: a session's own hook fetches what waits for it, at its next prompt
         uuid = str(body.get("uuid") or "").lower()
         if not _clients.UUID.match(uuid):
             return 400, {"error": "uuid = the session's transcript id"}
         rec = _clients.sessions_on(machine).get(uuid)
+        claimed = str((rec or {}).get("name") or body.get("name") or "").strip()
+        if not _scope.may_take(_scope.MACHINE + machine, uuid, claimed):    # before the record below: a claimed name that is another's is not written down either
+            return 200, {"deliveries": []}
         if rec is None:
             try:
                 rec = _clients.register(machine, {"uuid": uuid, "name": str(body.get("name") or "")})
@@ -618,6 +634,8 @@ async def client_write(request: Request):
         # the name a line is matched by is the one the server kept for the session (checkin has just applied the report), never the CLI's placeholder
         # a relaunched pane reports ("pane-x": its lines then matched nobody); the newest registration settles namesakes
         live = {u: str(mine[u].get("name") or n) for u, n in live.items() if u in mine}
+        who = _scope.MACHINE + machine
+        live = await run_in_threadpool(lambda: {u: n for u, n in live.items() if _scope.may_take(who, u, n)})
         rank = {u: _clients._ts(mine[u].get("registered")) for u in live}
         deadline = time.time() + wait
         try:

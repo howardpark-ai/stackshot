@@ -146,22 +146,41 @@ def _anothers(name: str, sid: str, p: _members.Person | None) -> bool:
         return True
 
 
+def _theirs(sid: str, name: str, rows: dict[str, Any], p: _members.Person | None) -> bool:
+    """Whether the session a member's machine reports as (`sid`, `name`) is the member's to act as; `rows` = what that machine reports. A report is the box's own word, so it counts
+    for nothing when its id or name is another's: an id the registry holds that is no session of this board (one listed as the member's is taken by that list), a name `_anothers`
+    judges, or the name of a session this machine does not report."""
+    held = _sr.resolve(sid)
+    if held and not own(sid) and not (p and any(_sr.resolve(a) == held for a in p.agents)):
+        return False
+    if not name:
+        return True
+    elsewhere = {str(v.get("name") or "").casefold() for k, v in _sr._sessions_index().items() if k not in rows and k != sid}
+    return name.casefold() not in elsewhere and not _anothers(name, sid, p)
+
+
 def _reported(machine: str, p: _members.Person | None) -> list[str]:
-    """The ids and names a member's token may send under out of the sessions its machine reports. A report is the box's own word, so a session counts for nothing when its id or
-    name is another's: an id the registry holds that is no session of this board (one listed as the member's is taken by that list), a name `_anothers` judges, or the name of a
-    session this machine does not report."""
+    """The ids and names a member's token may send under out of the sessions its machine reports (`_theirs`)."""
     rows = _clients.sessions_on(machine)
-    elsewhere = {str(v.get("name") or "").casefold() for k, v in _sr._sessions_index().items() if k not in rows}
-    out: list[str] = []
-    for sid, row in rows.items():
-        name = str(row.get("name") or "")
-        held = _sr.resolve(sid)
-        if held and not own(sid) and not (p and any(_sr.resolve(a) == held for a in p.agents)):
-            continue
-        if name and (name.casefold() in elsewhere or _anothers(name, sid, p)):
-            continue
-        out += [sid, name] if name else [sid]
-    return out
+    return [ref for sid, row in rows.items() if _theirs(sid, name := str(row.get("name") or ""), rows, p) for ref in (sid, name) if ref]
+
+
+def _token_person(machine: str) -> _members.Person | None:
+    member = _token_member(machine)
+    return person(member) if member else None
+
+
+def may_take(who: str, sid: str, name: str) -> bool:
+    """Whether what waits for the session `sid`, named `name`, may be handed to the machine token `who` (`machine:<name>`): a held one takes for sessions of its own alone (`_theirs`)."""
+    if not restricted(who):
+        return True
+    machine = who.removeprefix(MACHINE)
+    return _theirs(sid, name, _clients.sessions_on(machine), _token_person(machine))
+
+
+def may_hold(who: str, key: str) -> bool:
+    """Whether `who` may hold or release the inbox of the session `key` names: one of this board's own sessions, or one they may send as."""
+    return not restricted(who) or own(key) or may_send_as(who, key)
 
 
 def may_send_as(who: str, sender: str) -> bool:
@@ -174,8 +193,7 @@ def may_send_as(who: str, sender: str) -> bool:
     p = None
     if who.startswith(MACHINE):
         machine = who.removeprefix(MACHINE)
-        if member := _token_member(machine):
-            p = person(member)
+        p = _token_person(machine)
         mine += _reported(machine, p)
     else:
         p = person(who)
