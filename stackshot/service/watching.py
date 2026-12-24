@@ -35,6 +35,7 @@ from stackshot.service import writes as _writes
 from stackshot.service.store import _legacy_hold, _load, _load_open
 from stackshot.service.wake_hooks import hooks as _hooks
 from stackshot.waits import event_waits as _ew
+from stackshot.waits import parked_step as _parked_step
 from stackshot.waits import wait_list as _wl
 from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
@@ -226,7 +227,11 @@ def watch_fire(gid: str, cause: str, now: float, out: dict[str, list[tuple[str, 
         list_relay = kind == _wl.LIST and cause == "backstop" and bool(_wl.lines_by_kind(meta, "relay"))      # the backstop day with a relay line still open asks the owner, as a relay's ask-by day does
         ask_him = (cause == "relay" and kind != _wl.LIST and not awaited) or (cause == "backstop" and chased) or list_relay      # a relay LINE that arrived (the owner relayed it) is an arrival, not a question
         his_steps = not ask_him and _members.is_member(post) and kept_ask(gid, meta) is None and his_open_steps(meta)      # no question of its own (a stored ask, one taken off his move, a draft) but steps of his own open: they are the question, a generic one is not added
-        if ask_him:
+        noted = _parked_step.armed(meta)
+        if noted:      # a step he postponed is his again, whoever picks the wait up (waits/parked_step.py)
+            _parked_step.restore(meta, mod.then if _members.is_member(post) else post, now, what)
+            mover, his_steps = meta["mover"], True
+        elif ask_him:
             asked = "dropit" if chased else "relay"
             ask = _watch.drop_ask(meta) if chased else _watch.relay_ask(meta)
             opts = _watch.options()      # the same three buttons on either question
@@ -257,7 +262,8 @@ def watch_fire(gid: str, cause: str, now: float, out: dict[str, list[tuple[str, 
                 passed, post = post, back
             _watch.turn_alive(meta, post, what, now)
             mover = post
-        _hooks().state_end(meta)                                # a stored state of the old wait is over with it: the item reads from its fields
+        if not noted:
+            _hooks().state_end(meta)                                # a stored state of the old wait is over with it: the item reads from its fields
         if "confirmed" not in it:                       # as the wake pass: `confirmed` stays, so the item reads stale until its mover refreshes it
             it["confirmed"] = _hooks().rmod_confirmed_at(it)
         it["metadata"] = meta
