@@ -254,7 +254,13 @@ def prose_name() -> str:
 
 
 def _clean(text: Any) -> str:
-    return " ".join(str(text or "").split()).casefold()
+    return _collapsed(str(text or ""))
+
+
+@functools.lru_cache(maxsize=4096)
+def _collapsed(text: str) -> str:
+    """A function of the text alone, so it is kept: a page draw asks person_of of the same few names tens of thousands of times."""
+    return " ".join(text.split()).casefold()
 
 
 def plain_line(text: str) -> str:

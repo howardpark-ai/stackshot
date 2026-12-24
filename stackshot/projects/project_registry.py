@@ -65,6 +65,7 @@ from typing import Any, Callable
 from stackshot.core import board_fields as _bf
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
+from stackshot.core import passmemo as _pm
 from stackshot.core import readonly as _ro
 from stackshot.core import store as _store
 from stackshot.projects import keeper as _kp         # the keeper as a mark on one agent: stdlib only at load (its router import is lazy, in keeper.derive)
@@ -119,7 +120,7 @@ def is_id(x: Any) -> bool:
 
 
 def record_path() -> Path:
-    return _cfg.path("paths", "store") / "project-record.json"
+    return _pm.drawn("project_record_path", lambda: _cfg.path("paths", "store") / "project-record.json")      # asked at every lookup of a draw
 
 
 # ---------------------------------------------------------------------------- reading

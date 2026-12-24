@@ -819,7 +819,12 @@ def sala_live(timeout: float | None = None) -> set[str] | None:
 
 
 def _roles_stamp() -> Any:
-    """What session_roles reads, as one comparable value: the stamps of the page registry and of the project record (its entries, ids, marks and owed agents) and the two settings that shape the result."""
+    """What session_roles reads, as one comparable value: the stamps of the page registry and of the project record (its entries, ids, marks and owed agents) and the two settings that shape the result.
+    A page draw looks once: a lookup made for each project of the draw does not stat the files again."""
+    return _pm.drawn("roles_stamp", _roles_stamp_now)
+
+
+def _roles_stamp_now() -> Any:
     from stackshot.projects import projects as _prj
     return (_fc.stamp(REGISTRY), _fc.stamp(_pr.record_path()), _fc.stamp(_prj.record_path()), tuple(_cfg.page_dirs()), frozenset(_prj.retired_statuses()))
 
@@ -1141,6 +1146,11 @@ def of_live_registry(name: str, work: Callable[[dict[str, dict[str, Any]]], Any]
         return work({})
 
 
+def _front_names() -> "frozenset[str]":
+    """The names session_roles() gives the role front. Inside a pass they are worked out once, so a lookup made for each project copies no role map."""
+    return _pm.once("front_names", lambda: frozenset(n for n, r in session_roles().items() if r.get("role") == "front"), _roles_stamp)
+
+
 def _role_holder(project: str, role: str, worded: Callable[[], list[str]], reader: str, gone: Callable[[str], bool] | None = None, retired_too: bool = False) -> list[str]:
     """[the roster's lead or builder of `project`], [] where it stores none. A page that reads through a hub asks the roster for its own key, then its hub's,
     and a stored holder is passed over when it is a retired session (unless `retired_too`) or `gone`, or is a front agent of some project, as background_ranked passes one over: a front agent gets no hand-off notice.
@@ -1156,7 +1166,7 @@ def _role_holder(project: str, role: str, worded: Callable[[], list[str]], reade
         return []
     scoped = of_live_registry("anchors.scoped_agents", scoped_agents)
     def usable(n: str) -> bool:
-        return n not in scoped and not (gone and gone(n)) and (retired_too or not _sr.retired(n)) and (session_roles().get(n) or {}).get("role") != "front"
+        return n not in scoped and not (gone and gone(n)) and (retired_too or not _sr.retired(n)) and n not in _front_names()
     got = _roster_read.role_of(key, role, reader, usable=usable, load=_roster, then=hub if hub != key else "")
     return got if got or not laid_from_other_board(key, reg) else worded()      # as roster_fronts: where the roster does not answer for agents laid from another board's record, that record's page answers
 
@@ -1170,7 +1180,7 @@ def _roster_background(project: str, reader: str, gone: Callable[[str], bool] | 
         hub = hub_of(key, reg)
         if not _held_here(key, hub):
             return []
-        front = {n for n, r in session_roles().items() if r.get("role") == "front"} | scoped_agents(reg)
+        front = _front_names() | scoped_agents(reg)
         hits = []
         for n, e in ros.entries.items():
             mine = [m for m in e.projects if not m.front and hub_of(m.project, reg) == hub] if key else []
