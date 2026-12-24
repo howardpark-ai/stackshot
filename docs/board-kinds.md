@@ -38,10 +38,10 @@ Enforced by code today:
 
 - A shared board refuses an anchor on a person's own account, and its anchor hub drops routes of those accounts.
 - A personal board's anchors on those accounts are added only for its owner and the owner's agents.
-- On a shared board, a member who is no admin, and an agent listed as theirs, name only what the board already has: a GitHub repository in the board's config or in an anchor no such member added, a Notion, Slack, Drive or Gmail link only as such an anchor, and a cloud session only one an item holds. The server reads these with its own sign-ins, so a public repository is no exception.
+- On a shared board, a member who is no admin of the instance, and an agent listed as theirs, name only what the board already has: a GitHub repository in the board's config or in an anchor no such member added, a Notion, Slack, Drive or Gmail link only as such an anchor, and a cloud session only one an item holds. The server reads these with its own sign-ins, so a public repository is no exception.
 - A shared board never keeps a twin item; only a personal board does.
 - An agent is listed on one board only, except a personal board's user agent.
-- A member who is no admin of the instance names only the board's own agents (`stackshot/service/member_scope.py`): a message goes to no other session, a quote is looked up in no other's transcript (the entry is stored unchecked), and the sessions listing and the front door's lookup show no other. An admin, an admin's agent key and the server's own sends are not held to this.
+- A member who is no admin of the instance names only the board's own agents (`stackshot/service/member_scope.py`, which also says who is held): a message goes to no other session, an item they write names no other, a quote is looked up in no other's transcript (the entry is stored unchecked), and the sessions listing and the front door's lookup show no other. They send only under their own name, an agent listed as theirs or a cloud session id the server does not hold; a machine token also under a session its machine reports. The same holds for an agent key listed as theirs (`[[members]] agents`), a machine token that records them and a token whose record cannot be read. An admin of the instance and the agents listed as theirs, an agent no member lists, a token that records no member or an admin, the server's own sends and a board with sign-in off are not held.
 
 Only a written rule, with no check in code:
 

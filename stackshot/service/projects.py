@@ -36,6 +36,7 @@ from stackshot.router import page_debt as _page_debt
 from stackshot.service import anchor_offers as _anchor_offers
 from stackshot.service import caller_pass as _caller_pass
 from stackshot.service import front_turn as _front_turn
+from stackshot.service import member_scope as _scope
 from stackshot.service import contacts as _contacts
 
 
@@ -105,6 +106,12 @@ def _project_agent_locked(machine: str, body: dict[str, Any], pages: dict | None
     fields, bad = _verbs.agent_fields(body)
     if bad: return bad
     project, name, role, mandate, sender, front = fields
+    who = f"{_scope.MACHINE}{machine}"      # a member's token (member_scope): its own sender, and no running session of another board listed
+    if not _caller_pass.is_pass(machine) and _scope.restricted(who):
+        if not _scope.may_send_as(who, sender):
+            return 403, {"error": "sender must be your own session or an agent listed as yours"}
+        if _scope.foreign(name):
+            return 409, {"error": f"{name!r} is a session that is not this board's, so it is not listed here"}
     if _caller_pass.is_pass(machine) and not _caller_pass.form_pass_ok(machine, sender):       # a pass is the New session form's and nothing else: the other branches take a session id as the proof of who asks
         return 403, {"error": PASS_NOT_FORM}
     surface, bad = _verbs.agent_surface(body, role, front)         # "" for sala, the default; a slack agent is a front agent that answers his Slack app messages

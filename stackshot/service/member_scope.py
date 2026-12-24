@@ -3,19 +3,23 @@
 The fleet's session list, the transcripts on the server box and the push to a session are shared by every board of an instance. A caller who is no admin of the instance reaches
 through this board only the board's own sessions: the agents its roster places on it, written as a name, an alias, a transcript id or a permanent id. A message goes to
 no other (service/messaging.py), a quote is looked up in no other's transcript (service/gates.py), no other is listed (web/tools/sessions.py) and the board does not say
-it holds one (web/routes/door_owns.py). A cloud session id (cse_) is in no roster, so it is never one of them.
+it holds one (web/routes/door_owns.py). Such a caller also sends only under their own name (`may_send_as`), and an item they write names no other board's session (`foreign`, service/gates.py). A cloud session id (cse_) is in no roster, so it is never one of them.
 
-`restricted(who)` says whether `who` is held to this. `who` is the signed-in identity as `oauth._who` answers it, or `machine:<name>` for a call a machine token made. The
-instance's admin, an agent signed in by its key, a machine token that records no member or an admin, the server's own sends and a board with auth off are not held.
+`restricted(who)` says whether `who` is held to this, and it is the one answer to that: service/member_sources.py asks it too. `who` is the signed-in identity as `oauth._who` answers it, or `machine:<name>`
+for a call a machine token made. Held: a member who is no admin of the instance, an agent signed in by its key and listed as such a member's (`[[members]] agents`), a machine token that records such a member,
+and a machine token whose record cannot be read. Not held: the instance's admin and the agents listed as theirs, an agent no member lists, a machine token that records no member or an admin, the server's own
+sends and a board with auth off.
 
 A service module: imports point down only."""
 from __future__ import annotations
 
 import contextvars
+import json
 import sys
 from typing import Any
 
 from stackshot.core import members as _members
+from stackshot.fleet import clients as _clients
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.projects import roster_read as _roster_read
 from stackshot.service import jobs as _jobs
@@ -25,15 +29,55 @@ CALLER: contextvars.ContextVar[str] = contextvars.ContextVar("caller", default="
 SERVER, AGENT, MACHINE = "server", "agent:", "machine:"      # what an identity that is no person's reads (oauth.AGENT_LABEL, service/wait_gates.py, web/routes/client_api.py)
 
 
+def person(who: str) -> _members.Person | None:
+    """The member `who` stands for: the member an agent is listed as, else the one with that address, else the one of exactly that name, else of that name or alias."""
+    if who.startswith(AGENT):
+        return _members.agent_member(who.removeprefix(AGENT))
+    return _members.person_of_email(who) or next((p for p in _members.members() if p.name == who), None) or _members.person_of(who)
+
+
+def _admin_names() -> set[str]:
+    return {n.casefold() for p in _members.instance_admins() for n in (p.name, *p.aliases)}
+
+
+def _runs_instance(p: _members.Person) -> bool:
+    """Whether the member `p` of this board is an admin of the instance: by an address, or by name for an entry that has none."""
+    if any(_members.is_instance_admin_email(e) for e in p.emails):
+        return True
+    return not p.emails and p.name.casefold() in _admin_names()
+
+
+def _token_member(machine: str) -> str | None:
+    """The member the clients file records for the token `machine`: "" for none, None when the file is there and cannot be read."""
+    try:
+        return str((json.loads(_jobs._CLIENTS.read_text(encoding="utf-8")).get(machine) or {}).get("member") or "")
+    except FileNotFoundError:
+        return ""
+    except Exception as e:  # noqa: BLE001
+        print(f"member scope: clients file unread: {e.__class__.__name__}", file=sys.stderr, flush=True)
+        return None
+
+
 def restricted(who: str) -> bool:
-    """Whether `who` reaches only this board's own sessions (the module's docstring)."""
-    if not who or who == SERVER or who.startswith(AGENT):
+    """Whether `who` is held to what is this board's own (the module's docstring)."""
+    if not who or who == SERVER:
         return False
-    admins = _members.instance_admins()
     if who.startswith(MACHINE):
-        member = _jobs._rights(who.removeprefix(MACHINE))[0]
-        return bool(member) and member.casefold() not in {n.casefold() for p in admins for n in (p.name, *p.aliases)}
-    return not (_members.is_instance_admin_email(who) or any(who == p.name and not p.emails for p in admins))      # a person with no address signs in by name
+        member = _token_member(who.removeprefix(MACHINE))
+        if member is None:
+            return True
+        if not member or member.casefold() in _admin_names():
+            return False
+        p = person(member)
+    elif who.startswith(AGENT):
+        p = person(who)
+        if p is None:
+            return False
+    else:
+        if _members.is_instance_admin_email(who):
+            return False
+        p = person(who)
+    return p is None or not _runs_instance(p)
 
 
 def own_names() -> frozenset[str]:
@@ -47,24 +91,78 @@ def own_names() -> frozenset[str]:
 
 
 def own(ref: Any) -> bool:
-    """Whether `ref` (a name, an alias, a transcript id or a permanent id) is one of this board's own sessions. The session registry says whose an id is; an id it
-    does not hold is judged by the name the heartbeat gives it."""
-    ref, names = str(ref or "").strip(), own_names()
-    if ref in names:
-        return True
+    """Whether `ref` (a name, an alias, a transcript id or a permanent id) is one of this board's own sessions. The session registry says whose an id is. An id it
+    does not hold is judged by the name the heartbeat gives it, and only while the registry gives that name to no session."""
+    ref = str(ref or "").strip()
+    return ref in (names := own_names()) or _own_id(ref, names, _sr._sessions_index())
+
+
+def _own_id(ref: str, names: frozenset[str], index: Any) -> bool:
     sid = _sr.resolve(ref)
     if sid:
         return any(n in names and _sr.resolve(n) == sid for n in _sr.names_of(sid))
-    row = dict.get(_sr._sessions_index(), ref)
-    return bool(row) and row.get("name") in names
+    name = str((dict.get(index, ref) or {}).get("name") or "")
+    return name in names and not _sr.resolve(name)
 
 
 def own_rows(index: Any) -> Any:
     """The heartbeat index (`sessions_registry._sessions_index`) with the rows of this board's own sessions alone."""
     names = own_names()
-    mine = _sr._Index({k: v for k, v in index.items() if v.get("name") in names})
+    mine = _sr._Index({k: v for k, v in index.items() if v.get("name") in names and _own_id(k, names, index)})
     mine.unreadable = index.unreadable
     return mine
+
+
+def _known(ref: str) -> bool:
+    """Whether `ref` is a session the registry or the heartbeat holds."""
+    index = _sr._sessions_index()
+    return bool(_sr.resolve(ref)) or ref in index or any(v.get("name") == ref for v in index.values())
+
+
+def foreign(ref: Any) -> bool:
+    """Whether `ref` is a session, and not one of this board's own."""
+    ref = str(ref or "").strip()
+    return bool(ref) and _known(ref) and not own(ref)
+
+
+def _same(ref: str, name: str) -> bool:
+    return ref.casefold() == name.casefold() or bool((sid := _sr.resolve(ref)) and sid == _sr.resolve(name))
+
+
+def may_send_as(who: str, sender: str) -> bool:
+    """Whether `who` may send under the label `sender`. A caller who is not held may use any. A held one uses their own: their name or an alias, an agent listed as theirs, the agent's own name for a key,
+    a session their machine reports for a token, or a cloud session id that neither the registry nor the heartbeat holds."""
+    if not restricted(who):
+        return True
+    ref = sender.strip()
+    mine: list[str] = [who.removeprefix(AGENT)] if who.startswith(AGENT) else []
+    p = None
+    if who.startswith(MACHINE):
+        machine = who.removeprefix(MACHINE)
+        if member := _token_member(machine):
+            p = person(member)
+        for sid, row in _clients.sessions_on(machine).items():
+            name = str(row.get("name") or "")
+            mine.append(sid)
+            if name and _sr.resolve(name) in (None, _sr.resolve(sid)):
+                mine.append(name)
+    else:
+        p = person(who)
+    if p is not None:
+        if ref.casefold() in {n.casefold() for n in (p.name, *p.aliases, _members.write_label(p))}:      # the label is what the server puts for a signed-in member's writes (web/middleware.py)
+            return True
+        mine += p.agents
+    return any(_same(ref, n) for n in mine) or (ref.startswith("cse_") and not _known(ref))
+
+
+def own_name_of(who: str) -> str:
+    """What a refusal tells `who` to send as; "" when the member list has no name for them."""
+    if who.startswith(AGENT):
+        return who.removeprefix(AGENT)
+    if who.startswith(MACHINE):
+        who = _token_member(who.removeprefix(MACHINE)) or ""
+    p = person(who) if who else None
+    return p.name if p else ""
 
 
 def caller_may_name(ref: Any) -> bool:
