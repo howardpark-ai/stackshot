@@ -237,7 +237,7 @@ def _ask_line(short: str, sender: str) -> str:
     is shortened here to keep the line inside the board's limit (the item's description holds it whole). The sender is in a code span, so the board never draws anything the caller wrote as a link."""
     for cut in (len(sender), 24, 16, 8):
         s = sender if cut == len(sender) else sender[:cut - 1] + "…"
-        gets = (f"it can ask whether any email address may sign in and is told member names; also the New session form and `{s}-…`" if sender == SIGN_IN_SENDER
+        gets = (f"it can ask who may sign in and is told member names, plus the New session form and `{s}-…`" if sender == SIGN_IN_SENDER
                 else f"it gets the whole New session form (register an agent, rename, retire, For you) and every `{s}-…` label")
         ask = f"Decide: whether key {short} may call as `{s}` · Recommend: {REJECT} unless you enrolled it · Stakes: {gets} · By: no date"
         if len(ask) <= ASK_MAX:

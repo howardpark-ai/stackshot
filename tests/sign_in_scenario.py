@@ -184,7 +184,8 @@ answered("[[members]] with no mark: the first member is a no", ask(ADA), False, 
 cfg.CFG["members"][1]["admin"] = True
 answered("[[members]] with the mark", ask(BEA), True, "admin", "member-b")
 
-everything = seen.getvalue() + "".join(p.read_text(encoding="utf-8", errors="replace") for p in (T / "state").rglob("*") if p.is_file())
+everything = seen.getvalue() + "".join(p.read_text(encoding="utf-8", errors="replace") for p in (T / "state").rglob("*")
+                                   if p.is_file() and "registry-last-good" not in p.parts)      # the kept member list holds the addresses; it is not a log
 check("the request log and the access log were read", "may_sign_in" in everything and "/client/may-sign-in" in everything)
 check("no log line holds an email address", not any(a in everything.lower() for a in (ADA, BEA, CY, "member-c@example.org")),
       [x for x in everything.splitlines() if "@example.org" in x.lower()][:3])
