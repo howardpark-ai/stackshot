@@ -37,6 +37,8 @@ out, e = attempt(lambda: mk(subject=f"[home] decide {OLD(5)} first", description
 check("create: a session's subject with the form is refused, naming the right form", not created(out) and FAULT in e and f"{OWN}#5" in e, e)
 out, e = attempt(lambda: mk(description=f"- Goal: follows {OLD(5)}\n- Done when decided"))
 check("create: a description with the form is refused", not created(out) and FAULT in e, e)
+out, e = attempt(lambda: mk(description="- Goal: the work is decided\n- Done when decided", wait_reason=f"waiting on the outcome of {OLD(5)}"))
+check("create: a wait_reason with the form is refused", not created(out) and FAULT in e, e or out)
 out, e = attempt(lambda: mk(description=f"- Goal: follows {OWN}#5\n- Done when decided"))
 check("create: the named id is created", created(out), e or out)
 out, e = attempt(lambda: mk(description=f"- Goal: follows `{OLD(5)}`\n- Done when decided"))

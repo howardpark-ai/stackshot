@@ -1420,16 +1420,8 @@ def update_unlocked(
     if held_step is not None and fc.found:
         raise held_step
     fc.raise_now()                        # every gate has run: what was found is refused together, nothing is stored
-    if (wait_reason.strip() or meta.get("wait_reason")) and item.get("status") == "open" and not closing:      # the reason a bare until was accepted with stands for that wait only: stored with it, gone with the wait or when the date or kind changes
-        try:
-            w_r = _model.derive({**item, "metadata": meta}, time.time(), lambda i_: h.after_open(i_.get("metadata") or {})).wait
-        except Exception:  # noqa: BLE001  — a wait the model cannot read keeps no reason
-            w_r = None
-        on_date = w_r is not None and w_r.kind == "time" and w_r.by_until and bool(w_r.until)
-        if on_date and wait_reason.strip() and not _wt.basis_of(meta):
-            meta["wait_reason"] = {"text": _model.clean(wait_reason), "wake": _wt.wake_value(meta)}
-        elif not (on_date and _wt.reason_of(meta)):
-            meta.pop("wait_reason", None)
+    if (wait_reason.strip() or meta.get("wait_reason")) and item.get("status") == "open" and not closing:      # the reason a bare until was accepted with stands for that wait only
+        _model.keep_wait_reason({**item, "metadata": meta}, wait_reason, h.after_open)
     elif closing:
         meta.pop("wait_reason", None)
     pending_ = _park_step.take_pending()      # the line of a park the tool turned into a step of its own (no wait is stored then)

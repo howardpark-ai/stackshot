@@ -109,7 +109,7 @@ def stackshot_create(
         for phrase_ in _wlw.event_phrases(waits):      # …and those of every event line of a list
             _evwait_preread("event", phrase_)
         with _writes.session_write():
-            reply = _create(subject=subject, description=description, project=project, owner=owner, next=next, needs=needs, priority=priority, due=due, anchors=anchors, request_id=request_id, owner_name=owner_name, ask=ask, options=options, agent=agent, observers=observers, after=after, said=said, check=check, goal=goal, mover=mover, then=then, wait_kind=wait_kind, wait_anchor=wait_anchor, wait_event=wait_event, ask_by=ask_by, until=until, draft=draft, links=links, canvas=canvas, draft_head=draft_head, brief=brief, happened=happened, step_proof=step_proof, contact=contact, fixes=fixes, waits=waits, wait_mode=wait_mode, test=test) + fix_note + gloss_note + note + _off_map_note(owner, project)
+            reply = _create(subject=subject, description=description, project=project, owner=owner, next=next, needs=needs, priority=priority, due=due, anchors=anchors, request_id=request_id, owner_name=owner_name, ask=ask, options=options, agent=agent, observers=observers, after=after, said=said, check=check, goal=goal, mover=mover, then=then, wait_kind=wait_kind, wait_anchor=wait_anchor, wait_event=wait_event, ask_by=ask_by, until=until, draft=draft, links=links, canvas=canvas, draft_head=draft_head, brief=brief, happened=happened, step_proof=step_proof, contact=contact, fixes=fixes, waits=waits, wait_mode=wait_mode, test=test, wait_reason=wait_reason) + fix_note + gloss_note + note + _off_map_note(owner, project)
     return reply + _job_alert.create_line(subject, description, who)      # after the write and outside its locks: a read of every board's files
 
 
@@ -152,9 +152,10 @@ def _create(
     waits: list[dict[str, Any]] | str | None = None,
     wait_mode: str = "",
     test: bool = False,
+    wait_reason: str = "",
 ) -> str:
     """The create tool without its identity check (_who): the reply text of service/create.py's create_item."""
-    gid_, reply_ = _create_svc.create_item(subject=subject, description=description, project=project, owner=owner, next=next, needs=needs, priority=priority, due=due, anchors=anchors, request_id=request_id, owner_name=owner_name, ask=ask, options=options, agent=agent, observers=observers, after=after, said=said, check=check, goal=goal, mover=mover, then=then, wait_kind=wait_kind, wait_anchor=wait_anchor, wait_event=wait_event, ask_by=ask_by, until=until, draft=draft, links=links, canvas=canvas, draft_head=draft_head, brief=brief, happened=happened, step_proof=step_proof, contact=contact, fixes=fixes, waits=waits, wait_mode=wait_mode, test=test)
+    gid_, reply_ = _create_svc.create_item(subject=subject, description=description, project=project, owner=owner, next=next, needs=needs, priority=priority, due=due, anchors=anchors, request_id=request_id, owner_name=owner_name, ask=ask, options=options, agent=agent, observers=observers, after=after, said=said, check=check, goal=goal, mover=mover, then=then, wait_kind=wait_kind, wait_anchor=wait_anchor, wait_event=wait_event, ask_by=ask_by, until=until, draft=draft, links=links, canvas=canvas, draft_head=draft_head, brief=brief, happened=happened, step_proof=step_proof, contact=contact, fixes=fixes, waits=waits, wait_mode=wait_mode, test=test, wait_reason=wait_reason)
     return reply_ + (_wait_fixes._dated_step_after(gid_) if gid_ and not test else "")      # a step of his that names a time ahead is parked until shortly before it (the server's own park, service/wait_fixes)
 
 

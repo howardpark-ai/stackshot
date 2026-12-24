@@ -749,6 +749,19 @@ def part_wait_reason():
 
     check("7 no reason is stored when no wait_reason came", "wait_reason" not in rd(int(fresh(until=UNTIL, wait_kind="time", said=STEP)[1:]))["metadata"])
 
+    from stackshot.model.ids import _norm_id
+    def made(g): return json.loads(next(T.glob(f"store/*/{_norm_id(g)[1:]}.json")).read_text())["metadata"]
+    def mk(**kw):      # the create tool, a new item with a bare until
+        out = _wt_create.stackshot_create(f"[home] new item {len(ran)}", "- Goal: a thing\n- It lives here\n- Done when done", "projects/alpha", sender="home-owner", **kw)
+        return re.search(r"created (\S+) ", out).group(1)
+    for label, kw in (("parked for the builder", {}), ("kept by its mover, a check-in", {"mover": "home-owner"})):
+        c = mk(next=STEPLINE if not kw else "home-owner: check the clinic's answer", until=UNTIL, wait_reason=REASON, **kw)
+        mc = made(c)
+        check(f"10 create ({label}) stores the reason, bound to its date", mc.get("wait_reason") == {"text": REASON, "wake": UNTIL}, mc)
+        check(f"10 create ({label}): get shows the `wait reason:` line", reason_line(c).startswith("wait reason: " + REASON), reason_line(c))
+    c = mk(next=STEPLINE, until=day(2), after=[g1], wait_reason=REASON)
+    check("10 create of a wait that is not on a date alone stores no reason, as update stores none", "wait_reason" not in made(c), made(c))
+
     # ---- every place a wait ends or an item closes drops the reason, through the real entry points
     from stackshot.service import wakes as _wakes, checks as _checks, wait_gates as _wait_gates
     from stackshot.waits import watchers as _watchers
