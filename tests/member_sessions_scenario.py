@@ -542,7 +542,7 @@ for label, name in (("no name", ""), ("a name of its own", "sam-taken-over")):
         got, waits = taken(claim, take)
         check(f"member's machine: {path} with another box's id and {label} takes nothing", not got and waits, got)
         check(f"member's machine: {path} with that id and {label} leaves the record with its machine", was and holder(claim) == was, (was, holder(claim)))
-        got, _ = taken(claim, lambda: post("plainbox", "drain", uuid=claim)[1]["deliveries"])
+        got, _ = taken(claim, lambda: post("plainbox", "drain", uuid=claim)[1].get("deliveries", []))
         check(f"plainbox: its session still takes its lines after that {path}", len(got) == 1, got)
 
 # ---------------------------------------------------------------- a session file that cannot be read: a held caller gets nothing, the owner's side as before
@@ -557,7 +557,7 @@ def while_unreadable(what):
     check(f"{what} unread: a member's machine takes nothing", not got and waits, got)
     got, waits = taken(MINE, lambda: polled("sambox", [{"uuid": MINE, "name": "sam-laptop"}]))
     check(f"{what} unread: a member's machine takes nothing by poll", not got and waits, got)
-    got, _ = taken(uid(951), lambda: post("plainbox", "drain", uuid=uid(951), name=OTHER)[1]["deliveries"])
+    got, _ = taken(uid(951), lambda: post("plainbox", "drain", uuid=uid(951), name=OTHER)[1].get("deliveries", []))
     check(f"{what} unread: a token with no member takes its lines as before", len(got) == 1, got)
 
 
@@ -573,7 +573,7 @@ sr._GOOD.clear(); sr.reset()      # past the window in which the last good read 
 while_unreadable("the session registry")
 (T / "sala/a/session-registry.json").write_text(registry)
 sr.reset()
-got, _ = taken(MINE, lambda: post("sambox", "drain", uuid=MINE, name="sam-laptop")[1]["deliveries"])
+got, _ = taken(MINE, lambda: post("sambox", "drain", uuid=MINE, name="sam-laptop")[1].get("deliveries", []))
 check("with the files readable again the member's session takes its lines", len(got) == 1, got)
 
 # ---------------------------------------------------------------- one rule for who is held
