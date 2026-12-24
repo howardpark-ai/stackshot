@@ -547,5 +547,21 @@ check("dated: after clear_wait, until and needs=external go in one call", "exter
 r = tried(lambda: tu(467, wait_kind="none", until=day(4), wait_reason=WHY, needs=["external"]))
 check("dated: an anchor wait becomes a dated outside check in one call", "external" in mt(467)["needs"] and dated(467, day(4)), (mt(467), r))
 
+# A stored mover needs no default: the default mover's lookup (the registry and the roster) is asked only for an item that stores none
+asked, installed = [], W.FALLBACK_MOVER
+W.FALLBACK_MOVER = lambda project: asked.append(project) or "team-back"
+def read(**md):
+    it = {"status": "open", "gid": "a1", "metadata": {"project": "projects/alpha", **md}}
+    mod = model.derive(it)
+    return mod, model.view(it, mod)
+doing, waits = {"state": "doing"}, {"state": "parked", "until": day(4)}
+for _w, _md in (("alive", doing), ("waiting", waits), ("stored alive over a wait", {**waits, "phase": "alive"})):
+    read(mover="team-front", **_md)
+    check(f"default mover: an item that stores a mover asks no lookup ({_w})", not asked, asked)
+for _w, _md, _who in (("alive", doing, lambda m: m.mover), ("waiting", waits, lambda m: m.wait.mover)):
+    asked.clear(); _mod, _ = read(**_md)
+    check(f"default mover: an item with none still gets the project's ({_w})", _who(_mod) == "team-back" and set(asked) == {"projects/alpha"}, (_who(_mod), asked))
+W.FALLBACK_MOVER = installed
+
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": model scenario,{len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
