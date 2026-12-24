@@ -1187,7 +1187,7 @@ MUTANTS = (
     ("the handle shows on a phone", "@media(max-width:799.98px){#brief-resize{display:none}", "@media(max-width:799.98px){", sc_resize_phone, "at 390 px the handle is hidden, not just inert"),
     ("no form is locked during a send", "function lock(f,v){", "function lock(f,v){return;", sc_double, "…the item opened again has its Send shut and busy, and its label unchanged"),
     ("the rows are not locked during a send", "all('li.irow.hrow').forEach(function(li){var r=rowForm(li),k=keyOf(li);if(r&&k)l.push([k,r])});", "", sc_double, "a send under way from the panel shuts the row's Send"),
-    ("the installed app takes a title link itself", "if(window.ssBrief&&ssBrief.takes(a))return;", "", sc_standalone, "in the installed app a title opens the panel, in the same page"),
+    ("the panel hears a title only after the page's own listeners", "open(k,cur?'step':'click')},true);", "open(k,cur?'step':'click')});", sc_standalone, "in the installed app a title opens the panel, in the same page"),
     ("a failed read leaves for the item's page", "function failed(me){", "function failed(me){location.assign(page(me.k));return;", sc_failed_load, "a brief that cannot be read stays on the list and says so"),
     ("drafts are not stored", "if(stored)try{if(Object.keys(D).length)", "if(0)try{if(Object.keys(D).length)", sc_drafts, "a reload brings the draft back to the panel"),
     ("a dropped pick is not named", "){d.x=d.l||d.c;d.c=''}save()}", "){d.c=''}save()}", sc_lost_pick, "a pick dropped because the question changed is named under Send"),
