@@ -368,9 +368,12 @@ decided the Done chip's words (and every other word of the rows) for the other: 
   1  the same viewer read in English and then in Korean, inside the cache time: each gets its own language's words, and a second read in each is the kept copy (drawn once per language)
   2  the other order (Korean first) gives the same
   3  a viewer's copy and another viewer's copy stay apart, and `clear()` drops every language's copy
-  4  a read that arrives while the same rows are being drawn waits for that draw; one that arrives after `clear()` draws anew, and a failed draw is not shared
+  4  a read that arrives while the same rows are being drawn waits for that draw; one that arrives after `clear()` gets a newer draw, and a failed draw fails the reads that waited for it
   5  a write with no answer in it (the publish a write calls, an item file written by the store or the GitHub sync) ends the kept copy and the joining of a draw under way
-  6  readers of a draw slower than a second take it; after WAIT_SECONDS one reader replaces a stuck draw, the others take the new one, and later readers do not wait on the stuck one
+  6  readers of a draw slower than a second take it; after HUNG_SECONDS one reader replaces a stuck draw, the others take the new one, and later readers do not wait on the stuck one
+  7  writes and reads that keep landing during a draw share one queued draw: never two draws at once, and every one of them gets rows drawn after its write
+  8  a draw that always raises: the waiting reads share its failure, one draw in all
+  9  a stuck draw with a draw queued behind it: the queued one takes its place
 
     tests/run-suite home_rows      -> exit 0 / 1"""
     import json, os, re, sys, pathlib
@@ -449,7 +452,7 @@ decided the Done chip's words (and every other word of the rows) for the other: 
         return {"v": _rows.VERSION, "n": n}
     _rows._draw = held_draw
 
-    def overlapping(between=lambda: None, joins=True):
+    def overlapping(between=lambda: None):
         """A read, then a second one begun while the first is still drawing: what each got."""
         _rows.clear(); drawn.clear(); go.clear()
         while began.acquire(blocking=False):
@@ -464,21 +467,19 @@ decided the Done chip's words (and every other word of the rows) for the other: 
         first.start(); began.acquire(timeout=10)
         between()
         second.start()
-        if joins:
-            second.join(0.3)
-        else:
-            began.acquire(timeout=10)
+        second.join(0.3)
         go.set(); first.join(10); second.join(10)
         return got
 
     a, b = overlapping()
     check("4 a second read during a draw waits for it: one draw, both get its rows", len(drawn) == 1 and a is not None and b is a, (drawn, a, b))
-    a, b = overlapping(between=_rows.clear, joins=False)
+    a, b = overlapping(between=_rows.clear)
     check("4 a read begun after clear() does not take the older draw", len(drawn) == 2 and (a["n"], b["n"]) == (1, 2), (drawn, a, b))
     check("4 and the newer draw is the copy kept", read("", "en") is b and len(drawn) == 2, drawn)
     fail_first.append(True)
     a, b = overlapping()
-    check("4 a failed draw raises for its own reader only: the waiting one draws again", a == "draw failed" and b == {"v": _rows.VERSION, "n": 2}, (drawn, a, b))
+    check("4 a failed draw fails the read that waited for it too, without a second draw", a == b == "draw failed" and len(drawn) == 1, (drawn, a, b))
+    check("4 and the next read draws again", read("", "en") == {"v": _rows.VERSION, "n": 2}, drawn)
     fail_first.clear()
 
     import threading as _th, types
@@ -489,7 +490,7 @@ decided the Done chip's words (and every other word of the rows) for the other: 
     for what, write in (("the publish a write calls", _pub._publish),
                         ("an item file the store writes", lambda: _store._write_item(T / "w.json", {})),
                         ("an item file the GitHub sync writes", lambda: _gh._write_item(T / "w.json", {}))):
-        a, b = overlapping(between=write, joins=False)
+        a, b = overlapping(between=write)
         check(f"5 {what}: a read after it does not take the older draw", len(drawn) == 2 and (a["n"], b["n"]) == (1, 2), (drawn, a, b))
         write()
         read("", "en")
@@ -515,15 +516,69 @@ decided the Done chip's words (and every other word of the rows) for the other: 
         t.join(10)
     check("6 readers of a slow draw all take it: one draw", len(drawn) == 1 and len(got) == 8 and all(g is got[0] for g in got), (len(drawn), got[:2]))
 
-    wait, _rows.WAIT_SECONDS = _rows.WAIT_SECONDS, 0.2
+    wait, _rows.HUNG_SECONDS = _rows.HUNG_SECONDS, 0.2
     stuck, ts, got = many(0)
     for t in ts:
         t.join(5)
-    check("6 readers of a stuck draw: one of them replaces it after WAIT_SECONDS, the others take that one", stuck.is_alive() and len(drawn) == 2 and got == [{"v": _rows.VERSION, "n": 2}] * 8, (len(drawn), got[:2]))
+    check("6 readers of a stuck draw: one of them replaces it after HUNG_SECONDS, the others take that one", stuck.is_alive() and len(drawn) == 2 and got == [{"v": _rows.VERSION, "n": 2}] * 8, (len(drawn), got[:2]))
     third = read("", "en")
     check("6 and the next reader does not wait on the stuck one", stuck.is_alive() and third["n"] == 2 and len(drawn) == 2, (drawn, third))
     go.set(); stuck.join(10)
-    _rows.WAIT_SECONDS = wait
+    _rows.HUNG_SECONDS = wait
+
+    def reader(got):
+        def run():
+            try:
+                got.append(read("", "en"))
+            except RuntimeError as e:
+                got.append(str(e))
+        t = _th.Thread(target=run, daemon=True); t.start()
+        return t
+
+    def fresh():
+        _rows.clear(); drawn.clear(); go.clear()
+        while began.acquire(blocking=False):
+            pass
+
+    # 7 writes keep landing while a draw is under way
+    first_only.clear()      # every draw is held until `go`
+    fresh(); got = []
+    ts = [reader(got)]; began.acquire(timeout=10)
+    for _ in range(8):
+        _rows.clear()
+        ts.append(reader(got)); ts[-1].join(0.05)
+    check("7 one draw under way however many writes and reads land during it", len(drawn) == 1, len(drawn))
+    go.set()
+    for t in ts:
+        t.join(10)
+    check("7 the reads after a write share the one queued draw", len(drawn) == 2 and sorted(g["n"] for g in got) == [1] + [2] * 8, (len(drawn), got))
+
+    # 8 a draw that raises
+    def raising_draw(viewer, page=1, closed_rows=True):
+        drawn.append(viewer); began.release(); go.wait(10)
+        raise RuntimeError("draw failed")
+    _rows._draw = raising_draw
+    fresh(); got = []
+    ts = [reader(got)]; began.acquire(timeout=10)
+    ts += [reader(got) for _ in range(8)]
+    ts[-1].join(0.3)
+    go.set()
+    for t in ts:
+        t.join(10)
+    check("8 a draw that raises: its waiting reads share the failure, none draws again", len(drawn) == 1 and got == ["draw failed"] * 9, (len(drawn), got))
+    _rows._draw = held_draw
+
+    # 9 a stuck draw with another queued behind it
+    first_only.append(True); _rows.HUNG_SECONDS = 1.0
+    fresh(); got = []
+    stuck = reader([]); began.acquire(timeout=10)
+    _rows.clear()
+    ts = [reader(got) for _ in range(4)]
+    for t in ts:
+        t.join(5)
+    check("9 the queued draw takes a stuck draw's place", stuck.is_alive() and len(drawn) == 2 and got == [{"v": _rows.VERSION, "n": 2}] * 4, (len(drawn), got))
+    go.set(); stuck.join(10)
+    _rows.HUNG_SECONDS = wait
 
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.exit(1 if fails else 0)

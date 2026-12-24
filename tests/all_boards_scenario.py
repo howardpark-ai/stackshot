@@ -1256,6 +1256,7 @@ try:
         frag = req("/", ADA, headers={**LIST, "X-Sala-Shell": "1"}).text
         own = re.findall(r"fetch\((?:SSI_url\(\)|SSI_loc\(\)\.|location\.).*?\)\s*\.then", frag)      # each fetch of the page's own address: the live update and the brief's row refresh
         check("the landing fragment's live update and row refresh both ask for the fragment", 'data-ss-fragment="1"' in frag and len(own) == 2 and all(f.startswith("fetch(SSI_url()") and "X-Sala-Shell" in f for f in own), own)
+        check("... and look the parts they swap up inside the fragment, not in the host's document", "var o=(q.charAt(0)==='#'?SSI_in():document).querySelector(q)" in frag, re.findall(r"var o=.{0,80}", frag))
         check("... and still ask past the kept reads once an answer was sent", all("X-Stackshot-Fresh" in f for f in own), own)
 
         # ============================================================ a member taken off a board while the cache holds it

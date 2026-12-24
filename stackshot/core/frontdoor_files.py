@@ -86,6 +86,21 @@ def read_secret(path: str, what: str = "secret_file", min_len: int = MIN_SECRET)
     return v
 
 
+def read_env_value(path: str, name: str, what: str) -> str:
+    """The value of `name` in the env file `path`, a private file like a secret file (`export ` and a pair of quotes come off; the last line of a name counts). `what` names the key in a message.
+    FileError when the file cannot be used or holds no usable value; the message holds nothing from the file."""
+    value = ""
+    for line in _read_text(path, what).splitlines():
+        key, eq, rest = line.strip().removeprefix("export ").partition("=")
+        if eq and key.strip() == name:
+            value = rest.strip()
+            if len(value) > 1 and value[0] == value[-1] and value[0] in "\"'":
+                value = value[1:-1]
+    if not value or not value.isprintable() or any(c.isspace() for c in value):
+        raise FileError(f"{what} {os.path.expanduser(path)} holds no usable {name}")
+    return value
+
+
 @dataclass(frozen=True)
 class Member:
     """One member of the members file: the backends the member is on, the other names a line of a board's `next` may open with, and the sign-in addresses that are this member."""

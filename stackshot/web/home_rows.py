@@ -19,7 +19,7 @@ import logging
 import re
 import threading
 import time
-from concurrent.futures import Future
+from concurrent.futures import Future, wait
 from typing import Any, NamedTuple
 
 from stackshot.core import board_names as _bn
@@ -184,8 +184,38 @@ def _start_ok(t: Start) -> bool:
 _lock = threading.Lock()
 _gen = 0      # moved by clear(): a draw begun before it is not kept
 _kept: dict[tuple[str, str, int, bool], tuple[float, tuple[int, int], dict[str, Any]]] = {}      # (language, viewer, page, closed_rows) -> (when, (_gen, store writes) before the draw, rows)
-_drawing: dict[tuple[str, str, int, bool], tuple[tuple[int, int], Future]] = {}      # the same key -> ((_gen, store writes) when it began, the draw under way): a second reader waits for it, two draws at once would each take twice as long
-WAIT_SECONDS = 5.0      # how long a draw is waited for before one waiting reader replaces it: well above a slow draw (about 3 s on the live server), or every reader of a slow draw starts another
+class _Draw:
+    """One draw of a key's rows: the one under way, or the one queued behind it."""
+    def __init__(self) -> None:
+        self.seen: tuple[int, int] | None = None      # (_gen, store writes) when it began; None until it does, so any reader may still join it
+        self.since = 0.0                              # when it took the running place
+        self.go = threading.Event()                   # set when it takes that place
+        self.done: Future = Future()
+
+
+_draws: dict[tuple[str, str, int, bool], list[_Draw]] = {}      # the same key -> the draw under way and at most one queued behind it, which takes every reader the first began too early for
+HUNG_SECONDS = 30.0      # a draw under way this long is given up and the queued one takes its place: far above a slow draw (about 3 s on the live server)
+
+
+def _start(d: _Draw) -> None:
+    d.since = time.monotonic()
+    d.go.set()
+
+
+def _leave(q: list[_Draw]) -> None:
+    """The draw under way gives up its place to the queued one. Called with _lock held."""
+    del q[0]
+    if q:
+        _start(q[0])
+
+
+def _left(key: tuple[str, str, int, bool]) -> float:
+    """The seconds until the key's draw under way counts as hung; one already there is given up now. Called without _lock."""
+    with _lock:
+        q = _draws.get(key)
+        if q and time.monotonic() - q[0].since >= HUNG_SECONDS:
+            _leave(q)
+        return max(0.0, q[0].since + HUNG_SECONDS - time.monotonic()) if q else 0.0
 
 
 _made: contextvars.ContextVar[list | None] = contextvars.ContextVar("stackshot_home_board", default=None)      # the request's place for the Board its rows were drawn from
@@ -246,7 +276,7 @@ def _lists(viewer: str, page: int, closed_rows: bool) -> dict[str, Any]:
 
 
 def read(viewer: str, page: int = 1, closed_rows: bool = True) -> dict[str, Any]:
-    """The rows for `viewer` ("" for the shared page), in the request's language, from the copy kept for CACHE_SECONDS or drawn now. `page` is the page of the Last 14 days rows (CLOSED_ROWS to a page). The copy is kept per language: the rows hold the words of the draw (the Done chip's), and the board's own page and the front door's read ask in different languages. `closed_rows` False leaves the rows of the Closed page (lists `closed` and `landed`) undrawn and empty, for a page that shows only the four home lists; the counts are the same. A read that arrives while the same rows are being drawn waits for that draw; after WAIT_SECONDS one of the waiting reads replaces it and the others wait for the new one. Neither a kept copy nor a draw under way is taken once clear() was called or this process wrote an item file after it began."""
+    """The rows for `viewer` ("" for the shared page), in the request's language, from the copy kept for CACHE_SECONDS or drawn now. `page` is the page of the Last 14 days rows (CLOSED_ROWS to a page). The copy is kept per language: the rows hold the words of the draw (the Done chip's), and the board's own page and the front door's read ask in different languages. `closed_rows` False leaves the rows of the Closed page (lists `closed` and `landed`) undrawn and empty, for a page that shows only the four home lists; the counts are the same. Each key has at most one draw under way and one queued behind it. A read that arrives during a draw waits for it; one that a write or clear() has made too late for it waits for the queued draw, with every other such read. A draw that raises raises in every read that waited for it: none draws again. Neither a kept copy nor a draw is taken that began before clear() was called or this process wrote an item file, where that happened before the read."""
     from stackshot.core import store as _store
     from stackshot.web import i18n as _i18n
     key = (_i18n.current(), viewer, page, closed_rows)
@@ -256,34 +286,52 @@ def read(viewer: str, page: int = 1, closed_rows: bool = True) -> dict[str, Any]
             have = _kept.get(key)
             if have and have[1] == seen and time.monotonic() - have[0] < CACHE_SECONDS:
                 return have[2]
-            under = _drawing.get(key)
-            if under is None or under[0] != seen:
-                mine = Future()
-                _drawing[key] = (seen, mine)
+            q = _draws.setdefault(key, [])
+            d = q[0] if q and q[0].seen in (None, seen) else q[1] if len(q) > 1 else None
+            mine = d is None
+            if mine:
+                d = _Draw()
+                q.append(d)
+                if len(q) == 1:
+                    _start(d)
+        if mine:
+            while not d.go.wait(_left(key)):
+                pass
+            break
+        while not d.done.done():
+            wait([d.done], timeout=_left(key))
+            if d not in _draws.get(key, ()):      # given up as hung, or over
                 break
-        try:
-            got = under[1].result(timeout=WAIT_SECONDS)
-        except TimeoutError:
-            with _lock:
-                if _drawing.get(key) is under:      # a stuck draw: the first waiter back here replaces it, the others wait on that one
-                    del _drawing[key]
-            continue
-        return got if got is not None else _draw(viewer, page, closed_rows)
-    got = None
+        if d.done.done():
+            return d.done.result()
+    with _lock:
+        d.seen = seen = (_gen, _store.writes())
     try:
         got = _draw(viewer, page, closed_rows)
-    finally:
-        with _lock:
-            if _drawing.get(key, (None, None))[1] is mine:
-                del _drawing[key]
-        mine.set_result(got)      # None when the draw raised: each waiter then draws for itself
+    except BaseException as e:
+        _end(key, d)
+        d.done.set_exception(e)
+        raise
+    _end(key, d, seen, got)
+    d.done.set_result(got)
+    return got
+
+
+def _end(key: tuple[str, str, int, bool], d: _Draw, seen: tuple[int, int] | None = None, got: dict[str, Any] | None = None) -> None:
+    """A draw is over: its place goes to the queued one, and its rows are kept unless it failed, was given up, or something was written since it began."""
+    from stackshot.core import store as _store
     with _lock:
-        if seen != (_gen, _store.writes()):
-            return got
+        q = _draws.get(key)
+        if not q or q[0] is not d:
+            return
+        _leave(q)
+        if not q:
+            del _draws[key]
+        if got is None or seen != (_gen, _store.writes()):
+            return
         _kept[key] = (time.monotonic(), seen, got)
         while len(_kept) > CACHE_MAX:
             _kept.pop(min(_kept, key=lambda k: _kept[k][0]))
-    return got
 
 
 def clear() -> None:
@@ -291,7 +339,6 @@ def clear() -> None:
     with _lock:
         _gen += 1
         _kept.clear()
-        _drawing.clear()
 
 
 def _whole(d: Any) -> list[tuple[str, list]] | None:

@@ -57,6 +57,7 @@ from stackshot.service import writes as _writes
 from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.waits import event_waits as _ew
 from stackshot.waits import held as _held
+from stackshot.waits import parked_step as _parked_step
 from stackshot.waits import watchers as _watch
 
 _NO_CALL = ("No decision is taken. Answer the question on the item (rewrite its description, saying it answers the question), then put the decision back (needs=decision with its ask): "
@@ -470,6 +471,8 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
             parked = rec["parked"] = _pane_recovery._idle_park_at(str(picked["wake"]), text)
         prior = meta.get("answers") if isinstance(meta.get("answers"), list) else []
         meta["answers"] = [*prior, rec]
+        if stepped or (kind == "decision" and not asks):
+            _parked_step.forget(meta)      # a newer answer of his replaces what an earlier note left to hand back
         if stepped:                     # the step is done: the state and its step go, and the item moves to its then-mover with his words (the answer) on it, recorded as his
             rec["step"] = _states.clean(meta.get("step"))
             _pm = dict(meta); _watch.end_wait(_pm)      # who takes it is read with any leftover wait already ended (a stored wait would make the item read as waiting, with no then)
@@ -500,6 +503,8 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
                     if said["done"]:        # "ran it": his step is ticked as a Done ticks it (every open line of his), the then-mover is told
                         _handover._check_his_step(meta, rec["step"], now, by=who, member=member)
                         rec["applied"] = f"The server read the note as done and ticked {'their' if sender else 'his'} step: carry on as after a Done."
+                if not said["done"]:      # not finished: it comes back to him when a park on these words ends (waits/parked_step.py)
+                    _parked_step.keep(meta, meta.get("step"), meta.get("step_lines"), sender or _model.item_person(meta).name, bool(until))
             if not until:
                 _hs.route_answered(meta)      # a script's route does not ask him again on an item he answered
             _holders._state_end(meta, "your-step")
@@ -518,6 +523,8 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
         if kind == "decision" and not stepped:          # his call is in, or he asked about it first: off his queue at once; the sessions named in needs stay named
             mover_in, then_in = _model.norm_who(meta.get("mover")), _model.norm_who(meta.get("then"))      # as stored before the call: read now, for the hand-over below
             beside = meta.get("state") == "your-step" and bool(_states.clean(meta.get("step")))      # the ask stands beside a your-step: his answer to it is not his word that the step is done
+            if beside and parked:      # "Park until" on the ask parks the step beside it too: it comes back when the wait ends
+                _parked_step.keep(meta, meta.get("step"), meta.get("step_lines"), sender or _model.item_person(meta).name, True)
             if not asks:
                 _hs.tick(meta, str(meta.get("owner") or ""), who, now, _hs.answer_words(choice, text), make=(_hs.decide_of(meta.get("ask")) or _holders._OWNER_STEP_NONE) if beside else _holders._owner_want(meta), writer=NAME, apart=beside)      # N4: his answer ticks his step, shown on it (`→ the option`); an item that asked before the server made his steps gets the step now, done
             elif not beside:      # a question ticks nothing: the server's open step goes with the decision need, and putting the decision back makes it anew (beside a your-step, the step that stands is that one: left)

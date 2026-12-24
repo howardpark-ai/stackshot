@@ -466,8 +466,15 @@ with group("a wait that ends"):
     item(46, "a dated wait, its picker under the old key", D, wait_kind="time", until=past, mover="member-b", next="alpha-build: then this")
     m = fire(46, "time")
     check("…on a dated wait too", m.get("mover") == "member-b" and m["woke"]["to"] == "member-b", m)
+    step48 = "Run `fleet check box-a --now` and say done"
+    item(48, "a step b postponed", D, wait_kind="time", until=past, mover="alpha-build", noted_step={"step": step48, "step_lines": None, "who": "member-b", "armed": True, "line": False})
+    out48 = {}
+    watching.watch_fire("a48", "time", time.time(), out48)
+    m = json.loads((T / "store/a/48.json").read_text(encoding="utf-8"))["metadata"]
+    check("a step the second member postponed is that member's again, and no session is messaged under their name",
+          m.get("state") == "your-step" and m.get("mover") == "member-b" and m["woke"]["to"] == "member-b" and out48 == {}, (m, list(out48)))
     _cfg.CFG["members"] = ONE
-    item(44, "one member's outside wait ends", D, needs=["external"], wait_kind="relay", wait_event="the answer", ask_by=past, mover="member-a", next="alpha-build: check it")
+    item(44,"one member's outside wait ends", D, needs=["external"], wait_kind="relay", wait_event="the answer", ask_by=past, mover="member-a", next="alpha-build: check it")
     m = fire(44, "relay")
     check("one member: no mover is stored, the item is the member's as before", "mover" not in m and m["needs"] == ["decision"] and m["woke"]["to"] == "member-a", m)
     _cfg.CFG["members"] = TWO

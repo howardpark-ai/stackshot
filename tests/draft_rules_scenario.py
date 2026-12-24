@@ -605,7 +605,7 @@ get says it is retired, and the update that retired it says so in its reply.
     upd(32, step=POST, draft=TEXT)
     r = answer_svc._answer("a32", "", "I will do it tomorrow", "note")
     check("6 a note that names a later time holds the item and keeps the text", r == "stepreply" and mt(32).get("until"), (r, mt(32)))
-    gone("6 …not offered while the server's step is off the checklist", 32)
+    offered("6 …still offered while his parked step stays open on the checklist (waits/parked_step.py)", 32)
     upd(32, step=POST)
     offered("6 …and the same step asked again shows it", 32)
     item(33, next=nx(AG, B))

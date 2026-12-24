@@ -1,6 +1,6 @@
 """middleware.py: the tool middleware of the server, in the order app.build adds them: the tool-set fingerprint (`_Fingerprint`), the board links (`_LinkIds`, with `_link_ids` and `_unlink_ids`: every item id in a tool's text reply is a link to its page, a write's text arguments are unlinked first), the refusal log (`_RefusalLog`: one stderr line for every ToolError a tool call ends in, the call count
 and the one reply line for a correction the server made itself), the gate that answers lists, reads, calls and the instructions text to members only (`_MembersOnly`), the read-only refusal of a warm standby copy (`_ReadOnly`, with `_RO_WRITE_TOOLS` and `_ro_tool_changes`), and the refusal of the
-retired item-state inputs (`_RetiredInputs`), and the shadow check of the board-boundary write rule (`_AgentKeys`, service/agent_keys.py).
+retired item-state inputs (`_RetiredInputs`), and the shadow check of the board-boundary write rule (`_AgentKeys`, service/agent_keys.py), and the refusal of an outside source a member of a shared board may not name (`_MemberSources`, service/member_sources.py).
 
 web/app.py makes the FastMCP instance and adds these to it; the order of the `mcp.add_middleware(...)` calls is there."""
 from __future__ import annotations
@@ -19,14 +19,17 @@ from mcp.shared.exceptions import MCPError
 from stackshot.core import call_log as _calls
 from stackshot.core import frontdoor_identity as _ident
 from stackshot.core import instance as _inst
+from stackshot.core import members as _members
 from stackshot.core import readonly as _ro
 from stackshot.core import retired_inputs as _retired
 from stackshot.model import model as _model
 from stackshot.github import ghsync as _gh
 from stackshot.service import agent_keys as _agent_keys
+from stackshot.service import member_sources as _member_sources
 from stackshot.model.ids import _item_url, item_head, _norm_id
 from stackshot.service.store import _path
 from stackshot.web.auth import oauth as _oauth
+from stackshot.service import tool_access as _tool_access
 
 REFUSAL_LOG_MAX = 300      # characters of a refusal's reason kept in the log line
 
@@ -271,26 +274,60 @@ class _RetiredInputs(_MW):
         return await call_next(context)
 
 
+def _member_label() -> str:
+    """The label a signed-in member who does not run the board writes under (`members.write_label`); "" for every other caller: an admin (`members.admins`), an agent signed in by its key, a board with sign-in off."""
+    try:
+        who = _oauth._who()
+    except ToolError:
+        return ""      # a caller `_who` refuses gets no further than `_MembersOnly`, which runs outside this and has refused the call
+    if not who or who.startswith(_oauth.AGENT_LABEL):
+        return ""
+    p = _members.person_of_email(who) or _members.person_of(who)      # a front door signs a member who has no address by name
+    return "" if p is None or p in _members.admins() else _members.write_label(p)
+
+
 class _AgentKeys(_MW):
     """The one call of the shadow check (service/agent_keys.py `check`): `[agent_keys] mode` off does nothing, observe logs a write the board-boundary rule would refuse for the sender the call claims, enforce refuses it. An agent signed in by
     its key (`oauth._agent`) is the one `VERIFIED` holds and the writer of its call (`sign`: an argument that names another writer refuses the call), and the rule refuses its write in observe as in enforce. It also
     reads the agent key header (`verify`): the agent it proves is held in `agent_keys.VERIFIED` for the call and a mismatch with the claimed sender is logged; `verify` refuses nothing, and `check` refuses for a key only past the days a dated key rule logs. After _ArgShape, so
-    the call's arguments are the ones the tool gets; inside _RefusalLog, which logs a refusal."""
+    the call's arguments are the ones the tool gets; inside _RefusalLog, which logs a refusal.
+    A write by a signed-in member who does not run the board goes on under that member's own label (`sign_member`), and the board-boundary and key rules have nothing to judge there. For every other caller a writer's name
+    only loses its line breaks and control characters (`one_line`)."""
     async def on_call_tool(self, context, call_next):  # type: ignore[override]
         msg = context.message
         name, args = str(getattr(msg, "name", "") or ""), getattr(msg, "arguments", None)
         agent = signed = ""
+        if _tool_access.is_write(name, args if isinstance(args, dict) else {}):
+            if label := _member_label():
+                msg.arguments = _agent_keys.sign_member(name, args, label)
+                return await call_next(context)
+            clean = _agent_keys.one_line(name, args)
+            if clean is not args:
+                args = msg.arguments = clean
+        written = args      # as the caller wrote them (on one line): `sign` puts the agent's name over a session id
         if _agent_keys.mode() != _agent_keys.OFF:
             signed = _oauth._agent()      # an agent that signed in by its key (the bearer, or the identity the front door signed): that key is the proof, and what it writes is written as that agent
             if signed:
                 args = msg.arguments = _agent_keys.sign(name, args, signed)
             agent = signed or _agent_keys.verify(name, args, get_http_headers(include={_agent_keys.HEADER}))
         _agent_keys.check(name, args, signed=signed, proven=agent)
+        _agent_keys.log_bridged(name, written, signed=signed, proven=agent)
         token = _agent_keys.VERIFIED.set(agent)
         try:
             return await call_next(context)
         finally:
             _agent_keys.VERIFIED.reset(token)
+
+
+class _MemberSources(_MW):
+    """A write by a member who is no admin of a shared board, or by an agent listed as theirs, that names a repository, a page or a cloud session the board does not have is refused before the tool runs
+    (service/member_sources.py): the server reads those with its own sign-ins. After _AgentKeys, so the arguments are the ones the tool gets."""
+    async def on_call_tool(self, context, call_next):  # type: ignore[override]
+        msg = context.message
+        name, args = str(getattr(msg, "name", "") or ""), getattr(msg, "arguments", None)
+        if (_ro_tool_changes(name, args) or name == "canvas") and (why := _member_sources.refusal(name, args, _oauth._who())):
+            raise ToolError(why)
+        return await call_next(context)
 
 
 _NEAR_ARG = {"id": "item_id", "title": "subject", "canvas_id": "number", "step": "next"}      # a name writers send for a parameter that has another name; offered only when the tool takes the right one and not the name sent (update takes step, so it is no near miss there)

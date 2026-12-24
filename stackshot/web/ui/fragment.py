@@ -103,13 +103,16 @@ def vary(resp) -> None:
 # closures are the new ones (they read the DOM now in place, not the one a swap replaced). A part is run as a script element appended to <head> and removed, so no eval is needed.
 # Helpers the page's scripts call in a fragment (see SHELL_SAFE): SSI_url() is the address the fragment was drawn for (the wrapper's data-url, which a shell may set to the address it fetched the fragment from;
 # else the document's own), SSI_loc() the same as a URL, and SSI_nav(href, replace) asks the shell to go somewhere: it fires a cancelable `ssi:navigate` event on the document ({href, replace}; an empty href
-# means "fetch this fragment again, in place") and returns true when a listener took it (preventDefault). A page script never moves the shell's own page, but for a
+# means "fetch this fragment again, in place") and returns true when a listener took it (preventDefault). SSI_in() is where a part looks an id up (the fragment's wrapper, never the whole document: a shell has
+# elements of its own, which may carry the same ids) and SSI_id(id) is its getElementById. A page script never moves the shell's own page, but for a
 # canvas's link to the Drive opener (web/canvas_bar.py): the opener refuses to be framed and the shell would draw it in a frame.
 # BOOT_VERSION: a change to BOOT bumps it. A boot whose version is already the current one returns early (defined once per shell page); an older one is replaced, after its init is run on an empty fragment so
 # that every listener and timer it bound is removed first (the new init then binds each once).
-BOOT = r"""(function(){var o=window.SSI_init;if(o&&o.v>=2)return;if(o)try{o(document.createDocumentFragment())}catch(e){}var U=[];
+BOOT = r"""(function(){var o=window.SSI_init;if(o&&o.v>=3)return;if(o)try{o(document.createDocumentFragment())}catch(e){}var U=[];
 window.SSI_url=function(){var f=document.querySelector('[data-ss-fragment]'),u=f&&f.getAttribute('data-url');return u||location.pathname+location.search};
 window.SSI_loc=function(){return new URL(window.SSI_url(),location.href)};
+window.SSI_in=function(){return document.querySelector('[data-ss-fragment]')||document.createDocumentFragment()};
+window.SSI_id=function(i){return i?window.SSI_in().querySelector('#'+CSS.escape(i)):null};
 window.SSI_nav=function(h,r){var e=new CustomEvent('ssi:navigate',{cancelable:true,detail:{href:h,replace:!!r}});document.dispatchEvent(e);return e.defaultPrevented};
 function undo(){var u=U;U=[];u.forEach(function(f){try{f()}catch(e){}})}
 function init(root){root=root||document;undo();
@@ -120,7 +123,7 @@ window.setTimeout=function(){var i=st.apply(window,arguments);U.push(function(){
 try{var ps=root.querySelectorAll('script[data-ss-part]');
 for(var k=0;k<ps.length;k++){var s=document.createElement('script');s.text=ps[k].textContent;document.head.appendChild(s);document.head.removeChild(s)}}
 finally{P.addEventListener=add;window.setInterval=si;window.setTimeout=st}}
-init.v=2;window.SSI_init=init})();"""
+init.v=3;window.SSI_init=init})();"""
 
 _MAIN = re.compile(r"<main\b.*?</main>", re.S)
 _HEAD = re.compile(r"<head>.*?</head>", re.S)
@@ -155,6 +158,9 @@ SHELL_SAFE: tuple[tuple[str, str], ...] = (
     ("fetch(location.pathname+location.search,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'text/html','X-Stackshot-Fresh':'1'}})", "fetch(SSI_url(),{cache:'no-store',credentials:'same-origin',headers:{'Accept':'text/html','X-Stackshot-Fresh':'1','X-Sala-Shell':'1'}})"),
     # the blocks of the summary panel (machines, runners, audit and projects panels) are the shell's, not in the fragment: a block that is in neither copy is not one to swap (else every update read it as a changed page frame)
     ("var P=K.map(function(k){var o=document.getElementById(k)", "var P=K.filter(function(k){return document.getElementById(k)||D.getElementById(k)}).map(function(k){var o=document.getElementById(k)"),
+    # id lookups made through a variable (the brief's `$` helper, the landing update's list of parts): the fragment's own, as the literal ones are (_BY_ID, _BY_HASH)
+    ("function $(s,r){return (r||document).querySelector(s)}", "function $(s,r){return (r||(s.charAt(0)==='#'?SSI_in():document)).querySelector(s)}"),
+    ("var o=document.querySelector(q),n=D.querySelector(q)", "var o=(q.charAt(0)==='#'?SSI_in():document).querySelector(q),n=D.querySelector(q)"),
     # a late answer for a fragment the shell already replaced swaps nothing
     ("function apply(t){var D=new DOMParser()", "function apply(t){if(!B.isConnected)return 'busy';var D=new DOMParser()"),
     # a sent answer opens the item (or the page with the sent notice) through the shell; with no one to take it the form is simply given back
@@ -182,6 +188,8 @@ SHELL_SAFE: tuple[tuple[str, str], ...] = (
 INLINE_SAFE: tuple[tuple[str, str], ...] = (      # the one inline handler (the item page's translation switch, item_words.py): it set its cookie, the shell fetches the page again
     (";location.reload()\"", ";SSI_nav('',1)\""),
 )
+_BY_ID = re.compile(r"(?<![\w.$])document\.getElementById\(")      # an id looked up in the whole document: in the fragment, in its wrapper
+_BY_HASH = re.compile(r"""(?<![\w.$])document\.(?=querySelector(?:All)?\(['"][^'"]*#)""")      # the same, written as a selector
 _READ = re.compile(r"(?<![\w.$])location\.(pathname|search|hash|href)\b(?!\s*=[^=])")      # the page's own address, read: the one the fragment was drawn for, not the shell's
 
 
@@ -191,9 +199,11 @@ def bare_top(markup: str) -> str:
 
 
 def shell_safe(s: str) -> str:
-    """The text of a page script with each SHELL_SAFE text replaced and every read of the page's own address (`location.pathname`, `.search`, `.hash`, `.href`) taken from `SSI_loc()`."""
+    """The text of a page script with each SHELL_SAFE text replaced, every id lookup on the document made inside the fragment (`SSI_id`, `SSI_in()`) and every read of the page's own address
+    (`location.pathname`, `.search`, `.hash`, `.href`) taken from `SSI_loc()`."""
     for old, new in SHELL_SAFE:
         s = s.replace(old, new)
+    s = _BY_HASH.sub("SSI_in().", _BY_ID.sub("SSI_id(", s))
     return _READ.sub(lambda m: "SSI_loc()." + m.group(1), s)
 
 
