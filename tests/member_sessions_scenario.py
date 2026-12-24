@@ -8,7 +8,7 @@ Sessions of the fixture: `home-sparrow-*` are agents of the board's project; `ow
 Tools are called through the server, with the signed-in identity stood in for.
 
     tests/run-suite member_sessions        -> exit 0 / 1"""
-import asyncio, datetime, io, json, logging, os, pathlib, re, subprocess, sys, threading
+import asyncio, datetime, io, json, logging, os, pathlib, re, shutil, subprocess, sys, threading
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _stored_roles
 
@@ -508,6 +508,73 @@ for machine, name, claim in (("patbox", PRIVATE, uid(950)), ("plainbox", OTHER, 
     got = [i for d in post(machine, "drain", uuid=claim, name=name)[1]["deliveries"] for i in d["ids"]]
     check(f"{machine}: a drain takes the lines of the name it reports, as before", line in got, got)
     _inbox.ack([line])
+
+# ---------------------------------------------------------------- an id another machine claimed stays its own, its claim lapsed or not
+from stackshot.fleet import clients as _records
+LAPSED = "owner-lapsed-pane"      # a session of another box with no puller behind it: its claim on the id is lapsed at once
+
+
+def taken(claim, take):
+    """Queue one line for the id `claim`, run `take` → (the ids it was handed, whether the line still waits). The line is removed after."""
+    line = _inbox.put(claim, FOR_THEM, "hub")
+    got = [i for d in take() for i in d["ids"]]
+    waits = bool(_inbox.peek([line]))
+    _inbox.ack([line])
+    return got, waits
+
+
+def holder(claim):
+    return _records.load()["sessions"].get(claim, {}).get("machine")
+
+
+n = 960
+for label, name in (("no name", ""), ("a name of its own", "sam-taken-over")):
+    for path in ("drain", "register then drain", "poll"):
+        claim, n = uid(n), n + 1
+        post("plainbox", "register", uuid=claim, name=LAPSED)
+        was = holder(claim)
+        if path == "poll":
+            take = lambda: polled("sambox", [{"uuid": claim, "name": name}])
+        else:
+            if path == "register then drain":
+                post("sambox", "register", uuid=claim, name=name)
+            take = lambda: post("sambox", "drain", uuid=claim, name=name)[1].get("deliveries", [])
+        got, waits = taken(claim, take)
+        check(f"member's machine: {path} with another box's id and {label} takes nothing", not got and waits, got)
+        check(f"member's machine: {path} with that id and {label} leaves the record with its machine", was and holder(claim) == was, (was, holder(claim)))
+        got, _ = taken(claim, lambda: post("plainbox", "drain", uuid=claim)[1].get("deliveries", []))
+        check(f"plainbox: its session still takes its lines after that {path}", len(got) == 1, got)
+
+# ---------------------------------------------------------------- a session file that cannot be read: a held caller gets nothing, the owner's side as before
+
+
+def while_unreadable(what):
+    """The checks made while `what` cannot be read."""
+    pushed.clear()
+    ok, text, sent = direct("machine:sambox", BUILDER, sender="sam-laptop")
+    check(f"{what} unread: a member's machine does not send as a session it reports", not ok and not sent, (text, sent))
+    got, waits = taken(MINE, lambda: post("sambox", "drain", uuid=MINE, name="sam-laptop")[1].get("deliveries", []))
+    check(f"{what} unread: a member's machine takes nothing", not got and waits, got)
+    got, waits = taken(MINE, lambda: polled("sambox", [{"uuid": MINE, "name": "sam-laptop"}]))
+    check(f"{what} unread: a member's machine takes nothing by poll", not got and waits, got)
+    got, _ = taken(uid(951), lambda: post("plainbox", "drain", uuid=uid(951), name=OTHER)[1].get("deliveries", []))
+    check(f"{what} unread: a token with no member takes its lines as before", len(got) == 1, got)
+
+
+(T / "fleet/z").mkdir()
+(T / "fleet/z/machine.json").write_text(json.dumps({"letter": "z", "fleet": "torn-box"}))
+(T / "fleet/z/sessions.json").write_text("{torn")
+sr.reset()
+while_unreadable("a heartbeat file")
+shutil.rmtree(T / "fleet/z")
+registry = (T / "sala/a/session-registry.json").read_text()
+(T / "sala/a/session-registry.json").write_text("{torn")
+sr._GOOD.clear(); sr.reset()      # past the window in which the last good read stands in
+while_unreadable("the session registry")
+(T / "sala/a/session-registry.json").write_text(registry)
+sr.reset()
+got, _ = taken(MINE, lambda: post("sambox", "drain", uuid=MINE, name="sam-laptop")[1].get("deliveries", []))
+check("with the files readable again the member's session takes its lines", len(got) == 1, got)
 
 # ---------------------------------------------------------------- one rule for who is held
 from stackshot.service import member_scope as _scope, member_sources as _msrc

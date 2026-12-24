@@ -3,7 +3,7 @@
 The fleet's session list, the transcripts on the server box and the push to a session are shared by every board of an instance. A caller who is no admin of the instance reaches
 through this board only the board's own sessions: the agents its roster places on it, written as a name, an alias, a transcript id or a permanent id. A message goes to
 no other (service/messaging.py), a quote is looked up in no other's transcript (service/gates.py), no other is listed (web/tools/sessions.py) and the board does not say
-it holds one (web/routes/door_owns.py). Such a caller also sends only under their own name (`may_send_as`), and an item they write names no other board's session (`foreign`, service/gates.py). A cloud session id (cse_) is in no roster, so it is never one of them.
+it holds one (web/routes/door_owns.py). What their machine reads from the server (`GET /client/<read>`, service/client_reads.py) carries this board's own sessions, agents and projects alone. Such a caller also sends only under their own name (`may_send_as`), and an item they write names no other board's session (`foreign`, service/gates.py). A cloud session id (cse_) is in no roster, so it is never one of them.
 What such a caller's machine token may write through the client API is judged in web/routes/client_api.py (`_held_refusal`), by the functions here.
 
 `restricted(who)` says whether `who` is held to this, and it is the one answer to that: service/member_sources.py asks it too. `who` is the signed-in identity as `oauth._who` answers it, or `machine:<name>`
@@ -153,20 +153,27 @@ def _anothers(name: str, sid: str, p: _members.Person | None) -> bool:
         return True
 
 
-def _theirs(sid: str, name: str, rows: dict[str, Any], p: _members.Person | None) -> bool:
-    """Whether the session a member's machine reports as (`sid`, `name`) is the member's to act as; `rows` = what that machine reports. A report is the box's own word, so it counts
-    for nothing when its id or name is another's: an id the registry holds that is no session of this board (one listed as the member's is taken by that list), a name `_anothers`
-    judges, or the name of a session this machine does not report."""
+def _anothers_id(sid: str, rows: dict[str, Any], p: _members.Person | None) -> bool:
+    """Whether the transcript id `sid`, reported by a member's machine whose records are `rows`, is someone else's: a session the registry holds that is none of this board's (one
+    listed as the member's is taken by that list), or an id this machine holds no record of while another does, its claim lapsed or not, or lists it in its heartbeat. While a
+    session file cannot be read, every id is: what would say whose it is may be in that file."""
+    index = _sr._sessions_index()
+    if index.unreadable or _sr.unreadable():
+        return True
     held = _sr.resolve(sid)
     if held and not own(sid) and not (p and any(_sr.resolve(a) == held for a in p.agents)):
+        return True
+    return sid not in rows and (sid in _clients.load()["sessions"] or sid in index)
+
+
+def _theirs(sid: str, name: str, rows: dict[str, Any], p: _members.Person | None) -> bool:
+    """Whether the session a member's machine reports as (`sid`, `name`) is the member's to act as; `rows` = the records of that machine. A report is the box's own word, so it counts
+    for nothing when its id is another's (`_anothers_id`), or when its name, the reported one or the one on record, is one `_anothers` judges or a session's that this machine
+    does not report."""
+    if _anothers_id(sid, rows, p):
         return False
-    return not name or _free_name(sid, name, rows, p)
-
-
-def _free_name(sid: str, name: str, rows: dict[str, Any], p: _members.Person | None) -> bool:
-    """Whether no other than the session `sid` of this machine (`rows` = what it reports) goes by `name`, and the name is not someone else's (`_anothers`)."""
-    elsewhere = {str(v.get("name") or "").casefold() for k, v in _sr._sessions_index().items() if k not in rows and k != sid}
-    return name.casefold() not in elsewhere and not _anothers(name, sid, p)
+    elsewhere = {str(v.get("name") or "").casefold() for k, v in _sr._sessions_index().items() if k not in rows}
+    return all(n.casefold() not in elsewhere and not _anothers(n, sid, p) for n in (name, str((rows.get(sid) or {}).get("name") or "")) if n)
 
 
 def _reported(machine: str, p: _members.Person | None) -> list[str]:
@@ -188,25 +195,31 @@ def may_take(who: str, sid: str, name: str) -> bool:
     return _theirs(sid, name, _clients.sessions_on(machine), _token_person(machine))
 
 
-def may_report(who: str, sid: str, name: str) -> bool:
-    """Whether the machine token `who` may have the server record a session as (`sid`, `name`). A held one records none under another's name, and takes another machine's session
-    over only when it is one of this board's own or listed as the member's, under the name it already has: a new name would move what is stored under the old one."""
+def may_claim(who: str, sid: str) -> bool:
+    """Whether the report of the session `sid` by the machine token `who` may be written down. A held one's is not when it would take the id from someone else (`_anothers_id`); an
+    id already on this machine's record moves nothing."""
     if not restricted(who):
         return True
     machine = who.removeprefix(MACHINE)
-    p, rows = _token_person(machine), _clients.sessions_on(machine)
+    sid = sid.strip().lower()
+    rows = _clients.sessions_on(machine)
+    return sid in rows or not _anothers_id(sid, rows, _token_person(machine))
 
-    def listed(ref: str) -> bool:
-        return p is not None and any(_same(ref, a) for a in p.agents)
 
-    others = {k: v for k, v in _clients.load()["sessions"].items() if k not in rows}      # what every other machine reported, running or not
-    there = None if sid in rows else dict.get(_sr._sessions_index(), sid) or others.get(sid)
-    if there is not None and not ((own(sid) or listed(sid)) and name in ("", str(there.get("name") or ""))):
+def may_report(who: str, sid: str, name: str) -> bool:
+    """Whether the server may record what the machine token `who` says of a session: its id (`may_claim`) and its name. A held one records none under another's name, one
+    that would move what is stored under it: a name another machine's record or heartbeat row has, or one `_anothers` judges. An agent listed as the member's keeps its name."""
+    if not may_claim(who, sid):
         return False
-    if not name or listed(name):
+    if not restricted(who) or not name:
         return True
-    taken = {str(v.get("name") or "").casefold() for k, v in others.items() if k != sid}
-    return name.casefold() not in taken and _free_name(sid, name, rows, p)
+    machine, sid = who.removeprefix(MACHINE), sid.strip().lower()
+    p, rows = _token_person(machine), _clients.sessions_on(machine)
+    if p is not None and any(_same(name, a) for a in p.agents):
+        return True
+    elsewhere = [*_clients.load()["sessions"].items(), *_sr._sessions_index().items()]
+    taken = {str(v.get("name") or "").casefold() for k, v in elsewhere if k not in rows and k != sid}
+    return name.casefold() not in taken and not _anothers(name, sid, p)
 
 
 def own_lines(who: str, lines: list[dict[str, Any]]) -> list[str]:
