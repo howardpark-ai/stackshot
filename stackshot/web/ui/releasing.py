@@ -53,7 +53,8 @@ def _run(argv: list[str]) -> str:
 def _unit_prs() -> set[int] | None:
     """The pull request numbers whose release unit is active or activating on this box; None when systemctl cannot be asked."""
     try:
-        out = _run(["systemctl", "--user", "list-units", "--plain", "--no-legend", "--no-pager", "--state=active,activating", "stackshot-release-*.service"])      # i18n: skip  (a systemd unit glob)
+        with _timing.phase("systemctl"):
+            out = _run(["systemctl", "--user", "list-units", "--plain", "--no-legend", "--no-pager", "--state=active,activating", "stackshot-release-*.service"])      # i18n: skip  (a systemd unit glob)
     except (OSError, subprocess.SubprocessError):
         return None
     return {int(n) for n in _UNIT_RX.findall(str(out or ""))}
@@ -70,7 +71,8 @@ def _unit_starts(prs: set[int]) -> dict[int, float]:
         return {}
     names = [f"stackshot-release-{n}.service" for n in sorted(prs)]
     try:
-        out = _run(["systemctl", "--user", "show", "--timestamp=unix", "-p", "Id", "-p", "ActiveEnterTimestamp", *names])      # i18n: skip  (a systemctl call)
+        with _timing.phase("systemctl"):
+            out = _run(["systemctl", "--user", "show", "--timestamp=unix", "-p", "Id", "-p", "ActiveEnterTimestamp", *names])      # i18n: skip  (a systemctl call)
     except (OSError, subprocess.SubprocessError):
         return {}
     got: dict[int, float] = {}
@@ -101,7 +103,8 @@ def own_repo() -> str:
     """This checkout's GitHub repository, "owner/repo" through [github.moved] (config.canon_repo), from its origin remote as release.sh reads it; "" when it cannot be had. Read once per process."""
     if not _OWN:
         try:
-            url = subprocess.run(["git", "-C", str(_ROOT), "remote", "get-url", "origin"], capture_output=True, text=True, timeout=10).stdout.strip()
+            with _timing.phase("gitorigin"):
+                url = subprocess.run(["git", "-C", str(_ROOT), "remote", "get-url", "origin"], capture_output=True, text=True, timeout=10).stdout.strip()
         except (OSError, subprocess.SubprocessError):
             url = ""
         m = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url)
@@ -132,13 +135,15 @@ def queued_stages(scoped: dict[str, list[str]], rows: list[dict] | None = None) 
     prs = set(starts)
     if not prs:
         return {}
-    linked = {str(g): {n for n in map(pr_of, urls) if n in prs} for g, urls in scoped.items()}
-    out = {g: ns for g, ns in linked.items() if ns}
-    for r in rows or []:
-        if r.get("status") != "completed" and str(r.get("gid")) not in out and (ns := step_prs(r.get("metadata"), loose=True) & prs):
-            out[str(r["gid"])] = ns
+    with _timing.phase("prlinks"):
+        linked = {str(g): {n for n in map(pr_of, urls) if n in prs} for g, urls in scoped.items()}
+        out = {g: ns for g, ns in linked.items() if ns}
+        for r in rows or []:
+            if r.get("status") != "completed" and str(r.get("gid")) not in out and (ns := step_prs(r.get("metadata"), loose=True) & prs):
+                out[str(r["gid"])] = ns
     now = time.time()
-    each = {n: stage_of(n, starts[n], now) for n in set().union(*out.values())}
+    with _timing.phase("releaselog"):
+        each = {n: stage_of(n, starts[n], now) for n in set().union(*out.values())}
 
     def one(ns: set[int]) -> _rs.Stage:
         got = [each[n] for n in ns]

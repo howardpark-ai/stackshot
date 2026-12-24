@@ -47,6 +47,7 @@ import shlex
 import socket
 import stat
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -583,7 +584,9 @@ def mirror_dir(path: "str | os.PathLike[str]", patterns: Iterable[str] = ("*",),
         return Path(path)
     s = _spec(remote_of(path), tuple(patterns), pid_key)
     s.keep = s.keep or keep
-    _copy_in_pass(s, background=keep)
+    timing = sys.modules.get("stackshot.core.timing")      # as in config.py: never imported here
+    with timing.phase("boxcopy") if timing else contextlib.nullcontext():
+        _copy_in_pass(s, background=keep)
     return s.local
 
 

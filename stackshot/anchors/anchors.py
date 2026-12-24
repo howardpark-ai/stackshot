@@ -36,6 +36,7 @@ from typing import Any, Callable
 from stackshot.core import agentbox as _ab  # noqa: E402  (the agents' box over ssh, when [agents_box] ssh names one)
 from stackshot.core import config as _cfg  # noqa: E402  (stackshot.toml; next to this module)
 from stackshot.core import store as _cstore  # noqa: E402  (is_test: a test item is on no list)
+from stackshot.core import timing as _timing
 from stackshot.core import members as _members  # noqa: E402
 from stackshot.core import filecache as _fc  # noqa: E402  (a file's stamp, and its parse kept while the file is as it was)
 from stackshot.core import passmemo as _pm  # noqa: E402  (what one pass works out once)
@@ -386,6 +387,7 @@ def save(d: dict[str, list[dict[str, Any]]]) -> None:
 OTHER_BOARDS_EVERY = 30      # seconds: how long the registry kept is trusted for what the other boards' own files add (their files are not among the stamps it is kept by)
 
 
+@_timing.timed("registry")
 def _registry_built() -> dict[str, dict[str, Any]]:
     with open(REGISTRY, encoding="utf-8") as f:
         return _lay_other_boards(_pr.apply(json.load(f).get("pages", {}) or {}))

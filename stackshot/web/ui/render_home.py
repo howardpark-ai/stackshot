@@ -55,8 +55,8 @@ class HomeMixin:
         """{item: the item it is queued behind} over the open rows (queued.board_queue: a mover busy on another item, `[model] queued_behind`), {} while the rule is off; read once per Board.
         The front-agent test is asked once per on-agent item and reads every session's role: in a pass memo the roles are worked out once for the queue (again if their files change)."""
         if getattr(self, "_queue", None) is None:
-            with _passmemo.scope():
-                self._queue = _queued.board_queue(self.rows, self.base_mod, self.now.timestamp(), _home.front_test(), name_of=_home.session_name)
+            with _timing.phase("behind"), _passmemo.scope():
+                self._queue = _queued.board_queue(self.rows, self.base_mod, self.now.timestamp(), _timing.timed("front")(_home.front_test()), name_of=_timing.timed("names")(_home.session_name))
         return self._queue
     def mod_of(self, r):
         """The item as the board shows it: base_mod, then the queue rule (an item behind its mover's other item reads waiting, queued behind it), once per row."""
@@ -72,7 +72,8 @@ class HomeMixin:
         (an `added` that is no number sorts as the oldest); with a gid, that item's list. An `outside` item with one is an anchor wait, else a relay, and it is where such a wait's anchor is: the
         model's wait_anchor is a field a session may leave unset (those rows said "no anchor stored")."""
         if getattr(self, "_scoped", None) is None:
-            self._scoped = _ascope.scoped_map(self.anchors)
+            with _timing.phase("scoped"):
+                self._scoped = _ascope.scoped_map(self.anchors)
         return self._scoped if gid is None else self._scoped.get(str(gid), [])
     def wait_anchor_html(self, r, w, full=False):
         """What an anchor wait waits on, as HTML: the anchor the wait stores, else the anchors scoped to the item (links, each its short label), else "an anchor (none recorded)": the anchor
@@ -93,17 +94,21 @@ class HomeMixin:
         """The open rows (default: every open item of the board) in the three lists, sorted as the page says: {your-move, agents, waiting} → [(row, model)].
         Your move oldest first; On agent oldest first by the age the row shows; Waiting by end date."""
         rows = [r for r in (self.rows if rows is None else rows) if r.get("status") != "completed"]
-        lists = _home.classify(rows, self.mod_of, self.viewer)
-        return {_home.YOUR_MOVE: _home.sort_your_move(lists[_home.YOUR_MOVE], sort_key, same_ref),
-                _home.AGENTS: _home.sort_agents(lists[_home.AGENTS], sort_key, same_ref),
-                _home.WAITING: _home.sort_waiting(lists[_home.WAITING], sort_key, same_ref)}
+        with _timing.phase("classify"):
+            lists = _home.classify(rows, self.mod_of, self.viewer)
+        with _timing.phase("sort"):
+            return {_home.YOUR_MOVE: _home.sort_your_move(lists[_home.YOUR_MOVE], sort_key, same_ref),
+                    _home.AGENTS: _home.sort_agents(lists[_home.AGENTS], sort_key, same_ref),
+                    _home.WAITING: _home.sort_waiting(lists[_home.WAITING], sort_key, same_ref)}
     def list_title(self, which):
         """The heading of one of the four lists, the home page's own words (ui/kit.py title)."""
         return {_home.YOUR_MOVE: _ui.title(_ui.YOUR_MOVE), _home.AGENTS: _ui.title(_ui.AGENT), RELEASE_LIST: _ui.title(_ui.RELEASE), _home.WAITING: _ui.title(_ui.WAITING)}[which]
     def queued_release_ids(self):
         """The ids of the items linked to a pull request whose release is in the release script's queue (ui/releasing.py: that release is running; the link is an anchor, an open step's proof or an open step's words): read once per Board, one systemctl call, no GitHub call."""
         if getattr(self, "_rel_ids", None) is None:
-            self._rel_stage = _rel.queued_stages(self.scoped_urls(), self.rows)
+            scoped = self.scoped_urls()
+            with _timing.phase("stages"):
+                self._rel_stage = _rel.queued_stages(scoped, self.rows)
             self._rel_ids = set(self._rel_stage)
         return self._rel_ids
     def release_stage(self, gid):
@@ -115,6 +120,7 @@ class HomeMixin:
         is the one thing that item is doing, so it reads there and nowhere else, whether the item sat On agent or read as waiting (a next line that says it waits, a wait on a release). An item on Your move stays there (it needs him), and an item whose release has not been queued yet stays where it was."""
         if rows is None and getattr(self, "_lists", None) is not None: return self._lists      # the whole board's lists are drawn once per Board: the home page and the count cards of every other page's header read them
         lists = self.home_pairs(rows)
+        if rows is None: _timing.count("openrows", sum(map(len, lists.values())))
         q = self.queued_release_ids()
         both = lists[_home.AGENTS] + lists[_home.WAITING]
         out = {p[0]["gid"] for p in both if p[0]["gid"] in q}      # the items of those two lists whose release runs; On agent and Waiting hold each item once, so a gid names one pair

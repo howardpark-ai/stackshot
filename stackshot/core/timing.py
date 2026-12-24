@@ -1,4 +1,4 @@
-"""timing.py (core): where a page request's time goes, read live: a `Server-Timing` header on each page GET and one stderr line for a slow one. Names and milliseconds only.
+"""timing.py (core): where a page request's time goes, read live: a `Server-Timing` header on each page GET and one stderr line for a slow one. Names and milliseconds only, and on the line the counts of COUNTS.
 
 `install(mcp)` wraps the HTTP app. The wrapper holds one dict per GET or HEAD request in a context variable, so the code that draws a page (worker threads and tasks inherit the context) adds to it
 with `phase`, `timed` or `in_thread`; with no request held they do nothing. A phase is wall time, summed over its repeats, and may hold other phases (docs/request-log.md lists which); one entered
@@ -17,6 +17,7 @@ import time
 from typing import Any, Callable, Iterator
 
 SLOW_MS = 800.0
+COUNTS = frozenset({"openrows"})      # what `count` records: a number beside the phases on the slow line, no time, and left out of the header
 _held: "contextvars.ContextVar[dict[str, float] | None]" = contextvars.ContextVar("stackshot.timing", default=None)
 _open: "contextvars.ContextVar[frozenset[str]]" = contextvars.ContextVar("stackshot.timing.open", default=frozenset())
 _lock = threading.Lock()
@@ -55,6 +56,14 @@ def add(name: str, ms: float, longest: bool = False) -> None:
     if rec is not None:
         with _lock:
             rec[name] = max(rec.get(name, 0.0), ms) if longest else rec.get(name, 0.0) + ms
+
+
+def count(name: str, n: int) -> None:
+    """Put the number `n` on the request's slow line as `name` (one of COUNTS)."""
+    rec = _held.get()
+    if rec is not None:
+        with _lock:
+            rec[name] = float(n)
 
 
 @contextlib.contextmanager
@@ -147,9 +156,9 @@ def _answered(message: dict[str, Any], rec: dict[str, float], total: float, name
         with _lock:
             phases = [*rec.items(), ("total", total)]
         if total > SLOW_MS:
-            print(f"slow page: page={named[0] if named else '-'} status={status} " + " ".join(f"{k}={v:.0f}ms" for k, v in phases), file=sys.stderr, flush=True)
+            print(f"slow page: page={named[0] if named else '-'} status={status} " + " ".join(f"{k}={v:.0f}" + ("" if k in COUNTS else "ms") for k, v in phases), file=sys.stderr, flush=True)
         if page and signed:
-            message = {**message, "headers": [*headers, (b"server-timing", ", ".join(f"{k};dur={v:.1f}" for k, v in phases).encode("ascii"))]}
+            message = {**message, "headers": [*headers, (b"server-timing", ", ".join(f"{k};dur={v:.1f}" for k, v in phases if k not in COUNTS).encode("ascii"))]}
     except Exception as e:  # noqa: BLE001  — a timing that cannot be written never costs the page
         print(f"page timing not written: {e.__class__.__name__}", file=sys.stderr, flush=True)
     return message
