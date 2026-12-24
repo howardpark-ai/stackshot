@@ -620,14 +620,14 @@ def _linkify_run(text):
         if not bare: continue
         out.append(_linkify_plain(text[i:a])); out.append(_bare_link(text[a:b])); i = b
     return "".join(out) + _linkify_plain(text[i:])
+_PLAIN_LINK = re.compile(r'\[([^\]]{1,300})\]\((https?://[^\s<>\)]{1,2000})\)|(https?://[^\s<>"\)]+)')      # a [label](url), or an https:// address, in escaped text
 def _linkify_plain(text):
-    text = esc(text)
-    text = re.sub(r"\[([^\]]{1,300})\]\((https?://[^\s<>\)]{1,2000})\)", lambda m: _a_html(m.group(2), m.group(1), _url_own(H.unescape(m.group(2)))), text)
     def _a(m):
-        u = m.group(1); tail = ""
+        if m.group(1) is not None: return _a_html(m.group(2), m.group(1), _url_own(H.unescape(m.group(2))))
+        u = m.group(3); tail = ""
         while u and u[-1] in ".,;:!?": tail = u[-1] + tail; u = u[:-1]     # trailing punctuation is prose, not URL
         return _a_html(u, esc(link_label(u)), _url_own(H.unescape(u))) + tail
-    return re.sub(r'(?<!href=")(?<!">)(https?://[^\s<>"\)]+)', _a, text)
+    return _PLAIN_LINK.sub(_a, esc(text))      # one pass: a link already written is never read again
 # ---- the item page's text as markdown (GitHub's mirrored issues already show it as markdown) ----
 # A safe subset through markdown-it-py: paragraphs, nested lists, **bold** / *italic*, `code` and fenced code, > quotes, and
 # [text](url) links; a single newline is a line break (as on GitHub's comments), so old text written a line at a time reads as before.
