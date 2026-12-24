@@ -455,6 +455,7 @@ for machine in ("patbox", "plainbox"):
     status, out = post(machine, "inbox-release", keys=THEIR_KEYS)
     check(f"{machine}: releases any session's hold, as before", status == 200 and not set(THEIR_KEYS) & held_keys(), (status, out))
 
+post("plainbox", "inbox-release", keys=THEIR_KEYS + [OTHER, uid(999), "no-such-session", "sam-laptop"])     # nothing below waits on a hold
 FOR_THEM = "a line for the owner's session"
 
 
