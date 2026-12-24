@@ -52,7 +52,7 @@ if(stateful(F)){if(window.ssCards)ssCards.sync(F)}else if(!F.hasAttribute('aria-
 function setup(F){
 if(F._att)return;var t=tok(F),row=F.querySelector('.abtns-send,.abtns'),box=F.querySelector('.abox'),ta=F.querySelector('textarea');
 if(!t||!row||!box||!ta)return;
-var chips=document.createElement('div');box.insertAdjacentElement('afterend',chips);
+var chips=document.createElement('div');(box.closest('.alead')||box).insertAdjacentElement('afterend',chips);
 var mine=[],add=document.addEventListener;
 document.addEventListener=function(a,b,c){mine.push([a,b,c]);return add.call(document,a,b,c)};
 try{F._att=SalaAttach.create(row,{
