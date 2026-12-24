@@ -109,7 +109,7 @@ def _item_gid(raw: str) -> str:
 # (_handed_refs); a plain mention elsewhere changes nobody's needs and the reply says so.
 _ID_FORM = r"(<B>#[a-z]?\d+|board-tmp-[a-z0-9-]+[#-]\d+|[a-z]\d+)"
 _ID_END = r"(?=$|[\s.,;:!?)\]}*…·—–]|['’]s(?!\w))"
-_ITEM_REF = _gh.NamedRx(r"(?<![^\s(\[{<*,;·—–])" + _ID_FORM + _ID_END + r"|(?:/items/|[?&]item=(?:[a-z][a-z0-9-]{1,31}/)?)(board-tmp-[a-z0-9-]+-\d+|[a-z]?\d+)" + _ID_END, re.I | re.M)      # <B>: board or this board's own name (ghsync.id_word)
+_ITEM_REF = _gh.NamedRx(r"(?<![^\s(\[{<*,;·—–])" + _ID_FORM + _ID_END + r"|(?:/items/|[?&]item=(?:[a-z][a-z0-9-]{1,31}/)?)(board-tmp-[a-z0-9-]+-\d+|[a-z]?\d+)" + _ID_END, re.I | re.M, typed=True)      # <B>: board or this board's own name (ghsync.id_word). Read over what a session sends (a message, a pull request's body), not an item's stored text
 _QUOTED = re.compile(r"\"[^\"\n]*\"|“[^”\n]*”|‘[^’\n]*’|(?<![\w'’])'(?=\S)(?:[^'\n]|'(?=\w))*?(?<=\S)'(?!\w)")
 
 

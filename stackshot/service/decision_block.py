@@ -25,7 +25,7 @@ from stackshot.core import board_names as _bd
 from stackshot.github import ghsync as _gh
 
 _VOID = frozenset(("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"))
-_ITEM = _gh.NamedRx(r"\s*(?:<B>#)?(\d+)\s*")      # <B>: board or this board's own name (ghsync.id_word), so a name, the word board or a bare number all read as the item
+_ITEM = _gh.NamedRx(r"\s*(?:<B>#)?(\d+)\s*", typed=True)      # <B>: board or this board's own name (ghsync.id_word), so a name, the word board or a bare number all read as the item
 _LETTER = re.compile(r"^[A-Z] · ")      # the letter a lettered option's posted value carries (service/answer.py: web/answers.py _split_letter)
 
 

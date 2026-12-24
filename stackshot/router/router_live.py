@@ -469,8 +469,9 @@ def _item_refs_loose(text: str) -> set[str]:
     """Every way a notice's text can name an item, as the board index spells it: the id forms the router reads (a board id, a letter id), an item page link, a bare #<number> and a capital-letter id.
     More than the tool's own reading on purpose: a name that is no item (a pull request's number) only keeps a pass marked, which is the safe side."""
     out = set(_router._TOKEN.findall(text))
-    out.update(f"board#{d}" if d.isdigit() else d.lower() for d in _ITEM_URL.findall(text))
-    out.update(f"board#{d}" for d in _ITEM_BARE.findall(text))
+    own = _router._bn.id_prefix()      # the index spells an item with this board's own word
+    out.update(f"{own}#{d}" if d.isdigit() else d.lower() for d in _ITEM_URL.findall(text))
+    out.update(f"{own}#{d}" for d in _ITEM_BARE.findall(text))
     out.update(x.lower() for x in _ITEM_OLD.findall(text))
     return out
 

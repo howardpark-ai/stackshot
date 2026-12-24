@@ -396,19 +396,23 @@ id_names = _bn.id_names      # the words an item id may start with before the #:
 id_word = _bn.id_word        # id_names() as a regex group, (?:board|<name>|<alias>...)
 
 
+text_names = _bn.text_names      # the two above for matching a text the board holds (core/board_names.py old_form_is_own)
+text_word = _bn.text_word
+
+
 def id_prefix() -> str:
     """The word an item id is written with: this board's name when it has one, else "board". Read at each call, like id_names()."""
     return _bn.id_prefix()      # never an alias: those are read, not written
 
 
 class NamedRx:
-    """A regex whose template holds <B> where an id's board word goes: compiled for the current id_names() (cached), so it reads
-    board#N and <own name>#N. Offers the compiled pattern's finditer, search, match, fullmatch and sub."""
-    def __init__(self, template: str, flags: int = 0):
-        self.template, self.flags, self._seen = template, flags, {}
+    """A regex whose template holds <B> where an id's board word goes: compiled for the current words (cached). It matches a text the board holds (text_word()); `typed=True` is for an id a caller
+    types or sends (id_word()), which reads board#N on every board. Offers the compiled pattern's finditer, search, match, fullmatch and sub."""
+    def __init__(self, template: str, flags: int = 0, *, typed: bool = False):
+        self.template, self.flags, self.typed, self._seen = template, flags, typed, {}
 
     def _rx(self) -> "re.Pattern[str]":
-        w = id_word()
+        w = id_word() if self.typed else text_word()
         rx = self._seen.get(w)
         if rx is None:
             rx = self._seen[w] = re.compile(self.template.replace("<B>", w), self.flags)
@@ -437,7 +441,7 @@ class NamedRx:
         return self._rx().pattern
 
 
-_BOARD_ID = NamedRx(r"^(?:<B>)?#([a-z]?)([1-9]\d*)$")
+_BOARD_ID = NamedRx(r"^(?:<B>)?#([a-z]?)([1-9]\d*)$", typed=True)
 
 
 _NUM = re.compile(r"[1-9]\d*")
@@ -467,11 +471,11 @@ def shown(gid: str, prefix: str | None = None) -> str:
 
 def id_forms(shown_id: str, names: tuple[str, ...] | None = None) -> tuple[str, ...]:
     """Every way this board writes the id `shown_id` (a shown() result, now or stored before the board had its name): the text itself first, then <w>#N for each
-    word w of id_names(); any other text (a temporary id, a letter id, another board's name) alone. An index keyed by the id as shown registers all of them and a
-    matcher reads all of them, so board#N and <name>#N find the same item. `names`: id_names() already read."""
+    word w of text_names(); any other text (a temporary id, a letter id, another board's name) alone. An index keyed by the id as shown registers all of them and a
+    matcher reads all of them, so board#N and <name>#N find the same item. `names`: the words already read (id_names() for a lookup of what a caller types)."""
     t = str(shown_id or "")
     w, sep, n = t.partition("#")
-    names = names or id_names()
+    names = names or text_names()
     if not (sep and _NUM.fullmatch(n) and w.lower() in names):
         return (t,)
     return (t, *(f"{x}#{n}" for x in names if x != w.lower()))

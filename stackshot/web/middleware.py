@@ -44,7 +44,7 @@ def _refusal_line(tool: str, args: Any, err: BaseException) -> str:
 
 
 ZERO_ID = "board" + "#" + "0"          # what the log keeps in place of an item id a refusal quotes
-_ID_LIKE = _gh.NamedRx(r"(?:board(?:-tmp-[\w-]+)?|<B>)?#?\d+|[a-z]\d+", re.I)
+_ID_LIKE = _gh.NamedRx(r"(?:board(?:-tmp-[\w-]+)?|<B>)?#?\d+|[a-z]\d+", re.I, typed=True)
 
 
 def _strings(v: Any) -> Iterator[str]:

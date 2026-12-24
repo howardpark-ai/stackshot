@@ -278,7 +278,7 @@ A new match is either a writer (route it through shown) or a key (add its file a
         "anchors/merge_log.py": 3,            # refs are stored in the one canonical form: a later rename must not strand them
         "service/asks.py": 1, "service/update_waits.py": 1, "web/tools/get.py": 1,
         "fleet/client.py": 2,                 # a bare number handed to the board as the form every board reads (its norm)
-        "service/agent_names.py": 1, "router/router_live.py": 3, "waits/wait_end.py": 1, "waits/wait_loop.py": 1,
+        "service/agent_names.py": 1, "router/router_live.py": 1, "waits/wait_end.py": 1, "waits/wait_loop.py": 1,
     }
     found = {}
     for p in sorted(pathlib.Path(STACK, "stackshot").rglob("*.py")):
