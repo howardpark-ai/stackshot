@@ -375,8 +375,14 @@ def _start_background() -> list[str]:
     except Exception as e:  # noqa: BLE001
         translating = []
         print(f"translate: not started: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    try:
+        from stackshot.service import recheck as _recheck
+        rechecking = _recheck.start()      # lines a close, a merge or a rename made wrong, in a thread of its own; none while [recheck] is off (the default)
+    except Exception as e:  # noqa: BLE001
+        rechecking = []
+        print(f"recheck: not started: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     _lap("threads")
-    return [*started, "router", "search", "ghsync-worker", "ghsync-comments", *translating]
+    return [*started, "router", "search", "ghsync-worker", "ghsync-comments", *translating, *rechecking]
 
 
 if __name__ == "__main__":

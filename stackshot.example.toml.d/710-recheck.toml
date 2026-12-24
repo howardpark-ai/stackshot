@@ -1,0 +1,7 @@
+[recheck]                                           # after a close, a merge or a rename, a model judges the lines that mention it and the wrong ones go to their keeper (docs/line-recheck.md)
+enabled = false                                     # true = the server sends those lines to a Claude model on Amazon Bedrock. Turning it on takes a restart
+# aws_profile = ""                                  # the AWS profile whose credentials make the call; unset = boto3's own default chain
+# region = ""                                       # the AWS region; unset = the profile's
+# model = "global.anthropic.claude-sonnet-5-6"      # the Bedrock model id
+# daily_cap_usd = 0.10                              # the most spent in one day (KST). Unset, or not a number above zero, means no call
+# settle_minutes = 30                               # how long after the event the lines are read, so a keeper can fix them first

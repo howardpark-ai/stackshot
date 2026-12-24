@@ -303,6 +303,19 @@ A board's brain spends on two meters, Claude (model steps) and Voyage (embedding
 
 Fail closed: no value, a value that is not a number above zero, or a config that cannot be read means off, and off refuses the model steps (it is not unlimited); a log that is missing, unreadable or holds a line the code cannot parse stops them too, because the spend is unknown. `stackshot board-create` writes the empty log and the text of `stackshot-spend-<name>.service` (the watcher: one loop, 60 seconds a pass); it installs and starts nothing, and the cap key is written unset. Nothing runs until the owner installs that unit and sets the key. What feeds the log: the Voyage meter is fed from gbrain's call ledger. The brain's unit text sets `GBRAIN_AI_CALL_LOG` to `brain-ai-calls.jsonl` in the board's folder; gbrain appends one line per model call to it (the tokens the provider reported, the outcome, never text), and each pass the watcher reads the lines added since the last pass and records one `voyage` event per KST day for the embedding calls that succeeded: tokens times the model's price, kept in `VOYAGE_USD_PER_MTOK` in `brain_spend.py` (voyage-4 is 0.06 dollars per million tokens; a model not listed is charged at the dearest listed rate). A call that failed or reported no token count records nothing, and a line is read once (the position is kept in `brain-ai-calls.offset`). `python -m stackshot.core.brain_spend feed --log L` does one pass by hand. A process that embeds outside the brain's unit (the autopilot's own unit, a hand-run `gbrain embed`) is counted only if it too has `GBRAIN_AI_CALL_LOG` set to that file; a unit written before this was built needs the line added by hand. The Claude meter is not fed: the cap counts only what is recorded. The board's health line does not show the spend line yet.
 
+## Line recheck
+
+[Line recheck](line-recheck.md) says what it does. Off unless `enabled = true`.
+
+| Key | Default | What it is | Needed |
+|---|---|---|---|
+| `recheck.enabled` | `false` | A model on Amazon Bedrock judges the lines a close, a merge or a rename may have made wrong. A restart applies it. | if used |
+| `recheck.aws_profile` | boto3's default chain | The AWS profile whose credentials make the call. | |
+| `recheck.region` | the profile's | The AWS region. | |
+| `recheck.model` | `global.anthropic.claude-sonnet-5-6` | The Bedrock model id. | |
+| `recheck.daily_cap_usd` | unset | The most spent in one day (KST). Unset means no call. | if used |
+| `recheck.settle_minutes` | `30` | Minutes between the event and the judging. | |
+
 ## Item translation
 
 [Item translation](item-translation.md) says what it does. Off unless `enabled = true`.

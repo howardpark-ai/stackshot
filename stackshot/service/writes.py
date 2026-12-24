@@ -48,6 +48,7 @@ from stackshot.router import routing as _routing
 from stackshot.service import agent_keys as _agent_keys
 from stackshot.service import foryou_events as _fyev
 from stackshot.service import measure_stamps as _measures
+from stackshot.service import recheck as _recheck
 from stackshot.service.store import _path
 
 ITEM_LOCK = _xlock.XLock("item")      # a session's update and a failed delivery's record read, change and save an item under it
@@ -378,6 +379,7 @@ def save(gid: str, item: dict[str, Any], writer: str = "", note: str = "", autho
     _measures.stamp(gid, before, item, time.time(), lambda: settled(gid, before, before))      # when something was put to a member and when it left their move (asked_at, decided_at)
     _ip.stamp(item.get("metadata"))      # and the project's permanent id beside the page it is filed on (a key that names a project sets it)
     _cstore._write_item(p, item)
+    _recheck.on_save(gid, before, item)      # a close or a new subject is queued for the line recheck; never raises
     try:
         _fyev._foryou_on_save(gid, before, item, writer, bool(author and author[1] == "board"))
     except Exception as e:  # noqa: BLE001  — the list never fails a write

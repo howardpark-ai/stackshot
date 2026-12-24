@@ -25,7 +25,7 @@ DAILY, BATCH = "daily", "batch"
 LOG_NAME = "translate-spend.log"
 ROOM = 256                      # more bytes than any line of the log
 # USD per 1M tokens (input, output), Anthropic's list price on the global endpoint. A model not listed here is charged at the dearest rate, so the cap errs on the side of stopping.
-USD_PER_MTOK = {"claude-haiku-5-5": (Decimal("0.10"), Decimal("0.50")), "claude-sonnet-5-5": (Decimal("2"), Decimal("10")), "claude-opus-5-5": (Decimal("4"), Decimal("20"))}
+USD_PER_MTOK = {"claude-haiku-5-5": (Decimal("0.10"), Decimal("0.50")), "claude-sonnet-5-5": (Decimal("2"), Decimal("10")), "claude-sonnet-5-6": (Decimal("2"), Decimal("10")), "claude-opus-5-5": (Decimal("4"), Decimal("20"))}
 DEAREST = (Decimal("10"), Decimal("50"))
 REGIONAL = Decimal("1.1")       # a regional endpoint costs a tenth more than the global one
 
