@@ -22,6 +22,9 @@ timezone. It is handed to the builder only by the hold itself (service/telling.p
 fetch, the hold is off, the write failed) nothing is sent and `told` is empty. At most FYI_PER_BUILDER (10) fyis go to one builder in an hour of the clock, whatever the panes and senders (counted in memory: a
 restart counts again). A project with no builder, a send that could not be held or one over the cap loses nothing: the line is written first.
 
+A caller held to what is their own (service/member_scope.py) names no one through a catch: their `sender` is dropped before anything reads it, so the project is the pane's or none, and the held word goes
+only to a builder of this board.
+
 A service module: it reads the config, the roles and the clock, writes its own log and sends through the message path. The route that calls it (`_client_post`) is the surface's. The id is looked up in the month file of `t`'s day only: a replay must send the same `t` (the hook keeps it with the id).
 
 Imports point down only: this module imports the domain, core and the services beside it, never web/ and never audit/."""
@@ -41,6 +44,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import instance as _inst
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.service import agents as _agents
+from stackshot.service import member_scope as _scope
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import telling as _telling
 from stackshot.waits import held as _held
@@ -202,12 +206,12 @@ def _fyi_line(row: dict[str, Any], when: dt.datetime) -> str:
     return _owner_words._no_ping(_fold(line))
 
 
-def _tell_builder(row: dict[str, Any], when: dt.datetime) -> str:
+def _tell_builder(row: dict[str, Any], when: dt.datetime, own_only: bool) -> str:
     """The held fyi to the builder of the catch's project -> the builder's name, "" when none was held (no project, no builder, a builder whose hook does not fetch held lines, a hold that is off or failed, a builder
     over its hour's cap: said on stderr when it failed, never raised). It goes through the hold alone, never as a turn: `telling.hold_notice` answers False for anything it cannot hold and sends nothing."""
     try:
         to = _agents._builder_agent(row["project"]) if row["project"] else ""
-        if not to:
+        if not to or (own_only and not _scope.own(to)):
             return ""
         text = f"[stackshot message] from {FYI_SENDER}: {_fyi_line(row, when)}"        # the envelope a held message carries (messaging._message): what the builder reads
         if _held._owner_mark().search(text):         # the line is fixed words and cleaned fields: this is a guard, never a way the owner's mark reaches a builder's next turn
@@ -250,6 +254,9 @@ def _catch_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]
         return _bad("t", "a time this server can write in its own timezone (ISO 8601 with its offset or Z, from Jan 1st 2020 to two days ahead of now)")
     if not T_MIN <= when <= dt.datetime.fromtimestamp(_now(), dt.timezone.utc) + T_AHEAD:
         return _bad("t", "a time from Jan 1st 2020 to two days ahead of now")
+    held = _scope.restricted(_scope.CALLER.get())
+    if held:
+        f["sender"] = ""
     source, sender_project = source_of(f["sender"], f["kind"])
     project = _role_of(f["pane"])[1] or sender_project
     row = {**f, "source": source, "project": project, "day": day}
@@ -269,5 +276,5 @@ def _catch_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]
                 fh.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
         except OSError as e:
             return 503, {"error": f"the catch could not be written ({e.__class__.__name__}); send it again, a replay of its id is safe"}
-    told = _tell_builder(row, when) if first_of_hour else ""
+    told = _tell_builder(row, when, held) if first_of_hour else ""
     return 200, {"ok": True, "duplicate": False, "id": f["id"], "source": source, "project": project, "day": day, "told": told}

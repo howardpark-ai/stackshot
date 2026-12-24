@@ -1032,7 +1032,7 @@ def part_client():
         "backfill-contact -> _contacts._contact_backfill",
         "decision-canvas -> _canvas_migrate.run",
         "repoint -> _repoint.repoint",
-        "message -> _relsvc._release_green, _messaging.count_client_call, _messaging.begin_client_call, _messaging._message, _messaging.end_client_call",
+        "message -> _holds_machine, _relsvc._release_green, _messaging.count_client_call, _messaging.begin_client_call, _messaging._message, _messaging.end_client_call",
         "handover -> _lines.cut_message, _messaging._only_informs, _agent_names._name_on_handover",
         "said-vouch -> _said_vouch.vouch",
         "may-sign-in -> _sign_in_check.check",
@@ -1064,20 +1064,20 @@ def part_client():
         "bare-board-id -> _bare_id_write.write",
         "state -> _owner_words._state_write",
         "migrate -> _migrations.migration_gate, _migrations.migrate_write",
-        "register -> _scope.may_claim, _clients.register",
+        "register -> _clients.register",
         "setup-result -> _clients.setup_result",
         "seen -> _clients.seen",
-        "ack -> _inbox.peek, _inbox.ack, _handoff.handoff_acked",
+        "ack -> _holds_machine, _scope.own_lines, _inbox.peek, _inbox.ack, _handoff.handoff_acked",
         "held -> _clients.sessions_on, _scope.may_take, _held.ack, _held.mark_client, _held.lease",
         "inbox-hold -> _not_their_keys, _inbox_holds.api_hold",
         "inbox-release -> _not_their_keys, _inbox_holds.api_release",
-        "drain -> _clients.sessions_on, _scope.may_take, _clients.seen, _clients.register, _inbox.take",
+        "drain -> _clients.sessions_on, _scope.may_take, _clients.seen, _scope.may_report, _clients.register, _inbox.take",
         "agent-state -> _agent_state_svc.post",
         "machines -> _machines_svc.post",
         "answer -> _client_answer.post",
         "canvas-import -> _canvas_svc.post",
     ]
-    check("client_post: the `what` -> handlers table of the dispatcher is the one it had in server.py (%d branches)" % len(_WHAT_TABLE), _what_table(_rt_client._client_post) == _WHAT_TABLE, _what_table(_rt_client._client_post))
+    check("client_post: the `what` -> handlers table of the dispatcher is the one it had in server.py (%d branches)" % len(_WHAT_TABLE), _what_table(_rt_client._client_verb) == _WHAT_TABLE, _what_table(_rt_client._client_verb))
     check("client_post: an unknown `what` is a 404 naming the writes there are, and the dispatcher is no name of server", _rt_client._client_post("home", "no-such-write", {})[0] == 404 and not hasattr(server, "_client_post"), _rt_client._client_post("home", "no-such-write", {}))
 
     # ---- 6. $STACKSHOT_CLIENT_PASS: a caller's pass goes as the Bearer of a get and a post in place of the machine token (docs/client-contract.md, *A caller's own key*)

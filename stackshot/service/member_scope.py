@@ -4,6 +4,7 @@ The fleet's session list, the transcripts on the server box and the push to a se
 through this board only the board's own sessions: the agents its roster places on it, written as a name, an alias, a transcript id or a permanent id. A message goes to
 no other (service/messaging.py), a quote is looked up in no other's transcript (service/gates.py), no other is listed (web/tools/sessions.py) and the board does not say
 it holds one (web/routes/door_owns.py). What their machine reads from the server (`GET /client/<read>`, service/client_reads.py) carries this board's own sessions, agents and projects alone. Such a caller also sends only under their own name (`may_send_as`), and an item they write names no other board's session (`foreign`, service/gates.py). A cloud session id (cse_) is in no roster, so it is never one of them.
+What such a caller's machine token may write through the client API is judged in web/routes/client_api.py (`_held_refusal`), by the functions here.
 
 `restricted(who)` says whether `who` is held to this, and it is the one answer to that: service/member_sources.py asks it too. `who` is the signed-in identity as `oauth._who` answers it, or `machine:<name>`
 for a call a machine token made. Held: a member who is no admin of the instance, an agent signed in by its key and listed as such a member's (`[[members]] agents`), a machine token that records such a member,
@@ -114,9 +115,15 @@ def own_rows(index: Any) -> Any:
 
 
 def _known(ref: str) -> bool:
-    """Whether `ref` is a session the registry or the heartbeat holds."""
+    """Whether `ref` is a session the registry or the heartbeat holds, or an agent the roster places on a board."""
     index = _sr._sessions_index()
-    return bool(_sr.resolve(ref)) or ref in index or any(v.get("name") == ref for v in index.values())
+    if _sr.resolve(ref) or ref in index or any(v.get("name") == ref for v in index.values()):
+        return True
+    try:
+        return _roster_read.load_roster().board_of(ref) is not None      # an agent that runs nowhere is still its board's
+    except Exception as e:  # noqa: BLE001
+        print(f"member scope: roster unread: {e.__class__.__name__}", file=sys.stderr, flush=True)
+        return True
 
 
 def foreign(ref: Any) -> bool:
@@ -131,7 +138,10 @@ def _same(ref: str, name: str) -> bool:
 
 def _anothers(name: str, sid: str, p: _members.Person | None) -> bool:
     """Whether the session name `name`, reported for the id `sid`, is someone else's than the member `p`'s: another member's name, label or listed agent, a session the registry
-    holds under another id, or an agent another board's roster places. A roster that cannot be read makes every name someone else's."""
+    holds under another id, a transcript id other than `sid` itself (a waiting line is matched by it, and a session known from a heartbeat alone has nothing else to tell it by), or an
+    agent another board's roster places. A roster that cannot be read makes every name someone else's."""
+    if (low := name.strip().lower()) != sid.strip().lower() and _clients.UUID.match(low):
+        return True
     if any(q is not None and q != p for q in (_members.person_of(name), _members.agent_member(name))):
         return True
     if name.strip().casefold().startswith(_members.MEMBER_LABEL.casefold()):      # a member's own label is taken by name in may_send_as
@@ -197,6 +207,35 @@ def may_claim(who: str, sid: str) -> bool:
     sid = sid.strip().lower()
     rows = _clients.sessions_on(machine)
     return sid in rows or not _anothers_id(sid, rows, _token_person(machine))
+
+
+def may_report(who: str, sid: str, name: str) -> bool:
+    """Whether the server may record what the machine token `who` says of a session: its id (`may_claim`) and its name. A held one records none under another's name, one
+    that would move what is stored under it: a name another machine's record or heartbeat row has, or one `_anothers` judges. An agent listed as the member's keeps its name."""
+    if not may_claim(who, sid):
+        return False
+    if not restricted(who) or not name:
+        return True
+    machine, sid = who.removeprefix(MACHINE), sid.strip().lower()
+    p, rows = _token_person(machine), _clients.sessions_on(machine)
+    if p is not None and any(_same(name, a) for a in p.agents):
+        return True
+    elsewhere = [*_clients.load()["sessions"].items(), *_sr._sessions_index().items()]
+    taken = {str(v.get("name") or "").casefold() for k, v in elsewhere if k not in rows and k != sid}
+    return name.casefold() not in taken and not _anothers(name, sid, p)
+
+
+def own_lines(who: str, lines: list[dict[str, Any]]) -> list[str]:
+    """The ids of the waiting inbox lines `who` may remove or hand back: a held machine token's are those addressed to a session it may take for (`may_take`)."""
+    if not restricted(who):
+        return [str(x["id"]) for x in lines]
+    refs: set[str] = set()
+    for sid, row in _clients.sessions_on(who.removeprefix(MACHINE)).items():
+        name = str(row.get("name") or "")
+        if may_take(who, sid, name):
+            refs |= {sid, name, _sr.resolve(sid) or "", *_sr.names_of(sid)}
+    refs.discard("")
+    return [str(x["id"]) for x in lines if any(str(x.get(k) or "") in refs for k in ("to", "uuid", "pid"))]
 
 
 def may_hold(who: str, key: str) -> bool:
