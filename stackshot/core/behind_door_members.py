@@ -80,6 +80,16 @@ def people(cfg: dict[str, Any] | None = None) -> tuple[tuple[str, tuple[str, ...
     return tuple((m, rec.aliases, rec.emails) for m, rec in _read_members(s.members_file).items() if s.board in rec.boards)
 
 
+def marked_admins(cfg: dict[str, Any] | None = None) -> frozenset[str] | None:
+    """The members of this board whose entry says `"admin": true`; empty when none does or the list cannot be read; None when this board does not read its members from a front door."""
+    s = _door.settings(cfg)
+    if not s.members:
+        return None
+    if not s.members_file or not _door.name_ok(s.board):
+        return frozenset()
+    return frozenset(m for m, rec in _read_members(s.members_file).items() if rec.admin and s.board in rec.boards)
+
+
 def members_file_absent(cfg: dict[str, Any] | None = None) -> bool:
     """Whether this board reads its members from a front door's file (`[behind_frontdoor]` members_file and board_name, both usable) and nothing at all is at that
     path: a machine that only reads the board's text and never held the file. A file that is there and cannot be read or is not valid, a link that leads nowhere, a

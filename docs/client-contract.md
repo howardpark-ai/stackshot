@@ -705,7 +705,7 @@ stackshot/fleet/client.py post consent-twin-end --shared <shared board> --active
 
 A caller (the fleet tool) may be trusted by a key of its own instead of by the machine it runs on. Machine tokens stay as they are for the machine routes; what changes is how the New session form's calls
 (`post project-agent`, `post project-agent-rename`, `post project-agent-retire`, `post project-agent-move`, the For you list's two writes and the color tool's `/client/colors/combos` routes) prove who sends them. The gate
-(`form_pass_ok` in `stackshot/service/caller_pass.py`) takes a live pass of an approved key (below) whose label covers `sender`, and nothing else: a machine token that is not a key is refused on these calls. Nothing else of `/client` opens to a pass but sala's two verbs (`said-vouch` and `answer`) and the one-item read `GET /client/items/{key}` (*One item, read by a signed-in caller*): any other verb answers 403 `{"error": "a pass opens only the New session form's calls: ..."}`.
+(`form_pass_ok` in `stackshot/service/caller_pass.py`) takes a live pass of an approved key (below) whose label covers `sender`, and nothing else: a machine token that is not a key is refused on these calls. Nothing else of `/client` opens to a pass but sala's two verbs (`said-vouch` and `answer`), its web server's one question (`may-sign-in`, *May this address sign in?*) and the one-item read `GET /client/items/{key}` (*One item, read by a signed-in caller*): any other verb answers 403 `{"error": "a pass opens only the New session form's calls: ..."}`.
 
 **The key.** An Ed25519 key pair the caller makes and keeps. The server keeps the public half, as `public_key` (its 32 raw bytes in base64url without padding, 43 characters) and knows it by its
 fingerprint: the SHA-256 of those 32 bytes in hex, 64 characters stored, the first 16 shown. A key is `pending` until the owner approves it, `approved` after, and gone when revoked; a pending key is
@@ -752,6 +752,23 @@ caller. The client sends the value as it is, whether or not it starts with `ssp_
 
   `tool-text`: client calls only, no MCP tool changes. Code: `stackshot/fleet/caller_keys.py` (the files), `stackshot/service/caller_pass.py` (enroll, claim, pass, the gate), the routes in
   `stackshot/web/routes/client_api.py`; tests: `tests/client_scenario.py` (its caller_keys part).
+
+## May this address sign in?
+
+The fleet tool's web server keeps no list of who may sign in: it asks the board server, so the accounts are kept in one place. It asks the main board's server, and the answer is from that board's members.
+
+`POST /client/may-sign-in`, `Authorization: Bearer <pass>`, body `{"sender": "sala-web", "address": "<the email address>", "door": "relay" | "app" | "tailnet"}`. `door` says which way the person came in.
+
+- **Who may ask.** The web server, which is a service and not a session, with a live pass of its own key: a key approved under the sender `sala-web`, with `sender` exactly `sala-web`. The machine token, a session's key (one approved as `sala`, which covers `sala-web` on other calls) and every other pass are 403. The key is enrolled and approved as any caller's key is (*A caller's own key*, above).
+- **Answer.** 200 `{"allowed": true | false, "reason": "<word>", "member": "<the member's name>" | null, "expires_at": <epoch seconds>}`. Addresses compare ignoring case, and one with a character outside ASCII is nobody's. `member` is null when no member has the address, and when the member has no name but an address.
+- **Reasons.** `admin` is the only yes. `not_admin`: a member who is not marked admin. `unknown_address`: no member has the address. `no_owner_list`: no member is marked admin, or the member records cannot be read; it is the answer for every address then.
+- **Admin.** Only a member explicitly marked: `"admin": true` on the member's entry in the front door's members list, or `admin = true` in `[[members]]` on a board with no front door. The first member listed is never taken to be one, and several marked members are each a yes. On a front door board the mark is read by this question alone: who sees which page is as before.
+- **Lifetime.** A yes or a no is good for 10 minutes (`expires_at`), and that governs everything the caller has admitted: web sign-in, signed-in browsers, the app's cookie, open streams and terminals. The caller asks again on expiry. A new `allowed: false` ends all of them at once.
+- **No answer.** The caller waits 3 seconds. A timeout, any status but 200, or a reply it cannot read is no answer, which the caller holds as its own reason (`no_answer`) and never as `no_owner_list`. No answer signs nobody out and deletes no cookie. A new sign-in is refused. Something already admitted runs on its last yes for at most 10 minutes past its expiry while the caller asks again, and then gets 503 ("unavailable") until there is an answer.
+- **Refusals.** 400 `{"error", "code": "address" | "door"}` for a body that is not as above, 403 `{"error", "code": "key" | "sender"}` for a caller that may not ask.
+- **Log.** No log on either side records the email address, and the server's request log records no body. The server writes one line in its access log for every question of a caller with a token or a pass, refused ones included: event `may_sign_in`, `actor` the member's name or `unknown`, `reason` the reason or the refusal's code (`body` for a body that is no JSON object), and `detail` with `door` (`invalid` when it is none of the three), `answer` (`yes`, `no`, or `none` for a refusal) and `at`, the time in KST. The caller's log names the member the same way. No line holds a token or a key.
+
+Code: `stackshot/service/sign_in_check.py`; tests: `tests/sign_in_scenario.py`.
 
 ## Pushing the agent state with the script client
 

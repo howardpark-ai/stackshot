@@ -183,6 +183,13 @@ def admins() -> list[Person]:
     return [p for p in people if p.admin] or people[:1]
 
 
+def marked_admins() -> frozenset[str]:
+    """The names of the members explicitly marked admin, with no first-member fallback (`admins` has one): a front door's list marks them on their entries, any other board in `[[members]]`."""
+    from stackshot.core import behind_door_members as _door
+    door = _door.marked_admins()
+    return door if door is not None else frozenset(p.name for p in members() if p.admin)
+
+
 def is_admin_email(address: Any) -> bool:
     """Whether the sign-in address belongs to an admin (False for an address no member has)."""
     p = person_of_email(address)
