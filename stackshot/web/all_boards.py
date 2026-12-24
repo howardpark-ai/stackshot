@@ -89,12 +89,12 @@ def _with_last(address: str, got: Read, page: int, lang: str, lean: bool = False
     return got
 
 
-async def _over_http(settings: Any, backend: Any, member: str, page: int = 1, lang: str = "en") -> Read:
+async def _over_http(settings: Any, backend: Any, member: str, page: int = 1, lang: str = "en", lean: bool = False) -> Read:
     import httpx2 as httpx      # installed with the `server` extra, as the front door needs it
     from stackshot.frontdoor.backend import Backends
     hdr, auth = Backends(settings).http_headers(backend.name, member)
     u = urllib.parse.urlsplit(backend.url)
-    q = urllib.parse.urlencode(([("page", page)] if page > 1 else []) + ([("lang", lang)] if lang != "en" else []))      # the viewer's language rides along: the board draws its rows in it (a board of an older release ignores it and draws English)
+    q = urllib.parse.urlencode(([("page", page)] if page > 1 else []) + ([("lang", lang)] if lang != "en" else []) + ([("closed", "0")] if lean else []))      # the viewer's language rides along: the board draws its rows in it (a board of an older release ignores it and draws English); `closed=0` asks for no Closed page row (an older board ignores it and sends them all)
     url = f"{u.scheme}://{u.netloc}{PATH}" + (f"?{q}" if q else "")
     async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=httpx.Timeout(TIMEOUT_SECONDS), headers=hdr, auth=auth) as c:
         r = await c.get(url)
@@ -117,7 +117,7 @@ async def _one(bid: str, name: str, address: str, member: str, own: str, page: i
         backend = next((b for b in settings.backends if b.name == bid and b.kind == "board"), None)
         if backend is None or not settings.identity_secret_file or not member:
             return Read(bid, name, AWAY)
-        got = await asyncio.wait_for(_over_http(settings, backend, member, page, lang or _i18n.current()), TIMEOUT_SECONDS)
+        got = await asyncio.wait_for(_over_http(settings, backend, member, page, lang or _i18n.current(), lean), TIMEOUT_SECONDS)
         return Read(bid, name, got.state, got.data)
     except (asyncio.TimeoutError, TimeoutError):
         _slow(bid, lang, t0)
@@ -138,7 +138,7 @@ def _slow(bid: str, lang: str | None, t0: float) -> None:
 
 
 async def read_all(address: str, only: frozenset[str] | None = None, page: int = 1, fresh: bool = False, closed_rows: bool = True) -> list[Read]:
-    """The reads of every board the members file lists for `address`, in the file's order (see the module). `only` (board ids) narrows it to the page's scope: a board of the person's that is not in it is not asked. `page` is the page of each board's Last 14 days rows (home_rows.CLOSED_ROWS to a page). `fresh` asks every board, whatever is kept. `closed_rows` False: this server's own board is drawn without the rows of the Closed page (home_rows.read), which the home page does not show."""
+    """The reads of every board the members file lists for `address`, in the file's order (see the module). `only` (board ids) narrows it to the page's scope: a board of the person's that is not in it is not asked. `page` is the page of each board's Last 14 days rows (home_rows.CLOSED_ROWS to a page). `fresh` asks every board, whatever is kept. `closed_rows` False: every board is asked for no row of the Closed page (home_rows.read), which the home page does not show."""
     boards = tuple(b for b in (_members.board_ids_of(address) or ()) if only is None or b[0] in only)
     member = _members.member_key_of(address)
     own = _door.settings().board
@@ -146,7 +146,7 @@ async def read_all(address: str, only: frozenset[str] | None = None, page: int =
     now = time.monotonic()
 
     async def one(bid: str, name: str) -> Read:
-        lean = bid == own and not closed_rows      # another board's answer is asked for whole: it serves both pages
+        lean = not closed_rows
         key = (member, bid, page, lang, lean)
         have = None if fresh else _cache.get(key)
         if have and now - have[0] < CACHE_SECONDS:
