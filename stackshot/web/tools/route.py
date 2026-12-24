@@ -12,7 +12,7 @@ from stackshot.service.store import _load
 from stackshot.web.auth import oauth as _oauth
 from stackshot.web.page_debts import _session_id
 from stackshot.web.publish import _publish
-from stackshot.web.tools.text import _lead, load_text
+from stackshot.web.tools.text import _lead, load_text, _WRITES
 
 _T = load_text("route")
 
@@ -63,4 +63,4 @@ def register(mcp, *, anchor_release, watch_label) -> None:
     global _anchor_release, _watch_label
     _anchor_release = anchor_release
     _watch_label = watch_label
-    mcp.tool(name="route", description=_lead(_T.description("route")))(stackshot_route)
+    mcp.tool(name="route", description=_lead(_T.description("route")), annotations=_WRITES)(stackshot_route)

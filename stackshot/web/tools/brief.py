@@ -23,7 +23,7 @@ from stackshot.web import render as _rmod, whatschanged as _wc
 from stackshot.web.auth import oauth as _oauth
 from stackshot.web.page_debts import _nag
 from stackshot.web.tools import get as _get, notes as _notes, text as _wttext
-from stackshot.web.tools.text import _lead, load_text
+from stackshot.web.tools.text import _lead, load_text, _READS
 
 _T = load_text("brief", {"BOARD_URL": str(_inst.BOARD_URL)})
 
@@ -197,4 +197,4 @@ def register(mcp, *, handoff_brief, is_parked) -> None:
     global _handoff_brief, _is_parked
     _handoff_brief = handoff_brief
     _is_parked = is_parked
-    mcp.tool(name="brief", description=_lead(_BRIEF_DESC), output_schema=None)(stackshot_brief)      # no output schema: a str return would go out a second time as structuredContent
+    mcp.tool(name="brief", description=_lead(_BRIEF_DESC), output_schema=None, annotations=_READS)(stackshot_brief)      # no output schema: a str return would go out a second time as structuredContent

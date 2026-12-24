@@ -57,7 +57,7 @@ from stackshot.web.auth import oauth as _oauth
 from stackshot.web.page_debts import _nag, _shown_needs, _shown_ref
 from stackshot.web.tools import notes as _notes
 from stackshot.web.tools import text as _wttext
-from stackshot.web.tools.text import _lead, load_text
+from stackshot.web.tools.text import _lead, load_text, _READS
 
 _T = load_text("get")
 
@@ -440,4 +440,4 @@ def stackshot_get(item_id: Annotated[str, Field(description=_T.param("item_id"))
 
 def register(mcp) -> None:
     """Adds the tool of this module to `mcp`."""
-    mcp.tool(name="get", description=_lead(_T.description("get")))(stackshot_get)
+    mcp.tool(name="get", description=_lead(_T.description("get")), annotations=_READS)(stackshot_get)

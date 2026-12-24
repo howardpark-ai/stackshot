@@ -15,7 +15,7 @@ from stackshot.model.field_gates import NEXT_PREFIX_ROOM
 from stackshot.projects import brains as _brains
 from stackshot.web.auth import oauth as _oauth
 from stackshot.web.publish import _publish_now
-from stackshot.web.tools.text import _DESC_LINE_MAX, _DESC_MAX_LINES, _NEXT_LINE_MAX, _SEVERAL, _WHO, _lead, load_text
+from stackshot.web.tools.text import _DESC_LINE_MAX, _DESC_MAX_LINES, _NEXT_LINE_MAX, _SEVERAL, _WHO, _lead, load_text, _READS, _WRITES
 
 _T = load_text("rules", {"RULES_NAME": _cfg.path("paths", "rules").name})
 
@@ -201,6 +201,6 @@ def stackshot_bump_versions(host: str = "") -> str:
 
 def register(mcp) -> None:
     """Adds the tools of this module to `mcp`."""
-    mcp.tool(name="rules", description=_T.description("rules"))(stackshot_rules)
+    mcp.tool(name="rules", description=_T.description("rules"), annotations=_READS)(stackshot_rules)
     mcp.resource("stackshot://rules", name="standing-rules", description=_T.description("rules_resource"), mime_type="text/markdown")(rules_resource)
-    mcp.tool(name="bump_versions", description=_lead(_T.description("bump_versions")))(stackshot_bump_versions)
+    mcp.tool(name="bump_versions", description=_lead(_T.description("bump_versions")), annotations=_WRITES)(stackshot_bump_versions)
