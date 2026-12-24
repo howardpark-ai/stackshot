@@ -320,6 +320,17 @@ SIG: tuple | None = signature()      # the file's signature as of the last read 
 CFG: dict[str, Any] = load()
 
 
+def iso_day(value: Any):
+    """The date a config value names as "YYYY-MM-DD"; None for any other value."""
+    import datetime
+    if not isinstance(value, str) or len(value.strip()) != 10:
+        return None
+    try:
+        return datetime.date.fromisoformat(value.strip())
+    except ValueError:
+        return None
+
+
 def tz():
     """The instance's timezone (instance.timezone, default UTC as in the example): every time the board, the hub or a notice prints."""
     import zoneinfo

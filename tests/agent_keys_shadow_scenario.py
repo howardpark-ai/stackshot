@@ -22,8 +22,11 @@ it with the rule named. Covers:
   10  stamp      stage four: a write made with a key the store knows records the verified agent as `written_by_verified` on the item (`writes.record_writer`) and as `verified` on the message-log row (`messaging._id_fields`);
                  a write with no key clears the item's field and adds none to the row; mode off records nothing
 
+  12  key rules  `no_key_log_from` and `wrong_key_log_from`: a write with no key, or with another agent's, goes through and is logged for three full days after the day named, then is refused; the
+                 personal board's user agent, a member, a cross-board message, a signed-in agent and a call with no sender are not held to them; unset or `off`, as before
+
     tests/run-suite agent_keys_shadow         -> exit 0 / 1"""
-import asyncio, io, json, os, pathlib, re, sys, types, contextlib
+import asyncio, datetime as dt, io, json, os, pathlib, re, sys, types, contextlib, zoneinfo
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -334,6 +337,92 @@ try:
         check(f"{m}: a message by a sender the roster lists nowhere is judged as before", want, (e, got))
 finally:
     ak.time.monotonic = _orig_mono
+
+# 12 key rules  `no_key_log_from` and `wrong_key_log_from`: three full days of logging after the day each names, then refusal
+ZONE = zoneinfo.ZoneInfo("Asia/Dubai")
+def at(day, hour=12, minute=0): return dt.datetime(2026, 12, day, hour, minute, tzinfo=ZONE).timestamp()
+def set_rules(m, no_key=None, wrong_key=None):
+    tab = {"mode": m, "no_key_log_from": no_key, "wrong_key_log_from": wrong_key}
+    _cfg.CFG["agent_keys"] = {k: v for k, v in tab.items() if v is not None}
+def judged(args, proven="", tool="update", signed=""):
+    """(the ToolError text or "", the new (event, outcome, actor, reason, detail) lines)"""
+    before = {e: len(lines_of(e)) for e in (ak.EVENT, ak.REFUSED_EVENT)}
+    err = io.StringIO(); text = ""
+    with contextlib.redirect_stderr(err):
+        try: ak.check(tool, args, world=lambda: WORLD, proven=proven, signed=signed)
+        except ToolError as e: text = str(e)
+    new = [r for e, n in before.items() for r in lines_of(e)[n:]]
+    return text, [(r["event"], r["outcome"], r["actor"], r["reason"], r.get("detail")) for r in new]
+
+KEYLESS = {"sender": "home-front", "item_id": "1", "subject": SECRET}
+WRONG = {"sender": "team-back", "item_id": "1", "subject": SECRET}
+UNTIL = {"refused_from": "2026-12-14"}
+_real_time = ak.time.time
+try:
+    ak.time.time = lambda: at(30)
+    for m in (ak.OBSERVE, ak.ENFORCE):
+        set_rules(m)
+        check(f"{m}, no date: a write with no key and one with another agent's key pass with no line, as before", judged(KEYLESS) == ("", []) and judged(WRONG, proven="home-front") == ("", []))
+        set_rules(m, "2026-12-10", "2026-12-10")
+        for when, label in ((at(10), "the day named"), (at(13, 23, 59), "the end of the third full day")):
+            ak.time.time = lambda: when
+            got = judged(KEYLESS)
+            check(f"{m}, {label}: a write with no key goes through, and its line says from when it is refused",
+                  got == ("", [(ak.EVENT, "observed", "home-front", ak.NO_KEY, UNTIL)]), got)
+            got = judged(WRONG, proven="home-front")
+            check(f"{m}, {label}: a write with another agent's key goes through, and its line says from when it is refused",
+                  got == ("", [(ak.EVENT, "observed", "home-front", ak.SENDER_DIFFERS, {"claimed": "team-back", **UNTIL})]), got)
+        ak.time.time = lambda: at(14, 0, 0)
+        e, got = judged(KEYLESS)
+        check(f"{m}, the fourth day from its first minute: a write with no key is refused and logged, with no argument text",
+              "no agent key" in e and got == [(ak.REFUSED_EVENT, "refused", "home-front", ak.NO_KEY, None)] and SECRET not in json.dumps(lines_of(ak.REFUSED_EVENT)), (e, got))
+        e, got = judged(WRONG, proven="home-front")
+        check(f"{m}, the fourth day: a write with another agent's key is refused, naming both, and logged",
+              "home-front" in e and "team-back" in e and got == [(ak.REFUSED_EVENT, "refused", "home-front", ak.SENDER_DIFFERS, {"claimed": "team-back"})], (e, got))
+        for label, args, proven, tool, signed in (
+                ("a key that proves the sender", KEYLESS, "home-front", "update", ""),
+                ("an agent signed in by its key", KEYLESS, "home-front", "update", "home-front"),
+                ("the personal board's user agent with no key", {"sender": "User-Agent"}, "", "update", ""),
+                ("a member of the board with no key", {"sender": "Oliver"}, "", "update", ""),
+                ("a message from another board's agent", {"sender": "other-bot", "to": "team-back"}, "", "message", ""),
+                ("a read", KEYLESS, "", "get", ""),
+                ("a call with no sender", {"item_id": "1"}, "", "update", "")):
+            e, got = judged(args, proven=proven, tool=tool, signed=signed)
+            check(f"{m}, after the three days: {label} is not held to the key rules", e == "" and not [x for x in got if x[3] in (ak.NO_KEY, ak.SENDER_DIFFERS)], (e, got))
+        set_rules(m, no_key="2026-12-10")
+        check(f"{m}: the no-key date alone leaves a write with another agent's key alone", judged(WRONG, proven="home-front") == ("", []) and "no agent key" in judged(KEYLESS)[0])
+        set_rules(m, wrong_key="2026-12-10")
+        check(f"{m}: the wrong-key date alone leaves a write with no key alone", judged(KEYLESS) == ("", []) and "belongs to" in judged(WRONG, proven="home-front")[0])
+    set_rules(ak.OFF, "2026-12-10", "2026-12-10")
+    check("off: the dates do nothing", judged(KEYLESS) == ("", []) and judged(WRONG, proven="home-front") == ("", []))
+    for bad in ("2026-13-01", "soon", "20261210", 20261210, ""):
+        set_rules(ak.OBSERVE, bad, bad)
+        said = [n for n in _notes.notes(_cfg.CFG) if "[agent_keys]" in n]
+        check(f"a value {bad!r} that is no date switches no rule on and each key is named by a config note",
+              judged(KEYLESS) == ("", []) and len(said) == 2 and "no_key_log_from" in said[0] and "wrong_key_log_from" in said[1], said)
+    set_rules(ak.ENFORCE, "2026-12-10")
+    _zone = _cfg.CFG["instance"]["timezone"]; _cfg.CFG["instance"]["timezone"] = "No/Where"
+    try:
+        check("a fault of a key rule lets the write through, and the sender rule still refuses",
+              judged(KEYLESS) == ("", []) and "another board" in judged({"sender": "other-bot"})[0])
+    finally:
+        _cfg.CFG["instance"]["timezone"] = _zone
+    set_rules(ak.OBSERVE, "2026-12-10", "2026-12-10")
+    check("a date makes no config note", not [n for n in _notes.notes(_cfg.CFG) if "[agent_keys]" in n])
+
+    # the middleware hands the check what the key proves
+    ak._cache = (10 ** 12, WORLD); ak.time.monotonic = lambda: 10 ** 12 + 1
+    _mw.get_http_headers = lambda include=None: {}
+    st = asyncio.run(drive("update", dict(KEYLESS)))
+    check("middleware: a write with no key after the three days is refused and the tool does not run", st[0] == "refused" and "no agent key" in st[1] and st[2] == [], st)
+    _mw.get_http_headers = lambda include=None: {H: KEY}
+    st = asyncio.run(drive("update", dict(KEYLESS)))
+    check("middleware: the same write with its agent's key runs", st == ("ok", "result", [1]), st)
+    st = asyncio.run(drive("update", dict(WRONG)))
+    check("middleware: a write with another agent's key is refused and the tool does not run", st[0] == "refused" and "belongs to" in st[1] and st[2] == [], st)
+finally:
+    ak.time.time = _real_time; ak.time.monotonic = _orig_mono; _mw.get_http_headers = _real_headers
+check("the docs name both keys", all(w in (pathlib.Path(STACK) / "docs/configuration-integrations.md").read_text(encoding="utf-8") for w in ("no_key_log_from", "wrong_key_log_from")))
 
 print(("ok" if not fails else "FAILED") + f": agent keys shadow scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush()
 os._exit(1 if fails else 0)
