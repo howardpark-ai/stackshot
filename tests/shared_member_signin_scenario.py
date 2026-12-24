@@ -10,6 +10,8 @@ Covers:
   * that member opens the shared board and its item, sees nothing of the first board anywhere on the first board's addresses, and is refused there (404, never a redirect back to the sign-in);
   * the other board's member is refused on the shared board;
   * the member's name, which holds markup, is text on every page;
+  * the apps' sign-in: every member's app signs in at the first board, so it takes the callbacks of Claude Code, ChatGPT and Cursor with no `[invites]`, and no other host's; the
+    person still meets the consent page (a third process: the first board's config with its own OAuth server, a made-up Google client);
   * the setup page an invite's link names: on a shared board that can invite it is `/team/join`, open with no sign-in; the first board, with no `[invites]`, has no such page.
 
     tests/run-suite shared_member_signin        → exit 0 / 1"""
@@ -22,6 +24,8 @@ sys.path.insert(0, STACK)
 ROLE = os.environ.get("SHARED_SIGNIN_ROLE", "first")
 tmp = os.environ.get("SHARED_SIGNIN_DIR") or _scratch.mkdtemp(prefix="shared-signin-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
+APP_URIS = ("http://localhost:53117/callback", "http://127.0.0.1:40000/callback", "https://chatgpt.com/connector_platform_oauth_redirect", "http://localhost:8787/callback",
+            "https://www.cursor.com/agents/mcp/oauth/callback")
 ADA, BEA, EVE = "member-a@example.org", "member-b@example.org", "stranger@example.org"
 CYD, GUS = "member-c@example.org", "member-d@example.org"      # on no board, and on a brain only
 NAME = "bea<img src=x>"
@@ -33,6 +37,7 @@ MEMBERS = T / "members.json"
 BUILD_S = "00000000-0000-4000-8000-000000000001"
 now = time.time()
 D = T / ROLE
+FIRST = ROLE != "shared"      # "apps" is the first board again, started with its OAuth server
 if ROLE == "first":
     MEMBERS.write_text(json.dumps({"ada": {"boards": ["main"], "emails": [ADA]}, NAME: {"boards": ["team"], "emails": [BEA]},
                                    "cyd": {"boards": [], "emails": [CYD]}, "gus": {"boards": ["brain"], "emails": [GUS]}}), encoding="utf-8")
@@ -46,16 +51,17 @@ for key, val in (("repo", f"{D}"), ("store", f"{D}/store"), ("markdown", f"{D}/b
                  ("state", f"{D}/state"), ("secrets", f"{T}/secrets"), ("project_touch", f"{D}/touch"), ("rules", f"{D}/RULES.md"), ("timezone", "Asia/Dubai")):
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', lambda m: f'{key} = "{val}"', toml); assert n == 1, key
 toml = _instance.set_person(toml, "ada")
-board_url = BOARD if ROLE == "first" else f"{BOARD}/team"
+board_url = BOARD if FIRST else f"{BOARD}/team"
 for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{board_url}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                  (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^panel = true', 'panel = false')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
 toml += f'''
 [behind_frontdoor]
 members_file = "{MEMBERS}"
-board_name = "{"main" if ROLE == "first" else "team"}"
+board_name = "{"main" if FIRST else "team"}"
+verify_secret_file = "{T}/secrets/verify.key"
 '''
-if ROLE == "first":
+if FIRST:
     toml += f'''
 [frontdoor]
 identity_header = "x-forwarded-user"
@@ -78,8 +84,7 @@ url = "http://127.0.0.1:9/mcp"
 token_file = "{T}/secrets/brain-token"
 '''
 else:      # the shared board can invite (the first board has no [invites]); nobody is invited
-    toml += f'''verify_secret_file = "{T}/secrets/verify.key"
-
+    toml += f'''
 [invites]
 admins = ["{NAME}"]
 
@@ -90,10 +95,13 @@ path_prefix = "team"
 (D / "stackshot.toml").write_text(toml, encoding="utf-8")
 (D / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
 os.environ.update(STACKSHOT_CONFIG=f"{D}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{D}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+if ROLE == "apps":
+    del os.environ["STACKSHOT_AUTH"]
+    os.environ.update(STACKSHOT_GOOGLE_CLIENT_ID="test-client-id", STACKSHOT_GOOGLE_CLIENT_SECRET="test-secret")
 for d in ("store/a", "fleet/a", "state/anchors", "brain/projects", "touch"): (D / d).mkdir(parents=True)
 (D / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "box-a", "claude": "1.0.0"}))
 (D / "fleet/a/sessions.json").write_text(json.dumps({BUILD_S: {"name": "alpha-build", "machine": "a", "seen": now}}))
-PROJECT = "Firstproject" if ROLE == "first" else "Alpha"
+PROJECT = "Firstproject" if FIRST else "Alpha"
 (D / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": PROJECT, "name": PROJECT, "org": "work", "tags": [], "type": "project", "session": "alpha-build",
     "agents": {"alpha-build": "builds it"}, "back_agents": {"alpha-build": "builds it"}, "status": "active", "board": [], "board_open": 0}}}))
 (D / "brain/projects/alpha.md").write_text(f"---\ntitle: {PROJECT}\n---\n\n# {PROJECT}\n")
@@ -104,7 +112,7 @@ def item(i, subject, **meta):
                                                      "state_updated": now - 3600, "confirmed": now - 3600, "metadata": {"owner": BUILD_S, "project": "projects/alpha", **meta}}))
 
 
-if ROLE == "first":
+if FIRST:
     item(1, "FIRSTWORD item", needs=["decision"], ask="Decide: FIRSTWORD now · Recommend: yes · Stakes: low · By: Fri", mover="ada", next="ada: answer the ask above")
 else:      # a wait on a list with a relay line (it names the member who relays), an ask of the member, and a plain relay wait
     item(1, "SHAREDWORD list", mover=NAME, wait_kind="list", wait_mode="all", until="2099-01-01", waits=[{"kind": "relay", "event": "the vendor answers"}, {"kind": "time", "until": "2099-01-01"}], next=f"{NAME}: pass the answer on")
@@ -217,10 +225,32 @@ if ROLE == "first":
         check("the first board's member reads the first board", r.status_code == 200 and "FIRSTWORD" in r.text, (r.status_code, r.text[:200]))
         r = c.get("/join", headers=NAV, follow_redirects=False)
         check("the first board has no setup page: it has no [invites]", r.status_code == 404, r.status_code)
+    a = subprocess.run([sys.executable, os.path.abspath(__file__)], env={**os.environ, "SHARED_SIGNIN_ROLE": "apps", "SHARED_SIGNIN_DIR": tmp}, capture_output=True, text=True, timeout=600)
+    print((a.stdout + a.stderr)[-6000:])
+    check("the apps' sign-in checks", a.returncode == 0, a.returncode)
     r = subprocess.run([sys.executable, os.path.abspath(__file__)], env={**os.environ, "SHARED_SIGNIN_ROLE": "shared", "SHARED_SIGNIN_DIR": tmp, "SHARED_SIGNIN_COOKIES": json.dumps({"bea": bea or "", "ada": ada or ""})},
                        capture_output=True, text=True, timeout=600)
     print((r.stdout + r.stderr)[-6000:])
     check("the shared board's checks", r.returncode == 0, r.returncode)
+elif ROLE == "apps":
+    import base64, hashlib
+    with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
+        def asks(uri):
+            """Whether the sign-in takes `uri` from an app that registered itself with it: on to the consent page."""
+            reg = c.post("/register", json={"client_name": "t", "redirect_uris": [uri], "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"], "token_endpoint_auth_method": "none"})
+            if reg.status_code not in (200, 201):
+                return False
+            challenge = base64.urlsafe_b64encode(hashlib.sha256(b"v" * 50).digest()).decode().rstrip("=")
+            q = {"response_type": "code", "client_id": reg.json()["client_id"], "redirect_uri": uri, "code_challenge": challenge, "code_challenge_method": "S256", "state": "x"}
+            a = c.get("/authorize", params=q, follow_redirects=False)
+            return a.status_code in (302, 303) and "/consent" in a.headers.get("location", "")
+
+        check("the first board has no [invites]", not _invites.settings().on and not _invites.wanted(), _invites.settings())
+        check("the first board's sign-in takes claude.ai's callback", asks("https://claude.ai/api/mcp/auth_callback"))
+        for uri in APP_URIS:
+            check(f"a member's app signs in at the first board: {uri}", asks(uri))
+        for uri in ("https://evil.example/callback", "http://localhost.evil.example/callback", "http://localhost:53117/other"):
+            check(f"and no other address is taken: {uri}", not asks(uri))
 else:
     cookies = json.loads(os.environ["SHARED_SIGNIN_COOKIES"])
     if not cookies["bea"]:      # the sign-in gave none (the first board's check above fails then): sign one by hand, so what the pages show is checked anyway
