@@ -215,11 +215,12 @@ def board_routes_text(cfg: dict[str, Any] | None = None) -> str:
     the start check holds the unit to `values`, and the routes live in the Caddyfile only."""
     found = board_routes(cfg)[0]
     return ("\t\t# the other boards of [[frontdoor.backends]], each at /<its name> and under /<its name>/ (written by install.sh from the front door's config)\n" if found else "") \
-        + "".join(f"\t\t@b_{a} path /{a} /{a}/*\n\t\treverse_proxy @b_{a} {hp} {{\n\t\t\timport restart_wait_send\n\t\t}}\n" for a, hp in found)
+        + "".join(f"\t\t@b_{a} path /{a} /{a}/*\n\t\t@long_b_{a} {{\n\t\t\tpath /{a} /{a}/*\n\t\t\timport long_body\n\t\t}}\n\t\treverse_proxy @long_b_{a} {hp} {{\n\t\t\timport no_reuse\n\t\t}}\n"
+                  f"\t\treverse_proxy @b_{a} {hp} {{\n\t\t\timport restart_wait_send\n\t\t}}\n" for a, hp in found)
 
 
 _STRIP = re.compile(r"(?m)^\t\trequest_header -\S+\n")
-_DEFAULT = re.compile(r"(?ms)^\t\treverse_proxy @BOARD_ADDR@ \{\n.*?^\t\t\}\n")
+_DEFAULT = re.compile(r"(?ms)^\t\t@long \{\n.*?^\t\treverse_proxy @BOARD_ADDR@ \{\n.*?^\t\t\}\n")
 CLOSED_PATHS = ("/mcp /mcp/*", "/client /client/*", "/frontdoor /frontdoor/*", "/.well-known/*", "/authorize", "/token", "/register", "/consent", "/auth/callback", "/join", "/keys /keys/*")
 
 

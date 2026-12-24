@@ -14,22 +14,38 @@
 	}
 }
 
-# What every proxy below does while its service restarts: a request whose connection is refused is tried again for up to 15 s (every 250 ms)
-# instead of answering with a connect error. Only a failed connect is retried: "method NONE" matches no request, so one that a service has
-# taken is never sent to it again (without it Caddy re-sends a GET whose connection was cut).
+# Every proxy below opens a new connection for each request (they are all on this machine). On a connection used before, Caddy sends a GET
+# (or a request with an Idempotency-Key) again when the service closes it without an answer, although the service may have acted on it.
+(no_reuse) {
+	transport http {
+		keepalive off
+	}
+}
+
+# What a proxy does while its service restarts: a request whose connection is refused is tried again for up to 15 s (every 250 ms) instead of
+# answering with a connect error. Only a failed connect is retried: "method NONE" matches no request, so one that a service has taken is not
+# sent to it again.
 (restart_wait) {
 	lb_try_duration 15s
 	lb_try_interval 250ms
 	lb_retry_match {
 		method NONE
 	}
+	import no_reuse
 }
 
-# The same for a proxy that forwards a request body. The body (up to 4 MB) is read before the connect: with an unread body Caddy does not
-# see that the caller has gone, and would deliver the write after the caller gave up. Not for forward_auth, whose check must leave the body.
+# The same for a proxy that forwards a request body. The body is read before the connect: with an unread body Caddy does not see that the
+# caller has gone, and would deliver the write after the caller gave up. Not for forward_auth, whose check must leave the body.
 (restart_wait_send) {
 	import restart_wait
 	request_buffers 4MB
+}
+
+# A body of 4,000,000 bytes or more is longer than what is read ahead, so it gets no new wait: /client, the other boards and the MCP path
+# answer at once when their service is down, and the pages wait as they did before (a caller that gives up there can leave a cut-short body).
+# A body that declares no length is not matched.
+(long_body) {
+	header_regexp Content-Length ^([4-9]\d\d\d\d\d\d|\d\d\d\d\d\d\d\d+)$
 }
 
 http://:@LISTEN_PORT@ {
@@ -44,6 +60,20 @@ http://:@LISTEN_PORT@ {
 		# the board's token check is for the sign-in service only, which asks the board directly
 		@token_check path /frontdoor /frontdoor/*
 		respond @token_check 404
+		@mcp_long {
+			path /mcp /mcp/*
+			import long_body
+		}
+		route @mcp_long {
+			forward_auth @SIGNIN_ADDR@ {
+				uri /verify
+				copy_headers X-Verified-User>@IDENTITY_HEADER@
+				import no_reuse
+			}
+			reverse_proxy @DOOR_ADDR@ {
+				import no_reuse
+			}
+		}
 		@mcp path /mcp /mcp/*
 		forward_auth @mcp @SIGNIN_ADDR@ {
 			uri /verify
@@ -56,11 +86,24 @@ http://:@LISTEN_PORT@ {
 		# the machines' own calls (/client/*: the puller's held poll, the hooks). A held poll can start up to 15 s late: its 50 to 55 s then
 		# still ends inside the puller's own timeout (the wait plus 20 s).
 		@client path /client /client/*
+		@client_long {
+			path /client /client/*
+			import long_body
+		}
+		reverse_proxy @client_long @BOARD_ADDR@ {
+			import no_reuse
+		}
 		reverse_proxy @client @BOARD_ADDR@ {
 			import restart_wait_send
 		}
 		@BOARD_ROUTES@
 		# the board and its pages
+		@long {
+			import long_body
+		}
+		reverse_proxy @long @BOARD_ADDR@ {
+			import restart_wait
+		}
 		reverse_proxy @BOARD_ADDR@ {
 			import restart_wait_send
 		}
