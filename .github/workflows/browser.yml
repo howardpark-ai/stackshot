@@ -40,6 +40,7 @@ jobs:
       explain: ${{ steps.plan.outputs.explain }}
       home_look: ${{ steps.plan.outputs.home_look }}
       link_chips: ${{ steps.plan.outputs.link_chips }}
+      invite_expiry: ${{ steps.plan.outputs.invite_expiry }}
       main_user: ${{ steps.plan.outputs.main_user }}
       pending_buttons: ${{ steps.plan.outputs.pending_buttons }}
       account_pages: ${{ steps.plan.outputs.account_pages }}
@@ -103,7 +104,7 @@ jobs:
   light-checks:
     # The other checks, in two parallel lanes of one job. Each runs when the plan asks for it, and after another failed, so the run shows every failure.
     needs: plan
-    if: ${{ github.event_name != 'merge_group' && (needs.plan.outputs.all_boards == 'true' || needs.plan.outputs.answer_frame == 'true' || needs.plan.outputs.brief == 'true' || needs.plan.outputs.canvas == 'true' || needs.plan.outputs.explain == 'true' || needs.plan.outputs.link_chips == 'true' || needs.plan.outputs.main_user == 'true' || needs.plan.outputs.pending_buttons == 'true' || needs.plan.outputs.account_pages == 'true' || needs.plan.outputs.fragment == 'true' || needs.plan.outputs.font_slices == 'true' || needs.plan.outputs.release_stage == 'true') }}
+    if: ${{ github.event_name != 'merge_group' && (needs.plan.outputs.all_boards == 'true' || needs.plan.outputs.answer_frame == 'true' || needs.plan.outputs.brief == 'true' || needs.plan.outputs.canvas == 'true' || needs.plan.outputs.explain == 'true' || needs.plan.outputs.link_chips == 'true' || needs.plan.outputs.main_user == 'true' || needs.plan.outputs.pending_buttons == 'true' || needs.plan.outputs.account_pages == 'true' || needs.plan.outputs.fragment == 'true' || needs.plan.outputs.font_slices == 'true' || needs.plan.outputs.release_stage == 'true' || needs.plan.outputs.invite_expiry == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:

@@ -2,6 +2,7 @@
 [invites] table names an admin; the server sends no mail: the reply carries the setup link and the invite mail for the admin's own agent to draft."""
 from __future__ import annotations
 
+import datetime
 from typing import Annotated
 
 from fastmcp.exceptions import ToolError
@@ -10,6 +11,8 @@ from pydantic import Field
 from stackshot.core import behind_door_members as _members_of
 from stackshot.core import behind_door_settings as _door
 from stackshot.core import board_addresses as _addresses
+from stackshot.core import config as _cfg
+from stackshot.core import datewords as _datewords
 from stackshot.core import invites as _invites
 from stackshot.core import members as _members
 from stackshot.web import i18n as _i18n
@@ -52,12 +55,33 @@ def _mail(address: str, link: str, admin_address: str, board: str, mcp_url: str)
         return _i18n.t("invite.mail.subject", board=board), _i18n.t("invite.mail.body", link=link, address=address, board=board, mcp_url=mcp_url)
 
 
+def _when(t: datetime.datetime) -> str:
+    local = t.astimezone(_cfg.tz())
+    return f"{_datewords.when_words(local)} {_cfg.tz_abbr(local)}"
+
+
+def _pending(s: _invites.Settings) -> str:
+    rows = _invites.pending(s)
+    if not rows:
+        return f"No invitation of board {_shown(s.board, s)} is waiting for a first sign-in."
+    now = datetime.datetime.now(_cfg.tz())
+    return "\n".join((
+        f"Invitations of board {_shown(s.board, s)} nobody has signed in with yet:",
+        *(f"- {address}: " + (f"{'expired' if end <= now else 'expires'} {_when(end)}" if end else "no expiry date can be read now") for address, end in rows),
+        f'invite(address="...") sends one again, which starts a new {_invites.DAYS} days.',
+    ))
+
+
 def _registered(address: str, s: _invites.Settings, admin: str) -> str:
     changed, joined = _invites.register(address, admin, s)
     if changed:
         first = f"Registered {address} on board {_shown(s.board, s)}."
     else:
-        first = f"{address} is already registered on board {_shown(s.board, s)} ({'has signed in' if joined else 'has not signed in yet'}); nothing changed."
+        state = "has signed in); nothing changed" if joined else "has not signed in yet); sent again"
+        first = f"{address} is already registered on board {_shown(s.board, s)} ({state}."
+    end = None if joined else dict(_invites.pending(s)).get(address)
+    until = ((f"The invitation expires {_when(end)} unless they have signed in by then; invite(address=\"{address}\") again starts a new {_invites.DAYS} days.",)
+             if end else ())
     subject, body = _mail(address, s.link, _oauth._who(), _shown(s.board, s), s.mcp_url)
     warn = ((f"Note: an earlier Google account of {address} was kept when it was taken off its last board, and is refused on this registration. "
              f"To let that earlier account in again, remove this registration (invite(address=\"{address}\", remove=true)) and invite again, but only while the new person has not signed in. "
@@ -66,6 +90,7 @@ def _registered(address: str, s: _invites.Settings, admin: str) -> str:
     return "\n".join((
         first,
         *warn,
+        *until,
         f"setup link: {s.link}",
         f"Now create this mail as a draft to {address} with your own mail connector, and do not send it: it goes only when the admin sends it. "
         f"With no mail connector, show the admin the text below to copy. The board sent nothing.",
@@ -90,16 +115,19 @@ def _removed(address: str, s: _invites.Settings, admin: str = "") -> str:
     return "\n".join(out)
 
 
-def stackshot_invite(address: Annotated[str, Field(description=_T.param("address"))],
+def stackshot_invite(address: Annotated[str, Field(description=_T.param("address"))] = "",
                      remove: Annotated[bool, Field(description=_T.param("remove"))] = False) -> str:
     s, problems = _invites.parse()
     if not s.on:
         raise ToolError("Refused: inviting is not set up on this board. " + " ".join(problems))
     admin = _admin(s)
     plain = _invites.address_of(address)
-    if not plain:
+    listing = not address.strip() and not remove
+    if not (plain or listing):
         raise ToolError(BAD_ADDRESS)
     try:
+        if listing:
+            return _pending(s)
         return _removed(plain, s, admin) if remove else _registered(plain, s, admin)
     except _invites.InviteError as e:
         raise ToolError(f"Refused: {e}") from None

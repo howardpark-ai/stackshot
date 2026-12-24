@@ -35,6 +35,7 @@ CHECKS = (
     ("font_slices_check", "font_slices", 15, None),                                     # the code font's slices (fonts/README.md)
     ("release_stage_check", "release_stage", 15, ("RELEASE_STAGE_SHOTS", "release-stage")),   # the stage on a Queued for release row
     ("runners_hold_check", "account_pages", 15, None),                                  # the runners page while GitHub reads are held
+    ("invite_expiry_check", "invite_expiry", 15, ("INVITE_EXPIRY_SHOTS", "invite-expiry")),   # the sign-in refusal of an expired invitation
 )
 
 

@@ -33,6 +33,7 @@ NOT_MEMBER_CODE = -32003             # the JSON-RPC error code a board refuses a
 # A Google sign-in a registration refuses (core/invites.py) travels from the board to the sign-in service as one of these words, and from there to the front door
 # inside the identity the proxy sets, so the person is told in words which address signed in and why. Such an identity is a member of nothing.
 REFUSALS = {
+    "expired": "This invitation has expired. Ask the board's admin for a new one.",
     "unverified": "Google does not report this address as verified.",
     "other_account": "This address first joined with another Google account, or was registered anew after this account joined. An admin can remove the registration, on every board it is on, and make it again.",
     "unrecorded": "The first sign-in could not be recorded, so nothing is let in yet. Try again, or ask the person who invited you.",

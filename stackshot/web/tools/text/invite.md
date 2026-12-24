@@ -5,14 +5,17 @@ create the mail as a draft with your own mail connector, to that address, and do
 when the admin sends it; with no mail connector, show the admin the text to copy. The link holds no secret. The
 registration makes the address a member, who reads and writes as any member does; a newcomer gets in only once
 registered, with an address Google reports as verified, and the first sign-in binds the Google account, which every
-later one has to be. Calling it again for a registered address returns the same link and mail. remove=true takes the
+later one has to be. An invitation nobody has signed in with expires 7 days after it was last sent: the reply gives the
+date, and after it the sign-in is refused with a line that says to ask the board's admin for a new one. Calling it again
+for a registered address returns the same link and mail and, while the person has not signed in, starts a new 7 days.
+With no address it lists those waiting invitations with their expiry dates and changes nothing. remove=true takes the
 registration back: unless another entry still lets the address in, from the next request on the person gets no list,
 read or call of this board through a connector, sign-ins already issued included, and the Google account that had joined
 is refused if the address is registered again (the reply to that registration says so). Removing the new registration and inviting again lets that account in only while the new person has not signed in; after that, the admin deletes the entry from the members file and invites again. A machine token or an enrolled key
 is revoked separately.
 
 ## param address
-The person's Google sign-in address, one address, such as name@example.com.
+The person's Google sign-in address, one address, such as name@example.com. Empty lists the invitations nobody has signed in with yet.
 
 ## param remove
 true takes the registration back; the default registers the address.

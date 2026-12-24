@@ -97,7 +97,9 @@ check("... and what changed, field by field, the boards before and after", ch.ge
 check("invite_created: the list of fields includes the invitor", ch.get("invited.by", {}).get("after") == "alice", r.get("changes"))
 n = len(lines())
 invites.register("new@example.com", "alice", S)
-check("registering again changes nothing and writes no line", len(new(n)) == 0)
+got = new(n)
+check("registering again before a first sign-in sends the invitation again: one invite_created line, nothing changed but the day it was sent",
+      [g.get("event") for g in got] == ["invite_created"] and {c["field"] for c in got[0].get("changes", [])} <= {"invited.at"}, got)
 
 n = len(lines())
 check("the first verified sign-in is let in", invites.admit("new@example.com", RAW_SUB, True) == "")
