@@ -48,7 +48,8 @@ def units(cfg, home):
     r = subprocess.run([os.path.join(STACK, "install.sh"), "units", "--config", cfg], capture_output=True, text=True, env={**ENV, "HOME": str(home)}, stdin=subprocess.DEVNULL, timeout=180)
     return r.returncode, r.stdout + r.stderr
 def code(text): return [l.strip() for l in text.splitlines() if l.strip() and not l.strip().startswith("#")]
-BLOCK = r"\t\t@b_(\S+) path /\1 /\1/\*\n\t\treverse_proxy @b_\1 (\S+) \{\n\t\t\timport restart_wait_send\n\t\t\}\n"      # one board's lines: the matcher (the bare address and everything under it), then the proxy, which waits out a restart
+BLOCK = (r"\t\t@b_(\S+) path /\1 /\1/\*\n\t\t@long_b_\1 \{\n\t\t\tpath /\1 /\1/\*\n\t\t\timport long_body\n\t\t\}\n\t\treverse_proxy @long_b_\1 \S+ \{\n\t\t\timport no_reuse\n\t\t\}\n"
+         r"\t\treverse_proxy @b_\1 (\S+) \{\n\t\t\timport restart_wait_send\n\t\t\}\n")      # one board's lines: the matcher (the bare address and everything under it), then the proxy, which waits out a restart
 def handles(text): return [(f"/{a}/*", hp) for a, hp in re.findall(BLOCK, text)]
 
 H = T / "home"
@@ -59,8 +60,9 @@ rc, brain, _ = render(conf("brain.toml", 'name = "brain1"\nkind = "brain"\nurl =
 check("only a brain besides the first board: the output is the same, byte for byte", brain == zero)
 rc, same, _ = render(conf("same.toml", board("main2", 18010)), H)
 check("a board on the first board's own port is served by the catch-all: the output is the same, byte for byte", rc == 0 and same == zero, (rc, same[:200]))
-check("no other board: the route ends with /client, then the retrying catch-all, as before",
-      code(zero)[-8:] == ["reverse_proxy @client 127.0.0.1:18010 {", "import restart_wait_send", "}", "reverse_proxy 127.0.0.1:18010 {", "import restart_wait_send", "}", "}", "}"], code(zero)[-8:])
+check("no other board: the route ends with /client, then the waiting catch-all, each after its long-body twin",
+      [l for l in code(zero) if l.startswith("reverse_proxy @client") or l.startswith("reverse_proxy @long") or l.startswith("reverse_proxy 127.0.0.1:18010")][-4:]
+      == ["reverse_proxy @client_long 127.0.0.1:18010 {", "reverse_proxy @client 127.0.0.1:18010 {", "reverse_proxy @long 127.0.0.1:18010 {", "reverse_proxy 127.0.0.1:18010 {"], code(zero))
 
 # ---------------------------------------------------------------- one and two
 rc, one, err = render(conf("one.toml", board("second", 18040)), H)
@@ -142,8 +144,8 @@ c_ = code(blk)
 i404 = max(c_.index(f"respond {n} 404") for n in dead)
 check("the 404s come before the board routes and the default backend", i404 < c_.index("reverse_proxy @b_second 127.0.0.1:18040 {") < c_.index("reverse_proxy 127.0.0.1:18010 {"), c_)
 check("the app block keeps each other board's prefix route and the default backend with the same retry",
-      "\t\t@b_second path /second /second/*\n\t\treverse_proxy @b_second 127.0.0.1:18040 {\n\t\t\timport restart_wait_send\n\t\t}\n" in blk
-      and "\t\treverse_proxy 127.0.0.1:18010 {\n\t\t\timport restart_wait_send\n\t\t}\n" in blk, blk)
+      [hp for _a, hp in re.findall(BLOCK, blk)] == ["127.0.0.1:18040"]
+      and "\t\treverse_proxy @long 127.0.0.1:18010 {\n\t\t\timport restart_wait\n\t\t}\n\t\treverse_proxy 127.0.0.1:18010 {\n\t\t\timport restart_wait_send\n\t\t}\n" in blk, blk)
 check("the global trusted_proxies option still covers the app listener", "trusted_proxies static 127.0.0.1/32 ::1/128" in app and app.index("trusted_proxies") < app.index("http://:"), None)
 rc, a2, _ = render(conf("app2.toml", split=f"app_listen_port = {APP}\n"), H)
 check("with no other board: the app block has the 404s and the default backend only", rc == 0 and "@b_" not in app_block(a2) and "reverse_proxy 127.0.0.1:18010 {" in app_block(a2), app_block(a2))

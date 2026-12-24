@@ -246,14 +246,20 @@ def proxy_blocks(lines_):
         out.append((m.group(1).strip() if m.group(1) else None, m.group(2), body))
     return out
 WAIT = ["lb_try_duration 15s", "lb_try_interval 250ms", "lb_retry_match {", "method NONE", "}"]
+ONCE = ["transport http {", "keepalive off", "}"]
 def waits(body): return all(w in body for w in WAIT)
+def once(body): return any(body[i:i + 3] == ONCE for i in range(len(body)))
 proxies = proxy_blocks(expanded(code))
-check("Caddyfile: every proxy (the pages, /client, the sign-in check, the MCP path) tries a refused connection again for 15 s, every 250 ms, and re-sends no request that was taken",
-      len(proxies) == 4 and all(waits(body) for m, up, body in proxies), proxies)
-check("Caddyfile: a request body is read before the connect (so a caller that gave up while it waited is not delivered later), on every proxy that forwards one",
-      sorted((m or "", up) for m, up, body in proxies if "request_buffers 4MB" in body) == [("", "127.0.0.1:18010"), ("@client", "127.0.0.1:18010"), ("@mcp", "127.0.0.1:18030")], proxies)
+check("Caddyfile: no proxy reuses a connection to a service (on a reused one Caddy sends a cut GET again)", proxies and all(once(body) for m, up, body in proxies), proxies)
+buffered = sorted((m or "", up) for m, up, body in proxies if "request_buffers 4MB" in body)
+check("Caddyfile: a short request body is read before the connect (so a caller that gave up while it waited is not delivered later), on every proxy that forwards one",
+      buffered == [("", "127.0.0.1:18010"), ("@client", "127.0.0.1:18010"), ("@mcp", "127.0.0.1:18030")], proxies)
+check("Caddyfile: every proxy of a short request (the pages, /client, the sign-in check, the MCP path) waits for its service", all(waits(body) for m, up, body in proxies if m in ("@client", "@mcp") or (m is None and up == "127.0.0.1:18010")), proxies)
+check("Caddyfile: a long body does not wait on /client and the MCP path, and still does on the pages",
+      [(m, waits(body)) for m, up, body in proxies if m and "long" in m] == [("@client_long", False), ("@long", True)]
+      and [waits(b) for m, up, b in proxies if m is None and up in ("127.0.0.1:18031", "127.0.0.1:18030")] == [False, False], proxies)
 check("Caddyfile: /client is taken before the pages' catch-all", "reverse_proxy @client 127.0.0.1:18010 {" in code and code.index("reverse_proxy @client 127.0.0.1:18010 {") < code.index("reverse_proxy 127.0.0.1:18010 {"), code)
-check("Caddyfile: no health check and no websocket setting was added", not [l for l in code if re.match(r"(health_|lb_policy|transport|header_up Upgrade)", l)], code)
+check("Caddyfile: no health check and no websocket setting was added", not [l for l in code if re.match(r"(health_|lb_policy|read_timeout|write_timeout|header_up Upgrade)", l)], code)
 named = re.search(r'(?m)^VERIFY_HEADER = "([a-z0-9-]+)"', pathlib.Path(STACK, "stackshot/core/behind_door.py").read_text(encoding="utf-8"))      # a rename there has to reach the Caddyfile
 check("Caddyfile: removes the header the board's token check is signed with, by the board's own name for it",
       named is not None and f"request_header -{named.group(1)}" in [l.lower() for l in code], named and named.group(1))
@@ -426,9 +432,13 @@ def restart_waits(caddy):
     got, stands = [], {}          # got: (service, method, path, body) of every request a stand-in took
     def up(name):
         class H(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"          # keeps a connection open, as the real services do
             def log_message(self, *a): pass
             def do_any(self):
                 got.append((name, self.command, self.path, self.rfile.read(int(self.headers.get("Content-Length") or 0))))
+                if self.headers.get("Upgrade"):
+                    self.send_response(101); self.send_header("Upgrade", "websocket"); self.send_header("Connection", "Upgrade"); self.end_headers()
+                    self.wfile.write(self.connection.recv(4)); self.close_connection = True; return
                 if self.path.endswith("/cut") or self.headers.get("X-Cut") == name:
                     self.close_connection = True; return        # taken, then the connection ends with no answer
                 self.send_response(200)
@@ -478,15 +488,43 @@ def restart_waits(caddy):
         for n in ports: up(n)
         for label, method, path, headers, service in (
                 ("a page of the board", "GET", "/cut", {}, "board"), ("a client read", "GET", "/client/cut", {}, "board"), ("a client write", "POST", "/client/cut", {}, "board"),
+                ("a bodiless write with an Idempotency-Key", "POST", "/client/cut", {"Idempotency-Key": "k1"}, "board"),
                 ("a page of another board", "GET", "/second/cut", {}, "second"), ("an MCP read", "GET", "/mcp", {"X-Cut": "door"}, "door"), ("the sign-in check", "GET", "/mcp", {"X-Cut": "signin"}, "signin")):
+            warm = ask(method, path.replace("/cut", "/warm"), b"{}" if method == "POST" else None, {k: v for k, v in headers.items() if k != "X-Cut"} | {"Authorization": "Bearer good"})
+            check(f"real Caddy restart: {label}: the request before it is answered", warm[0] == 200, warm)
             got.clear()
-            res = ask(method, path, b"{}" if method == "POST" else None, headers)
+            res = ask(method, path, b"{}" if method == "POST" and "Idempotency-Key" not in headers else None, headers)
             check(f"real Caddy restart: {label} that was taken and then cut is not sent again", res[0] == 502 and len([g for g in got if g[0] == service]) == 1, (res, len(got)))
         for label, path, service in (("the board", "/client/held", "board"), ("another board", "/second/x", "second")):
             down(service); got.clear()
             res = ask("POST", path, b'{"n":1}', timeout=1)
             up(service); time.sleep(1.5)
             check(f"real Caddy restart: a write to {label} whose caller gave up while it waited is not delivered afterwards", res[0] == 0 and not got, (res, got))
+        big = b"x" * 5_000_000          # over what the splitter reads ahead (4,000,000 bytes)
+        for label, path, service in (("/client", "/client/big", "board"), ("another board", "/second/big", "second"), ("the MCP path", "/mcp", "door"), ("the sign-in check", "/mcp", "signin")):
+            down(service); got.clear()
+            res = ask("POST", path, big, {"Authorization": "Bearer good"}, timeout=1)
+            up(service); time.sleep(1.5)
+            delivered = [(g[0], len(g[3])) for g in got if g[0] == ("door" if path == "/mcp" else service)]
+            check(f"real Caddy restart: a long write on {label} whose caller gave up is not delivered afterwards, as before the splitter waited there", not delivered, (res, delivered))
+        for label, path, service in (("the board", "/big", "board"), ("/client", "/client/big", "board"), ("another board", "/second/big", "second"), ("the MCP path", "/mcp", "door")):
+            got.clear()
+            res = ask("POST", path, big, {"Authorization": "Bearer good"})
+            check(f"real Caddy restart: a long write on {label} arrives whole when the service is up", res[0] == 200 and [len(g[3]) for g in got if g[0] == service] == [len(big)], (res, [(g[0], len(g[3])) for g in got]))
+        down("board"); got.clear()
+        t = threading.Timer(1.5, up, ("board",)); t.start()
+        res = ask("POST", "/big", big)
+        t.join()
+        check("real Caddy restart: a long write to the board's pages still waits for the board", res[0] == 200 and [len(g[3]) for g in got] == [len(big)], (res, [(g[0], len(g[3])) for g in got]))
+        with socket.create_connection(("127.0.0.1", lport), timeout=10) as ws:
+            ws.sendall(b"GET /ws HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
+            head = b""
+            while b"\r\n\r\n" not in head:
+                c = ws.recv(1)
+                if not c: break
+                head += c
+            ws.sendall(b"ping"); echo = ws.recv(4)
+        check("real Caddy restart: an upgraded connection (websocket) still passes both ways", head.startswith(b"HTTP/1.1 101") and echo == b"ping", (head, echo))
     finally:
         proc.terminate()
         try: proc.wait(20)
