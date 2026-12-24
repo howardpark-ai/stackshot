@@ -234,6 +234,11 @@ def _not_their_keys(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, 
 _FLEET_WIDE = ("agent-state", "machines")      # each replaces one snapshot of the whole fleet
 _SOURCE_VERBS = ("anchor-add", "question", "item-open", "item-sync", "project")      # the writes whose fields the server reads repositories and pages from
 _NOT_SOURCES = ("sender", "text", "options", "action", "marker", "request_id")      # fields of those that name no source, or are prose the server reads none out of
+_PROMPT_LABEL = "sala-stuck"      # the one label a held caller's terminal prompt is written under
+# the fixed labels the fleet tool's scripts write under, per write: no session's or member's name, taken from a held caller on that write alone
+_SCRIPT_LABELS = {"terminal-prompt": (_PROMPT_LABEL,), "job-gap": ("sala-unit-gaps",), "project": ("sala-web",), "project-list": ("sala-web",)}
+_QUESTION_LABEL = "sala"      # what a held caller's parked question is written under; the label it sends only finds the item again
+_OWN_LABEL = ("message", "question", "question-close")      # the writes that judge or replace `sender` themselves
 
 
 def _holds_machine(machine: str) -> bool:
@@ -251,12 +256,16 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
     sender, to, pane = (str(body.get(k) or "").strip() for k in ("sender", "to", "session"))
     if what == "catch":      # here `sender` is who started the turn that was caught; the writer is `pane`
         sender, pane = "", str(body.get("pane") or "").strip()
-    if what != "message" and sender and not _scope.may_send_as(who, sender):
+    if what == "terminal-prompt" and sender:     # the label is only written on the item, so whatever a held caller sends is replaced; its `session` is what is judged
+        sender = body["sender"] = _PROMPT_LABEL
+    if what not in _OWN_LABEL and sender and sender not in _SCRIPT_LABELS.get(what, ()) and not _scope.may_send_as(who, sender):
         return 403, {"error": "sender = your own name, an agent listed as yours or a session this machine reports"}
     if what in ("handover", "repoint") and to and not _scope.own(to):
         return 403, {"error": "to = a session of this board"}
-    if what in ("terminal-prompt", "catch") and pane and (not _scope.may_send_as(who, pane) or (what == "catch" and pane.startswith("cse_"))):      # a catch's pane is a terminal's, never a cloud id
-        return 403, {"error": f"{'pane' if what == 'catch' else 'session'} = a session of your own"}
+    if what == "catch" and pane and (not _scope.may_send_as(who, pane) or pane.startswith("cse_")):      # a catch's pane is a terminal's, never a cloud id
+        return 403, {"error": "pane = a session of your own"}
+    if what == "terminal-prompt" and pane and not _scope.may_prompt(who, pane):
+        return 403, {"error": "session = a session of your own"}
     if what == "register":
         uuid = str(body.get("uuid") or body.get("sessionId") or "").strip().lower()
         if not _scope.may_report(who, uuid, str(body.get("name") or "").strip()):
@@ -290,6 +299,7 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
 
 def _client_verb(machine: str, what: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     """The write `what` names, for a caller `_client_post` let through."""
+    written = _QUESTION_LABEL if what in ("question", "question-close") and _holds_machine(machine) else ""      # the name a question shows in place of a held caller's label
     if what == "recycled":      # the fleet tool's end-of-recycle hook: the waits-for-recycle field comes off what the recycle covered
         sk = body.get("skipped") or []
         sk = sk.split() if isinstance(sk, str) else sk
@@ -439,9 +449,9 @@ def _client_verb(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
     if what == "project-list":  # ... and lists a hidden one again (client.py post project-list)
         return _project_list(machine, body)
     if what == "question":      # a script files a question for the owner as a needs=decision item (client.py post question)
-        return _question_svc._question(machine, body)
+        return _question_svc._question(machine, body, written)
     if what == "question-close":      # the script retires the question it filed (client.py post question-close)
-        return _question_svc._question_close(machine, body)
+        return _question_svc._question_close(machine, body, written)
     if what == "terminal-prompt":   # sala: a pane waiting in its terminal is a row in the owner's Your move list (client.py post terminal-prompt open | clear)
         return _terminal_prompt_svc._terminal_prompt(machine, body)
     if what == "job-gap":       # sala: a gap in a scheduled job is one item per (timer, code), moved by the owning repo's builder (client.py post job-gap open | clear)

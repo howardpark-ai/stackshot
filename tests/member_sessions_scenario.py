@@ -651,6 +651,11 @@ def stored():
     return len(list((T / "store").glob("?/*.json")))
 
 
+def stored_meta():
+    meta = json.loads((T / "store/a/1.json").read_text())["metadata"]
+    return meta.get("next"), meta.get("then")
+
+
 def named(sid):
     return str(_reports.load()["sessions"].get(sid, {}).get("name") or "")
 
@@ -668,6 +673,8 @@ SCRIPTS = {"handover": {"to": NOTES, "text": "please take a1 over"},
            "item-sync": {"action": "open", "marker": "fixture:sync", "project": "alpha", "subject": "[home] the fixture condition is handled", "description": "- Goal: the fixture thing is done", "step": "Look at it", "mover": "Pat Example", "then": BUILDER},
            "consent-stop": {"item": "a1", "consent": "c1"}}
 for verb, body in SCRIPTS.items():
+    if verb == "question":      # a held caller's label on it is never written: the last section
+        continue
     before = stored()
     for sender in (PRIVATE, FOREIGN[PRIVATE], "Pat Example"):
         status, out = code("sambox", verb, sender=sender, **body)
@@ -894,6 +901,166 @@ check("member's machine: a session named by its own id is registered", status ==
 status, out = post("plainbox", "register", uuid=uid(974), name=VICTIM)
 got, _ = lines_for(VICTIM, lambda: post("plainbox", "drain", uuid=uid(974))[1]["deliveries"])
 check("a token with no member takes by any name, as before", status == 200 and len(got) == 1, (status, out, got))
+
+# a name that differs in case alone from another board's agent, its alias, or a session the registry holds: judged as that name
+FAR, FAR_OLD, QUIET = "dock-heron-main", "dock-heron-old", "owner-quiet-pane"      # QUIET: in the registry, in no heartbeat and on no roster
+
+
+def _far_board():
+    ros = one_board()
+    ros.entries[FAR] = _rosters.Entry(name=FAR, board="another-board", kind="session", front=True, aliases=(FAR_OLD,))
+    return ros
+
+
+def catch_rows(n):
+    return [json.loads(ln) for f in (T / "state/catches").glob("*.jsonl") for ln in f.read_text().splitlines() if f'"catch-{n}"' in ln]
+
+
+def prompts():
+    return [m for f in (T / "store").glob("?/*.json") if (m := json.loads(f.read_text()).get("metadata") or {}).get("terminal_prompt")]
+
+
+registry = (T / "sala/a/session-registry.json").read_text()
+listed = json.loads(registry)
+listed["sessions"][uid(1000)] = row(QUIET, uid(1000))
+(T / "sala/a/session-registry.json").write_text(json.dumps(listed))
+sr.reset()
+_roster_read.load_roster = _far_board
+kept = _anchors.session_roles, _agents._builder_agent, _telling.hold_notice
+_anchors.session_roles = lambda: {FAR: {"role": "front", "project": "projects/far"}, FAR_OLD: {"role": "front", "project": "projects/far"}, QUIET: {"role": "front", "project": "projects/far"}}
+_agents._builder_agent = lambda project: {"projects/far": OUTSIDE_BUILDER}.get(project, "")
+_telling.hold_notice = lambda to, text, kind, **kw: told.append((to, text)) or True
+try:
+    for n, (label, name) in enumerate((("another board's agent", FAR.upper()), ("its alias", FAR_OLD.title()), ("a registry session", QUIET.upper()))):
+        claim = uid(1001 + n)
+        status, out = code("sambox", "register", uuid=claim, name=name)
+        check(f"member's machine: {label} in another case is not registered", status == 403 and not named(claim), (status, out, named(claim)))
+        polled("sambox", [{"uuid": claim, "name": name}])
+        check(f"member's machine: nor recorded by a poll ({label})", not named(claim), named(claim))
+        _reports.register("sambox", {"uuid": claim, "name": name})      # a record that already carries it
+        status, project, to = filed("sambox", 40 + n, name, "")
+        check(f"member's machine: a catch with {label} in another case records nothing", status == 403 and not catch_rows(40 + n) and not to, (status, project, to, catch_rows(40 + n)))
+        ok, text, sent = direct("machine:sambox", BUILDER, sender=name)
+        check(f"member's machine: sends nothing as {label} in another case", not ok and not sent, (text, sent))
+    for n, (label, name) in enumerate((("another board's agent", FAR.upper()), ("its alias", FAR_OLD.title()), ("a registry session", QUIET.upper()))):
+        for field, value, mover in (("next", f"{name}: do the thing", BUILDER), ("then", name, "Pat Example")):      # a `then` stands only on a member's move
+            item(1, mover=mover)
+            before = stored_meta()
+            ok, text, _sent = tool(MEMBER, "update", item_id="a1", sender=SAM, **{field: value}, **({"step": "Look at it"} if field == "then" else {}))
+            check(f"member: {field} takes no {label} in another case", not ok and "only this board's own sessions" in text and stored_meta() == before, (text, stored_meta()))
+    item(1, mover="Pat Example")
+    ok, text, _sent = tool(MEMBER, "update", item_id="a1", sender=SAM, then=NOTES.upper(), step="Look at it")
+    check("member: then takes the board's own session in another case, as before", ok, text)
+    item(1, mover=BUILDER)
+    status, out = code("plainbox", "register", uuid=uid(1010), name=FAR.upper())
+    check("a token with no member registers such a name as before", status == 200 and named(uid(1010)) == FAR.upper(), (status, out))
+finally:
+    _anchors.session_roles, _agents._builder_agent, _telling.hold_notice = kept
+    _roster_read.load_roster = one_board
+    (T / "sala/a/session-registry.json").write_text(registry)
+    sr.reset()
+
+# a held caller raises a terminal prompt for a session of its own alone
+ALIAS = "sam"      # the member's own alias: a name of theirs, and no session
+members = _cfg.CFG["members"]
+_cfg.CFG["members"] = [{**m, "aliases": [ALIAS]} if m["name"] == SAM else m for m in members]
+_cfg.CFG["terminal"] = {"fallback_project": "projects/alpha"}
+try:
+    for label, pane in (("a made-up cloud id", "cse_x"), ("their own alias, which is no session", ALIAS)):
+        before = stored()
+        status, out = code("sambox", "terminal-prompt", action="open", session=pane, sender="sam-laptop", question="go on?")
+        check(f"member's machine: no prompt is filed for {label}", status == 403 and stored() == before and not prompts(), (status, out, prompts()))
+        status, out = code("sambox", "terminal-prompt", action="clear", session=pane, sender="sam-laptop")
+        check(f"member's machine: nor is one cleared for {label}", status == 403, (status, out))
+    for label, pane in (("a session it reports", "sam-laptop"), ("an agent listed as theirs", "sam-helper")):
+        status, out = code("sambox", "terminal-prompt", action="open", session=pane, sender="sam-laptop", question="go on?")
+        check(f"member's machine: a prompt for {label} is filed", status == 200 and pane in [m["terminal_prompt"] for m in prompts()], (status, out, prompts()))
+        status, out = code("sambox", "terminal-prompt", action="clear", session=pane, sender="sam-laptop")
+        check(f"member's machine: and cleared for {label}", status == 200 and len(out.get("cleared") or []) == 1, (status, out))
+    status, out = code("plainbox", "terminal-prompt", action="open", session="cse_x", sender="nightly-script", question="go on?")
+    check("a token with no member files a prompt for any id, as before", status == 200 and "cse_x" in [m["terminal_prompt"] for m in prompts()], (status, out))
+finally:
+    _cfg.CFG["members"] = members
+
+
+# a fleet script's fixed label, from a held caller's machine
+def marked(key, value):
+    return [x for f in (T / "store").glob("?/*.json") if ((x := json.loads(f.read_text())).get("metadata") or {}).get(key) == value]
+
+
+def prompt(sender):
+    """sala's two calls for a stuck pane (lib/stuck.sh): the pane's own session name, under the script's label. The last value is the item filed, as it reads once closed."""
+    before = {x["id"] for x in marked("terminal_prompt", "sam-laptop")}
+    status, out = code("sambox", "terminal-prompt", action="open", session="sam-laptop", sender=sender, question="go on?")
+    closed = code("sambox", "terminal-prompt", action="clear", session="sam-laptop", sender=sender)
+    return status, out, closed, [x for x in marked("terminal_prompt", "sam-laptop") if x["id"] not in before]
+
+
+status, out, closed, rows = prompt("sala-stuck")
+check("member's machine: sala's stuck-pane prompt is filed", status == 200 and len(rows) == 1 and "by sala-stuck (a script on sambox)" in rows[0]["description"], (status, out, rows))
+check("member's machine: and cleared under the same label", closed[0] == 200 and len(closed[1].get("cleared") or []) == 1, closed)
+led = [{k: x["metadata"].get(k) for k in ("project", "mover", "then", "needs")} for x in rows]
+for sender in (PRIVATE, "Pat Example"):
+    status, out, closed, rows = prompt(sender)
+    check(f"member's machine: a prompt labelled {sender} is filed and cleared", status == 200 and closed[0] == 200 and len(rows) == 1, (status, out, closed))
+    text = json.dumps(rows)
+    check(f"member's machine: and nothing is written as by {sender}", bool(rows) and not any(t in text for t in (f"by {sender}", f"{sender} via", f"{sender} (a script")), text)
+    check(f"member's machine: and {sender} moves neither its project nor whose move it is", [{k: x["metadata"].get(k) for k in ("project", "mover", "then", "needs")} for x in rows] == led, (led, rows))
+
+_cfg.CFG["job_gap"] = {"repos": {"example-org/example-repo": "projects/alpha"}}
+status, out = code("sambox", "job-gap", action="open", timer="fixture.timer", code="no-lane", repo="example-org/example-repo", sender="sala-unit-gaps")
+check("member's machine: a job gap is filed under the watcher's label", status == 200, (status, out))
+status, out = code("sambox", "job-gap", action="clear", timer="fixture.timer", code="no-lane", sender="sala-unit-gaps")
+check("member's machine: and cleared under it", status == 200 and len(out.get("cleared") or []) == 1, (status, out))
+for verb, body in (("project-list", {"key": "projects/epsilon"}), ("project", {"key": "projects/epsilon", "scope": "none"})):
+    status, out = code("sambox", verb, sender="sala-web", **body)
+    check(f"member's machine: `post {verb}` under the form's label is judged by the route", status != 403, (status, out))
+before = stored()
+status, out = code("sambox", "job-gap", action="open", timer="fixture.timer", code="no-lane", repo="example-org/example-repo", sender="sala-stuck")
+check("member's machine: a label is taken on its own write alone", status == 403 and stored() == before, (status, out))
+
+
+# a parked question (sala's contrib/question-board.py): the sender is the run's label, often its folder's name, and the request id is the question's own
+def parked(box, label, rid, **extra):
+    return code(box, "question", sender=label, **{**SCRIPTS["question"], "request_id": rid, **extra})
+
+
+def retire(box, label, rid, **extra):
+    return code(box, "question-close", sender=label, request_id=rid, reason="answered at the pane", **extra)
+
+
+def filed_item(out):
+    n = str(out.get("item") or "").rsplit("#", 1)[-1].lstrip("as")
+    return next((x for f in (T / "store").glob("?/*.json") if (x := json.loads(f.read_text())).get("id") == n), {})
+
+
+for label, rid in (("fixture-folder", "0123456789a1"), (PRIVATE, "0123456789a2"), ("Pat Example", "0123456789a3"), ("sala-choice", "0123456789a4")):
+    status, out = parked("sambox", label, rid)
+    it = filed_item(out)
+    text = json.dumps(it)
+    check(f"member's machine: a parked question labelled {label} is filed as sala's", status == 200 and "Filed by sala (a script on sambox)" in it.get("description", ""), (status, out, it))
+    check(f"member's machine: and nothing on it is written as by {label}", bool(it) and not any(x in text for x in (f"by {label}", f"{label} (a script")), text)
+    status, again = parked("sambox", label, rid)
+    check(f"member's machine: filed again under {label} it is the same item", status == 200 and again.get("repeat") is True and again.get("item") == out.get("item"), (status, out, again))
+    status, miss = retire("sambox", "another-folder", rid)
+    check(f"member's machine: another label does not retire the question of {label}", status == 200 and miss.get("closed") is False and filed_item(out).get("status") == "open", (status, miss))
+    status, done = retire("sambox", label, rid)
+    it = filed_item(out)
+    text = json.dumps(it)
+    check(f"member's machine: {label} retires it, written as sala's", status == 200 and done.get("closed") is True and "Closed by sala (a script on sambox)" in text
+          and not any(x in text for x in (f"by {label}", f"{label} (a script")), (status, done, text))
+
+status, theirs = parked("plainbox", "fixture-folder", "0123456789b1")
+check("a token with no member files a question under its own label, as before", status == 200 and "Filed by fixture-folder (a script on plainbox)" in filed_item(theirs).get("description", ""), (status, theirs))
+status, out = retire("sambox", "fixture-folder", "0123456789b1", machine="plainbox")
+check("member's machine: the label and id of another machine's question retire nothing", status == 200 and out.get("closed") is False and filed_item(theirs).get("status") == "open", (status, out))
+status, out = parked("sambox", "fixture-folder", "0123456789b1", machine="plainbox")
+check("member's machine: and find nothing: it files an item of its own", status == 200 and out.get("repeat") is False and out.get("item") != theirs.get("item"), (status, theirs, out))
+for label, rid in (("x\x1fplainbox\x1ffixture-folder", "0123456789b1"), ("fixture-folder", "0123456789b1\x1f")):
+    status, out = retire("sambox", label, rid + "x")
+    check("member's machine: no separator of the matching key is taken in a label or an id", status == 400 and filed_item(theirs).get("status") == "open", (status, out))
+status, out = retire("plainbox", "fixture-folder", "0123456789b1")
+check("a token with no member retires its own, under its own label", status == 200 and out.get("closed") is True and "Closed by fixture-folder (a script on plainbox)" in json.dumps(filed_item(theirs)), (status, out))
 
 print(f"member_sessions: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

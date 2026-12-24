@@ -285,6 +285,12 @@ def carriers(name: Any) -> dict[str, bool]:
     return {i: reg.rows[i].get("state") == "live" and _text(reg.rows[i].get("name")) == s for i in reg.by_name.get(s) or ()}
 
 
+def spellings(name: Any) -> list[str]:
+    """The names and aliases the registry's rows carry that differ from `name` in case at most."""
+    low = _text(name).casefold()
+    return [n for n in load().by_name if n.casefold() == low]
+
+
 def newest_live(name: Any) -> str:
     """The permanent id of the live session whose current name is `name`, the latest made where several share it; "" when there is none."""
     live = [i for i, holds in carriers(name).items() if holds]
