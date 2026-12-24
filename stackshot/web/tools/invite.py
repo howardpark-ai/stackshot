@@ -15,7 +15,7 @@ from stackshot.core import members as _members
 from stackshot.web import i18n as _i18n
 from stackshot.web import uiprefs as _uiprefs
 from stackshot.web.auth import oauth as _oauth
-from stackshot.web.tools.text import _lead, load_text
+from stackshot.web.tools.text import _lead, load_text, _CHANGES
 
 _T = load_text("invite")
 
@@ -113,4 +113,4 @@ def first_use() -> str:
 def register(mcp) -> None:
     """Adds the tool of this module to `mcp`, on a board whose [invites] names an admin."""
     if _invites.wanted():
-        mcp.tool(name="invite", description=_lead(_T.description("invite")))(stackshot_invite)
+        mcp.tool(name="invite", description=_lead(_T.description("invite")), annotations=_CHANGES)(stackshot_invite)

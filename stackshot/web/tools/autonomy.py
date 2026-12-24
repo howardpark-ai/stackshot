@@ -8,7 +8,7 @@ from pydantic import Field
 
 from stackshot.core import autonomy as _autonomy
 from stackshot.web.auth import oauth as _oauth
-from stackshot.web.tools.text import _lead, load_text
+from stackshot.web.tools.text import _lead, load_text, _READS
 
 _T = load_text("autonomy")
 
@@ -32,4 +32,4 @@ def answer(person: str, kind: str = "") -> str:
 
 def register(mcp) -> None:
     """Adds the tool of this module to `mcp`."""
-    mcp.tool(name="autonomy", description=_lead(_T.description("autonomy")))(stackshot_autonomy)
+    mcp.tool(name="autonomy", description=_lead(_T.description("autonomy")), annotations=_READS)(stackshot_autonomy)

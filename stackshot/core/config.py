@@ -321,8 +321,10 @@ CFG: dict[str, Any] = load()
 
 
 def iso_day(value: Any):
-    """The date a config value names as "YYYY-MM-DD"; None for any other value."""
+    """The date a config value names, as the string "YYYY-MM-DD" or an unquoted TOML date; None for any other value (a date with a time included)."""
     import datetime
+    if type(value) is datetime.date:
+        return value
     if not isinstance(value, str) or len(value.strip()) != 10:
         return None
     try:

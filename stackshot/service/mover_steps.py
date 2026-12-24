@@ -36,6 +36,7 @@ from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
 from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.service.store import _path
+from stackshot.waits import parked_step as _parked_step
 from stackshot.waits import wait_list as _wl
 
 
@@ -301,15 +302,19 @@ def _owner_steps_on_save(item: dict[str, Any], before: dict[str, Any] | None, wr
             return False
         after = lambda i_: _item_read._after_open(i_.get("metadata") or {})
         keeper, now, was = str(meta.get("owner") or ""), time.time(), (meta.get("steps"), meta.get("next"), _hs.recorded(meta))
+        held = False
+        if not (author and author[1] == "board"):      # a step he postponed (waits/parked_step.py): kept while the item waits, his again when the wait ends
+            held = _parked_step.settle(meta, (before or {}).get("metadata") or {}, keeper, _item_read._model_of(item).state == _model.WAITING,
+                                       _model.stood_his(item, after), writer not in ("", NAME), now)
         if _model.stood_his(item, after):
             want = _holders._owner_want(meta)
             _hs.ensure(meta, want, keeper, NAME, now, NAME, summary=want == _states.clean(meta.get("step")) and _hs.decide_of(meta.get("ask")) != want)
-        elif (_model.stood_his(before, after) or _hs.recorded(meta)) and not (author and author[1] == "board"):    # it stood on him before this write, or the server's step is still recorded open (the item stopped waiting on him by a wait earlier, and the step stayed): either way no ask or step of his stands now
+        elif not held and (_model.stood_his(before, after) or _hs.recorded(meta)) and not (author and author[1] == "board"):    # it stood on him before this write, or the server's step is still recorded open (the item stopped waiting on him by a wait earlier, and the step stayed): either way no ask or step of his stands now
             route = _hs.route_line(meta, keeper)      # read first: a line that leaves next loses its writer
             gone = _hs.drop_open(meta, keeper, _sr._session_label(writer) or writer or NAME, now, also=_holders._owner_want((before or {}).get("metadata") or {}) if _model.stood_his(before, after) else "")
             if any(_model.derive(i_, None, after).state == _model.WAITING or _model.shown_waiting(i_, None, after) for i_ in (item, before) if i_):      # waiting now, or until this write ended the wait
                 _hs.route_wait_dropped(meta, route, gone)
-        else:
+        elif not held:
             _hs.forget_closed(meta, keeper)
         _hs.forget_route_closed(meta, keeper)
         return consented or was != (meta.get("steps"), meta.get("next"), _hs.recorded(meta))

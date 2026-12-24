@@ -93,7 +93,7 @@ _d12 = json.loads((T / "store/a/12.json").read_text()); _d12["subject"] = "[home
 STEP = "run the one line `sala op reauth box-a --from me --words \"go\"`"
 item("a", 13, state="your-step", step=STEP, needs=["home-agent"])                # a step item: Oliver moves, then home-agent (the first session in needs)
 item("a", 14, state="your-step", step=STEP)                                   # a step item with no session in needs: then the owner
-item("a", 15, state="your-step", step=STEP, needs=["home-agent"])               # a note sent on its own
+item("a", 15, state="your-step", next="home-agent: follow up", step=STEP, needs=["home-agent"])               # a note sent on its own
 item("a", 16, state="your-step", step=STEP, needs=["home-agent"])               # the page's token for the item page's own Done
 item("a", 17, needs=["decision"], ask=YESNO, options=YN)                      # a decision item: Done is refused
 item("a", 19, state="your-step", step=STEP, then="home-keeper", mover="Oliver")            # then = a session that is neither the owner nor in needs (review F1)
@@ -119,6 +119,12 @@ item("a", 41, state="your-step", step=STEP, needs=["home-agent"])               
 item("a", 45, state="your-step", step=STEP, needs=["home-agent"])                # Send with a note that names a later time: the item waits until then
 item("a", 47, state="your-step", step=STEP, needs=["home-agent"])                # Send with a note the server reads as a later time: it holds the item itself
 item("a", 46, state="your-step", step=STEP, needs=["home-agent"])                # a later-time note whose time is past the wait cap
+item("a", 151, state="your-step", next="home-agent: follow up", step=STEP, needs=["home-agent"])              # a step he postpones: it is his again when the wait ends
+item("a", 152, state="your-step", next="home-agent: follow up", step=STEP, needs=["home-agent"])              # a step he postpones: it is his again when the wait ends
+item("a", 153, state="your-step", next="home-agent: follow up", step=STEP, needs=["home-agent"])              # a step he postpones: it is his again when the wait ends
+item("a", 154, state="your-step", next="home-agent: follow up", step=STEP, needs=["home-agent"])              # a step he postpones: it is his again when the wait ends
+item("a", 156, state="your-step", next="home-agent: follow up", step=STEP, needs=["home-agent"])              # a step he postpones: it is his again when the wait ends
+item("a", 155, state="your-step", next="home-agent: follow up", step=STEP, needs=["decision", "home-agent"], ask=ASK, options=[{"label": "Park", "line": "park it", "recommended": True, "wake": "2099-01-01"}, {"label": "Go", "line": "go", "recommended": False}], mover="Oliver", then="home-agent")
 item("a", 42)                                                              # Send on an item that has no step any more
 item("a", 141, state="your-step", step=STEP, needs=["home-agent"])               # the Send note button: a note on the step, handed to the then-mover
 item("a", 142, state="your-step", step=STEP, needs=["home-agent"])               # the Send note button with an empty box: refused, the step stands
@@ -723,6 +729,47 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     i46 = rd("a", 46); m46 = i46["metadata"]
     check("a note that names a time beyond the usual wait cap: the same update is accepted on his note's words, and the item waits until then",
           r_u46.startswith("updated a46") and hd_(m46) is True and wk_(m46) == _far and "after the trip" in str((m46.get("cap_ok") or {}).get("quote")) and _model.derive(i46).state == "waiting", (r_u46[:300], m46))
+    # a step he postpones comes back to him when the wait ends, with no session having to remember it
+    def _his(i_):
+        return [x["status"] for x in _hs._steps.view(rd("a", i_)["metadata"]) if _hs.is_named(x["text"])]
+    def _wait_over(i_):
+        out = {}; fired = watching_svc.watch_fire(f"a{i_}", "time", time.time() + 400 * 86400, out)
+        return fired, rd("a", i_)["metadata"], out
+    def _back(i_):
+        fired, m_, out = _wait_over(i_)
+        return (fired and m_.get("state") == "your-step" and m_.get("step") == STEP and m_.get("mover") == "Oliver" and m_.get("then") == "home-agent" and not out
+                and _model.stood_his(rd("a", i_)) and _his(i_).count("open") == 1 and "noted_step" not in m_), (m_, _his(i_), out)
+    def _park(i_):
+        return _wt_update.stackshot_update(f"a{i_}", clear_next=True, next="home-agent: look again on the wake", until=_when, wait_reason="Oliver said he will do the step tomorrow evening", sender="home-agent")
+    for i_ in (151, 152, 153, 154, 155, 156):      # as a filed item stands: a write has put his step on the checklist
+        _wt_update.stackshot_update(f"a{i_}", next="home-agent: follow up the run", sender="home-agent")
+    check("each of these items holds his open step before he answers", all(_his(i_) == ["open"] for i_ in (151, 152, 153, 154, 155, 156)), [_his(i_) for i_ in (151, 152, 153, 154, 155, 156)])
+    post("/items/a151/answer", {"token": tok("a151"), "act": "send", "text": "I will do this tomorrow evening", "back": "/#task-a-151"})
+    check("a note the server parks on leaves his step open", _his(151) == ["open"], _his(151))
+    _wt_update.stackshot_update("a151", next="home-agent: check it was sent", sender="home-agent")
+    check("a later write of the parked item does not drop his open step", _his(151) == ["open"] and _model.derive(rd("a", 151)).state == "waiting", (_his(151), rd("a", 151)["metadata"]))
+    check("when the wait ends the item is his your-step again, and no session is asked to remember it", *_back(151))
+    post("/items/a152/answer", {"token": tok("a152"), "act": "send", "text": "I will do this after the trip, so wait until then", "back": "/#task-a-152"})
+    _park(152)
+    check("a note the server cannot read, parked by the then-mover as its notice asks: his step is his again when the wait ends", *_back(152))
+    post("/items/a153/answer", {"token": tok("a153"), "act": "send", "text": "see the thread, it is settled", "back": "/#task-a-153"})
+    _wt_update.stackshot_update("a153", next="home-agent: carry on from the thread", sender="home-agent")
+    _park(153)
+    _f, _m, _ = _wait_over(153)
+    check("a then-mover that carried on after the note, and parks later for its own reason, does not hand the step back", _f and _m.get("state") != "your-step" and _m.get("mover") == "home-agent", _m)
+    post("/items/a154/answer", {"token": tok("a154"), "act": "send", "text": "I will do this tomorrow evening", "back": "/#task-a-154"})
+    _n = [n_ for n_, x in enumerate(_hs._steps.view(rd("a", 154)["metadata"]), 1) if _hs.is_named(x["text"])]
+    _wt_update.stackshot_update("a154", dropped=_n, sender="home-agent")
+    _f, _m, _ = _wait_over(154)
+    check("a step a session drops while it is parked stays dropped", _f and _m.get("state") != "your-step" and _his(154) == ["dropped"], (_m, _his(154)))
+    _r = answer_svc._answer("a155", "Park", "", "")
+    check("a Park pick on the ask beside his step leaves the step open", _r == "decision" and "open" in _his(155), (_r, _his(155), rd("a", 155)["metadata"]))
+    _wt_update.stackshot_update("a155", next="home-agent: watch for the date", sender="home-agent")
+    check("and after that wait the step is his again", *_back(155))
+    post("/items/a156/answer", {"token": tok("a156"), "act": "send", "text": "I will do this tomorrow evening", "back": "/#task-a-156"})
+    _update_svc._update("a156", clear_hold=True, sender="home-agent")
+    _m = rd("a", 156)["metadata"]
+    check("a session that ends the wait early hands the step back too", _m.get("state") == "your-step" and _m.get("mover") == "Oliver" and _his(156) == ["open"], (_m, _his(156)))
     r_s41b = post("/items/a41/answer", {"token": tok("a41"), "act": "send", "text": "again"})
     check("an old page's Send with a note twice: the second finds no step any more, so it is a comment (the board item's rule), the first note stays", r_s41b.headers["location"] == "/items/a41?sent=comment" and [a["kind"] for a in rd("a", 41)["metadata"]["answers"]] == ["step-reply", "comment"])
     r_s42 = post("/items/a42/answer", {"token": tok("a42"), "act": "send", "text": ""}); r_s42c = post("/items/a42/answer", {"token": tok("a42"), "act": "send", "text": "late note"})
