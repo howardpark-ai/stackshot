@@ -462,7 +462,7 @@ class Hub:
                 st = self.status["anchors"].get(a, {}); u = st.get("unreadable")
                 return now >= float(u.get("next") or 0) if u else not st.get("title")
             todo = [a for a in b if due(a)]
-        self.share_merges(now)
+        self.share_logs(now)
         warn, clear = [], []
         for a in todo:
             kind = a.split(":", 1)[0]; fn = self.resolvers.get(kind)
@@ -545,13 +545,14 @@ class Hub:
                     r = subprocess.run([*_interp.resilient(PUSH), "--flush", name], capture_output=True, text=True, env={**self._push_env(board), "ANCHOR_PUSH_SOURCE": src})
                     if r.returncode == 0 and r.stdout.strip(): log.info(r.stdout.strip())
 
-    def share_merges(self, now: float):
-        """Each other board's merge log gets the merges of the pull requests it anchors (merge_log.share). At every rescan, so a merge seen before the board had the anchor, or before this start, is still copied."""
+    def share_logs(self, now: float):
+        """Each other board's merge log and event log get the lines of the pull requests it anchors (merge_log.share, event_log.share). At every rescan, so a line written before the board had the anchor, or before this start, is still copied."""
         for name, anchors in list(self.board_bindings.items()):
             state = _board_state(name)
             if not state: continue
-            try: _merges.share(state / "merges.jsonl", anchors, now - _events.FLOOR_H * 3600)
-            except Exception as e: log.warning("merge log of board %s: %s", name, str(e)[:120])
+            for what, mod, file in (("merge", _merges, "merges.jsonl"), ("event", _events, "events.jsonl")):
+                try: mod.share(state / file, anchors, now - _events.FLOOR_H * 3600)
+                except Exception as e: log.warning("%s log of board %s: %s", what, name, str(e)[:120])
 
     def _event_of(self, anchor: str, summary: dict, kind: str) -> "Event":
         return Event(anchor=anchor, kind=kind, title=summary["title"], who=summary["who"], text=summary["text"],
