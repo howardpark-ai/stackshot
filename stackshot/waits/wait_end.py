@@ -198,7 +198,7 @@ def _item_refs(text: Any, tag: bool = False) -> list[tuple[str, list[str]]]:
         if tag:
             found += [(m.start(), m.end(), m.group(1)) for m in _ITEM_WORD.finditer(plain)]
         for start, end, n in sorted(found):
-            ref = f"board#{n}"
+            ref = f"{_gh.id_prefix()}#{n}"      # as ghsync.index_by_forms keys an item on this board
             if (_wait_before(plain, start, tag=tag, end=end) or _wait_after(plain, end)) and ref not in out.get(line, []):
                 out.setdefault(line, []).append(ref)
     return list(out.items())

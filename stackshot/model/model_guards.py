@@ -641,7 +641,7 @@ def deferral_refs(text: Any) -> list[tuple[str, list[str]]]:
         plain = _plain(line)
         refs: list[str] = []
         def add(r: str) -> None:
-            ref = f"board#{r}"
+            ref = f"{_gh.id_prefix()}#{r}"
             if ref not in refs:
                 refs.append(ref)
         for m in _DEFER_WORD_RX.finditer(plain):

@@ -484,7 +484,7 @@ def _item_refs_plain(text: str) -> set[str]:
     for m in _ids._ITEM_REF.finditer(_ids._without_mq_groups(_ids._plain_text(text))):
         ref = m.group(1) or m.group(2) or ""
         if m.group(2) and ref.isdigit():
-            ref = f"board#{ref}"
+            ref = f"{_router._bn.id_prefix()}#{ref}"
         out.add(ref.lower())
         try:
             out.add(_ids._norm_id(ref))

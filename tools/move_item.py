@@ -345,7 +345,7 @@ class Job:
 
 
 def id_regex(words: tuple[str, ...]) -> "re.Pattern[str]":
-    return re.compile(r"(?<![\w/#.\-])(?:" + "|".join(re.escape(w) for w in words) + r")#([1-9]\d*)(?![\w\-/])", re.I)
+    return re.compile(r"(?<![\w/#.\-])(?:" + "|".join(re.escape(w) for w in words) + r")#([1-9]\d*)(?![0-9a-z_\-/])", re.I)      # ASCII after it: a particle of another language may stand against the number
 
 
 def refs_of(item: dict[str, Any]) -> list[str]:

@@ -84,7 +84,7 @@ def waits_on(text: Any) -> list[str]:
     out: list[str] = []
     for plain in _clauses(text):
         for m in _mg._BOARD_REF_RX.finditer(plain):
-            ref = f"board#{m.group(1)}"
+            ref = f"{_mg._gh.id_prefix()}#{m.group(1)}"      # as by_shown_of keys an item on this board
             if ref in out:
                 continue
             start = max((e.end() for e in _END.finditer(plain, 0, m.start())), default=0)
