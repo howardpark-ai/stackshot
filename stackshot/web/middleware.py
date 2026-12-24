@@ -281,12 +281,14 @@ class _AgentKeys(_MW):
         msg = context.message
         name, args = str(getattr(msg, "name", "") or ""), getattr(msg, "arguments", None)
         agent = signed = ""
+        written = args      # as the caller wrote them: `sign` puts the agent's name over a session id
         if _agent_keys.mode() != _agent_keys.OFF:
             signed = _oauth._agent()      # an agent that signed in by its key (the bearer, or the identity the front door signed): that key is the proof, and what it writes is written as that agent
             if signed:
                 args = msg.arguments = _agent_keys.sign(name, args, signed)
             agent = signed or _agent_keys.verify(name, args, get_http_headers(include={_agent_keys.HEADER}))
         _agent_keys.check(name, args, signed=signed, proven=agent)
+        _agent_keys.log_bridged(name, written, signed=signed, proven=agent)
         token = _agent_keys.VERIFIED.set(agent)
         try:
             return await call_next(context)

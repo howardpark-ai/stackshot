@@ -474,6 +474,37 @@ try:
         said = [n for n in _notes.notes(_cfg.CFG) if "[agent_keys]" in n]
         check(f"the unquoted TOML value {text} " + ("switches the rule on with no note" if on else "is no date: the rule is off and a note says so"),
               ("no agent key" in e and not said) if on else (e == "" and len(said) == 1), (e, said))
+    # 14 the bridge is logged  a row's bridge that changes, and a cse_ writer a write is taken by through it
+    def moved(): return [(r["actor"], r["detail"]) for r in lines_of("session_bridge") if r["detail"]["uuid"] == NOBODY]
+    with contextlib.redirect_stderr(io.StringIO()):
+        for bridge in (CSE["nobody"], CSE["own"], CSE["own"], None, ""):      # section 13 left NOBODY on the stale bridge
+            _clients.register("example-box", report(NOBODY, bridge))
+        _clients.register("example-box", {"uuid": NOBODY, "bridge": CSE["own"]})      # the other spelling of the same session
+        _clients.checkin("example-box", [{"uuid": NOBODY, "name": "team-back", "bridge": "not a session id"}])
+    check("a changed bridge is one line with the ids and the agent; a repeat, the other spelling and no bridge are none",
+          moved()[-3:] == [("?", {"uuid": NOBODY, "from": CSE["stale"], "to": CSE["nobody"]}), ("?", {"uuid": NOBODY, "from": CSE["nobody"], "to": CSE["own"]}),
+                           ("team-back", {"uuid": NOBODY, "from": CSE["own"], "to": "?"})] and "not a session id" not in json.dumps(moved()), moved())
+    _clients.register("example-box", report(OWN, CSE["own"]))
+    set_rules(ak.OBSERVE)
+    _real_world, _real_agent = ak.load_world, _mw._oauth._agent
+    ak.load_world = lambda: IDS
+    def through(sender, key="", signed="", tool="update"):
+        _mw._oauth._agent = lambda: signed
+        n = len(lines_of("agent_key_bridge"))
+        asyncio.run(drive2(tool, {"item_id": "1", "sender": sender}, {H: key} if key else {}))
+        return [(r["actor"], r["board"], r.get("tool"), r["detail"]) for r in lines_of("agent_key_bridge")[n:]]
+    try:
+        one = [("home-front", "main", "update", {"claimed": CSE["own"]})]
+        for label, kw in (("with its key", {"key": KEY}), ("with no key", {}), ("by a signed-in agent", {"signed": "home-front"})):
+            got = through(CSE["own"], **kw)
+            check(f"a write {label} by a cloud session id is one line", got == one, got)
+        for label, sender, kw in (("a name", "home-front", {"key": KEY}), ("a read", CSE["own"], {"tool": "get"}), ("another agent's key", CSE["theirs"], {"key": KEY}),
+                                  ("an id no report names", CSE["nobody"], {}), ("a refused sign-in", CSE["theirs"], {"signed": "home-front"})):
+            got = through(sender, **kw)
+            check(f"{label}: no line for the bridge", got == [], got)
+        check("no line holds a key", KEY not in json.dumps(lines_of("agent_key_bridge") + lines_of("session_bridge")))
+    finally:
+        ak.load_world, _mw._oauth._agent, _mw.get_http_headers = _real_world, _real_agent, _real_headers
 finally:
     ak.time.time = _real_time; ak._anc.names = _real_names; REG.unlink(); _sr.reset()
 
