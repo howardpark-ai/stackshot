@@ -488,13 +488,18 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     members = _cfg.CFG["members"]
     without_ada = [m for m in members if ADA not in m["emails"]]
 
+    closes = {}
+
     def after(w):      # what an open socket does once the server has had time to look again: its close code, or "open"
+        if id(w) in closes:      # a closed socket has nothing more to send, so asking it again would wait for good
+            return closes[id(w)]
         time.sleep(1.0)
         try:
             w.send_text("k")
             w.receive_text()
             return "open"
         except WebSocketDisconnect as e:
+            closes[id(w)] = e.code
             return e.code
 
     _cfg.CFG["sessions_proxy"] = dict(WSTABLE)
@@ -544,11 +549,42 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
             said["v"] = _sp._sala.DOWN
             unanswered = after(w)
             said["v"] = _sp._sala.NO
+            not_about_it = after(w)
+            said["v"] = getattr(_sp._sala, "REFUSED", _sp._sala.NO)
             refused_now = after(w)
     finally:
         _sp._sala.enabled, _sp._sala.cookie_of, _sp._sala.verify = _real_sala
     check("sala not answering leaves the terminal open", unanswered == "open", unanswered)
+    check("a refusal that is not about the sign-in (our key, the relay off) leaves it open", not_about_it == "open", not_about_it)
     check("sala no longer knowing the sign-in closes the terminal", refused_now == 1008, refused_now)
+
+    # members that cannot be read, or a check that fails, say nothing about the account
+    door = T / "members.json"
+    listed = json.dumps({"ada": {"boards": ["main"], "emails": [ADA]}})
+    door.write_text(listed, encoding="utf-8")
+    real_owner = _sp.is_owner
+
+    def broken(*_a):
+        raise OSError("made-up")
+    log = io.StringIO()
+    _cfg.CFG["behind_frontdoor"] = {"members_file": str(door), "board_name": "main"}
+    try:
+        with contextlib.redirect_stderr(log):
+            with c.websocket_connect("/sessions/tty/ws?arg=half", **wsargs()) as w:
+                door.write_text(listed[:20], encoding="utf-8")
+                half = after(w)
+                door.write_text(listed, encoding="utf-8")
+                _sp.is_owner = broken
+                failing = after(w)
+                _sp.is_owner = real_owner
+                door.write_text(json.dumps({"bea": {"boards": ["main"], "emails": [BEA]}}), encoding="utf-8")
+                dropped = after(w)
+    finally:
+        _sp.is_owner = real_owner
+        del _cfg.CFG["behind_frontdoor"]
+    check("a half-written members file leaves the terminal open", half == "open", half)
+    check("a check that fails leaves it open and is logged once", failing == "open" and log.getvalue().count("could not check the account") == 1, (failing, log.getvalue()[-600:]))
+    check("an account dropped from the members file closes it", dropped == 1008, dropped)
     _cfg.CFG["sessions_proxy"] = dict(TABLE)
 
     # ------------------------------------------------------------ /chat and /s/<name> at the root: the switch `chat_at_root`

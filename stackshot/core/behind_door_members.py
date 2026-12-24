@@ -25,6 +25,7 @@ RACY_SECONDS = 2.0                           # a members file younger than this 
 # ------------------------------------------------------------------------------------------------ the members
 
 _cache: dict[str, tuple[tuple[int, int, int, int], bool, dict[str, _files.Member]]] = {}
+failed_reads = 0      # how often the members could not be read, so that a caller can tell that "nobody" from one who is not listed
 
 
 def _nothing_at(p: str) -> bool:
@@ -51,6 +52,7 @@ def _read_members(path: str) -> dict[str, _files.Member]:
             sig = (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
         except OSError:
             pass
+    global failed_reads
     have = _cache.get(p)
     if have is not None and st is not None and have[0] == sig and have[1]:
         return have[2]
@@ -63,6 +65,7 @@ def _read_members(path: str) -> dict[str, _files.Member]:
         if _log._SERVING or not _nothing_at(p):      # a reading-only tool on a machine that never held the file has nothing to say; a file that is there and fails says so everywhere
             _log._tell(str(e))
         _cache.pop(p, None)
+        failed_reads += 1
         return {}
     if st is not None:
         _cache[p] = (sig, time.time() - st.st_mtime > RACY_SECONDS, data)

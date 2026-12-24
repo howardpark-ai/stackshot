@@ -103,8 +103,12 @@ class Up(http.server.BaseHTTPRequestHandler):
         email = SALA.get(value)
         code = SALA_MODE["status"] or (200 if email else 401)
         if self.headers.get("x-stackshot-proxy-key") != KEYF.read_text(encoding="utf-8").strip():      # the real door (the key listener in front of sala) answers an empty 401 to a call without its key
-            code, email = 401, None
+            code, email, mine = 401, None, False
+        else:
+            mine = True
         self.send_response(code); self.send_header("Content-Length", "0")
+        if code == 401 and mine:
+            self.send_header("Cache-Control", "no-store")      # sala's verify marks its own refusal so; the key door's does not
         if code == 200 and email != "-":
             self.send_header("X-Auth-Request-Email", email or "")
         self.end_headers()
@@ -280,6 +284,23 @@ with contextlib.redirect_stderr(cap), TestClient(app, base_url=BOARD, raise_serv
     v = asyncio.run(S.verify(GOOD)) if S else None
     check("no usable key file: verify is down, nothing is sent to sala, and the cookie is not kept", v is None or (v.kind == "down" and len(verifies) == n), (v, len(verifies) - n))
     setkey(KEY1 + "\n", bump=10)
+
+    good_key = KEYF.read_text(encoding="utf-8")
+    refused = asyncio.run(S.verify("ck-refused-" + "r" * 20)) if S else None
+    setkey("another-key-" + "k" * 30 + "\n", bump=15)
+    door = Up._verify
+    def mismatched(self):
+        self.headers.replace_header("x-stackshot-proxy-key", "not-the-key")
+        door(self)
+    Up._verify = mismatched
+    try:
+        other = asyncio.run(S.verify("ck-mismatch-" + "m" * 20)) if S else None
+    finally:
+        Up._verify = door
+        setkey(good_key, bump=20)
+    off = asyncio.run(S.verify(GOOD, S._conf.Settings(present=False))) if S else None
+    check("sala's own refusal of a cookie is a 'no' about the cookie", refused is None or (refused.kind, refused.about_cookie) == ("no", True), refused)
+    check("the key door's refusal and the relay being off are a 'no' that is not about the cookie", other is None or (other.kind, other.about_cookie, off.about_cookie) == ("no", False, False), (other, off))
 
     # ------------------------------------------------------------ the kept answer
     clear(); CLOCK[0] = 2000.0

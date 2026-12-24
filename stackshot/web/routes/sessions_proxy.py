@@ -58,6 +58,7 @@ from starlette.routing import WebSocketRoute
 from starlette.websockets import WebSocket
 
 from stackshot.core import config as _cfg
+from stackshot.core import behind_door_members as _door_members
 from stackshot.core import frontdoor_files as _files
 from stackshot.core import invites as _invites
 from stackshot.core import members as _members
@@ -359,27 +360,46 @@ async def proven_address(request: HTTPConnection, script: bool = False) -> tuple
 
 class _Account:
     """The account a connection was let in for, asked again while it is open: by the proof that opened it (`proven_address`), the board's own sign-in or sala's answer for the app's cookie.
-    A sign-in that has only reached its end date since is still standing: this is about the account. sala not answering says nothing about it either."""
+    A sign-in that has only reached its end date since is still standing: this is about the account. Only an answer about the account ends it: members that cannot be read, sala not
+    answering, its listener refusing our key and the relay being off say nothing about it."""
 
     def __init__(self, conn: HTTPConnection, who: str) -> None:
         self.who = who
-        board = _signin._ui_signed_address(conn) == who
-        self.sub = _signin._ui_cookie_sub(conn) if board else ""
+        email, sub = _signin._ui_cookie_account(conn)
+        board = email == who
+        self.sub = sub if board else ""
         self.cookie = None if board else _sala.cookie_of(conn)
 
-    async def stands(self) -> bool:
+    async def stands(self) -> bool | None:
+        """False when the account has no access any more, None when that cannot be told now."""
+        if self.cookie is not None:
+            v = await _sala.verify(self.cookie)
+            if v.kind == "ok":
+                self.who = v.email
+            elif v.about_cookie:
+                return False
+        failed = _door_members.failed_reads
         if self.cookie is None:
-            return _invites.session_holds(self.who, self.sub) and is_owner(self.who)
-        v = await _sala.verify(self.cookie)
-        if v.kind == "ok":
-            self.who = v.email
-        return v.kind != "no" and is_owner(self.who)
+            holds = _invites.session_standing(self.who, self.sub)
+            if not holds:
+                return holds
+        if is_owner(self.who):
+            return True
+        return None if _door_members.failed_reads != failed else False
 
     async def removed(self, what: str) -> None:
-        """Returns once the account no longer stands, after logging that `what` is closed for it."""
+        """Returns once the account no longer stands, after logging that `what` is closed for it. A check that fails keeps the connection and is logged once."""
+        said = False
         while True:
             await asyncio.sleep(RECHECK_SECONDS)
-            if not await self.stands():
+            try:
+                stands = await self.stands()
+            except Exception as e:  # noqa: BLE001  (whatever failed, it is no answer about the account; the class only)
+                if not said:
+                    said = True
+                    print(f"sessions_proxy: could not check the account of {what} ({e.__class__.__name__}), which stays open", file=sys.stderr, flush=True)
+                continue
+            if stands is False:
                 print(f"sessions_proxy: closed {what}: its account has no access any more", file=sys.stderr, flush=True)
                 return
 

@@ -139,13 +139,13 @@ def _ui_signed_address(request: Request) -> str:
         return ""
 
 
-def _ui_cookie_sub(request: Request) -> str:
-    """The Google account id the session cookie carries when this server signed it, else ''. It says nothing of whether the sign-in still holds: ask `_ui_signed_address` for that."""
+def _ui_cookie_account(request: Request) -> tuple[str, str]:
+    """(address, Google account id) of an unexpired session cookie this server signed, else ('', ''). It reads no members: whether the sign-in still holds is `_ui_signed_address`'s answer."""
     try:
         d = json.loads(_ui_unsign(request.cookies.get(_UI_COOKIE, "")) or "{}")
-        return str(d.get("sub") or "")
+        return (str(d.get("email") or ""), str(d.get("sub") or "")) if d.get("exp", 0) > _ui_now() else ("", "")
     except Exception:
-        return ""
+        return "", ""
 
 
 def _ui_email(request: Request) -> str:
