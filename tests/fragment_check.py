@@ -145,6 +145,8 @@ with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=F
     for name, path, hdr in (("item2", ITEM2, HDR), (ITEM2 + "/brief", ITEM2 + "/brief", {}), (ITEM2 + "/brief?sent=comment", ITEM2 + "/brief?sent=comment", {})):
         LEFT[name] = c.get(path, headers=hdr, follow_redirects=False)
         check(f"{path}: answers 200 ({LEFT[name].status_code})", LEFT[name].status_code == 200)
+    LEFT["brief2"] = c.get(ITEM2 + "/brief", headers=HDR, follow_redirects=False)      # its full brief page as a fragment, for a shell to show next
+    check(f"{ITEM2}/brief as a fragment: answers 200 ({LEFT['brief2'].status_code})", LEFT["brief2"].status_code == 200)
     for u in OPEN_URLS:
         OPEN_FULL[u] = c.get(u, follow_redirects=False)
         check(f"{u}: the full page answers 200 ({OPEN_FULL[u].status_code})", OPEN_FULL[u].status_code == 200)
@@ -573,11 +575,13 @@ try:
               c.querySelectorAll('[href], [action]').forEach(e => ['href', 'action'].forEach(x => { if (e.hasAttribute(x)) e.setAttribute(x, e.getAttribute(x).replace('a2', 'a4')) }));
               l.after(c) }""", ROW2)
 
-        def fresh_page(store=True):
+        def fresh_page(store=True, clock=False):
             ctx = br.new_context(viewport={"width": 1280, "height": 800}); pg_ = ctx.new_page(); errs_ = []
             if not store:
                 ctx.add_init_script("Storage.prototype.setItem = function () { throw new Error('no storage') }")
             pg_.on("pageerror", lambda e: errs_.append(str(e)[:200]))
+            if clock:
+                pg_.clock.install()      # its timers can be run forward
             pg_.goto(ORIGIN + "/host", wait_until="load")
             pg_.evaluate("() => { window.__nav = []; document.addEventListener('ssi:navigate', e => { window.__nav.push(e.detail.href); e.preventDefault() }) }")
             SENDS.clear(); FRESH.clear(); GO.clear(); REPLY["status"] = 200
@@ -671,6 +675,35 @@ try:
             if store:
                 check(f"{label}: the sent words are still there to send again", seen["box"] == "words for later" and pg.evaluate(STORED, "a2") == "words for later", seen)
             check(f"{label}: no script error ({errs[:2]})", not errs, errs)
+            ctx.close()
+        # 6. a row send with no reply: its 30 s timer, on a page since left, stores nothing over what was written since
+        ctx, pg, errs = fresh_page(clock=True); sent_and_left("row")
+        typed(ROW2, "newer words"); typed(ROW4, "other words")
+        pg.clock.fast_forward(31000); pg.wait_for_timeout(500)
+        kept = [pg.evaluate(STORED, "a2"), pg.evaluate(STORED, "a4")]
+        check(f"row send left, no reply: after its time limit what was written since is still stored ({kept})", kept == ["newer words", "other words"], kept)
+        check(f"row send left, no reply: no script error ({errs[:2]})", not errs, errs)
+        GO.set(); ctx.close()
+        # 7. the next page is the item's full brief page: a late reply clears the sent words and their note there, and no later save brings them back
+        BRIEF = "#host #brief-page article.bitem"
+        HELD = """(sel) => { const a = document.querySelector(sel); return {box: a.querySelector('form.ianswer textarea').value,
+          note: Array.from(a.querySelectorAll('[data-dismiss]')).map(b => b.parentNode.textContent).join(' ')} }"""
+        for via in ("sheet", "row"):
+            ctx, pg, errs = fresh_page(); mounted("home")
+            if via == "sheet":
+                pg.locator(ROW2 + " a.ir-link").first.click(); pg.wait_for_selector("#brief article.bitem form.ianswer")
+                send_from("#brief article.bitem form.ianswer")
+            else:
+                send_from(ROW2 + " form.hanswer")
+            check(f"{via} send, brief page next: the send reaches the server ({SENDS})", arrived(1) == 1, SENDS)
+            mounted("brief2")
+            GO.set(); pg.wait_for_timeout(1500)
+            seen = pg.evaluate(HELD, BRIEF)
+            check(f"{via} send, brief page next: it holds neither the sent words nor a note about them ({seen})", seen == {"box": "", "note": ""}, seen)
+            pg.evaluate("(sel) => { const b = document.querySelector(sel + ' [data-dismiss]'); if (b) b.click() }", BRIEF)      # what that page saves next
+            kept = pg.evaluate(STORED, "a2")
+            check(f"{via} send, brief page next: the sent words are not stored again ({kept!r})", kept == "", kept)
+            check(f"{via} send, brief page next: no script error ({errs[:2]})", not errs, errs)
             ctx.close()
         br.close()
 finally:
