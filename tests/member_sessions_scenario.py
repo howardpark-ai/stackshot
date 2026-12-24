@@ -1,0 +1,273 @@
+"""Scenario: on a shared board a member who is no admin of the instance reaches only this board's own sessions (service/member_scope.py).
+
+A recipient, a quote source and a listed session are this board's own for such a caller, whether they are written as a name, a transcript id or a cloud session id, and a refusal
+neither lists another session nor says whether one exists. The instance's admin, the agents (an agent key, a machine token with no member or an admin's, the server itself) and a
+board with auth off reach every session as before.
+
+Sessions of the fixture: `home-sparrow-*` are agents of the board's project; `owner-private-pane` and `ops-other-pane` run on the same machine and are no agent of the board.
+Tools are called through the server, with the signed-in identity stood in for.
+
+    tests/run-suite member_sessions        -> exit 0 / 1"""
+import asyncio, datetime, io, json, logging, os, pathlib, re, subprocess, sys, threading
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+import _scratch, _instance, _stored_roles
+
+tmp = _scratch.mkdtemp(prefix="membersessions-"); T = pathlib.Path(tmp)
+OWNER, MEMBER = "owner@example.test", "second@example.test"
+toml = _instance.apply(_instance.base_toml())
+toml = toml.replace('session_links = ""', f'session_links = "{tmp}/sala"', 1); assert f'session_links = "{tmp}/sala"' in toml
+for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
+    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+toml = (_instance.drop_members(toml) + f'\n[[members]]\nname = "Pat Example"\nadmin = true\nemails = ["{OWNER}"]\n'
+        f'\n[[members]]\nname = "Sam Example"\nemails = ["{MEMBER}"]\n')
+(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+os.environ.update(HOME=f"{tmp}/home", STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+for name in ("STACKSHOT_URL", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR"):
+    os.environ.pop(name, None)
+for d in ("store/a", "fleet/a", "sala/a", "brain/projects", "secrets", "state", "home/.claude/projects/-work"):
+    (T / d).mkdir(parents=True)
+(T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
+(T / "store/next-id").write_text("900"); (T / "store/anchors.json").write_text("{}")
+# the machine tokens: a member's, an admin's, and one that records no member (the fleet's own boxes)
+(T / "secrets/clients.json").write_text(json.dumps({"sambox": {"member": "Sam Example"}, "patbox": {"member": "Pat Example"}, "plainbox": {}}))
+
+
+def uid(n): return f"00000000-0000-4000-8000-{n:012d}"
+
+
+OWN = {"home-sparrow-main": uid(101), "home-sparrow-builder": uid(102), "home-sparrow-notes": uid(103)}
+BUILDER, NOTES = "home-sparrow-builder", "home-sparrow-notes"
+PRIVATE, OTHER = "owner-private-pane", "ops-other-pane"          # no agent of the board; the second one has no registry row, only the heartbeat
+FOREIGN = {PRIVATE: uid(901), OTHER: uid(902)}
+LOCAL = uid(903)                                                 # a transcript on this box that no list holds
+CLOUD = "cse_" + "0a" * 12
+SEEN = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def row(name, sid):
+    return {"id": sid, "name": name, "aliases": [], "project": None, "project_key": "projects/alpha", "role": None, "lane": "max", "model": "opus", "effort": "medium", "pane": name,
+            "cwd": "/work", "state": "live", "created": "2026-10-21T21:00:00Z", "retired_at": None, "transcripts": [{"id": sid, "machine": "a", "at": "2026-10-21T21:00:00Z", "why": "import"}]}
+
+
+(T / "sala/a/session-registry.json").write_text(json.dumps({"schema": 1, "machine": "a", "written": SEEN, "sessions": {sid: row(n, sid) for n, sid in {**OWN, PRIVATE: FOREIGN[PRIVATE]}.items()}}))
+(T / "fleet/a/sessions.json").write_text(json.dumps({sid: {"name": n, "machine": "a", "url": "", "seen": SEEN} for n, sid in {**OWN, **FOREIGN}.items()}))
+
+PHRASE, WRONG = "please ship the fixture report on tuesday", "please scrap the fixture report on tuesday"
+
+
+def transcript(sid):
+    line = {"type": "user", "uuid": uid(int(sid[-3:]) + 1000), "promptSource": "typed", "userType": "external", "origin": {"kind": "human"}, "timestamp": SEEN, "message": {"role": "user", "content": PHRASE}}
+    (T / f"home/.claude/projects/-work/{sid}.jsonl").write_text(json.dumps(line) + "\n")
+
+
+for sid in (OWN[NOTES], FOREIGN[PRIVATE], LOCAL):
+    transcript(sid)
+
+
+def page(rel, front):
+    q = T / "brain" / rel; q.parent.mkdir(parents=True, exist_ok=True); q.write_text("---\n" + front + "\n---\n\n# x\n", encoding="utf-8")
+
+
+page("projects/alpha.md", "type: project\ntitle: Alpha\ndisplay-name: home-sparrow\nagents:\n  home-sparrow-main: talks to Pat\n  background:\n    home-sparrow-builder: builds\n    home-sparrow-notes: keeps the notes\nstatus: active")
+page("projects/epsilon.md", "type: project\ntitle: Epsilon\nstatus: active")      # no agent of its own: a message to it goes to the scope's general agent, which is none of this board's
+
+
+def item(i, **meta):
+    base = {"owner": OWN["home-sparrow-main"], "project": "projects/alpha", "next": f"{BUILDER}: do the thing", **meta}
+    (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": "- Goal: the fixture thing is done\n- It lives here\n- Done when done", "status": "open", "metadata": base}))
+
+
+# the scope's general agent: a page lists it, and this board's record does not
+page("projects/commons.md", "type: project\ntitle: Commons\nagents:\n  home-commons-main: talks to Pat\nstatus: active")
+
+item(1, mover=BUILDER)
+item(2, mover=FOREIGN[PRIVATE])      # anyone who writes an item may name any session as its mover
+
+sys.path.insert(0, STACK); logging.disable(logging.INFO)
+fails = []; ran = []
+
+
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond:
+        fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
+
+
+from stackshot.projects import pages as p
+_stored_roles.follow(p, T / "store", T / "brain")
+p.cmd_registry(quiet=True)
+record = json.loads((T / "store/project-record.json").read_text())
+record["projects"] = {pid: e for pid, e in record["projects"].items() if e.get("page") != "projects/commons"}
+(T / "store/project-record.json").write_text(json.dumps(record))
+from stackshot.fleet import sessions_registry as sr
+sr.TTL = 0
+from stackshot.web import server
+from stackshot.web import publish as _web_publish
+from stackshot.web.auth import oauth as _oauth
+from stackshot.web.routes import door_owns as _door_owns
+from stackshot.service import messaging as _messaging
+from stackshot.core import config as _cfg
+_web_publish._publish = lambda: None
+pushed = []      # every push to a session the server would make: [to, note]
+_orig_run = subprocess.run
+
+
+def _fake_run(cmd, *a, **kw):
+    if isinstance(cmd, list) and any(str(x).endswith("push.py") for x in cmd):
+        pushed.append(list(cmd)[-2:]); return subprocess.CompletedProcess(cmd, 0, "delivered\n", "")
+    return _orig_run(cmd, *a, **kw)
+
+
+subprocess.run = _fake_run
+caller = [""]
+_oauth._who = lambda: caller[0]      # the signed-in identity, as the server's sign-in would answer it
+
+
+def settle():
+    for t in threading.enumerate():
+        if t is not threading.current_thread() and t.daemon and t.is_alive():
+            t.join(3)
+
+
+def outcome(fn):
+    """(True, the reply) or (False, the refusal), and the pushes it made."""
+    n = len(pushed)
+    try:
+        got = (True, str(fn()))
+    except Exception as e:      # noqa: BLE001  (the refusal is what is checked)
+        got = (False, str(e))
+    settle()
+    return (*got, pushed[n:])
+
+
+def tool(who, tool_name, /, **args):
+    caller[0] = who
+    try:
+        return outcome(lambda: asyncio.run(server.mcp.call_tool(tool_name, args)).content[0].text)
+    finally:
+        caller[0] = ""
+
+
+def direct(auth, to, sender=BUILDER, text="the fixture build is green"):
+    return outcome(lambda: _messaging._message(to, text, sender, auth=auth, no_self=True))
+
+
+HIDDEN = (PRIVATE, OTHER, *FOREIGN.values(), LOCAL, "home-commons-main")
+
+
+def leaks(text, written=""):
+    """The sessions that are not the board's own which `text` names, apart from the word the caller wrote."""
+    rest = text.replace(written, "<ref>") if written else text
+    return [h for h in HIDDEN if h in rest]
+
+
+# ---------------------------------------------------------------- a member's recipients
+NOT_OWN = {"another session by name": PRIVATE, "a heartbeat session by name": OTHER, "its transcript id": FOREIGN[PRIVATE], "a heartbeat transcript id": FOREIGN[OTHER],
+           "a transcript id no list holds": LOCAL, "a cloud session id": CLOUD, "a name that is nobody's": "no-such-pane", "a near miss of a name": PRIVATE[:-1]}
+for label, who, send in (("member", MEMBER, lambda to: tool(MEMBER, "message", to=to, text="the fixture build is green", sender=NOTES)),
+                         ("member's machine", "machine:sambox", lambda to: direct("machine:sambox", to, sender=NOTES))):
+    said = {}
+    for what, to in NOT_OWN.items():
+        ok, text, sent = send(to)
+        check(f"{label}: {what} is refused", not ok, text)
+        check(f"{label}: {what}: nothing is pushed", not sent, sent)
+        check(f"{label}: {what}: the refusal names no other session", not leaks(text, to), (leaks(text, to), text))
+        said[to] = text.replace(to, "<ref>")
+    check(f"{label}: another session and a name that is nobody's get one refusal", said[PRIVATE] == said["no-such-pane"] and said[FOREIGN[PRIVATE]] == said["no-such-pane"], said)
+    for what, to in (("an own session by name", BUILDER), ("an own session by transcript id", OWN[BUILDER])):
+        ok, text, sent = send(to)
+        check(f"{label}: {what} is delivered", ok and len(sent) == 1, (text, sent))
+
+ok, text, sent = tool(MEMBER, "message", to="projects/alpha", text="the fixture build is green", sender=NOTES)
+check("member: a project of the board reaches one of its agents", ok and len(sent) == 1 and sent[0][0] in (*OWN, *OWN.values()), (text, sent))
+ok, text, sent = tool(MEMBER, "message", to="projects/alpha", text="the fixture build is green", sender=FOREIGN[PRIVATE])      # a write's reply ends with a note for a session no roster lists
+check("member: a page reply gives no name for another session's id", PRIVATE not in text, text)
+ok, text, sent = tool(MEMBER, "message", to="projects/epsilon", text="the fixture build is green", sender=NOTES)
+check("member: a project no agent of the board keeps is refused, naming no one", not ok and not sent and not leaks(text), (ok, text, sent))
+for sender in (PRIVATE, FOREIGN[PRIVATE]):
+    ok, text, sent = tool(MEMBER, "message", to=BUILDER, text="the fixture build is green", sender=sender)
+    check(f"member: a sender written as {sender[:12]} is not looked up", not leaks(text + json.dumps(sent), sender), (text, sent))
+
+# ---------------------------------------------------------------- the admin and the agents, as before
+for who in (OWNER, "agent:helper", "machine:plainbox", "machine:patbox", "server", ""):
+    for to in (PRIVATE, FOREIGN[PRIVATE], OTHER):
+        ok, text, sent = direct(who, to)
+        check(f"{who or 'auth off'!r}: a message to {to[:12]} is delivered", ok and len(sent) == 1, (text, sent))
+ok, text, sent = tool(OWNER, "message", to=PRIVATE, text="the fixture build is green", sender=BUILDER)
+check("admin, through the tool: another session is delivered to", ok and len(sent) == 1, (text, sent))
+ok, text, sent = tool(OWNER, "message", to="no-such-pane", text="the fixture build is green", sender=BUILDER)
+check("admin: a wrong name still lists the sessions", not ok and PRIVATE in text, text)
+ok, text, _sent = tool(OWNER, "message", to="projects/alpha", text="the fixture build is green", sender=BUILDER)
+check("admin: a message to a project of the board goes to the router as before", ok and text.startswith("held for the router"), text)
+
+# a member who is an admin of this board but not of the instance
+_cfg.CFG.instance = {"members": [{"name": "Pat Example", "emails": [OWNER]}]}
+kept = _cfg.CFG["members"]
+_cfg.CFG["members"] = [{**m, "admin": True} for m in kept]
+try:
+    ok, text, sent = direct(MEMBER, PRIVATE, sender=NOTES)
+    check("a board's admin who is no admin of the instance is held to the board's sessions", not ok and not sent and not leaks(text, PRIVATE), (text, sent))
+    ok, text, sent = direct(OWNER, PRIVATE)
+    check("the instance's admin still reaches every session there", ok and len(sent) == 1, (text, sent))
+finally:
+    _cfg.CFG["members"] = kept
+    _cfg.CFG.instance = None
+
+# ---------------------------------------------------------------- the sessions tool
+for args in ({}, {"name": "pane"}, {"name": PRIVATE}):
+    ok, text, _sent = tool(MEMBER, "sessions", **args)
+    check(f"member: sessions {args} lists no other session", ok and not leaks(text, args.get("name", "")), (leaks(text), text))
+ok, text, _sent = tool(MEMBER, "sessions")
+check("member: sessions lists the board's own", ok and all(n in text for n in OWN), text)
+ok, text, _sent = tool(OWNER, "sessions")
+check("admin: sessions lists what it listed", ok and PRIVATE in text, text)
+
+
+# ---------------------------------------------------------------- which board has a recipient (the front door's question)
+class Ask:
+    def __init__(self, to): self.query_params = {"to": to}
+
+
+def owns(member, to):
+    async def member_of(_mcp, _request):
+        return member, None
+    _door_owns._home.member_of = member_of
+    return json.loads(asyncio.run(_door_owns.make(server.mcp)(Ask(to))).body)["to"]
+
+
+for to in (PRIVATE, FOREIGN[PRIVATE]):
+    check(f"member: the board does not say it holds {to[:12]}", owns("Sam Example", to) is False)
+    check(f"admin: the board says it holds {to[:12]}", owns("Pat Example", to) is True)
+check("member: the board holds its own session", owns("Sam Example", BUILDER) is True)
+check("member: the board holds its own project", owns("Sam Example", "projects/alpha") is True)
+
+
+# ---------------------------------------------------------------- a quote looked up in a session's transcript
+def quote(who, words, sender, session=None):
+    """One update that carries the quote: what the reply says of it, with the words blanked."""
+    said = words if session is None else [{"tag": "Acked-by", "quote": words, "msg": words, "session": session}]
+    ok, text, _sent = tool(who, "update", item_id="a1", sender=sender, said=said, description="- Goal: the fixture thing is done\n- It lives here\n- Done when all is done")
+    stored = json.loads((T / "store/a/1.json").read_text())["metadata"]
+    checked = [(e.get("session"), e.get("why", "")) for e in stored.get("said") or [] if e.get("quote") == words]
+    item(1, mover=BUILDER)
+    return ok, re.sub(r"(?i)please (ship|scrap)[^\"'\n]*", "<words>", text), checked
+
+
+ok, text, checked = quote(OWNER, PHRASE, FOREIGN[PRIVATE])
+check("admin: a quote from another session is checked there", ok and checked and checked[0] == (FOREIGN[PRIVATE], ""), (text, checked))
+ok, text, checked = quote(OWNER, WRONG, FOREIGN[PRIVATE])
+check("admin: words that session never held are refused", not ok, (text, checked))
+ok, text, checked = quote(MEMBER, PHRASE, OWN[NOTES])
+check("member: a quote from an own session is checked there", ok and checked and checked[0] == (OWN[NOTES], ""), (text, checked))
+ok, text, checked = quote(MEMBER, WRONG, OWN[NOTES])
+check("member: words an own session never held are refused", not ok, (text, checked))
+for label, sender, session in (("another session as sender", FOREIGN[PRIVATE], None), ("another session's name as sender", PRIVATE, None),
+                               ("a transcript no list holds", LOCAL, None), ("another session in the entry", OWN[NOTES], FOREIGN[PRIVATE])):
+    right, wrong = quote(MEMBER, PHRASE, sender, session), quote(MEMBER, WRONG, sender, session)
+    check(f"member: {label}: the reply does not tell whether the words were typed there", right[:2] == wrong[:2], (right, wrong))
+    check(f"member: {label}: the quote is not marked as found", all(why for _s, why in right[2]), right)
+
+print(f"member_sessions: {len(ran) - len(fails)}/{len(ran)} checks passed")
+sys.exit(1 if fails else 0)
