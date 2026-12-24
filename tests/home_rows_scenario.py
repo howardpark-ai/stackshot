@@ -368,6 +368,7 @@ decided the Done chip's words (and every other word of the rows) for the other: 
   1  the same viewer read in English and then in Korean, inside the cache time: each gets its own language's words, and a second read in each is the kept copy (drawn once per language)
   2  the other order (Korean first) gives the same
   3  a viewer's copy and another viewer's copy stay apart, and `clear()` drops every language's copy
+  4  a read that arrives while the same rows are being drawn waits for that draw; one that arrives after `clear()` draws anew, and a failed draw is not shared
 
     tests/run-suite home_rows      -> exit 0 / 1"""
     import json, os, re, sys, pathlib
@@ -430,6 +431,50 @@ decided the Done chip's words (and every other word of the rows) for the other: 
     _rows.clear(); drawn.clear()
     read("ada", "en"); read("ada", "ko")
     check("3 clear() drops each language's copy: the next reads draw again", len(drawn) == 2, drawn)
+
+    # 4 reads that overlap a draw
+    import threading
+    began, go = threading.Semaphore(0), threading.Event()
+    fail_first = []
+    def held_draw(viewer, page=1, closed_rows=True):
+        drawn.append((viewer, _i18n.current()))
+        n = len(drawn)
+        began.release(); go.wait(10)
+        if fail_first and n == 1:
+            raise RuntimeError("draw failed")
+        return {"v": _rows.VERSION, "n": n}
+    _rows._draw = held_draw
+
+    def overlapping(between=lambda: None, joins=True):
+        """A read, then a second one begun while the first is still drawing: what each got."""
+        _rows.clear(); drawn.clear(); go.clear()
+        while began.acquire(blocking=False):
+            pass
+        got = [None, None]
+        def run(i):
+            try:
+                got[i] = read("", "en")
+            except RuntimeError as e:
+                got[i] = str(e)
+        first, second = (threading.Thread(target=run, args=(i,), daemon=True) for i in (0, 1))
+        first.start(); began.acquire(timeout=10)
+        between()
+        second.start()
+        if joins:
+            second.join(0.3)
+        else:
+            began.acquire(timeout=10)
+        go.set(); first.join(10); second.join(10)
+        return got
+
+    a, b = overlapping()
+    check("4 a second read during a draw waits for it: one draw, both get its rows", len(drawn) == 1 and a is not None and b is a, (drawn, a, b))
+    a, b = overlapping(between=_rows.clear, joins=False)
+    check("4 a read begun after clear() does not take the older draw", len(drawn) == 2 and (a["n"], b["n"]) == (1, 2), (drawn, a, b))
+    check("4 and the newer draw is the copy kept", read("", "en") is b and len(drawn) == 2, drawn)
+    fail_first.append(True)
+    a, b = overlapping()
+    check("4 a failed draw raises for its own reader only: the waiting one draws again", a == "draw failed" and b == {"v": _rows.VERSION, "n": 2}, (drawn, a, b))
 
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.exit(1 if fails else 0)
