@@ -84,6 +84,8 @@ def stackshot_create(
     test: Annotated[bool, Field(description=_T.param("test"))] = False,
 ) -> str:
     who = _oauth._who()
+    if any(ord(c) < 32 or ord(c) == 127 for c in request_id):      # plain text, as the question routes require of theirs
+        raise ToolError("request_id = a random string of yours, without control characters")
     note = _owner_param("create", owner)           # step 4b: owner is accepted with a note until [model] owner_param_until, then refused
     _sender_not_owner(sender)
     owner = str(sender or "").strip() or str(owner or "").strip()    # the creator: the record's keeper

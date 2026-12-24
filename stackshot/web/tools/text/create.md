@@ -116,5 +116,5 @@ of the `Goal:` sentences (a parked item of another project too): the create alwa
 duplicate before working the new item. A daily check also reports a parked item and an open one that state the same goal
 in other words. A title or description that names a scheduled job (its unit name, with or without .service) with a
 pending or open failure alert, on this board or another you are a member of, gets a `(job alert: …)` reply line naming the
-alert: check it before working the same fix. request_id: any random string of yours; a retry with the same
+alert: check it before working the same fix. request_id: any random string of yours, without control characters; a retry with the same
 one returns the item already created. An argument this tool does not take is refused with its list; a near miss gets "did you mean": title is subject, step is next. Card markup the board would refuse in the description, ask, options, step or next is saved as written, never refused; the reply says what the card changes (the words stay, a link shows as plain words).
