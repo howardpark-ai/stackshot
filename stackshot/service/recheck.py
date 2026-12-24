@@ -10,7 +10,9 @@ import contextlib
 import fcntl
 import hashlib
 import json
+import math
 import os
+import re
 import sys
 import threading
 import time
@@ -23,7 +25,9 @@ from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.core import readonly as _ro
 from stackshot.core import store as _cstore
+from stackshot.core.lines import MSG_MAX
 from stackshot.fleet import clients as _clients
+from stackshot.fleet import sessions_registry as _sr
 from stackshot.model import recheck_lines as _lines
 from stackshot.service import translate_spend as _spend
 
@@ -31,7 +35,7 @@ DEFAULT_MODEL = "global.anthropic.claude-sonnet-5-6"
 SENDER = "stackshot line check"
 SETTLE_MINUTES = 30
 PER_TRIGGER = 8         # lines judged for one trigger; the rest are logged as skipped
-TRIES = 3               # passes a model that cannot be called is given before the trigger is dropped
+TRIES = 3               # passes a model that cannot be called, or a message that is not sent, is given before it is given up
 RETRY_S = 600
 PASS_S = 60
 MERGE_BACKLOG_S = 6 * 3600      # an older line of the merge log is no news
@@ -91,7 +95,7 @@ def on_save(gid: str, before: dict[str, Any] | None, item: dict[str, Any]) -> No
 
 def on_session_rename(old: str, new: str) -> None:
     old, new = str(old or "").strip(), str(new or "").strip()
-    if old and new and old.casefold() != new.casefold():
+    if old and new and old != new:
         _note("session", old=old, new=new)
 
 
@@ -146,21 +150,30 @@ def _appended(path: Any, offset: int) -> tuple[list[dict[str, Any]], int]:
     return rows, offset + end
 
 
+def _queued(pending: dict[str, Any], r: dict[str, Any], s: Settings) -> None:
+    """One line of the queue into `pending`. ValueError for one of the wrong shape."""
+    kind, t = r.get("kind"), r.get("t")
+    fields = {"close": ("gid",), "renamed": ("gid", "old"), "session": ("old", "new")}.get(kind) if isinstance(kind, str) else None
+    if fields is None or isinstance(t, bool) or not isinstance(t, (int, float)) or not math.isfinite(t) or not all(isinstance(r.get(f), str) for f in fields):
+        raise ValueError(f"wrong shape (kind {str(kind)[:20]!r})")
+    if kind == "session":
+        key = f"session:{r['old']}:{r['new']}"
+        if pending.pop(f"session:{r['new']}:{r['old']}", None):     # renamed back before anything was judged
+            return
+    else:
+        key = f"{kind}:{r['gid']}"
+    first = pending.get(key) or {}
+    pending[key] = {**r, "old": first.get("old", r.get("old")), "id": first.get("id") or f"{key}@{int(t)}", "due": t + s.settle_s}
+
+
 def _take_in(state: dict[str, Any], s: Settings, now: float) -> None:
     pending = state["pending"]
     rows, state["queue_at"] = _appended(_queue(), int(state.get("queue_at") or 0))
     for r in rows:
-        kind, t = r.get("kind"), float(r.get("t") or now)
-        if kind == "session":
-            key = f"session:{r.get('old')}:{r.get('new')}"
-            if pending.pop(f"session:{r.get('new')}:{r.get('old')}", None):     # renamed back before anything was judged
-                continue
-        elif kind in ("close", "renamed"):
-            key = f"{kind}:{r.get('gid')}"
-        else:
-            continue
-        first = pending.get(key) or {}
-        pending[key] = {**r, "old": first.get("old", r.get("old")), "id": first.get("id") or f"{key}@{int(t)}", "due": t + s.settle_s}
+        try:
+            _queued(pending, r, s)
+        except Exception as e:  # noqa: BLE001  — the offset is past it: one bad line does not stop the rest, or any later pass
+            _say(f"a queue line is skipped: {e.__class__.__name__}: {e}")
     merges, state["merges_at"] = _mlog.read(int(state.get("merges_at") or 0))
     for row in merges:
         try:
@@ -231,8 +244,14 @@ def _found(p: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
         rx = _lines.item_forms_re(_gh.id_forms(shown), BOARD_URL, gid[1:])
         matches = lambda line, project, own: bool(rx.search(line))      # noqa: E731
     elif kind == "session":
-        change = f'The session "{p["old"]}" was renamed to "{p["new"]}".'
-        rx = _lines.word_re(p["old"])
+        old, new = p["old"], p["new"]
+        if _sr.same(old, new) is False:     # the old name is another session's now: a line that uses it may mean that one
+            return "", []
+        new = _sr.display_name(new) or new
+        if new == old:                      # renamed back
+            return "", []
+        change = f'The session "{old}" was renamed to "{new}".'
+        rx = _lines.word_re(old)
         matches = lambda line, project, own: bool(rx.search(line))      # noqa: E731
     else:
         pr = p["pr"]
@@ -285,10 +304,13 @@ def keeper_of(row: dict[str, Any]) -> str:
 
 
 def send(to: str, text: str) -> str:
-    """The message, sent as a script's from inside the server; the message id."""
+    """The message, sent as a script's from inside the server; the message id. An error for one that was not passed on."""
     from stackshot.service import messaging as _messaging  # noqa: PLC0415
     out = _messaging._message(to, text, SENDER, "server", os.uname().nodename, False, name_items=False)
-    return next((w.rstrip(".,)") for w in out.split() if w.startswith("m-")), "")
+    if out.lower().startswith("not passed on"):
+        raise RuntimeError(out[:200])
+    found = re.search(r"^message id (m-[0-9a-f]+)", out, re.M)
+    return found.group(1) if found else ""
 
 
 # ---------------------------------------------------------------- one trigger
@@ -318,18 +340,27 @@ def _write(row: dict[str, Any], **more: Any) -> None:
 
 def make_model(s: Settings) -> Any:
     from stackshot.service import translate as _translate  # noqa: PLC0415  — the one Bedrock client of the server
-    return _translate.bedrock_model(_translate.Settings(s.aws_profile, s.region, s.model, s.daily_cap))
+    # one attempt a call, so a call that fails can have been billed once at most: a later pass is the retry
+    return _translate.bedrock_model(_translate.Settings(s.aws_profile, s.region, s.model, s.daily_cap), retries=0)
 
 
 def _judge(model: Any, s: Settings, row: dict[str, Any]) -> bool:
-    """Judge one line into `row`. False when the spend cap allows no call."""
+    """Judge one line into `row`. False when the spend cap has no room for the call. A call that raises is charged the most it can have cost."""
     log = _cfg.state("recheck-spend.log")
+    asked = _lines.question(row["change"], row["where"], row["line"])
+    worst = _spend.price(s.model, len((_lines.SYSTEM + asked).encode()), _lines.MAX_TOKENS)       # a token is a byte at least
     with _spend.turn(log, _spend.DAILY):
         why = _spend.reason(log, _spend.DAILY, s.daily_cap)
+        if not why and _spend.spent(log, _spend.DAILY) + worst > s.daily_cap:
+            why = f"the daily cap of  has no room for another call"
         if why:
             _say(why)
             return False
-        reply = model(_lines.SYSTEM, _lines.question(row["change"], row["where"], row["line"]), _lines.MAX_TOKENS)
+        try:
+            reply = model(_lines.SYSTEM, asked, _lines.MAX_TOKENS)
+        except BaseException:
+            _spend.record(log, _spend.DAILY, worst)
+            raise
         usd = _spend.price(s.model, reply.input_tokens, reply.output_tokens)
         _spend.record(log, _spend.DAILY, usd)
     verdict, reason = _lines.parse(reply.text)
@@ -338,21 +369,21 @@ def _judge(model: Any, s: Settings, row: dict[str, Any]) -> bool:
 
 
 def _process(p: dict[str, Any], s: Settings) -> bool:
-    """One trigger's lines: judge, send what is wrong, log each. False when the model could not be called and lines are left for a later pass."""
+    """One trigger's lines: judge, send what is wrong, log each. False when the model could not be called or a message was not sent, and a later pass has it to do."""
+    p["unsent"] = _deliver(p.get("unsent") or [])       # first: nothing below may lose them
     change, found = _found(p)
-    done = _done(p["id"])
+    held = [row for m in p["unsent"] for row in m["rows"]]
+    done = _done(p["id"]) | {(row["location"], row["hash"]) for row in held}
     todo = []
     for row in found:
         row.update(trigger=p["id"], change=change, hash=hashlib.sha256(" ".join(row["line"].split()).encode()).hexdigest()[:16])
         if (row["location"], row["hash"]) not in done:
             done.add((row["location"], row["hash"]))
             todo.append(row)
-    room = max(0, PER_TRIGGER - _judged(p["id"]))
+    room = max(0, PER_TRIGGER - _judged(p["id"]) - len(held))
     for row in todo[room:]:
         _write(row, action="skipped:cap")
     todo = todo[:room]
-    if not todo:
-        return True
     judged, left, model, down = [], [], None, ""
     for i, row in enumerate(todo):
         try:
@@ -365,24 +396,28 @@ def _process(p: dict[str, Any], s: Settings) -> bool:
             down, left = f"{e.__class__.__name__}: {e}", todo[i:]
             break
         judged.append(row)
-    _tell(change, judged)
-    if not down:
-        return True
-    _say(f"a line could not be judged: {down}")
-    p["tries"] = int(p.get("tries") or 0) + 1
-    if p["tries"] < TRIES:
-        return False
-    for row in left:
-        _write(row, action="error:model", reason=down[:300])
-    return True
+    p["unsent"] += _deliver(_outgoing(change, judged))
+    if down:
+        _say(f"a line could not be judged: {down}")
+        p["tries"] = int(p.get("tries") or 0) + 1
+        if p["tries"] < TRIES:
+            return False
+        for row in left:
+            _write(row, action="error:model", reason=down[:300])
+    return not p["unsent"]
 
 
-def _tell(change: str, judged: list[dict[str, Any]]) -> None:
-    """One message a keeper for the lines judged wrong, then one log row for every line judged."""
+def _close_rows(rows: list[dict[str, Any]], action: str) -> None:
+    for row in rows:
+        _write(row, **{k: row.get(k, "") for k in ("verdict", "reason", "keeper", "model", "usd")}, action=action)
+
+
+def _outgoing(change: str, judged: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The messages for the lines judged wrong, a keeper's together; every line that gets no message is logged here."""
     wrong: dict[str, list[dict[str, Any]]] = {}
     for row in judged:
         if row["verdict"] != "wrong":
-            row["action"] = "no_message" if row["verdict"] == _lines.UNREADABLE else "kept"
+            _close_rows([row], "no_message" if row["verdict"] == _lines.UNREADABLE else "kept")
             continue
         try:
             row["keeper"] = keeper_of(row)
@@ -391,18 +426,27 @@ def _tell(change: str, judged: list[dict[str, Any]]) -> None:
         if row.get("keeper"):
             wrong.setdefault(row["keeper"], []).append(row)
         else:
-            row["action"] = "skipped:no_keeper"
-    for keeper, rows in wrong.items():
+            _close_rows([row], "skipped:no_keeper")
+    return [{"keeper": keeper, "text": text, "rows": carried, "tries": 0} for keeper, rows in wrong.items() for text, carried in _lines.messages(change, rows, MSG_MAX)]
+
+
+def _deliver(out: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Send each message and log its lines; the ones not sent that have a try left."""
+    left = []
+    for m in out:
         try:
-            mid = send(keeper, _lines.message(change, rows))
-            action = f"sent {mid}".strip()
+            mid = send(m["keeper"], m["text"])
         except Exception as e:  # noqa: BLE001  — a refusal of the message route included
             action = f"error:send {e.__class__.__name__}: {str(e)[:200]}"
             _say(action)
-        for row in rows:
-            row["action"] = action
-    for row in judged:
-        _write(row, **{k: row.get(k, "") for k in ("verdict", "reason", "keeper", "model", "usd", "action")})
+            m["tries"] += 1
+            if m["tries"] < TRIES:
+                left.append(m)
+                continue
+        else:
+            action = f"sent {mid}".strip()
+        _close_rows(m["rows"], action)
+    return left
 
 
 def run_once(now: float | None = None) -> None:
@@ -428,6 +472,8 @@ def run_once(now: float | None = None) -> None:
                 over = _process(p, s)
             except Exception as e:  # noqa: BLE001  — one trigger that cannot be handled does not hold up the rest
                 _say(f"{p['id']} dropped: {e.__class__.__name__}: {e}")
+                for m in p.get("unsent") or []:
+                    _close_rows(m["rows"], "error:send the trigger was dropped")
                 over = True
             if over:
                 del state["pending"][key]

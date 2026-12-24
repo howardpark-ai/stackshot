@@ -623,7 +623,7 @@ def reply_of(response: dict[str, Any]) -> Reply:
     return Reply(text, int(usage["inputTokens"]), int(usage["outputTokens"]), str(response.get("stopReason") or ""))
 
 
-def bedrock_model(s: Settings) -> Model:
+def bedrock_model(s: Settings, retries: int = 2) -> Model:
     """The model on Amazon Bedrock, with the AWS profile and region of the config ("" = boto3's own default chain)."""
     try:
         import boto3
@@ -633,7 +633,7 @@ def bedrock_model(s: Settings) -> Model:
         raise Unavailable(f"boto3 is not installed (it comes with the server extra): {e}") from None
     try:
         session = boto3.Session(profile_name=s.aws_profile or None, region_name=s.region or None)
-        client = session.client("bedrock-runtime", config=Config(connect_timeout=10, read_timeout=120, retries={"max_attempts": 2}))
+        client = session.client("bedrock-runtime", config=Config(connect_timeout=10, read_timeout=120, retries={"max_attempts": retries}))
     except Exception as e:  # noqa: BLE001
         raise Unavailable(f"no Bedrock client: {e.__class__.__name__}: {e}") from None
 
