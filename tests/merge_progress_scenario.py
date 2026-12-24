@@ -367,6 +367,50 @@ saved = merge_pass(now0)
 check("the server resolves a stored ref as it resolves any id (a legacy letter-and-number id, a000-style, names a230); a ref that names no item (another machine's temporary id, a word) is skipped and does not stop the pass",
       saved == ["a230"] and mt(230).get("merged_seen") == ["acme/widgets#74"] and "merged_seen" not in mt(231), saved)
 
+# one hub serves every board: a pull request only another board anchors writes its bare ids for that board, so they tick nothing here (the receiver on a fake `gh`, then the pass)
+import subprocess, types
+from stackshot.anchors.anchorhub import github as GHR
+ITEMS_ = str(_cfg.get("instance", "board_url")) + "/items/"
+HOME_PR, FOREIGN_PR = "github:acme/widgets#81", "github:acme/widgets#80"
+BODY_ = {80: "Closes " + shown(233) + " and g233 " + ITEMS_.replace("/items/", "/dev/items/") + "233, also " + ITEMS_ + "235", 81: "Closes " + shown(234)}
+state_ = {"merged": None}
+def fake_gh(args, capture_output=True, text=True, timeout=30, env=None):
+    path = [x for x in args[2:] if x not in ("-i", "-H") and not x.startswith("If-None-Match")][0]
+    m = re.fullmatch(r"/repos/acme/widgets/issues/(\d+)", path)
+    body = {"login": "x"} if path == "/user" else {} if not m else {"state": "closed" if state_["merged"] else "open", "comments": 0, "updated_at": state_["merged"] or "2026-01-01T00:00:00Z",
+            "title": "t", "html_url": f"https://github.com/acme/widgets/pull/{m[1]}", "body": BODY_[int(m[1])], "pull_request": {"merged_at": state_["merged"]}}
+    return types.SimpleNamespace(returncode=0, stderr="", stdout=("HTTP/2.0 200 OK\n\n" if "-i" in args else "") + json.dumps(body))
+class _Stop(Exception): pass
+def _stop(s): raise _Stop()
+real_ = (GHR.subprocess, GHR.threading, GHR.time)
+caught_ = []
+GHR.subprocess = types.SimpleNamespace(run=fake_gh, TimeoutExpired=subprocess.TimeoutExpired)
+GHR.threading = types.SimpleNamespace(Thread=lambda target, daemon=True: types.SimpleNamespace(start=lambda: caught_.append(target)))
+GHR.time = types.SimpleNamespace(time=time.time, sleep=_stop)
+try:
+    hub_ = HUB.Hub(); hub_.write_status = lambda: None; hub_.emit = hub_.log_activity; hub_.status["receivers"] = {}
+    hub_.bindings = {HOME_PR: {"s"}, FOREIGN_PR: {"s"}}; hub_.main_bindings = {HOME_PR: {"s"}}; hub_.board_bindings = {"dev": {FOREIGN_PR: {"s"}}}
+    fixture(233, project="projects/alpha"); fixture(234, project="projects/alpha"); fixture(235, project="projects/alpha")
+    (T / "store/anchors.json").write_text("{}")
+    merge_pass(now0)
+    GHR.run(hub_)
+    for at_ in (None, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())):
+        state_["merged"] = at_
+        try: caught_[0]()
+        except _Stop: pass
+    saved = merge_pass(time.time())
+finally:
+    GHR.subprocess, GHR.threading, GHR.time = real_
+check("a pull request only another board anchors: its bare ids and another board's link tick nothing here, this board's own link does; this board's pull request keeps its bare id",
+      sorted(saved) == ["a234", "a235"] and "merged_seen" not in mt(233), (saved, [r["refs"] for r in ML.read(0)[0] if r["n"] in (80, 81)]))
+from stackshot.core import board_names as BN
+_own = BN._own_name; BN._own_name = lambda: "home"
+try:
+    check("merge_log.refs for another board's pull request: this board's own name counts, the generic word, a legacy id and a temporary one do not",
+          ML.refs("home#5, " + shown(6) + ", g7, " + TMP_ + "4, dev#8", foreign=True) == [shown(5)], ML.refs("home#5, " + shown(6), foreign=True))
+finally:
+    BN._own_name = _own
+
 # a failure in the anchor pass does not stop the merge pass (the minute tick runs both)
 fixture(232, project="projects/alpha")
 (T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": f"{W_}/pull/75", "items": ["a232"]}]}))

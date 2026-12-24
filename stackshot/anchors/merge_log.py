@@ -49,17 +49,31 @@ def _ids() -> Any:
     return _IDS[0]
 
 
-def refs(body: Any) -> list[str]:
+def refs(body: Any, foreign: bool = False) -> list[str]:
     """The item ids a pull request's body names as plain words, in the order written, each once (at most MAX_REFS), as written and lower-case: board#N, a temporary id, a legacy gNN id, an item
     page link (/items/<n> as board#<n>). Read as a session's message is (model/ids.py): code fences, inline code and quoted text are blanked first, an id with something glued on is no id, and the merge
-    queue's "group g7" forms are no item. The server resolves each with its own `_norm_id` and keeps those that name an open item."""
+    queue's "group g7" forms are no item. The server resolves each with its own `_norm_id` and keeps those that name an open item.
+    A link to another board's page on this board's site is not this board's item. `foreign`: the pull request is anchored by other boards only, so its board#N, legacy and temporary ids are theirs
+    (the same numbers exist on several boards): only an id written with this board's own name and a link to this board count."""
     ids = _ids()
     out: list[str] = []
     if ids is None:
-        found = [f"board#{m.group(1)}" for m in BOARD_REF.finditer(str(body or ""))]
+        found = [] if foreign else [f"board#{m.group(1)}" for m in BOARD_REF.finditer(str(body or ""))]
     else:
         found = []
-        for m in ids._ITEM_REF.finditer(ids._without_mq_groups(ids._plain_text(str(body or "")))):
+        text = ids._without_mq_groups(ids._plain_text(str(body or "")))
+        base = str(ids._inst.BOARD_URL or "").rstrip("/")
+        own_link = re.compile(ids.item_head(base) + "$", re.I) if base else None
+        site = re.match(r"[a-z][a-z0-9+.-]*://[^/]+", base, re.I)
+        other_link = re.compile(re.escape(site.group(0)) + r"/\S*$", re.I) if site else None      # on this board's site, and not this board's own head
+        names = ids._gh.id_names()[1:] if foreign else ()      # without the generic "board"
+        for m in ids._ITEM_REF.finditer(text):
+            if m.group(2):
+                before = text[:m.start(2)]
+                if not (own_link and own_link.search(before)) and (foreign or (other_link and other_link.search(before))):
+                    continue
+            elif foreign and m.group(1).partition("#")[0].lower() not in names:
+                continue
             ref = (m.group(1) or m.group(2) or "").lower()
             head, sep, num = ref.partition("#")
             if sep and num.isdigit() and not head.startswith("board-tmp-"):
