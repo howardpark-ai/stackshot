@@ -149,7 +149,7 @@ def may_send_as(who: str, sender: str) -> bool:
     else:
         p = person(who)
     if p is not None:
-        if ref.casefold() in {n.casefold() for n in (p.name, *p.aliases)}:
+        if ref.casefold() in {n.casefold() for n in (p.name, *p.aliases, _members.write_label(p))}:      # the label is what the server puts for a signed-in member's writes (web/middleware.py)
             return True
         mine += p.agents
     return any(_same(ref, n) for n in mine) or (ref.startswith("cse_") and not _known(ref))
