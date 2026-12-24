@@ -57,10 +57,11 @@ _LOCK = threading.Lock()
 
 class _Reg:
     """One read of the registry, indexed: rows by permanent id; permanent ids by transcript id; permanent ids by name and by alias."""
-    __slots__ = ("rows", "by_transcript", "by_name", "memo", "stale_until")
+    __slots__ = ("rows", "by_transcript", "by_name", "memo", "stale_until", "unread")
 
     def __init__(self) -> None:
         self.stale_until = float("inf")                # monotonic time after which a file served from its last good read must be dropped
+        self.unread = False                            # a file did not read and nothing stands in for it: rows may be missing
         self.memo: dict[str, str | None] = {}          # resolve(): input → result, for as long as this read stands
         self.rows: dict[str, dict[str, Any]] = {}
         self.by_transcript: dict[str, set[str]] = {}
@@ -117,6 +118,7 @@ def _build(files: list[Path]) -> _Reg:
                 g[1] = now                                 # the window runs from the first failed read, not from the last good one
             if g is None or now - g[1] >= STALE:
                 _GOOD.pop(key, None)
+                reg.unread = True
                 continue
             rows = g[0]
             reg.stale_until = min(reg.stale_until, g[1] + STALE)
@@ -203,6 +205,11 @@ def signature() -> tuple:
 def available() -> bool:
     """Does the registry hold any session (a cheap test before work that only matters when it does)."""
     return bool(load().rows)
+
+
+def unreadable() -> bool:
+    """Is the registry as read now missing a file that did not read and has no last good read standing in (a missing row then says nothing)."""
+    return load().unread
 
 
 def is_perm_id(x: Any) -> bool:

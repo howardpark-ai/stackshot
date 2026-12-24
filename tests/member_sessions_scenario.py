@@ -8,7 +8,7 @@ Sessions of the fixture: `home-sparrow-*` are agents of the board's project; `ow
 Tools are called through the server, with the signed-in identity stood in for.
 
     tests/run-suite member_sessions        -> exit 0 / 1"""
-import asyncio, datetime, io, json, logging, os, pathlib, re, subprocess, sys, threading
+import asyncio, datetime, io, json, logging, os, pathlib, re, shutil, subprocess, sys, threading
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _stored_roles
 
@@ -323,6 +323,258 @@ for label, who, sender in (("member", MEMBER, NOTES), ("member's agent key", AGE
 ok, text, sent = tool(OWNER, "update", item_id="a1", sender=BUILDER, mover=PRIVATE, next=[f"{PRIVATE}: do the thing"])
 check("admin: update naming another session is written as before", ok, text)
 item(1, mover=BUILDER)
+
+# ---------------------------------------------------------------- nor as an observer or one to tell, who hear of the item later
+SAID = [{"tag": "Acked-by", "quote": PHRASE, "msg": uid(1103), "session": OWN[NOTES]}]      # the one message of the own session's transcript
+
+
+def stored(key):
+    return json.loads((T / "store/a/1.json").read_text())["metadata"].get(key)
+
+
+for label, who, sender in (("member", MEMBER, NOTES), ("member's agent key", AGENT, "sam-helper")):
+    for field, args in (("observers", {"observers": [PRIVATE]}), ("observers by id", {"observers": [FOREIGN[PRIVATE]]}), ("a heartbeat observer", {"observers": [OTHER]}),
+                        ("tell_him", {"tell_him": PRIVATE, "said": SAID})):
+        ok, text, sent = tool(who, "update", item_id="a1", sender=sender, **args)
+        check(f"{label}: update naming another session in {field} is refused, nothing stored", not ok and not sent and "names only this board" in text
+              and not stored("observers") and not stored("tell_him"), (text, sent, stored("observers"), stored("tell_him")))
+        item(1, mover=BUILDER)
+    ok, text, sent = tool(who, "create", subject="The observed thing is done", description="- Goal: the observed thing is done\n- It lives here\n- Done when done", sender=sender,
+                          project="projects/alpha", mover=NOTES, next=[f"{NOTES}: do the thing"], observers=[PRIVATE])
+    check(f"{label}: create naming another session as observer is refused, nothing pushed", not ok and not sent and "names only this board" in text, (text, sent))
+    ok, text, _sent = tool(who, "update", item_id="a1", sender=sender, observers=[NOTES])
+    check(f"{label}: an own session as observer is written", ok and stored("observers"), text)
+    item(1, mover=BUILDER)
+tool(MEMBER, "update", item_id="a1", sender=NOTES, observers=[PRIVATE])
+CLOSE = {"item_id": "a1", "status": "completed", "dropped": [1], "outcome": "done", "reason": "the fixture thing shipped", "outcome_text": "- it shipped"}
+ok, text, sent = tool(MEMBER, "update", sender=NOTES, **CLOSE)
+check("member: after the refused observer, a close tells that session nothing", ok and not any(to in (PRIVATE, FOREIGN[PRIVATE]) for to, _note in sent), (text, sent))
+item(1, mover=BUILDER)
+ok, text, _sent = tool(OWNER, "update", item_id="a1", sender=BUILDER, observers=[PRIVATE])
+check("admin: another session as observer is written as before", ok and stored("observers"), text)
+kept = stored("observers")
+ok, text, sent = tool(OWNER, "update", sender=BUILDER, **CLOSE)
+check("admin: a close tells the observer as before", ok and any(to in (PRIVATE, FOREIGN[PRIVATE]) for to, _note in sent), (text, sent))
+item(1, mover=BUILDER)
+item(1, mover=BUILDER, observers=kept)
+ok, text, _sent = tool(MEMBER, "update", item_id="a1", sender=NOTES, observers=[*kept, NOTES])
+check("member: an observer the item already names is kept beside an own one", ok, text)
+item(1, mover=BUILDER)
+
+# ---------------------------------------------------------------- what a member's machine reports is no other's name
+from stackshot.fleet import clients as _reports
+MINE = uid(907)
+_reports.register("sambox", {"uuid": MINE, "name": "sam-laptop"})
+ok, text, sent = direct("machine:sambox", BUILDER, sender="sam-laptop")
+check("member's machine: a session it reports under its own name is a sender", ok and len(sent) == 1, (text, sent))
+from stackshot.core import roster as _rosters
+from stackshot.projects import roster_read as _roster_read
+THEIRS = "dock-heron-main"      # an agent the roster places on another board, running nowhere the registry or the heartbeat sees
+_load = _roster_read.load_roster
+
+
+def _two_boards():
+    ros = _load()
+    ros.entries[THEIRS] = _rosters.Entry(name=THEIRS, board="another-board", kind="session", front=True)
+    return ros
+
+
+_roster_read.load_roster = _two_boards
+for n, name in enumerate(("Pat Example", "non-owner board-member Alex", PRIVATE, THEIRS)):
+    reported = uid(910 + n)
+    _reports.register("sambox", {"uuid": reported, "name": name})
+    for sender in (name, reported):
+        ok, text, sent = direct("machine:sambox", BUILDER, sender=sender)
+        check(f"member's machine: reporting {name!r} does not let it send as {sender[:12]!r}", not ok and not sent, (text, sent))
+_reports.register("sambox", {"uuid": FOREIGN[PRIVATE], "name": "sam-renamed"})
+for sender in (FOREIGN[PRIVATE], "sam-renamed"):
+    ok, text, sent = direct("machine:sambox", BUILDER, sender=sender)
+    check(f"member's machine: reporting another session's id does not let it send as {sender[:12]!r}", not ok and not sent, (text, sent))
+_reports.register("plainbox", {"uuid": uid(908), "name": "Pat Example"})
+ok, text, sent = direct("machine:plainbox", BUILDER, sender="Pat Example")
+check("a token with no member sends under any name it reports, as before", ok and len(sent) == 1, (text, sent))
+for sender in ("sam-laptop", MINE):
+    ok, text, sent = direct("machine:sambox", BUILDER, sender=sender)
+    check(f"member's machine: its own session still sends as {sender[:12]!r} beside those reports", ok and len(sent) == 1, (text, sent))
+_roster_read.load_roster = _load
+HELPER = uid(920)      # an agent listed as the member's, in the registry and no agent of the board
+registry = (T / "sala/a/session-registry.json").read_text()
+listed = json.loads(registry)
+listed["sessions"][HELPER] = row("sam-helper", HELPER)
+(T / "sala/a/session-registry.json").write_text(json.dumps(listed))
+_reports.register("sambox", {"uuid": HELPER, "name": "sam-helper"})
+ok, text, sent = direct("machine:sambox", BUILDER, sender=HELPER)
+check("member's machine: an agent listed as theirs still sends by its id", ok and len(sent) == 1, (text, sent))
+(T / "sala/a/session-registry.json").write_text(registry)
+
+# ---------------------------------------------------------------- a member's machine takes and holds its own sessions' lines alone
+import time
+from starlette.requests import Request
+from stackshot.fleet import inbox as _inbox, inbox_holds as _holds
+from stackshot.waits import held as _held
+from stackshot.web.routes import client_api as _client_api
+
+
+def post(machine, verb, **body):
+    return _client_api._client_post(machine, verb, body)
+
+
+def polled(machine, sessions):
+    """One `/client/poll` of `machine` reporting `sessions` → the deliveries. The token check is stood in for."""
+    body = json.dumps({"sessions": sessions, "wait": 0, "partial": True}).encode()
+    async def receive(): return {"type": "http.request", "body": body, "more_body": False}
+    was, _client_api._client_machine = _client_api._client_machine, lambda authorization, request=None: machine
+    try:
+        req = Request({"type": "http", "method": "POST", "path": "/client/poll", "query_string": b"", "path_params": {"what": "poll"}, "headers": []}, receive)
+        return json.loads(asyncio.run(_client_api.client_write(req)).body)["deliveries"]
+    finally:
+        _client_api._client_machine = was
+
+
+def held_keys():
+    return {r["key"] for r in _holds.listing()["holds"]}
+
+
+THEIR_KEYS = [FOREIGN[PRIVATE], PRIVATE]
+status, out = post("plainbox", "inbox-hold", keys=THEIR_KEYS)
+check("a token with no member holds any session's inbox, as before", status == 200 and set(THEIR_KEYS) <= held_keys(), (status, out))
+for verb in ("inbox-release", "inbox-hold"):
+    answers = [post("sambox", verb, keys=keys) for keys in (THEIR_KEYS, [PRIVATE], [OTHER], [uid(999)], ["no-such-session"])]
+    check(f"member's machine: {verb} of a session that is not theirs is refused", all(s == 403 for s, _ in answers), answers)
+    check(f"member's machine: {verb} is refused in the same words whether or not a hold is there", len({json.dumps(o) for _, o in answers}) == 1, answers)
+    check(f"member's machine: a refused {verb} changes no hold", held_keys() == set(THEIR_KEYS), held_keys())
+    status, out = post("sambox", verb, keys=["sam-laptop", PRIVATE])
+    check(f"member's machine: {verb} naming one other session beside its own is refused whole", status == 403 and held_keys() == set(THEIR_KEYS), (status, out, held_keys()))
+for label, keys in (("its own session", [MINE, "sam-laptop"]), ("the board's own session", [OWN[NOTES], NOTES])):
+    held_ = post("sambox", "inbox-hold", keys=keys)
+    check(f"member's machine: holds the inbox of {label}", held_[0] == 200 and set(keys) <= held_keys(), held_)
+    lifted = post("sambox", "inbox-release", keys=keys)
+    check(f"member's machine: releases the inbox of {label}", lifted[0] == 200 and not set(keys) & held_keys(), lifted)
+for machine in ("patbox", "plainbox"):
+    post(machine, "inbox-hold", keys=THEIR_KEYS)
+    status, out = post(machine, "inbox-release", keys=THEIR_KEYS)
+    check(f"{machine}: releases any session's hold, as before", status == 200 and not set(THEIR_KEYS) & held_keys(), (status, out))
+
+post("plainbox", "inbox-release", keys=THEIR_KEYS + [OTHER, uid(999), "no-such-session", "sam-laptop"])     # nothing below waits on a hold
+FOR_THEM = "a line for the owner's session"
+
+
+def lines_for(name, take):
+    """Queue one line for the session `name`, run `take` → (the ids it was handed, whether the line still waits). The line is removed after."""
+    line = _inbox.put(name, FOR_THEM, "hub")
+    got = [i for d in take() for i in d["ids"]]
+    waits = bool(_inbox.peek([line]))
+    _inbox.ack([line])
+    return got, waits
+
+
+for n, name in enumerate((PRIVATE, OTHER)):
+    claim = uid(930 + n)
+    got, waits = lines_for(name, lambda: post("sambox", "drain", uuid=claim, name=name)[1]["deliveries"])
+    check(f"member's machine: a drain claiming the name {name!r} takes nothing", not got and waits, got)
+    check(f"member's machine: that drain records no session as {name!r}", claim not in _reports.sessions_on("sambox"), _reports.sessions_on("sambox").get(claim))
+    claim = uid(932 + n)
+    registered = post("sambox", "register", uuid=claim, name=name)[0]
+    got, waits = lines_for(name, lambda: post("sambox", "drain", uuid=claim, name=name)[1]["deliveries"])
+    check(f"member's machine: a session it registered as {name!r} takes nothing", registered == 200 and not got and waits, (registered, got))
+    claim = uid(934 + n)
+    got, waits = lines_for(name, lambda: polled("sambox", [{"uuid": claim, "name": name}]))
+    check(f"member's machine: a poll reporting {name!r} takes nothing", not got and waits, got)
+    _held.add(name, "message", FOR_THEM)
+    status, out = post("sambox", "held", uuid=claim)
+    check(f"member's machine: the notices held for {name!r} are not handed to it", status == 200 and not out["text"] and not out["ids"], (status, out))
+    _held.ack(claim, name, ids=_held.lease(claim, name, now=time.time() + _held.LEASE + 1)[1])
+got, waits = lines_for(PRIVATE, lambda: post("sambox", "drain", uuid=FOREIGN[PRIVATE], name="sam-renamed")[1]["deliveries"])
+check("member's machine: a drain claiming another session's id takes nothing", not got and waits, got)
+
+mine = [_inbox.put("sam-laptop", "a line for sam", "hub")]
+status, out = post("sambox", "drain", uuid=MINE, name="sam-laptop")
+check("member's machine: a drain takes its own session's lines", status == 200 and [d["ids"] for d in out["deliveries"]] == [mine], (status, out))
+_inbox.ack(mine)
+mine = [_inbox.put("sam-laptop", "another line for sam", "hub")]
+got = polled("sambox", [{"uuid": MINE, "name": "sam-laptop"}])
+check("member's machine: a poll takes its own session's lines", [d["ids"] for d in got] == [mine], got)
+_inbox.ack(mine)
+fresh = [_inbox.put("sam-new-pane", "a line for a new pane", "hub")]
+status, out = post("sambox", "drain", uuid=uid(940), name="sam-new-pane")
+check("member's machine: a session of its own that the server has not seen is recorded and takes its lines", status == 200 and [d["ids"] for d in out["deliveries"]] == [fresh], (status, out))
+_inbox.ack(fresh)
+_held.add("sam-laptop", "message", "a held line for sam")
+status, out = post("sambox", "held", uuid=MINE)
+check("member's machine: the notices held for its own session are handed to it", status == 200 and "a held line for sam" in out["text"], (status, out))
+_held.ack(MINE, "sam-laptop", ids=out["ids"])
+for machine, name, claim in (("patbox", PRIVATE, uid(950)), ("plainbox", OTHER, uid(951))):
+    line = _inbox.put(name, FOR_THEM, "hub")
+    got = [i for d in post(machine, "drain", uuid=claim, name=name)[1]["deliveries"] for i in d["ids"]]
+    check(f"{machine}: a drain takes the lines of the name it reports, as before", line in got, got)
+    _inbox.ack([line])
+
+# ---------------------------------------------------------------- an id another machine claimed stays its own, its claim lapsed or not
+from stackshot.fleet import clients as _records
+LAPSED = "owner-lapsed-pane"      # a session of another box with no puller behind it: its claim on the id is lapsed at once
+
+
+def taken(claim, take):
+    """Queue one line for the id `claim`, run `take` → (the ids it was handed, whether the line still waits). The line is removed after."""
+    line = _inbox.put(claim, FOR_THEM, "hub")
+    got = [i for d in take() for i in d["ids"]]
+    waits = bool(_inbox.peek([line]))
+    _inbox.ack([line])
+    return got, waits
+
+
+def holder(claim):
+    return _records.load()["sessions"].get(claim, {}).get("machine")
+
+
+n = 960
+for label, name in (("no name", ""), ("a name of its own", "sam-taken-over")):
+    for path in ("drain", "register then drain", "poll"):
+        claim, n = uid(n), n + 1
+        post("plainbox", "register", uuid=claim, name=LAPSED)
+        was = holder(claim)
+        if path == "poll":
+            take = lambda: polled("sambox", [{"uuid": claim, "name": name}])
+        else:
+            if path == "register then drain":
+                post("sambox", "register", uuid=claim, name=name)
+            take = lambda: post("sambox", "drain", uuid=claim, name=name)[1].get("deliveries", [])
+        got, waits = taken(claim, take)
+        check(f"member's machine: {path} with another box's id and {label} takes nothing", not got and waits, got)
+        check(f"member's machine: {path} with that id and {label} leaves the record with its machine", was and holder(claim) == was, (was, holder(claim)))
+        got, _ = taken(claim, lambda: post("plainbox", "drain", uuid=claim)[1].get("deliveries", []))
+        check(f"plainbox: its session still takes its lines after that {path}", len(got) == 1, got)
+
+# ---------------------------------------------------------------- a session file that cannot be read: a held caller gets nothing, the owner's side as before
+
+
+def while_unreadable(what):
+    """The checks made while `what` cannot be read."""
+    pushed.clear()
+    ok, text, sent = direct("machine:sambox", BUILDER, sender="sam-laptop")
+    check(f"{what} unread: a member's machine does not send as a session it reports", not ok and not sent, (text, sent))
+    got, waits = taken(MINE, lambda: post("sambox", "drain", uuid=MINE, name="sam-laptop")[1].get("deliveries", []))
+    check(f"{what} unread: a member's machine takes nothing", not got and waits, got)
+    got, waits = taken(MINE, lambda: polled("sambox", [{"uuid": MINE, "name": "sam-laptop"}]))
+    check(f"{what} unread: a member's machine takes nothing by poll", not got and waits, got)
+    got, _ = taken(uid(951), lambda: post("plainbox", "drain", uuid=uid(951), name=OTHER)[1].get("deliveries", []))
+    check(f"{what} unread: a token with no member takes its lines as before", len(got) == 1, got)
+
+
+(T / "fleet/z").mkdir()
+(T / "fleet/z/machine.json").write_text(json.dumps({"letter": "z", "fleet": "torn-box"}))
+(T / "fleet/z/sessions.json").write_text("{torn")
+sr.reset()
+while_unreadable("a heartbeat file")
+shutil.rmtree(T / "fleet/z")
+registry = (T / "sala/a/session-registry.json").read_text()
+(T / "sala/a/session-registry.json").write_text("{torn")
+sr._GOOD.clear(); sr.reset()      # past the window in which the last good read stands in
+while_unreadable("the session registry")
+(T / "sala/a/session-registry.json").write_text(registry)
+sr.reset()
+got, _ = taken(MINE, lambda: post("sambox", "drain", uuid=MINE, name="sam-laptop")[1].get("deliveries", []))
+check("with the files readable again the member's session takes its lines", len(got) == 1, got)
 
 # ---------------------------------------------------------------- one rule for who is held
 from stackshot.service import member_scope as _scope, member_sources as _msrc
