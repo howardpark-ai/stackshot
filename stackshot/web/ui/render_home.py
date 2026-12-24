@@ -10,7 +10,7 @@ from stackshot.web.ui.render_js import _APP_HEAD, _BFCACHE_JS, _FOLD_HEAD, _LAND
 from stackshot.web.ui.render_chrome import (_FAB_PAIR, _PANEL_BODY, _abox, _decision_send_chip, _send_btn, _step_done_chip, _view,
     completed_head, decide_words, new_head, state_fold)
 from stackshot.anchors import anchor_scope as _ascope
-from stackshot.core import config as _cfg, members as _members
+from stackshot.core import config as _cfg, members as _members, passmemo as _passmemo
 from stackshot.web.ui import item_words as _words
 from stackshot.web.ui.render_text import _cmd_blocks, badge, box_words as _box_words, esc, landed_ago, link_label
 from stackshot.model import (actor_names as _actors, draft_head as _dhead, draft as _draft, step_howto as _howto, last_activity as _lastact, member_gates as _mgates, model as _model,
@@ -52,8 +52,11 @@ class HomeMixin:
             m = r["_base"] = _saidwait.overlay(r, _model.view(r, _model.derive(r, self.now.timestamp(), after_open=after_open, anchored=lambda it: str(it["gid"]) in self.scoped_urls()), self.now.timestamp(), after_open))      # a doing item whose wake is far out with every step dated reads as waiting
         return m
     def queue_map(self):
-        """{item: the item it is queued behind} over the open rows (queued.board_queue: a mover busy on another item, `[model] queued_behind`), {} while the rule is off; read once per Board."""
-        if getattr(self, "_queue", None) is None: self._queue = _queued.board_queue(self.rows, self.base_mod, self.now.timestamp(), _home.front_test(), name_of=_home.session_name)
+        """{item: the item it is queued behind} over the open rows (queued.board_queue: a mover busy on another item, `[model] queued_behind`), {} while the rule is off; read once per Board.
+        The front-agent test is asked once per on-agent item and reads every session's role: in a pass memo the roles are worked out once for the queue (again if their files change)."""
+        if getattr(self, "_queue", None) is None:
+            with _passmemo.scope():
+                self._queue = _queued.board_queue(self.rows, self.base_mod, self.now.timestamp(), _home.front_test(), name_of=_home.session_name)
         return self._queue
     def mod_of(self, r):
         """The item as the board shows it: base_mod, then the queue rule (an item behind its mover's other item reads waiting, queued behind it), once per row."""

@@ -73,6 +73,7 @@ from stackshot.service import messaging as _messaging
 from stackshot.fleet import sessions_registry as _fleet_sessions_registry
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
+from stackshot.core import passmemo as _passmemo
 from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import migrations as migsvc
@@ -277,6 +278,20 @@ Q._HOOKS["is_front"] = None
 fn = home.front_test()
 check("4c with no hook installed the role map's front test (is_front_safe) is used", getattr(fn, "__name__", "") == "is_front_safe", fn)
 Q._HOOKS["is_front"] = saved; off()
+
+# the server's own front test reads every session's role: one queue build works the roles out once, not once per item, and draws what it drew without the memo
+def queue_build():
+    calls, body = [], _anc._session_roles_body
+    with mutate(_anc, "_session_roles_body", lambda *a, **k: (calls.append(1), body(*a, **k))[1]):
+        b = board(); qm = b.queue_map()
+    return len(calls), qm, [(w, r["gid"], repr(m), b.home_row(r, m, w, named=True)) for w, ps in b.home_lists().items() for r, m in ps]
+fixture(); on(); Q._HOOKS["is_front"] = REAL_HOOK
+once, qm, drawn = queue_build()
+with mutate(_passmemo, "scope", contextlib.nullcontext):
+    each, qm0, drawn0 = queue_build()
+Q._HOOKS["is_front"] = saved; off()
+check("4c one queue build works every session's role out once (without the memo: once per item asked about)", once == 1 and each > 1, (once, each))
+check("4c …and queues the same items and draws the same rows in the same order, the queued ones among them", qm == qm0 and {"a2", "a4"} <= set(qm) and drawn == drawn0 and any("Queued behind" in row for _w, _g, _m, row in drawn), (qm, qm0))
 class Boom(Exception): pass
 def boom(*a, **k): raise Boom("roles unreadable")
 check("4c Env.is_front_safe: an unreadable role map counts as front; a front test that raises counts as front; Env.is_front (every other caller) keeps False for a test that raises",
