@@ -370,7 +370,7 @@ decided the Done chip's words (and every other word of the rows) for the other: 
   3  a viewer's copy and another viewer's copy stay apart, and `clear()` drops every language's copy
   4  a read that arrives while the same rows are being drawn waits for that draw; one that arrives after `clear()` draws anew, and a failed draw is not shared
   5  a write with no answer in it (the publish a write calls, an item file written by the store or the GitHub sync) ends the kept copy and the joining of a draw under way
-  6  a reader waits for another's draw no longer than WAIT_SECONDS, then draws for itself, and later readers do not wait on the stuck one
+  6  readers of a draw slower than a second take it; after WAIT_SECONDS one reader replaces a stuck draw, the others take the new one, and later readers do not wait on the stuck one
 
     tests/run-suite home_rows      -> exit 0 / 1"""
     import json, os, re, sys, pathlib
@@ -495,17 +495,33 @@ decided the Done chip's words (and every other word of the rows) for the other: 
         read("", "en")
         check(f"5 {what}: the kept copy is drawn again", len(drawn) == 3, drawn)
 
-    wait, _rows.WAIT_SECONDS = _rows.WAIT_SECONDS, 0.2
+    def many(first_hold, waiters=8):
+        """A read whose draw is held, then `waiters` reads of the same rows: (the first reader's thread, what the waiters got) after `first_hold` seconds."""
+        _rows.clear(); drawn.clear(); go.clear()
+        while began.acquire(blocking=False):
+            pass
+        got = []
+        stuck = _th.Thread(target=read, args=("", "en"), daemon=True); stuck.start(); began.acquire(timeout=10)
+        ts = [_th.Thread(target=lambda: got.append(read("", "en")), daemon=True) for _ in range(waiters)]
+        for t in ts:
+            t.start()
+        stuck.join(first_hold)
+        return stuck, ts, got
+
     first_only.append(True)
-    _rows.clear(); drawn.clear(); go.clear()
-    while began.acquire(blocking=False):
-        pass
-    stuck = _th.Thread(target=read, args=("", "en"), daemon=True); stuck.start(); began.acquire(timeout=10)
-    got = []
-    second = _th.Thread(target=lambda: got.append(read("", "en")), daemon=True); second.start(); second.join(5)
-    check("6 a reader of a stuck draw draws for itself after WAIT_SECONDS", stuck.is_alive() and got == [{"v": _rows.VERSION, "n": 2}], (drawn, got))
+    stuck, ts, got = many(1.5)      # a draw slower than a second, as a busy server's is
+    go.set(); stuck.join(10)
+    for t in ts:
+        t.join(10)
+    check("6 readers of a slow draw all take it: one draw", len(drawn) == 1 and len(got) == 8 and all(g is got[0] for g in got), (len(drawn), got[:2]))
+
+    wait, _rows.WAIT_SECONDS = _rows.WAIT_SECONDS, 0.2
+    stuck, ts, got = many(0)
+    for t in ts:
+        t.join(5)
+    check("6 readers of a stuck draw: one of them replaces it after WAIT_SECONDS, the others take that one", stuck.is_alive() and len(drawn) == 2 and got == [{"v": _rows.VERSION, "n": 2}] * 8, (len(drawn), got[:2]))
     third = read("", "en")
-    check("6 and the next reader does not wait on the stuck one", stuck.is_alive() and third["n"] == 3, (drawn, third))
+    check("6 and the next reader does not wait on the stuck one", stuck.is_alive() and third["n"] == 2 and len(drawn) == 2, (drawn, third))
     go.set(); stuck.join(10)
     _rows.WAIT_SECONDS = wait
 
