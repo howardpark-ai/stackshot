@@ -146,17 +146,27 @@ def _anothers(name: str, sid: str, p: _members.Person | None) -> bool:
         return True
 
 
-def _theirs(sid: str, name: str, rows: dict[str, Any], p: _members.Person | None) -> bool:
-    """Whether the session a member's machine reports as (`sid`, `name`) is the member's to act as; `rows` = what that machine reports. A report is the box's own word, so it counts
-    for nothing when its id or name is another's: an id the registry holds that is no session of this board (one listed as the member's is taken by that list), a name `_anothers`
-    judges, or the name of a session this machine does not report."""
+def _anothers_id(sid: str, rows: dict[str, Any], p: _members.Person | None) -> bool:
+    """Whether the transcript id `sid`, reported by a member's machine whose records are `rows`, is someone else's: a session the registry holds that is none of this board's (one
+    listed as the member's is taken by that list), or an id this machine holds no record of while another does, its claim lapsed or not, or lists it in its heartbeat. While a
+    session file cannot be read, every id is: what would say whose it is may be in that file."""
+    index = _sr._sessions_index()
+    if index.unreadable or _sr.unreadable():
+        return True
     held = _sr.resolve(sid)
     if held and not own(sid) and not (p and any(_sr.resolve(a) == held for a in p.agents)):
-        return False
-    if not name:
         return True
-    elsewhere = {str(v.get("name") or "").casefold() for k, v in _sr._sessions_index().items() if k not in rows and k != sid}
-    return name.casefold() not in elsewhere and not _anothers(name, sid, p)
+    return sid not in rows and (sid in _clients.load()["sessions"] or sid in index)
+
+
+def _theirs(sid: str, name: str, rows: dict[str, Any], p: _members.Person | None) -> bool:
+    """Whether the session a member's machine reports as (`sid`, `name`) is the member's to act as; `rows` = the records of that machine. A report is the box's own word, so it counts
+    for nothing when its id is another's (`_anothers_id`), or when its name, the reported one or the one on record, is one `_anothers` judges or a session's that this machine
+    does not report."""
+    if _anothers_id(sid, rows, p):
+        return False
+    elsewhere = {str(v.get("name") or "").casefold() for k, v in _sr._sessions_index().items() if k not in rows}
+    return all(n.casefold() not in elsewhere and not _anothers(n, sid, p) for n in (name, str((rows.get(sid) or {}).get("name") or "")) if n)
 
 
 def _reported(machine: str, p: _members.Person | None) -> list[str]:
@@ -176,6 +186,17 @@ def may_take(who: str, sid: str, name: str) -> bool:
         return True
     machine = who.removeprefix(MACHINE)
     return _theirs(sid, name, _clients.sessions_on(machine), _token_person(machine))
+
+
+def may_claim(who: str, sid: str) -> bool:
+    """Whether the report of the session `sid` by the machine token `who` may be written down. A held one's is not when it would take the id from someone else (`_anothers_id`); an
+    id already on this machine's record moves nothing."""
+    if not restricted(who):
+        return True
+    machine = who.removeprefix(MACHINE)
+    sid = sid.strip().lower()
+    rows = _clients.sessions_on(machine)
+    return sid in rows or not _anothers_id(sid, rows, _token_person(machine))
 
 
 def may_hold(who: str, key: str) -> bool:

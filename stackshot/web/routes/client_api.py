@@ -446,6 +446,8 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
         except ToolError as e:
             return 400, {"error": str(e)}
     if what == "register":      # a session says it exists (its SessionStart hook)
+        if not _scope.may_claim(_scope.MACHINE + machine, str(body.get("uuid") or body.get("sessionId") or "")):
+            return 403, {"error": "uuid = a session of your own"}
         try:
             s = _clients.register(machine, body)
         except ValueError as e:
@@ -627,6 +629,8 @@ async def client_write(request: Request):
             wait = min(_POLL_MAX, max(0.0, float(body.get("wait") or 0)))
         except Exception:
             wait = 0.0
+        who = _scope.MACHINE + machine      # a report that would take another's id is left out before anything is written down
+        sessions = await run_in_threadpool(lambda: [x for x in sessions if _scope.may_claim(who, str(x.get("uuid") or x.get("sessionId") or ""))])
         await run_in_threadpool(_clients.checkin, machine, sessions, body.get("facts") if isinstance(body.get("facts"), dict) else {}, bool(body.get("partial")))
         current = await run_in_threadpool(_clients.current, machine)        # what is current, so a box behind it updates itself when idle (puller 9)
         live = {str(x.get("uuid") or x.get("sessionId") or "").lower(): str(x.get("name") or "") for x in sessions}
@@ -634,7 +638,6 @@ async def client_write(request: Request):
         # the name a line is matched by is the one the server kept for the session (checkin has just applied the report), never the CLI's placeholder
         # a relaunched pane reports ("pane-x": its lines then matched nobody); the newest registration settles namesakes
         live = {u: str(mine[u].get("name") or n) for u, n in live.items() if u in mine}
-        who = _scope.MACHINE + machine
         live = await run_in_threadpool(lambda: {u: n for u, n in live.items() if _scope.may_take(who, u, n)})
         rank = {u: _clients._ts(mine[u].get("registered")) for u in live}
         deadline = time.time() + wait

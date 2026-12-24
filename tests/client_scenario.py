@@ -1064,7 +1064,7 @@ def part_client():
         "bare-board-id -> _bare_id_write.write",
         "state -> _owner_words._state_write",
         "migrate -> _migrations.migration_gate, _migrations.migrate_write",
-        "register -> _clients.register",
+        "register -> _scope.may_claim, _clients.register",
         "setup-result -> _clients.setup_result",
         "seen -> _clients.seen",
         "ack -> _inbox.peek, _inbox.ack, _handoff.handoff_acked",
