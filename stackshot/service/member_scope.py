@@ -3,7 +3,7 @@
 The fleet's session list, the transcripts on the server box and the push to a session are shared by every board of an instance. A caller who is no admin of the instance reaches
 through this board only the board's own sessions: the agents its roster places on it, written as a name, an alias, a transcript id or a permanent id. A message goes to
 no other (service/messaging.py), a quote is looked up in no other's transcript (service/gates.py), no other is listed (web/tools/sessions.py) and the board does not say
-it holds one (web/routes/door_owns.py). Such a caller also sends only under their own name (`may_send_as`), and an item they write names no other board's session (`foreign`, service/gates.py). A cloud session id (cse_) is in no roster, so it is never one of them.
+it holds one (web/routes/door_owns.py). What their machine reads from the server (`GET /client/<read>`, service/client_reads.py) carries this board's own sessions, agents and projects alone. Such a caller also sends only under their own name (`may_send_as`), and an item they write names no other board's session (`foreign`, service/gates.py). A cloud session id (cse_) is in no roster, so it is never one of them.
 
 `restricted(who)` says whether `who` is held to this, and it is the one answer to that: service/member_sources.py asks it too. `who` is the signed-in identity as `oauth._who` answers it, or `machine:<name>`
 for a call a machine token made. Held: a member who is no admin of the instance, an agent signed in by its key and listed as such a member's (`[[members]] agents`), a machine token that records such a member,

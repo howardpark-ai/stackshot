@@ -62,6 +62,7 @@ from stackshot.service import contacts as _contacts
 from stackshot.service import foryou as _fy
 from stackshot.service import gates as _gates
 from stackshot.service import item_read as _item_read
+from stackshot.service import member_scope as _scope
 from stackshot.service.passes_hooks import hooks as _hooks
 from stackshot.service.projects import _agent_name, _projects_list
 from stackshot.service.store import _legacy_hold, _legacy_needs, _path
@@ -81,9 +82,16 @@ def _in_locale(got: tuple[int, str, str], locale: str, fields: tuple[str, ...]) 
     return (status, ctype, _words.localize_rows(body, _words.Words(locale), fields)) if status == 200 and locale == "ko" else got
 
 
+def _held() -> bool:
+    """Whether the caller of the read in hand is held to this board's own rows (service/member_scope.py). No caller (the server itself) is not."""
+    return _scope.restricted(_scope.CALLER.get())
+
+
 def _live_on(page: str) -> dict:
     """What an archived project's answer says of where its page lives now: `live_on` = the other boards (never this one) whose project record holds a live (not archived) record of `page`, sorted;
-    `live_on_unread` = the boards whose record could not be read, only when there are any (an empty `live_on` is no proof then)."""
+    `live_on_unread` = the boards whose record could not be read, only when there are any (an empty `live_on` is no proof then). A held caller is told of no other board."""
+    if _held():
+        return {"live_on": []}
     unread: list[tuple[str, str]] = []
     recs = _boards.other_records_by_board(unread)
     mine = _boards.main_name()
@@ -121,7 +129,8 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
         if not ROLES.exists():
             _roles_sync_safe()
         try:
-            return 200, "application/json", ROLES.read_text(encoding="utf-8")
+            text = ROLES.read_text(encoding="utf-8")
+            return 200, "application/json", _own_roles(text) if _held() else text
         except Exception:
             return 503, "text/plain", "no roles yet"
     if what == "roster":                # roster.json as the server keeps it (core/roster.py); written here first if it is not there yet
@@ -213,12 +222,16 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
     if what == "holds":                 # the open items on hold whose hold names no reason: read only, each mover releases its own
         return 200, "text/plain; charset=utf-8", _hooks().holds_report(locale=locale)
     if what == "inbox-holds":           # what is held on sessions' inboxes (fleet/inbox_holds.py): {holds: [{kind, key, origin, since, expires}]}, one key's with ?key=
-        return 200, "application/json", json.dumps(_inbox_holds.listing(str(params.get("key") or "").strip()), ensure_ascii=False)
+        got = _inbox_holds.listing(str(params.get("key") or "").strip())
+        if _held():
+            got["holds"] = [h for h in got["holds"] if _scope.own(h["key"])]
+        return 200, "application/json", json.dumps(got, ensure_ascii=False)
     if what == "inbox-waiting":         # does a line wait for this session (?key=<name>[,<transcript id>]): {keys, hub, msg, waiting, held}; held or not it counts
         keys = [k.strip() for k in str(params.get("key") or "").split(",") if k.strip()]
         if not keys or len(keys) > 20:
             return 400, "text/plain", "key = the session's name, or its name and transcript id separated by a comma"
-        return 200, "application/json", json.dumps(_inbox_holds.waiting(keys), ensure_ascii=False)
+        asked = [k for k in keys if _scope.own(k)] if _held() else keys
+        return 200, "application/json", json.dumps({**_inbox_holds.waiting(asked), "keys": keys}, ensure_ascii=False)
     if what == "requests":              # the items filed from a handoff message, open and lately closed (service/request_item.py)
         hours = str(params.get("done_hours") or "24")
         if not re.fullmatch(r"[0-9]{1,6}", hours):
@@ -241,8 +254,39 @@ def _json_file(path: Any) -> Any:
 
 
 def _projects_record() -> Any:
-    """The project record as published (projects.json, parsed, nothing else done to it), None when it is absent or does not read. `state-files` carries this value as `projects` and `projects-record` answers it alone."""
-    return _json_file(_prj.published_path())
+    """The project record as published (projects.json, parsed, nothing else done to it), None when it is absent or does not read. `state-files` carries this value as `projects` and `projects-record` answers it alone.
+    A held caller gets this board's own published file instead, the one with no other board's entries merged in."""
+    path = _prj.published_path()
+    return _json_file(path.with_name(_prj.OWN_FILE) if _held() else path)
+
+
+def _own_roles(text: str) -> str:
+    """roles.json with the entries of this board's own agents alone."""
+    doc, names = json.loads(text), _scope.own_names()
+    return json.dumps({**doc, **{k: {n: v for n, v in (doc.get(k) or {}).items() if n in names} for k in ("sessions", "ids")}}, ensure_ascii=False)
+
+
+def _own_roster(doc: dict) -> dict:
+    """The roster with this board's own agents and projects alone. A drift line can name another board, so none is given."""
+    names = _scope.own_names()
+    return {**doc, "agents": {n: a for n, a in (doc.get("agents") or {}).items() if n in names},
+            "projects": {k: v for k, v in (doc.get("projects") or {}).items() if v.get("board") == doc.get("board")}, "drift": []}
+
+
+def _own_fleet(fleet: dict) -> dict:
+    """The fleet view with this board's own sessions alone: a machine that runs none of them is left out, and a machine's master is named only when it is one of them."""
+    out = {}
+    for letter, v in fleet.items():
+        rows = _sr._Index(v["sessions"] or {})
+        mine = dict(_scope.own_rows(rows))
+        if not mine:
+            continue
+        machine = {**(v["machine"] or {})}
+        for field in ("master", "master_session"):
+            if machine.get(field) and not _scope.own(machine[field]):
+                machine[field] = ""
+        out[letter] = {"machine": machine, "sessions": mine}
+    return out
 
 
 def _client_projects_record() -> tuple[int, str, str]:
@@ -265,7 +309,7 @@ def _client_agent_listed(params: dict[str, str]) -> tuple[int, str, str]:
 
 def _client_project_fields(params: dict[str, str]) -> tuple[int, str, str]:
     """`project-fields?key=<project>` or `?all=1`: what `stackshot projects fields <project> | --all` prints on the server box, for the command on another box. 404 no such project, 503 the registry or the record does not read."""
-    code, out = _prj.read_fields(None if params.get("all") else str(params.get("key") or ""))
+    code, out = _prj.read_fields(None if params.get("all") else str(params.get("key") or ""), own_only=_held())
     if code:
         return (404 if code == 1 else 503), "text/plain", str(out)
     return 200, "application/json", json.dumps(out, ensure_ascii=False, sort_keys=True)
@@ -278,23 +322,27 @@ def _client_roster() -> tuple[int, str, str]:
     rec = _json_file(ROSTER)
     if not isinstance(rec, dict):
         return 503, "text/plain", f"the roster {_UNREADABLE}"
-    return 200, "application/json", json.dumps(rec, ensure_ascii=False)
+    return 200, "application/json", json.dumps(_own_roster(rec) if _held() else rec, ensure_ascii=False)
 
 
 def _state_files() -> tuple[int, str, str]:
     """`get state-files` -> {host, generated, projects, fleet, versions, advertised_commit}: the server's published files as a box that does not run the server needs them in its own
     state folder. `projects` is projects.json, `fleet` is {letter: {machine, sessions}} (clients/fleet/<letter>/machine.json and sessions.json, a letter only when both read), `versions` is
     site/versions.json and `advertised_commit` the text of clients/advertised-commit; one that is not there is null (or "" for the commit), never an empty stand-in. `host` is the server's
-    own hostname: the puller writes nothing on the box that carries it. roles.json is `get roles`. Read only; the machine token the route checks is the gate."""
+    own hostname: the puller writes nothing on the box that carries it. roles.json is `get roles`. Read only; the machine token the route checks is the gate. A held caller
+    gets this board's own projects and sessions alone, and no `versions` (the instance's machine list, the admin's in the web panel too)."""
     broken = set(_fleet.sessions_unreadable())
     fleet = {L: {"machine": _fleet.read(L, "machine"), "sessions": _fleet.read(L, "sessions")} for L in _fleet.letters() if L not in broken}
+    held = _held()
+    if held:
+        fleet = _own_fleet(fleet)
     try:
         sha = _cfg.state("clients", "advertised-commit").read_text(encoding="utf-8").strip()
     except OSError:
         sha = ""
     out = {"host": socket.gethostname(), "generated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
            "projects": _projects_record(), "fleet": {L: v for L, v in fleet.items() if v["machine"]},
-           "versions": _json_file(_cfg.state("site", "versions.json")), "advertised_commit": sha}
+           "versions": None if held else _json_file(_cfg.state("site", "versions.json")), "advertised_commit": sha}
     return 200, "application/json", json.dumps(out, ensure_ascii=False)
 
 
