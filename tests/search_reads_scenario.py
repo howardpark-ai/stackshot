@@ -604,8 +604,9 @@ Covers:
         first_title = [r[2] for r in rows_of(page("needle"))][:2]
 
         # ---- 2g. the form and the page
+        js = "".join(get(src).text for src in re.findall(r'<script src="([^"]+)"', t))      # the page's big scripts are files of their own (web/page_assets.py)
         check("an item's title opens in the side panel on this page: the panel and its script are drawn, and the row's link is the plain item address (the fallback of a new tab or no script)",
-              'id="brief"' in t and "window.ssBrief" in t and 'class="ir-link" href="/items/' in t, (('id="brief"' in t), ("window.ssBrief" in t)))
+              'id="brief"' in t and "window.ssBrief={" in t + js and 'class="ir-link" href="/items/' in t, (('id="brief"' in t), ("window.ssBrief={" in t + js)))
         check("the form: a plain GET to /search at the root, the header's box is the other form",
               t.count('action="/search"') == 2 and 'method="get"' in t and 'id="se-form"' in t, re.findall(r'<form[^>]*>', t))
         form = re.search(r'<form class="se-controls".*?</form>', t, re.S).group(0)
