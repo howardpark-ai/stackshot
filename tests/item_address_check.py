@@ -112,6 +112,11 @@ WHERE = "() => location.pathname + location.search + location.hash"
 FULL = "() => ({full: !!document.querySelector('main.briefpage article.bitem[data-key=\"a1\"]'), panel: !!document.querySelector('#brief:not([hidden])')})"
 MARKED = "() => [...document.querySelectorAll('nav.bchips a.bchip[aria-current]')].map(a => a.getAttribute('href'))"
 
+TOP = """() => { const h = document.querySelector('header.top'), b = h.querySelector('#panel-open'), r = b && b.getBoundingClientRect();
+  const hit = c => { const q = c.getBoundingClientRect(); return q.left < r.right && r.left < q.right && q.top < r.bottom && r.top < q.bottom };
+  const cards = [...h.querySelectorAll('nav.hcards .hcard')];
+  return {titles: h.querySelectorAll('.site').length, row: h.querySelector('.hbar').getClientRects().length, button: b ? b.getClientRects().length : 0, counts: cards.length, over: b ? cards.filter(hit).length : -1}; }"""
+
 from playwright.sync_api import sync_playwright
 with sync_playwright() as p:
     try: br = p.chromium.launch()
@@ -173,6 +178,22 @@ with sync_playwright() as p:
         full_view("a reload with the panel open")
         if SHOTS:
             pathlib.Path(SHOTS).mkdir(parents=True, exist_ok=True); pg.screenshot(path=str(pathlib.Path(SHOTS, f"item-{width}.png")), full_page=True)
+        # the full view inside a shell's frame (an iframe of the same origin): no title row; opened as its own page it keeps the title
+        pg.route(BOARD + "/host-frame", lambda r: r.fulfill(status=200, content_type="text/html", body=f'<!doctype html><meta name="viewport" content="width=device-width"><body style="margin:0"><iframe src="{ONE}/brief" style="width:100vw;height:100vh;border:0"></iframe>'))
+        pg.goto(BOARD + "/host-frame")
+        pg.frame_locator("iframe").locator("article.bitem").wait_for()
+        fr = pg.frames[1]
+        got = fr.evaluate(TOP)
+        check(f"{width} px: framed, the full view draws no site title or check icon, a row only on a phone (for the panel button), and the button stays clear of the counts",
+              got["titles"] == 0 and got["row"] == phone and got["button"] == 1 and got["over"] == 0 and got["counts"] == 5, got)
+        stale = fr.evaluate("() => { document.querySelector('#rendered').classList.add('old'); return document.querySelector('#rendered').getClientRects().length }")
+        check(f"{width} px: framed, a stale updated time is drawn", stale > 0, stale)
+        pg.goto(BOARD + ONE)
+        got = pg.evaluate(TOP)
+        check(f"{width} px: opened as its own page, the full view keeps the title row", got["titles"] == 1 and got["row"] == 1, got)
+        if SHOTS:
+            pg.goto(BOARD + "/host-frame"); pg.frame_locator("iframe").locator("article.bitem").wait_for()
+            pg.screenshot(path=str(pathlib.Path(SHOTS, f"framed-{width}.png")))
         check(f"{width} px: no script error", not errs, errs)
         ctx.close()
     br.close()
