@@ -536,6 +536,39 @@ finally:
     FG._clip_line = real_clip
 check("a title line that cannot be made is not counted", isinstance(out, str) and TITLE not in out and noted(rows) == [] and stored("a98")["subject"] == asked, (str(out)[-500:], rows))
 
+# a title that asks a question is named on every session's write of an open item while no ask is open: the question has been answered, and no write would name the title again
+QUESTION = "[home] Is the second lamp worth fitting?"
+def with_meta(i, subject, **meta):
+    gid = titled(i, subject)
+    q = T / f"store/a/{i}.json"
+    d = json.loads(q.read_text(encoding="utf-8"))
+    d["metadata"].update(meta)
+    q.write_text(json.dumps(d))
+    return gid
+titled(130, QUESTION)
+out, rows = call_tool("a130", next=f"{MAIN}: fit the lamp")
+check("a write to a question title with no ask open: the line and the note", title_line(QUESTION, "a question") in str(out) and noted(rows) == [["subject-form"]], (str(out)[-500:], rows))
+titled(131, QUESTION)
+out, rows = call_tool("a131", description=BASE + "\n- The choice is made: fit it")
+check("a description rewrite that keeps the Goal: the same line", title_line(QUESTION, "a question") in str(out) and noted(rows) == [["subject-form"]], (str(out)[-500:], rows))
+with_meta(132, QUESTION, ask="Fit the second lamp?")
+out, rows = call_tool("a132", description=BASE + "\n- The lamp is in its box")
+check("no title line: the item's ask is still open", isinstance(out, str) and "Fit the second lamp?" == stored("a132")["metadata"].get("ask") and TITLE not in out and noted(rows) == [], (str(out)[-500:], rows))
+with_meta(136, QUESTION, ask="Fit the second lamp?")
+out, rows = call_tool("a136", clear_ask=True)
+check("a write that takes the ask off: the line", title_line(QUESTION, "a question") in str(out) and "ask" not in stored("a136")["metadata"], (str(out)[-500:], rows))
+titled(133, QUESTION)
+out =_update_svc._update("a133", description=BASE + "\n- The lamp is in its box", sender=MAIN)
+check("no title line: a write that is no session's (a member's own, the server's)", out.startswith("updated") and TITLE not in out, out[-300:])
+with_meta(134, QUESTION)
+q = T / "store/a/134.json"
+q.write_text(json.dumps({**json.loads(q.read_text(encoding="utf-8")), "status": "completed"}))
+out, rows = call_tool("a134", description=BASE + "\n- The lamp is in its box")
+check("no title line: a completed item", TITLE not in str(out) and noted(rows) == [], (str(out)[-500:], rows))
+titled(135, "[home] The second lamp is dark")
+out, rows = call_tool("a135", next=f"{MAIN}: fit the lamp")
+check("no title line: a statement title the write does not change", isinstance(out, str) and TITLE not in out and noted(rows) == [], (str(out)[-500:], rows))
+
 # ================================================================ a project marked Korean: English subject, description and next lines of a session's write get one note, never a refusal; the lines kept from before and Korean text get none
 KO_TEXT = "".join(map(chr, range(0xAC00, 0xAC0A)))      # Hangul syllables (the repository holds none as text)
 PID = "prj_" + "c0de" * 2      # a valid id shape, put together here so no id-like literal stands in the file
