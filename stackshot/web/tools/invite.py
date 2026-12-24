@@ -104,13 +104,8 @@ def _registered(address: str, s: _invites.Settings, admin: str) -> str:
     until = ((f"The invitation expires {_when(end)} unless they have signed in by then; invite(address=\"{address}\") again starts a new {_invites.DAYS} days.",)
              if end else ())
     subject, body = _mail(address, s.link, _oauth._who(), _shown(s.board, s), s.mcp_url)
-    warn = ((f"Note: an earlier Google account of {address} was kept when it was taken off its last board, and is refused on this registration. "
-             f"To let that earlier account in again, remove this registration (invite(address=\"{address}\", remove=true)) and invite again, but only while the new person has not signed in. "
-             f"Once they have, the earlier account stays refused: the admin must delete the entry from the members file, then invite again.",)
-            if changed and _invites.has_former(address, s) else ())
     return "\n".join((
         first,
-        *warn,
         *until,
         f"setup link: {s.link}",
         f"Now create this mail as a draft to {address} with your own mail connector, and do not send it: it goes only when the admin sends it. "
@@ -137,6 +132,7 @@ def _removed(address: str, s: _invites.Settings, admin: str = "") -> str:
             out.append("Machine tokens that name them are revoked.")
         except _invites.InviteError as e:
             out.append(f"Note: {e}.")      # the removal stands, and the client API refuses the tokens of a member without the board
+    out.append("Web sessions and connector sign-ins made for that address until now have ended for good, on every board: it signs in afresh.")
     out.append("Enrolled keys, and machine tokens that name no member, are not part of a registration: revoke separately any this person holds.")
     if left:
         out.append(f"Still registered on: {', '.join(_shown(b, s) for b in left)} (an admin of that board removes it there).")

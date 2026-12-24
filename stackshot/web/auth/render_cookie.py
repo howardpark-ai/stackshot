@@ -145,11 +145,11 @@ def issue(now: float | None = None) -> tuple[str, float, Path]:
     now = s._ui_now() if now is None else now
     person = _members.first()
     email = person.emails[0] if person.emails else ""
-    if not email or not _invites.session_holds(email, ""):
+    if not email or not _invites.session_holds(email, "", now):
         raise SystemExit("render-cookie: the board's first member has no address that signs in without a Google account id, so no cookie can stand for it")
     out = cookie_file()      # before anything is stored: a board name that cannot make a file name refuses here, with nothing saved
     rid, exp = secrets.token_hex(8), int(now) + COOKIE_DAYS * 86400
-    value = s._ui_sign(json.dumps({"email": email, "exp": exp, "ro": 1, "rid": rid}))
+    value = s._ui_sign(json.dumps({"email": email, "exp": exp, "iat": now, "ro": 1, "rid": rid}))
     with _locked():
         rows = [r for r in load() if float(r.get("exp") or 0) > now - COOKIE_DAYS * 86400]      # one that ran out a month ago is forgotten
         _save(rows + [{"id": rid, "issued": int(now), "exp": exp, "revoked": None}])

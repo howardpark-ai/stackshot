@@ -9,7 +9,8 @@ An entry the board writes carries `invited`:
 
 The front door, the sign-in service and the board read it as any other member, so removing it refuses the next request. What only an invited entry asks for is
 checked by the board, which is the sign-in server: the Google sign-in has to report the address as verified, the first one records the Google account's id
-(`sub`), and every later one has to be that account, and not one an earlier registration of the address was taken off its last board with (`admit`; the words for a refusal are `frontdoor_identity.REFUSALS`). A members entry without `invited` is not touched by anything here, and a board with no
+(`sub`), and every later one has to be that account (`admit`; the words for a refusal are `frontdoor_identity.REFUSALS`). Removing an address writes `cut_off` into `invited`: every web session and connector
+sign-in made until then is refused for good (`signed_out`, `session_standing`), and the entry is kept, on no board if need be, so a later registration or removal does not lose it. A members entry without `invited` is not touched by anything here, and a board with no
 `[behind_frontdoor] members_file` is not affected at all.
 
 An invitation nobody has joined ends `DAYS` days after an admin last sent it (`invited.at`, which registering the address again, or adding a board to it, sets anew):
@@ -36,6 +37,7 @@ import datetime
 import fcntl
 import json
 import logging
+import math
 import os
 import re
 import stat
@@ -61,8 +63,9 @@ TABLE = "invites"
 KEY = "invited"                       # the key of a members entry the board wrote
 PIN = "google_sub"                    # inside it: the id of the Google account that joined first ("" until one has)
 SENT = "at"                           # inside it: when an admin last sent the invitation; one nobody has joined ends DAYS after it
-REMOVED = "removed_from"              # inside it: the boards taken off an entry that kept its recorded account for others; registering one of them again is refused until that account is let go
-FORMER = "former_subs"                # inside it: the Google accounts of an earlier registration taken off its last board; they are refused on any later registration of the address
+CUTOFF = "cut_off"                    # inside it: when the address was last taken off a board; a web session or connector sign-in made until then is over
+REMOVED = "removed_from"              # inside it, as an earlier release wrote it (no `cut_off` then): the boards taken off an entry others stayed on. `register` turns it into a cut-off
+FORMER = "former_subs"                # inside it, as an earlier release wrote it: the accounts taken off their last board, refused until the address is next registered from no board
 PAGE_PATH = "/join"                   # the setup page the link names (web/routes/join.py)
 LOCK_SECONDS = 2.0                    # the longest a change waits for another change of the file
 DAYS = 7                              # an invitation nobody has joined holds this many days
@@ -263,6 +266,23 @@ def _former(value: Any) -> list[str]:
     inv = value.get(KEY)
     got = inv.get(FORMER) if isinstance(inv, dict) else None
     return [x for x in got if isinstance(x, str)] if isinstance(got, list) else []
+
+
+def _cut_of(value: Any) -> float:
+    """The cut-off of the invited entry `value` in epoch seconds: 0.0 when it has none, infinity when what is written cannot be read (nothing made holds then)."""
+    inv = value.get(KEY)
+    if not isinstance(inv, dict) or CUTOFF not in inv:
+        return 0.0
+    try:
+        return datetime.datetime.fromisoformat(inv[CUTOFF]).timestamp()
+    except (TypeError, ValueError):
+        return math.inf
+
+
+def _over(entries: list[Any], issued: Any) -> bool:
+    """Whether what was made at `issued` (epoch seconds, None when no time is known) is over by a cut-off of the invited entries `entries` of one address."""
+    cut = max(map(_cut_of, entries), default=0.0)
+    return bool(cut) and not (isinstance(issued, (int, float)) and issued > cut)
 
 
 def _pin_of(value: Any) -> str | None:
@@ -501,34 +521,43 @@ def session_account(email: str, sub: str) -> str:
         return sub
 
 
-def session_holds(email: str, sub: str) -> bool:
-    """Whether a browser session of `email`, begun by the Google account `sub`, still holds: an invited address needs the very account its entry has recorded now."""
-    return session_standing(email, sub) is True
+def signed_out(email: Any, issued: Any) -> bool:
+    """Whether a sign-in of `email` made at `issued` is over because the address has been taken off a board since. False when the members cannot be read: `admit` refuses that sign-in itself."""
+    path = _members_path()
+    if path is None:
+        return False
+    try:
+        found = _invitations(_document(path), str(email or "").strip().lower())
+    except _files.FileError as e:
+        _log._tell(str(e))
+        return False
+    return _over(found, issued)
 
 
-def session_standing(email: str, sub: str) -> bool | None:
+def session_holds(email: str, sub: str, issued: Any = None) -> bool:
+    """Whether a browser session of `email`, begun by the Google account `sub` at `issued`, still holds: it was made after the address's cut-off, where it has one, and an invited
+    address needs the very account its entry has recorded now."""
+    return session_standing(email, sub, issued) is True
+
+
+def session_standing(email: str, sub: str, issued: Any = None) -> bool | None:
     """`session_holds`, with None when the members cannot be read, which says nothing of the account."""
     path = _members_path()
     if path is None:
         return True
     try:
-        held = _held(_document(path), email.strip().lower())
+        doc = _document(path)
     except _files.FileError as e:
         _log._tell(str(e))
         return None
+    address = email.strip().lower()
+    if _over(_invitations(doc, address), issued):
+        return False
+    held = _held(doc, address)
     return not held or (bool(sub) and all(_pin_of(v) == sub and sub not in _former(v) for v in held))
 
 
 # ------------------------------------------------------------------------------------------------ registering and removing
-
-def has_former(address: str, s: Settings) -> bool:
-    """Whether the entry of `address` lists earlier accounts in `former_subs` (they are refused on this registration). False when the file cannot be read."""
-    try:
-        path = s.members_file
-        return any(_former(v) for v in _invitations(_document(path), address.strip().lower()))
-    except _files.FileError:
-        return False
-
 
 def pending(s: Settings) -> list[tuple[str, datetime.datetime | None]]:
     """The invitations of this board nobody has joined: (address, when it ends or ended), the soonest end first. Changes no entry. InviteError when the members
@@ -583,15 +612,15 @@ def register(address: str, by: str, s: Settings, anew: Callable[[set[str]], None
             if not joined:
                 _send(value)
             return (bool(missing), joined), bool(missing) or not joined
-        gone = value[KEY].get(REMOVED)
-        if joined and isinstance(gone, list) and s.board in gone:
-            raise InviteError(f"{address} was removed from board {s.board}, and the entry still holds the Google account of the earlier registration (it is on other boards): "
-                              f"remove {address} from every board first (or set google_sub to \"\" in the file), then register it again so the new registration is the new person's own")
         if anew:
             anew(_written_as(holders) | {address})
-        if isinstance(gone, list):
-            value[KEY][REMOVED] = [b for b in gone if b != s.board]
-        if all(str(b).endswith(_names.BRAIN) for b in value["boards"]):      # the first listed member of a board runs it (members.admins), so the place is given up with the mark
+        inv = value[KEY]
+        back = all(str(b).endswith(_names.BRAIN) for b in value["boards"])      # on no board: back from a removal
+        if back or REMOVED in inv or FORMER in inv:      # the last two: an earlier release took a board off and wrote no cut-off
+            inv[CUTOFF] = _now().isoformat()
+            inv.pop(REMOVED, None)
+            inv.pop(FORMER, None)
+        if back:      # the first listed member of a board runs it (members.admins), so the place is given up with the mark
             value.pop("admin", None)
             del doc[key]
             doc[key] = value
@@ -655,7 +684,7 @@ def _listed_on(value: Any, board: str) -> bool:
 
 
 def remove(address: str, s: Settings, by: str = "", gone: Callable[[set[str]], None] | None = None) -> tuple[tuple[str, ...], bool]:
-    """Take this board, and its brain, from the registration of `address`; an entry left on no board is deleted, unless an account joined with it: it then stays on no board, with that account's id in `former_subs`, which a later registration refuses. (the boards the registration is still on, whether an entry
+    """Take this board, and its brain, from the registration of `address`, and write its cut-off (`CUTOFF`): the entry stays, on no board if this was its last, with no account recorded. (the boards the registration is still on, whether an entry
     that was not registered this way still lists the address on this board).
     `gone` is given every name the removed entries are written with."""
     def take(doc: _Object) -> tuple[tuple[tuple[str, ...], bool], bool]:
@@ -674,15 +703,13 @@ def remove(address: str, s: Settings, by: str = "", gone: Callable[[set[str]], N
         left: list[str] = []
         for key, value in here:
             value["boards"] = [b for b in value["boards"] if b not in (s.board, s.board + _names.BRAIN)]      # the brain goes whatever `s.brain` says now
+            inv = value.get(KEY)
+            if isinstance(inv, dict):
+                inv[CUTOFF] = _now().isoformat()      # every web session and connector sign-in made until now is over, on every board
             if value["boards"]:
                 left.extend(b for b in value["boards"] if isinstance(b, str) and not b.endswith(_names.BRAIN))
-                if isinstance(value.get(KEY), dict) and _pin_of(value):      # the recorded account stays for the other boards: say this board was taken off
-                    value[KEY][REMOVED] = list(dict.fromkeys([*(value[KEY].get(REMOVED) or []), s.board]))
-            elif isinstance(value.get(KEY), dict) and _pin_of(value):      # the account that joined may still hold tokens: keep its id, so a later registration refuses it
-                inv = value[KEY]
-                inv[FORMER] = list(dict.fromkeys([*_former(value), _pin_of(value)]))
-                inv[PIN] = ""
-                inv.pop(REMOVED, None)
+            elif isinstance(inv, dict):
+                inv[PIN] = ""      # the next registration records the account that signs in then
             else:
                 del doc[key]
         listed = any(_listed_on(v, s.board) for _k, v in holders if not (isinstance(v, dict) and KEY in v))

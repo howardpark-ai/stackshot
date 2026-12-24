@@ -111,7 +111,7 @@ def _ui_session(request: Request) -> dict[str, Any]:
     if not isinstance(d, dict):
         return {}
     email = str(d.get("email") or "")
-    good = _members.person_of_email(email) and float(d.get("exp") or 0) > _ui_now() and _invites.session_holds(email, str(d.get("sub") or ""))
+    good = _members.person_of_email(email) and float(d.get("exp") or 0) > _ui_now() and _invites.session_holds(email, str(d.get("sub") or ""), d.get("iat"))
     if good:
         _timing.signed_in()
     return d if good else {}
@@ -135,7 +135,7 @@ def _ui_signed_address(request: Request) -> str:
     try:
         d = json.loads(_ui_unsign(request.cookies.get(_UI_COOKIE, "")) or "{}")
         email = str(d.get("email") or "") if isinstance(d, dict) else ""
-        good = bool(email) and float(d.get("exp") or 0) > _ui_now() and _invites.session_holds(email, str(d.get("sub") or ""))
+        good = bool(email) and float(d.get("exp") or 0) > _ui_now() and _invites.session_holds(email, str(d.get("sub") or ""), d.get("iat"))
         if good:
             _timing.signed_in()
         return email if good else ""
@@ -143,13 +143,13 @@ def _ui_signed_address(request: Request) -> str:
         return ""
 
 
-def _ui_cookie_account(request: Request) -> tuple[str, str]:
-    """(address, Google account id) of an unexpired session cookie this server signed, else ('', ''). It reads no members: whether the sign-in still holds is `_ui_signed_address`'s answer."""
+def _ui_cookie_account(request: Request) -> tuple[str, str, Any]:
+    """(address, Google account id, issue time) of an unexpired session cookie this server signed, else ('', '', None). It reads no members: whether the sign-in still holds is `_ui_signed_address`'s answer."""
     try:
         d = json.loads(_ui_unsign(request.cookies.get(_UI_COOKIE, "")) or "{}")
-        return (str(d.get("email") or ""), str(d.get("sub") or "")) if d.get("exp", 0) > _ui_now() else ("", "")
+        return (str(d.get("email") or ""), str(d.get("sub") or ""), d.get("iat")) if d.get("exp", 0) > _ui_now() else ("", "", None)
     except Exception:
-        return "", ""
+        return "", "", None
 
 
 def _ui_email(request: Request) -> str:
@@ -157,11 +157,12 @@ def _ui_email(request: Request) -> str:
     return str(_ui_session(request).get("email") or "")
 
 
-def _ui_set_session(resp, email: str, sub: str = "", secs: int | None = None, fixed: bool = False) -> None:
+def _ui_set_session(resp, email: str, sub: str = "", secs: int | None = None, fixed: bool = False, issued: float | None = None) -> None:
     """Put the board's session cookie on a response: signed, for [auth] ui_session_days from now (`secs` instead when given). `sub`: the Google account's id, kept for an invited address.
-    `fixed`: the session is marked `fix`, and `_ui_renewed` never extends it (web/app_root_session.py, a session that lasts no longer than the sala app's own sign-in)."""
+    `fixed`: the session is marked `fix`, and `_ui_renewed` never extends it (web/app_root_session.py, a session that lasts no longer than the sala app's own sign-in).
+    `issued`: when the sign-in was made (now unless given), which a removal is measured against (core/invites.py `session_standing`); a renewal keeps it."""
     secs = 86400 * _ui_days() if secs is None else int(secs)
-    resp.set_cookie(_UI_COOKIE, _ui_sign(json.dumps({"email": email, "exp": _ui_now() + secs, **({"sub": sub} if sub else {}), **({"fix": 1} if fixed else {})})), max_age=secs,
+    resp.set_cookie(_UI_COOKIE, _ui_sign(json.dumps({"email": email, "exp": _ui_now() + secs, "iat": _ui_now() if issued is None else issued, **({"sub": sub} if sub else {}), **({"fix": 1} if fixed else {})})), max_age=secs,
                     httponly=True, secure=str(_cfg.CFG["auth"]["base_url"]).startswith("https"), samesite="lax", path="/")
 
 
@@ -197,7 +198,7 @@ def _ui_renewed(request: Request, resp):
             return resp
         d = _ui_session(request)
         if d and not d.get("ro") and not d.get("fix") and float(d["exp"]) - _ui_now() <= 86400 * _ui_days() - _UI_RENEW_AFTER:      # a read-only render cookie (web/auth/render_cookie.py) is never renewed: it keeps its own 30 days and is never replaced by a full session; a `fix` session (web/app_root_session.py) keeps its own end
-            _ui_set_session(resp, str(d["email"]), str(d.get("sub") or ""))
+            _ui_set_session(resp, str(d["email"]), str(d.get("sub") or ""), issued=d.get("iat") or 0)
             if _access.once("renew:" + str(d["email"])):      # a person's visits renew the session often: one line an hour
                 _access.event("session_renew", "ok", actor=str(d["email"]), account=str(d["email"]), board=_board())
     except Exception as e:  # noqa: BLE001
