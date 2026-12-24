@@ -505,7 +505,7 @@ class HomeMixin:
                     said = _t("wait.list.arrived_sub", what=ln.arrived_what, when=at) if ln.arrived_what and at else ln.arrived_what or arrived_at      # its words and its time; no words → "arrived <time>" alone (never "arrived · arrived <time>")
                     sub = (link + " · " if k == "anchor" else "") + e(said)      # an arrived anchor line keeps its address
                 else:
-                    what = (_t("wait.list.sub.relay", who=_model.wait_owner(mod)) if k == "relay" else (link if k == "anchor" else ("" if k != "item" else _t("wait.state_open" if self.item_open(ln.after) else "wait.state_closed"))))
+                    what = (_t("wait.list.sub.relay", who=e(_model.wait_owner(mod))) if k == "relay" else (link if k == "anchor" else ("" if k != "item" else _t("wait.state_open" if self.item_open(ln.after) else "wait.state_closed"))))
                     sub = _t("wait.list.sub.watched", what=what, who=watcher) if what else _t("home.watched_by", who=watcher)
             tick = f'<span class="wbox on" title="{e(_t("wait.list.box_on"))}" aria-label="{e(_t("wait.list.box_on"))}">✓</span>' if ln.arrived else f'<span class="wbox" title="{e(_t("wait.list.box_off"))}" aria-label="{e(_t("wait.list.box_off"))}"></span>'
             arr = f'<span class="warr">{e(arrived_at)}</span>' if (ln.arrived and not page) else ""
