@@ -33,6 +33,7 @@ from stackshot.core import release_running as _told   # the releases another box
 from stackshot.core import release_stage as _rs       # the stage a release is in, from its log
 from stackshot.model import step_proof as _sp   # a step's stored proof ("pr_released owner/repo#n") and the kinds of event it names
 from stackshot.model import steps as _steps     # the checklist behind an item's next: which steps are open
+from stackshot.core import timing as _timing
 
 _UNIT_RX = re.compile(r"\bstackshot-release-(\d+)\.service\b")
 _PR_URL = re.compile(r"https?://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)", re.I)
@@ -84,6 +85,7 @@ def _unit_starts(prs: set[int]) -> dict[int, float]:
     return got
 
 
+@_timing.timed("releases")
 def release_starts() -> dict[int, float]:
     """{pull request number: when its release started (epoch seconds, 0 when unknown)} for every release running now: the unit's start on this box, and the time a release box first told this one of it; the earlier when both are known."""
     told = _told.started()

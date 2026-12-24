@@ -29,6 +29,7 @@ from stackshot.web.ui.render_text import badge, esc, esc_dq, md_block
 from stackshot.web.render import icon_href
 from urllib.parse import quote
 from stackshot.web.ui.render_parts import HISTORY_CAP, HIST_NEXT_CLIP, _KIND_ORDER, _SENT_KEYS, _SENT_SHARED, _card_order, _cards_html, _named_only, _ref_field
+from stackshot.core import timing as _timing
 
 
 class ItemMixin:
@@ -433,6 +434,7 @@ class ItemMixin:
         val = self.sess_html(name, arrow=True) if name else f'<span class="dim">{_t("item.unknown")}</span>'
         return (f'<span title="{esc(_t("item.creator_tip"))}">{_t("item.creator")}</span>', val)
     @one_read()
+    @_timing.timed("draw", cpu=True)
     def item_html(self, gid, answer=None, contact=None, parts=None, chips: str = "") -> str:
         """The item page, with the server's own wait questions drawn in the language the item's project is marked with (wait_words.in_language); the routes read this signature (board_pages), so it is spelled out."""
         with _ww.in_language(self.words_language(gid)), _words.drawing(self.item(gid)):

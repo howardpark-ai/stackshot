@@ -47,6 +47,7 @@ from stackshot.web.routes.my_boards_links import (      # noqa: F401  the moved 
     _SENT, render_read, bare_item, item_at, own_item, shell_item, unprefixed_item, item_page_at, item_redirect, canvas_at, canvas_redirect,
     full_redirect, named_boards, resolve_board, needs_board, sent_at, own_home, is_own_scope, elsewhere,
 )
+from stackshot.core import timing as _timing
 
 
 def _row(name: str, title: str) -> str:
@@ -145,6 +146,7 @@ def _keep_scope(scope: tuple[str, ...]) -> str:
     return f"<script>(function(s){{try{{sessionStorage.setItem('ssScope',s);localStorage.setItem('ssScope',s)}}catch(e){{}}}})({json.dumps(','.join(scope))})</script>"
 
 
+@_timing.timed("draw", cpu=True)
 def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list | None = None, scope: tuple[str, ...] = (), closed: bool = False) -> str:
     """The list in the shared page shell (head, fonts, colors), drawn as the search and runners pages draw theirs. The board's own header (title, search) and its side panel are drawn only
     for `member`, a person of THIS board (the home page's own check, `_signin._ui_email`); anyone else, a person of another board or of none, gets the shell with no text of this board. The header's count
@@ -266,7 +268,7 @@ async def root(request: Request) -> Response:
     reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, fresh=_fresh(request), closed_rows=False) if boards else None      # the boards of the scope, read at once; a board that fails is its own grey section
     if request.query_params.get("part") == "counts":      # the cards an item's page asks for (ui/brief.py `_COUNTS_JS`), whichever board serves that page: this server is the one that can read them all
         return HTMLResponse(await run_in_threadpool(_counts, reads or []), headers=_HEADERS)
-    drawn = await run_in_threadpool(page, boards, member=member, reads=reads, scope=scope)      # off the event loop: the server answers its other requests while the page is built
+    drawn = await _timing.in_thread(page, boards, member=member, reads=reads, scope=scope)      # off the event loop: the server answers its other requests while the page is built
     return HTMLResponse(drawn, headers=_HEADERS)
 
 
@@ -331,7 +333,7 @@ async def closed_review(request: Request) -> Response:
     at = request.query_params.get("page", "")      # one board's Last 14 days rows are paged (`?page=2` for a person of one board, `?board=a&page=2`), home_rows.CLOSED_ROWS to a page); a combination shows each board's first
     _rows.keep_board()
     reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, int(at) if len(shown) == 1 and at.isdecimal() and len(at) < 9 else 1, fresh=_fresh(request))
-    drawn = await run_in_threadpool(page, boards, member=bool(_signin._ui_email(request)), reads=reads, scope=scope, closed=True)
+    drawn = await _timing.in_thread(page, boards, member=bool(_signin._ui_email(request)), reads=reads, scope=scope, closed=True)
     return HTMLResponse(drawn, headers={**_HEADERS, "Referrer-Policy": "same-origin"})      # same-origin: the Clear forms' 303 returns to this page and its query (`closed_back`)
 
 

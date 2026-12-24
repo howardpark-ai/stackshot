@@ -37,6 +37,7 @@ inside that frame is served as before, and when the manager cannot be reached `/
 Standard shapes: an address that is no browser's (a dot segment, an empty part, a backslash, an encoded slash, dot or NUL) is a 404, as for a board's address (web/app.py BoardAddress).
 """
 from __future__ import annotations
+from stackshot.core import timing as _timing
 
 import asyncio
 import os
@@ -331,6 +332,7 @@ def _cross_origin(request: Request) -> bool:
     return urlsplit(origin).netloc.lower() != (request.headers.get("host") or "").lower()
 
 
+@_timing.timed("auth")
 async def proven_address(request: HTTPConnection, script: bool = False) -> tuple[str, Response | None]:
     """(the address that is calling, None), or ("", the answer to give instead). The board's own sign-in says who; when that names nobody and the sala app's cookie is here, sala says who it is (an app's
     request is never sent to the sign-in page: 401, or 503 when sala did not answer). `script` marks a route that is only ever called by a script (the app's root calls): never the sign-in page either."""

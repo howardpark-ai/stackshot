@@ -12,6 +12,7 @@ cookie or a token is in `PAGE_VIEWS`.
 
 The module imports the sign-in (starlette): the command needs the server extra, as `stackshot server` does."""
 from __future__ import annotations
+from stackshot.core import timing as _timing
 
 import argparse
 import base64
@@ -218,6 +219,7 @@ def _payload(raw: str) -> tuple[bool, dict[str, Any]]:
     return True, d if isinstance(d, dict) and d.get("ro") else {}
 
 
+@_timing.timed("auth")
 def judge(scope: dict[str, Any]) -> tuple[str, str, str]:
     """(refusal text, reason key, cookie id) for a request: ("", "", "") when it carries no read-only cookie or the cookie may do this."""
     from starlette.requests import HTTPConnection      # not Request: a WebSocket's scope is judged here too, and Request refuses it

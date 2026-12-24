@@ -227,6 +227,33 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     finally:
         _cfg.CFG["pages"]["dirs"] = ["projects"]
 
+    # ---- where a page's time goes (core/timing.py): a `Server-Timing` header on a page, one line for a slow one; names and milliseconds only
+    import contextlib, io
+    from stackshot.core import timing as _timing
+    from stackshot.web import board_home as _board_home
+    _board_home._board_home_drop()
+    entry = re.compile(r"[a-z]+;dur=\d+\.\d")
+    for path, want_phases in (("/", {"auth", "home", "load", "draw", "queue", "post"}), ("/closed", {"auth", "load", "draw", "queue", "post"}),
+                              ("/open", {"auth", "load", "draw", "queue", "post"}), ("/projects", {"auth", "load", "draw", "queue", "post"}),
+                              ("/items/" + VALUES["id"], {"auth", "load", "draw", "queue", "post"})):
+        r = req(PRE + path, ADA)
+        parts = r.headers.get("server-timing", "").split(", ")
+        names = {x.split(";")[0] for x in parts}
+        check(f"{label} {path} says where its time went ({r.status_code}, {parts})", r.status_code == 200 and want_phases | {"total", "cpu"} <= names and all(entry.fullmatch(x) for x in parts), parts)
+    check(f"{label} a signed-out answer and a JSON answer carry no timing", "server-timing" not in req(PRE + "/open").headers and "server-timing" not in req(LIST, ADA).headers)
+    said = io.StringIO()
+    with contextlib.redirect_stderr(said):
+        req(PRE + "/open", ADA)
+    check(f"{label} a page under the limit leaves no line", "slow page" not in said.getvalue(), said.getvalue())
+    limit, _timing.SLOW_MS = _timing.SLOW_MS, 0.0
+    try:
+        with contextlib.redirect_stderr(said):
+            req(PRE + "/open", ADA)
+    finally:
+        _timing.SLOW_MS = limit
+    slow = [x for x in said.getvalue().splitlines() if x.startswith("slow page: ")]
+    check(f"{label} a slow page leaves one line, of names and times alone ({slow})", len(slow) == 1 and re.fullmatch(r"slow page: page=open_page status=200( [a-z]+=\d+ms)+", slow[0]) is not None and " total=" in slow[0] and " draw=" in slow[0], said.getvalue())
+
 # ---- the front door passes the header and the cookie on (docs/front-door.md): the splitter's Caddyfile names neither, rewrites no request header and strips only the identity headers
 if MODE == "prefix":
     caddy = pathlib.Path(STACK, "units/stackshot-splitter.Caddyfile.in").read_text(encoding="utf-8")
