@@ -167,6 +167,16 @@ def send_and_wait(pg):
     finally: pg.remove_listener("response", note)
 
 
+def reload_wanted(pg, i):
+    """make the live refresh find a page frame that no longer matches, which it answers with a full reload unless the open panel holds it, and wait until it has done the one or said the other; a page that
+    stayed gets its frame's fingerprint back, and a reloaded one has item `i` drawn in the panel again"""
+    frame = pg.evaluate("() => { window.sameDocument = true; const m = document.querySelector('meta[name=\"stackshot-shell\"]'), was = m.content; m.content = 'another-frame'; return was }")
+    done = "() => window.sameDocument === undefined || document.getElementById('conn').classList.contains('new')"
+    rewrite(11, next="moved on after the answer"); poll(pg, done); pg.wait_for_function(done, timeout=10000)
+    loaded(pg, i)
+    pg.evaluate("(was) => { if (window.sameDocument) document.querySelector('meta[name=\"stackshot-shell\"]').content = was }", frame)
+
+
 def poll(pg, until=None):
     """make the page reconnect its event stream, which answers with the current state, until `until` (a JavaScript test) holds"""
     for _ in range(5):
@@ -371,7 +381,8 @@ def desktop(br, errors):
     open_(pg, 2)
     check("the panel's decision form has the paperclip", pg.evaluate("() => !!document.querySelector('#brief form.ianswer .abox .attach-btn')"), None)
     pg.click("#brief .acard:has-text('Drop')")
-    pg.fill("#brief textarea", "sent from the panel"); send_and_wait(pg); s = state(pg)
+    pg.fill("#brief textarea", "sent from the panel"); send_and_wait(pg)
+    reload_wanted(pg, 2); s = state(pg)      # the live refresh wants the whole page anew just as the sent panel is drawn: left to chance this failed a run, so here it is every time
     check("one answer is recorded, from one click", len(answers(2)) == 1 and "Drop" in str(answers(2)[0].get("choice")) and answers(2)[0].get("text") == "sent from the panel", answers(2))
     ok, r = row_put_away(pg, 2)
     check("the row says it was sent and its box is put away", ok, r)
