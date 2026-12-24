@@ -2,7 +2,7 @@
 page as before. The board root and an item page are drawn by the real app (a made-up board and its one member, in a temporary folder, no network). Checked:
 
   - with the header, each page has no document wrapper (no html, head, body, #layout), no summary panel, no panel button and no Sessions icon, and carries `Vary: X-Sala-Shell`, no validators;
-  - the home's fragment has no site title and opens on its count cards, its updated time drawn only once stale; the full page and every other page keep the title;
+  - the home's and an item page's fragments have no site title and open on their count cards, the updated time drawn only once stale; the full page and every other page keep the title;
   - without the header the page is the full page (html, body, the panel, the panel button, and no Sessions icon, for the owner either) and carries the same Vary;
   - a signed-out request with the header gets a bare 401: no body, no redirect;
   - a fragment dropped into a host element of a scratch page renders (the page's own header and main) and its scripts run, raising no script error;
@@ -82,6 +82,7 @@ _ov.card = lambda *a, **k: {"groups": [], "note": ""}
 _runners.enabled = lambda: False
 
 HDR = {"X-Sala-Shell": "1"}
+BOARD_VIEW = ("home", "item")      # the views a shell draws as its board view
 ITEM = _gh.item_path("a1")
 PATHS = {"home": "/", "item": ITEM, "project": "/projects/alpha", "brief": ITEM + "/brief", "runners": "/runners",
          "closed": "/closed", "projects": "/projects", "audits": "/audits", "search": "/search?q=job", "open": "/open"}
@@ -122,7 +123,7 @@ with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=F
         check(f"{key}: no reload, navigation, history call or window.open is left in the fragment ({left[:3]})", not left, left)
         check(f"{key}: the full page keeps its own scripts as they were (no SSI_ helper in it)", "SSI_" not in full.text, key)
         titled = [bool(re.search(r'<(?:h1|p) class="site[" ]', t)) for t in (full.text, frag.text)]
-        check(f"{key}: the full page has the site title, the fragment too except on the home ({titled})", titled == [True, key != "home"], titled)
+        check(f"{key}: the full page has the site title, the fragment too except on the home and an item page ({titled})", titled == [True, key not in BOARD_VIEW], titled)
         c.cookies.clear()
         out = c.get(path, headers=HDR, follow_redirects=False)
         check(f"{key}: signed out with the header, a bare 401 (not a redirect, no body) ({out.status_code}, {len(out.content)})", out.status_code == 401 and out.content == b"", out.headers)
@@ -258,9 +259,9 @@ try:
                 check(f"{label}: the fragment's main and header render in the host ({st0['main']}, {st0['header']})", st0["main"] == 1 and st0["header"] == 1 and bool(st0["h1"]), st0)
                 check(f"{label}: no panel, panel button or Sessions icon in the host ({st0['panel']})", st0["panel"] == 0, st0)
                 check(f"{label}: the tab title is carried ({st0['title']!r})", bool(st0["title"]), st0)
-                if key == "home":
+                if key in BOARD_VIEW:
                     bare = pg.evaluate(BARE)
-                    check(f"{label}: the home opens on its counts, with no site title and no row left for it ({bare})", bare["titles"] == 0 and bare["row"] == 0 and bare["counts"] > 0 and bare["gap"] <= 1, bare)
+                    check(f"{label}: the board view opens on its counts, with no site title and no row left for it ({bare})", bare["titles"] == 0 and bare["row"] == 0 and bare["counts"] > 0 and bare["gap"] <= 1, bare)
                     stale = pg.evaluate("() => { const r = document.querySelector('#host #rendered'); r.classList.add('old'); const n = r.getClientRects().length; r.classList.remove('old'); return n }")
                     check(f"{label}: a stale updated time is drawn ({stale})", stale > 0, stale)
                 pg.evaluate(PROBE)
