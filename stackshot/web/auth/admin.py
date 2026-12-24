@@ -3,7 +3,7 @@
 The admin is the person who runs the board (core/members.py `admins`: a member written `admin = true`, else the first member); not the owner of an item. The panel leaves those four sections
 out of every other person's page, and the routes that feed them answer 403 to anyone else, so hiding them is not the only wall. `guard` is `_ui_guard` first (signed out is the sign-in or the plain 401, as
 on every page) and then this check; it returns None when the request may go on. A request with no sign-in on a board whose sign-in is left to the edge is the one member of a one-member board (the
-admin) or, on a board of several, nobody the board can name (refused)."""
+admin) or, on a board of several, nobody the board can name (refused). Someone signed in who is no member of this board is never the admin."""
 from __future__ import annotations
 
 import re
@@ -20,7 +20,11 @@ REFUSED = "refused: this is for the board's admin"
 def is_admin(request: Request) -> bool:
     """Whether the request comes from an admin of the board."""
     email = _signin._ui_email(request)
-    return _members.is_admin_email(email) if email else _members.is_admin_viewer("")
+    if email:
+        return _members.is_admin_email(email)
+    if _signin._ui_signed_in(request):      # signed in and no member of this board: never the unnamed viewer
+        return False
+    return (_signin._ui_open() or _signin._auth_mode() == "off") and _members.is_admin_viewer("")
 
 
 def guard(request: Request):

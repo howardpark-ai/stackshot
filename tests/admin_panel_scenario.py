@@ -8,7 +8,7 @@ Covers:
     no text of them (no machine name, no Audit now button, no receiver card), on the home and on an item page; the page script asks no receivers.json for anyone but the admin;
   * the routes: /runners, /runners.json, /runners/switch, /audits, /audit/status, /audit/now, /receivers.json and /versions.json answer a member who is no admin 403 with the one sentence, no-store, and
     do not run what they feed (no audit cued); board.md is whole for the admin and, for anyone else, has no Machines section, no Anchor hub section and no machines part in its head line (the file and a
-    standby's in-memory render alike); the admin is let in; signed out is the sign-in as before; with the sign-in left to the edge, nobody signed in is the admin of a one-member board and refused on a board of several.
+    standby's in-memory render alike); the admin is let in; signed out is the sign-in as before; with the sign-in left to the edge, nobody signed in is the admin of a one-member board and refused on a board of several; someone signed in who is no member is never the admin, while a signed-in sole member is.
 
     tests/run-suite admin_panel        → exit 0 / 1"""
 import json, logging, os, pathlib, re, sys, time
@@ -198,6 +198,27 @@ if True:
         check("... and its page has the sections", r.status_code == 200 and all(section(r.text, k) for k in DRAWN), r.status_code)
         r = req("GET", "/board.md")
         check("... on a one-member board nobody signed in reads board.md whole", r.status_code == 200 and r.text == full, r.status_code)
+        # signed in but no member of the board: not the unnamed viewer, so no admin even with one member
+        zed = "zed@example.invalid"
+        COOKIE[zed] = _signin._ui_sign(json.dumps({"email": zed, "exp": time.time() + 3600}))
+        for how in ("left to the edge", "off"):
+            _cfg.CFG["auth"]["ui_open"] = how != "off"
+            _signin._auth_mode = lambda: "off" if how == "off" else "google"
+            r = req("GET", "/audit/status", zed)
+            check(f"sign-in {how}, one member: a signed-in non-member is refused the admin's routes", r.status_code == 403 and r.text == _admin.REFUSED, (r.status_code, r.text[:80]))
+            before = list(cued)
+            r = req("POST", "/audit/now", zed)
+            check(f"sign-in {how}: ... and starts no audit", r.status_code == 403 and cued == before, (r.status_code, cued))
+            r = req("GET", "/board.md", zed)
+            check(f"sign-in {how}: ... and reads board.md without the admin's parts", r.status_code == 200 and "## Machines" not in r.text and HEADPART not in r.text, r.status_code)
+            for who, label in ((None, "nobody signed in"), (ADA, "the signed-in sole member")):
+                r = req("GET", "/audit/status", who)
+                check(f"sign-in {how}, one member: {label} is let in", r.status_code == 200, r.status_code)
+        _signin._auth_mode = lambda: "google"
+        _cfg.CFG["auth"]["ui_open"] = False
+        r = req("GET", "/audit/status", ADA)
+        check("sign-in on, one member with no admin written: the member who signs in is let in", r.status_code == 200, r.status_code)
+        _cfg.CFG["auth"]["ui_open"] = True
         _cfg.CFG["members"] = one
         r = req("GET", "/board.md")
         check("... on a board of several nobody signed in reads board.md without the admin's parts", r.status_code == 200 and "## Machines" not in r.text and HEADPART not in r.text, r.status_code)
