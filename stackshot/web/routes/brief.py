@@ -27,12 +27,12 @@ from stackshot.web.ui import item_words, under
 _contact_label = None      # the server's own, set by register(); no head draws the owner now, kept so the wiring stays as it was
 
 
-def _draw(gid: str, box: dict | None, bare: bool = False, chips: str = "", counts_later: bool = False) -> str:
+def _draw(gid: str, box: dict | None, bare: bool = False, chips: str = "", counts_later: bool = False, framed: bool = False) -> str:
     """The page, or with `bare` its article alone (what the panel reads: the board's header and side panel are drawn for every other reader and thrown away by it). KeyError for an id the store does not hold."""
     from stackshot.web.ui import brief, render
     with _members.held():      # one read of the members for the whole draw, as the home's is
         board = render.Board(str(_store.STORE))
-        return brief.article(board, gid, box)[0] if bare else brief.page(board, gid, box, chips=chips, counts_later=counts_later)
+        return brief.article(board, gid, box)[0] if bare else brief.page(board, gid, box, chips=chips, counts_later=counts_later, framed=framed)
 
 
 async def item_brief(request: Request) -> Response:
@@ -59,8 +59,9 @@ async def drawn(request: Request, gid: str, bare: bool = False, counts_later: bo
     """The item's full view (or with `bare` its article), drawn off the event loop. The caller has passed the sign-in."""
     box = _answer_box(request, _signin._ui_email(request), gid)
     try:
+        framed = request.headers.get("sec-fetch-dest") == "iframe"      # a shell's frame: only this origin may frame a page (web/frame_guard.py)
         with item_words.reading(request.cookies):      # the thread the page is drawn in takes the context along
-            page = await run_in_threadpool(_draw, gid, box, bare, _my_boards.admin_chips(request, mark=False), counts_later)
+            page = await run_in_threadpool(_draw, gid, box, bare, _my_boards.admin_chips(request, mark=False), counts_later, framed)
     except KeyError:
         return PlainTextResponse("no such item", status_code=404)
     return HTMLResponse(page, headers={"Cache-Control": "no-store"})

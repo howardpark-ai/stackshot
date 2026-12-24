@@ -24,7 +24,7 @@ from stackshot.model import brief_text as _bt, bullet_text as _bullets
 from stackshot.web import home as _home
 from stackshot.web.i18n import t as _t
 from stackshot.web.ui import answer_frame as _frame, brief_assets as _assets, explain as _xp, render as _r
-from stackshot.web.ui import canvas as _ui_canvas, item_words as _words, kit as _ui, panel_timeline as _tl
+from stackshot.web.ui import canvas as _ui_canvas, fragment as _fragment, item_words as _words, kit as _ui, panel_timeline as _tl
 from stackshot.web.ui.render_chrome import _back_to_panel, _pinned_item
 
 esc = _r.esc
@@ -317,8 +317,8 @@ def _unread_counts(board: Any) -> str:
     return board.home_counts(totals={**{k: "\u2026" for k in _LISTS}, "new": 0}, closed_href="/closed", home_href="/")
 
 
-def page(board: Any, gid: str, answer: dict[str, Any] | None, chips: str = "", counts_later: bool = False) -> str:
-    """The brief as a page of its own, under the board's header (whose title is the way home) and beside the summary panel. KeyError for an unknown id."""
+def page(board: Any, gid: str, answer: dict[str, Any] | None, chips: str = "", counts_later: bool = False, framed: bool = False) -> str:
+    """The brief as a page of its own, under the board's header (whose title is the way home) and beside the summary panel. `framed` (drawn inside a shell's frame) with `chips` takes the header's site title out; without chips the title is all that names the board, and stays. KeyError for an unknown id."""
     drawn, title = article(board, gid, answer, heading="h1")
     r = board.item(gid)
     font = str(_cfg.get("instance", "font_css") or "")
@@ -328,6 +328,8 @@ def page(board: Any, gid: str, answer: dict[str, Any] | None, chips: str = "", c
     if _mb.enabled():      # an item's page is no board's filter: its header goes to `/`, and the script puts the chip the person had on those links
         header = header.replace(f'href="{esc(_mb.own_home())}#', 'href="/#').replace(f'href="{esc(_mb.own_closed())}"', 'href="/closed"')
         keep = f"<script>{_KEPT_SCOPE_JS}</script>"
+    if framed and chips:
+        header = _fragment.bare_top(header)
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
             f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">'
             f'<title>{esc(_r.rid(r))} · {esc(title)}</title><link rel="icon" href="{_r.icon_href("favicon.svg")}" type="image/svg+xml">'
