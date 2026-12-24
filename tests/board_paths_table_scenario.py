@@ -103,6 +103,20 @@ def p_decision():
     return {b["board"] for b in m.all_boards(argparse.Namespace(days=14), "", time.time())["boards"]} & (OTHERS | {"main"})
 
 
+def p_green_anchors():
+    """Each board anchors a pull request of its own; the pass's read must hold every one."""
+    from stackshot.anchors import anchors as _anc
+    urls = {n: f"https://github.com/acme/widget/pull/{i}" for i, n in enumerate(sorted(OTHERS), 1)}
+    files = [BD / n / "store/anchors.json" for n in urls]
+    try:
+        for f, url in zip(files, urls.values()):
+            f.write_text(json.dumps({"s1": [{"url": url}]}))
+        got = _anc.other_boards_anchors()
+        return {n for n, url in urls.items() if _anc.anchor_id(url) in got}
+    finally:
+        for f in files: f.unlink(missing_ok=True)
+
+
 PROBES = {      # row id -> function returning the names of the other boards the path covers
     "audit-tick": lambda: {n for n, _c, _t in all_boards.run(dry=True)} - {"main"},
     "health-tick": lambda: {n for n, _c, _t in health_boards.run(dry=True)} - {"main"},
@@ -115,6 +129,7 @@ PROBES = {      # row id -> function returning the names of the other boards the
     "client-inbox": lambda: {n for n, _b in client._every_board()} - {client._boards()[0]},
     "client-released": p_listing_client,
     "anchors-hub": p_hub,
+    "green-tick-anchors": p_green_anchors,
     "roles-roster": lambda: set(_boards.other_roles_by_board()) - {"main"},
     "projects-other": p_projects,
     "autospawn-load": p_listing,
@@ -137,6 +152,7 @@ STATIC = {      # row id -> [(file, text it must hold)]: the call the probe stan
     "decision-time": [("tools/decision_time_report.py", "boards.listing()")],
     "minute-runner": [("install.sh", "boards.board_units()")],
     "client-released": [("stackshot/fleet/client.py", "listing(client_only=True)")],
+    "green-tick-anchors": [("stackshot/anchors/anchors.py", "_boards.listing()")],
     "autospawn-load": [("stackshot/service/autospawn.py", "_boards.listing()")],
     "job-alert": [("stackshot/service/job_alert.py", "_boards.listing()")],
     "board-check": [("stackshot/tools/board_check.py", "_boards.readable_in(")],
