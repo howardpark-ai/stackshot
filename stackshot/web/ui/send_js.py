@@ -13,6 +13,7 @@ and a row whose send token could not be read (`ssSend.report`). A greyed Send ta
 
 SEND_JS = r"""<script>(function(){if(!window.fetch||!window.Promise||!window.URLSearchParams||!window.Headers||!window.URL)return;
 var raw=window.fetch,RX=/\/items\/[^\/?#]+\/answer$/,STORE='ss-send-reports',LIMIT=60000,TRIES=5,FROM={},ONCE='ss-send-once',mem={},now=null;
+raw=raw.ssRaw||raw;      // a fragment's shell runs this again on each swap, the last run's listeners gone (ui/fragment.py BOOT): take its wrapper's place, since left inside it would relabel every send 'unknown'
 function path(u){try{return new URL(String(u),location.href).pathname}catch(e){return ''}}
 function framedBy(){try{var v=new URLSearchParams(location.search).get('surface')||'';return /^[a-z][a-z0-9-]{0,31}$/.test(v)?v:'answer-frame'}catch(e){return 'answer-frame'}}      // a site that frames the answer block may name its own screen
 function surface(f,d){function at(s){return !!(f.closest&&f.closest(s))}
@@ -45,7 +46,7 @@ var a=null,opts=o,one=null;
 try{a=attempt(u,FROM[path(u)]||'unknown',o.body);var h=new Headers(o.headers||{});h.set('X-Send-Surface',a.surface);h.set('X-Send-App',a.app);h.set('X-Send-Attempt',a.attempt);one=idOf(u,o.body);if(one)h.set('X-Send-Once',one.id);
 opts=Object.assign({},o,{headers:h})}catch(e){}      // a send is never lost to its own label
 if(now)now.sent=true;
-var p=raw.call(window,u,opts);if(one)p.then(function(r){if(r.status<500&&(!r.ok||/json/.test(r.headers.get('content-type')||'')))forget(one.key)},function(){});if(a)watch(a,p);return p};
+var p=raw.call(window,u,opts);if(one)p.then(function(r){if(r.status<500&&(!r.ok||/json/.test(r.headers.get('content-type')||'')))forget(one.key)},function(){});if(a)watch(a,p);return p};window.fetch.ssRaw=raw;
 // a press: its surface is noted for the send that follows. A press the page took over (preventDefault) that sends nothing, or throws, is reported, unless the page means to swallow it:
 // a send under way, files still uploading (ui/attach.py), a second press on a row within 8 s (ui/render_js.py _HOME_JS). Read here, before those handlers run
 window.addEventListener('submit',function(e){var f=e.target,to=f&&f.getAttribute&&f.getAttribute('action');if(!to||!RX.test(path(to)))return;

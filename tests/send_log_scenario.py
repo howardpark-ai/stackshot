@@ -231,6 +231,9 @@ const surfaceOf=c=>new Headers(c.o.headers).get('X-Send-Surface');
  for(const k in store)delete store[k];mode='offline';await send(form('#brief','ianswer'));mode='ok';calls.length=0;(on.online||[]).forEach(h=>h({}));await tick();
  out.delivered={sent:reports().length,left:JSON.parse(store['ss-send-reports']||'[]').length};
  calls.length=0;await window.fetch('https://board.example/prefs/lang',{method:'POST',body:'x'});out.other=calls[0].o.headers===undefined&&calls.length===1;
+ // a shell that mounts the page as a fragment runs its scripts again on every swap, after taking the last run's listeners off (ui/fragment.py BOOT): each send is still named, and labeled once
+ for(let i=0;i<3;i++){for(const k in on)delete on[k];eval(src)}
+ mode='ok';calls.length=0;await send(form(null,'hanswer'));out.remounted=calls.map(surfaceOf);
  console.log(JSON.stringify(out));process.exit(0)})();
 """
 if shutil.which("node"):
@@ -253,6 +256,7 @@ if shutil.which("node"):
         check("script: a report that cannot be delivered is retried a few times, then dropped", 1 <= o["retries"] <= 5 and o["leftAfter"] == 0, (o["retries"], o["leftAfter"]))
         check("script: a kept report is delivered when the network is back", o["delivered"] == {"sent": 1, "left": 0}, o["delivered"])
         check("script: any other request passes through untouched", o["other"] is True, o["other"])
+        check("script: run again over itself, as a fragment's shell does, it still names the screen", o["remounted"] == ["home-card"], o["remounted"])
 else:
     print("skip the page script: no node")
 
