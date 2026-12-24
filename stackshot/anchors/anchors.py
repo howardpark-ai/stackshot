@@ -344,6 +344,23 @@ def split_fragment(url: str) -> tuple[str, str]:
     return (u[:i], u[i + 1:]) if i >= 0 else (u, "")
 
 
+def other_boards_anchors() -> set[str]:
+    """The anchor ids every other board on this machine's disk holds, read from its anchors.json (as the hub reads them: a person's own account only for a personal board). A board that cannot be read adds none."""
+    from stackshot.core import boards as _boards
+    home = _boards.home_beside()      # another board's process: the home instance is beside the boards folder, not in it
+    out: set[str] = set()
+    for b in [b for b in _boards.listing()[0] if not b.main] + ([home] if home else []):
+        try:
+            store = json.loads((b.store / "anchors.json").read_text(encoding="utf-8"))
+            ids = (anchor_id(split_fragment(str(e.get("url") or ""))[0]) for entries in store.values() for e in entries)
+            out |= {a for a in ids if a and (b.kind == "personal" or not reads_own_account(a))}
+        except FileNotFoundError:
+            continue
+        except Exception as e:  # noqa: BLE001  — one board that cannot be read never stops the read
+            print(f"anchors of board {b.name} not read: {e.__class__.__name__}: {str(e)[:120]}", file=_sys.stderr, flush=True)
+    return out
+
+
 # ---------- store ----------
 LOCK = _xlock.XLock("anchors")      # every read-change-save of anchors.json holds it, in the server (the anchors tool, an anchor wait, the sweep) and in `stackshot minute` (the sweep's tick): a thread lock with a flock behind it (core/xlock.py). Taken after the item lock where both are held, and never held across a publish
 

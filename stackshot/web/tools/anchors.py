@@ -9,6 +9,7 @@ from pydantic import Field
 
 from stackshot.anchors import anchors as _anc, machine_anchor as _ma
 from stackshot.core import access_log as _access, config as _cfg
+from stackshot.model import consent as _consent
 from stackshot.model.ids import _norm_id
 from stackshot.service import agent_keys as _agent_keys
 from stackshot.service import pr_anchor_auto as _pr_auto
@@ -190,8 +191,8 @@ def _anchors(project: str, add: list[str] | None = None, items: list[str] | None
         if agent:
             _account_line("refused", agent, why, line)
         raise ToolError("Refused: a Gmail, Drive, Slack channel or direct-message, or GitHub notifications anchor reads a person's own account or a channel directly. Personal board: that person and their agents; shared board: never. "
-                        + ("This board is shared (or has no kind, which counts as shared)" if _cfg.board_kind() != "personal" else "You are not this board's person or one of their agents" if who else "No signed-in caller is known here")
-                        + ". To allow it on a one-person board, set kind = \"personal\" under [board] in that board's stackshot.toml")
+                        + (("This board is shared (or has no kind, which counts as shared); making a one-person board personal (kind = \"personal\" under [board] in its stackshot.toml) is the choice of whoever owns the board, not of a session. "
+                            + _consent.SHARED_WAY_THROUGH) if _cfg.board_kind() != "personal" else "You are not this board's person or one of their agents" if who else "No signed-in caller is known here"))
     boxes = _gmail_boxes()
     held = [e.get("url", "") for e in store.get(key, [])]
     add, remove = _gmail_scope_args(add, boxes, True, held), _gmail_scope_args(remove, boxes, False, held)

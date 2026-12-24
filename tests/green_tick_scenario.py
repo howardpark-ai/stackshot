@@ -498,6 +498,19 @@ try:
     tick(T6 + 40 * MIN); tick(T6 + 72 * MIN)
     check("8 a repository [released.repos] lists is one the feeder's notice is for: the failed check is told", len(skipped_told(95)) == 2, skipped_told(95))
     _cfg.CFG.pop("released"); _cfg.CFG["green_pr"] = cfg_; (T / "store/anchors.json").write_text("{}"); HUB.prs.clear()
+    (T / "store/anchors.json").write_text("{}"); HUB.prs.clear()
+
+    # ================================================================ 9  a pull request another board anchors: its bare ids are not read as this board's
+    T7 = now0 + 14000 * MIN
+    (T / "boards/dev/store").mkdir(parents=True)
+    (T / "boards/dev/stackshot.toml").write_text(f'[paths]\nstore = "{T}/boards/dev/store"\nstate = "{T}/boards/dev/state"\n', encoding="utf-8")
+    (T / "boards/dev/store/anchors.json").write_text(json.dumps({"projects/x": [{"url": "https://github.com/acme/widgets/pull/120"}]}))
+    _cfg.CFG["board_create"] = {"boards_dir": str(T / "boards")}
+    for n_ in (120, 121): put(400 + n_); HUB.pr(n_, 400 + n_)
+    tick(T7); tick(T7 + 31 * MIN)
+    def green_told(n): return [p for p in pushes() if f"PR acme/widgets#{n} has been green" in p[1]]
+    check("9 a bare id in the body of a pull request another board anchors ties no item of this board; one nobody else anchors still does", not green_told(120) and len(green_told(121)) == 1, (green_told(120), green_told(121)))
+    _cfg.CFG.pop("board_create"); HUB.prs.clear()
 finally:
     checks_svc.check_gh = _orig_gh; gt.time = time
 

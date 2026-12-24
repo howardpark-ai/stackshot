@@ -40,6 +40,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from stackshot.anchors import anchors as _anc
 from stackshot.anchors import event_log as _events
 from stackshot.anchors import merge_log as _mlog
 from stackshot.core import check_runs as _runs
@@ -213,7 +214,7 @@ def _client_get(repo: str, rest: str, params: dict[str, Any] | None = None) -> A
     return c.request("GET", path, params=params, etag=True)
 
 
-def _open_prs(repo: str) -> list[dict[str, Any]] | None:
+def _open_prs(repo: str, theirs: set[str]) -> list[dict[str, Any]] | None:
     """The open pull requests of `repo` as {repo, n, refs, sha, draft, base} (base: the branch the pull request merges into, which is the branch of the merge queue it waits in); None when GitHub could not be read (the repository's records are left as they are)."""
     try:
         r = _client_get(repo, "/pulls", {"state": "open", "per_page": LIST_MAX})
@@ -223,7 +224,7 @@ def _open_prs(repo: str) -> list[dict[str, Any]] | None:
     out: list[dict[str, Any]] = []
     for p in r if isinstance(r, list) else []:
         try:
-            out.append({"repo": repo, "n": int(p["number"]), "refs": _mlog.refs(p.get("body")), "sha": str((p.get("head") or {}).get("sha") or ""), "draft": bool(p.get("draft")), "body": str(p.get("body") or ""),
+            out.append({"repo": repo, "n": int(p["number"]), "refs": _mlog.refs(p.get("body"), _mlog.anchored_in(theirs, str(_anc.anchor_id(f"github:{repo}#{int(p['number'])}")))), "sha": str((p.get("head") or {}).get("sha") or ""), "draft": bool(p.get("draft")), "body": str(p.get("body") or ""),
                         "base": str((p.get("base") or {}).get("ref") or "main"), "head_ref": str((p.get("head") or {}).get("ref") or ""),
                         "own": _cfg.canon_repo(str(((p.get("head") or {}).get("repo") or {}).get("full_name") or "")) == _cfg.canon_repo(repo)})      # own: a branch of the repository itself, not a fork's
         except (KeyError, TypeError, ValueError):
@@ -459,8 +460,9 @@ def _green_pass(now: float, st: dict[str, Any]) -> list[str]:
     prs: dict[str, dict[str, Any]] = st["prs"]
     rows: list[dict[str, Any]] = []
     listed: set[str] = set()
+    theirs = _anc.other_boards_anchors()
     for repo in green_repos():
-        got = _open_prs(repo)
+        got = _open_prs(repo, theirs)
         if got is not None:
             listed.add(repo); rows.extend(got)
     try:

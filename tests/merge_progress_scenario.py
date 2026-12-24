@@ -371,8 +371,8 @@ check("the server resolves a stored ref as it resolves any id (a legacy letter-a
 import subprocess, types
 from stackshot.anchors.anchorhub import github as GHR
 ITEMS_ = str(_cfg.get("instance", "board_url")) + "/items/"
-HOME_PR, FOREIGN_PR = "github:acme/widgets#81", "github:acme/widgets#80"
-BODY_ = {80: "Closes " + shown(233) + " and g233 " + ITEMS_.replace("/items/", "/dev/items/") + "233, also " + ITEMS_ + "235", 81: "Closes " + shown(234)}
+HOME_PR, FOREIGN_PR, BOTH_PR = "github:acme/widgets#81", "github:acme/widgets#80", "github:acme/widgets#82"
+BODY_ = {80: "Closes " + shown(233) + " and g233 " + ITEMS_.replace("/items/", "/dev/items/") + "233, also " + ITEMS_ + "235", 81: "Closes " + shown(234), 82: "Closes " + shown(236)}
 state_ = {"merged": None}
 def fake_gh(args, capture_output=True, text=True, timeout=30, env=None):
     path = [x for x in args[2:] if x not in ("-i", "-H") and not x.startswith("If-None-Match")][0]
@@ -389,8 +389,8 @@ GHR.threading = types.SimpleNamespace(Thread=lambda target, daemon=True: types.S
 GHR.time = types.SimpleNamespace(time=time.time, sleep=_stop)
 try:
     hub_ = HUB.Hub(); hub_.write_status = lambda: None; hub_.emit = hub_.log_activity; hub_.status["receivers"] = {}
-    hub_.bindings = {HOME_PR: {"s"}, FOREIGN_PR: {"s"}}; hub_.main_bindings = {HOME_PR: {"s"}}; hub_.board_bindings = {"dev": {FOREIGN_PR: {"s"}}}
-    fixture(233, project="projects/alpha"); fixture(234, project="projects/alpha"); fixture(235, project="projects/alpha")
+    hub_.bindings = {HOME_PR: {"s"}, FOREIGN_PR: {"s"}, BOTH_PR: {"s"}}; hub_.main_bindings = {HOME_PR: {"s"}, BOTH_PR: {"s"}}; hub_.board_bindings = {"dev": {FOREIGN_PR: {"s"}, BOTH_PR: {"s"}}}
+    fixture(233, project="projects/alpha"); fixture(234, project="projects/alpha"); fixture(235, project="projects/alpha"); fixture(236, project="projects/alpha")
     (T / "store/anchors.json").write_text("{}")
     merge_pass(now0)
     GHR.run(hub_)
@@ -403,6 +403,12 @@ finally:
     GHR.subprocess, GHR.threading, GHR.time = real_
 check("a pull request only another board anchors: its bare ids and another board's link tick nothing here, this board's own link does; this board's pull request keeps its bare id",
       sorted(saved) == ["a234", "a235"] and "merged_seen" not in mt(233), (saved, [r["refs"] for r in ML.read(0)[0] if r["n"] in (80, 81)]))
+check("a pull request both this board and another anchor: a bare id in its body ticks nothing, since nothing says which board it means", "merged_seen" not in mt(236), [r["refs"] for r in ML.read(0)[0] if r["n"] == 82])
+_h = HUB.Hub.__new__(HUB.Hub); _h.lock = __import__("threading").Lock()
+_h.board_bindings = {"dev": {"github:Acme/widgets@notifications": {"s"}}}
+_wide = _h.another_board_anchors("github:acme/widgets#81")
+_h.board_bindings = {"dev": {"github:acme/widgets@releases": {"s"}}}
+check("another board's repo-wide notifications anchor covers the repository's pull requests; its releases anchor does not", _wide and not _h.another_board_anchors("github:acme/widgets#81"))
 from stackshot.core import board_names as BN
 _own = BN._own_name; BN._own_name = lambda: "home"
 try:
@@ -410,6 +416,17 @@ try:
           ML.refs("home#5, " + shown(6) + ", g7, " + TMP_ + "4, dev#8", foreign=True) == [shown(5)], ML.refs("home#5, " + shown(6), foreign=True))
 finally:
     BN._own_name = _own
+_own, _aliases_was = BN._own_name, _cfg.CFG.get("board")
+from stackshot.model import ids as IDS
+BN._own_name = lambda: "home"; _cfg.CFG["board"] = {**(_aliases_was or {}), "aliases": ["oldname"]}; _url_was = IDS._inst.BOARD_URL
+IDS._inst.BOARD_URL = "https://board.invalid/home"; _pp = _cfg.path_prefix; _cfg.path_prefix = lambda cfg=None: "/home"
+try:
+    got_ = [ML.refs(f"see https://board.invalid/{p}5 and https://board.invalid/dev/items/6", foreign=f) for p in ("oldname/items/", "home/?item=oldname/") for f in (False, True)]
+    check("after a rename, a link written under this board's former name (an alias) still counts; another board's link does not", got_ == [[shown(5)]] * 4, got_)
+finally:
+    BN._own_name, IDS._inst.BOARD_URL, _cfg.path_prefix = _own, _url_was, _pp
+    if _aliases_was is None: _cfg.CFG.pop("board", None)
+    else: _cfg.CFG["board"] = _aliases_was
 
 # a failure in the anchor pass does not stop the merge pass (the minute tick runs both)
 fixture(232, project="projects/alpha")

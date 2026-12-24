@@ -445,7 +445,7 @@ def run(hub: Hub):
             if typ == "Release" and cid(f"github:{repo}@releases") in bound: continue
             body_refs, vouched, vstamp = [], "", ""
             if m:
-                try: got = thread_news(repo, m.group(1), typ == "PullRequest", prev, hub.other_boards_only(a_id))
+                try: got = thread_news(repo, m.group(1), typ == "PullRequest", prev, hub.another_board_anchors(a_id))
                 except Exception as e:
                     log.warning("github %s #%s: %s", a_id, m.group(1), str(e)[:100])
                     if prev is None: seen.pop(x["id"], None)          # the thread was not looked at: it is new again next pass, not lost
@@ -714,7 +714,7 @@ def run(hub: Hub):
                 who = (i.get("closed_by") or {}).get("login") or "someone"
                 verb = "merged" if (i.get("pull_request") or {}).get("merged_at") else i["state"]
                 etype = ("pr_" if i.get("pull_request") else "issue_") + {"merged": "merged", "closed": "closed"}.get(verb, "reopened")
-                hub.event(a_id, {"title": title, "who": who, "text": f"{verb} it", "url": i["html_url"], "ts": i["updated_at"], "etype": etype, "repo_id": rid(repo), **({"meta": {"refs": _merges.refs(i.get("body"), hub.other_boards_only(a_id))}} if verb == "merged" else {}), **pr_meta(ci_st.get(a_id))}, kind="github-state")
+                hub.event(a_id, {"title": title, "who": who, "text": f"{verb} it", "url": i["html_url"], "ts": i["updated_at"], "etype": etype, "repo_id": rid(repo), **({"meta": {"refs": _merges.refs(i.get("body"), hub.another_board_anchors(a_id))}} if verb == "merged" else {}), **pr_meta(ci_st.get(a_id))}, kind="github-state")
             state[a_id] = snap(i)
         except Exception as e:
             log.warning("github %s: %s", a_id, str(e)[:120])
