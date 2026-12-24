@@ -126,10 +126,27 @@ def _known(ref: str) -> bool:
         return True
 
 
+def _spellings(ref: str, roster: Any) -> list[str]:
+    """`ref` as written, and each name the registry, the heartbeat or `roster` (None: not read) holds that differs from it in case alone. What a held caller names is judged
+    under each of them: a lookup further on may not tell them apart."""
+    names = [str(v.get("name") or "") for v in _sr._sessions_index().values()]
+    if roster is not None:
+        names += [n for name, e in roster.entries.items() for n in (name, *e.aliases)]
+    low = ref.casefold()
+    return list(dict.fromkeys([ref, *_sr.spellings(ref), *(n for n in names if n.casefold() == low)]))
+
+
 def foreign(ref: Any) -> bool:
-    """Whether `ref` is a session, and not one of this board's own."""
+    """Whether `ref`, in any case, is a session, and not one of this board's own."""
     ref = str(ref or "").strip()
-    return bool(ref) and _known(ref) and not own(ref)
+    if not ref:
+        return False
+    try:
+        roster = _roster_read.load_roster()
+    except Exception as e:  # noqa: BLE001
+        print(f"member scope: roster unread: {e.__class__.__name__}", file=sys.stderr, flush=True)
+        roster = None
+    return any(_known(s) and not own(s) for s in _spellings(ref, roster))
 
 
 def _same(ref: str, name: str) -> bool:
@@ -139,18 +156,17 @@ def _same(ref: str, name: str) -> bool:
 def _anothers(name: str, sid: str, p: _members.Person | None) -> bool:
     """Whether the session name `name`, reported for the id `sid`, is someone else's than the member `p`'s: another member's name, label or listed agent, a session the registry
     holds under another id, a transcript id other than `sid` itself (a waiting line is matched by it, and a session known from a heartbeat alone has nothing else to tell it by), or an
-    agent another board's roster places. A roster that cannot be read makes every name someone else's."""
+    agent another board's roster places. Case tells no name apart. A roster that cannot be read makes every name someone else's."""
     if (low := name.strip().lower()) != sid.strip().lower() and _clients.UUID.match(low):
         return True
     if any(q is not None and q != p for q in (_members.person_of(name), _members.agent_member(name))):
         return True
     if name.strip().casefold().startswith(_members.MEMBER_LABEL.casefold()):      # a member's own label is taken by name in may_send_as
         return True
-    if _sr.resolve(name) not in (None, _sr.resolve(sid)):
-        return True
     try:
         roster = _roster_read.load_roster()
-        return roster.board_of(name) not in (None, roster.board)
+        held = _sr.resolve(sid)
+        return any(_sr.resolve(s) not in (None, held) or roster.board_of(s) not in (None, roster.board) for s in _spellings(name, roster))
     except Exception as e:  # noqa: BLE001
         print(f"member scope: roster unread: {e.__class__.__name__}", file=sys.stderr, flush=True)
         return True
@@ -262,6 +278,16 @@ def may_send_as(who: str, sender: str) -> bool:
             return True
         mine += p.agents
     return any(_same(ref, n) for n in mine) or (ref.startswith("cse_") and not _known(ref))
+
+
+def may_prompt(who: str, session: str) -> bool:
+    """Whether `who` may raise or clear the terminal prompt of `session`. A held machine token's is a session its machine reports or an agent listed as theirs: not a name of
+    the member's own, and no cloud session id the server does not hold, both of which `may_send_as` takes."""
+    if not restricted(who):
+        return True
+    machine = who.removeprefix(MACHINE)
+    p = _token_person(machine)
+    return any(_same(session, n) for n in [*(p.agents if p else ()), *_reported(machine, p)])
 
 
 def own_name_of(who: str) -> str:

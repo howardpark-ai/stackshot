@@ -255,8 +255,10 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
         return 403, {"error": "sender = your own name, an agent listed as yours or a session this machine reports"}
     if what in ("handover", "repoint") and to and not _scope.own(to):
         return 403, {"error": "to = a session of this board"}
-    if what in ("terminal-prompt", "catch") and pane and (not _scope.may_send_as(who, pane) or (what == "catch" and pane.startswith("cse_"))):      # a catch's pane is a terminal's, never a cloud id
-        return 403, {"error": f"{'pane' if what == 'catch' else 'session'} = a session of your own"}
+    if what == "catch" and pane and (not _scope.may_send_as(who, pane) or pane.startswith("cse_")):      # a catch's pane is a terminal's, never a cloud id
+        return 403, {"error": "pane = a session of your own"}
+    if what == "terminal-prompt" and pane and not _scope.may_prompt(who, pane):
+        return 403, {"error": "session = a session of your own"}
     if what == "register":
         uuid = str(body.get("uuid") or body.get("sessionId") or "").strip().lower()
         if not _scope.may_report(who, uuid, str(body.get("name") or "").strip()):
