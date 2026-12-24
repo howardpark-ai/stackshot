@@ -553,6 +553,25 @@ try:
         NEXT = """(sel) => { const l = document.querySelector(sel); return l ? {same: l.__mine === 1, html: l.innerHTML, sent: l.classList.contains('sent'), lines: l.querySelectorAll('.bsentline').length} : null }"""
         DRAFT = "() => { const d = JSON.parse(sessionStorage.getItem('ss-brief-drafts') || '{}').a2; return d ? d.t || '' : '' }"
         NAVS = "() => window.__nav"
+        ROW4 = ROW2.replace("/items/a2", "/items/a4")
+        STORED = "(k) => (JSON.parse(sessionStorage.getItem('ss-brief-drafts') || '{}')[k] || {}).t || ''"
+        SHOWN = "(sel) => { const l = document.querySelector(sel), n = l.querySelector('.bnote'); return {note: n ? n.textContent : '', box: l.querySelector('textarea').value} }"
+        def typed(row, words):
+            pg.evaluate("([sel, w]) => { const n = document.querySelector(sel); n.value = w; n.dispatchEvent(new Event('input', {bubbles: true})) }", [row + " textarea", words])
+        def sent_and_left(via):
+            """Sends from the home page's `via` box, then shows the next page, which holds a row of the same item; the reply stays held."""
+            mounted("home")
+            if via == "sheet":
+                pg.locator(ROW2 + " a.ir-link").first.click(); pg.wait_for_selector("#brief article.bitem form.ianswer")
+                send_from("#brief article.bitem form.ianswer")
+            else:
+                send_from(ROW2 + " form.hanswer")
+            check(f"{via}: the send to be left reaches the server ({SENDS})", arrived(1) == 1, SENDS)
+            mounted("home")
+            # the next page also gets a second row with a box, another item's: a copy of this one under the key a4
+            pg.evaluate("""(sel) => { const l = document.querySelector(sel), c = l.cloneNode(true); c.id = 'task-a4';
+              c.querySelectorAll('[href], [action]').forEach(e => ['href', 'action'].forEach(x => { if (e.hasAttribute(x)) e.setAttribute(x, e.getAttribute(x).replace('a2', 'a4')) }));
+              l.after(c) }""", ROW2)
 
         def fresh_page(store=True):
             ctx = br.new_context(viewport={"width": 1280, "height": 800}); pg_ = ctx.new_page(); errs_ = []
@@ -600,7 +619,7 @@ try:
                     GO.set(); pg.wait_for_timeout(1500)
                     after = pg.evaluate(NEXT, ROW2)
                     if leave:
-                        check(f"{label}: the next page's row is left as it was", after == before, (before, after))
+                        check(f"{label}: the next page's row is not marked sent nor drawn again", after["same"] and not after["sent"] and after["lines"] == 0, (before, after))
                         check(f"{label}: the page is not read again for it ({FRESH})", not FRESH, FRESH)
                         if status == 200:
                             check(f"{label}: the sent words are no longer kept as a draft ({pg.evaluate(DRAFT)!r})", pg.evaluate(DRAFT) == "")
@@ -618,6 +637,40 @@ try:
                 mounted("project")
                 check("no storage, page left: with the draft's page gone, leaving the site asks nothing", pg.evaluate(LEAVING) is False)
             check(f"no storage, page {how}: no script error ({errs[:2]})", not errs, errs)
+            ctx.close()
+        # 4. the reply to a send of a page since left changes that item's draft alone, on what is stored now
+        for via in ("sheet", "row"):
+            # nothing written since: the sent words and their note go, so they cannot be sent again
+            ctx, pg, errs = fresh_page(); sent_and_left(via)
+            GO.set(); pg.wait_for_timeout(1500)
+            seen = pg.evaluate(SHOWN, ROW2)
+            check(f"{via} send left, recorded: the next page's row holds neither the sent words nor a note about them ({seen})", seen == {"note": "", "box": ""}, seen)
+            check(f"{via} send left, recorded: no draft of the sent words is stored", pg.evaluate(STORED, "a2") == "")
+            check(f"{via} send left, recorded: no script error ({errs[:2]})", not errs, errs)
+            ctx.close()
+            # written on the next page before the reply, in the same item's box and in another's: kept
+            ctx, pg, errs = fresh_page(); sent_and_left(via)
+            typed(ROW2, "newer words"); typed(ROW4, "other words")
+            GO.set(); pg.wait_for_timeout(1500)
+            kept = [pg.evaluate(STORED, "a2"), pg.evaluate(STORED, "a4")]
+            check(f"{via} send left, recorded: what was written since stays stored ({kept})", kept == ["newer words", "other words"], kept)
+            seen = [pg.evaluate(SHOWN, ROW2), pg.evaluate(SHOWN, ROW4)]
+            check(f"{via} send left, recorded: what was written since stays in its box ({seen})", [s["box"] for s in seen] == ["newer words", "other words"], seen)
+            check(f"{via} send left, newer words: no script error ({errs[:2]})", not errs, errs)
+            ctx.close()
+        # 5. a send that failed after its page was left still says so on the next page's row of that item, with or without storage
+        for store in (True, False):
+            label = "sheet send left, reply 500, " + ("storage" if store else "no storage")
+            ctx, pg, errs = fresh_page(store=store); REPLY["status"] = 500; sent_and_left("sheet")
+            typed(ROW4, "other words")
+            other = pg.evaluate(SHOWN, ROW4)
+            GO.set(); pg.wait_for_timeout(1500)
+            seen = pg.evaluate(SHOWN, ROW2)
+            check(f"{label}: the item's row says it may not have been recorded ({seen['note'][:80]!r})", "may" in seen["note"], seen)
+            check(f"{label}: the other item's row is as it was", pg.evaluate(SHOWN, ROW4) == other, (other, pg.evaluate(SHOWN, ROW4)))
+            if store:
+                check(f"{label}: the sent words are still there to send again", seen["box"] == "words for later" and pg.evaluate(STORED, "a2") == "words for later", seen)
+            check(f"{label}: no script error ({errs[:2]})", not errs, errs)
             ctx.close()
         br.close()
 finally:
