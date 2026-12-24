@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import datetime
+import json
+from pathlib import Path
 from typing import Annotated
 
 from fastmcp.exceptions import ToolError
 from pydantic import Field
 
+from stackshot.core import access_log as _access
 from stackshot.core import behind_door_members as _members_of
 from stackshot.core import behind_door_settings as _door
 from stackshot.core import board_addresses as _addresses
@@ -15,6 +18,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import datewords as _datewords
 from stackshot.core import invites as _invites
 from stackshot.core import members as _members
+from stackshot.service import member_scope as _scope
 from stackshot.web import i18n as _i18n
 from stackshot.web import uiprefs as _uiprefs
 from stackshot.web.auth import oauth as _oauth
@@ -72,8 +76,25 @@ def _pending(s: _invites.Settings) -> str:
     ))
 
 
+def _revoke(names: set[str], address: str, s: _invites.Settings, admin: str) -> None:
+    """Revoke every machine token of this board whose `member` is one of `names`, with a line in the access log for each. InviteError when the token record cannot be read or written."""
+    from stackshot.fleet import client as _client
+    want = {_scope.plain(n) for n in names}
+    try:
+        try:
+            records = json.loads(Path(_client.CLIENTS).read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return
+        for machine, record in list(records.items()):
+            if isinstance(record, dict) and record.get("member") and _scope.plain(record["member"]) in want:
+                _client.revoke(machine)
+                _access.event("client_token_revoked", "ok", actor=admin, account=address, board=s.board, detail={"machine": machine})
+    except (OSError, ValueError, AttributeError) as e:
+        raise _invites.InviteError(f"the machine tokens of {address} cannot be revoked ({type(e).__name__}): fix the token record, then try again") from None
+
+
 def _registered(address: str, s: _invites.Settings, admin: str) -> str:
-    changed, joined = _invites.register(address, admin, s)
+    changed, joined = _invites.register(address, admin, s, anew=lambda names: _revoke(names, address, s, admin))
     if changed:
         first = f"Registered {address} on board {_shown(s.board, s)}."
     else:
@@ -103,13 +124,20 @@ def _registered(address: str, s: _invites.Settings, admin: str) -> str:
 
 
 def _removed(address: str, s: _invites.Settings, admin: str = "") -> str:
-    left, listed = _invites.remove(address, s, admin)
+    names: set[str] = set()
+    left, listed = _invites.remove(address, s, admin, gone=names.update)
     out = [f"Removed the registration of {address} from board {_shown(s.board, s)}."]
     if listed:
         out.append("The address is still let in by another entry of the members file, which was not registered this way: change that entry in the file.")
     else:
         out.append("From its next request on, that address gets no list, read or call of this board through a connector, with sign-in tokens already issued too.")
-    out.append("Machine tokens and enrolled keys are not part of a registration: revoke separately any this person holds.")
+    if not listed:      # still let in by another entry: that person has the board, and their tokens
+        try:
+            _revoke(names, address, s, admin)
+            out.append("Machine tokens that name them are revoked.")
+        except _invites.InviteError as e:
+            out.append(f"Note: {e}.")      # the removal stands, and the client API refuses the tokens of a member without the board
+    out.append("Enrolled keys, and machine tokens that name no member, are not part of a registration: revoke separately any this person holds.")
     if left:
         out.append(f"Still registered on: {', '.join(_shown(b, s) for b in left)} (an admin of that board removes it there).")
     return "\n".join(out)

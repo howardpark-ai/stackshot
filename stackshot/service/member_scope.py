@@ -48,6 +48,18 @@ def _runs_instance(p: _members.Person) -> bool:
     return not p.emails and p.name.casefold() in _admin_names()
 
 
+def plain(name: Any) -> str:
+    """`name` as two writings of one member's name are compared: single spaces, no case."""
+    return " ".join(str(name or "").split()).casefold()
+
+
+def has_board(member: str) -> bool:
+    """Whether the member a machine token names has this board now: one of its members by name, alias or sign-in address, or an admin who runs the instance. A member registry that cannot
+    be read names nobody, so no member has the board then."""
+    want = plain(member)
+    return any(p.declared and want in {plain(t) for t in (p.name, *p.aliases, *p.emails)} for p in (*_members.members(), *_members.instance_admins()))
+
+
 def _token_member(machine: str) -> str | None:
     """The member the clients file records for the token `machine`: "" for none, None when the file is there and cannot be read."""
     try:

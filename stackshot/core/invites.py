@@ -541,15 +541,30 @@ def pending(s: Settings) -> list[tuple[str, datetime.datetime | None]]:
     return sorted(got.items(), key=lambda x: (x[1] is None, x[1].timestamp() if x[1] else 0, x[0]))
 
 
-def register(address: str, by: str, s: Settings) -> tuple[bool, bool]:
-    """Register `address` (as `address_of` gives it) on this board and its brain (`s.brain`), by the admin `by`. (whether the registration is new or gained a board,
-    whether an account has joined with it already). An invitation nobody has joined is thereby sent again: its DAYS start over, which is written."""
+def _written_as(entries: list[tuple[str, Any]]) -> set[str]:
+    """Every key, alias and sign-in address of the members entries `entries` (pairs of key and value)."""
+    out: set[str] = set()
+    for key, value in entries:
+        out.add(key)
+        for name in ("emails", "aliases"):
+            if isinstance(value, dict) and isinstance(value.get(name), list):
+                out.update(x for x in value[name] if isinstance(x, str))
+    return out
+
+
+def register(address: str, by: str, s: Settings, anew: Callable[[set[str]], None] | None = None) -> tuple[bool, bool]:
+    """Register `address` (as `address_of` gives it) on this board and its brain (`s.brain`), by the admin `by`. (whether the registration is new or gained a board, whether an account has joined with it already).
+    Where this puts the person on the board, `anew` is first given every name their entry is written with (it takes back what was issued to them before; an InviteError from it changes
+    nothing), and an entry that was on no board keeps no `admin` mark and no earlier place in the file: a member invited again is an ordinary one. An invitation nobody has joined is
+    thereby sent again: its DAYS start over, which is written."""
     wanted_names = [s.board, *([s.brain] if s.brain else [])]
     created: list[bool] = []      # set when this call wrote a new entry: only a person new to the file is due a personal board
 
     def add(doc: _Object) -> tuple[tuple[bool, bool], bool]:
         holders = [(k, v) for k, v in doc.pairs if _holds(k, v, address, aliases=True)]
         if not holders:
+            if anew:
+                anew({address})
             created[:] = [True]
             doc[address] = _Object([])
             doc[address].update({"boards": wanted_names, "emails": [address],
@@ -572,8 +587,14 @@ def register(address: str, by: str, s: Settings) -> tuple[bool, bool]:
         if joined and isinstance(gone, list) and s.board in gone:
             raise InviteError(f"{address} was removed from board {s.board}, and the entry still holds the Google account of the earlier registration (it is on other boards): "
                               f"remove {address} from every board first (or set google_sub to \"\" in the file), then register it again so the new registration is the new person's own")
+        if anew:
+            anew(_written_as(holders) | {address})
         if isinstance(gone, list):
             value[KEY][REMOVED] = [b for b in gone if b != s.board]
+        if all(str(b).endswith(_names.BRAIN) for b in value["boards"]):      # the first listed member of a board runs it (members.admins), so the place is given up with the mark
+            value.pop("admin", None)
+            del doc[key]
+            doc[key] = value
         value["boards"].extend(missing)
         if not joined:
             _send(value)
@@ -633,9 +654,10 @@ def _listed_on(value: Any, board: str) -> bool:
     return isinstance(boards, list) and board in boards
 
 
-def remove(address: str, s: Settings, by: str = "") -> tuple[tuple[str, ...], bool]:
+def remove(address: str, s: Settings, by: str = "", gone: Callable[[set[str]], None] | None = None) -> tuple[tuple[str, ...], bool]:
     """Take this board, and its brain, from the registration of `address`; an entry left on no board is deleted, unless an account joined with it: it then stays on no board, with that account's id in `former_subs`, which a later registration refuses. (the boards the registration is still on, whether an entry
-    that was not registered this way still lists the address on this board)."""
+    that was not registered this way still lists the address on this board).
+    `gone` is given every name the removed entries are written with."""
     def take(doc: _Object) -> tuple[tuple[tuple[str, ...], bool], bool]:
         holders = [(k, v) for k, v in doc.pairs if _holds(k, v, address)]
         mine = [(k, v) for k, v in holders if isinstance(v, dict) and KEY in v]
@@ -647,6 +669,8 @@ def remove(address: str, s: Settings, by: str = "") -> tuple[tuple[str, ...], bo
         here = [(k, v) for k, v in mine if _listed_on(v, s.board)]
         if not here:
             raise InviteError(f"{address} is not registered on board {s.board}")
+        if gone:
+            gone(_written_as(here))
         left: list[str] = []
         for key, value in here:
             value["boards"] = [b for b in value["boards"] if b not in (s.board, s.board + _names.BRAIN)]      # the brain goes whatever `s.brain` says now

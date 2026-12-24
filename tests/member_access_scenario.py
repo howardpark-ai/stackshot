@@ -28,6 +28,14 @@ def main():
     conf = T / "stackshot.toml"      # the web pages need a sign-in: without this they are open to anyone, and a session would show nothing
     toml, n = re.subn(r"(?m)^\[auth\]\n", "[auth]\nui_open = false\n", re.sub(r"(?m)^ui_open = .*\n", "", conf.read_text(encoding="utf-8"))); assert n == 1
     conf.write_text(toml, encoding="utf-8")
+    pages = json.loads((T / "store/projects.json").read_text(encoding="utf-8"))      # two projects, each with an agent a notice can be passed to
+    alpha = pages["pages"]["projects/alpha"]
+    pages["pages"]["projects/beta"] = {**alpha, "title": "Beta", "name": "Beta", "session": "finch"}
+    (T / "store/projects.json").write_text(json.dumps(pages), encoding="utf-8")
+    (T / "brain/projects/beta.md").write_text("---\ntitle: Beta\n---\n\n# Beta\n", encoding="utf-8")
+    record = {f"prj_{i:08x}": {"page": f"projects/{key}", "status": "active", "agents": {name: {"front": True, "role": "front", "mandate_line": "talks to the member"}}}
+              for i, (key, name) in enumerate((("alpha", "sparrow"), ("beta", "finch")), 1)}
+    (T / "store/project-record.json").write_text(json.dumps({"projects": record}), encoding="utf-8")
     F = Fixture(); check = F.check
     import logging; logging.disable(logging.WARNING)
     from fastmcp.exceptions import ToolError
@@ -133,9 +141,13 @@ def main():
         invite(NEW, remove=True)
         check("removal keeps the items and the pages", not changed(T, before), changed(T, before))
         shut("the token of a removed member", theirs)
+        lines = [x for x in log_lines() if x["event"] == "client_token_revoked"]
+        check("removal revokes their token and leaves a line that names the member and the machine", token_record("box-new") is None and any(x["account"] == NEW and x["detail"] == {"machine": "box-new"} for x in lines), lines)
+        between = mint("box-between", NEW)      # a token that names them while they do not have the board
+        shut("a token made for a removed member", between)
         lines = [x for x in log_lines() if x["event"] == "client_token_refused"]
-        check("a refused token leaves a line that names the member and the machine", any(x["account"] == NEW and x["actor"] == "machine:box-new" for x in lines), lines)
-        check("... and never the token", theirs not in json.dumps(log_lines()))
+        check("a refused token leaves a line that names the member and the machine", any(x["account"] == NEW and x["actor"] == "machine:box-between" for x in lines), lines)
+        check("... and never a token", not any(t in json.dumps(log_lines()) for t in (theirs, between)))
         check("the web session of a removed member has ended", web_status(old_session) == 302, web_status(old_session))
         check("the connector sign-in of a removed member is refused", isinstance(reads_item("token-new"), Exception))
         opens("after another member's removal, a member's token", bobs)
@@ -148,12 +160,13 @@ def main():
         check("a new invite keeps the items and the pages", not changed(T, before), changed(T, before))
         check("the name comes back", NEW in names(), names())
         shut("a new invite: the earlier token", theirs)
-        check("a new invite: the earlier token is gone from the token record", token_record("box-new") is None, token_record("box-new"))
+        shut("a new invite: a token made in between", between)
+        check("a new invite: no earlier token is left in the token record", token_record("box-new") is None and token_record("box-between") is None, sorted(json.loads((T / "secrets/clients.json").read_text(encoding="utf-8"))))
         check("a new invite: the earlier web session stays ended", web_status(old_session) == 302, web_status(old_session))
         check("a new invite: the earlier connector sign-in stays refused", isinstance(reads_item("token-new"), Exception))
         check("a new invite: the member does not run the board", [p.name for p in roster.admins()] == ["alice"] and not roster.is_admin_email(NEW), [p.name for p in roster.admins()])
         check("a new invite: the member has no admin mark", not any(admin for _n, emails, admin in roster.sign_in_list() if NEW in emails), roster.sign_in_list())
-        check("other members' tokens are kept", all(token_record(m) for m in ("box-bob", "box-alice", "box-free")), sorted(json.loads((T / "secrets/clients.json").read_text())))
+        check("other members' tokens are kept", all(token_record(m) for m in ("box-bob", "box-alice", "box-free")), sorted(json.loads((T / "secrets/clients.json").read_text(encoding="utf-8"))))
         newer = mint("box-new", NEW)
         opens("a token made after the new invite", newer)
         r = invite(NEW)
@@ -201,7 +214,10 @@ def main():
             check(f"... and the notice has no ruling ({ruling})", ruled(nid) == (None, None), ruled(nid))
         nid = notice()
         r = call("token-bob", "route", {"notice": nid, "ruling": "passed", "to": "sparrow"})
-        check("a member passes a notice to an agent of the board", isinstance(r, str) and ruled(nid) == ("passed", "sparrow"), r)
+        check("a member passes a notice to an agent of the project", isinstance(r, str) and ruled(nid) == ("passed", "sparrow"), r)
+        nid = notice()
+        r = call("token-bob", "route", {"notice": nid, "ruling": "passed", "to": "finch"})
+        check("a member passes a notice to another agent of the board", isinstance(r, str) and ruled(nid) == ("passed", "finch"), r)
         nid = notice()
         r = call("token-bob", "route", {"notice": nid, "ruling": "dropped"})
         check("a member drops a notice with no target", isinstance(r, str) and ruled(nid)[0] == "dropped", r)
