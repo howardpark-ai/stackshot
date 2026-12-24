@@ -357,6 +357,7 @@ CENSUS = {
     ("stackshot/anchors/merge_log.py", "refs"): f"stores <this board's name>#N as {BW}#N, so a later rename does not strand the ref; read back through ghsync.norm",
     ("stackshot/audit/audit_overview.py", "SHOWN"): "matched whole; item_path compares the word before the # with id_names() and the temporary prefix",
     ("stackshot/model/ids.py", "_GID"): "a store id (g7, g#7): one letter, no board name",
+    ("stackshot/web/ui/fragment.py", "_BY_HASH"): "the # of a CSS id selector in a page script's text (document.querySelector('#rn-body')), no item id",
     ("stackshot/model/decision_gates.py", "_MANY_DECISIONS_RX"): "a numbered choice (choice #2), no item id",
     ("stackshot/model/decision_gates.py", "_MOCKUP_WORD_RX"): "a design named by its number (canvas 296, mockup #12), no item id",
     ("stackshot/projects/pages.py", "item_key"): "[a-z]#?\\d+ is a store id (s#5); the rest is built on id_word()",
