@@ -13,6 +13,7 @@ before every line, no network.
   10 a new translation redraws the kept Korean home at once; search still matches the original
   11 the History, on the item page and in a search hit, stays as written; the Korean panel and lists say a step as often as the English ones
   12 an item's canvas (its title line and its page) and its reference link labels are in Korean, and as written with the switch to the original
+13 the answer frame, open and answered, is in the frame's own language (`lang`, else the person's), posts the stored label and leaves the draft as written
 
     tests/run-suite item_words  -> exit 0 / 1"""
 import hashlib, html, json, logging, os, pathlib, re, subprocess, sys, time
@@ -336,6 +337,46 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("canvas page declared English: a Korean reader gets it in Korean, its tags and marks kept", ko(CBODY) in raw and ko(LABEL) in raw and 'data-option="Ship"' in raw and 'data-decision="8"' in raw and f'href="{BOARD}/canvas/9"' in raw, raw[-700:])
     for label, shown in zip(("page", "panel"), draw(8, original=("a8",))):
         check(f"original, {label}: the link label and canvas title as written, and the frame asks for the stored page", all(x.startswith(LABEL) for x in chip(shown)) and all(CT in x and KO not in x for x in line(shown)) and frames(shown) and all("lang=en" in x for x in frames(shown)), (chip(shown), line(shown), frames(shown)))
+
+    # the answer frame (docs/answer-frame.md) words the item as its page does, in the frame's own language
+    uiprefs.set_frame_origins(EMAIL, ["https://chat.example.org"])
+    CHIP, NOTE = "Numbers behind the release plan", "please also tell the front desk about it"
+    item(9, needs=["decision"], ask=ASK, options=OPTS, draft=DRAFT, links=[{"label": CHIP, "url": f"{BOARD}/reports/release"}])
+
+    def translate_nine():
+        tr.Translator(model, kind="daily", cap=lambda: Decimal(100), model_id=tr.DEFAULT_MODEL).item("a9", json.loads((T / "store/a/9.json").read_text()))
+
+    def framed(query="", **kw):
+        page = get(f"/items/a9/answer-frame{query}", **kw)
+        return words(page[page.index('<div id="afbody">'):page.index('<div id="afmsg"')]), page
+
+    OPEN_STRINGS = (DECIDE, OPTS[0]["line"], OPTS[1]["line"], "Ship", "Wait", CHIP)
+    translated_all = lambda got: all(ko(s) in got for s in OPEN_STRINGS)
+    as_stored = lambda got: all(s in got for s in OPEN_STRINGS) and KO not in got
+    got, page = framed()
+    check("frame, open, nothing stored: every string as written", as_stored(got), got)
+    translate_nine()
+    got, page = framed()
+    check("frame, open, the person's language: question, option labels and lines and the link label are in Korean", translated_all(got), got)
+    check("frame, open: an answer button posts the stored label", re.findall(r'name="choice" value="([^"]*)"', page) == ["Ship", "Wait"], re.findall(r'name="choice" value="([^"]*)"', page))
+    check("frame, open: the text to paste stays as written", DRAFT in got and ko(DRAFT) not in got, got)
+    check("frame, open, lang=en: as written though the person reads Korean", as_stored(framed("?lang=en")[0]), framed("?lang=en")[0])
+    check("frame, open, the item switched to its original: as written", as_stored(framed(original=("a9",))[0]), framed(original=("a9",))[0])
+    uiprefs.set_lang(EMAIL, "en")
+    check("frame, open, lang=ko: in Korean though the person reads English", translated_all(framed("?lang=ko")[0]), framed("?lang=ko")[0])
+    check("frame, open, English: as written", as_stored(framed()[0]), framed()[0])
+    uiprefs.set_lang(EMAIL, "ko")
+
+    fields = {"token": re.search(r'name="token" value="([^"]*)"', page).group(1), "ref": re.search(r'name="ref" value="([^"]*)"', page).group(1), "choice": "Ship", "act": "answer", "text": NOTE}
+    r = c.post("/items/a9/answer", data=fields, headers={"Origin": BOARD, "Accept": "application/json"})
+    check("setup: the frame's pick is recorded", r.status_code == 200 and r.json() == {"sent": "decision"}, (r.status_code, r.text[:300]))
+    got, page = framed()
+    check("frame, answered: the question, the picked label and its line are in Korean, a note with none stored as written", 'data-state="answered"' in page and all(ko(s) in got for s in (DECIDE, "Ship", OPTS[0]["line"])) and NOTE in got and ko(NOTE) not in got, got)
+    translate_nine()
+    got = framed()[0]
+    check("frame, answered: the note is in Korean once stored", ko(NOTE) in got, got)
+    got = framed("?lang=en")[0]
+    check("frame, answered, lang=en: as written", all(s in got for s in (DECIDE, "Ship", OPTS[0]["line"], NOTE)) and KO not in got, got)
 
 print(("ok" if not FAILS else f"FAILED {len(FAILS)}") + ": item words")
 sys.exit(1 if FAILS else 0)

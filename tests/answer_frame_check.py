@@ -8,6 +8,7 @@ origins (two more ports): one the signed-in person's own setting lists, one it d
   - two frames of one item share the pick, the note, the send under way and how it ended;
   - the parent's refresh and theme are taken from the parent window at a listed origin and from nobody else;
   - a parent that is not listed cannot frame it, nor a listed parent that is itself framed by an unlisted page;
+  - a Korean frame reads the item's question and options in their stored translation, open and answered, and a tap on one records the stored label;
 
     tests/run-suite answer_frame_check     → exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
@@ -429,6 +430,36 @@ def run(br):
     lapse.add_cookies([cookie()]); reread(pg, 7); wait_state(pg, "open"); pg.wait_for_timeout(500)
     check("…signed in again, the pick and the note are still there and it can be answered", look(pg)["note"] == "kept over a sign-in that ran out" and "Ship" in look(pg)["pick"] and look(pg)["send"], look(pg))
     done(pg); lapse.close()
+
+    # ---- 8. a Korean frame: the item's own words in Korean, open and answered; a tap records the stored label
+    from decimal import Decimal
+    from stackshot.core import config as cfg
+    from stackshot.service import translate
+    KO = chr(0xBC88) + chr(0xC5ED)          # two Hangul syllables: what the fake model puts before every line
+    def model(system, user, max_tokens):
+        return translate.Reply("\n".join(f"{m.group(1)}| {KO} {m.group(2)}" for m in map(re.compile(r"^(\d+)\| (.*)$").match, user.splitlines()) if m), 100, 100, "end_turn")
+    (T / "locale").mkdir()
+    (T / "locale/ko.json").write_text(json.dumps({"item.show_original": KO}), encoding="utf-8")
+    cfg.CFG.setdefault("ui", {})["locale_dir"] = str(T / "locale")      # from here on: with a Korean catalog the board's own default is Korean
+    opts = [{**o, "line": "Ship it to everyone now"} if o["label"] == "Ship" else o for o in OPTS]      # the translator sends no line under 12 Latin letters (docs/item-translation.md), so every line here is longer
+    item(18, opts=opts)
+    translate.Translator(model, kind="daily", cap=lambda: Decimal(100), model_id=translate.DEFAULT_MODEL).item("a18", rd(18))
+    reads_korean = lambda words, text: [w for w in words if f"{KO} {w}".lower() not in text.lower()]      # the words that are not in Korean
+    korean = context(has_touch=True)
+    pg = parent(korean, ("f", "/items/a18/answer-frame?lang=ko")); wait_state(pg, "open")
+    t = body_text(pg)
+    words = ["whether to ship zebraword", *[o["label"] for o in opts], *[o["line"] for o in opts]]
+    assert all(translate.wants(o["line"]) for o in opts), opts      # a line the translator does not send would read in English by design
+    check("a Korean frame, open: the question, the option labels and their lines read in Korean", reads_korean(words, t) == [], (reads_korean(words, t), t))
+    fits("a Korean frame, open", pg); shot(pg, "12-korean-open")
+    inner(pg).tap("form.hanswer .acard:has-text('Wait')"); inner(pg).tap("form.hanswer button[name=act]"); wait_state(pg, "answered")
+    got = [a.get("choice") for a in answers(18)]
+    check("a Korean frame, a tapped option: the recorded answer is the stored label, not the translation", got == ["Wait"], got)
+    inner(pg).wait_for_selector("form.hanswer", state="detached", timeout=8000); pg.wait_for_timeout(800)
+    t = body_text(pg)
+    words = ["whether to ship zebraword", "Wait", OPTS[0]["line"]]
+    check("a Korean frame, answered: the question and the picked option read in Korean", reads_korean(words, t) == [], (reads_korean(words, t), t))
+    fits("a Korean frame, answered", pg); shot(pg, "13-korean-answered"); done(pg); korean.close()
 
     # ---- every message of the run
     check("every message held exactly the contract's fields and a contract state", seen and all(set(m) == FIELDS and m["state"] in STATES and m["source"] == "stackshot" and m["v"] == 1 and isinstance(m["typing"], bool) and isinstance(m["height"], int) for m in seen),
