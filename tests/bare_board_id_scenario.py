@@ -171,6 +171,18 @@ check("own-named board: the index of items has no old-form spelling", OLD(5) not
 check("own-named board: a stored line deferring to the old form names no item", _mg.deferral_refs(f"after {OLD(5)} lands") == [] and _mg.deferral_refs(f"after {OWN}#5 lands"), _mg.deferral_refs(f"after {OLD(5)} lands"))
 check("own-named board: a typed id and a message's id still read the old form", _ids._norm_id(OLD(5)) == "a5" and [m.group(0) for m in _ids._ITEM_REF.finditer(f"see {OLD(5)}")] == [OLD(5)])
 check("own-named board: a notice's bare #N is spelled with the board's name", f"{OWN}#5" in _live._item_refs_loose("see #5"), _live._item_refs_loose("see #5"))
+from stackshot.audit import wait_loops as _loops
+from stackshot.waits import wait_end as _wend, wait_loop as _wloop
+looked = _loops.by_shown_of({"a5": "open"})
+for why, refs in (("a step's wait in words", _wloop.waits_on(f"wait for {OWN}#5 to land")), ("a deferral", [r for _l, rs in _mg.deferral_refs(f"after {OWN}#5 lands") for r in rs]),
+                  ("a wait's end", [r for _l, rs in _wend._item_refs(f"waiting on {OWN}#5") for r in rs])):
+    check(f"own-named board: {why} written with the board's name looks its item up", [looked.get(r) for r in refs] == ["a5"], (refs, looked))
+glued = OLD(5) + chr(0x306F)      # a particle of a language that writes it against the word before
+check("a new old-form id with a particle against it is found and corrected", bbi.found(glued) == [OLD(5)] and bbi.fix(glued, OWN)[0] == f"{OWN}#5" + chr(0x306F), (bbi.found(glued), bbi.fix(glued, OWN)))
+check("an id with an ASCII letter against it is no id", bbi.found(OLD(5) + "x") == [])
+sys.path.insert(0, os.path.join(STACK, "tools"))
+import move_item as _move
+check("a move rewrites a mention with a particle against it", [m.group(1) for m in _move.id_regex(("board",)).finditer(glued)] == ["5"] and not _move.id_regex(("board",)).search(OLD(5) + "x"))
 for why, set_up in (("the first board", lambda: door.update(board_name="main")), ("a board with no name of its own", lambda: door.pop("board_name")),
                     ("a board numbered by its issues", lambda: (door.update(board_name=OWN), _cfg.CFG["github"].update(issue_ids=True)))):
     set_up()
