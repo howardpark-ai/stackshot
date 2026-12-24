@@ -209,7 +209,7 @@ The keys are grouped in three pages by what they set: [Configuration](configurat
 mode = "off"     # "off" (the default), "observe" or "enforce" (observe and enforce also sign an agent in by its key)
 ```
 
-The board-boundary rule says every agent reads on every board, writes only on its own board and belongs to exactly one board (only a personal board's user agent acts across boards). A tool call names its sender with a label the caller types. This key switches a check of that rule against the claimed sender. The tool text and the parameters do not change.
+The board-boundary rule says every agent reads on every board, writes only on its own board and belongs to exactly one board (only a personal board's user agent acts across boards: it passes on every board, one whose roster does not list it included, and a `message` by another agent of the home board arrives there too). A tool call names its sender with a label the caller types. This key switches a check of that rule against the claimed sender. The tool text and the parameters do not change.
 
 | Mode | What a write by a sender the rule would refuse does |
 |---|---|

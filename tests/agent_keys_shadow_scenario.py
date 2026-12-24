@@ -158,6 +158,24 @@ e5, _ = run_check("update", {"sender": "x y z; DROP"})
 check("a sender that has no name shape is not echoed in the refusal", "DROP" not in e5 and e5.startswith("Refused: the sender is not"), e5)
 
 # ---- 7 fault
+# the live world of a shared board's own process: the home instance beside the boards folder is no row of its listing and, with no [board_create] main_state, none of its agents is in the roster
+HOME = T / "home"
+for d in ("conf/boards", "store", "state"): (HOME / d).mkdir(parents=True)
+(HOME / "conf/stackshot.toml").write_text(f'[frontdoor]\n[behind_frontdoor]\nboard_name = "home"\n[board]\nkind = "personal"\n[paths]\nstore = "{HOME}/store"\nstate = "{HOME}/state"\n', encoding="utf-8")
+(HOME / "store/project-record.json").write_text(json.dumps({"board": {"front": "home-front"}, "projects": {"p1": {"page": "projects/x", "agents": {"home-front": "front", "home-lead": "lead"}}}}), encoding="utf-8")
+_cfg.CFG["board_create"] = {"boards_dir": str(HOME / "conf/boards")}
+ak._cache = None
+live = ak.load_world()
+def judged(tool, sender): return ak.decide(tool, {"sender": sender}, live)[0]
+for t in ("create", "update", "canvas", "message"):
+    got = ak.decide(t, {"sender": "Home-Front", "action": "create"}, live)[0]
+    check(f"live world: the home board's user agent may {t} on a board whose roster does not list it", got == "", got)
+check("live world: a message of another agent of the home board arrives", judged("message", "home-lead") == ak.CROSS_MESSAGE, judged("message", "home-lead"))
+check("live world: its write is still refused, as another board's", judged("update", "home-lead") == ak.OTHER_BOARD, judged("update", "home-lead"))
+check("live world: a name no board lists is still unknown, for a message too", judged("message", "stranger") == ak.UNKNOWN_SENDER, judged("message", "stranger"))
+del _cfg.CFG["board_create"]
+ak._cache = None
+
 def broken(): raise OSError("roster unreadable")
 for m in (ak.OBSERVE, ak.ENFORCE):
     set_mode(m)

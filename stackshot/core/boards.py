@@ -578,13 +578,14 @@ def name_exempt() -> set[str]:
 
 def user_agents(boards: list[Board] | None = None) -> set[str]:
     """The names (case-folded) of the user agents: the `front` field of the record of each personal board (`[board] kind = "personal"`, one owner). Only a personal board's user agent may act across boards;
-    every other agent belongs to exactly one. A board with no store, no record or no such field gives none. Never raises."""
+    every other agent belongs to exactly one. The home instance counts too where `listing()` does not hold it (`home_beside`: another board's own process). A board with no store, no record or no such field gives none. Never raises."""
     try:
         found = listing()[0] if boards is None else boards
     except OSError:
         return set()
+    home = home_beside()
     out: set[str] = set()
-    for b in found:
+    for b in [*found, *([home] if home else [])]:
         if b.kind != "personal" or b.store is None:
             continue
         v = _bf.read_file(b.store / RECORD_FILE).get(_bf.FRONT)
