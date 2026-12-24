@@ -292,7 +292,7 @@ l.forEach(function(p){var s=SENDING[p[0]];if(s)lock(p[1],s.v);else unlock(p[1])}
 // the draft changed by something other than typing: say it everywhere the item shows
 function both(k){if(cur&&cur.k===k){var f=boxForm();if(f)put(k,f,false);notes()}var r=rowForm(rowFor(k));if(r&&D[k])put(k,r,false);rowNote(k)}
 // ---- sending
-function noticeOf(code,i){try{return JSON.parse(document.getElementById('sent-notes').getAttribute('data-notes'))[code][i]}catch(e){return i?code:''}}
+function noticeOf(code,i){try{return JSON.parse((PG&&PG.querySelector('#sent-notes')||document.getElementById('sent-notes')).getAttribute('data-notes'))[code][i]}catch(e){return i?code:''}}
 // no reply (in time, or at all) and a server that failed both leave it unknown whether the answer was recorded, and say so. The request stays open past the limit: a save that comes back
 // later goes to `late`, unless a newer send of the item has started, from here or from a row (window.ssSends, counted per form address and shared with ui/render_js.py _ANSWER_JS)
 var SENDS=window.ssSends||(window.ssSends={});
@@ -310,13 +310,16 @@ var data=new URLSearchParams(new FormData(f));if(b&&b.name)data.append(b.name,b.
 var p=chosen(f),snap={c:p?p.value:'',l:p?label(p):'',t:noteOf(f),rec:(art.getAttribute('data-recorded')||'').split(' '),quiet:(art.getAttribute('data-keep')||'').split(' ')};
 var d=entry(k);if(d.f&&d.f!==family(f))stash(d);d.t=snap.t;d.c=snap.c;d.l=p?label(p):'';d.r=refOf(f);d.f=d.c||d.t?family(f):'';d.s=Date.now();delete d.e;
 SENDING[k]={v:b?b.value:''};cur.n++;save();notes();lockAll();rowNote(k);
-post(f.getAttribute('action'),data,function(code){answered(k,code,snap)},function(why){delete SENDING[k];guard();lockAll();failure(k,why);if(cur&&cur.k===k)check()},
-function(code){if(SENDING[k])return;SENDING[k]={v:''};if(toast&&toast.getAttribute('data-k')===k)toast.hidden=true;if(cur&&cur.k===k)cur.n++;lockAll();answered(k,code,snap)})}      // the save came back after the give-up: shown as one in time is
+var url=f.getAttribute('action'),n;
+post(url,data,function(code){if(left()&&SENDS[url]!==n){delete SENDING[k];return}answered(k,code,snap)},function(why){delete SENDING[k];if(left()){if(SENDS[url]===n)window.ssBrief.settle(k,snap,why);return}guard();lockAll();failure(k,why);if(cur&&cur.k===k)check()},
+function(code){if(SENDING[k])return;SENDING[k]={v:''};if(toast&&toast.getAttribute('data-k')===k)toast.hidden=true;if(cur&&cur.k===k)cur.n++;lockAll();answered(k,code,snap)});      // the save came back after the give-up: shown as one in time is
+n=SENDS[url]}
 // the board replied with a code: a code that recorded something ends the draft (what he typed meanwhile stays), any other keeps all of it. Then the item is read again.
-function answered(k,code,snap){var rec=snap.rec.indexOf(code)>=0,d=entry(k);delete d.s;
+function answered(k,code,snap){var rec=snap.rec.indexOf(code)>=0;
+if(left()){delete SENDING[k];window.ssBrief.settle(k,snap,rec?'':SST('js.answer.nothing_sent',{why:noticeOf(code,1)}));return}      // the page was left: the script of the page shown now ends the draft
+var d=entry(k);delete d.s;
 if(rec){if(d.t===snap.t)d.t='';if(d.c===snap.c)d.c='';delete d.e;delete d.x;if(!d.c&&!d.t)d.f=''}
 save();
-if(left())return;      // the page was left: the draft above is all the reply ends
 load(page(k)+'/brief?sent='+encodeURIComponent(code)).then(function(a){if(left())return;delete SENDING[k];guard();
 var s=$('.bsent',a),ok=!!s&&s.getAttribute('data-ok')==='1',said=s?($('.isent',s)||s).textContent:noticeOf(code,1),here=!!cur&&cur.k===k;
 if(ok&&here)yours(s,[snap.l||snap.c,snap.t.trim()].filter(Boolean).join(': '));      // the panel stays on the item: the notice names his answer, then what happens next (drawn by the server under it)
@@ -330,6 +333,12 @@ function(){if(left())return;delete SENDING[k];guard();lockAll();
 if(rec){ANSWERED[k]=1;rowSent(k,SST('js.brief.sent'));if(cur&&cur.k===k)unread(k)}
 else failure(k,SST('js.answer.nothing_sent',{why:noticeOf(code,1)}));
 window.dispatchEvent(new Event('focus'))})}
+// a reply to a send of a page since left, run by the newest script of this kind (window.ssBrief): it changes this item's draft and nothing else, on what is stored now, never on the left page's copy.
+// Recorded (no `why`): what was sent goes, from the draft and the note; what differs was written since and stays. Not recorded, or unknown: the item says why.
+function settle(k,snap,why){if(SENDING[k])return;if(stored)D=read()||D;var d=D[k];
+if(why){d=entry(k);d.e=why;delete d.s}
+else{if(!d)return;if(d.t===snap.t)d.t='';if(d.h===snap.t)delete d.h;if(d.c===snap.c)d.c='';if(d.x===(snap.l||snap.c))delete d.x;delete d.e;delete d.s;if(!d.c&&!d.t)d.f=''}
+save();var r=rowForm(rowFor(k));if(r)put(k,r,false);both(k)}
 function yours(s,words){if(!words||$('.bsaid',s))return;var p=el('p','bnow bsaid',SST('js.brief.you_said',{what:words.length>300?words.slice(0,300)+'…':words}));s.insertBefore(p,s.children[1]||null)}
 function rowReset(k){var f=rowForm(rowFor(k));if(f){f.reset();f._sent=0;sync(f);if(D[k])put(k,f,false)}}      // f._sent: the submit guard of the page's own script, cleared so a second send is not held back
 function rowSent(k,said){rowDim(rowFor(k),said)}
@@ -512,7 +521,7 @@ Object.keys(SENDING).forEach(function(k){if(SENDING[k].row)delete SENDING[k]});l
 all('li.irow.hrow').forEach(function(li){var k=keyOf(li),r=rowForm(li);if(!k)return;if(r&&!li.classList.contains('sent')&&(was[k]||D[k]))put(k,r,false);rowNote(k)});lockAll();if(cur&&!SENDING[cur.k])latest()});
 // the live refresh reloads the whole page when its frame changed: not while a send is under way, while the panel shows what was just answered (a reload would draw the item without it), or while an answer
 // is half-written in a box that is still there (a draft of an item that has left the lists is kept in the browser and holds nothing up). takes: a title's link opens the panel, in the installed app too.
-window.ssBrief={draft:function(){if(Object.keys(SENDING).length||(cur&&cur.sent))return true;return Object.keys(D).some(function(k){var d=D[k];if(!(d.c||d.t||(!stored&&d.h)))return false;if(!stored)return true;
+window.ssBrief={settle:settle,draft:function(){if(Object.keys(SENDING).length||(cur&&cur.sent))return true;return Object.keys(D).some(function(k){var d=D[k];if(!(d.c||d.t||(!stored&&d.h)))return false;if(!stored)return true;
 var li=rowFor(k);return !!(cur&&cur.k===k&&boxForm())||!!(li&&rowForm(li)&&!li.classList.contains('sent'))})},
 row:function(f,code){var li=f.closest('li.irow.hrow')||f.closest('li'),k=keyOf(li);if(!k){rowDim(li,noticeOf(code,1));return true}      // a row whose link names no item this script reads is still marked sent in place: the page never reloads for a row
 var p=chosen(f);SENDING[k]={v:''};answered(k,code,{c:p?p.value:'',l:p?label(p):'',t:noteOf(f),rec:noticeOf(code,0)==='ok'?[code]:[],quiet:[]});return true},      // a row's send answered with `code`: the row says Sent in place, as the panel's own send does

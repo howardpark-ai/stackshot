@@ -788,7 +788,7 @@ const src = require('fs').readFileSync(0, 'utf8'), timers = [], calls = [], out 
 const f = {closest: () => ({getAttribute: () => ''}), getAttribute: () => '/items/g1/answer'}, d = {};
 const counts = {}, ctx = {LIMIT: 30000, SST: k => k, window: {ssSends: counts}, SENDS: counts, POSTS: {}, setTimeout: fn => { timers.push(fn); return timers.length }, clearTimeout: () => {},
   fetch: () => new Promise(a => calls.push(a)), URLSearchParams: function () { this.append = () => {} }, FormData: function () {},
-  cur: {k: 'g1', n: 0}, SENDING: {}, toast: null, P: null, chosen: () => null, noteOf: () => '', label: () => '', refOf: () => '', family: () => 'ask', stash: () => {},
+  left: () => false, cur: {k: 'g1', n: 0}, SENDING: {}, toast: null, P: null, chosen: () => null, noteOf: () => '', label: () => '', refOf: () => '', family: () => 'ask', stash: () => {},
   entry: () => d, save: () => {}, notes: () => {}, lockAll: () => {}, rowNote: () => {}, guard: () => {}, check: () => {}, tell: () => {}, answered: (k, code) => { out.push(k + ' ' + code); delete ctx.SENDING[k] }};
 require('vm').runInNewContext(src + ';this.send = send', ctx);
 const reply = async (i, body) => { calls[i]({ok: true, status: 200, text: () => Promise.resolve(body)}); for (let n = 0; n < 4; n++) await new Promise(r => setImmediate(r)) };
