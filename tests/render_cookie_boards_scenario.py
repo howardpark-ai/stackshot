@@ -5,7 +5,7 @@ from another's does, so a foreign cookie is refused both for "does not verify" a
 once, at import), and the children hand each other only cookie files. The cookie values are never printed.
 
 Covers, for each board X (served at `/<X>/...`, with the `/` shell on):
-  * the cookie X issued is served 200, with no redirect, at `/<X>/canvas/<n>`, `/<X>/canvas/<n>/versions/<id>`, `/<X>/items/<id>`, `/<X>/` and `/<X>/closed`, `/<X>/projects`: a headless renderer
+  * the cookie X issued is served 200, with no redirect, at `/<X>/canvas/<n>`, `/<X>/canvas/<n>/versions/<id>`, `/<X>/items/<id>`, `/<X>/` and `/<X>/closed`, `/<X>/projects`, a project's page `/<X>/projects/<slug>` and `/<X>/fragment-routes.json` (`/<X>/audits` is one 302 to the account's `/audits`, which it gets 200): a headless renderer
     never leaves the board's own server, whose address `/?board=X&canvas=<n>` the shell would send it to is another server (the one at `/`) that cannot know X's cookies;
   * the same cookie still gets 200 at `/<X>/canvas/<n>/raw`, `/<X>/items/<id>/brief`, and, on X's own server, at `/?board=X&canvas=<n>` and `/?item=X/<id>` is one 302 to `/<X>/items/<id>`, the item's one address, which it gets 200;
   * a person's own sign-in (no read-only marker) is still sent to the shell: `/<X>/canvas/<n>` is one 302 to `/?board=X&canvas=<n>`, `/<X>/` to `/?board=X`, `/<X>/items/<id>` is the item's full view, not a redirect;
@@ -79,7 +79,7 @@ token_file = "{b}/secrets/main-token"
     (b / "store/g/48.json").write_text(json.dumps({"id": "48", "subject": "[work] an item", "description": "- A fixture item.", "status": "open", "updated": T0, "state_updated": T0,
                                                     "confirmed": T0, "metadata": {"project": "projects/alpha"}}))
     (b / "store/next-id").write_text("60"); (b / "store/anchors.json").write_text("{}")
-    (b / "store/projects.json").write_text(json.dumps({"pages": {}}))
+    (b / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha"}}}))
     git = lambda *a: subprocess.run(["git", "-C", str(b / "store"), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
     git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
     return b / "stackshot.toml"
@@ -138,12 +138,12 @@ def child(phase: str, board: str, root: pathlib.Path) -> int:
                     r = get(r.headers["location"], own)
                 check(f"no prefix, own cookie: GET {p} reads the item", r.status_code == 200 and "an item" in r.text, (r.status_code, r.headers.get("location"), r.text[:80]))
             other = next(x for x in BOARDS if x != board)
-            for method, p in (("GET", f"/{other}/items/48"), ("GET", f"{pre}/items/48/files/a/b"), ("GET", f"{pre}/items/48/brief"), ("GET", f"{pre}/board.md"), ("GET", f"{pre}/"), ("POST", f"{pre}/items/48"), ("POST", f"{pre}/items/48/answer")):
+            for method, p in (("GET", f"/{other}/items/48"), ("GET", f"{pre}/items/48/files/a/b"), ("GET", f"{pre}/items/48/brief"), ("GET", f"{pre}/board.md"), ("GET", f"{pre}/"), ("GET", f"{pre}/projects/alpha"), ("GET", f"{pre}/audits"), ("GET", f"{pre}/fragment-routes.json"), ("POST", f"{pre}/items/48"), ("POST", f"{pre}/items/48/answer")):
                 r = get(p, own, method=method)
                 check(f"no prefix, own cookie: {method} {p} is refused 403", r.status_code == 403, (r.status_code, r.text[:80]))
             print(f"[{board} no prefix] {len(fails)} failing")
             return 1 if fails else 0
-        own_pages = (f"{pre}/canvas/1", f"{pre}/canvas/1/versions/{VERSION}", f"{pre}/items/48", f"{pre}/", f"{pre}/closed", f"{pre}/projects")
+        own_pages = (f"{pre}/canvas/1", f"{pre}/canvas/1/versions/{VERSION}", f"{pre}/items/48", f"{pre}/", f"{pre}/closed", f"{pre}/projects", f"{pre}/projects/alpha", f"{pre}/fragment-routes.json")
         shell_pages = (f"/?board={board}&canvas=1", f"/?item={board}/48")
         # the board's own cookie, at the board's own address: served where it is, never sent on to the shell (another server)
         for p in own_pages:
@@ -154,6 +154,10 @@ def child(phase: str, board: str, root: pathlib.Path) -> int:
             r = get(p, own)
             body = r.json() if r.status_code == 200 else {}
             check(f"own cookie: GET {p} is 200 with the stamp", isinstance(body.get("ts"), int) and set(body) <= {"ts", "v"}, (r.status_code, r.text[:100]))
+        r = get(f"{pre}/audits", own)
+        check("own cookie: GET /<board>/audits is one 302 to the account's /audits", r.status_code == 302 and r.headers.get("location") == "/audits", (r.status_code, r.headers.get("location")))
+        r = get("/audits", own)
+        check("own cookie: GET /audits is 200", r.status_code == 200, (r.status_code, r.text[:100]))
         r = get(f"{pre}/canvas/1", own)
         check("own cookie: the canvas page holds its one frame at the raw address", r.status_code == 200 and f"{pre}/canvas/1/raw" in r.text, r.text[:200])
         for p in (f"{pre}/canvas/1/raw", f"{pre}/items/48/brief", f"{pre}/canvas/1/revision", shell_pages[0]):
