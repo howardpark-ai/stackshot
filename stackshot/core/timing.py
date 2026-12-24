@@ -1,0 +1,139 @@
+"""timing.py (core): where a page request's time goes, read live: a `Server-Timing` header on each page GET and one stderr line for a slow one. Names and milliseconds only.
+
+`install(mcp)` wraps the HTTP app. The wrapper holds one dict per GET or HEAD request in a context variable, so the code that draws a page (worker threads and tasks inherit the context) adds to it
+with `phase`, `timed` or `in_thread`; with no request held they do nothing. A phase is wall time, summed over its repeats, and may hold other phases (docs/request-log.md lists which); one entered
+inside itself counts once. The header goes on a 2xx HTML answer; the line is printed for one, or a redirect, that took more than SLOW_MS to start."""
+from __future__ import annotations
+
+import contextlib
+import contextvars
+import functools
+import inspect
+import sys
+import threading
+import time
+from typing import Any, Callable, Iterator
+
+SLOW_MS = 800.0
+_held: "contextvars.ContextVar[dict[str, float] | None]" = contextvars.ContextVar("stackshot.timing", default=None)
+_open: "contextvars.ContextVar[frozenset[str]]" = contextvars.ContextVar("stackshot.timing.open", default=frozenset())
+_lock = threading.Lock()
+_page: "contextvars.ContextVar[list[str] | None]" = contextvars.ContextVar("stackshot.timing.page", default=None)
+
+
+def page(name: str) -> None:
+    """Name the request's page for the slow line: the handler's own name, never the address (it holds a board's name and an item's id)."""
+    held = _page.get()
+    if held is not None:
+        held.append(name)
+
+
+def add(name: str, ms: float, longest: bool = False) -> None:
+    """Add `ms` to the request's phase `name`; with `longest`, keep the larger of the two (for work done side by side)."""
+    rec = _held.get()
+    if rec is not None:
+        with _lock:
+            rec[name] = max(rec.get(name, 0.0), ms) if longest else rec.get(name, 0.0) + ms
+
+
+@contextlib.contextmanager
+def phase(name: str, cpu: bool = False, longest: bool = False) -> Iterator[None]:
+    """Time the block as phase `name`. `cpu`: the thread's CPU time of the block is added to `cpu` as well (wall far above it means the thread waited: a busy process or box, or a disk)."""
+    if _held.get() is None or name in _open.get():
+        yield
+        return
+    token = _open.set(_open.get() | {name})
+    t0, c0 = time.perf_counter(), time.thread_time()
+    try:
+        yield
+    finally:
+        add(name, (time.perf_counter() - t0) * 1000, longest)
+        if cpu:
+            add("cpu", (time.thread_time() - c0) * 1000)
+        _open.reset(token)
+
+
+def timed(name: str, cpu: bool = False) -> Callable:
+    """`phase` around every call of a function, plain or async."""
+    def wrap(fn: Callable) -> Callable:
+        if inspect.iscoroutinefunction(fn):
+            @functools.wraps(fn)
+            async def awaited(*a: Any, **kw: Any) -> Any:
+                with phase(name):
+                    return await fn(*a, **kw)
+            return awaited
+
+        @functools.wraps(fn)
+        def called(*a: Any, **kw: Any) -> Any:
+            with phase(name, cpu):
+                return fn(*a, **kw)
+        return called
+    return wrap
+
+
+async def in_thread(fn: Callable, *a: Any, **kw: Any) -> Any:
+    """Starlette's run_in_threadpool, with the wait for a worker thread counted as `queue`."""
+    from starlette.concurrency import run_in_threadpool
+    asked = time.perf_counter()
+
+    def run() -> Any:
+        add("queue", (time.perf_counter() - asked) * 1000)
+        return fn(*a, **kw)
+    return await run_in_threadpool(run)
+
+
+class Timing:
+    """The pure ASGI wrapper (module doc). It reads no body and changes nothing but the one header."""
+
+    def __init__(self, app: Any):
+        self.app = app
+
+    def __getattr__(self, name: str) -> Any:      # `state`, `router`, `routes` ... are the app's
+        return getattr(self.__dict__["app"], name)
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") != "http" or scope.get("method") not in ("GET", "HEAD"):
+            await self.app(scope, receive, send)
+            return
+        rec: dict[str, float] = {}
+        named: list[str] = []
+        token, label = _held.set(rec), _page.set(named)
+        t0 = time.perf_counter()
+
+        async def out(message: dict[str, Any]) -> None:
+            if message.get("type") == "http.response.start":
+                message = _answered(message, rec, (time.perf_counter() - t0) * 1000, named)
+            await send(message)
+        try:
+            await self.app(scope, receive, out)
+        finally:
+            _held.reset(token)
+            _page.reset(label)
+
+
+def _answered(message: dict[str, Any], rec: dict[str, float], total: float, named: list[str]) -> dict[str, Any]:
+    """The response's start message, with the header when it is a page. A failure here sends the message as it was."""
+    try:
+        status = int(message.get("status") or 0)
+        headers = list(message.get("headers") or ())
+        page = 200 <= status < 300 and any(k.lower() == b"content-type" and v.lower().startswith(b"text/html") for k, v in headers)
+        if not page and not 300 <= status < 400:
+            return message
+        with _lock:
+            phases = [*rec.items(), ("total", total)]
+        if total > SLOW_MS:
+            print(f"slow page: page={named[0] if named else '-'} status={status} " + " ".join(f"{k}={v:.0f}ms" for k, v in phases), file=sys.stderr, flush=True)
+        if page:
+            message = {**message, "headers": [*headers, (b"server-timing", ", ".join(f"{k};dur={v:.1f}" for k, v in phases).encode("ascii"))]}
+    except Exception as e:  # noqa: BLE001  — a timing that cannot be written never costs the page
+        print(f"page timing not written: {e.__class__.__name__}", file=sys.stderr, flush=True)
+    return message
+
+
+def install(mcp: Any) -> None:
+    """Make `mcp.http_app(...)` return the app inside the wrapper."""
+    plain = mcp.http_app
+
+    def http_app(*a: Any, **kw: Any) -> Any:
+        return Timing(plain(*a, **kw))
+    mcp.http_app = http_app

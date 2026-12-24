@@ -25,13 +25,12 @@ import urllib.parse
 from dataclasses import dataclass
 from typing import Any
 
-from starlette.concurrency import run_in_threadpool
-
 from stackshot.core import behind_door_members as _members
 from stackshot.core import behind_door_settings as _door
 from stackshot.core import frontdoor_config as _fc
 from stackshot.web import home_rows as _rows
 from stackshot.web import i18n as _i18n
+from stackshot.core import timing as _timing
 
 log = logging.getLogger("stackshot.all_boards")
 TIMEOUT_SECONDS = 3.0
@@ -111,13 +110,15 @@ async def _one(bid: str, name: str, address: str, member: str, own: str, page: i
     t0 = time.monotonic()
     try:
         if bid == own:
-            data = await asyncio.wait_for(run_in_threadpool(_rows.read, _rows.viewer_of(address), page, not lean), TIMEOUT_SECONDS)
+            with _timing.phase("rows"):
+                data = await asyncio.wait_for(_timing.in_thread(_rows.read, _rows.viewer_of(address), page, not lean), TIMEOUT_SECONDS)
             return Read(bid, name, OK, data)
         settings = _fc.parse()[0]
         backend = next((b for b in settings.backends if b.name == bid and b.kind == "board"), None)
         if backend is None or not settings.identity_secret_file or not member:
             return Read(bid, name, AWAY)
-        got = await asyncio.wait_for(_over_http(settings, backend, member, page, lang or _i18n.current(), lean), TIMEOUT_SECONDS)
+        with _timing.phase("peer", longest=True):      # the other boards are asked side by side: the slowest of them
+            got = await asyncio.wait_for(_over_http(settings, backend, member, page, lang or _i18n.current(), lean), TIMEOUT_SECONDS)
         return Read(bid, name, got.state, got.data)
     except (asyncio.TimeoutError, TimeoutError):
         _slow(bid, lang, t0)
@@ -137,6 +138,7 @@ def _slow(bid: str, lang: str | None, t0: float) -> None:
     log.warning("home rows of board %s: slow (language %s, %.2f s)", bid, lang or _i18n.current(), time.monotonic() - t0)
 
 
+@_timing.timed("boards")
 async def read_all(address: str, only: frozenset[str] | None = None, page: int = 1, fresh: bool = False, closed_rows: bool = True) -> list[Read]:
     """The reads of every board the members file lists for `address`, in the file's order (see the module). `only` (board ids) narrows it to the page's scope: a board of the person's that is not in it is not asked. `page` is the page of each board's Last 14 days rows (home_rows.CLOSED_ROWS to a page). `fresh` asks every board, whatever is kept. `closed_rows` False: every board is asked for no row of the Closed page (home_rows.read), which the home page does not show."""
     boards = tuple(b for b in (_members.board_ids_of(address) or ()) if only is None or b[0] in only)

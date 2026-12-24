@@ -18,6 +18,7 @@ The cookie is made by `signin._ui_set_session`, the function every sign-in uses 
 is asked again. The sala cookie's value is not logged, not echoed, and never set on an answer. One `signin` line per session, with the address, is written as the sign-in's own is.
 (`GET /chat` and `GET /s/<name>`, a push url's two addresses, are web/routes/push_redirects.py.)"""
 from __future__ import annotations
+from stackshot.core import timing as _timing
 
 import re
 import sys
@@ -66,6 +67,7 @@ def _asked(request, path: str | None = None) -> bool:
     return bool(_sala.cookie_of(request)) and not _signin._ui_email(request)      # no sala cookie (the main host's case), or a valid board session of any address: nothing to do
 
 
+@_timing.timed("auth")
 async def grant_for(request, path: str | None = None) -> Grant | None:
     """The session this request may be given, or None. Never raises."""
     try:
