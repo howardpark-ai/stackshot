@@ -12,10 +12,12 @@ Covers:
   * one registry: a page added to `PAGES` is listed, a page taken out is not, and no listed page is a canvas, the join page or a route the registry lacks; the canvas is a box a shell frames (`boxes`), listed apart and answered whole;
   * a signed-in person who is on no list of the board gets the board's one 404 for the list and for a fragment, not the list;
   * a fragment request at `/bd/...` is signed in by the same cookie as the page, and the signed-out page request (no header) still gets the sign-in redirect, now with the Vary;
+  * the Audits fragment keeps the panel cards a shell shows nowhere else (the Audit card, the GitHub calls, the Anchor hub receivers, the machine list's notes, the recycle line), and its Audit now buttons work:
+    the fragment's script, run in node against a stand-in of the few elements, posts to /audit/now and writes the answer;
   * the front door's Caddyfile keeps the header and the cookie on the way to the board (no line that removes or rewrites either).
 
     tests/run-suite fragment_routes -> exit 0 / 1"""
-import hashlib, json, logging, os, pathlib, re, subprocess, sys, time
+import hashlib, json, logging, os, pathlib, re, shutil, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
@@ -256,6 +258,55 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         _timing.SLOW_MS = limit
     slow = [x for x in said.getvalue().splitlines() if x.startswith("slow page: ")]
     check(f"{label} a slow page leaves one line, of names and times alone ({slow})", len(slow) == 1 and re.fullmatch(r"slow page: page=open_page status=200( [a-z]+=\d+ms)+", slow[0]) is not None and " total=" in slow[0] and " draw=" in slow[0], said.getvalue())
+
+# ---- the Audits fragment: the panel cards a shell shows nowhere else, and both Audit now buttons working
+AUDIT_DOM = """
+const parts = JSON.parse(require('fs').readFileSync(0, 'utf8')), calls = [], said = {};
+const el = (extra) => Object.assign({textContent: '', className: '', childNodes: [], listeners: {}, addEventListener(t, f) { this.listeners[t] = f }, setAttribute() {}, removeAttribute() {}, getAttribute() { return null }, querySelector() { return null }}, extra);
+const PRESS = process.argv[1], button = el({disabled: false}), message = el({className: 'apmsg'});
+const ids = {'audit': el({querySelector: () => el({})}), 'audit-now': el({disabled: false}), 'audit-now-page': button, 'audit-page-msg': message};
+globalThis.SSI_id = (i) => ids[i] || null;
+globalThis.SST = (k) => k;
+globalThis.document = {createElement: () => el({}), addEventListener() {}};
+globalThis.fetch = (url, opts) => { calls.push([(opts && opts.method) || 'GET', url]); return opts && opts.method === 'POST' ? Promise.resolve({status: 202, redirected: false, text: () => Promise.resolve('started')}) : new Promise(() => {}) };
+for (const p of parts) new Function(p)();
+if (ids[PRESS].listeners.click) ids[PRESS].listeners.click();
+setImmediate(() => setImmediate(() => { console.log(JSON.stringify({bound: !!ids[PRESS].listeners.click, calls: calls, said: message.textContent})); process.exit(0) }));
+"""
+from stackshot.service import machines_panel as _mpanel
+audit_cfg = _cfg.CFG.setdefault("audit", {})
+had, audit_cfg["enabled"] = audit_cfg.get("enabled"), True
+view, _mpanel.view = _mpanel.view, lambda now: {"list": True, "age": 9e6, "stale": True, "received": 0.0, "machines": [], "not_read": ["unread.toml"]}
+item = (T / "store/a/1.json").read_text()
+seeded = {T / "state/anchor-hub/status.json": json.dumps({"receivers": {"hook-a": {"ok": True, "checked": time.strftime("%Y-%m-%d %H:%M:%S")}}}), T / "state/github/budget.json": '{"w": [], "r": []}'}
+try:
+    for path, text in seeded.items():
+        path.parent.mkdir(parents=True, exist_ok=True); path.write_text(text)
+    doc = json.loads(item); doc["metadata"]["recycle"] = True; (T / "store/a/1.json").write_text(json.dumps(doc))
+    with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
+        c.cookies.set(_signin._UI_COOKIE, COOKIE[ADA])
+        frag, other, full = c.get(PRE + "/audits", headers=HDR).text, c.get(PRE + "/closed", headers=HDR).text, c.get(PRE + "/audits").text
+    cards = frag[frag.find('<div class="ss-cards">'):frag.find("</main>")]
+    want = {"the Audit card": 'id="audit"', "the GitHub calls card": 'id="ghcalls"', "the receiver card": 'data-rcv="hook-a"', "the stale machine list note": "fl-stale",
+            "the unread files note": "unread.toml", "the recycle line": 'id="recycle"'}
+    check(f"{label} the Audits fragment keeps the panel cards a shell shows nowhere else, inside its <main>", all(v in cards for v in want.values()), [k for k, v in want.items() if v not in cards])
+    check(f"{label} it keeps no reorder grip, no panel and no machine card, and the panel's card styles reach the block", "pgrip-" not in cards and '<aside id="panel"' not in frag and 'class="pc mach' not in cards
+          and ":is(#panel,.ss-cards) .ghc" in frag, cards[:300])
+    check(f"{label} neither another page's fragment nor the full Audits page has the block", '<div class="ss-cards">' not in other and '<div class="ss-cards">' not in full and "/audit/now" not in other, "/closed, /audits")
+    if not shutil.which("node"):
+        print("node is not here: the Audit now buttons of the Audits fragment are not run")
+    else:
+        parts = [p for p in re.findall(r'<script type="text/plain" data-ss-part>(.*?)</script>', frag, re.S) if "audit-now-page" in p]
+        for press in ("audit-now-page", "audit-now"):
+            run = subprocess.run(["node", "-e", AUDIT_DOM, press], input=json.dumps(parts), capture_output=True, text=True, timeout=60)
+            got = json.loads(run.stdout) if run.returncode == 0 and run.stdout else {}
+            check(f"{label} a press of #{press} in the fragment posts to /audit/now and writes the answer", got.get("bound") is True and ["POST", PRE + "/audit/now"] in got.get("calls", []) and got.get("said") == "started", (got, run.stderr[-600:]))
+finally:
+    audit_cfg["enabled"] = had
+    _mpanel.view = view
+    (T / "store/a/1.json").write_text(item)
+    for path in seeded:
+        path.unlink(missing_ok=True)
 
 # ---- the front door passes the header and the cookie on (docs/front-door.md): the splitter's Caddyfile names neither, rewrites no request header and strips only the identity headers
 if MODE == "prefix":

@@ -17,6 +17,8 @@ The home (address "/") and an item page also drop the header's site title, a lin
 of several boards); on a one-board server the title stays, since it names the board. Without the title the updated time shows only once it is stale.
 Left out: html/head/body, #layout, the summary panel (#panel and its edge, scrim), the panel button, the floating reload and to-top buttons, the theme and colour-tool scripts and every
 script that drives the panel or the header's height: the shell owns these.
+The Audits page is the exception (`_audit_cards`): what its panel holds that a shell shows nowhere else stays, at the foot of its <main> in `<div class="ss-cards">` (the Audit card with its script,
+the GitHub calls card, the Anchor hub receiver cards, the machine list's notes and the pane-recycle line), with the panel's card styles widened to reach them.
 """
 from __future__ import annotations
 import html, json, re
@@ -139,10 +141,32 @@ _ACCOUNT_TITLE = '<p class="site acct-n">'      # the title of a header on a ser
 _PANEL_OPEN = re.compile(r'<button\b[^>]*\bid="panel-open"[^>]*>.*?</button>', re.S)      # by its id: its labels are in the page's language
 
 
-def _shell_owned() -> tuple[str, ...]:
-    """The exact strings of the page the shell owns (taken out of a page whole): the panel's scripts, the header-height script, the theme, reload, to-top and bfcache scripts, the floating buttons and the colour tool's init."""
+_AUDITS_MAIN = 'class="audits-page"'      # the Audits page's own <main> (ui/render_panel.py audits_html)
+_CARD_SECTIONS = ("anchorhub", "audit-panel")      # the panel sections that fragment keeps whole
+_GRIP = re.compile(r'<button type="button" class="pgrip".*?</button>', re.S)      # a section's reorder handle: the panel's, and dead without its script
+_MACH_NOTE = re.compile(r'<p (?:id="recycle" )?class="mnote[^"]*"[^>]*>.*?</p>', re.S)      # the machines section's own lines: the machine list's notes, the recycle line
+_PANEL_RULE = re.compile(r"#panel(?= |>section)")      # a style rule for what is inside the panel; the panel's own box rules are left alone
+
+
+def _audit_cards(page: str) -> str:
+    """The Audits page's side-panel cards, as one block for its fragment: "" for a viewer whose panel holds none. The sections keep the person's order (the page is drawn in it)."""
+    from stackshot.web.ui import render_chrome as C
+    out = []
+    for sid, sec in C._PSEC_RX.findall(page):
+        if sid in _CARD_SECTIONS:
+            out.append(_GRIP.sub("", sec))
+        elif sid == "machines" and (notes := "".join(_MACH_NOTE.findall(sec))):      # the machine cards are not kept, so the notes get the section's heading
+            out.append(f'<section><h2 class="hdr">{html.escape(C.panel_label(sid))}</h2>{notes}</section>')
+    cards = "".join(out)
+    return f'<div class="ss-cards">{cards}</div>' if cards else ""
+
+
+def _shell_owned(body: str) -> tuple[str, ...]:
+    """The exact strings of the page the shell owns (taken out of a page whole): the panel's scripts, the header-height script, the theme, reload, to-top and bfcache scripts, the floating buttons and the colour tool's init.
+    The Audit card's script is one of them unless `body`, the page's <main>, is the Audits page's, whose fragment keeps the card."""
     from stackshot.web.ui import render_js as J, render_chrome as C      # at the call: the page modules fill their text with the prefix at import
-    return (f"<script>{J._PANEL_JS}</script>", f"<script>{J._PORDER_JS}</script>", f"<script>{C._audit_js()}</script>", f"<script>{J._HDR_JS}</script>",
+    audit = () if _AUDITS_MAIN in body else (f"<script>{C._audit_js()}</script>",)
+    return (f"<script>{J._PANEL_JS}</script>", f"<script>{J._PORDER_JS}</script>", *audit, f"<script>{J._HDR_JS}</script>",
             J._THEME_JS, J._RELOAD_JS, J._TOTOP_JS, J._BFCACHE_JS, C._RELOAD_FAB + "\n" + C._TOTOP_LINK, C._ct.BODY)
 
 
@@ -223,7 +247,10 @@ def to_fragment(page: str, lang: str | None = None, url: str | None = None) -> s
     tail = page[m.end():]
     tail = _FRAME.sub("", tail, count=1)
     tail = re.sub(r"^\s*</div>", "", tail, count=1)      # the end of #layout
-    for s in _shell_owned():
+    if _AUDITS_MAIN in body:
+        body = body.removesuffix("</main>") + _audit_cards(page) + "</main>"
+        styles = _PANEL_RULE.sub(":is(#panel,.ss-cards)", styles)
+    for s in _shell_owned(body):
         body, tail = body.replace(s, ""), tail.replace(s, "")
     tail = re.sub(r"</body>\s*</html>\s*$", "", tail.rstrip())
     from stackshot.web.ui import render_js as _js

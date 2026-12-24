@@ -86,6 +86,7 @@ _signin._auth_mode = lambda: "google"
 _audit.status = lambda *a, **k: {"enabled": True, "running": False, "last": None}
 _ov.card = lambda *a, **k: {"groups": [], "note": ""}
 _runners.enabled = lambda: False
+_cfg.CFG.setdefault("audit", {})["enabled"] = True      # the Audits page draws its Audit now button only with the audit on
 from stackshot.service import landed as _landed
 check("the fixture has one closed item on the Closed page", _landed.record("a3", now - H, "done"))
 
@@ -238,6 +239,9 @@ class H1(http.server.BaseHTTPRequestHandler):
             self.wfile.write(json.dumps({"sent": "comment", "to": ITEM2 + "?sent=comment"}).encode() if REPLY["status"] == 200 else b"")
             return
         POSTS.append(self.path)
+        if self.path == "/audit/now":
+            self.send_response(202); self.send_header("Content-Type", "text/plain"); self.end_headers(); self.wfile.write(b"started")
+            return
         self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers()
         self.wfile.write(json.dumps({"ok": True, "changed": 1, "text": "switched"}).encode())
 
@@ -301,6 +305,11 @@ def act(pg, key, label):
         pg.locator("#host form.mact button").click(); pg.wait_for_timeout(600)
         said = pg.evaluate("() => [document.querySelector('#host #rn-result').textContent, document.querySelector('#host #rn-note').textContent]")
         check(f"{label}: the switch's answer and the failed re-read are written in the fragment ({said})", said[0] == "switched" and bool(said[1]), said)
+    elif key == "audits":
+        n = len(POSTS)
+        pg.locator("#host #audit-now-page").click(); pg.wait_for_timeout(600)
+        said = pg.evaluate("() => document.querySelector('#host #audit-page-msg').textContent")
+        check(f"{label}: Audit now posts once and its answer is written in the fragment ({said!r}, {POSTS[n:]})", POSTS[n:] == ["/audit/now"] and said == "started", (said, POSTS[n:]))
     elif key == "search":
         pg.evaluate("() => { window.__sub = []; document.addEventListener('submit', e => { e.preventDefault(); window.__sub.push(e.target.closest('#host') ? 'fragment' : 'host') }) }")
         chips = pg.evaluate("""() => { const c = document.querySelector('#host #se-form input:not([type=search]):not([type=hidden]), #host #se-form select');
