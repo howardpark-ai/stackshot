@@ -475,9 +475,9 @@ try:
     rc, out, err = cli("get", "jobs", "--json")
     got = {r["name"]: r for r in json.loads(out)["jobs"]} if rc == 0 and out.startswith("{") else {}
     night = got.get("nightly") or {}
-    check("get jobs --json prints this host's records with every field of each",
+    check("get jobs --json prints this host's records with every field of each, a member's name in lower case",
           sorted(got) == ["nightly", "sys"] and [night.get(k) for k in ("class", "board", "member", "args", "sign_ins", "schedule", "archived")]
-          == ["user", "team", "Ann", "--fast --board team", ["github"], ["OnCalendar=daily", "OnBootSec=5min"], None]
+          == ["user", "team", "ann", "--fast --board team", ["github"], ["OnCalendar=daily", "OnBootSec=5min"], None]
           and [(m["machine"], m["account"], m["enabled"]) for m in night["machines"]] == [(host, me, True)], (rc, out, err))
     rc, out, err = cli("get", "jobs", "--json", "--machine", "second")
     check("get jobs --json takes --machine, in either order", rc == 0 and [(r["name"], [m["machine"] for m in r["machines"]]) for r in json.loads(out)["jobs"]] == [("nightly", ["second"])], (rc, out, err))

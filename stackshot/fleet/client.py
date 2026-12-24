@@ -339,7 +339,7 @@ runs on every box.
                                 job may use, never its value. --machine, the account, --enabled and --switched-by are the job's row on one machine: a new job is put on this host under the caller's account
                                 (--scope system is root) unless they are named, and a later put touches a machine only when one of them is given. --job-board is the job's board; --board, as on every verb, the
                                 board the call goes to (--project does not move it). remove deletes the job; with --machine only its row on that machine. get jobs lists this machine's jobs, one line for each job and
-                                machine, tab-separated (machine, account, name, class, trigger, board, member, runs as, schedule, enabled|disabled|archived, description; `-` = none); --json prints {"jobs": [...]}, each record whole. get job-drift holds the timers of
+                                machine, tab-separated (machine, account, name, class, trigger, board, member, runs as, schedule, enabled|disabled|archived, description; `-` = none); --json prints {"jobs": [...]}, each record whole, member names in lower case. get job-drift holds the timers of
                                 ~/.config/systemd/user and /etc/systemd/system (not a package's, snapd's or a template) against them: unrecorded (a timer made by hand), missing (a repeating job with no timer),
                                 schedule, archived (a timer of an archived job), member-left, runs-as-gone. Exit 0 no drift · 3 drift · 1 not checked, refused or misused. It reads the caller's account and root; a system timer
                                 also counts for the User= of its service when a record names that account;
@@ -1907,12 +1907,12 @@ def _job_records(machine: str) -> tuple[list | None, str]:
 
 def jobs_list(argv: list[str]) -> int:
     """`get jobs [--machine H | --all] [--json]`: the records of this machine (or of H, or of every machine), one line each.
-    --json: `{"jobs": [...]}`, each record with every field as the server answers it."""
+    --json: `{"jobs": [...]}`, each record with every field as the server answers it, but `member` and `member_now` in lower case (the same member: names match without case)."""
     as_json, argv = "--json" in argv, [x for x in argv if x != "--json"]
     if argv not in ([], ["--all"]) and not (len(argv) == 2 and argv[0] == "--machine"): print(JOB_USAGE, file=sys.stderr); return 1
     rows, why = _job_records("" if argv == ["--all"] else argv[1] if argv else _this_host())
     if rows is None: print(f"stackshot: jobs not read {why}"[:1200], file=sys.stderr); return 1
-    if as_json: print(json.dumps({"jobs": rows}, ensure_ascii=False)); return 0
+    if as_json: print(json.dumps({"jobs": [{**r, **{k: r[k].lower() for k in ("member", "member_now") if r.get(k)}} for r in rows]}, ensure_ascii=False)); return 0
     for r in rows:
         member = f"{r['member_now'] or 'nobody'} (was {r['member']})" if r.get("member_left") else r["member"]
         runs_as = r["runs_as"] + " (not an agent of the board)" if r.get("runs_as_gone") else r["runs_as"]

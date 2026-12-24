@@ -339,7 +339,7 @@ runs on every box.
                                 job may use, never its value. --machine, the account, --enabled and --switched-by are the job's row on one machine: a new job is put on this host under the caller's account
                                 (--scope system is root) unless they are named, and a later put touches a machine only when one of them is given. --job-board is the job's board; --board, as on every verb, the
                                 board the call goes to (--project does not move it). remove deletes the job; with --machine only its row on that machine. get jobs lists this machine's jobs, one line for each job and
-                                machine, tab-separated (machine, account, name, class, trigger, board, member, runs as, schedule, enabled|disabled|archived, description; `-` = none); --json prints {"jobs": [...]}, each record whole. get job-drift holds the timers of
+                                machine, tab-separated (machine, account, name, class, trigger, board, member, runs as, schedule, enabled|disabled|archived, description; `-` = none); --json prints {"jobs": [...]}, each record whole, member names in lower case. get job-drift holds the timers of
                                 ~/.config/systemd/user and /etc/systemd/system (not a package's, snapd's or a template) against them: unrecorded (a timer made by hand), missing (a repeating job with no timer),
                                 schedule, archived (a timer of an archived job), member-left, runs-as-gone. Exit 0 no drift · 3 drift · 1 not checked, refused or misused. It reads the caller's account and root; a system timer
                                 also counts for the User= of its service when a record names that account;
