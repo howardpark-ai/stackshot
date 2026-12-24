@@ -2,7 +2,8 @@
 
 A FastMCP `Provider` lists the tools of the caller's own backends and hands out tools that carry each call to the backend it belongs to:
 
-  * The tool list is ONE board's tool list, whichever boards the caller is on, plus the brain's tools when the caller is a member of the brain. Every board
+  * The tool list holds every tool any of the caller's boards offers (a tool several have is listed once, as the first of them in config order gives it), plus the brain's tools when the caller is a member
+    of the brain. A call that lands on a board whose listing lacked the tool is refused (`not_on_board`) and goes to no other board. Every board
     tool has its schema as the board gives it with one more property, `board` (optional: left out, the call goes to the caller's only board). The list
     shows only the caller's own backends, each listed and health-checked at the time; a backend that does not answer is named in a warning to the client
     and left out, and the list fails (`none of your boards answered ...`) only when none answers.
@@ -117,6 +118,11 @@ def not_offered(tool: str) -> str:
             f"admin-scoped tools are not part of it).")
 
 
+def not_on_board(tool: str, board: str, others: list[str]) -> str:
+    return (f"board '{board}' does not offer the tool '{tool}', so the call was not made. Of your boards, it is offered by: {', '.join(others)}. "
+            f"To use it there, pass board={_infer.quoted(others)}.")
+
+
 def with_board(schema: dict[str, Any], param: dict[str, Any] = BOARD_PARAM) -> dict[str, Any] | None:
     """`schema` (a tool's input schema) with the optional `board` property added; None when the tool already has a property of that name."""
     s = copy.deepcopy(schema)
@@ -139,7 +145,7 @@ class Door:
         self.caller_var: contextvars.ContextVar[str] = contextvars.ContextVar("frontdoor_caller")
         self.instructions: Any = None      # set by app.build: the Instructions of this door
         self.probe: Any = None      # (board id, caller, item, recipient) -> a board's answer to `GET /frontdoor/owns`, or None; None here is the real question over HTTP (infer.py); a test puts its own
-        self.board_tools: set[str] = set()      # the names of the board tools the last successful board listing had
+        self.board_tools: dict[str, frozenset[str]] = {}      # {board id: the names of the tools it last listed}
         self.notices: set[asyncio.Task] = set()      # the page-written calls to a board still running (page_notice.py); held so a task is not collected before it ends
 
     def page_written(self, brain: str, caller: str | None, tool: str, args: dict[str, Any]) -> None:
@@ -283,7 +289,7 @@ class Door:
             return right
         raise BoardMismatch(board_mismatch(item.strip()[:80], self.name_of(right), self.name_of(name)))
 
-    def refused_call(self, user: str | None, tool: str, asked: Any, brain: bool, mismatch: bool = False) -> None:
+    def refused_call(self, user: str | None, tool: str, asked: Any, brain: bool, mismatch: bool = False, absent: bool = False) -> None:
         """One access-log line (rate-limited: `access_log.refusal`) for a call that could not be placed on a board: the member (or the address that signed in), the tool and the reason, never
         the board text the caller typed."""
         agent = _ident.agent_of(user)
@@ -298,7 +304,7 @@ class Door:
         if barred:
             who, reason = "", "not_admitted"      # the address that signed in is never written: this is a refusal of a person who is no member
         else:
-            reason = ("board_mismatch" if mismatch else "not_member" if not self.backends_of(user) else "not_offered" if brain and not self.brains_of(user)
+            reason = ("not_offered" if absent else "board_mismatch" if mismatch else "not_member" if not self.backends_of(user) else "not_offered" if brain and not self.brains_of(user)
                       else "unknown_board" if asked not in (None, "") else "board_required")
         if "@" in who:
             who = ""      # an identity that is an address, not a member's key: no actor
@@ -318,6 +324,8 @@ class DoorTool(ProxyTool):
     _door: Any = None
     _brain: str | None = None        # the brain a brain tool was listed from; None for a board's tool
     _routed: bool = False            # a brain tool the door added `board` to: the call's `board` picks the brain and is taken out of the call
+    _on: frozenset[str] = frozenset()          # a board's tool: the caller's boards that listed it
+    _listed: frozenset[str] = frozenset()      # a board's tool: the caller's boards that answered that listing; one that did not is asked, and answers for itself
 
     async def run(self, arguments: dict[str, Any], context: Any = None) -> Any:
         door: Door = self._door
@@ -334,6 +342,10 @@ class DoorTool(ProxyTool):
         except ToolError as e:
             door.refused_call(user, self.name, asked, self._brain is not None, isinstance(e, BoardMismatch))
             raise
+        if self._brain is None and name in self._listed and name not in self._on:
+            door.refused_call(user, self.name, asked, False, absent=True)
+            others = [door.name_of(n) for n in door.boards_of(user) if n in self._on]
+            raise ToolError(not_on_board(self.name, door.name_of(name), others))
         note = None
         if self._brain is not None:
             try:
@@ -433,17 +445,22 @@ class DoorProvider(Provider):
         out: dict[str, DoorTool] = {}
         boards = [n for n in ok if d.backends.by_name[n].kind == "board"]
         if boards:
-            sets = {n: sorted(t.name for t in ok[n]) for n in boards}
-            if len({tuple(v) for v in sets.values()}) > 1:
-                log.warning("the tool sets of the boards differ: %s; the list is the first answering board's", sets)
-            d.board_tools = {t.name for t in ok[boards[0]]}
-            for t in ok[boards[0]]:
+            sets = {n: frozenset(t.name for t in ok[n]) for n in boards}
+            if len(set(sets.values())) > 1:
+                log.warning("the tool sets of the boards differ: %s; the list holds every tool any of them has", {n: sorted(v) for n, v in sets.items()})
+            d.board_tools.update(sets)
+            tools: dict[str, Any] = {}
+            for n in boards:
+                for t in ok[n]:
+                    tools.setdefault(t.name, t)
+            for t in tools.values():
                 pt = DoorTool.from_mcp_tool(self._factory(), t)
                 schema = with_board(pt.parameters)
                 if schema is None:
                     log.error("board tool %s has a `board` parameter of its own, so it is not offered: the front door routes by that name", t.name)
                     continue
                 pt._door, pt._brain = d, None
+                pt._on, pt._listed = frozenset(n for n in boards if t.name in sets[n]), frozenset(boards)
                 out[pt.name] = pt.model_copy(update={"parameters": schema})
         brains = [n for n in d.brains_of(user) if n in ok]
         if brains:
