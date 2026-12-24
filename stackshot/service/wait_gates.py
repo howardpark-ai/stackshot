@@ -34,6 +34,7 @@ from stackshot.fleet import liveness as _lv
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import canvas_field as _cf
+from stackshot.model import consent as _consent
 from stackshot.model import faults as _faults
 from stackshot.model import model as _model
 from stackshot.model import nextlines as _nl
@@ -399,6 +400,8 @@ def _anchor_wait_gate(old: dict[str, Any], meta: dict[str, Any], gid: str = "", 
                         "Set wait_anchor to a link of one of those shapes, add it to the anchors list, then set the wait")
     if _anc.gmail_query_problem(url):
         raise ToolError(f"Refused: wait_anchor {url!r} is a Gmail query the matcher cannot evaluate ({_anc.gmail_query_problem(url)}), so it can never be on the list. {_hooks().gmail_terms()}")
+    if _cfg.board_kind() != "personal" and _anc.reads_own_account(_anc.anchor_id(_anc.split_fragment(url)[0]) or ""):      # the anchors tool refuses the add here
+        raise ToolError(f"Refused: wait_anchor {url} reads a person's own account or a channel directly, which a shared board never watches. {_consent.SHARED_WAY_THROUGH}")
     if creating:
         fix = (f"add it project-wide first: anchors(project=\"{project}\", add=[\"{url}\"]); or create the item without the wait, "
                f"then anchors(project=\"{project}\", add=[\"{url}\"], items=[<its id>]), then set the wait")

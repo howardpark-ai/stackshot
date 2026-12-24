@@ -136,6 +136,14 @@ Covered:
             check(f"tool: {u} is refused on a board of kind {kind!r}, for the owner too, naming the rule and the key",
                   out.startswith("REFUSED") and "shared board: never" in out and 'kind = "personal"' in out and "[board]" in out and u not in stored(), out)
     check("tool: nothing was stored by the refusals", stored() == [], stored())
+    out = add(OWNER, "gmail:q:from:pat")
+    check("tool: the shared-board refusal ends with the way through: park with a date, or ask the member", all(w in out for w in ("Do not anchor here", "`until`", "`wait_reason`", 'wait_kind="time"', "wait_basis")) and out.endswith("as the item's decision"), out)
+    from stackshot.service import wait_gates as _wt_waits
+    try:
+        _wt_waits._anchor_wait_gate({}, {"wait_kind": "anchor", "wait_anchor": "gmail:q:from:pat", "project": "projects/alpha"}, creating=True); out = ""
+    except Exception as e:  # noqa: BLE001
+        out = str(e)
+    check("wait gate: on a shared board an account anchor wait is refused with the way through, not told to add the anchor", "Do not anchor here" in out and "Add the anchor first" not in out, out)
     out = add(OWNER, "https://github.com/acme/widgets/pull/12")
     check("tool: a GitHub pull request anchor is not an account read and is added on a shared board", out.startswith("OK") and "https://github.com/acme/widgets/pull/12" in stored(), out)
     set_kind("personal")

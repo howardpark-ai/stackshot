@@ -18,6 +18,10 @@ from __future__ import annotations
 
 from typing import Any
 
+# The end of a refusal of a personal-source anchor on a shared board: what to do instead of anchoring.
+SHARED_WAY_THROUGH = ('Do not anchor here: park the item with `until` and `wait_reason` (past 7 days also wait_kind="time" and wait_basis) and read the thread once at the wake, '
+                      "or ask the member for the answer as the item's decision")
+
 FIELD_MAX = 200
 STATES = ("none", "asked", "A", "B", "declined", "stopped")
 MAY_CROSS = ("none", "summary")
