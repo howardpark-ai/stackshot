@@ -49,12 +49,19 @@ def _ids() -> Any:
     return _IDS[0]
 
 
+def anchored_in(held: Iterable[str], anchor: str) -> bool:
+    """Is the pull request anchor `anchor` among `held` (the anchor ids of another board), by its own id or by its repository's notifications anchor? A releases anchor watches no pull request."""
+    own = str(anchor or "").lower()
+    repo_wide = own.partition("#")[0].partition("@")[0] + "@notifications"
+    return any(str(a).lower() in (own, repo_wide) for a in held)
+
+
 def refs(body: Any, foreign: bool = False) -> list[str]:
     """The item ids a pull request's body names as plain words, in the order written, each once (at most MAX_REFS), as written and lower-case: board#N, a temporary id, a legacy gNN id, an item
     page link (/items/<n> as board#<n>). Read as a session's message is (model/ids.py): code fences, inline code and quoted text are blanked first, an id with something glued on is no id, and the merge
     queue's "group g7" forms are no item. The server resolves each with its own `_norm_id` and keeps those that name an open item.
-    A link to another board's page on this board's site is not this board's item. `foreign`: the pull request is anchored by other boards only, so its board#N, legacy and temporary ids are theirs
-    (the same numbers exist on several boards): only an id written with this board's own name and a link to this board count."""
+    A link to another board's page on this board's site is not this board's item. `foreign`: another board anchors the pull request (`anchored_in`), whether or not this one does too, so nothing says
+    whose its board#N, legacy and temporary ids are (the same numbers exist on several boards): only an id written with this board's own name and a link to this board count."""
     ids = _ids()
     out: list[str] = []
     if ids is None:

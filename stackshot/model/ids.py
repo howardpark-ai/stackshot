@@ -120,20 +120,26 @@ def _plain_text(text: str) -> str:
     return _QUOTED.sub(blank, _CODE_SPAN.sub(blank, _CODE_FENCE.sub(blank, str(text or ""))))
 
 
+def _link_names(base: str) -> str:
+    """The regex for the names a link to this board may carry: its name and its aliases, so a link written before a rename still reads; "" for a board with no name."""
+    name = _gh.board_name(base)
+    return "(?:" + "|".join(map(re.escape, dict.fromkeys([name, *_gh.id_names()[1:]]))) + ")" if name else ""
+
+
 def _link_starts(base: str) -> str:
     """The regex for where a link to a board page may start: the board's address `base` ([instance] board_url, the site root, or the old form with the board's name in the path) or, then, the bare origin, with this board's
-    name after it when it has one (`https://host`, `https://host/<name>`), which is where the board's links started before and after it had a name (a stored or pasted old-form link still reads). Another board's name
+    name or one of its aliases (a former name) after it when it has one (`https://host`, `https://host/<name>`), which is where the board's links started before and after it had a name (a stored or pasted old-form link still reads). Another board's name
     is not read: its link is not this board's item."""
     origin = re.match(r"[A-Za-z][A-Za-z0-9+.-]*://[^/]+", base)
-    name = _gh.board_name(base)
-    forms = [re.escape(base)] + ([re.escape(origin.group(0)) + (f"(?:/{re.escape(name)})?" if name else "")] if origin else [])
+    names = _link_names(base)
+    forms = [re.escape(base)] + ([re.escape(origin.group(0)) + (f"(?:/{names})?" if names else "")] if origin else [])
     return "(?:" + "|".join(forms) + ")"
 
 
 def item_head(base: str) -> str:
     """The regex for what stands before an item's id in a link to its page, either form: `<base>/items/` (the page, `ghsync.item_link`'s form) or the older `<base>/?item=[<this board's name>/]`."""
-    name = _gh.board_name(base)
-    return "(?:" + _link_starts(base) + r"(?:/items/|/\?item=" + (f"(?:{re.escape(name)}/)?" if name else "") + "))"
+    names = _link_names(base)
+    return "(?:" + _link_starts(base) + r"(?:/items/|/\?item=" + (f"(?:{names}/)?" if names else "") + "))"
 
 
 def _item_url(gid: str) -> str:

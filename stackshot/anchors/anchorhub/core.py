@@ -634,10 +634,10 @@ class Hub:
         for name, bb in sorted(self.board_bindings.items()): out += [(name, s) for s in sorted(bb.get(anchor, ()))]
         return out
 
-    def other_boards_only(self, anchor: str) -> bool:
-        """Is the anchor bound by other boards and not by this one? Then a bare id in its pull request's body is an item of theirs (merge_log.refs)."""
+    def another_board_anchors(self, anchor: str) -> bool:
+        """Does another board anchor this? Then a bare id in the pull request's body may be an item of theirs, and is not read (merge_log.refs)."""
         with self.lock:
-            return self.main_bindings is not None and anchor not in self.main_bindings and any(anchor in bb for bb in self.board_bindings.values())
+            return any(_merges.anchored_in(bb, anchor) for bb in self.board_bindings.values())
 
     def log_routine(self, ev: "Event", session: str, routes: list[dict], why: str, board: str = ""):
         """A routine event on the fleet's own PR (the turn rule's third build): one line per project

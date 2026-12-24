@@ -91,7 +91,7 @@ _CLIENTS = _cfg.secrets("clients.json")     # {machine: {"sha256": <hex of its t
 
 
 def _client_machine(authorization: str, request: Any = None) -> str:
-    """The machine a client token belongs to, "" when it belongs to none. The server keeps the token's SHA-256, never the token. With the request, the machine is also the caller of its line in the request log. A jobs-only token (`mint --jobs-only`) belongs to a machine only on `job` and `jobs`: on every other route, and with no request, it is nobody's."""
+    """The machine a client token belongs to, "" when it belongs to none. The server keeps the token's SHA-256, never the token. With the request, the machine is also the caller of its line in the request log. A jobs-only token (`mint --jobs-only`) belongs to a machine only on `job`, `jobs` and `decision-time`: on every other route, and with no request, it is nobody's."""
     import hashlib
     import hmac
     tok = authorization[7:].strip() if authorization[:7].lower() == "bearer " else ""
@@ -108,7 +108,7 @@ def _client_machine(authorization: str, request: Any = None) -> str:
     for name, v in d.items():       # no early exit: the same work whichever entry matches
         if isinstance(v, dict) and hmac.compare_digest(str(v.get("sha256") or ""), h):
             hit, jobs_only = str(name), bool(v.get("jobs_only"))
-    if jobs_only and (request is None or request.path_params.get("what") not in ("job", "jobs")):
+    if jobs_only and (request is None or request.path_params.get("what") not in ("job", "jobs", "decision-time")):
         return ""
     if hit and request is not None:
         _requestlog.note(request, caller=hit)
