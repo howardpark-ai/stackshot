@@ -98,7 +98,8 @@ class DoorMiddleware(Middleware):
             pass
         name, d = context.message.name, self.door
         user = d.caller()
-        if name in d.board_tools and d.boards_of(user):
+        mine = d.boards_of(user)
+        if mine and any(name in s for s in d.board_tools.values()) and not all(b in d.board_tools and name not in d.board_tools[b] for b in mine):
             # A board tool that is not in this caller's list because the caller's boards did not answer the listing (the brain's tools alone were listed):
             # the board is named, as for a call that fails on a board that is down.
             board = d.resolve(user, (context.message.arguments or {}).get("board"))
