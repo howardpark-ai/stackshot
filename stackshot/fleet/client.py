@@ -10,11 +10,13 @@ runs on every box.
                                 the token writes no job (`post job`). --jobs-only makes a token the server
                                 accepts for `post job` and `get jobs` and nothing else (a second token, under its own name, beside the machine's). A re-mint keeps neither
                                 --member nor --operations, and a jobs-only name is re-minted only with --jobs-only (`revoke`, then `mint`, to change that).
+                                Nor does --jobs-only replace an ordinary token: `revoke` it first, or pick another name. A name does not start with `-`.
   client.py revoke <machine>    forget that machine's token, and its record in the server's client state (as `forget` does)
   client.py forget <machine>    delete that machine's record from the server's client state (<state>/clients/state.json) and nothing else:
                                 a retired box's stale record, whose old puller version would keep it in the provisioning notice. <machine> is the
                                 record's key (the hostname the box registered under). Safe to repeat: no record is not an error.
-  client.py list                which machines hold a token (names and dates, nothing secret)
+  client.py list                which machines hold a token (names and dates, nothing secret), a jobs-only one marked `jobs-only`
+                                -h or --help after mint, revoke or forget prints that verb's usage and writes nothing (`revoke -- <machine>` takes a name that starts with `-`).
   client.py keys list|approve <fingerprint>|revoke <fingerprint>
                                 on the server box: the public keys callers registered for themselves (`POST /keys/enroll`, docs/client-contract.md,
                                 *A caller's own key*). list: each key's state (pending | approved), its first 16 fingerprint characters, sender,
@@ -656,11 +658,14 @@ def _clients() -> dict:
 def mint(machine: str, member: str = "", operations: bool = False, jobs_only: bool = False) -> str:
     """A fresh token for `machine` (replacing any earlier one, and its member and operations mark; a jobs-only name stays jobs-only or is refused). → the path of the file that holds it."""
     machine = machine.strip()
-    if not machine or not all(c.isalnum() or c in "-_." for c in machine): raise ValueError("machine = its fleet name (letters, digits, - _ .)")
+    if not machine or machine.startswith("-") or not all(c.isalnum() or c in "-_." for c in machine):
+        raise ValueError("machine = its fleet name (letters, digits, - _ . ; it does not start with `-`)")
     if operations and not member: raise ValueError("--operations goes with --member")
     d = _clients()
     if not jobs_only and (d.get(machine) or {}).get("jobs_only"):
         raise ValueError(f"{machine} has a jobs-only token: re-mint it with --jobs-only, or revoke it first")
+    if jobs_only and machine in d and not d[machine].get("jobs_only"):   # it would end that machine's sign-in
+        raise ValueError(f"{machine} already holds an ordinary token: revoke it first, or pick another name (as {machine}-jobs)")
     if jobs_only and machine == socket.gethostname():   # it would replace this box's own client.token
         raise ValueError("--jobs-only takes a name of its own, not this box's hostname")
     tok = secrets.token_urlsafe(32)
@@ -672,6 +677,10 @@ def mint(machine: str, member: str = "", operations: bool = False, jobs_only: bo
         _write_private(TOKEN, tok + "\n")
         _write_private(URLF, f"http://{_cfg.get('server', 'host') or '127.0.0.1'}:{_cfg.get('server', 'port') or 8020}\n")
     return path
+
+
+WRITE_USAGE = {"mint": "usage: client.py mint <machine> [--member <member> [--operations]] [--jobs-only]",
+               "revoke": "usage: client.py revoke <machine>", "forget": "usage: client.py forget <machine>"}
 
 
 def forget(machine: str) -> bool:
@@ -2683,13 +2692,17 @@ def main(argv: list[str]) -> int:
         text = sys.stdin.read() if a[1] == "-" else a[1]
         status, body = message(a[0], text, sender, release=opt["--release"], pr=opt["--pr"], fyi=fyi, question=asks, reply_to=opt["--reply-to"])
         print(body if status == 200 else f"[{status}] {body}"); return 0 if status == 200 else 1
+    dashed = cmd in ("revoke", "forget") and argv[2:3] == ["--"]     # the one way to name a token that starts with `-`
+    if dashed: argv = argv[:2] + argv[3:]
+    if cmd in WRITE_USAGE and {"-h", "--help"} & set(argv[3 if dashed else 2:]):     # after `--` the first word is the name, `-h` too
+        print(WRITE_USAGE[cmd]); return 0
     if cmd == "mint" and len(argv) > 2:
         rest, member, operations, jobs_only = argv[3:], "", False, False
         while rest:
             if rest[0] == "--operations": operations, rest = True, rest[1:]
             elif rest[0] == "--jobs-only": jobs_only, rest = True, rest[1:]
             elif rest[0] == "--member" and len(rest) > 1 and rest[1].strip(): member, rest = rest[1].strip(), rest[2:]
-            else: print("usage: client.py mint <machine> [--member <member> [--operations]] [--jobs-only]"); return 1
+            else: print(WRITE_USAGE["mint"]); return 1
         try: path = mint(argv[2], member, operations, jobs_only)
         except ValueError as e: print(e); return 1
         print(f"minted a token for {argv[2]} → {path} (0600; not shown). The server knows it at once."); return 0
@@ -2714,7 +2727,7 @@ def main(argv: list[str]) -> int:
     if cmd == "forget" and len(argv) > 2:
         print("forgotten" if forget(argv[2]) else "no record for that machine"); return 0
     if cmd == "list":
-        for name, v in sorted(_clients().items()): print(f"{name}  since {str(v.get('created', ''))[:16]}")
+        for name, v in sorted(_clients().items()): print(f"{name}  since {str(v.get('created', ''))[:16]}" + ("  jobs-only" if v.get("jobs_only") else ""))
         return 0
     if cmd == "get" and len(argv) > 2 and _CALL.get("every"):      # --board all (_select_board let only these two through)
         if argv[2] == "holds": return holds_all()

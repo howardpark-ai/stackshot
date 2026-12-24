@@ -31,7 +31,7 @@ a rerun with --force and a new port keeps the token and moves client.url; a port
 says whose it is instead of reporting that user's server as ours.
 
     tests/run-suite setup        → exit 0 / 1"""
-import json, os, re, shutil, signal, socket, stat, subprocess, sys, pathlib, tempfile, threading, time, tomllib
+import json, os, re, shlex, shutil, signal, socket, stat, subprocess, sys, pathlib, tempfile, threading, time, tomllib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch
@@ -353,6 +353,32 @@ check("client mint --rotate replaces it and says the old file is now invalid", r
       and "now invalid" in r.stderr and (SEC / "client-tokens/laptop.token").read_text() != tok1 and tok1.strip() not in r.stdout + r.stderr, r.stdout + r.stderr)
 r = ss("client", "mint", "bad/name")
 check("client mint refuses a name with a path in it", r.returncode != 0 and not (SEC / "client-tokens/bad").exists(), r.stdout + r.stderr)
+# a jobs-only name: `client mint` takes no --jobs-only, so what it says is a command that works as printed
+kept = (SEC / "clients.json").read_text()
+(SEC / "clients.json").write_text(json.dumps({**json.loads(kept), "lap-jobs": {"sha256": "0" * 64, "jobs_only": True}}))
+for extra in ((), ("--rotate",)):
+    r = ss("client", "mint", "lap-jobs", *extra)
+    said = re.findall(r"`python3 (\S+ mint lap-jobs --jobs-only)`", r.stderr)
+    check(f"client mint {' '.join(extra)} of a jobs-only name names the client program's command, and changes nothing",
+          r.returncode != 0 and len(said) == 1 and "--rotate" not in r.stderr and not (SEC / "client-tokens/lap-jobs.token").exists(), r.stdout + r.stderr)
+if said:
+    r = subprocess.run([sys.executable, *said[0].split()], capture_output=True, text=True, env=ENV, stdin=subprocess.DEVNULL)
+    check("…and that command re-mints it, still jobs-only", r.returncode == 0 and json.loads((SEC / "clients.json").read_text())["lap-jobs"].get("jobs_only") is True, r.stdout + r.stderr)
+(SEC / "clients.json").write_text(kept); (SEC / "client-tokens/lap-jobs.token").unlink(missing_ok=True)
+# a second config named inline: the printed commands carry it, so pasted with nothing set they act on that box's store
+two = T / "second box"; (two / "secrets").mkdir(parents=True)
+toml, n = re.subn(r'(?m)^secrets = .*$', lambda m: f'secrets = "{two}/secrets"', CFG.read_text()); assert n == 1
+(two / "stackshot.toml").write_text(toml)
+rec = two / "secrets/clients.json"; rec.write_text(json.dumps({"lap-jobs": {"sha256": "0" * 64, "jobs_only": True}}))
+r = ss("client", "mint", "lap-jobs", env={**ENV, "STACKSHOT_CONFIG": str(two / "stackshot.toml")})
+said = re.findall(r"`([^`]*(?:mint lap-jobs --jobs-only|client revoke lap-jobs))`", r.stderr)
+check("with STACKSHOT_CONFIG set, both printed commands start with it", len(said) == 2 and all(c.startswith("STACKSHOT_CONFIG=") for c in said), r.stderr)
+if len(said) == 2:
+    a = subprocess.run(["sh", "-c", said[0]], capture_output=True, text=True, env=ENV, stdin=subprocess.DEVNULL)
+    check("…the re-mint, pasted, writes the second store and not the default one",
+          a.returncode == 0 and (two / "secrets/client-tokens/lap-jobs.token").is_file() and (SEC / "clients.json").read_text() == kept, a.stdout + a.stderr)
+    b = subprocess.run(["sh", "-c", said[1].replace("stackshot client", shlex.quote(SS) + " client")], capture_output=True, text=True, env=ENV, stdin=subprocess.DEVNULL)
+    check("…and the revoke, pasted, removes it there", b.returncode == 0 and "lap-jobs" not in json.loads(rec.read_text()), b.stdout + b.stderr)
 
 # ---- 6. another machine: client install --url --token-file on a HOME with no config, against a fake server
 SETTINGS = {"instance": {"name": "stackshot", "title": "Remote board", "owner": "Remote", "timezone": "Asia/Dubai", "board_url": "https://board.example.com"},

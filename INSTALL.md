@@ -180,6 +180,8 @@ bin/stackshot client mint laptop          # writes ~/.config/stackshot/client-to
 
 A name that already has a token is refused, so a second `mint` cannot silently cut off the machine
 that holds it; `client mint laptop --rotate` replaces it, and the old file stops working at once.
+`bin/stackshot client list` shows who holds a token (a jobs-only one is marked), and
+`bin/stackshot client revoke laptop` removes one.
 
 On the machine (Linux with systemd; Windows per `docs/windows.md`; on macOS, untested, `client install`
 stores the token and adds the hooks but only prints how to run the puller):
