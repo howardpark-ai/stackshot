@@ -408,6 +408,10 @@ try:
     finally:
         _cfg.CFG["instance"]["timezone"] = _zone
     set_rules(ak.OBSERVE, "2026-12-10", "2026-12-10")
+    class _NoStore:
+        def get(self, *_): raise RuntimeError("the key store cannot be read")
+    with contextlib.redirect_stderr(io.StringIO()): unread = ak.verify("update", {"sender": "team-back"}, _NoStore())
+    check("a key that could not be checked is not read as no key", judged(KEYLESS, proven=unread) == ("", []), judged(KEYLESS, proven=unread))
     check("a date makes no config note", not [n for n in _notes.notes(_cfg.CFG) if "[agent_keys]" in n])
 
     # the middleware hands the check what the key proves

@@ -79,6 +79,13 @@ CHECK_FAILED = "check-failed"
 NO_KEY = "no-key"
 KEY_RULES = {NO_KEY: "no_key_log_from", SENDER_DIFFERS: "wrong_key_log_from"}      # a key rule and the `[agent_keys]` key that switches it on
 LOG_DAYS = 3      # the full days a key rule only logs, after the day its config key names
+
+
+class _Unchecked(str):
+    pass
+
+
+UNCHECKED = _Unchecked()      # `verify`'s answer for a key it could not check: an empty name, so it proves nobody, and no key rule is held to the call
 SIGNIN_EVENT, REFUSED_EVENT = _ident.AGENT_SIGNIN_EVENT, _ident.AGENT_REFUSED_EVENT
 KEY_SHAPE = re.compile(rf"{re.escape(_store.PREFIX)}[A-Za-z0-9_-]{{43}}")      # a key as `agent_key_store.issue` makes it: the prefix and token_urlsafe(32)
 HEADER = "x-stackshot-agent-key"      # the one request header that carries the key (HTTP names are case-blind)
@@ -237,7 +244,7 @@ def check(tool: str, args: Any, *, world: Callable[[], World] | None = None, sig
             from fastmcp.exceptions import ToolError          # at the call: the check of mode off needs none
             raise ToolError(refusal_text(rule, sender, board))
         _access.event(EVENT, "refused" if refused else "observed", actor=_name(sender), board=board, reason=rule, tool=tool)
-    if not signed:
+    if not signed and proven is not UNCHECKED:
         _check_key(tool, args, w, rule, proven)
 
 
@@ -278,7 +285,7 @@ def _same_agent(sender: str, agent: str) -> bool:
 
 
 def verify(tool: str, args: Any, headers: Any) -> str:
-    """The agent the request's key proves ("" for none), and one `agent_key_mismatch` line when a write's key proves nobody or another agent than its sender. Mode off returns "" without reading the key. Never raises, never blocks."""
+    """The agent the request's key proves ("" for none), and one `agent_key_mismatch` line when a write's key proves nobody or another agent than its sender. Mode off returns "" without reading the key. A fault of the check answers UNCHECKED. Never raises, never blocks."""
     try:
         if mode() == OFF:
             return ""
@@ -298,7 +305,7 @@ def verify(tool: str, args: Any, headers: Any) -> str:
         return agent
     except Exception as e:  # noqa: BLE001 — a key that cannot be checked costs nothing
         print(f"agent keys: key not checked for {tool}: {e.__class__.__name__}", file=sys.stderr, flush=True)
-        return ""
+        return UNCHECKED
 
 
 # ------------------------------------------------------------------------------------------------ sign-in by a bearer key
