@@ -236,20 +236,27 @@ _SOURCE_VERBS = ("anchor-add", "question", "item-open", "item-sync", "project") 
 _NOT_SOURCES = ("sender", "text", "options", "action", "marker", "request_id")      # fields of those that name no source, or are prose the server reads none out of
 
 
+def _holds_machine(machine: str) -> bool:
+    """Whether this write's caller is held to what is its own. A pass (the web server's key, the fleet tool's) is no member's machine token, so a clients file that cannot be read holds none."""
+    return not _caller_pass.is_pass(machine) and _scope.restricted(_scope.MACHINE + machine)
+
+
 def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]] | None:
     """(status, why) when `who` is held to what is its own (service/member_scope.py) and this write reaches past it; None when it may go on. `message` is judged where the
     tool's messages are (service/messaging.py)."""
-    if not _scope.restricted(who):
+    if not _holds_machine(machine):
         return None
     if what in _FLEET_WIDE:
         return 403, {"error": f"{what} is the whole fleet's to write"}
     sender, to, pane = (str(body.get(k) or "").strip() for k in ("sender", "to", "session"))
+    if what == "catch":      # here `sender` is who started the turn that was caught; the writer is `pane`
+        sender, pane = "", str(body.get("pane") or "").strip()
     if what != "message" and sender and not _scope.may_send_as(who, sender):
         return 403, {"error": "sender = your own name, an agent listed as yours or a session this machine reports"}
     if what in ("handover", "repoint") and to and not _scope.own(to):
         return 403, {"error": "to = a session of this board"}
-    if what == "terminal-prompt" and pane and not _scope.may_send_as(who, pane):
-        return 403, {"error": "session = a session of your own"}
+    if what in ("terminal-prompt", "catch") and pane and not _scope.may_send_as(who, pane):
+        return 403, {"error": f"{'pane' if what == 'catch' else 'session'} = a session of your own"}
     if what == "register":
         uuid = str(body.get("uuid") or body.get("sessionId") or "").strip().lower()
         if not _scope.may_report(who, uuid, str(body.get("name") or "").strip()):
@@ -271,6 +278,8 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
 def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     """One write of the client API → (status, JSON). `machine` is the token's, never the body's. The token is the caller of the whole write (member_scope.CALLER), as
     the signed-in identity is of a tool call, so the write gates judge what it names."""
+    if _caller_pass.is_pass(machine):
+        return _client_verb(machine, what, body)
     who = _scope.MACHINE + machine
     held_as = _scope.CALLER.set(who)
     try:
@@ -363,7 +372,7 @@ def _client_verb(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
             return 400, {"error": str(e)}
     if what == "message":       # a script sends a message the way a session's `message` tool does
         to, text, sender = (str(body.get(k) or "") for k in ("to", "text", "sender"))
-        if str(body.get("release") or "") == "green" and text.strip() and sender.strip() and not _scope.restricted(_scope.MACHINE + machine):   # release.sh's green result: log-only (the turn rule's second build)
+        if str(body.get("release") or "") == "green" and text.strip() and sender.strip() and not _holds_machine(machine):   # release.sh's green result: log-only (the turn rule's second build)
             try:
                 res = _relsvc._release_green(to, text, sender.strip(), machine, str(body.get("pr") or ""))
             except Exception as e:  # noqa: BLE001  — what the log-only path cannot do is delivered as before, never lost
@@ -517,7 +526,7 @@ def _client_verb(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
             return 400, {"error": "delivered and failed are lists of line ids"}
         who = _scope.MACHINE + machine
         d, f = ([str(x) for x in ids] for ids in (d, f))
-        if _scope.restricted(who):
+        if _holds_machine(machine):
             d, f = (_scope.own_lines(who, _inbox.peek(ids)) for ids in (d, f))
         acked = _inbox.peek(d)           # step 2: the lines are gone once acked; a hand-off notice among them is the delivery of its hand-off
         removed = _inbox.ack(d, f)

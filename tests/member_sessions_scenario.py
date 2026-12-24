@@ -591,6 +591,14 @@ _cfg.CFG.instance = None
 clients = (T / "secrets/clients.json").read_text()
 (T / "secrets/clients.json").write_text("{not json")
 check("a token whose record cannot be read is held", _scope.restricted("machine:plainbox"))
+# a pass is no machine token: the file says nothing of it
+PASS = "pass:0123456789abcdef"
+for damaged in ("{not json", "[1, 2]"):
+    (T / "secrets/clients.json").write_text(damaged)
+    out = post(PASS, "may-sign-in", sender="web-server", address="pat@example.com", door="web")[1]
+    check(f"a pass beside a damaged clients file ({damaged[:4]}): its sign-in question reaches the check of its key", out.get("code") == "key", out)
+    status, out = post(PASS, "handover", to=NOTES, text="please take a1 over", sender="release")
+    check(f"a pass beside a damaged clients file ({damaged[:4]}): a write under its sender is taken", status == 200, (status, out))
 (T / "secrets/clients.json").write_text(clients)
 check("a token with no member is not held", not _scope.restricted("machine:plainbox"))
 
@@ -714,6 +722,19 @@ status, out = code("sambox", "terminal-prompt", action="clear", session=PRIVATE,
 check("member's machine: nor cleared", status == 403, (status, out))
 status, out = code("plainbox", "terminal-prompt", action="clear", session=PRIVATE, sender="nightly-script")
 check("a token with no member clears a prompt as before", status == 200, (status, out))
+
+# in a catch `sender` is who started the turn, and the writer is its pane
+def caught(machine, n, pane, sender):
+    return code(machine, "catch", hook="fixture-watch", id=f"catch-{n}", t=SEEN, pane=pane, kind="notice", sender=sender)
+
+
+for n, sender in enumerate((PRIVATE, "task-notification", "Pat Example")):
+    status, out = caught("sambox", n, "sam-laptop", sender)
+    check(f"member's machine: its pane's catch of a turn {sender[:12]} started is recorded", status == 200, (status, out))
+status, out = caught("sambox", 10, PRIVATE, "sam-laptop")
+check("member's machine: no catch is recorded for another's pane", status == 403, (status, out))
+status, out = caught("plainbox", 11, PRIVATE, "sam-laptop")
+check("a token with no member records a catch for any pane, as before", status == 200, (status, out))
 
 # the fleet's own snapshots and another machine's events are not a member's to write
 for verb, body in (("agent-state", {"agents": []}), ("machines", {"machines": []})):
