@@ -1459,6 +1459,11 @@ def part_caller_keys():
             if isinstance(it, dict) and (it.get("metadata") or {}).get("caller_key"): out.append((p.parent.name + p.stem, it))
         return out
     def open_items(): return [(g, it) for g, it in items() if it.get("status") == "open"]
+    def cli_keys(*argv):
+        from stackshot.fleet import client as _c
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out): _c.main(["client", "keys", *argv])
+        return out.getvalue()
     def answer(gid, choice, ts=None):
         """The owner's answer on an item, given at `ts` (the real clock's now or later when none: a key's enrollment is stamped by the real clock)."""
         p = T / f"store/{gid[0]}/{gid[1:]}.json"; it = json.loads(p.read_text()); m = it["metadata"]
@@ -1816,9 +1821,24 @@ def part_caller_keys():
             check("…and the form's call by a pass does list the agent", r.status_code == 200, (r.status_code, r.text))
             # the approval prompt says what approving gives
             wipe(); reset_limits(); p1 = Caller(); jj = enroll(p1, sender="alpha").json(); ask = open_items()[0][1]["metadata"]["ask"]
-            check("the item's ask says the key gets the whole New session form and every label that starts with its sender and a dash, inside the board's 240 characters", "whole New session form" in ask and "register" in ask and "rename" in ask and "retire" in ask and "For you" in ask and "every `alpha-…` label" in ask and "may call as `alpha`" in ask and len(ask) <= 240, ask)
+            check("the item's ask names what any key gets and the labels, inside the board's 240 characters", all(w in ask for w in ("read items", "add, rename, move or remove agents", "For you", "colors", "`alpha-…`", "may call as `alpha`")) and "Approve as you" not in ask and len(ask) <= 240, ask)
             long_sender = "s" * 80; ask_long = CP._ask_line("0" * 16, long_sender)
-            check("a sender of 80 characters is cut in the ask to stay inside 240, and the item is still raised", len(ask_long) <= 240 and "whole New session form" in ask_long and bool(enroll(Caller(), sender=long_sender).json()["item"]), ask_long)
+            check("a sender of 80 characters is cut in the ask to stay inside 240, and the item is still raised", len(ask_long) <= 240 and "remove agents" in ask_long and bool(enroll(Caller(), sender=long_sender).json()["item"]), ask_long)
+            # everything a key can do is named to the approver: the ask in short, the description, `keys list` and `keys approve` in full
+            anyone = ("read every item and canvas page", "add, rename, move or remove agents", "For you list as seen")
+            sala = ("answer your questions as you, Approve included (even for another key)", "record any words it sends as typed by you")
+            web = "ask whether any email address may sign in"
+            for who, in_ask, in_full, absent in (
+                    ("sala", ("Approve as you", "record your words", "For you, colors"), (*anyone, *sala, "see, save and delete the saved colors"), (web,)),
+                    ("sala-web", ("Approve as you", "record your words", "who may sign in and names", "For you, colors"), (*anyone, *sala, web, "see, save and delete the saved colors"), ()),
+                    ("sala-ios", ("Approve as you", "record your words", "see colors"), (*anyone, *sala, "and see the saved colors"), (web, "delete the saved colors")),
+                    ("alpha", ("read items", "see colors"), (*anyone, "and see the saved colors"), (web, *sala))):
+                wipe(); k2 = Caller(); enroll(k2, sender=who)
+                it = open_items()[0][1]; ask_, desc_ = it["metadata"]["ask"], it["description"]
+                listed, said = cli_keys("list"), cli_keys("approve", k2.fp[:16])
+                check(f"the ask for `{who}` names what it can do, inside 240 characters", all(w in ask_ for w in in_ask) and len(ask_) <= 240, ask_)
+                for where, text in (("description", desc_), ("keys list", listed), ("keys approve", said)):
+                    check(f"the {where} for `{who}` names everything it can do, nothing it cannot, and no line is cut", all(w in text for w in in_full) and not any(w in text for w in absent) and " …" not in text and "more" not in text, text)
             # numbers in a claim
             wipe(); reset_limits(); k = Caller(); enroll(k); K.approve(k.fp[:16])
             def code_of(**kw):
