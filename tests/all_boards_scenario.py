@@ -504,6 +504,24 @@ try:
             bare = c.get(P + "?closed=0", headers=sign("ada")).json()
             check("... `/frontdoor/home-rows?closed=0` draws no row of the Closed page and keeps every count and the four home lists",
                   bare["lists"]["closed"] == [] and bare["lists"]["landed"] == [] and _rows.valid(bare) and bare["counts"] == two["counts"] and len(c.get(P, headers=sign("ada")).json()["lists"]["closed"]) == 50, bare["counts"])
+            import contextlib, gc, io
+            from stackshot.core import timing as _timing
+            from stackshot.web.ui import render as R
+            # a slow answer of the board's own route says where its time went, the collection in it included
+            limit, _timing.SLOW_MS, drawn_lists, said = _timing.SLOW_MS, 0.0, R.Board.home_lists, io.StringIO()
+            def collecting(self, *a, **k):
+                gc.collect()
+                return drawn_lists(self, *a, **k)
+            try:
+                R.Board.home_lists = collecting
+                _rows.clear()
+                with contextlib.redirect_stderr(said):
+                    got = c.get(P + "?closed=0", headers=sign("ada"))
+            finally:
+                _timing.SLOW_MS, R.Board.home_lists = limit, drawn_lists
+            line = [x for x in said.getvalue().splitlines() if x.startswith("slow page: ")]
+            check("... a slow answer of `/frontdoor/home-rows` leaves one line of names and times (load, lists, cards, gc), and no header", got.status_code == 200 and "server-timing" not in got.headers and len(line) == 1
+                  and re.fullmatch(r"slow page: page=home_rows status=200( [a-z]+=\d+ms)+", line[0]) is not None and all(f" {k}=" in line[0] for k in ("load", "lists", "cards", "gc", "cpu", "total")), said.getvalue())
             _ab.clear()
             req("/", ADA)
             check("... the home page, which shows no Closed page row, asks another board for none", CLOSEDQ["barn"][-1] == "0", CLOSEDQ["barn"][-3:])

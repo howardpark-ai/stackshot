@@ -23,6 +23,7 @@ from concurrent.futures import Future
 from typing import Any, NamedTuple
 
 from stackshot.core import board_names as _bn
+from stackshot.core import timing as _timing
 from stackshot.github import ghsync as _gh
 
 log = logging.getLogger("stackshot.home_rows")
@@ -226,17 +227,19 @@ def _lists(viewer: str, page: int, closed_rows: bool) -> dict[str, Any]:
     from stackshot.web import ui as _ui
     from stackshot.web.ui import render as R
     board = R.Board(str(_store.STORE), **({"viewer": viewer} if viewer else {}))
-    lists = board.home_lists()
+    with _timing.phase("lists", cpu=True):
+        lists = board.home_lists()
     out: dict[str, Any] = {"v": VERSION, "prefix": _ui.PREFIX, "counts": {}, "lists": {}}
-    for name in LISTS:
-        out["counts"][name] = len(lists[name])
-        out["lists"][name] = [board.home_row(r, mod, name) for r, mod in lists[name][:ROWS_MAX]]
-    out["counts"][CLOSED] = len(board.done)
-    page = min(max(page, 1), pages_of(len(board.done)))      # the page of the Last 14 days list asked for (`closed_page` in the answer says which one is drawn; a board of an older release sends none and draws the first)
-    out["closed_page"] = page
-    out["lists"][CLOSED] = [board.done_row(r, named=True) for r in board.done[(page - 1) * CLOSED_ROWS:page * CLOSED_ROWS]] if closed_rows else []
-    out["new"] = board.landed_count()      # the closes of agents not cleared yet: the "N new" of the Closed card
-    out["lists"][LANDED] = [board.landed_line(rec, r) for rec, r in board.landed_rows()[:ROWS_MAX]] if closed_rows else []      # the rows of the New section, newest first: the page that shows several boards' closed rows places them and posts each Clear to this board
+    with _timing.phase("cards", cpu=True):
+        for name in LISTS:
+            out["counts"][name] = len(lists[name])
+            out["lists"][name] = [board.home_row(r, mod, name) for r, mod in lists[name][:ROWS_MAX]]
+        out["counts"][CLOSED] = len(board.done)
+        page = min(max(page, 1), pages_of(len(board.done)))      # the page of the Last 14 days list asked for (`closed_page` in the answer says which one is drawn; a board of an older release sends none and draws the first)
+        out["closed_page"] = page
+        out["lists"][CLOSED] = [board.done_row(r, named=True) for r in board.done[(page - 1) * CLOSED_ROWS:page * CLOSED_ROWS]] if closed_rows else []
+        out["new"] = board.landed_count()      # the closes of agents not cleared yet: the "N new" of the Closed card
+        out["lists"][LANDED] = [board.landed_line(rec, r) for rec, r in board.landed_rows()[:ROWS_MAX]] if closed_rows else []      # the rows of the New section, newest first: the page that shows several boards' closed rows places them and posts each Clear to this board
     if not viewer and (have := _made.get()) is not None:
         have[:] = [board]      # drawn: nothing here touches it again
     return out

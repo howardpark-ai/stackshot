@@ -80,7 +80,7 @@ A second, shorter record answers one question: how did a person land on this pag
 
 ## Where a page's time goes
 
-A page's answer to a signed-in GET or HEAD (2xx, HTML) carries a `Server-Timing` header, readable in a browser's network panel or with `curl -D -`. A page answer or redirect that took more than 0.8 s to start also prints one line in the server's log, `slow page: page=open_page status=200 auth=3ms ... total=912ms` (`page` is the handler's name, not the address). Both otherwise hold phase names and milliseconds only, and a standby copy sends them too. A request with no sign-in that holds gets no header, the sign-out page included.
+A page's answer to a signed-in GET or HEAD (2xx, HTML) carries a `Server-Timing` header, readable in a browser's network panel or with `curl -D -`. A page answer or redirect that took more than 0.8 s to start, and a board's `home_rows` answer to the all-boards page (JSON, no header) that did, also prints one line in the server's log, `slow page: page=open_page status=200 auth=3ms ... total=912ms` (`page` is the handler's name, not the address). Both otherwise hold phase names and milliseconds only, and a standby copy sends them too. A request with no sign-in that holds gets no header, the sign-out page included.
 
 | Phase | What it times |
 |---|---|
@@ -90,12 +90,15 @@ A page's answer to a signed-in GET or HEAD (2xx, HTML) carries a `Server-Timing`
 | `home` | The board home: the kept copy, the wait behind another draw of it, or a new draw. |
 | `load` | Reading the board from the store. |
 | `draw` | Drawing the page. |
+| `lists` | Sorting a board's open items into the home lists, for the all-boards page. |
+| `cards` | Drawing that board's rows of those lists. |
+| `gc` | Garbage collection in the server process while the request ran; it stops every thread. |
 | `releases` | Asking systemd (and the release notes a release box left) which releases run. Part of `draw`. |
-| `cpu` | CPU time of the threads in `load` and `draw`. Far less than those two together means they waited. |
+| `cpu` | CPU time of the threads in `load`, `draw`, `lists` and `cards`. Far less than those together means they waited. |
 | `boards`, `rows`, `peer` | The all-boards view: reading every board, this board's own rows, and the slowest of the other boards. |
 | `post` | What is done to the drawn page before it is sent: the person's panel, menu and links, and gzip. |
 
-Phases are wall time, summed over repeats, and they nest (`load` and `draw` are inside `home` or `rows`), so they do not add up to `total`. A phase that did not run is left out. The time a request spends before the server takes it (the tunnel, the splitter's proxy, a busy event loop) is not in `total`: compare `total` with the client's time to first byte.
+Phases are wall time, summed over repeats, and they nest (`load`, `draw`, `lists` and `cards` are inside `home` or `rows`), so they do not add up to `total`. A phase that did not run is left out. The time a request spends before the server takes it (the tunnel, the splitter's proxy, a busy event loop) is not in `total`: compare `total` with the client's time to first byte.
 
 ## The summary
 
