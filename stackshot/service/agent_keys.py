@@ -274,6 +274,31 @@ def _check_key(tool: str, args: Any, world: World, rule: str, proven: str) -> No
     raise ToolError(_key_refusal_text(broken, sender, proven))
 
 
+def log_bridged(tool: str, args: Any, *, signed: str = "", proven: str = "", world: Callable[[], World] | None = None) -> None:
+    """One `agent_key_bridge` line for a write the checks above let through whose `cse_` writer they took for an agent through a session row's bridge. `args` are the caller's own, before `sign` rewrote them.
+    Nothing for a writer the checks did not take (another board, another agent than the key's): their own lines say that. Mode off does nothing. Never raises."""
+    try:
+        if mode() == OFF or not isinstance(args, dict) or not _tools.is_write(tool, args):
+            return
+        paths = _tools.writer_args(tool) if signed else ("sender",)      # only a signed-in call is held to the writer arguments beside `sender`
+        named = (_NESTED[p][0](args.get(p.partition(".")[0])) if "." in p else _words(args.get(p)) for p in paths)
+        cse = next((v for v in named if _CSE.fullmatch(v)), "")
+        names = _names_of_id(cse) if cse else []
+        if not names:
+            return
+        agent = signed or proven
+        if agent and not _same_agent(cse, agent):
+            return
+        w = (world or load_world)()
+        if not signed:
+            if decide(tool, args, w)[0]:
+                return
+            agent = agent or next((n for n in names if w.board_of(n.casefold()) is not None), names[0])
+        _access.event("agent_key_bridge", actor=_name(agent), board=_board_of_call(args, w), tool=tool, detail={"claimed": cse})
+    except Exception as e:  # noqa: BLE001
+        print(f"agent keys: bridged writer not logged for {tool}: {e.__class__.__name__}", file=sys.stderr, flush=True)
+
+
 def verified() -> str:
     """The agent the current call's key proves, or "" (no key, an unknown key, mode off, or outside a call)."""
     return VERIFIED.get()
