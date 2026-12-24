@@ -28,6 +28,9 @@ allow = [
     # Code: the default itself, `_cfg.get("instance", "owner") or "the owner"` and its comparison. `=` makes the entry match the whole string literal only,
     # so the same two words inside a sentence are still a hit.
     "=the owner",
+    # The label of a member who does not run the board and the line that travels with it (core/members.py write_label, member_line): "owner" there is the instance's owner.
+    "non-owner board-member",
+    "board member, not the owner",
     # The registry's board roles (stage 8: member_boards.role is "owner" or "member"): the owner of a board is a registry role, not an item's keeper. store.py's refusals say it.
     "members and no owner: make one of them its owner first",
     "has to be its owner",

@@ -391,6 +391,8 @@ def door(name: str, sender: str) -> str:
 
 
 def deliver(name: str, text: str, sender: str = "") -> int:
+    from stackshot.core import members
+    text = members.member_note(text)      # a line that names a board member who does not run the board says so
     if server_mode():
         return deliver_server(name, text, sender)
     back = door(name, sender)

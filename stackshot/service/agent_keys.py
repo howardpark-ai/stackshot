@@ -18,7 +18,7 @@ call is refused, with one `agent_key_refused` line.
 
 `check(tool, args)` is the one entry point; web/middleware.py `_AgentKeys` calls it for every tool call. A call with no signed-in agent that carries no sender claims nothing, so it is never judged, and a read is never judged.
 A fault of the check (a roster that cannot be built) writes one stderr line and lets the call through, in every mode. Arguments and texts are never logged: the line holds the tool name, the board, the sender
-(only when it has the shape of a name) and the rule.
+(only when it has the shape of a name or of a cse_ id) and the rule.
 
 Rules (`UNKNOWN_SENDER`, `OTHER_BOARD`), for a write by a sender that is no person of the board:
     unknown-sender   the roster lists no agent of that name (or an old name of one)
@@ -27,7 +27,7 @@ Rules (`UNKNOWN_SENDER`, `OTHER_BOARD`), for a write by a sender that is no pers
 The key of a direct connection (stage three): a caller may send the agent key the launcher issued (service/agent_key_store.py) in the request header `HEADER`. In mode observe or enforce, `verify` looks the key up for each
 write, keeps the agent it proves in `VERIFIED` for the rest of that call, and writes one `agent_key_mismatch` access-log line when the key proves nobody (`key-unknown`) or proves another agent than the sender the call
 writes (`sender-differs`). It blocks nothing and changes no item or message field, in any mode; a call with no key writes nothing. The line holds the tool, the board, the verified agent as `actor` and the claimed sender
-in `detail` (each only when it has the shape of a name, else `?`), never the key. A sender written as an old name or alias of the agent is the same agent where the sessions registry can tell. Mode off reads no header and no file.
+in `detail` (each only when it has the shape of a name, the sender also of a cse_ id, else `?`), never the key. A sender written as an old name, an alias or a session id of the agent is the same agent where the sessions registry or the fleet view can tell. Mode off reads no header and no file.
 
 Sign-in by key (stage five): a client that connects with `Authorization: Bearer ssk_...` (the key of the store, 43 characters after the prefix) is signed in as the one agent the key belongs to, on the one board whose
 store holds it, and as nobody else: never the owner, never a member. `sign_in(token)` is the whole decision, for the board's own sign-in (`web/auth/oauth.py _Provider.verify_token`, before any other check, so a key is
@@ -62,6 +62,7 @@ from stackshot.anchors import anchors as _anc
 from stackshot.core import access_log as _access
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_identity as _ident
+from stackshot.core import members as _members
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.model import work as _work
 from stackshot.service import agent_key_store as _store
@@ -91,8 +92,8 @@ KEY_SHAPE = re.compile(rf"{re.escape(_store.PREFIX)}[A-Za-z0-9_-]{{43}}")      #
 HEADER = "x-stackshot-agent-key"      # the one request header that carries the key (HTTP names are case-blind)
 VERIFIED: contextvars.ContextVar[str] = contextvars.ContextVar("agent_key_verified", default="")      # the agent the call's key proves ("" when none was sent or it proves nobody); set by `_AgentKeys` for the length of one tool call
 ROSTER_TTL = 60.0          # seconds a built roster is reused: the check runs on every tool call and building one reads the record, the pages and the other boards' roles
-_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,60}")      # the shape of a session name (web/requestlog.py): the only sender text a log line keeps
-
+_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,60}")      # the shape of a session name (web/requestlog.py): a log line keeps it
+_CSE = re.compile(r"cse_[0-9A-Za-z]{20,60}")      # the shape of a cloud session id: a log line keeps it too, so a refused one can be traced
 
 def mode() -> str:
     """`[agent_keys] mode`: "off" for a missing key, a value that is no word of MODES, or a table that is no table."""
@@ -183,11 +184,16 @@ _cache: tuple[float, World] | None = None
 
 
 def _names_of_id(ref: str) -> list[str]:
-    """The names of the session the session id `ref` stands for (anchors.canonical, over the fleet registry), less one another session has now. [] for a name and for an id nothing maps (a cse_ id: no registry holds it)."""
+    """The names of the session the session id `ref` stands for (anchors.canonical, over the fleet registry), less one another session has now. A cse_ id is read through the transcripts whose reports named it as their bridge, and has names only when
+    every one that has any has the same ones. [] for a name and for an id nothing maps."""
     if not _anc.is_id(ref):
         return []
-    sid = _anc.canonical(ref)
-    return [n for n in _sr.names_of(sid) if _sr.resolve(n) == sid]
+    ids = [ref]
+    if ref.startswith("cse_"):
+        from stackshot.fleet import clients as _clients      # at the call, as load_world's imports are
+        ids = _clients.bridged(ref)
+    found = {tuple(n for n in _sr.names_of(sid) if _sr.resolve(n) == sid) for sid in map(_anc.canonical, ids)} - {()}
+    return list(found.pop()) if len(found) == 1 else []
 
 
 def load_world() -> World:
@@ -274,14 +280,18 @@ def verified() -> str:
 
 
 def _name(text: str) -> str:
+    """The sender or agent as a log line keeps it: a name case-folded, a cloud session id as written, else "?"."""
+    if _CSE.fullmatch(text):
+        return text
     t = text.casefold()
     return t if _NAME.fullmatch(t) else "?"
 
 
 def _same_agent(sender: str, agent: str) -> bool:
-    """Whether the written sender is the agent the key proves: the registry answers by permanent id (so an old name or an alias is the same agent); where it cannot tell, the names are compared case-folded."""
+    """Whether the written sender is the agent the key proves: the registry answers by permanent id (so an old name, an alias or a session id it holds is the same agent); where it cannot tell, the names are compared
+    case-folded, a session id (a cloud session's cse_ id included) by the names of its session (`_names_of_id`)."""
     r = _sr.same(sender, agent)
-    return r if r is not None else _name(sender) == _name(agent)
+    return r if r is not None else _name(agent) in {_name(n) for n in (sender, *_names_of_id(sender))}
 
 
 def verify(tool: str, args: Any, headers: Any) -> str:
@@ -406,6 +416,39 @@ def _work_of(value: Any, agent: str) -> dict[str, Any]:
 
 
 _NESTED = {"work.agent": (_work_agent, _work_of)}      # how a writer argument that is a key of a structured one is read and written; `sign` fails on a nested writer path with no entry
+
+
+def sign_member(tool: str, args: Any, label: str) -> Any:
+    """The arguments of a write by a signed-in member who does not run the board, as the tool gets them: every argument that names the writer (`tool_access.writer_args`) is that member's `label`, whatever the
+    call named. `sender` is always set, the agent of `work` is replaced where the call named one, and the other writer inputs are left out. A read is as it was."""
+    a = dict(args) if isinstance(args, dict) else {}
+    if not _tools.is_write(tool, a):
+        return args
+    for path in _tools.writer_args(tool):
+        top, _, key = path.partition(".")
+        if key:
+            read, write = _NESTED[path]
+            if read(a.get(top)):
+                a[top] = write(a[top], label)
+        elif top == "sender":
+            a[top] = label
+        else:
+            a.pop(top, None)
+    return a
+
+
+def one_line(tool: str, args: Any) -> Any:
+    """The arguments of a call with each writer's name on one line and free of control characters (`members.plain_line`); the arguments themselves when there is nothing to change."""
+    if not isinstance(args, dict) or not _tools.is_write(tool, args):
+        return args
+    changed: dict[str, Any] = {}
+    for path in _tools.writer_args(tool):
+        top, _, key = path.partition(".")
+        read, write = _NESTED[path] if key else (lambda v: v, lambda _, name: name)
+        named = read(args.get(top))
+        if isinstance(named, str) and (clean := _members.plain_line(named)) != named:
+            changed[top] = write(args[top], clean)
+    return {**args, **changed} if changed else args
 
 
 def sign(tool: str, args: Any, agent: str) -> Any:

@@ -14,7 +14,7 @@ that a card sends back as `ref`. A temporary config and fixture store, the route
 
 Covers: a picked option is recorded as the owner's answer (`via` app, no `by`) and read back through `GET /client/answer`; free text on a question; no choice and no text is 400, a key that is missing or no id 400, a field that is no text 400; an item that does not exist
 is 404; a question that changed after the card was drawn is 409 `stale` (with words too: nothing is kept) and the item file is untouched by a stale pick; a second tap after the answer gets the code the page's form gets for the same second tap;
-a caller that does not carry the pass of an approved key labeled `sala` (or `sala-...`) is 403 and nothing is written, whatever the item (a machine token, a pass of another label, an old `answer_machines` list: refused alike, an unknown item as a real one), a key revoked or a pass expired is refused at the route (401, nothing written), the same key through the verb is 403; a board of several members refuses the verb with 403; a repeated ref and eight concurrent taps record one decision; a body over the answer form's limit is 413; no token is 401;
+a caller that does not carry the pass of an approved key labeled `sala` (or `sala-...`) is 403 and nothing is written, whatever the item (a machine token, a pass of another label, an old `answer_machines` list: refused alike, an unknown item as a real one), a key revoked or a pass expired is refused at the route (401, nothing written), the same key through the verb is 403; on a board of several members the tap is the one admin's answer, on a question asked of them only (another member's is 403, and so is any tap when that admin is not the one member whose Approve counts for a key); a repeated ref and eight concurrent taps record one decision; a body over the answer form's limit is 413; no token is 401;
 every call that names a machine is one send line with `source` client, the machine, the item, the status and the code, and none holds a word of the answer; `ask_ref` is in the item read, equals the page's own question reference and changes when the ask does.
 
     tests/run-suite client_edges  → exit 0 / 1"""
@@ -251,10 +251,39 @@ every call that names a machine is one send line with `source` client, the machi
         n_exp = len(sends())
         r = c.post("/client/answer", json={"key": shown(6), "choice": "Ship it", "ref": ref_of(6)}, headers={"Authorization": "Bearer " + EXP})
         check("a pass past its life is refused (401), nothing written", r.status_code == 401 and raw(6) == snap[6] and len(sends()) == n_exp, (r.status_code, r.text))
-        _cfg.CFG["members"] = [{"name": "member-a", "emails": [ADA]}, {"name": "member-b", "emails": [BEA]}]
-        r, line = call(6, choice="Ship it", ref=ref1)
-        check("a board of several members refuses the verb, 403, nothing written", r.status_code == 403 and "several members" in r.json()["error"] and raw(6) == snap[6], (r.status_code, r.text))
-        _cfg.CFG["members"] = [{"name": "member-a", "emails": [ADA]}]
+        A, B = {"name": "member-a", "emails": [ADA]}, {"name": "member-b", "emails": [BEA]}
+        _cfg.CFG["members"] = [A, B]
+        for i in (30, 32): item(i, needs=["decision"], ask=ASK, options=OPTS)
+        for i in (31, 33): item(i, needs=["decision"], ask=ASK, options=OPTS, mover="member-b")
+        item(34, needs=["decision"], ask="Decide: member-b to " + ASK[len("Decide: "):], options=OPTS)
+        r, line = call(30, choice="Ship it", ref=ref_of(30))
+        check("several members: a tap on the admin's question is recorded as theirs", r.status_code == 200 and r.json() == {"sent": "decision"} and [(a.get("choice"), a.get("by")) for a in answers(30)] == [("Ship it", None)], (r.status_code, r.text, answers(30)))
+        for i, how in ((31, "by its mover"), (34, "by its ask")):
+            was = raw(i)
+            for fields in ({"choice": "Ship it"}, {"text": "OTTERWORD-LONG"}):
+                r, line = call(i, ref=ref_of(i), **fields)
+                check(f"…another member's question ({how}, {list(fields)[0]}) is 403, says so, nothing written",
+                      r.status_code == 403 and "another member" in r.json().get("error", "") and raw(i) == was and line.get("code") == "notyours", (r.status_code, r.text, line))
+        _cfg.CFG["members"] = [A, {**B, "admin": True}]
+        for i in (32, 33):
+            was = raw(i)
+            r, _ = call(i, choice="Ship it", ref=ref_of(i))
+            check(f"…an admin who is not the member whose Approve counts for a key is 403, nothing written (item {i})", r.status_code == 403 and "several members" in r.json()["error"] and raw(i) == was, (r.status_code, r.text))
+        _cfg.CFG["members"] = [{**A, "admin": True}, {**B, "admin": True}]
+        r, _ = call(32, choice="Ship it", ref=ref_of(32))
+        check("…two admins name no single member: 403, nothing written", r.status_code == 403 and "several members" in r.json()["error"] and not answers(32), (r.status_code, r.text))
+        was_instance = getattr(_cfg.CFG, "instance", None)
+        _cfg.CFG["members"] = [A, B]
+        _cfg.CFG.instance = {"members": [{**A, "admin": True}, {"name": "member-c", "emails": ["member-c@example.org"], "admin": True}]}
+        try:
+            r, _ = call(32, choice="Ship it", ref=ref_of(32))
+        finally:
+            _cfg.CFG.instance = was_instance
+        check("…of two instance admins the one who is a member of this board is accepted", r.status_code == 200 and r.json() == {"sent": "decision"}, (r.status_code, r.text))
+        item(35, needs=["decision"], state="your-step", step="member-b: sign the form", next="member-b: sign the form\nmember-a: file the copy", mover="member-b")
+        r, _ = call(35, text="OTTERWORD-LONG", ref=ref_of(35))
+        check("…text on a decision with no ask or options, the admin holding an open next line, is kept as their own comment", r.status_code == 200 and r.json() == {"sent": "comment"} and [(a.get("kind"), a.get("by")) for a in answers(35)] == [("comment", None)], (r.status_code, r.text, answers(35)))
+        _cfg.CFG["members"] = [A]
 
         # ---- 7b. a repeated ref, and taps that arrive together
         item(13, needs=["decision"], ask=ASK, options=OPTS); ref13 = ref_of(13)

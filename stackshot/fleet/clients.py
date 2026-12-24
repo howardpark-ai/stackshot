@@ -353,6 +353,17 @@ def placeholder(name: str, user: str = "", src: str = "") -> bool:
     return src != "user" and PLACEHOLDER_ANY.fullmatch(name) is not None
 
 
+_BRIDGE = re.compile(r"(?:session|cse)_([0-9A-Za-z]{20,60})")   # one cloud session in two spellings: the CLI's session file (what a report carries) writes `session_X`, its transcript and the session itself `cse_X`
+
+
+def bridged(cloud_id: str) -> list[str]:
+    """The transcript ids whose reports named the cloud session `cloud_id` (either spelling) as their bridge; [] for any other string."""
+    m = _BRIDGE.fullmatch(cloud_id)
+    if not m:
+        return []
+    return [u for u, s in load()["sessions"].items() if (b := _BRIDGE.fullmatch(str(s.get("bridge") or ""))) and b[1] == m[1]]
+
+
 def _upsert(st: dict[str, Any], letter: str, rec: dict[str, Any], via: str, now: float, renamed: list[tuple[str, str]] | None = None) -> dict[str, Any] | None:
     uuid = str(rec.get("uuid") or rec.get("sessionId") or "").strip().lower()
     if not UUID.match(uuid):
@@ -388,7 +399,7 @@ def _upsert(st: dict[str, Any], letter: str, rec: dict[str, Any], via: str, now:
         s["name"] = name; s["name_source"] = src
         _REJECTED.pop(uuid, None)
     s.pop("url", None); s.pop("bridged", None)                               # links come from the fleet tool's store (session_links), not the report
-    for k in ("cli", "status"):
+    for k in ("bridge", "cli", "status"):       # a bridge the report no longer has is kept: the session's cloud id stays its own
         if rec.get(k):
             s[k] = str(rec[k])
     if "stopped" in rec:                                                     # puller 7: why the pane's last turn ended in an error, "" when it did not (a hook's record has no key: left as it was)

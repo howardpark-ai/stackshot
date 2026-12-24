@@ -6,6 +6,7 @@ folder (tests/_create_env.py), the tools called through the server's own middlew
     tests/run-suite member_sources  -> exit 0 / 1"""
 from _create_env import ask_of, attempt, check, finish, item, nfiles, server
 import asyncio
+import json
 
 from fastmcp import Client
 from stackshot.anchors import anchors as _anc
@@ -69,13 +70,18 @@ files = nfiles()
 for what, kw in (("a check", {"check": "pr_merged acme/secret#3"}), ("an event wait", {"wait_event": "pr_merged acme/secret#3"}),
                  ("a step's words", {"next": f"team-back: read {PR('secret', 3)}\nOliver: answer the ask"}), ("a short reference in a step", {"next": "team-back: wait for acme/secret#3\nOliver: answer the ask"}),
                  ("a list of waits sent as JSON text", {"waits": '[{"kind": "event", "event": "pr_merged https:\\/\\/github.com\\/acme\\/secret\\/pull\\/3"}, {"kind": "time", "until": "2099-01-01"}]'}),
-                 ("a cloud session as the mover", {"mover": CSE}), ("a cloud session as the sender", {"sender": CSE})):
+                 ("a cloud session as the mover", {"mover": CSE})):
     refused(f"a member's create names no new source in {what}", new(MEMBER, **kw))
 item(5, next="team-back: read the plan\nOliver: answer the ask")
 for what, kw in (("a step proof", {"step_proof": [{"step": 1, "proof": "pr_merged acme/secret#3"}]}), ("a reworded step", {"reword": {"1": f"team-back: see {PR('secret', 3)}"}})):
     refused(f"a member's update names no new source in {what}", call(MEMBER, "update", item_id="a5", sender="team-back", **kw))
-refused("a member's close is signed by no new cloud session", call(MEMBER, "complete", item_id="a5", outcome="done", reason="the plan was read", outcome_text="The plan was read.", sender=CSE))
+refused("nor does an agent listed as the member's send as a new cloud session", new("agent:team-back", sender=CSE))
+refused("nor does its close name one as the sender", call("agent:team-back", "complete", item_id="a5", outcome="done", reason="the plan was read", outcome_text="The plan was read.", sender=CSE))
 check("nothing was filed and nothing was read", nfiles() == files + 1 and not READ, (nfiles(), files, READ))
+
+out, why = new(MEMBER, sender=CSE)      # a member's own write goes on under the member's label (agent_keys.sign_member), so the sender the call gave is dropped before this rule reads it
+stored = json.dumps(_anc.items(), default=str)
+check("a member's sender is replaced by the member's label, so a cloud session named there is not recorded", out.startswith("created ") and "non-owner board-member Pat" in stored and CSE not in stored, (out, why))
 
 out, why = new(MEMBER, description=f"- Goal: the plan is read\n- The plan is at {PAGE}\n- The thread is {THREAD}\n- Done when decided")
 check("a member's description may link a page the board only shows", out.startswith("created ") and PAGE not in urls(), (out, why))
