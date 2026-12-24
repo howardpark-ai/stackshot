@@ -374,9 +374,10 @@ decided the Done chip's words (and every other word of the rows) for the other: 
   7  writes and reads that keep landing during a draw share one queued draw: never two draws at once, and every one of them gets rows drawn after its write
   8  a draw that always raises: the waiting reads share its failure, one draw in all
   9  a stuck draw with a draw queued behind it: the queued one takes its place
+  10 a read waiting on the stuck draw, itself the one to give it up, goes to the queued draw at once and not after another HUNG_SECONDS
 
     tests/run-suite home_rows      -> exit 0 / 1"""
-    import json, os, re, sys, pathlib
+    import json, os, re, sys, pathlib, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     import _scratch, _instance
     tmp = _scratch.mkdtemp(prefix="home-rows-lang-"); T = pathlib.Path(tmp)
@@ -577,6 +578,21 @@ decided the Done chip's words (and every other word of the rows) for the other: 
     for t in ts:
         t.join(5)
     check("9 the queued draw takes a stuck draw's place", stuck.is_alive() and len(drawn) == 2 and got == [{"v": _rows.VERSION, "n": 2}] * 4, (len(drawn), got))
+    go.set(); stuck.join(10)
+
+    # 10 the read that waits on the stuck draw is the one that gives it up, with a draw queued behind it
+    fresh(); got = []
+    stuck = reader([]); began.acquire(timeout=10)
+    started = time.monotonic()
+    waiter = reader(got); waiter.join(0.1)
+    _rows.clear()
+    left, late = _rows._left, []
+    _rows._left = lambda key: left(key) + (0.5 if _th.current_thread() in late else 0)      # the queued read wakes after the waiting one, so the waiting one gives the stuck draw up
+    queued = _th.Thread(target=lambda: read("", "en"), daemon=True); late.append(queued); queued.start()
+    waiter.join(5); queued.join(5)
+    took = time.monotonic() - started
+    _rows._left = left
+    check("10 a waiting read that gives the stuck draw up takes the queued one within one HUNG_SECONDS", stuck.is_alive() and got == [{"v": _rows.VERSION, "n": 2}] and took < 1.6, (round(took, 2), len(drawn), got))
     go.set(); stuck.join(10)
     _rows.HUNG_SECONDS = wait
 
