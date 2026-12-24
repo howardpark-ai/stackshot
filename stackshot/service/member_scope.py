@@ -138,7 +138,10 @@ def _same(ref: str, name: str) -> bool:
 
 def _anothers(name: str, sid: str, p: _members.Person | None) -> bool:
     """Whether the session name `name`, reported for the id `sid`, is someone else's than the member `p`'s: another member's name, label or listed agent, a session the registry
-    holds under another id, or an agent another board's roster places. A roster that cannot be read makes every name someone else's."""
+    holds under another id, a transcript id other than `sid` itself (a waiting line is matched by it, and a session known from a heartbeat alone has nothing else to tell it by), or an
+    agent another board's roster places. A roster that cannot be read makes every name someone else's."""
+    if (low := name.strip().lower()) != sid.strip().lower() and _clients.UUID.match(low):
+        return True
     if any(q is not None and q != p for q in (_members.person_of(name), _members.agent_member(name))):
         return True
     if name.strip().casefold().startswith(_members.MEMBER_LABEL.casefold()):      # a member's own label is taken by name in may_send_as
