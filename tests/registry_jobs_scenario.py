@@ -51,7 +51,7 @@ toml = _instance.set_person(_instance.apply(_instance.base_toml()), "Ann")      
 for key, val in (("repo", T), ("store", T / "store"), ("markdown", T / "board.md"), ("brain", T / "pages"), ("state", T / "state"), ("secrets", T / "secrets"), ("project_touch", T / "touch"), ("rules", T / "RULES.md")):
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 assert not re.search(r"(?m)^\[registry_database\]", toml)
-CONFIG.write_text(toml + f'\n[registry_database]\nhost = "{SOCK}"\nport = {PORT}\npassword_file = "{PWFILE}"\ncache_seconds = 0\n', encoding="utf-8")
+CONFIG.write_text(toml + f'\n[registry_database]\nhost = "{SOCK}"\nport = {PORT}\npassword_file = "{PWFILE}"\ncache_seconds = 0\n\n[board_create]\nmembers_file = "{T / "members.json"}"\n', encoding="utf-8")
 os.environ.update(STACKSHOT_CONFIG=str(CONFIG), STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=str(T / "fleet")); os.environ.pop("STACKSHOT_URL", None)
 os.environ["HOME"] = str(T / "home")
 
@@ -240,6 +240,21 @@ try:
     status, d = post(action="put", **NEW, sign_ins=[pasted])
     check("a sign-in that is no name is refused without repeating it", status == 400 and "names" in d["error"] and pasted not in d["error"], (status, d))
     check("nothing was written by a refusal", sql("SELECT (SELECT count(*) FROM jobs), (SELECT count(*) FROM job_machines)") == [(0, 0)])
+
+    # a board's web name (core/boards.py address_of) is read as its id, and grants nothing the id does not
+    sql("INSERT INTO board_addresses (board, address) VALUES ('team', 'squad')")
+    by_id, by_name = post("cy", action="put", **{**NEW, "author": "cy"}), post("cy", action="put", **{**NEW, "author": "cy", "board": "squad"})
+    check("a caller off the board is refused by its web name as by its id", by_name == by_id and by_name[0] == 400 and "no member of the board team" in by_name[1].get("error", ""), (by_id, by_name))
+    status, d = post("ann", action="put", **{**NEW, "name": "ops-web", "class": "operations", "board": "squad"})
+    check("an operations job by the board's web name is still the admin's alone", status == 400 and "admin alone" in d.get("error", ""), (status, d))
+    check("and neither refusal wrote a thing", sql("SELECT count(*) FROM jobs") == [(0,)])
+    status, d = post("bo", action="put", **{**NEW, "author": "bo", "board": "Squad"})
+    check("a put with the board's web name records its id", status == 200 and d["job"]["board"] == "team", (status, d))
+    updated = sql("SELECT updated FROM jobs")
+    status, d = post("bo", action="put", name="nightly", board="squad")
+    check("a later put with the web name changes nothing", status == 200 and d["job"]["board"] == "team" and sql("SELECT updated FROM jobs") == updated, (status, d))
+    sql("DELETE FROM jobs")
+    sql("DELETE FROM board_addresses")
 
     status, d = post("bo", action="put", **{**NEW, "author": "bobby", "runs_as": "Team-Builder", "schedule": ["daily", "OnBootSec=5min"], "description_ko": KOREAN, "sign_ins": ["github", "mail-box", "github"],
                                             "here": {"machine": "BOX", "account": "dev"}})
