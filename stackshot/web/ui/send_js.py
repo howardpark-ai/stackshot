@@ -11,6 +11,10 @@ returns, and dropped after 5 tries. It waits for nothing and changes nothing the
 A press that sends nothing by design is also said on the form's message line (`.aerr`) and reported with its reason: a greyed Send (tapped, or Ctrl+Enter, `window.ssSend.off`), a second press within 8 s (`ssSend.say`),
 and a row whose send token could not be read (`ssSend.report`). A greyed Send takes no press of its own (ui/render_css.py lets it fall through), so the tap is read off the form by where it landed."""
 
+# `left()`, for a script that sends: true once a shell has dropped the fragment the script ran in (ui/fragment.py), so a reply that arrives then changes nothing on the page shown next.
+# A full page (opened directly, or framed) has no fragment and is never left.
+LEFT_JS = "var PG=document.querySelector('[data-ss-fragment]');function left(){return !!PG&&!PG.isConnected}"
+
 SEND_JS = r"""<script>(function(){if(!window.fetch||!window.Promise||!window.URLSearchParams||!window.Headers||!window.URL)return;
 var raw=window.fetch,RX=/\/items\/[^\/?#]+\/answer$/,STORE='ss-send-reports',LIMIT=60000,TRIES=5,FROM={},ONCE='ss-send-once',mem={},now=null;
 raw=raw.ssRaw||raw;      // a fragment's shell runs this again on each swap, the last run's listeners gone (ui/fragment.py BOOT): take its wrapper's place, since left inside it would relabel every send 'unknown'

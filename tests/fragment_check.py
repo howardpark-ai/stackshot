@@ -94,6 +94,9 @@ PATHS = {"home": "/", "item": ITEM, "project": "/projects/alpha", "brief": ITEM 
 OPEN_URLS = ["/open", "/open?state=mine", "/open?state=active", "/open?state=release", "/open?state=waiting"]
 OPEN_FULL = {}      # the Open items page as a full page, per address (the stand-in board below serves them, so a tap on a tab is a real navigation)
 FULL, FRAG = {}, {}
+# the pages of the item that asks (a2), for the sends left in flight below: its item page as a fragment, its brief page, and the brief page read back after a send
+ITEM2 = _gh.item_path("a2")
+LEFT = {}
 from stackshot.web.ui import fragment as _fragmod
 check("every page of the fragment registry (ui/fragment.py PAGES, which the route list is drawn from) is proved here, and nothing else is", set(PATHS) == {p.key for p in _fragmod.PAGES}, (sorted(PATHS), [p.key for p in _fragmod.PAGES]))
 # what moves or rewrites the page the script runs in; the fragment must hold none of it (the shell owns its own page), the page's own address is read through SSI_loc()
@@ -139,6 +142,9 @@ with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=F
         check(f"{key}: signed out without the header, the sign-in as before ({out.status_code})", out.status_code in (302, 401), out.status_code)
         check(f"{key}: that sign-in answer carries the Vary too", "x-sala-shell" in out.headers.get("vary", "").lower(), out.headers)
     c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE)
+    for name, path, hdr in (("item2", ITEM2, HDR), (ITEM2 + "/brief", ITEM2 + "/brief", {}), (ITEM2 + "/brief?sent=comment", ITEM2 + "/brief?sent=comment", {})):
+        LEFT[name] = c.get(path, headers=hdr, follow_redirects=False)
+        check(f"{path}: answers 200 ({LEFT[name].status_code})", LEFT[name].status_code == 200)
     for u in OPEN_URLS:
         OPEN_FULL[u] = c.get(u, follow_redirects=False)
         check(f"{u}: the full page answers 200 ({OPEN_FULL[u].status_code})", OPEN_FULL[u].status_code == 200)
@@ -196,17 +202,27 @@ DECOYS = ('<div id="decoys" hidden><span id="conn" class="host-pill" hidden>host
 HOST = HOST.replace('<div id="host"></div>', DECOYS + '<div id="host"></div>', 1)
 DECOY_STATE = "() => document.getElementById('decoys').outerHTML"
 POSTS = []
+SENDS, FRESH, GO, REPLY = [], [], threading.Event(), {"status": 200}
 
 
 class H1(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if self.path.endswith("/answer"):      # an answer: taken in, then held until the check lets the reply go
+            SENDS.append(self.path); GO.wait(20)
+            self.send_response(REPLY["status"]); self.send_header("Content-Type", "application/json"); self.send_header("X-Send-Logged", "1"); self.end_headers()
+            self.wfile.write(json.dumps({"sent": "comment", "to": ITEM2 + "?sent=comment"}).encode() if REPLY["status"] == 200 else b"")
+            return
         POSTS.append(self.path)
         self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers()
         self.wfile.write(json.dumps({"ok": True, "changed": 1, "text": "switched"}).encode())
 
     def do_GET(self):
         p = self.path.split("?", 1)[0]
+        if self.path in LEFT or (p == "/" and self.headers.get("X-Stackshot-Fresh")):      # the brief reads, and the page read again for a row
+            if p == "/":
+                FRESH.append(self.path)
+            self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.end_headers(); self.wfile.write((LEFT[self.path] if self.path in LEFT else FRAG["home"]).text.encode("utf-8")); return
         if p == "/render-stamp":
             HITS["stamp"] += 1
             body = json.dumps({"ts": RENDERED + (10 if MODE["v"] != "none" else 0)}).encode()
@@ -230,8 +246,8 @@ class H1(http.server.BaseHTTPRequestHandler):
         elif p == "/host":
             HITS["host"] += 1
             body, ct = HOST, "text/html; charset=utf-8"
-        elif p.startswith("/frag/") and p[6:] in {**FRAG, **KO}:
-            body, ct = {**FRAG, **KO}[p[6:]].text, "text/plain; charset=utf-8"
+        elif p.startswith("/frag/") and p[6:] in {**FRAG, **KO, **LEFT}:
+            body, ct = {**FRAG, **KO, **LEFT}[p[6:]].text, "text/plain; charset=utf-8"
         else:
             self.send_response(404); self.end_headers(); return
         self.send_response(200); self.send_header("Content-Type", ct); self.end_headers(); self.wfile.write(body.encode("utf-8"))
@@ -518,8 +534,144 @@ try:
         check(f"shell, phone touch: no script error ({errs[:2]})", not errs, errs)
         ctx.close()
         MODE["v"] = "none"
-        ctx = br.new_context(); pg = ctx.new_page(); pg.goto(ORIGIN + "/host", wait_until="load")
-        ctx.close()
+        # A send still in flight when the shell moves on: it reaches the server, and nothing of its reply reaches the page shown next. Each case is run once staying (the page behaves as before) and once leaving.
+        ROW2 = "#host li.irow:has(a.ir-link[href*='/items/a2'])"
+        def mounted(key):
+            pg.evaluate(MOUNT, key); pg.evaluate("() => window.SSI_init(document.getElementById('host'))"); pg.wait_for_timeout(200)
+        def send_from(where):
+            """Types into the item's box at `where` and presses its Send, the reply held."""
+            pg.evaluate("""(sel) => { const f = document.querySelector(sel), t = f.querySelector('input[name=token]'); t.value = t.value || 'token';
+              const n = f.querySelector('textarea'); n.value = 'words for later'; n.dispatchEvent(new Event('input', {bubbles: true}));
+              const b = Array.from(f.querySelectorAll('button[name=act]')).find(x => !x.disabled); b.click() }""", where)
+        def arrived(n):
+            for _ in range(100):
+                if len(SENDS) >= n:
+                    break
+                pg.wait_for_timeout(50)
+            return len(SENDS)
+        LEAVING = "() => { const e = new Event('beforeunload', {cancelable: true}); window.dispatchEvent(e); return e.defaultPrevented }"
+        NEXT = """(sel) => { const l = document.querySelector(sel); return l ? {same: l.__mine === 1, html: l.innerHTML, sent: l.classList.contains('sent'), lines: l.querySelectorAll('.bsentline').length} : null }"""
+        DRAFT = "() => { const d = JSON.parse(sessionStorage.getItem('ss-brief-drafts') || '{}').a2; return d ? d.t || '' : '' }"
+        NAVS = "() => window.__nav"
+        ROW4 = ROW2.replace("/items/a2", "/items/a4")
+        STORED = "(k) => (JSON.parse(sessionStorage.getItem('ss-brief-drafts') || '{}')[k] || {}).t || ''"
+        SHOWN = "(sel) => { const l = document.querySelector(sel), n = l.querySelector('.bnote'); return {note: n ? n.textContent : '', box: l.querySelector('textarea').value} }"
+        def typed(row, words):
+            pg.evaluate("([sel, w]) => { const n = document.querySelector(sel); n.value = w; n.dispatchEvent(new Event('input', {bubbles: true})) }", [row + " textarea", words])
+        def sent_and_left(via):
+            """Sends from the home page's `via` box, then shows the next page, which holds a row of the same item; the reply stays held."""
+            mounted("home")
+            if via == "sheet":
+                pg.locator(ROW2 + " a.ir-link").first.click(); pg.wait_for_selector("#brief article.bitem form.ianswer")
+                send_from("#brief article.bitem form.ianswer")
+            else:
+                send_from(ROW2 + " form.hanswer")
+            check(f"{via}: the send to be left reaches the server ({SENDS})", arrived(1) == 1, SENDS)
+            mounted("home")
+            # the next page also gets a second row with a box, another item's: a copy of this one under the key a4
+            pg.evaluate("""(sel) => { const l = document.querySelector(sel), c = l.cloneNode(true); c.id = 'task-a4';
+              c.querySelectorAll('[href], [action]').forEach(e => ['href', 'action'].forEach(x => { if (e.hasAttribute(x)) e.setAttribute(x, e.getAttribute(x).replace('a2', 'a4')) }));
+              l.after(c) }""", ROW2)
+
+        def fresh_page(store=True):
+            ctx = br.new_context(viewport={"width": 1280, "height": 800}); pg_ = ctx.new_page(); errs_ = []
+            if not store:
+                ctx.add_init_script("Storage.prototype.setItem = function () { throw new Error('no storage') }")
+            pg_.on("pageerror", lambda e: errs_.append(str(e)[:200]))
+            pg_.goto(ORIGIN + "/host", wait_until="load")
+            pg_.evaluate("() => { window.__nav = []; document.addEventListener('ssi:navigate', e => { window.__nav.push(e.detail.href); e.preventDefault() }) }")
+            SENDS.clear(); FRESH.clear(); GO.clear(); REPLY["status"] = 200
+            return ctx, pg_, errs_
+
+        for leave in (False, True):
+            how = "left" if leave else "shown"
+            # 1. the item page's own box: its reply opens the item through the shell
+            ctx, pg, errs = fresh_page()
+            mounted("item2"); send_from("#host form.ianswer")
+            check(f"item page {how}: the send reaches the server ({SENDS})", arrived(1) == 1, SENDS)
+            if leave:
+                mounted("project")
+            GO.set(); pg.wait_for_timeout(800)
+            nav = pg.evaluate(NAVS)
+            check(f"item page {how}: the reply " + ("asks the shell for nothing" if leave else "asks the shell for the item") + f" ({nav})", nav == ([] if leave else [ITEM2 + "?sent=comment"]), nav)
+            check(f"item page {how}: no script error ({errs[:2]})", not errs, errs)
+            ctx.close()
+            # 2. the brief sheet's box and the home row's own box: the reply marks the row, which is read again from the page
+            for via in ("sheet", "row"):
+                for status in (200, 500):
+                    if status == 500 and not leave:
+                        continue
+                    ctx, pg, errs = fresh_page(); REPLY["status"] = status
+                    label = f"{via} send, page {how}, reply {status}"
+                    mounted("home")
+                    if via == "sheet":
+                        pg.locator(ROW2 + " a.ir-link").first.click(); pg.wait_for_selector("#brief article.bitem form.ianswer")
+                        send_from("#brief article.bitem form.ianswer")
+                    else:
+                        send_from(ROW2 + " form.hanswer")
+                    check(f"{label}: the send reaches the server ({SENDS})", arrived(1) == 1, SENDS)
+                    if leave:
+                        check(f"{label}: while the page is shown, leaving the site asks first as before", pg.evaluate(LEAVING) is (via == "sheet"))
+                        mounted("home")      # the next page holds a row of the same item
+                        check(f"{label}: on the next page, leaving the site asks nothing", pg.evaluate(LEAVING) is False)
+                    pg.evaluate("(sel) => { document.querySelector(sel).__mine = 1 }", ROW2)
+                    before = pg.evaluate(NEXT, ROW2)
+                    GO.set(); pg.wait_for_timeout(1500)
+                    after = pg.evaluate(NEXT, ROW2)
+                    if leave:
+                        check(f"{label}: the next page's row is not marked sent nor drawn again", after["same"] and not after["sent"] and after["lines"] == 0, (before, after))
+                        check(f"{label}: the page is not read again for it ({FRESH})", not FRESH, FRESH)
+                        if status == 200:
+                            check(f"{label}: the sent words are no longer kept as a draft ({pg.evaluate(DRAFT)!r})", pg.evaluate(DRAFT) == "")
+                    else:
+                        check(f"{label}: the row says Sent ({after})", bool(after) and after["lines"] == 1, after)
+                    check(f"{label}: the shell is asked for nothing", pg.evaluate(NAVS) == [], pg.evaluate(NAVS))
+                    check(f"{label}: no script error ({errs[:2]})", not errs, errs)
+                    ctx.close()
+            # 3. a browser that keeps no draft asks before it loses one: not once the page that held it is gone
+            ctx, pg, errs = fresh_page(store=False)
+            mounted("home")
+            pg.evaluate("(sel) => { const n = document.querySelector(sel); n.value = 'unsent'; n.dispatchEvent(new Event('input', {bubbles: true})) }", ROW2 + " textarea")
+            check(f"no storage, page {how}: a draft makes leaving the site ask", pg.evaluate(LEAVING) is True)
+            if leave:
+                mounted("project")
+                check("no storage, page left: with the draft's page gone, leaving the site asks nothing", pg.evaluate(LEAVING) is False)
+            check(f"no storage, page {how}: no script error ({errs[:2]})", not errs, errs)
+            ctx.close()
+        # 4. the reply to a send of a page since left changes that item's draft alone, on what is stored now
+        for via in ("sheet", "row"):
+            # nothing written since: the sent words and their note go, so they cannot be sent again
+            ctx, pg, errs = fresh_page(); sent_and_left(via)
+            GO.set(); pg.wait_for_timeout(1500)
+            seen = pg.evaluate(SHOWN, ROW2)
+            check(f"{via} send left, recorded: the next page's row holds neither the sent words nor a note about them ({seen})", seen == {"note": "", "box": ""}, seen)
+            check(f"{via} send left, recorded: no draft of the sent words is stored", pg.evaluate(STORED, "a2") == "")
+            check(f"{via} send left, recorded: no script error ({errs[:2]})", not errs, errs)
+            ctx.close()
+            # written on the next page before the reply, in the same item's box and in another's: kept
+            ctx, pg, errs = fresh_page(); sent_and_left(via)
+            typed(ROW2, "newer words"); typed(ROW4, "other words")
+            GO.set(); pg.wait_for_timeout(1500)
+            kept = [pg.evaluate(STORED, "a2"), pg.evaluate(STORED, "a4")]
+            check(f"{via} send left, recorded: what was written since stays stored ({kept})", kept == ["newer words", "other words"], kept)
+            seen = [pg.evaluate(SHOWN, ROW2), pg.evaluate(SHOWN, ROW4)]
+            check(f"{via} send left, recorded: what was written since stays in its box ({seen})", [s["box"] for s in seen] == ["newer words", "other words"], seen)
+            check(f"{via} send left, newer words: no script error ({errs[:2]})", not errs, errs)
+            ctx.close()
+        # 5. a send that failed after its page was left still says so on the next page's row of that item, with or without storage
+        for store in (True, False):
+            label = "sheet send left, reply 500, " + ("storage" if store else "no storage")
+            ctx, pg, errs = fresh_page(store=store); REPLY["status"] = 500; sent_and_left("sheet")
+            typed(ROW4, "other words")
+            other = pg.evaluate(SHOWN, ROW4)
+            GO.set(); pg.wait_for_timeout(1500)
+            seen = pg.evaluate(SHOWN, ROW2)
+            check(f"{label}: the item's row says it may not have been recorded ({seen['note'][:80]!r})", "may" in seen["note"], seen)
+            check(f"{label}: the other item's row is as it was", pg.evaluate(SHOWN, ROW4) == other, (other, pg.evaluate(SHOWN, ROW4)))
+            if store:
+                check(f"{label}: the sent words are still there to send again", seen["box"] == "words for later" and pg.evaluate(STORED, "a2") == "words for later", seen)
+            check(f"{label}: no script error ({errs[:2]})", not errs, errs)
+            ctx.close()
         br.close()
 finally:
     srv.shutdown()
