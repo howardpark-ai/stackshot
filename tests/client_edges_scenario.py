@@ -14,7 +14,7 @@ that a card sends back as `ref`. A temporary config and fixture store, the route
 
 Covers: a picked option is recorded as the owner's answer (`via` app, no `by`) and read back through `GET /client/answer`; free text on a question; no choice and no text is 400, a key that is missing or no id 400, a field that is no text 400; an item that does not exist
 is 404; a question that changed after the card was drawn is 409 `stale` (with words too: nothing is kept) and the item file is untouched by a stale pick; a second tap after the answer gets the code the page's form gets for the same second tap;
-a caller that does not carry the pass of an approved key labeled `sala` (or `sala-...`) is 403 and nothing is written, whatever the item (a machine token, a pass of another label, an old `answer_machines` list: refused alike, an unknown item as a real one), a key revoked or a pass expired is refused at the route (401, nothing written), the same key through the verb is 403; on a board of several members the tap is the one admin's answer, on a question asked of them only (another member's is 403, and so is any tap with two admins); a repeated ref and eight concurrent taps record one decision; a body over the answer form's limit is 413; no token is 401;
+a caller that does not carry the pass of an approved key labeled `sala` (or `sala-...`) is 403 and nothing is written, whatever the item (a machine token, a pass of another label, an old `answer_machines` list: refused alike, an unknown item as a real one), a key revoked or a pass expired is refused at the route (401, nothing written), the same key through the verb is 403; on a board of several members the tap is the one admin's answer, on a question asked of them only (another member's is 403, and so is any tap when that admin is not the one member whose Approve counts for a key); a repeated ref and eight concurrent taps record one decision; a body over the answer form's limit is 413; no token is 401;
 every call that names a machine is one send line with `source` client, the machine, the item, the status and the code, and none holds a word of the answer; `ask_ref` is in the item read, equals the page's own question reference and changes when the ask does.
 
     tests/run-suite client_edges  → exit 0 / 1"""
@@ -265,13 +265,24 @@ every call that names a machine is one send line with `source` client, the machi
                 check(f"…another member's question ({how}, {list(fields)[0]}) is 403, says so, nothing written",
                       r.status_code == 403 and "another member" in r.json().get("error", "") and raw(i) == was and line.get("code") == "notyours", (r.status_code, r.text, line))
         _cfg.CFG["members"] = [A, {**B, "admin": True}]
-        r, _ = call(32, choice="Ship it", ref=ref_of(32))
-        check("…the admin need not be the first member: the first member's question is then another's", r.status_code == 403 and not answers(32), (r.status_code, r.text))
-        r, _ = call(33, choice="Hold it", ref=ref_of(33))
-        check("…and the admin's answer carries their name", r.status_code == 200 and [a.get("by") for a in answers(33)] == ["member-b"], (r.status_code, r.text, answers(33)))
+        for i in (32, 33):
+            was = raw(i)
+            r, _ = call(i, choice="Ship it", ref=ref_of(i))
+            check(f"…an admin who is not the member whose Approve counts for a key is 403, nothing written (item {i})", r.status_code == 403 and "several members" in r.json()["error"] and raw(i) == was, (r.status_code, r.text))
         _cfg.CFG["members"] = [{**A, "admin": True}, {**B, "admin": True}]
         r, _ = call(32, choice="Ship it", ref=ref_of(32))
         check("…two admins name no single member: 403, nothing written", r.status_code == 403 and "several members" in r.json()["error"] and not answers(32), (r.status_code, r.text))
+        was_instance = getattr(_cfg.CFG, "instance", None)
+        _cfg.CFG["members"] = [A, B]
+        _cfg.CFG.instance = {"members": [{**A, "admin": True}, {"name": "member-c", "emails": ["member-c@example.org"], "admin": True}]}
+        try:
+            r, _ = call(32, choice="Ship it", ref=ref_of(32))
+        finally:
+            _cfg.CFG.instance = was_instance
+        check("…of two instance admins the one who is a member of this board is accepted", r.status_code == 200 and r.json() == {"sent": "decision"}, (r.status_code, r.text))
+        item(35, needs=["decision"], state="your-step", step="member-b: sign the form", next="member-b: sign the form\nmember-a: file the copy", mover="member-b")
+        r, _ = call(35, text="OTTERWORD-LONG", ref=ref_of(35))
+        check("…text on a decision with no ask or options, the admin holding an open next line, is kept as their own comment", r.status_code == 200 and r.json() == {"sent": "comment"} and [(a.get("kind"), a.get("by")) for a in answers(35)] == [("comment", None)], (r.status_code, r.text, answers(35)))
         _cfg.CFG["members"] = [A]
 
         # ---- 7b. a repeated ref, and taps that arrive together
