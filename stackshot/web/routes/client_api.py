@@ -234,6 +234,10 @@ def _not_their_keys(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, 
 _FLEET_WIDE = ("agent-state", "machines")      # each replaces one snapshot of the whole fleet
 _SOURCE_VERBS = ("anchor-add", "question", "item-open", "item-sync", "project")      # the writes whose fields the server reads repositories and pages from
 _NOT_SOURCES = ("sender", "text", "options", "action", "marker", "request_id")      # fields of those that name no source, or are prose the server reads none out of
+_PROMPT_LABEL = "sala-stuck"      # the one label a held caller's terminal prompt is written under
+# the fixed labels the fleet tool's scripts write under, per write: no session's or member's name, taken from a held caller on that write alone
+_SCRIPT_LABELS = {"terminal-prompt": (_PROMPT_LABEL,), "question": ("sala", "sala-choice", "sala-bg-agents", "sala-web"), "question-close": ("sala-choice",),
+                  "job-gap": ("sala-unit-gaps",), "project": ("sala-web",), "project-list": ("sala-web",)}
 
 
 def _holds_machine(machine: str) -> bool:
@@ -251,7 +255,9 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
     sender, to, pane = (str(body.get(k) or "").strip() for k in ("sender", "to", "session"))
     if what == "catch":      # here `sender` is who started the turn that was caught; the writer is `pane`
         sender, pane = "", str(body.get("pane") or "").strip()
-    if what != "message" and sender and not _scope.may_send_as(who, sender):
+    if what == "terminal-prompt" and sender:     # the label is only written on the item, so whatever a held caller sends is replaced; its `session` is what is judged
+        sender = body["sender"] = _PROMPT_LABEL
+    if what != "message" and sender and sender not in _SCRIPT_LABELS.get(what, ()) and not _scope.may_send_as(who, sender):
         return 403, {"error": "sender = your own name, an agent listed as yours or a session this machine reports"}
     if what in ("handover", "repoint") and to and not _scope.own(to):
         return 403, {"error": "to = a session of this board"}

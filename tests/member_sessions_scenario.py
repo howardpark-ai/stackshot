@@ -980,5 +980,47 @@ try:
 finally:
     _cfg.CFG["members"] = members
 
+
+# a fleet script's fixed label, from a held caller's machine
+def marked(key, value):
+    return [x for f in (T / "store").glob("?/*.json") if ((x := json.loads(f.read_text())).get("metadata") or {}).get(key) == value]
+
+
+def prompt(sender):
+    """sala's two calls for a stuck pane (lib/stuck.sh): the pane's own session name, under the script's label. The last value is the item filed, as it reads once closed."""
+    before = {x["id"] for x in marked("terminal_prompt", "sam-laptop")}
+    status, out = code("sambox", "terminal-prompt", action="open", session="sam-laptop", sender=sender, question="go on?")
+    closed = code("sambox", "terminal-prompt", action="clear", session="sam-laptop", sender=sender)
+    return status, out, closed, [x for x in marked("terminal_prompt", "sam-laptop") if x["id"] not in before]
+
+
+status, out, closed, rows = prompt("sala-stuck")
+check("member's machine: sala's stuck-pane prompt is filed", status == 200 and len(rows) == 1 and "by sala-stuck (a script on sambox)" in rows[0]["description"], (status, out, rows))
+check("member's machine: and cleared under the same label", closed[0] == 200 and len(closed[1].get("cleared") or []) == 1, closed)
+led = [{k: x["metadata"].get(k) for k in ("project", "mover", "then", "needs")} for x in rows]
+for sender in (PRIVATE, "Pat Example"):
+    status, out, closed, rows = prompt(sender)
+    check(f"member's machine: a prompt labelled {sender} is filed and cleared", status == 200 and closed[0] == 200 and len(rows) == 1, (status, out, closed))
+    text = json.dumps(rows)
+    check(f"member's machine: and nothing is written as by {sender}", bool(rows) and not any(t in text for t in (f"by {sender}", f"{sender} via", f"{sender} (a script")), text)
+    check(f"member's machine: and {sender} moves neither its project nor whose move it is", [{k: x["metadata"].get(k) for k in ("project", "mover", "then", "needs")} for x in rows] == led, (led, rows))
+
+for label in ("sala", "sala-choice", "sala-bg-agents", "sala-web"):
+    status, out = code("sambox", "question", sender=label, **{**SCRIPTS["question"], "request_id": f"fixture-{label}"})
+    check(f"member's machine: a question under the label {label} is filed", status == 200, (status, out))
+status, out = code("sambox", "question-close", sender="sala-choice", request_id="fixture-sala-choice", reason="answered at the pane")
+check("member's machine: and the parked choice is retired under its label", status == 200, (status, out))
+_cfg.CFG["job_gap"] = {"repos": {"example-org/example-repo": "projects/alpha"}}
+status, out = code("sambox", "job-gap", action="open", timer="fixture.timer", code="no-lane", repo="example-org/example-repo", sender="sala-unit-gaps")
+check("member's machine: a job gap is filed under the watcher's label", status == 200, (status, out))
+status, out = code("sambox", "job-gap", action="clear", timer="fixture.timer", code="no-lane", sender="sala-unit-gaps")
+check("member's machine: and cleared under it", status == 200 and len(out.get("cleared") or []) == 1, (status, out))
+for verb, body in (("project-list", {"key": "projects/epsilon"}), ("project", {"key": "projects/epsilon", "scope": "none"})):
+    status, out = code("sambox", verb, sender="sala-web", **body)
+    check(f"member's machine: `post {verb}` under the form's label is judged by the route", status != 403, (status, out))
+before = stored()
+status, out = code("sambox", "question", sender="sala-stuck", **{**SCRIPTS["question"], "request_id": "fixture-other-route"})
+check("member's machine: a label is taken on its own route alone", status == 403 and stored() == before, (status, out))
+
 print(f"member_sessions: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
