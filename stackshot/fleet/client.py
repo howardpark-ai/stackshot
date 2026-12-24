@@ -8,7 +8,7 @@ runs on every box.
                                 also installs it as <secrets>/client.token and points <secrets>/client.url at the local port. --member
                                 records whose token it is and --operations that an admin's token is used as the admin's on jobs: without them
                                 the token writes no job (`post job`). --jobs-only makes a token the server
-                                accepts for `post job` and `get jobs` and nothing else (a second token, under its own name, beside the machine's). A re-mint keeps neither
+                                accepts for `post job`, `get jobs` and `get decision-time` and nothing else (a second token, under its own name, beside the machine's). A re-mint keeps neither
                                 --member nor --operations, and a jobs-only name is re-minted only with --jobs-only (`revoke`, then `mint`, to change that).
                                 Nor does --jobs-only replace an ordinary token: `revoke` it first, or pick another name. A name does not start with `-`.
   client.py revoke <machine>    forget that machine's token, and its record in the server's client state (as `forget` does)

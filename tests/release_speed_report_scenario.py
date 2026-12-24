@@ -103,11 +103,13 @@ NO_GH = T / "no-gh-bin"; NO_GH.mkdir()
 CLIENT_LOG = T / "client.log"; CLIENT_MODE = T / "client.mode"
 CLIENT = T / "fake-client"
 FIGURE = T / "figure.json"
+READ_ENV = T / "figure.env"           # the sign-in each read of the figure ran with: STACKSHOT_CONFIG and whether a pass came along
 CLIENT.write_text(f'''#!{sys.executable}
 import json, os, sys
 mode = open({str(CLIENT_MODE)!r}).read().split()[0] if os.path.exists({str(CLIENT_MODE)!r}) else "ok"
 if sys.argv[1:] == ["get", "decision-time"]:      # the report's read of the server's figure: not one of the item calls the log counts
     figure = {str(FIGURE)!r}
+    open({str(READ_ENV)!r}, "a").write((os.environ.get("STACKSHOT_CONFIG") or "-") + (" pass" if os.environ.get("STACKSHOT_CLIENT_PASS") else " no-pass") + "\\n")
     if os.path.exists(figure):
         print(open(figure).read()); sys.exit(0)
     print("[503] not counted yet"); sys.exit(1)
@@ -848,6 +850,14 @@ FIGURE.unlink()
 r = run(w20, "--client", str(CLIENT))
 check("a server that gives no figure is a note, and the report stands", r.returncode == 0 and r.stderr == "" and "note: decision to live was not read: [503] not counted yet" in r.stdout
       and "open -> live" in r.stdout, (r.returncode, r.stdout, r.stderr))
+# the read takes the job commands' own sign-in where the box has one: the machine's token may be no admin's
+JOBS = HOME / ".config/stackshot/jobs/stackshot.toml"
+for label, want in (("with no job sign-in the read runs as before", "- pass"), ("with a job sign-in the read runs with its config and no session pass", f"{JOBS} no-pass")):
+    READ_ENV.unlink(missing_ok=True)
+    r = run(w20, "--client", str(CLIENT), env={"STACKSHOT_CLIENT_PASS": "test-pass"})
+    check(label, r.returncode == 0 and READ_ENV.read_text() == want + "\n", (READ_ENV.read_text(), r.stderr))
+    JOBS.parent.mkdir(parents=True, exist_ok=True); JOBS.write_text("")
+JOBS.unlink()
 
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
