@@ -5,7 +5,7 @@ item keeps being re-dated and nobody sees it sit. The write is refused, and the 
 
   * expected_by and expected_reason: a doing item (stored as fixture data: no call sets a state any more) carries no expected time, so there is no clock in them to renew: the retired fields are accepted and not stored, and are no reason either.
   * wake: a later wake with nothing else changed is refused (nothing written, the refusal names the park and the event-wait forms); with a changed step or reason, or a step marked done, accepted; a wait_reason
-    is NOT a reason (it is not stored, any text would defeat the gate): refused, on _update and through the stackshot_update tool function (where the self-wait gate runs too); a first wake, an earlier one, the
+    is NOT a reason (any text would defeat the gate): refused, on _update and through the stackshot_update tool function (where the self-wait gate runs too); a first wake, an earlier one, the
     same one and a cleared one are accepted.
   * ask_by of an event wait: the same rule; its first setting (the event-wait form itself) is accepted.
   * the owner's words in the same write count as a reason only as a checked, recent Acked-by entry whose message is new on the write (unchecked, Reported-by and an already stored msg, whatever its quote, are refused).

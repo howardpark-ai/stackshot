@@ -1437,7 +1437,7 @@ def gate_clock_renewal(item_was: dict[str, Any], meta: dict[str, Any], gid: str,
     open steps are as they were. A reason changed is a new description or wait_basis text, or the owner's words in the write (a NEW said entry that
     _owner_words_on accepts: Acked-by, checked against a transcript, recent; a message (msg) the item already holds does not count again, whatever the quote, nor does a board answer already on it), or a change to what the wait stands on (wait_kind, wait_event,
     wait_anchor, after) to a shape the item has never held (metadata.clock_struct keeps the last few; a flip back is no change, and removing after or wait_event is none), which lets a clock push through only twice in a row (metadata.clock_struct_n; the third is refused, and a step, a reason, a new owner message or a hand-off resets the count); a step changed is a
-    step marked done or dropped, or a new line (the open lines differ; a line reworded in next alone reads as a new one). `reword=` is no progress: it restates a step that stays the same step, so a reword-only write does not renew a clock. A wait_reason is no reason here: it is not stored, so it cannot be compared and any text would pass.
+    step marked done or dropped, or a new line (the open lines differ; a line reworded in next alone reads as a new one). `reword=` is no progress: it restates a step that stays the same step, so a reword-only write does not renew a clock. A wait_reason is no reason here: any new text would pass the comparison.
     Setting a clock for the first time, pulling one in, leaving it as it is, clearing it and a real hand-off are not renewals: a hand-off is a write after which the item's effective holder
     (the stored mover, else the first session in needs), resolved through the registry, is another session than before AND is not the sender (a holder who sets its own clock is the same
     session by another name, or a flip back and forth). `list_end_words`: the refusal's own words for a write that ends a stored list (`waits=[]`) beside a later day; the refusal is then these, and a write with progress is let through as any other. Writes nothing."""
@@ -1498,7 +1498,7 @@ def gate_clock_renewal(item_was: dict[str, Any], meta: dict[str, Any], gid: str,
         ways = (f"Change something real in the same write: {real}. If the item now waits, say what on: park it "
                 f"(until=YYYY-MM-DD with wait_kind=\"time\" and wait_basis=<what the date is, with its date>), or, for something that happens in the fleet, use {event}.")
     raise ToolError(f"Refused: {_gh.shown(gid)} would have its clock pushed out ({'; '.join(moved)}) with its reason and its open steps exactly as they were: moving a date forward is not progress, "
-                    f"and an item that keeps being re-dated is how work sits unseen. {ways} A wait_reason does not count (it is not stored). The item model: {h.model_page}")
+                    f"and an item that keeps being re-dated is how work sits unseen. {ways} A wait_reason does not count. The item model: {h.model_page}")
 
 
 def gate_after(after: Any, gid: str = "", line: int = 0) -> list[str]:
