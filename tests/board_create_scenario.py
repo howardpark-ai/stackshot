@@ -752,7 +752,7 @@ def part_cli():
 FAKE_GBRAIN = """#!/bin/sh
 # stand-in gbrain: init writes the database address into its config, apply-migrations can fail with a long stderr, auth create prints a token
 case "$1" in
-  init) mkdir -p "$GBRAIN_HOME/.gbrain"; printf '%s|%s|%s|%s' "$PGHOST" "$PGPORT" "$PGUSER" "${PGPASSWORD:+set}" > "$GBRAIN_HOME/pg-seen"; if grep -q database_url "$GBRAIN_HOME/.gbrain/config.json" 2>/dev/null; then echo seen > "$GBRAIN_HOME/stale-seen"; fi
+  init) mkdir -p "$GBRAIN_HOME/.gbrain"; printf '%s ' "$@" > "$GBRAIN_HOME/init-args"; printf '%s|%s|%s|%s' "$PGHOST" "$PGPORT" "$PGUSER" "${PGPASSWORD:+set}" > "$GBRAIN_HOME/pg-seen"; if grep -q database_url "$GBRAIN_HOME/.gbrain/config.json" 2>/dev/null; then echo seen > "$GBRAIN_HOME/stale-seen"; fi
          if [ -n "$FAKE_GBRAIN_ROLE" ]; then echo "FATAL: role $FAKE_GBRAIN_ROLE does not exist" >&2; exit 4; fi
          printf '{"engine":"postgres","database_url":"%s","other":1}' "$GBRAIN_DATABASE_URL" > "$GBRAIN_HOME/.gbrain/config.json" ;;
   apply-migrations)
@@ -880,6 +880,8 @@ def part_minter():
         tok = bc.GbrainMinter(str(prog)).mint("lab", url, home)
         cfg = json.loads((home / ".gbrain" / "config.json").read_text())
         check("minter: a token is returned and the admin's address is gone from gbrain's config, its other keys kept", tok.startswith("gbrain_") and "database_url" not in cfg and cfg.get("other") == 1, cfg)
+        args = (home / "init-args").read_text()
+        check("minter: the new brain is made with embedding on, voyage-4 at 1024 dimensions", "--embedding-model voyage:voyage-4 --embedding-dimensions 1024 " in args and "--no-embedding" not in args, args)
         check("minter: no file under the brain's home holds the admin's password", secret not in "".join(f.read_text() for f in home.rglob("*") if f.is_file()))
         os.environ["FAKE_GBRAIN_FAIL"] = "1"
         e = raised(bc.GbrainMinter(str(prog)).mint, "lab", url, T / "minter-home2")

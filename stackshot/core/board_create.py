@@ -258,6 +258,7 @@ class PsqlServer:
 
 TOKEN = re.compile(r"gbrain_[A-Za-z0-9_-]{16,}")
 ERROR_TEXT_MAX = 6000      # the most of gbrain's error text an error message carries
+EMBEDDING_MODEL, EMBEDDING_DIMENSIONS = "voyage:voyage-4", 1024      # what a new brain embeds pages and facts with: `gbrain init` writes both into the brain's config.json and sizes the vector columns by them
 
 
 class TokenMinter(Protocol):
@@ -278,7 +279,7 @@ def _url_password(url: str) -> str:
 class GbrainMinter:
     """TokenMinter over the gbrain program. The database address goes in the environment, never in an argument; the token is read from the program's output and returned, never printed."""
 
-    STEPS = (("init", "--non-interactive", "--no-embedding"), ("apply-migrations", "--yes", "--no-autopilot-install"))
+    STEPS = (("init", "--non-interactive", "--embedding-model", EMBEDDING_MODEL, "--embedding-dimensions", str(EMBEDDING_DIMENSIONS)), ("apply-migrations", "--yes", "--no-autopilot-install"))
 
     def __init__(self, program: str = "gbrain"):
         self.program = program
@@ -650,7 +651,7 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
         lines.append(Line("brain database", f"none: the board uses the existing brain at {brain_url}; no login or database is made and the database server is not asked", SKIPPED))
         reached, address = True, ""
     else:
-        lines.append(Line("brain secret", f"{p['brain_env']}  (the brain's database address with its password, read by that unit, 0600)", has(p["brain_env"])))
+        lines.append(Line("brain secret", f"{p['brain_env']}  (the brain's database address with its password, read by that unit, 0600; its VOYAGE_API_KEY= is left empty: put the operator's Voyage key there, or nothing is found by meaning)", has(p["brain_env"])))
         if p["token"].exists():
             tok_state, tok_where = PRESENT, ""
         elif minter is None:
@@ -736,7 +737,7 @@ def _env_value(v: str) -> str:
     return '"' + v.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-VOYAGE_PLACEHOLDER = "# The embeddings key (Voyage): put the value after the = by hand, then restart the brain's unit. Never overwritten by a repeat run.\nVOYAGE_API_KEY=\n"
+VOYAGE_PLACEHOLDER = "# The operator's Voyage key, for embeddings: put the value after the = by hand, then restart the brain's unit. Until then nothing is found by meaning. Never overwritten by a repeat run.\nVOYAGE_API_KEY=\n"
 
 
 def _env_file(url: str, extra: dict[str, str]) -> str:
