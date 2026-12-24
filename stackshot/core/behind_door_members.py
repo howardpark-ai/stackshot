@@ -80,6 +80,22 @@ def people(cfg: dict[str, Any] | None = None) -> tuple[tuple[str, tuple[str, ...
     return tuple((m, rec.aliases, rec.emails) for m, rec in _read_members(s.members_file).items() if s.board in rec.boards)
 
 
+def records_for_sign_in(cfg: dict[str, Any] | None = None) -> dict[str, _files.Member] | None:
+    """This board's members for the question whether an address may sign in (service/sign_in_check.py): {member: Member}; None when this board does not read its members from a front door.
+    Raises when they cannot be read, where `people` answers nobody: a no from a list nobody read would end sign-ins that are good. The last good copy stands in as everywhere."""
+    s = _door.settings(cfg)
+    if not s.members:
+        return None
+    if not s.members_file or not _door.name_ok(s.board):
+        raise _files.FileError("[behind_frontdoor] names no usable members_file and board_name")
+    p = os.path.expanduser(s.members_file)
+    db = _files.database_members(p)
+    if db is not None and not db[3]:
+        raise _files.FileError("the registry database does not hold the entry fields, so no admin mark can be read")
+    records = _files.member_records(db[0]) if db is not None else _files.read_member_records(p)
+    return {m: rec for m, rec in records.items() if s.board in rec.boards}
+
+
 def members_file_absent(cfg: dict[str, Any] | None = None) -> bool:
     """Whether this board reads its members from a front door's file (`[behind_frontdoor]` members_file and board_name, both usable) and nothing at all is at that
     path: a machine that only reads the board's text and never held the file. A file that is there and cannot be read or is not valid, a link that leads nowhere, a

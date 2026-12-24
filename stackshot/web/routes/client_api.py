@@ -37,6 +37,7 @@ from stackshot.service import agent_state as _agent_state_svc
 from stackshot.service import background_want as _background_want
 from stackshot.service import caller_pass as _caller_pass
 from stackshot.service import said_vouch as _said_vouch
+from stackshot.service import sign_in_check as _sign_in_check
 from stackshot.service import stale_wait_close as _stale_wait_close
 from stackshot.service import canvas as _canvas_svc
 from stackshot.service import client_words as _client_words
@@ -117,7 +118,7 @@ def _client_machine(authorization: str, request: Any = None) -> str:
 
 # The calls the New session form makes with a pass (a trade of the caller's own key, service/caller_pass.py) instead of a machine token: listing, renaming and retiring an agent, and the For you list's two writes
 # and the color tool's, which have their own routes. A pass opens nothing else of /client: the machine routes stay the machine token's.
-_PASS_VERBS = ("project-agent", "project-agent-rename", "project-agent-retire", "project-agent-move", _said_vouch.VERB, _client_answer.VERB)      # the last two are sala's: its vouch for a front agent's relay (service/said_vouch.py) and its owner's answer from a tap on a card (web/client_answer.py), each of which takes a pass of sala's key and nothing else
+_PASS_VERBS = ("project-agent", "project-agent-rename", "project-agent-retire", "project-agent-move", _said_vouch.VERB, _client_answer.VERB, _sign_in_check.VERB)      # said-vouch and answer are sala's: its vouch for a front agent's relay (service/said_vouch.py) and its owner's answer from a tap on a card (web/client_answer.py), each of which takes a pass of sala's key and nothing else; the last is the fleet tool's web server's alone (service/sign_in_check.py)
 _PASS_ONLY_FORM = "a pass opens only the New session form's calls and sala's own: " + ", ".join(_PASS_VERBS)
 
 
@@ -337,6 +338,8 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
             return 400, {"error": str(e)}
     if what == "said-vouch":    # sala vouches that a front agent's quote is in a human-typed message of its own transcript (a pass of sala's key only: said_vouch.vouch refuses a machine token)
         return _said_vouch.vouch(machine, body)
+    if what == "may-sign-in":    # the web server asks whether an address may sign in (its own key's pass only)
+        return _sign_in_check.check(machine, body)
     if what == "project-agent":     # phase A: a front agent or the keeper lists a new agent of the project (client.py post project-agent)
         try:
             return _project_agent(machine, body)
@@ -498,7 +501,7 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
         return _client_answer.post(machine, body)
     if what == "canvas-import":      # one page of a canvas moved in, off unless [canvas] import is true (service/canvas.py)
         return _canvas_svc.post(machine, body)
-    return 404, {"error": _NO_SUCH_WRITE + ": message | handover | held | inbox-hold | inbox-release | project-agent | project-agent-mandate | project-agent-rename | project-agent-retire | project-agent-move | project | project-list | question | question-close | terminal-prompt | job-gap | job | catch | anchor-add | item-open | item-sync | job-failed | job-ok | cap-words | state | rebullet | bare-board-id | register | seen | poll | ack | drain | recycled | recycle-due | released | sweep-released | sweep-step-proof | page-debt | backfill-contact | repoint | event | setup-result | agent-state | machines | canvas-import | answer"}
+    return 404, {"error": _NO_SUCH_WRITE + ": message | handover | held | inbox-hold | inbox-release | project-agent | project-agent-mandate | project-agent-rename | project-agent-retire | project-agent-move | project | project-list | question | question-close | terminal-prompt | job-gap | job | catch | anchor-add | item-open | item-sync | job-failed | job-ok | cap-words | state | rebullet | bare-board-id | register | seen | poll | ack | drain | recycled | recycle-due | released | sweep-released | sweep-step-proof | page-debt | backfill-contact | repoint | event | setup-result | agent-state | machines | canvas-import | answer | may-sign-in"}
 
 
 _BODY_CUT = "the body ended before it was complete"
@@ -596,6 +599,9 @@ async def client_write(request: Request):
     if not isinstance(body, dict):
         if what == _said_vouch.VERB:
             _requestlog.note(request, route="/client/" + what, reason="body")
+        if what == _sign_in_check.VERB:
+            _requestlog.note(request, route="/client/" + what, reason="body")
+            _sign_in_check.bad_body()
         return JSONResponse({"error": "the body is a JSON object"}, status_code=400)
     nocache = {"Cache-Control": "no-store"}
     if what == "poll":
@@ -626,8 +632,8 @@ async def client_write(request: Request):
     status, out = await run_in_threadpool(_client_post, machine, what, body)      # delivery can take seconds: off the event loop
     if not (status == 404 and str(out.get("error", "")).startswith(_NO_SUCH_WRITE)):
         _requestlog.note(request, route="/client/" + what)          # a verb a branch took is a route of its own; a guess stays `/client/{other}` in the request log
-    if what == _said_vouch.VERB:
-        _requestlog.note(request, reason=out.get("code"))          # a refused vouch says which check, as a fixed word: never what was sent
+    if what in (_said_vouch.VERB, _sign_in_check.VERB):
+        _requestlog.note(request, reason=out.get("code"))          # a refused vouch or question says which check, as a fixed word: never what was sent
     return JSONResponse(out, status_code=status, headers=nocache)
 
 

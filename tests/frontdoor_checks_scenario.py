@@ -166,7 +166,8 @@ Covers:
     for label, key in (("an accented letter", "Ren" + E), ("a script outside ASCII", GREEK), ("an address", "ren" + E + "@x.test"), ("a no-break space inside", "Bo" + NBSP + "Lee"),
                        ("a tab inside", "Bo\tLee"), ("a delete character", "Bo" + chr(127) + "b")):
         r, said = read({key: {"boards": ["main"], "aliases": ["Other " + label], "emails": ["k@x.test"]}, "plain": ["main"]})
-        check(f"ascii: a key with {label} is warned about once, naming the way out", len(said) == 1 and NOT_ASCII in said[0] and repr(key) in said[0] and "use an ASCII key and put the other spelling in aliases" in said[0], said)
+        named = "the address-keyed entry 1" if "@" in key else repr(key)      # a key that is an address is named by its place: the line goes to the log
+        check(f"ascii: a key with {label} is warned about once, naming the way out", len(said) == 1 and NOT_ASCII in said[0] and named in said[0] and ("@" not in key or key not in said[0]) and "use an ASCII key and put the other spelling in aliases" in said[0], said)
         check(f"ascii: ...and the entry with {label} is read as before, never dropped", list(r) == [key, "plain"] and r[key] == M(("main",), ("Other " + label,), ("k@x.test",)), r)
     r, said = read({" a b~!@x.test ": ["main"], "O'Neil (2)": {"boards": ["main"], "aliases": [GREEK, "Ren" + E]}})
     check("ascii: every printable ASCII key is fine, and an alias or a spelling outside ASCII is no matter", said == [] and r["O'Neil (2)"].aliases == (GREEK, "Ren" + E), (r, said))

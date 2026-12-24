@@ -96,6 +96,8 @@ def _board_home_changed() -> None:
 def _board_home_drop() -> None:
     """The root home is drawn again on its next read (a write happened). A render that started before the drop is not kept. A recent failed draw still holds its back-off: a write
     does not make every request draw again."""
+    from stackshot.web import home_rows as _rows
+    _rows.clear()                               # the rows too: a read after the write takes neither the kept copy nor a draw begun before it
     with _BOARD_GEN_LOCK:
         for slot in (_BOARD_HOME, *_BOARD_HOME_OTHER.values(), *_BOARD_HOME_VIEWERS.values()):
             slot["gen"] += 1

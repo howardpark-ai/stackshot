@@ -112,6 +112,8 @@ def _ui_session(request: Request) -> dict[str, Any]:
         return {}
     email = str(d.get("email") or "")
     good = _members.person_of_email(email) and float(d.get("exp") or 0) > _ui_now() and _invites.session_holds(email, str(d.get("sub") or ""))
+    if good:
+        _timing.signed_in()
     return d if good else {}
 
 
@@ -134,6 +136,8 @@ def _ui_signed_address(request: Request) -> str:
         d = json.loads(_ui_unsign(request.cookies.get(_UI_COOKIE, "")) or "{}")
         email = str(d.get("email") or "") if isinstance(d, dict) else ""
         good = bool(email) and float(d.get("exp") or 0) > _ui_now() and _invites.session_holds(email, str(d.get("sub") or ""))
+        if good:
+            _timing.signed_in()
         return email if good else ""
     except Exception:
         return ""
