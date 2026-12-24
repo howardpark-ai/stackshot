@@ -1920,9 +1920,28 @@ def gate_contact(name: str, project: str, keep: tuple[str, ...] = ()) -> str:
     raise ToolError(_contact.refusal(v or "(empty)", project, choices, h.contact_main(project, lead=True), _anc.sole_front()))
 
 
+def _named_sessions(item: dict[str, Any] | None) -> set[str]:
+    """Every word of the item that names who is to act: mover, then, the needs and each step's opener."""
+    meta = (item or {}).get("metadata") or {}
+    nxt = meta.get("next")
+    lines = "\n".join(map(str, nxt)) if isinstance(nxt, list) else str(nxt or "")
+    words = [_model.norm_who(meta.get("mover")), _model.norm_who(meta.get("then")), *_needs_sessions(meta), *re.findall(r"(?m)^\s*(?:- )?([^\s:]+)(?: \([^)\n]*\))?:", lines)]
+    return {str(w) for w in words if w}
+
+
+def _refuse_foreign(before: dict[str, Any] | None, after: dict[str, Any]) -> None:
+    """A caller member_scope holds names no session that is not this board's own: the server tells the sessions an item names."""
+    if not _scope.restricted(_scope.CALLER.get()):
+        return
+    fallback = _telling.fallback_mover(str((after.get("metadata") or {}).get("project") or ""))
+    if any(_scope.foreign(x) for x in _named_sessions(after) - _named_sessions(before) - {fallback}):
+        raise ToolError("Refused: an item of this board names only this board's own sessions (the sessions listing shows them), members and outside parties.")
+
+
 def gate_handoff(gid: str, before: dict[str, Any] | None, after: dict[str, Any], writer: str) -> None:
     """The send-time guard (design section 3): a hand-off made by a write (needs, mover or then set to a session) is refused when that session has no live pane, with the
     project's background agent named: the message tool's rule since an earlier change. A failure of the check itself lets the write through."""
+    _refuse_foreign(before, after)      # whatever the hand-off setting
     if not _handoff.handoff_on() or after.get("status") != "open" or not writer or _ho.is_script(writer):
         return
     try:

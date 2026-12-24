@@ -1594,6 +1594,9 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
         raise Refused("message-too-long", f"Refused: message longer than {_hooks().msg_max()} characters — put the long form somewhere both sessions can read (a gbrain page, a file in the repo) and send the pointer")
     idx = _sr._sessions_index()
     scoped = _scope.restricted(auth)      # a member who is no admin of the instance: only this board's own sessions are looked up, listed or written to (member_scope.py)
+    if scoped and not _scope.may_send_as(auth, sender):
+        mine = _scope.own_name_of(auth)
+        raise Refused("not-own-sender", "Refused: you send under your own name" + (f" (sender={mine!r})" if mine else "") + " or an agent listed as yours")
     if scoped:
         idx = _scope.own_rows(idx)
     if question:

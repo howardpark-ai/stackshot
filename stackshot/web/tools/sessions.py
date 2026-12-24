@@ -92,7 +92,7 @@ def _sessions_listing(q: str = "", now: float | None = None, only: frozenset[str
     for o in [x for x in owners if _sr.is_perm_id(x)]:        # a mover stored as a permanent id is its session's transcripts and names too
         owners.update(_sr.transcripts(o)); owners.update(_sr.names_of(o))
     for sid, v in _sessions_index().items():
-        if not v.get("name") or (q and q not in v["name"].lower()) or (only is not None and v["name"] not in only):
+        if not v.get("name") or (q and q not in v["name"].lower()) or (only is not None and (v["name"] not in only or not _scope.own(sid))):
             continue
         held = sid in owners or v["name"] in owners          # the mover of an open item of this board
         if shared and not (role(v["name"], sid) or held):      # on a shared board: an agent this board's project record lists, or the mover of one of its open items

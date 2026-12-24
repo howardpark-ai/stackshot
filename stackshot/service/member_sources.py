@@ -1,13 +1,13 @@
-"""member_sources.py: what a member who is no admin may name on a shared board.
+"""member_sources.py: what a member who is no admin of the instance may name on a shared board.
 
-The server reads outside sources (repositories, pages, cloud sessions) with its own sign-ins and puts what it reads on the board. On a shared board a write by a member who is no admin, or by an agent listed as
-theirs (`[[members]] agents`), therefore names only what the board already has:
+The server reads outside sources (repositories, pages, cloud sessions) with its own sign-ins and puts what it reads on the board. On a shared board a write by a caller member_scope.restricted holds (a member who is no admin of
+the instance, or an agent listed as theirs), therefore names only what the board already has:
 
 - a GitHub repository the board's config names, or one in an anchor that no such member added (a public repository is no exception: it may turn private);
 - a Notion page or a Slack, Drive or Gmail link only as an anchor that no such member added;
 - a cloud session (cse_…) only one an item already holds.
 
-An admin, the board's other agents, a caller with sign-in off and every caller of a personal board are not asked. web/middleware.py asks `refusal` for every call that writes. The prose arguments (PROSE) are read
+An admin of the instance, the board's other agents, a caller with sign-in off and every caller of a personal board are not asked. web/middleware.py asks `refusal` for every call that writes. The prose arguments (PROSE) are read
 by no pass of the server, so a link there stays a link."""
 from __future__ import annotations
 
@@ -17,8 +17,8 @@ from typing import Any
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
-from stackshot.core import frontdoor_identity as _ident
 from stackshot.core import members as _members
+from stackshot.service import member_scope as _scope
 from stackshot.service import released as _released
 
 PROSE = ("description", "links", "draft", "draft_head", "said", "happened", "brief", "outcome_text")      # no server pass reads a source out of these
@@ -29,14 +29,10 @@ _CLOUD = re.compile(r"(?<![A-Za-z0-9])cse_\w+")
 
 
 def restricted(who: str) -> bool:
-    """Is `who` (a signed caller, or an anchor's `by`) a member who is no admin, or an agent listed as one's? An address no member has counts: a member who has since left."""
-    if who.startswith(_ident.AGENT_LABEL):
-        person = _members.agent_member(who[len(_ident.AGENT_LABEL):])
-    else:
-        person = _members.person_of_email(who) or _members.person_of(who)      # behind a front door a caller may be given by name
-        if person is None:
-            return "@" in who and " " not in who
-    return person is not None and person not in _members.admins()
+    """Is `who` (a signed caller, or an anchor's `by`) held as member_scope holds a caller? A `by` that is neither a member nor an address (a session's name, say) is nobody's; an address no member has counts: a member who has since left."""
+    if not who.startswith((_scope.AGENT, _scope.MACHINE)) and _scope.person(who) is None and ("@" not in who or " " in who):
+        return False
+    return _scope.restricted(who)
 
 
 def _strings(value: Any) -> list[str]:
@@ -98,11 +94,11 @@ def refusal(tool: str, args: Any, who: str) -> str:
     own = [str(_cfg.get("github", "issues_repo") or ""), _released._own_repo(), *_cfg.released_repos(), *(str(r) for r in _cfg.get("green_pr", "repos") or [])]
     allowed = {_repo(r) for r in own if r} | {_repo(re.split(r"[#@]", a[len("github:"):])[0]) for a in held if a.startswith("github:")}
     if new := sorted(repos - allowed):
-        return _say(f"the repository {new[0]}", "An admin of the board can anchor it first")
+        return _say(f"the repository {new[0]}", "An admin of the instance can anchor it first")
     if new := sorted(ids - set(held)):
-        return _say(new[0], "An admin of the board can anchor it first")
+        return _say(new[0], "An admin of the instance can anchor it first")
     return ""
 
 
 def _say(what: str, then: str) -> str:
-    return f"Refused: {what} is not on this board. The server reads it with its own sign-ins, so on a shared board a member who is no admin names only what the board already has. {then}; nothing was written."
+    return f"Refused: {what} is not on this board. The server reads it with its own sign-ins, so on a shared board a member who is no admin of the instance names only what the board already has. {then}; nothing was written."
