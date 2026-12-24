@@ -36,7 +36,7 @@ RELEASE_LIST = "release"   # the home page's fourth list, beside home.py's three
 def one_read():
     """What a draw asks for row by row and that no row changes (the members, the board roster, the session names) is read once for the whole of it. Every Board method that draws is wrapped in it
     (`@one_read()`); it ends with the draw, so a write by any process is seen by the next one."""
-    with _passmemo.scope(), _members.held():
+    with _passmemo.scope(), _passmemo.drawing(), _members.held():
         yield
 
 

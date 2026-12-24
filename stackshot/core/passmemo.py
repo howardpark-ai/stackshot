@@ -50,6 +50,33 @@ def round_scope() -> Iterator[dict[str, Any]]:
         _LOCAL.round = None
 
 
+@contextlib.contextmanager
+def drawing() -> Iterator[None]:
+    """Hold in this thread what `drawn` is asked for, until the block ends (the outer block when one is open). For a page draw only: it reads and writes nothing, so what it has read once it
+    does not look at again. A pass that writes opens `scope`, not this."""
+    if getattr(_LOCAL, "drawn", None) is not None:
+        yield
+        return
+    _LOCAL.drawn = {}
+    try:
+        yield
+    finally:
+        _LOCAL.drawn = None
+
+
+def drawn(key: Hashable, build: Callable[[], Any]) -> Any:
+    """Inside `drawing`, the value `build()` gave the first time it was asked for `key`, with no file looked at again; outside one, `build()`. A build that raises keeps nothing. The value is shared by the
+    draw: a caller that changes it copies it first."""
+    memo = getattr(_LOCAL, "drawn", None)
+    if memo is None:
+        return build()
+    try:
+        return memo[key]
+    except KeyError:
+        val = memo[key] = build()
+        return val
+
+
 def round_notes() -> "dict[str, Any] | None":
     """The notes of the round open in this thread, or None outside one."""
     return getattr(_LOCAL, "round", None)

@@ -224,5 +224,44 @@ rows = [r for r in list.__iter__(_board.rows) if r["status"] != "completed"][:10
 names = [_board.known_movers(r, _board.mod_of(r)) for r in rows]
 check("the fleet's session names are listed once for every row", Sessions.listed == 1 and all("late-joiner" in n for n in names), Sessions.listed)
 
+# a row asks for its item's page and project: the page registry and the project record are looked at a bounded number of times in a draw, however many rows it has
+from stackshot.model import item_project as _iproj
+
+FILES = (str(T / "store/projects.json"), str(T / "store/project-record.json"))
+
+
+def looks():
+    """(how often a draw of the home stats the page registry or the project record)."""
+    board, seen, real = ui_render.Board(str(T / "store")), [], os.stat
+
+    def spy(path, *a, **k):
+        if str(path) in FILES: seen.append(path)
+        return real(path, *a, **k)
+
+    os.stat = spy
+    try: board.html()
+    finally: os.stat = real
+    return len(seen)
+
+
+for n in range(4, 42): (T / f"store/a/{n}.json").unlink()
+looks()      # the first draw after the files changed builds what is kept between draws
+few = looks()
+for n in range(4, 41): item(n, f"goal number {n}")
+many = looks()
+check("a draw of 40 rows looks at the page registry and the project record no more often than a draw of 3", many <= few, (few, many))
+
+
+PID = f"prj_{170:08x}"
+
+
+def filed_under(page):
+    (T / "store/project-record.json").write_text(json.dumps({"projects": {PID: {"name": "Moved", "page": page, "status": "active"}}, "ids": {PID: page}}))
+    with one_read():
+        return _iproj.key_of({"project": "projects/old", "project_id": PID})
+
+
+check("the next draw reads where a project's page moved", (filed_under("projects/first"), filed_under("projects/second")) == ("projects/first", "projects/second"))
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

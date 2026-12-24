@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any
 
 from stackshot.core import config as _cfg
+from stackshot.core import passmemo as _pm
 from stackshot.projects import project_registry as pr
 
 FIELD = "project_id"
@@ -55,6 +56,10 @@ def _sig(p: Path) -> Any:
 
 def _tables() -> tuple[dict, dict]:
     """(id → page key, page key → id) from the record file's id table, parsed again only when the file changed; ({}, {}) when it cannot be read."""
+    return _pm.drawn("item_project.tables", _tables_read)
+
+
+def _tables_read() -> tuple[dict, dict]:
     p = pr.record_path(); sig = _sig(p)
     if _RECORD["sig"] != sig:
         by_id: dict = {}; by_key: dict = {}
@@ -72,6 +77,10 @@ def _tables() -> tuple[dict, dict]:
 
 def _pages() -> dict:
     """The page registry file's rows (key → row), as the publisher wrote it; {} when it cannot be read. Only the key tree and the `hub:` lines are read from it."""
+    return _pm.drawn("item_project.pages", _pages_read)
+
+
+def _pages_read() -> dict:
     p = _cfg.path("paths", "store") / "projects.json"; sig = _sig(p)
     if _REG["sig"] != sig:
         pages: dict = {}
@@ -132,7 +141,12 @@ def _owner(key: str, ents: dict) -> str:
 
 
 def derive(key: Any) -> str:
-    """The id of the top-level project the page key `key` names, "" when it names none. An id is its own answer when the record knows it."""
+    """The id of the top-level project the page key `key` names, "" when it names none. An id is its own answer when the record knows it. A page draw works each key out once (passmemo.drawn): it asks for
+    every row."""
+    return _pm.drawn(("item_project.derive", type(key), str(key)), lambda: _derive(key))
+
+
+def _derive(key: Any) -> str:
     try:
         k = _norm(key)
         if not k:
@@ -167,14 +181,20 @@ def _current(pid: str) -> str:
 
 def language_of(meta: Any) -> str:
     """The language the item's project is marked with (project_registry.language_of: its page's entry, else the nearest page above it that has one): "ko", "en" or "" for none."""
-    return pr.language_of(key_of(meta))
+    k = key_of(meta)
+    return _pm.drawn(("item_project.language_of", k), lambda: pr.language_of(k))
 
 
 def key_of(meta: Any) -> str:
-    """The page key the item with metadata `meta` is filed under now (see the module text). The stored value, unchanged, whenever the id adds nothing."""
+    """The page key the item with metadata `meta` is filed under now (see the module text). The stored value, unchanged, whenever the id adds nothing. A page draw works it out once per (stored key, id)."""
+    if not isinstance(meta, dict):
+        return ""
+    raw, pid = meta.get("project"), meta.get(FIELD)
+    return _pm.drawn(("item_project.key_of", type(raw), str(raw), str(pid)), lambda: _key_of(meta))
+
+
+def _key_of(meta: dict) -> str:
     try:
-        if not isinstance(meta, dict):
-            return ""
         raw = meta.get("project")
         stored = _norm(raw)
         pid = str(meta.get(FIELD) or "").strip()
@@ -195,12 +215,16 @@ def key_of(meta: Any) -> str:
             return str(raw)
         return cur                                                                           # a key that is no page and no project's follows the id (the page it names moved)
     except Exception:  # noqa: BLE001
-        return str((meta or {}).get("project") or "") if isinstance(meta, dict) else ""
+        return str(meta.get("project") or "")
 
 
 def top_of(key: Any) -> str:
     """The page key of the top-level project that the page key `key` names (a sub-page, a page with a `hub:` line, a former key, a bare slug: the project's current page). `key` as it is, unchanged,
-    when it names no project, has no page to name (a project stored by its id), or already is the project's page (a trailing slash or `.md` is left as it was written)."""
+    when it names no project, has no page to name (a project stored by its id), or already is the project's page (a trailing slash or `.md` is left as it was written). A page draw works it out once per key."""
+    return _pm.drawn(("item_project.top_of", type(key), str(key)), lambda: _top_of(key))
+
+
+def _top_of(key: Any) -> str:
     try:
         k = _norm(key)
         if not k or pr.is_id(k):
@@ -218,7 +242,7 @@ def project_of(meta: Any) -> str:
     try:
         return top_of(key_of(meta)) if isinstance(meta, dict) else ""
     except Exception:  # noqa: BLE001
-        return str((meta or {}).get("project") or "") if isinstance(meta, dict) else ""
+        return str(meta.get("project") or "")
 
 
 def line_of(meta: Any) -> str:
@@ -235,7 +259,7 @@ def line_of(meta: Any) -> str:
         if not top or _norm(top) == _norm(page): return stored if _norm(stored) == _norm(page) else page
         return f"{top} (filed on {page})" if _norm(page) in _pages() else top
     except Exception:  # noqa: BLE001
-        return str((meta or {}).get("project") or "") if isinstance(meta, dict) else ""
+        return str(meta.get("project") or "")
 
 
 def id_of(meta: Any) -> str:

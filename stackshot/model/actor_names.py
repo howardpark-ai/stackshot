@@ -28,7 +28,11 @@ def is_agent(name: Any) -> bool:
 
 
 def _fleet_names() -> set[str]:
-    """The names of the sessions the fleet view holds (a board with no registry still knows its panes by these)."""
+    """The names of the sessions the fleet view holds (a board with no registry still knows its panes by these). A page draw asks for every row and reads them once (passmemo.drawn)."""
+    return _passmemo.drawn("actor_names.fleet_names", _fleet_names_read)
+
+
+def _fleet_names_read() -> set[str]:
     try:
         view = _fleet.view()                  # built again only when a sessions file was written
         return _passmemo.once("actor_names.fleet", lambda: {" ".join(n.split()) for n in view.names.values()} - {""}, stamp=lambda: view)
