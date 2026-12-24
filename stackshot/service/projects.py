@@ -339,7 +339,7 @@ def _agent_name(params: dict[str, str]) -> tuple[int, str, str]:
     answered. 400 a bad `key` or a bad `names` (none, or more than project_verbs.NAME_LIMIT), 404 an unknown project, 400 an ambiguous one, 503 the project record cannot be read. A hub page, a hidden
     project and a retired one are answered 200, with that code for every name. A key this board holds only as an ARCHIVED record, while exactly one other board of this machine holds a live record of it,
     is answered from that live record (that board's own checks, run as that board: `board` names it); both boards live, or none, answer as before. `board` in the query names the board the caller means:
-    it is answered from this board's record whatever other boards hold (the command line sends it for --board)."""
+    it is answered from this board's record whatever other boards hold (the command line sends it for --board). A caller held to this board's own rows (service/member_scope.py) is always answered from it."""
     parsed, bad = _verbs.name_params(params)
     if bad: return bad
     project, names = parsed
@@ -349,7 +349,7 @@ def _agent_name(params: dict[str, str]) -> tuple[int, str, str]:
     except ValueError as e:         # the id file is damaged and a page has no id in the registry: nothing is minted, the reader tries again
         return 503, "text/plain", f"the project record cannot be read right now: {e}"
     if refusal: return refusal[0], "text/plain", refusal[1]["error"]
-    if rec["retired"] and rec["key"] and not str(params.get("board") or "").strip():
+    if rec["retired"] and rec["key"] and not str(params.get("board") or "").strip() and not _scope.restricted(_scope.CALLER.get()):
         live = _agent_name_elsewhere(rec["key"], names)
         if live: return 200, "application/json", live
     out = _verbs.name_verdicts(names, rec, reg.get(rec["key"]) or {}, reg, _pr.entries(), _prj._pending_all(), lambda pid: _prj.id_to_key(pid, reg))

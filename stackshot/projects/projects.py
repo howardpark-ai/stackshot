@@ -1239,17 +1239,17 @@ def _all_across(held: dict, view: dict) -> list:
     return [paged[k] for k in sorted(paged)] + [r for r in rows if not r["key"]]
 
 
-def read_fields(x: str | None) -> tuple[int, object]:
+def read_fields(x: str | None, own_only: bool = False) -> tuple[int, object]:
     """`fields(x)`, or `all_fields()` for None, each project from the board that holds it (this box's store, else what the other boards publish) → (0, the answer), (1, why) no such
     project, (2, why) the registry or the project record cannot be read, or another board's projects cannot and the answer would be a list, "no such project" or a retired entry.
-    The command and the server's `project-fields` read both answer through it."""
+    The command and the server's `project-fields` read both answer through it. `own_only`: from this board's records alone, for a caller held to them."""
     if not registry_raw():
         return 2, "no page registry here (<store>/projects.json is missing or empty): run it on the server box"
     bad = _pr.record_error()
     if bad:        # the readers fall back to the pages' lines on a damaged record; a script reading the record must be told, the lines may be no longer written
         return 2, f"the project record cannot be read: {bad}"
     try:
-        held, view, unread = _held_elsewhere()
+        held, view, unread = ({}, registry_raw(), []) if own_only else _held_elsewhere()
         out = _all_across(held, view) if x is None else _one_across(x, held, view)
     except ValueError as e:
         return 2, f"the project record cannot be read: {e}"

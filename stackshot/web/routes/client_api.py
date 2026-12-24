@@ -58,6 +58,7 @@ from stackshot.service import job_alert as _job_alert
 from stackshot.service import job_gap as _job_gap
 from stackshot.service import jobs as _jobs_svc
 from stackshot.service import machines_list as _machines_svc
+from stackshot.service import member_scope as _scope
 from stackshot.service import messaging as _messaging
 from stackshot.service.client_reads import NO_SUCH_READ as _NO_SUCH_READ
 from stackshot.service import migrations as _migrations
@@ -724,7 +725,11 @@ async def client_api(request: Request):
     if not machine:
         return PlainTextResponse("unauthorized: a machine token is required (Authorization: Bearer …)", status_code=401)
     what = str(request.path_params.get("what", ""))
-    resp = await _client_api_read(request, machine, what)
+    caller = _scope.CALLER.set(_scope.MACHINE + machine)      # who service/member_scope.py asks about, for the reads further down
+    try:
+        resp = await _client_api_read(request, machine, what)
+    finally:
+        _scope.CALLER.reset(caller)
     if not (resp.status_code == 404 and bytes(resp.body).startswith(_NO_SUCH_READ.encode())):
         _requestlog.note(request, route="/client/" + what)          # a verb a branch took is a route of its own; a guess stays `/client/{other}` in the request log
     return resp
@@ -756,6 +761,8 @@ async def _client_api_read(request: Request, machine: str, what: str):
     if what == "puller-lag":       # the fleet tool's watchdog: "<hostname> <reported> <current>" per box whose puller is behind
         from starlette.concurrency import run_in_threadpool
         rows = await run_in_threadpool(_clients.puller_lag)
+        if _scope.restricted(_scope.CALLER.get()):      # the other boxes are not known to be this board's
+            rows = [r for r in rows if r[0] == machine]
         return PlainTextResponse("".join(f"{h} {r} {c}\n" for h, r, c in rows), headers={"Cache-Control": "no-store"})
     if what == "background-wanted":   # the fleet tool's timer: "<project key> <name prefix> <front agent>" per project that could use a background agent; nothing with [background_agent] enabled off
         from starlette.concurrency import run_in_threadpool
