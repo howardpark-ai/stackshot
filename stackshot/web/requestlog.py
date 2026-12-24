@@ -32,7 +32,7 @@ from urllib.parse import parse_qsl, urlsplit
 from fastmcp.server.middleware import Middleware as _MW
 
 from stackshot import paths as _paths, version as _version
-from stackshot.core import config as _cfg, readonly as _ro
+from stackshot.core import config as _cfg, members as _members, readonly as _ro
 from stackshot.core import requestlog as _log
 
 KEY = "stackshot.requestlog"          # the scope key of the dict the tool layer and the routes note into
@@ -399,7 +399,8 @@ class RequestRoute(_MW):
             pass
         self._note(context, route="tool:" + (name if known else OTHER))
         out = await call_next(context)                                   # a call the tool layer refused (a made-up argument, a bad value) raises here and names no caller
-        if known and isinstance(sender, str) and _SENDER.match(sender):
+        now = getattr(msg, "arguments", None)      # a member who does not run the board is re-stamped further in: the name the call gave is not noted
+        if known and isinstance(sender, str) and _SENDER.match(sender) and not (isinstance(now, dict) and _members.from_label(now.get("sender"))):
             self._note(context, caller=sender)
         return out
 

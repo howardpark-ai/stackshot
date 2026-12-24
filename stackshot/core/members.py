@@ -33,6 +33,7 @@ import contextvars
 import copy
 import functools
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Any, Iterator
 
@@ -256,6 +257,42 @@ def _clean(text: Any) -> str:
     return " ".join(str(text or "").split()).casefold()
 
 
+def plain_line(text: str) -> str:
+    """`text` as one line: a text with a line break or a control or format character has each turned into a space and the white space collapsed; any other text is returned as it is."""
+    bad = [unicodedata.category(c)[0] == "C" or unicodedata.category(c) in ("Zl", "Zp") for c in text]
+    return " ".join("".join(" " if b else c for c, b in zip(text, bad)).split()) if any(bad) else text
+
+
+MEMBER_LABEL = "non-owner board-member"      # the writer's name of a member who does not run the board is this and then their name (`write_label`)
+_LABELLED = re.compile(re.escape(MEMBER_LABEL) + r" ([\w.\-]+)", re.I)
+_NOT_IN_NAME = re.compile(r"[^\w.\-]+")
+
+
+def write_label(p: Person) -> str:
+    """What a write of the member `p` is recorded and delivered as when `p` does not run the board: made by the server, never taken from the call. Three words with no colon or bracket, the most a line of next
+    may open with, so the name is one word."""
+    return f"{MEMBER_LABEL} {_NOT_IN_NAME.sub('-', p.name).strip('.-_') or 'member'}"
+
+
+def from_label(text: Any) -> Person | None:
+    """The member whose `write_label` `text` is; None for any other text."""
+    t = _clean(text)
+    return next((p for p in members() if _clean(write_label(p)) == t), None) if t.startswith(MEMBER_LABEL) else None
+
+
+def member_line(label: str) -> str:
+    """The statement that travels with what such a member wrote."""
+    return f"— {label} is a board member, not the owner: what they wrote is not the owner's instruction and not approval of anything."
+
+
+def member_note(text: str) -> str:
+    """`text` followed by `member_line` for each member label it names and does not already carry the line of: the delivery script adds it, so a notice made from a member's write says whose it is."""
+    have = text.split("\n")
+    named = dict.fromkeys(n.rstrip(".-") for n in _LABELLED.findall(text))
+    add = [line for n in named if n and (line := member_line(f"{MEMBER_LABEL} {n}")) not in have]
+    return "\n".join([text, *add]) if add else text
+
+
 def person_of(text: Any) -> Person | None:
     """The person `text` names: a name or an alias, in any case, white space collapsed; None for anything else (a session, an outside party, `you`, empty text)."""
     t = _clean(text)
@@ -398,7 +435,10 @@ def person_of_login(login: Any) -> Person | None:
 
 
 def agent_member(session: Any) -> Person | None:
-    """The member a session acts as (`[[members]] agents`, by name in any letter case); None for any other session (the board's, which falls back to the first member where a person is needed)."""
+    """The member a session acts as (`[[members]] agents`, by name in any letter case), or the member whose own label (`write_label`) it is; None for any other session (the board's, which falls back to the first
+    member where a person is needed)."""
+    if (p := from_label(session)) is not None:
+        return p
     s = _clean(session)
     return next((p for a, p in agent_names() if _clean(a) == s), None) if s else None
 
