@@ -36,6 +36,8 @@ toml = _instance.set_emails(_instance.apply(_instance.base_toml()), ["pat@exampl
 for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
                  ("session_links", f"{tmp}/sala"), ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai")):
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+# no publish pass during the test: a real write starts one, and it would rebuild the seeded project list from the empty scratch brain
+toml, n = re.subn(r"(?m)^debounce_seconds = \d+", "debounce_seconds = 3600", toml); assert n == 1, "debounce_seconds"
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 os.environ["STACKSHOT_CONFIG"] = str(T / "stackshot.toml")
 os.environ["STACKSHOT_FLEET_DIR"] = f"{tmp}/fleet"
