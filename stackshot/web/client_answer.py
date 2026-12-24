@@ -7,13 +7,16 @@ The config's old `[client] answer_machines` list is no longer read.
 The answer is the board's own: `post` hands the pick and the words to `service.answer._answer`, the function the page's answer form calls, as the owner's answer with `via` "app".
 It owns no second answer path: what the board records, refuses or keeps as a comment is `_answer`'s.
 
+Whose answer it is (`_answerer`): the one member of a board of one. On a board of several members it is the one member of it who runs the instance (members.is_instance_admin_email), when that member is also the one
+whose Approve counts for a sala key on the board (the first, member_gates.owners), and only on an item that member may answer (member_gates.may_answer): the pass says the call is sala's, not who tapped, so no other member's question is answered here.
+
 Body `{"key": "<board name>#<n>", "choice": "<an option's label, "" for none>", "text": "<free text, "" for none>", "ref": "<the ask reference the card was drawn from>"}`
 (`ref` is the `ask_ref` of `GET /client/items/{key}`, sent back unchanged). Answers:
 
   200 {"sent": <the code `_answer` returns: decision, comment, done, closed, empty, notyours, ...>}
   409 {"sent": "stale" | "closed" | "asksnothing"}   the ask changed after the card was drawn, the item is closed, or it asks no decision: nothing is written, words included
   400 a key that is missing or no id, a choice, text or ref that is no text, no choice and no text, no ref, or a choice the item does not offer (`options` lists the labels it does)
-  403 the call carries no pass of sala's key (`NOT_SALA`), or the board has several members (no single owner to record it under)
+  403 the call carries no pass of sala's key (`NOT_SALA`), or on a board of several members no one can be named to record it under (`_answerer`), or the question is asked of another member
   404 no such item
   413 a body over the answer form's limit (web/answers.py `_ANSWER_BODY_MAX`), refused before it is parsed
 
@@ -48,6 +51,7 @@ _KEY_MAX = 80
 NOT_SALA = ("refused: only sala's own key may answer: the call must carry a pass of the approved key whose label is `sala` or starts with `sala-`; "
             "a machine token or a plain connector answers nothing")
 _SEVERAL = "refused: this board has several members, so no single member can be named to record the answer under"
+_ANOTHERS = "refused: the question is asked of another member, and only they can answer it: nothing was recorded"
 
 
 def too_large(size: Any) -> str:
@@ -75,6 +79,14 @@ def _text(body: dict[str, Any], name: str) -> str | None:
     return "" if v is None else v if isinstance(v, str) else None
 
 
+def _answerer() -> str:
+    """The member a tap is recorded as: the one member of a board of one; on a board of several the first, when they are the one member of it who runs the instance, else ""."""
+    if not _mgates.many():
+        return _members.first_name()
+    runs = [p.name for p in _members.members() if any(_members.is_instance_admin_email(e) for e in p.emails)]
+    return runs[0] if runs == [_members.first_name()] else ""
+
+
 def _answered(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any], str, str]:
     """(status, JSON, the item as shown or "", the code to log) of one call."""
     if (no := refusal(machine)) is not None:
@@ -97,7 +109,8 @@ def _answered(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any], 
     if not found:
         return 404, {"error": f"no item {k[:80]!r}: an id as shown, <board name>#<n>"}, "", "nosuch"
     shown = _gh.shown(gid)
-    if _mgates.many():
+    who = _answerer()
+    if not who:
         return 403, {"error": _SEVERAL}, shown, "refused"
     if not ref:
         return 400, {"error": "ref = the `ask_ref` of the item as the card drew it; an answer says which question it answers"}, shown, "noref"
@@ -109,13 +122,15 @@ def _answered(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any], 
             return 409, {"error": "the item is closed: nothing was recorded", "sent": "closed"}, shown, "closed"
         if "decision" not in _needs_kinds(meta):
             return 409, {"error": "the item asks no decision now: nothing was recorded", "sent": "asksnothing"}, shown, "asksnothing"
+        if not _mgates.may_answer(meta, who):
+            return 403, {"error": _ANOTHERS}, shown, "notyours"
         if ref != _answers._question_ref(item):
             return 409, {"error": "stale: the ask changed since the card was drawn; nothing was recorded", "sent": "stale"}, shown, "stale"
         if choice:
             offered = [f[0] for f in _answers._option_forms(item)] or [o["label"] for o in _hooks().yesno_options(item)]
             if _answers._split_letter(item, choice)[0] not in offered:
                 return 400, {"error": f"the item offers no option {choice[:80]!r}: nothing was recorded", "options": offered}, shown, "nooption"
-        code = _answer_svc._answer(gid, choice, text, "answer", VIA, None, _members.first_name(), ref, [], drop)
+        code = _answer_svc._answer(gid, choice, text, "answer", VIA, None, who, ref, [], drop)
     return (409 if code in _STALE else 200), {"sent": code}, shown, code
 
 
