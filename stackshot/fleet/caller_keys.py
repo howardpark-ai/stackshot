@@ -134,6 +134,20 @@ def sender_covers(entry_sender: str, sender: str) -> bool:
     return bool(entry_sender) and bool(sender) and (sender == entry_sender or sender.startswith(entry_sender + "-"))
 
 
+def grants(sender: str) -> list[str]:
+    """Everything an approved key enrolled under `sender` can do, in the words its approver reads (the board item, `keys list`, `keys approve`). It states the gates and grants nothing: a change to what a pass opens
+    changes these lines with it (service/said_vouch.py `sala_key` for the `sala` family, service/sign_in_check.py for `sala-web`, web/routes for the rest)."""
+    out = []
+    if sender_covers("sala", sender):
+        out += ["answer your questions as you, Approve included (even for another key), and add notes in your name",
+                "record any words it sends as typed by you to a session you talk to; that can end a wait or a long hold"]
+    if sender == "sala-web":
+        out.append("ask whether any email address may sign in, and be told the name of the member who has it")
+    colors = "see, save and delete" if sender_covers(sender, "sala-web") else "see"
+    return out + [f"read every item and canvas page on this board, and {colors} the saved colors",
+                  "add, rename, move or remove agents on projects, and mark rows of your For you list as seen"]
+
+
 def _read(path: Path, strict: bool = False) -> dict[str, Any]:
     """The keys a file holds. A file that is not there is an empty list. One that is there but cannot be read as a list of keys is {} to a reader (no key is trusted), and with `strict` (every
     writer) a KeysFileError: a write over it would keep only the key at hand."""
@@ -351,4 +365,6 @@ def listing(now: float | None = None) -> list[str]:
     for state, d in (("approved", _read(_approved_path(), True)), ("pending", _purged(_read(_pending_path(), True), now))):
         for fp, e in sorted(d.items(), key=lambda kv: str(kv[1].get("enrolled") or "")):
             out.append(f"{state:<9} {short(fp)}  {e.get('sender', '')}  {e.get('label', '')}  since {str(e.get('enrolled') or '')[:16]}" + (f"  {e['item']}" if e.get("item") else ""))
+            if state == "pending":                  # still to be approved: say what approving gives
+                out += [f"          if approved, it can {g}" for g in grants(str(e.get("sender", "")))]
     return out

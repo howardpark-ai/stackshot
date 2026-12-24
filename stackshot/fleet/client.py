@@ -20,7 +20,10 @@ runs on every box.
   client.py keys list|approve <fingerprint>|revoke <fingerprint>
                                 on the server box: the public keys callers registered for themselves (`POST /keys/enroll`, docs/client-contract.md,
                                 *A caller's own key*). list: each key's state (pending | approved), its first 16 fingerprint characters, sender,
-                                label and the board item raised for it. approve: a pending key becomes trusted for the whole New session form, under its sender label and every label that starts with it and a `-`.
+                                label and the board item raised for it. approve: a pending key becomes trusted, under its sender label and every label that starts with it and a `-`. Any approved key can then read every
+                                item and canvas page, see the saved colors, add, rename, move or remove agents, and mark For you rows as seen. A `sala` or `sala-...` key can also answer
+                                your questions as you (Approve included) and record words as typed by you. `sala` and `sala-web` can also change the saved colors, and `sala-web`
+                                can ask who may sign in. `list` and `approve` name what that key can do.
                                 revoke: delete the key, pending or approved (the passes it traded stop at once). A fingerprint is typed with at
                                 least its first 8 characters, as many as name one key.
   client.py holds [--board <name> | all]   the open parked items that nothing holds now (no open after item, pane recycle, needs=external or
@@ -2719,7 +2722,7 @@ def main(argv: list[str]) -> int:
                 print("\n".join(rows) if rows else "no key is enrolled"); return 0
             if verb == "approve" and len(argv) == 4:
                 fp, e = _keys.approve(argv[3])
-                print(f"approved {_keys.short(fp)}  {e['sender']}  {e['label']}" if fp else "no one pending key starts with that (at least 8 hex characters; `keys list` shows them)"); return 0 if fp else 1
+                print("\n".join([f"approved {_keys.short(fp)}  {e['sender']}  {e['label']}", *(f"  it can now {g}" for g in _keys.grants(str(e['sender'])))]) if fp else "no one pending key starts with that (at least 8 hex characters; `keys list` shows them)"); return 0 if fp else 1
             if verb == "revoke" and len(argv) == 4:
                 fp, kind = _keys.revoke(argv[3])
                 print(f"revoked {_keys.short(fp)} ({kind})" if fp else "no one key starts with that (at least 8 hex characters; `keys list` shows them)"); return 0 if fp else 1
