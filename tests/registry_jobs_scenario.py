@@ -472,6 +472,15 @@ try:
     cli("post", "job", "put", "nightly", "--machine", "second", "--enabled", "no", "--switched-by", "team-builder")
     rc, out, err = cli("get", "jobs")
     check("get jobs lists this host's rows", rc == 0 and len(out.splitlines()) == 2 and f"{host}\t{me}\tnightly\tuser\trepeating\tteam\tAnn\tteam-builder" in out and f"{host}\troot\tsys\tserver\trepeating\t-\t-\t-" in out, (rc, out, err))
+    rc, out, err = cli("get", "jobs", "--json")
+    got = {r["name"]: r for r in json.loads(out)["jobs"]} if rc == 0 and out.startswith("{") else {}
+    night = got.get("nightly") or {}
+    check("get jobs --json prints this host's records with every field of each, a member's name in lower case",
+          sorted(got) == ["nightly", "sys"] and [night.get(k) for k in ("class", "board", "member", "args", "sign_ins", "schedule", "archived")]
+          == ["user", "team", "ann", "--fast --board team", ["github"], ["OnCalendar=daily", "OnBootSec=5min"], None]
+          and [(m["machine"], m["account"], m["enabled"]) for m in night["machines"]] == [(host, me, True)], (rc, out, err))
+    rc, out, err = cli("get", "jobs", "--json", "--machine", "second")
+    check("get jobs --json takes --machine, in either order", rc == 0 and [(r["name"], [m["machine"] for m in r["machines"]]) for r in json.loads(out)["jobs"]] == [("nightly", ["second"])], (rc, out, err))
     rc, out, err = cli("get", "jobs", "--all")
     check("get jobs --all has a line for each machine of a job", rc == 0 and len(out.splitlines()) == 3 and f"second\t{me}\tnightly" in out and "\tdisabled\t" in out, (rc, out, err))
     rc, out, err = cli("post", "job", "remove", "nightly", "--machine", "")
@@ -480,6 +489,8 @@ try:
     check("post job remove --machine takes that row", rc == 0 and out.strip() == "removed nightly from second", (rc, out, err))
     rc, out, err = cli("get", "jobs", "--machine", "second")
     check("get jobs of a machine with none says so", rc == 0 and "no job is recorded" in out, (rc, out, err))
+    rc, out, err = cli("get", "jobs", "--machine", "second", "--json")
+    check("get jobs --json of a machine with none is an empty list", rc == 0 and json.loads(out) == {"jobs": []}, (rc, out, err))
 
     # ---------------------------------------------------------------- the timers on disk and the drift
     user, system = T / "user", T / "system"
@@ -495,6 +506,30 @@ try:
     (system / "masked.timer").symlink_to("/dev/null")
     rc, out, err = cli("get", "job-drift")
     check("timers that match their records are no drift, package, snap, template and masked ones left out", rc == 0 and out.strip() == f"2 timers on {host}, 0 drift", (rc, out, err))
+    # a system unit that runs as a user of its own (User=): its record names that account, or root as before
+    for name in ("walled", "moved"):
+        cli("post", "job", "put", name, "--class", "server", "--trigger", "repeating", "--author", "ann", "--account", "job-" + name, "--schedule", "daily", "--description", "its own user")
+    (system / "walled.timer").write_text("[Timer]\nOnCalendar=daily\n")
+    (system / "walled.service").write_text("[Unit]\nDescription=x\n[Service]\nUser=job-walled\nExecStart=/bin/true\n")
+    (system / "moved.timer").write_text("[Timer]\nOnCalendar=daily\nUnit=other.service\n")
+    (system / "other.service").write_text("[Service]\nUser=nobody\n")
+    (system / "other.service.d").mkdir()
+    (system / "other.service.d" / "user.conf").write_text("[Service]\nUser=\nUser=job-moved\n")
+    (system / "sys.service").write_text("[Service]\nUser=" + me + "\n")
+    rc, out, err = cli("get", "job-drift", "--json")
+    got = json.loads(out)
+    check("a system timer is matched by its service's User=, by Unit= and drop-ins too; a record that says root still matches",
+          rc == 0 and got["drift"] == [] and got["not_checked"] == [] and got["timers"] == 4, (rc, out, err))
+    (system / "walled.service").write_text("[Service]\nUser=job-else\n")
+    rc, out, err = cli("get", "job-drift", "--json")
+    got = json.loads(out)
+    check("a unit that runs as another user than its record names is still drift",
+          rc == 3 and [(x["kind"], x["account"], x["name"]) for x in got["drift"]] == [("unrecorded", "root", "walled")] and got["not_checked"] == ["job-walled"], (rc, out, err))
+    for name in ("walled", "moved"):
+        cli("post", "job", "remove", name)
+    for f in ("walled.timer", "walled.service", "moved.timer", "other.service", "sys.service"):
+        (system / f).unlink()
+    shutil.rmtree(system / "other.service.d")
     (user / "nightly.timer.d").mkdir()
     (user / "nightly.timer.d" / "later.conf").write_text("[Timer]\nOnCalendar=\nOnCalendar=weekly\n")
     check("a drop-in's empty line clears what came before", job_drift.installed(str(user), str(system), me)[(me, "nightly")] == ["OnCalendar=weekly"])
@@ -547,7 +582,7 @@ try:
     for argv in (("--operations",), ("--member",), ("--nope", "x")):
         rc, out, err = cli("mint", "laptop-bo", *argv)
         check(f"mint {' '.join(argv)} is refused and mints nothing", rc == 1 and svc._rights("laptop-bo") == ("", False) and "laptop-bo" not in pathlib.Path(client.CLIENTS).read_text(), (rc, out, err))
-    # a jobs-only token opens the two jobs routes and nothing else, and no later mint widens it
+    # a jobs-only token opens the two jobs routes and the decision-time read and nothing else, and no later mint widens it
     client_api._CLIENTS = client.CLIENTS
     rc, out, err = cli("mint", "box-jobs", "--member", "Ann", "--operations", "--jobs-only")
     made = pathlib.Path(client.TOKENS) / "box-jobs.token"
@@ -555,7 +590,7 @@ try:
     def request(what):
         return types.SimpleNamespace(headers={"authorization": bearer}, path_params={"what": what} if what else {}, query_params={}, scope={})
     check("mint --jobs-only mints a token with its member and mark", rc == 0 and svc._rights("box-jobs") == ("Ann", True), (rc, out, err))
-    for what in ("job", "jobs"):
+    for what in ("job", "jobs", "decision-time"):
         check(f"a jobs-only token opens /client/{what}", client_api._client_machine(bearer, request(what)) == "box-jobs")
     for what in ("message", "whoami", "poll", "job-gap", ""):
         check(f"a jobs-only token opens no other route ({what or 'one with no verb'})", client_api._client_machine(bearer, request(what)) == "")
