@@ -11,6 +11,7 @@ import sys
 
 from fastmcp.exceptions import ToolError
 
+from stackshot.core import access_log as _access
 from stackshot.core import behind_door as _door
 from stackshot.core import behind_door_settings as _door_settings
 from stackshot.core import config as _cfg
@@ -40,6 +41,7 @@ def _redirect_uris() -> list[str]:
     out = list(_cfg.CFG["auth"].get("allowed_client_redirect_uris") or []) + [str(_cfg.CFG["auth"]["base_url"]).rstrip("/") + "/ui/callback"]
     if _invites.takes_app_sign_ins():
         out += [u for u in _invites.APP_REDIRECT_URIS if u not in out]
+        _access.event("app_callbacks", "ok", board=_signin._board(), reason="invites_on" if _invites.settings().on else "first_board")      # once a start: the provider is built once
     return out
 
 
