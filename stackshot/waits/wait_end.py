@@ -6,7 +6,7 @@ then tells the item the wait ended, so it sits as work until somebody notices. T
 
 The gaps (each a `Gap`, `kind` in KINDS), read from the mover's own open steps and the steps that name nobody (another session's step and the owner's are never read):
 
-  item      the line defers on an open item (`board#N`) the item's `after` does not name: fix `after`
+  item      the line defers on an open item (`<id_prefix()>#N`) the item's `after` does not name: fix `after`
   pr        the line waits for a pull request's merge or release: fix an event wait (`pr_merged` / `pr_released`) when the line is the item's only open step, a step proof when it is a pure wait step among other work
   box       the line waits for a machine of the fleet to come online: fix a `box_online` event wait
   url       the line waits for something in a link the anchors tool takes: fix an anchor wait (the link is added as an anchor scoped to the item)
@@ -183,7 +183,7 @@ def _wait_after(plain: str, start: int, reach: int = 40) -> bool:
 
 
 def _item_refs(text: Any, tag: bool = False) -> list[tuple[str, list[str]]]:
-    """[(line, [board#N ...])] of the lines that wait on an open item in words: the deferrals model_guards reads (once, after, when, until ... board#N), a waiting word right before the id ("wait for board#N",
+    """[(line, [<id_prefix()>#N ...])] of the lines that wait on an open item in words: the deferrals model_guards reads (once, after, when, until ... board#N), a waiting word right before the id ("wait for board#N",
     "waiting on board#N", "pending board#N") or, in Korean, after it ("board#N <after / until>"), not negated. One entry per line, the ids in the order written. `tag`: a status line, which also names an item as "item N"
     and reads "held until", "follows" and "blocked by" as waiting words."""
     out: dict[str, list[str]] = {}
@@ -343,7 +343,7 @@ def line_gaps(pos: int, text: str, sole: bool, ctx: "Ctx", tag: bool = False) ->
                 open_ids.append((r, g))
         if not open_ids:
             continue
-        entity = ", ".join(r for r, _g_ in open_ids)       # board#N, the form the lines are read into: the token a fix and a send-back are bound to keeps it
+        entity = ", ".join(r for r, _g_ in open_ids)       # <id_prefix()>#N, the form the lines are read into: the token a fix and a send-back are bound to keeps it
         shown = ", ".join(_gh.as_shown(r) for r, _g_ in open_ids)      # the words name the items as the board shows them (<board name>#N once it has a name)
         ev = f"{where} ({_clip(body, 70)!r}) waits for {shown} and the item stores no `after`, so nothing tells it when {shown} closes"
         alternative = bool(re.search(r"\bor\b", _mg._plain(line), re.I))

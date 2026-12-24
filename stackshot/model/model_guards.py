@@ -626,7 +626,7 @@ def _enclosed(window: str, start: int, end: int) -> bool:
 
 
 def deferral_refs(text: Any) -> list[tuple[str, list[str]]]:
-    """The next lines that defer on an item in words → [(the line, [board#N …])]. English: a deferring word (once, after, when, until, till, before, as soon as) followed, in the same sentence
+    """The next lines that defer on an item in words → [(the line, [<id_prefix()>#N …])], the ids written with the board's own word whatever form the line has. English: a deferring word (once, after, when, until, till, before, as soon as) followed, in the same sentence
     (a full stop, semicolon, colon, ! or ? ends it) and within eight words, by a `board#N`; a comma or a bracket between the word and the id breaks it ("After the review, board#N is next" is
     not a deferral) unless the id is set off by brackets or commas ("once the review lands", "once the review, board#N, lands"). Another language: a `board#N` followed within thirty characters,
     in the same sentence and with no comma or bracket between, by one of the instance's own phrases ([keywords.model_guards] defer_after_id), for a language that puts the trigger after the id. Every id in that reach counts.
@@ -673,7 +673,7 @@ def deferral_refs(text: Any) -> list[tuple[str, list[str]]]:
 
 
 def unwaited_deferrals(text: Any, after: Any, named_open: Callable[[str], str], canon: Callable[[str], str] | None = None, gid: str = "") -> list[tuple[str, list[str]]]:
-    """The next lines in `text` that defer on an open item `after` does not name → [(the line, [board#N …])]. `named_open("board#N")` → the store id of that item when it exists and is
+    """The next lines in `text` that defer on an open item `after` does not name → [(the line, [<id_prefix()>#N …])]. `named_open("<id_prefix()>#N")` → the store id of that item when it exists and is
     open, else "" (a closed or unknown item is nothing to wait for); `canon(id)` → an id as `after` stores it; `gid` = the item itself (never a deferral on itself). The one test of the
     next_defers guard."""
     norm = canon or str
