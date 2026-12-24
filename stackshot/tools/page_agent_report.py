@@ -30,13 +30,14 @@ What counts as a leftover (a page that is retired, done or moved is skipped; so 
                    is not checked). Left out: `[board] name_exempt` (`boards.name_exempt`), a personal board's user agent (`boards.user_agents`) and an agent that another board's own roles (`roles-own.json`, `boards.other_roles_by_board`) hold: a board's record file can list agents of another board too, and that board's own run checks them. One line for each agent, page `[boards] agents`, the name is the agent; it goes to the audit's
                    builder, never to a page's agent. Each board's own run reports the agents it lists
 
-When sala's session list cannot be read (no fleet store configured, no sala, a timeout, a failing call) or is empty, nothing is flagged and the report says it was not checked: every name would look stale.
+When sala's session list cannot be read (no fleet store configured, no sala, a timeout, a failing call) or is empty, nothing that needs it is flagged and the report says it was not checked: every name would look stale.
+The two board name findings (`agent on two boards`, `agent name off its board's convention`) need no session list and are kept. A name check that fails is named in `failed`.
 A list that is cut short but not empty has the same effect on most names, so it is refused the same way: when `UNKNOWN_MIN` or more of the distinct names read are unknown and they are more than `UNKNOWN_SHARE` of all the distinct
-names read, nothing is flagged and the note says the list looks partial (a real run flags a few names of a few hundred).
+names read, the same holds and the note says the list looks partial (a real run flags a few names of a few hundred).
 
   tools/page_agent_report.py                 the leftovers, one line each (page · line · name · who is told · what fixes it), then the counts
   tools/page_agent_report.py --line          the one line the audit carries ("Page agent lines: 3 line(s) on 2 page(s)" / "Page agent lines: not checked (sala's session list is not readable)")
-  tools/page_agent_report.py --json          {"checked", "note", "sessions", "pages", "findings": [{page, line, name, to, fix}]}
+  tools/page_agent_report.py --json          {"checked", "note", "sessions", "pages", "findings": [{page, line, name, to, fix}], "failed": [...]}
   tools/page_agent_report.py --sessions FILE read the sessions from FILE (a copy of `sala sessions --json`) instead of calling sala
 
 The audit calls it through `audit.py page-agents` and sends the findings in its daily run (audit_run.py). Exit 0."""
@@ -212,9 +213,18 @@ def offmap(items: Any, reg: dict[str, dict[str, Any]], sessions: Sessions, nm: d
     return out
 
 
-def two_boards() -> list[dict[str, str]]:
+def _not_checked(what: str, ex: Exception, failed: list[str] | None) -> list[dict[str, str]]:
+    """A board name check that failed: said on stderr and added to `failed`, so a caller's record does not read as clean. → no findings."""
+    said = f"{what} not checked ({type(ex).__name__}: {ex})"
+    print(f"page_agent_report: {said}", file=sys.stderr)
+    if failed is not None:
+        failed.append(said)
+    return []
+
+
+def two_boards(failed: list[str] | None = None) -> list[dict[str, str]]:
     """The `agent on two boards` findings of this board (the main board of the process): each agent it lists that another board lists too, one of the boards being shared, and that is no personal board's user agent. A board
-    that cannot be read lists nobody (`boards.agent_boards`). Never raises: a failed read gives none."""
+    that cannot be read lists nobody (`boards.agent_boards`). Never raises: a failed read gives none and is added to `failed`."""
     try:
         boards = _boards.listing()[0]
         mine = next(b.name for b in boards if b.main)
@@ -226,8 +236,7 @@ def two_boards() -> list[dict[str, str]]:
             for b, label in where:
                 h["on"].setdefault(b, label)
     except Exception as ex:  # noqa: BLE001
-        print(f"page_agent_report: agents on two boards not checked ({type(ex).__name__}: {ex})", file=sys.stderr)
-        return []
+        return _not_checked("agents on two boards", ex, failed)
     out = []
     for fold, h in sorted(held.items()):
         on = h["on"]
@@ -238,9 +247,9 @@ def two_boards() -> list[dict[str, str]]:
     return out
 
 
-def off_names(of: _boards.Board | None = None, name: str | None = None) -> list[dict[str, str]]:
+def off_names(of: _boards.Board | None = None, name: str | None = None, failed: list[str] | None = None) -> list[dict[str, str]]:
     """The `agent name off its board's convention` findings of this board (the main board of the process): each agent on the `agents` map of one of its projects (an archived project is skipped by `boards.agent_boards`)
-    whose name does not start with `<board name>-` and that is neither in `[board] name_exempt` (`boards.name_exempt`) nor a personal board's user agent, and that no other board's own roles hold. A board with no name of its own is not checked. `of` and `name` give another board of the listing and the name its agents carry (tools/board_leftover_report.py asks each board in turn); the default is this board. Never raises: a failed read gives none."""
+    whose name does not start with `<board name>-` and that is neither in `[board] name_exempt` (`boards.name_exempt`) nor a personal board's user agent, and that no other board's own roles hold. A board with no name of its own is not checked. `of` and `name` give another board of the listing and the name its agents carry (tools/board_leftover_report.py asks each board in turn); the default is this board. Never raises: a failed read gives none and is added to `failed`."""
     try:
         boards = _boards.listing()[0]
         main = of or next(b for b in boards if b.main)
@@ -251,8 +260,7 @@ def off_names(of: _boards.Board | None = None, name: str | None = None) -> list[
         elsewhere = {n.strip().casefold() for key, roles in _boards.other_roles_by_board().items() if key != own_key for n in roles}      # a record file can list another board's agents too: an agent another board's own roles hold is that board's, whose own run checks it
         held = _boards.agent_boards([main]) if board else {}
     except Exception as ex:  # noqa: BLE001
-        print(f"page_agent_report: agent names not checked ({type(ex).__name__}: {ex})", file=sys.stderr)
-        return []
+        return _not_checked("agent names", ex, failed)
     prefix = f"{board.casefold()}-"
     out = []
     for agent, where in sorted(held.items()):
@@ -266,13 +274,13 @@ def off_names(of: _boards.Board | None = None, name: str | None = None) -> list[
 
 def scan(reg: dict[str, dict[str, Any]], sessions: Sessions | None, counts: dict[str, dict[str, int]] | None = None, off: list[dict[str, str]] | None = None, boards: list[dict[str, str]] | None = None) -> dict[str, Any]:
     """The leftovers of the registry `reg` against the live sessions `(names, aliases)` as `anchors.sala_sessions` gives them. → {"checked", "note", "sessions", "pages", "findings"}; each finding is
-    {"page", "line", "name", "fix"} (the recipient is added by `route`). Nothing is flagged when `sessions` is None or has no name (the list was not read), nor when the unknown names pass the cap
+    {"page", "line", "name", "fix"} (the recipient is added by `route`). Only the `boards` findings are given when `sessions` is None or has no name (the list was not read), nor when the unknown names pass the cap
     (`UNKNOWN_SHARE`, from `UNKNOWN_MIN` names): the list looks cut short. `counts` is `item_counts`' answer: with it a `type: project` page with items and no front agent is a finding too (`agentless`)."""
     if sessions is None:
-        return {"checked": False, "note": "sala's session list is not readable", "sessions": 0, "pages": 0, "findings": []}
+        return {"checked": False, "note": "sala's session list is not readable", "sessions": 0, "pages": 0, "findings": list(boards or [])}
     names, aliases = sessions
     if not names:
-        return {"checked": False, "note": "sala lists no session", "sessions": 0, "pages": 0, "findings": []}
+        return {"checked": False, "note": "sala lists no session", "sessions": 0, "pages": 0, "findings": list(boards or [])}
     known = names | aliases
     found: list[dict[str, str]] = []
     gaps: list[dict[str, str]] = []
@@ -306,7 +314,7 @@ def scan(reg: dict[str, dict[str, Any]], sessions: Sessions | None, counts: dict
         gaps.append({"page": PAGE_FRONT, "line": LINE_FRONT, "name": front, "fix": FIX_FRONT.format(name=front)})
     unknown = {f["name"] for f in found}
     if len(unknown) >= UNKNOWN_MIN and len(unknown) > UNKNOWN_SHARE * len(read_names):
-        return {"checked": False, "note": f"sala's session list looks partial: {len(unknown)} of {len(read_names)} names unknown, over {round(UNKNOWN_SHARE * 100)}%", "sessions": len(names), "pages": seen_pages, "findings": []}
+        return {"checked": False, "note": f"sala's session list looks partial: {len(unknown)} of {len(read_names)} names unknown, over {round(UNKNOWN_SHARE * 100)}%", "sessions": len(names), "pages": seen_pages, "findings": list(boards or [])}
     return {"checked": True, "note": "", "sessions": len(names), "pages": seen_pages, "findings": found + gaps + list(off or []) + list(boards or [])}
 
 
@@ -348,18 +356,25 @@ def _read(reg: dict[str, dict[str, Any]] | None, sessions: Callable[[], Sessions
             off = offmap(items, reg, got)
         except Exception as ex:  # noqa: BLE001
             print(f"page_agent_report: sessions off the map not checked ({type(ex).__name__}: {ex})", file=sys.stderr)
-    return route(scan(reg, got, counts, off, two_boards() + off_names()), reg, got)
+    failed: list[str] = []
+    named = two_boards(failed) + off_names(failed=failed)
+    return {**route(scan(reg, got, counts, off, named), reg, got), "failed": failed}
 
 
 def line_of(f: dict[str, Any]) -> str:
     return f"{f['page']} · {f['line']} · {f['name']} · {f['fix']}"
 
 
+def failed_text(res: dict[str, Any]) -> str:
+    """The name checks that failed, as they follow a count line; "" when none did."""
+    return "".join(f" · {x}" for x in res.get("failed") or [])
+
+
 def summary_line(res: dict[str, Any]) -> str:
     if not res["checked"]:
-        return f"Page agent lines: not checked ({res['note']})"
+        return f"Page agent lines: not checked ({res['note']})" + failed_text(res)
     fs = res["findings"]
-    return f"Page agent lines: {len(fs)} line(s) on {len({f['page'] for f in fs})} page(s)"
+    return f"Page agent lines: {len(fs)} line(s) on {len({f['page'] for f in fs})} page(s)" + failed_text(res)
 
 
 def sessions_from_file(path: str) -> Sessions | None:
