@@ -246,6 +246,9 @@ elif ROLE == "apps":
             return a.status_code in (302, 303) and "/consent" in a.headers.get("location", "")
 
         check("the first board has no [invites]", not _invites.settings().on and not _invites.wanted(), _invites.settings())
+        kept = [json.loads(x) for f in (D / "state/access").glob("*.jsonl") for x in f.read_text(encoding="utf-8").splitlines()]
+        got = [{k: v for k, v in x.items() if k != "ts"} for x in kept if x["event"] == "app_callbacks"]
+        check("taking the apps' callbacks is one line in the access log, naming no person", got == [{"event": "app_callbacks", "outcome": "ok", "actor": "", "account": "", "board": "main", "reason": "first_board", "changes": []}], got)
         check("the first board's sign-in takes claude.ai's callback", asks("https://claude.ai/api/mcp/auth_callback"))
         for uri in APP_URIS:
             check(f"a member's app signs in at the first board: {uri}", asks(uri))
