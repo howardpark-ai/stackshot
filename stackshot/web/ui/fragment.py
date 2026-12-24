@@ -130,6 +130,7 @@ _TITLE = re.compile(r"<title>(.*?)</title>", re.S)
 _SCRIPT = re.compile(r"<script>(.*?)</script>", re.S)
 _FRAME = re.compile(r'<div id="panel-edge".*?<div id="panel-scrim"></div>', re.S)
 _SITE = re.compile(r'<(h1|p) class="site(?: acct-n)?">.*?</\1>', re.S)      # the header's site title, in each form render_chrome.py and my_boards_links.py draw it
+_BOARD_VIEW = re.compile(r"/(?:items/[^/]+/?)?")      # the paths the shell draws as its board view: the home and an item page
 _PANEL_OPEN = re.compile(r'<button\b[^>]*\bid="panel-open"[^>]*>.*?</button>', re.S)      # by its id: its labels are in the page's language
 
 
@@ -210,7 +211,7 @@ def to_fragment(page: str, lang: str | None = None, url: str | None = None) -> s
     tail = re.sub(r"</body>\s*</html>\s*$", "", tail.rstrip())
     from stackshot.web.ui import render_js as _js
     body = _PANEL_OPEN.sub("", body, count=1)
-    if url and url.split("?", 1)[0] == "/":      # the board view: `bare` hides the row the title leaves while the updated time is fresh (render_brief.py)
+    if url and _BOARD_VIEW.fullmatch(url.split("?", 1)[0]):      # the board view: `bare` hides the row the title leaves while the updated time is fresh (render_brief.py)
         body = _SITE.sub("", body.replace('<header class="top">', '<header class="top bare">', 1), count=1)
     words = []
     lg = lang if isinstance(lang, str) and lang != _i18n.DEFAULT else None
