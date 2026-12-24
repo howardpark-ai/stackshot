@@ -84,9 +84,10 @@ def _unprefixed(value: str, prefix: str) -> str:
 
 
 def _address(value: str, name: str, prefix: str, link: bool = True) -> str:
-    """`value`, an address a board's row carries, as it is here: `/<name>` + the address the board drew without its own prefix. A page-local `#x` is the caller's; a protocol-relative `//host` never comes here (home_rows.parse refuses its row)."""
+    """`value`, an address a board's row carries, as it is here: `/<name>` + the address the board drew without its own prefix. Left as they are: a shared file, and the board's canvas in the `/` shell (the canvas line,
+    `/?board=<name>&canvas=<n>`, written `&amp;` in the row), which is an address of the root already: under `/<name>` that board would answer it with its home. A page-local `#x` is the caller's; a protocol-relative `//host` never comes here (home_rows.parse refuses its row)."""
     value = _unprefixed(value, prefix)
-    return value if link and _SHARED.match(value) else "/" + name + value      # a form action is always the board's own, never a shared file
+    return value if link and (_SHARED.match(value) or value.startswith(f"/?board={quote(name, safe='')}&amp;canvas=")) else "/" + name + value      # a form action is always the board's own, never a shared file
 
 
 _ITEMS = _gh.item_page("")      # "/items/", the one spelling (ghsync.item_page)
