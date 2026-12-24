@@ -524,6 +524,64 @@ async def main():
     xfront.stop(); xsrv.stop()
     members_path.write_text(json.dumps(MEMBERS))
 
+    # ---- 3c. a tool only some of the caller's boards have: listed, called on a board that has it, refused in words for a board that has not
+    ran_on = []      # the boards whose `invite` was really run
+    def uneven(marker, extra):
+        m = FastMCP("board-" + marker)
+        @m.tool
+        def shared() -> str:
+            """Both boards have it."""
+            return "shared " + marker
+        if extra:
+            @m.tool
+            def invite(address: str) -> str:
+                """Only the board that can invite has it."""
+                ran_on.append(marker)
+                return f"board-{marker} invited {address}"
+            @m.tool
+            def peek(item_id: str) -> str:
+                """Only the second board has it, and it names an item."""
+                return f"board-{marker} peeked {item_id}"
+        @m.custom_route("/healthz", methods=["GET"])
+        async def uhealthz(request):
+            return JSONResponse({"ok": True})
+        return m
+    usrv = {n: Server(Edge(uneven(n, n == "second").http_app(path="/mcp"), n, lambda a: a == "Bearer " + BOARD_TOK["a"])) for n in ("first", "second")}
+    for s in usrv.values(): SERVERS.append(s); s.start()
+    udoor, ufront, unotes = start_door(front_cfg(servers, backends=[{"name": n, "kind": "board", "url": s.url + "/mcp", "token_file": board_tok_file["a"]} for n, s in usrv.items()]))
+    members_path.write_text(json.dumps({**MEMBERS, "uboth": ["first", "second"], "ufirst": ["first"], "usecond": ["second"]}))
+    async with client_to(ufront, "uboth") as c:
+        unames = [t.name for t in await c.list_tools()]
+        check("uneven: a member of both boards is offered every tool either has, the first board's first", unames == ["shared", "invite", "peek"], unames)
+        e = await refusal(c, "invite", {"address": "x@example.test", "board": "second"})
+        check("uneven: the call on the board that has the tool reaches it", e is None and await call(c, "invite", {"address": "x@example.test", "board": "second"}) == "board-second invited x@example.test", e)
+        ran_on.clear()
+        e = await refusal(c, "invite", {"address": "x@example.test", "board": "first"})
+        check("uneven: a call naming a board without the tool is refused in words that name the board that has it",
+              e == "board 'first' does not offer the tool 'invite', so the call was not made. Of your boards, it is offered by: second. To use it there, pass board=\"second\".", e)
+        check("uneven: that refused call runs on no board", ran_on == [], ran_on)
+        e = await refusal(c, "invite", {"address": "x@example.test"})
+        check("uneven: with no board the caller of two boards is asked for one, as for any tool", e == fdprov.board_required(["first", "second"]), e)
+        e = await refusal(c, "peek", {"item_id": "first#1"})
+        check("uneven: a board picked from the call's item id is refused the same way when it has not the tool", e is not None and e.startswith("board 'first' does not offer the tool 'peek'"), e)
+    async with client_to(ufront, "ufirst") as c:
+        n1 = [t.name for t in await c.list_tools()]
+        check("uneven: a member of the first board only is not offered the second board's tools", n1 == ["shared"], n1)
+        e = await refusal(c, "invite", {"address": "x@example.test"})
+        check("uneven: and a call of one is refused as not offered", e == fdprov.not_offered("invite"), e)
+        e = await refusal(c, "invite", {"address": "x@example.test", "board": "second"})
+        check("uneven: naming the board they are not on does not help", e == fdprov.not_offered("invite"), e)
+    async with client_to(ufront, "usecond") as c:
+        n2 = [t.name for t in await c.list_tools()]
+        check("uneven: a member of the second board only is offered and reaches its tool", n2 == ["shared", "invite", "peek"] and await call(c, "invite", {"address": "y@example.test"}) == "board-second invited y@example.test", n2)
+    usrv["second"].stop()
+    async with client_to(ufront, "uboth") as c:
+        n3 = [t.name for t in await c.list_tools()]
+        e = await refusal(c, "invite", {"address": "x@example.test", "board": "second"})
+        check("uneven: with the board that has the tool down, the call says that board did not answer", n3 == ["shared"] and e is not None and e.startswith("board 'second' did not answer"), (n3, e))
+    ufront.stop(); usrv["first"].stop()
+    members_path.write_text(json.dumps(MEMBERS))
+
     # ---- 4. routing and the refusal texts
     async with fclient("bob") as c:
         ra, rb = json.loads(await call(c, "whoami", {"board": "a"})), json.loads(await call(c, "whoami", {"board": "b"}))
