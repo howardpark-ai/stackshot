@@ -135,7 +135,7 @@ def _auth():
     return p
 
 
-AGENT_LABEL = "agent:"      # what `_who` answers for an agent signed in by its key: not a member's name or address (a member's key is a name with no colon, an address has an @)
+AGENT_LABEL = _ident.AGENT_LABEL
 
 
 def _agent() -> str:
