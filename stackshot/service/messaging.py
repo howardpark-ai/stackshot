@@ -1484,7 +1484,7 @@ def _to_page_as_member(to: str, raw: str, sender: str, auth: str, origin: str, f
         raise _unknown_page_key(to, _anc.registry())
     kept = _telling.stand_in_keeper(key)
     if not kept or not _scope.own(kept):
-        raise Refused("no-keeper", f"Refused: no agent of this board can take a message for {key}")
+        raise Refused("no-board-keeper", f"Refused: no agent of this board can take a message for {key}")
     token = _NO_REDIRECT.set(True)      # a keeper that is retired cannot send the message back to its page: the refusal is the answer
     try:
         got = _message(kept, raw, sender, auth, origin, fyi, question, name_items, no_self, reply_to)
