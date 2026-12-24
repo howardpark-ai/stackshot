@@ -139,6 +139,15 @@ def _ui_signed_address(request: Request) -> str:
         return ""
 
 
+def _ui_cookie_sub(request: Request) -> str:
+    """The Google account id the session cookie carries when this server signed it, else ''. It says nothing of whether the sign-in still holds: ask `_ui_signed_address` for that."""
+    try:
+        d = json.loads(_ui_unsign(request.cookies.get(_UI_COOKIE, "")) or "{}")
+        return str(d.get("sub") or "")
+    except Exception:
+        return ""
+
+
 def _ui_email(request: Request) -> str:
     """Who is signed in to the board, '' when nobody (no cookie, a forged or expired one, an address no longer allowed)."""
     return str(_ui_session(request).get("email") or "")
