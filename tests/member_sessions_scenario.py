@@ -324,6 +324,89 @@ ok, text, sent = tool(OWNER, "update", item_id="a1", sender=BUILDER, mover=PRIVA
 check("admin: update naming another session is written as before", ok, text)
 item(1, mover=BUILDER)
 
+# ---------------------------------------------------------------- nor as an observer or one to tell, who hear of the item later
+SAID = [{"tag": "Acked-by", "quote": PHRASE, "msg": uid(1103), "session": OWN[NOTES]}]      # the one message of the own session's transcript
+
+
+def stored(key):
+    return json.loads((T / "store/a/1.json").read_text())["metadata"].get(key)
+
+
+for label, who, sender in (("member", MEMBER, NOTES), ("member's agent key", AGENT, "sam-helper")):
+    for field, args in (("observers", {"observers": [PRIVATE]}), ("observers by id", {"observers": [FOREIGN[PRIVATE]]}), ("a heartbeat observer", {"observers": [OTHER]}),
+                        ("tell_him", {"tell_him": PRIVATE, "said": SAID})):
+        ok, text, sent = tool(who, "update", item_id="a1", sender=sender, **args)
+        check(f"{label}: update naming another session in {field} is refused, nothing stored", not ok and not sent and "names only this board" in text
+              and not stored("observers") and not stored("tell_him"), (text, sent, stored("observers"), stored("tell_him")))
+        item(1, mover=BUILDER)
+    ok, text, sent = tool(who, "create", subject="The observed thing is done", description="- Goal: the observed thing is done\n- It lives here\n- Done when done", sender=sender,
+                          project="projects/alpha", mover=NOTES, next=[f"{NOTES}: do the thing"], observers=[PRIVATE])
+    check(f"{label}: create naming another session as observer is refused, nothing pushed", not ok and not sent and "names only this board" in text, (text, sent))
+    ok, text, _sent = tool(who, "update", item_id="a1", sender=sender, observers=[NOTES])
+    check(f"{label}: an own session as observer is written", ok and stored("observers"), text)
+    item(1, mover=BUILDER)
+tool(MEMBER, "update", item_id="a1", sender=NOTES, observers=[PRIVATE])
+CLOSE = {"item_id": "a1", "status": "completed", "dropped": [1], "outcome": "done", "reason": "the fixture thing shipped", "outcome_text": "- it shipped"}
+ok, text, sent = tool(MEMBER, "update", sender=NOTES, **CLOSE)
+check("member: after the refused observer, a close tells that session nothing", ok and not any(to in (PRIVATE, FOREIGN[PRIVATE]) for to, _note in sent), (text, sent))
+item(1, mover=BUILDER)
+ok, text, _sent = tool(OWNER, "update", item_id="a1", sender=BUILDER, observers=[PRIVATE])
+check("admin: another session as observer is written as before", ok and stored("observers"), text)
+kept = stored("observers")
+ok, text, sent = tool(OWNER, "update", sender=BUILDER, **CLOSE)
+check("admin: a close tells the observer as before", ok and any(to in (PRIVATE, FOREIGN[PRIVATE]) for to, _note in sent), (text, sent))
+item(1, mover=BUILDER)
+item(1, mover=BUILDER, observers=kept)
+ok, text, _sent = tool(MEMBER, "update", item_id="a1", sender=NOTES, observers=[*kept, NOTES])
+check("member: an observer the item already names is kept beside an own one", ok, text)
+item(1, mover=BUILDER)
+
+# ---------------------------------------------------------------- what a member's machine reports is no other's name
+from stackshot.fleet import clients as _reports
+MINE = uid(907)
+_reports.register("sambox", {"uuid": MINE, "name": "sam-laptop"})
+ok, text, sent = direct("machine:sambox", BUILDER, sender="sam-laptop")
+check("member's machine: a session it reports under its own name is a sender", ok and len(sent) == 1, (text, sent))
+from stackshot.core import roster as _rosters
+from stackshot.projects import roster_read as _roster_read
+THEIRS = "dock-heron-main"      # an agent the roster places on another board, running nowhere the registry or the heartbeat sees
+_load = _roster_read.load_roster
+
+
+def _two_boards():
+    ros = _load()
+    ros.entries[THEIRS] = _rosters.Entry(name=THEIRS, board="another-board", kind="session", front=True)
+    return ros
+
+
+_roster_read.load_roster = _two_boards
+for n, name in enumerate(("Pat Example", "non-owner board-member Alex", PRIVATE, THEIRS)):
+    reported = uid(910 + n)
+    _reports.register("sambox", {"uuid": reported, "name": name})
+    for sender in (name, reported):
+        ok, text, sent = direct("machine:sambox", BUILDER, sender=sender)
+        check(f"member's machine: reporting {name!r} does not let it send as {sender[:12]!r}", not ok and not sent, (text, sent))
+_reports.register("sambox", {"uuid": FOREIGN[PRIVATE], "name": "sam-renamed"})
+for sender in (FOREIGN[PRIVATE], "sam-renamed"):
+    ok, text, sent = direct("machine:sambox", BUILDER, sender=sender)
+    check(f"member's machine: reporting another session's id does not let it send as {sender[:12]!r}", not ok and not sent, (text, sent))
+_reports.register("plainbox", {"uuid": uid(908), "name": "Pat Example"})
+ok, text, sent = direct("machine:plainbox", BUILDER, sender="Pat Example")
+check("a token with no member sends under any name it reports, as before", ok and len(sent) == 1, (text, sent))
+for sender in ("sam-laptop", MINE):
+    ok, text, sent = direct("machine:sambox", BUILDER, sender=sender)
+    check(f"member's machine: its own session still sends as {sender[:12]!r} beside those reports", ok and len(sent) == 1, (text, sent))
+_roster_read.load_roster = _load
+HELPER = uid(920)      # an agent listed as the member's, in the registry and no agent of the board
+registry = (T / "sala/a/session-registry.json").read_text()
+listed = json.loads(registry)
+listed["sessions"][HELPER] = row("sam-helper", HELPER)
+(T / "sala/a/session-registry.json").write_text(json.dumps(listed))
+_reports.register("sambox", {"uuid": HELPER, "name": "sam-helper"})
+ok, text, sent = direct("machine:sambox", BUILDER, sender=HELPER)
+check("member's machine: an agent listed as theirs still sends by its id", ok and len(sent) == 1, (text, sent))
+(T / "sala/a/session-registry.json").write_text(registry)
+
 # ---------------------------------------------------------------- one rule for who is held
 from stackshot.service import member_scope as _scope, member_sources as _msrc
 _cfg.CFG.instance = {"members": [{"name": "Pat Example", "emails": [OWNER]}]}
