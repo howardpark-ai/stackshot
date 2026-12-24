@@ -9,8 +9,9 @@ An entry the board writes carries `invited`:
 
 The front door, the sign-in service and the board read it as any other member, so removing it refuses the next request. What only an invited entry asks for is
 checked by the board, which is the sign-in server: the Google sign-in has to report the address as verified, the first one records the Google account's id
-(`sub`), and every later one has to be that account (`admit`; the words for a refusal are `frontdoor_identity.REFUSALS`). Removing an address writes `cut_off` into `invited`: every web session and connector
-sign-in made until then is refused for good (`signed_out`, `session_standing`), and the entry is kept, on no board if need be, so a later registration or removal does not lose it. A members entry without `invited` is not touched by anything here, and a board with no
+(`sub`), and every later one has to be that account (`admit`; the words for a refusal are `frontdoor_identity.REFUSALS`). Taking an address off its last board writes `cut_off` into `invited`: every web session and
+connector sign-in made until then is refused for good (`signed_out`, `session_standing`), and the entry is kept, on no board, so a later registration or removal does not lose it. An address taken off one of
+several boards stays signed in for the others; giving it that board again writes the cut-off (`_given_back`), so nothing made before reaches it. A members entry without `invited` is not touched by anything here, and a board with no
 `[behind_frontdoor] members_file` is not affected at all.
 
 An invitation nobody has joined ends `DAYS` days after an admin last sent it (`invited.at`, which registering the address again, or adding a board to it, sets anew):
@@ -63,8 +64,8 @@ TABLE = "invites"
 KEY = "invited"                       # the key of a members entry the board wrote
 PIN = "google_sub"                    # inside it: the id of the Google account that joined first ("" until one has)
 SENT = "at"                           # inside it: when an admin last sent the invitation; one nobody has joined ends DAYS after it
-CUTOFF = "cut_off"                    # inside it: when the address was last taken off a board; a web session or connector sign-in made until then is over
-REMOVED = "removed_from"              # inside it, as an earlier release wrote it (no `cut_off` then): the boards taken off an entry others stayed on. `register` turns it into a cut-off
+CUTOFF = "cut_off"                    # inside it: a web session or connector sign-in made until this time is over
+REMOVED = "removed_from"              # inside it: the boards taken off an entry others stayed on; giving one of them again writes a cut-off
 FORMER = "former_subs"                # inside it, as an earlier release wrote it: the accounts taken off their last board, refused until the address is next registered from no board
 PAGE_PATH = "/join"                   # the setup page the link names (web/routes/join.py)
 LOCK_SECONDS = 2.0                    # the longest a change waits for another change of the file
@@ -283,6 +284,25 @@ def _over(entries: list[Any], issued: Any) -> bool:
     """Whether what was made at `issued` (epoch seconds, None when no time is known) is over by a cut-off of the invited entries `entries` of one address."""
     cut = max(map(_cut_of, entries), default=0.0)
     return bool(cut) and not (isinstance(issued, (int, float)) and issued > cut)
+
+
+def _given_back(value: Any, adding: list[str]) -> None:
+    """The entry `value` is about to be put on the boards `adding`. Where that is a return (it is on no board, or was taken off one of these), every web session and
+    connector sign-in made until now is over."""
+    inv = value.get(KEY) if isinstance(value, dict) else None
+    if not isinstance(inv, dict):
+        return
+    back = all(str(b).endswith(_names.BRAIN) for b in value["boards"])
+    gone = [b for b in inv.get(REMOVED) or [] if isinstance(b, str)]
+    if not (back or FORMER in inv or set(gone) & set(adding)):      # FORMER: an earlier release took the last board off and wrote no cut-off
+        return
+    inv[CUTOFF] = _now().isoformat()
+    inv.pop(FORMER, None)
+    rest = [] if back else [b for b in gone if b not in adding]
+    if rest:
+        inv[REMOVED] = rest
+    else:
+        inv.pop(REMOVED, None)
 
 
 def _pin_of(value: Any) -> str | None:
@@ -614,12 +634,8 @@ def register(address: str, by: str, s: Settings, anew: Callable[[set[str]], None
             return (bool(missing), joined), bool(missing) or not joined
         if anew:
             anew(_written_as(holders) | {address})
-        inv = value[KEY]
         back = all(str(b).endswith(_names.BRAIN) for b in value["boards"])      # on no board: back from a removal
-        if back or REMOVED in inv or FORMER in inv:      # the last two: an earlier release took a board off and wrote no cut-off
-            inv[CUTOFF] = _now().isoformat()
-            inv.pop(REMOVED, None)
-            inv.pop(FORMER, None)
+        _given_back(value, missing)
         if back:      # the first listed member of a board runs it (members.admins), so the place is given up with the mark
             value.pop("admin", None)
             del doc[key]
@@ -646,6 +662,8 @@ def join(member: str, boards: tuple[str, ...], path: str, by: str = "") -> bool:
         if not isinstance(have, list):
             raise InviteError(f"the entry of member {member} has no list of boards: change that entry in the file")
         missing = [b for b in boards if b not in have]
+        if missing and isinstance(value, dict):
+            _given_back(value, missing)
         have.extend(missing)
         if missing and isinstance(value, dict) and KEY in value and _pin_of(value) == "":
             _send(value)
@@ -684,7 +702,8 @@ def _listed_on(value: Any, board: str) -> bool:
 
 
 def remove(address: str, s: Settings, by: str = "", gone: Callable[[set[str]], None] | None = None) -> tuple[tuple[str, ...], bool]:
-    """Take this board, and its brain, from the registration of `address`, and write its cut-off (`CUTOFF`): the entry stays, on no board if this was its last, with no account recorded. (the boards the registration is still on, whether an entry
+    """Take this board, and its brain, from the registration of `address`. An entry left on no board stays, with no account recorded and its cut-off (`CUTOFF`); one other
+    boards stay on notes this board (`REMOVED`). (the boards the registration is still on, whether an entry
     that was not registered this way still lists the address on this board).
     `gone` is given every name the removed entries are written with."""
     def take(doc: _Object) -> tuple[tuple[tuple[str, ...], bool], bool]:
@@ -704,12 +723,14 @@ def remove(address: str, s: Settings, by: str = "", gone: Callable[[set[str]], N
         for key, value in here:
             value["boards"] = [b for b in value["boards"] if b not in (s.board, s.board + _names.BRAIN)]      # the brain goes whatever `s.brain` says now
             inv = value.get(KEY)
-            if isinstance(inv, dict):
-                inv[CUTOFF] = _now().isoformat()      # every web session and connector sign-in made until now is over, on every board
             if value["boards"]:
                 left.extend(b for b in value["boards"] if isinstance(b, str) and not b.endswith(_names.BRAIN))
+                if isinstance(inv, dict):      # they stay signed in for the other boards: say this one was taken off
+                    inv[REMOVED] = list(dict.fromkeys([*(inv.get(REMOVED) or []), s.board]))
             elif isinstance(inv, dict):
+                inv[CUTOFF] = _now().isoformat()      # every web session and connector sign-in made until now is over
                 inv[PIN] = ""      # the next registration records the account that signs in then
+                inv.pop(REMOVED, None)
             else:
                 del doc[key]
         listed = any(_listed_on(v, s.board) for _k, v in holders if not (isinstance(v, dict) and KEY in v))

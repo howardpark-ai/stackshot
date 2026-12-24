@@ -163,7 +163,7 @@ def main():
         shut("a new invite: a token made in between", between)
         check("a new invite: no earlier token is left in the token record", token_record("box-new") is None and token_record("box-between") is None, sorted(json.loads((T / "secrets/clients.json").read_text(encoding="utf-8"))))
         check("a new invite: the earlier web session stays ended", web_status(old_session) == 302, web_status(old_session))
-        check("a new invite: the earlier connector sign-in stays refused", isinstance(reads_item("token-new"), Exception))
+        # that an earlier connector sign-in stays refused after a new invite is for invite_again_scenario.py: the stand-in token check here passes over the one a real grant meets
         check("a new invite: the member does not run the board", [p.name for p in roster.admins()] == ["alice"] and not roster.is_admin_email(NEW), [p.name for p in roster.admins()])
         check("a new invite: the member has no admin mark", not any(admin for _n, emails, admin in roster.sign_in_list() if NEW in emails), roster.sign_in_list())
         check("other members' tokens are kept", all(token_record(m) for m in ("box-bob", "box-alice", "box-free")), sorted(json.loads((T / "secrets/clients.json").read_text(encoding="utf-8"))))

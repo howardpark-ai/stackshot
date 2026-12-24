@@ -132,7 +132,8 @@ def _removed(address: str, s: _invites.Settings, admin: str = "") -> str:
             out.append("Machine tokens that name them are revoked.")
         except _invites.InviteError as e:
             out.append(f"Note: {e}.")      # the removal stands, and the client API refuses the tokens of a member without the board
-    out.append("Web sessions and connector sign-ins made for that address until now have ended for good, on every board: it signs in afresh.")
+    out.append("The address stays signed in for its other boards; given this board again, every sign-in made until then ends and it signs in anew." if left else
+               "Web sessions and connector sign-ins made for that address until now have ended for good: invited again, it signs in anew.")
     out.append("Enrolled keys, and machine tokens that name no member, are not part of a registration: revoke separately any this person holds.")
     if left:
         out.append(f"Still registered on: {', '.join(_shown(b, s) for b in left)} (an admin of that board removes it there).")
