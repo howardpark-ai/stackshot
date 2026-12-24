@@ -2,7 +2,10 @@
 page as before. The board root and an item page are drawn by the real app (a made-up board and its one member, in a temporary folder, no network). Checked:
 
   - with the header, each page has no document wrapper (no html, head, body, #layout), no summary panel, no panel button and no Sessions icon, and carries `Vary: X-Sala-Shell`, no validators;
-  - the home's and an item page's fragments have no site title and open on their count cards, the updated time drawn only once stale; the full page and every other page keep the title;
+  - the home's and an item page's fragments have no site title and open on their count cards, the updated time drawn only once stale; the full page keeps the title, and on a one-board server (no shell, no
+    board chips) so does every other page's fragment;
+  - on a several-board server (the header opens under the account title) no page's fragment has a site title, and the full page keeps it; the brief asked for by a script's fetch (every fragment request here
+    carries the headers a browser's fetch adds) answers its own fragment, never its bare article or a redirect to the item;
   - without the header the page is the full page (html, body, the panel, the panel button, and no Sessions icon, for the owner either) and carries the same Vary;
   - a signed-out request with the header gets a bare 401: no body, no redirect;
   - a fragment dropped into a host element of a scratch page renders (the page's own header and main) and its scripts run, raising no script error;
@@ -86,7 +89,7 @@ _runners.enabled = lambda: False
 from stackshot.service import landed as _landed
 check("the fixture has one closed item on the Closed page", _landed.record("a3", now - H, "done"))
 
-HDR = {"X-Sala-Shell": "1"}
+HDR = {"X-Sala-Shell": "1", "Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Site": "same-origin"}      # a shell's fetch, with the headers a browser adds to every script fetch
 BOARD_VIEW = ("home", "item")      # the views a shell draws as its board view
 ITEM = _gh.item_path("a1")
 PATHS = {"home": "/", "item": ITEM, "project": "/projects/alpha", "brief": ITEM + "/brief", "runners": "/runners",
@@ -153,6 +156,25 @@ check("the project page names the project", "alpha" in FRAG["project"].text.lowe
 check("the brief fragment is the item's brief", "agent job" in FRAG["brief"].text, FRAG["brief"].text[:300])
 check("the item fragment names the item", "agent job" in FRAG["item"].text, FRAG["item"].text[:300])
 print(f"drew {len(FRAG)} fragments: {[len(v.text) for v in FRAG.values()]}", flush=True)
+
+# The same pages on a several-board server: a members file names two boards for the person, so the server offers the shell and every header opens under the account title. The pages are asked at the
+# board's own address, as a shell asks them (a page the server moves to `/?board=` is followed there, as a browser's fetch follows it).
+from stackshot.web.app import BoardAddress
+SITE = re.compile(r'<(?:h1|p) class="site[" ]')
+(T / "members.json").write_text(json.dumps({"ada": {"boards": [NAME, "eastwind"], "emails": [ADA]}}), encoding="utf-8")
+_cfg.CFG["behind_frontdoor"] = {"members_file": str(T / "members.json"), "board_name": NAME, "identity_secret_file": str(T / "secrets/identity")}
+SEVERAL = {}
+try:
+    with _page_files.whole(TestClient(BoardAddress(app, "/" + NAME), base_url=BOARD, raise_server_exceptions=False)) as c:
+        c.cookies.set(_signin._UI_COOKIE, COOKIE)
+        for key, path in PATHS.items():
+            SEVERAL[f"several-{key}"] = frag = c.get(f"/{NAME}{path}", headers=HDR)
+            check(f"{key} on a several-board server: the fragment answers 200, its own page's ({frag.status_code}, {frag.url})", frag.status_code == 200 and 'data-ss-fragment="1"' in frag.text and (key != "brief" or "/brief" in str(frag.url)), frag.text[:300])
+            check(f"{key} on a several-board server: the fragment has no site title", not SITE.search(frag.text), SITE.search(frag.text))
+            full = c.get(f"/{NAME}{path}")
+            check(f"{key} on a several-board server: the full page keeps the site title ({full.status_code})", full.status_code == 200 and bool(SITE.search(full.text)), full.text[:300])
+finally:
+    del _cfg.CFG["behind_frontdoor"]
 
 # the same fragments for a person reading in a second language (made-up words): the panel button is labelled in that language and still belongs to the shell
 from stackshot.web import uiprefs as _uiprefs
@@ -246,8 +268,8 @@ class H1(http.server.BaseHTTPRequestHandler):
         elif p == "/host":
             HITS["host"] += 1
             body, ct = HOST, "text/html; charset=utf-8"
-        elif p.startswith("/frag/") and p[6:] in {**FRAG, **KO, **LEFT}:
-            body, ct = {**FRAG, **KO, **LEFT}[p[6:]].text, "text/plain; charset=utf-8"
+        elif p.startswith("/frag/") and p[6:] in {**FRAG, **KO, **LEFT, **SEVERAL}:
+            body, ct = {**FRAG, **KO, **LEFT, **SEVERAL}[p[6:]].text, "text/plain; charset=utf-8"
         else:
             self.send_response(404); self.end_headers(); return
         self.send_response(200); self.send_header("Content-Type", ct); self.end_headers(); self.wfile.write(body.encode("utf-8"))
@@ -374,6 +396,14 @@ try:
             n = pg.evaluate("() => [document.querySelectorAll('#host header.top').length, document.querySelectorAll('#panel-open').length]")
             check(f"{key}: swapped into the host, the header renders with no panel button ({n})", n == [1, 0], n)
             ctx.close()
+        for key in SEVERAL:
+            for width, phone in ((1280, False), (390, True)):
+                ctx = br.new_context(viewport={"width": width, "height": 800}, **({"has_touch": True, "is_mobile": True} if phone else {})); pg = ctx.new_page()
+                pg.goto(ORIGIN + "/host", wait_until="load")
+                pg.evaluate(MOUNT, key)
+                n = pg.evaluate("() => { const h = document.querySelector('#host header.top'); return h ? [h.querySelectorAll('.site').length, h.querySelector('.hbar').getClientRects().length] : null }")
+                check(f"{key} at {width} px: in the host the header has no site title and no row left for it ({n})", n == [0, 0], n)
+                ctx.close()
         # The Open items page, opened as a page: four tabs, the one asked marked, a tap on another changes the address and the rows.
         TABS = """() => { const q = Array.from(document.querySelectorAll('nav.otabs a.otab')), w = document.documentElement.clientWidth;
           return {n: q.length, inside: q.every(a => { const r = a.getBoundingClientRect(); return r.width > 20 && r.height > 20 && r.left >= -1 && r.right <= w + 1 }), noscroll: document.documentElement.scrollWidth <= w + 1,
