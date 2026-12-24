@@ -139,4 +139,40 @@ with contextlib.redirect_stdout(buf): code = rep.main(["--apply", "--board", OWN
 check("report: --apply posts one write per item", code == 0 and posts and all(w == "bare-board-id" for w, _ in posts) and any(b.get("item") == "a4" for _, b in posts), (posts, buf.getvalue()))
 with contextlib.redirect_stderr(io.StringIO()): code = rep.main(["--apply"], post=post)
 check("report: --apply without --board is refused", code == 1)
+# 6. a stored old-form id on a board made with its own name, which never wrote the form: it names another board's item, so no matcher of stored text reads it
+from stackshot.github import ghsync as _gh
+from stackshot.model import ids as _ids, model_guards as _mg
+from stackshot.router import router as _router, router_live as _live
+_cfg.CFG.setdefault("github", {}).update({"issues_letter": "a", "issue_ids": False})
+told = {}
+telling._close_notices = lambda by_sid, *a, **k: told.update(by_sid) or []
+item(5, status="completed")
+item(6, next=f"Oliver: as picked at {OLD(5)}", desc=f"- Picked at {OLD(5)}\n- Done when decided")
+item(7, desc=f"- Follows {OWN}#5\n- Done when decided")
+
+
+def named_by_close():
+    told.clear()
+    telling.tell_close_mentions("a5", "done", "", "")
+    return sorted({g for rows in told.values() for g, _i in rows} & {"a6", "a7"})
+
+
+def rows():
+    cx = _router.Context.__new__(_router.Context)
+    cx.items = [{**rd(i), "gid": f"a{i}"} for i in (5, 6)]
+    forms = {k: t for t in cx.items for k in (t["gid"], *_gh.id_forms(_gh.shown(t["gid"])))}
+    return sorted(forms)
+
+
+door = _cfg.CFG.setdefault("behind_frontdoor", {})
+door["board_name"] = OWN
+check("own-named board: a close is told to the item naming it by the board's name, not by the old form", named_by_close() == ["a7"], told)
+check("own-named board: the index of items has no old-form spelling", OLD(5) not in rows() and f"{OWN}#5" in rows(), rows())
+check("own-named board: a stored line deferring to the old form names no item", _mg.deferral_refs(f"after {OLD(5)} lands") == [] and _mg.deferral_refs(f"after {OWN}#5 lands"), _mg.deferral_refs(f"after {OLD(5)} lands"))
+check("own-named board: a typed id and a message's id still read the old form", _ids._norm_id(OLD(5)) == "a5" and [m.group(0) for m in _ids._ITEM_REF.finditer(f"see {OLD(5)}")] == [OLD(5)])
+check("own-named board: a notice's bare #N is spelled with the board's name", f"{OWN}#5" in _live._item_refs_loose("see #5"), _live._item_refs_loose("see #5"))
+for why, set_up in (("the first board", lambda: door.update(board_name="main")), ("a board with no name of its own", lambda: door.pop("board_name")),
+                    ("a board numbered by its issues", lambda: (door.update(board_name=OWN), _cfg.CFG["github"].update(issue_ids=True)))):
+    set_up()
+    check(f"{why}: the old form is its own, and a close is told to both", named_by_close() == ["a6", "a7"] and OLD(5) in rows(), (told, rows()))
 finish("the old single-board id form")
