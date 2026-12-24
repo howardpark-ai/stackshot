@@ -12,7 +12,7 @@ from mcp_types import Icon as _Icon
 from starlette.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 
 from stackshot import version as _version
-from stackshot.core import android_link as _android, config as _cfg, instance as _inst, members as _members, readonly as _ro, store as _store
+from stackshot.core import android_link as _android, config as _cfg, instance as _inst, invites as _invites, members as _members, readonly as _ro, store as _store
 from stackshot.core.instance import NAME
 from stackshot.github import ghsync as _gh
 from stackshot.web import i18n as _i18n, uiprefs as _uiprefs
@@ -322,7 +322,8 @@ class BoardAddress:
         return "%2f" in low or "%5c" in low or "%2e" in low or "%00" in low
 
     def _address(self, scope: dict[str, Any]) -> tuple[str, str]:
-        """("root", "") for a request this wrapper leaves alone, ("own", the path the routes see) for this board's address, ("alias", the path after it) for one of the board's aliases, ("none", "") for any other board's."""
+        """("root", "") for a request this wrapper leaves alone, ("own", the path the routes see) for this board's address, ("alias", the path after it) for one of the board's aliases, ("none", "") for any other board's.
+        ("join", "/join") is this board's setup page, `/<name>/join`, open to anyone on a board that can invite ([invites]): the address an invite's link names."""
         path = str(scope.get("path") or "/")
         raw = bytes(scope.get("raw_path") or b"").split(b"?", 1)[0].decode("latin-1")
         if path == "/" or not path.startswith("/"):
@@ -338,6 +339,8 @@ class BoardAddress:
         if not own or self._tricked(path, raw):
             return "none", ""
         rest = path[len(first) + 1:] or "/"
+        if rest == "/join" and first == self.prefix[1:] and _invites.settings().on:
+            return "join", rest
         return ("none", "") if rest.split("/")[1] in _MACHINE_PATHS else ("alias" if alias else "own", rest)
 
     @staticmethod
@@ -414,6 +417,9 @@ class BoardAddress:
             await self.app(scope, receive, send)
             return
         where, rest = self._address(scope)
+        if where == "join":      # ahead of the sign-in and member check: the reader is not signed in yet
+            await self.app({**scope, "path": rest, "raw_path": rest.encode("utf-8")}, receive, send)
+            return
         if where != "none" and scope.get("method") in ("GET", "HEAD"):      # the sala app's session (web/app_root_session.py), asked ahead of every check below that sends a browser to the sign-in
             from starlette.requests import Request
             seen = Request(scope)

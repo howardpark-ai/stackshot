@@ -159,7 +159,8 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
     if _cfg.get("frontdoor_signin", "accept_portal_token", cfg=cfg) is True:
         out.append(f"[{TABLE}] is on and [frontdoor_signin] accept_portal_token is true: whoever holds the board's machine token reaches the front door as its identity, "
                    f"and invites as that member where the member is an admin")
-    return Settings(True, admins, base + PAGE_PATH, mcp_url, door.board, door.members_file, _brain_of(cfg, door)), out
+    at = "" if door.board == _names.OWNER_BOARD else _cfg.path_prefix(cfg)      # the root addresses of a shared host are the first board's, so another board's page is under its name
+    return Settings(True, admins, base + at + PAGE_PATH, mcp_url, door.board, door.members_file, _brain_of(cfg, door)), out
 
 
 def settings(cfg: dict[str, Any] | None = None) -> Settings:

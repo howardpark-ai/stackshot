@@ -19,6 +19,7 @@ from starlette.responses import PlainTextResponse
 
 from stackshot import paths as _paths
 from stackshot.core import access_log as _access
+from stackshot.core import behind_door_members as _door_members
 from stackshot.core import behind_door_settings as _door
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_identity as _ident
@@ -190,9 +191,13 @@ def _ui_renewed(request: Request, resp):
 
 def _ui_guard(request: Request):
     """None when the request may see the board, else the way to the sign-in: a redirect for a page the browser is opening, a plain 401 for a script's request (a page's script
-    that follows a redirect would run the sign-in again and again from a tab nobody is looking at)."""
+    that follows a redirect would run the sign-in again and again from a tab nobody is looking at). A person who is signed in and listed on a board, but no member of this one, gets
+    404: signing in again would only bring them back here."""
     if _ui_open() or _auth_mode() == "off" or _ui_email(request):
         return None
+    who = _ui_signed_address(request)
+    if who and _door_members.listed(who):
+        return PlainTextResponse("not found", status_code=404, headers={"Cache-Control": "no-store"})
     if not _ui_is_navigation(request):
         return PlainTextResponse("signed out: open the board in the browser to sign in again", status_code=401, headers={"Cache-Control": "no-store"})
     from urllib.parse import quote
@@ -268,7 +273,13 @@ def _ui_exchange(code: str, verifier: str) -> tuple[str, str, str]:
         return "", "", ""
     claims = getattr(asyncio.run(_SERVER["mcp"].auth.verify_token(tok)), "claims", None) or {}
     email = str(claims.get("email") or "")
-    return email, str(claims.get("sub") or ""), _oauth._barred(claims) if _members.person_of_email(email) else ""
+    return email, str(claims.get("sub") or ""), _oauth._barred(claims) if _may_sign_in(email) else ""
+
+
+def _may_sign_in(email: str) -> bool:
+    """Whether this server signs the address in: a member of this board, or of another board of the members file (never of brains alone). Where several boards share one web
+    address the first board signs people in for all of them; what a session then opens is each board's own member check (`_ui_session`)."""
+    return bool(_members.person_of_email(email) or _door_members.board_ids_of(email))
 
 
 def _safe_next(v) -> str:
@@ -341,7 +352,7 @@ async def _ui_callback(request: Request):
     if not email:       # the exchange gave no address (this server answered the code with a refusal, as it does for a code a restart cut off): nobody was refused
         _access.refusal("signin", "error", board=_board(), reason="exchange_failed")
         return PlainTextResponse("sign-in was interrupted (the board restarted): open the board again to sign in: /ui/login", status_code=400, headers={"Cache-Control": "no-store"})
-    if not _members.person_of_email(email):
+    if not _may_sign_in(email):
         _access.refusal("signin", "refused", actor=email, account=email, board=_board(), reason="not_member")
         return PlainTextResponse(f"{email} is not allowed on this board", status_code=403)
     if why:
@@ -350,7 +361,7 @@ async def _ui_callback(request: Request):
     r = RedirectResponse(_safe_next(flow.get("next")), status_code=302)
     _ui_set_session(r, email, _invites.session_account(email, sub))
     r.delete_cookie(_UI_FLOW, path="/ui")
-    _access.event("signin", "ok", actor=email, account=email, board=_board())
+    _access.event("signin", "ok", actor=email, account=email, board=_board(), reason="" if _members.person_of_email(email) else "other_board")
     return r
 
 
