@@ -651,6 +651,11 @@ def stored():
     return len(list((T / "store").glob("?/*.json")))
 
 
+def stored_meta():
+    meta = json.loads((T / "store/a/1.json").read_text())["metadata"]
+    return meta.get("next"), meta.get("then")
+
+
 def named(sid):
     return str(_reports.load()["sessions"].get(sid, {}).get("name") or "")
 
@@ -894,6 +899,86 @@ check("member's machine: a session named by its own id is registered", status ==
 status, out = post("plainbox", "register", uuid=uid(974), name=VICTIM)
 got, _ = lines_for(VICTIM, lambda: post("plainbox", "drain", uuid=uid(974))[1]["deliveries"])
 check("a token with no member takes by any name, as before", status == 200 and len(got) == 1, (status, out, got))
+
+# a name that differs in case alone from another board's agent, its alias, or a session the registry holds: judged as that name
+FAR, FAR_OLD, QUIET = "dock-heron-main", "dock-heron-old", "owner-quiet-pane"      # QUIET: in the registry, in no heartbeat and on no roster
+
+
+def _far_board():
+    ros = one_board()
+    ros.entries[FAR] = _rosters.Entry(name=FAR, board="another-board", kind="session", front=True, aliases=(FAR_OLD,))
+    return ros
+
+
+def catch_rows(n):
+    return [json.loads(ln) for f in (T / "state/catches").glob("*.jsonl") for ln in f.read_text().splitlines() if f'"catch-{n}"' in ln]
+
+
+def prompts():
+    return [m for f in (T / "store").glob("?/*.json") if (m := json.loads(f.read_text()).get("metadata") or {}).get("terminal_prompt")]
+
+
+registry = (T / "sala/a/session-registry.json").read_text()
+listed = json.loads(registry)
+listed["sessions"][uid(1000)] = row(QUIET, uid(1000))
+(T / "sala/a/session-registry.json").write_text(json.dumps(listed))
+sr.reset()
+_roster_read.load_roster = _far_board
+kept = _anchors.session_roles, _agents._builder_agent, _telling.hold_notice
+_anchors.session_roles = lambda: {FAR: {"role": "front", "project": "projects/far"}, FAR_OLD: {"role": "front", "project": "projects/far"}, QUIET: {"role": "front", "project": "projects/far"}}
+_agents._builder_agent = lambda project: {"projects/far": OUTSIDE_BUILDER}.get(project, "")
+_telling.hold_notice = lambda to, text, kind, **kw: told.append((to, text)) or True
+try:
+    for n, (label, name) in enumerate((("another board's agent", FAR.upper()), ("its alias", FAR_OLD.title()), ("a registry session", QUIET.upper()))):
+        claim = uid(1001 + n)
+        status, out = code("sambox", "register", uuid=claim, name=name)
+        check(f"member's machine: {label} in another case is not registered", status == 403 and not named(claim), (status, out, named(claim)))
+        polled("sambox", [{"uuid": claim, "name": name}])
+        check(f"member's machine: nor recorded by a poll ({label})", not named(claim), named(claim))
+        _reports.register("sambox", {"uuid": claim, "name": name})      # a record that already carries it
+        status, project, to = filed("sambox", 40 + n, name, "")
+        check(f"member's machine: a catch with {label} in another case records nothing", status == 403 and not catch_rows(40 + n) and not to, (status, project, to, catch_rows(40 + n)))
+        ok, text, sent = direct("machine:sambox", BUILDER, sender=name)
+        check(f"member's machine: sends nothing as {label} in another case", not ok and not sent, (text, sent))
+    for n, (label, name) in enumerate((("another board's agent", FAR.upper()), ("its alias", FAR_OLD.title()), ("a registry session", QUIET.upper()))):
+        for field, value, mover in (("next", f"{name}: do the thing", BUILDER), ("then", name, "Pat Example")):      # a `then` stands only on a member's move
+            item(1, mover=mover)
+            before = stored_meta()
+            ok, text, _sent = tool(MEMBER, "update", item_id="a1", sender=SAM, **{field: value}, **({"step": "Look at it"} if field == "then" else {}))
+            check(f"member: {field} takes no {label} in another case", not ok and "only this board's own sessions" in text and stored_meta() == before, (text, stored_meta()))
+    item(1, mover="Pat Example")
+    ok, text, _sent = tool(MEMBER, "update", item_id="a1", sender=SAM, then=NOTES.upper(), step="Look at it")
+    check("member: then takes the board's own session in another case, as before", ok, text)
+    item(1, mover=BUILDER)
+    status, out = code("plainbox", "register", uuid=uid(1010), name=FAR.upper())
+    check("a token with no member registers such a name as before", status == 200 and named(uid(1010)) == FAR.upper(), (status, out))
+finally:
+    _anchors.session_roles, _agents._builder_agent, _telling.hold_notice = kept
+    _roster_read.load_roster = one_board
+    (T / "sala/a/session-registry.json").write_text(registry)
+    sr.reset()
+
+# a held caller raises a terminal prompt for a session of its own alone
+ALIAS = "sam"      # the member's own alias: a name of theirs, and no session
+members = _cfg.CFG["members"]
+_cfg.CFG["members"] = [{**m, "aliases": [ALIAS]} if m["name"] == SAM else m for m in members]
+_cfg.CFG["terminal"] = {"fallback_project": "projects/alpha"}
+try:
+    for label, pane in (("a made-up cloud id", "cse_x"), ("their own alias, which is no session", ALIAS)):
+        before = stored()
+        status, out = code("sambox", "terminal-prompt", action="open", session=pane, sender="sam-laptop", question="go on?")
+        check(f"member's machine: no prompt is filed for {label}", status == 403 and stored() == before and not prompts(), (status, out, prompts()))
+        status, out = code("sambox", "terminal-prompt", action="clear", session=pane, sender="sam-laptop")
+        check(f"member's machine: nor is one cleared for {label}", status == 403, (status, out))
+    for label, pane in (("a session it reports", "sam-laptop"), ("an agent listed as theirs", "sam-helper")):
+        status, out = code("sambox", "terminal-prompt", action="open", session=pane, sender="sam-laptop", question="go on?")
+        check(f"member's machine: a prompt for {label} is filed", status == 200 and pane in [m["terminal_prompt"] for m in prompts()], (status, out, prompts()))
+        status, out = code("sambox", "terminal-prompt", action="clear", session=pane, sender="sam-laptop")
+        check(f"member's machine: and cleared for {label}", status == 200 and len(out.get("cleared") or []) == 1, (status, out))
+    status, out = code("plainbox", "terminal-prompt", action="open", session="cse_x", sender="nightly-script", question="go on?")
+    check("a token with no member files a prompt for any id, as before", status == 200 and "cse_x" in [m["terminal_prompt"] for m in prompts()], (status, out))
+finally:
+    _cfg.CFG["members"] = members
 
 print(f"member_sessions: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
