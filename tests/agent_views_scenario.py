@@ -402,6 +402,37 @@ Same two real boards as roles_all_boards (this board and a second one in its boa
     put_main(["ops-foo-engineer"])
     check("10: a board with no name of its own is not checked", off() == {}, off())
 
+    # ---- 10b. the audit: a board that cannot be read is no board with no agents: each name check records it as a failure
+    def not_read():
+        two, off_ = [], []
+        PAR.two_boards(two); PAR.off_names(failed=off_)
+        return two, off_
+    def names_board(said, board): return any(f"board {board} not read" in x for x in said)
+    name_board("sample")
+    ROLES9.write_text(json.dumps({"generated": time.time(), "sessions": {}}))
+    check("10b: boards that can be read give no failure (a board that publishes no agent is one)", not_read() == ([], []), not_read())
+    ROLES9.unlink()
+    two, off_ = not_read()
+    check("10b: a board whose own roles cannot be read is a failure of the name convention check, which reads them", two == [] and names_board(off_, "dev"), (two, off_))
+    ROLES9.write_text(json.dumps({"generated": time.time(), "sessions": {}}))
+    kept = DREC.read_text()
+    DREC.write_text("not json")
+    two, off_ = not_read()
+    check("10b: a board whose record cannot be read is a failure of the two-boards check, which reads it", names_board(two, "dev") and off_ == [], (two, off_))
+    DREC.write_text(kept)
+    broken_board = T / "boards/broken"; broken_board.mkdir()
+    (broken_board / "stackshot.toml").write_text("not = = toml")
+    two, off_ = not_read()
+    check("10b: a board whose config cannot be read is a failure of both checks", names_board(two, "broken") and names_board(off_, "broken"), (two, off_))
+    (broken_board / "stackshot.toml").unlink(); broken_board.rmdir()
+    kept = RK.read_text()
+    RK.write_text("not json")
+    two, off_ = not_read()
+    check("10b: this board's own record that cannot be read is a failure of both checks", names_board(two, "main") and names_board(off_, "main"), (two, off_))
+    RK.write_text(kept)
+    ROLES9.unlink()
+    name_board("")
+
     # a members file shared by every board's process gives the id `main` the first board's address: a board's own `[behind_frontdoor] board_name` is then its name
     had_bf = "behind_frontdoor" in _c9.CFG
     old_bf = dict(_c9.CFG.get("behind_frontdoor", {}))
