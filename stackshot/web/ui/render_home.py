@@ -24,6 +24,7 @@ from stackshot.projects import projects as _prj
 from stackshot.web.i18n import t as _t
 from stackshot.web.render import icon_href
 from stackshot.web.ui.render_parts import _ACT_WORD, _AGE_LABEL, _RELEASE_AGE_LABEL, _card_order, _cards_html, _named_only, _ref_field
+from stackshot.core import timing as _timing
 
 
 class HomeMixin:
@@ -806,6 +807,7 @@ class HomeMixin:
         return _ui.row(tag_html=_ui.tag(_ui.kind_of_outcome(oc)), href=item_href(r), rid=rid(r), title=title, age_html=when, detail_html=e(why) if why else "",
                        actions_html=clear, li_class="lrow", data=f'data-key="{e(key)}"', project_html=self.project_line(r), edge=_ui.NEW)
     @one_read()
+    @_timing.timed("draw", cpu=True)
     def landed_html(self, mark=True, page=None) -> str:
         """The Closed page (GET /closed, the Landed page renamed, behind the board's sign-in; /landed redirects here): two sections, New (one entry per close that the owner has not cleared) and Last 14 days (completed_html). Both draw their rows the way home's lists do (scope_sections, ui/groups.py): one foldable subsection per scope (work, home, ops as sala's sidebar has them, from the project's scope in projects.py) in [project_scopes] order, the scope's name and its row count in the summary, open by default; the entries of a scope newest first. A row names its project in a small line above the title (project_line), as home's rows do, and its card has the green New edge.
         An entry is the one row (ui/kit.py): the outcome tag (Done, Dropped), `#id title` with the close's age beside it ("12m ago", "30h ago"; the exact time in the board's zone on hover), the close reason behind the guide line (wrapped, never cut),

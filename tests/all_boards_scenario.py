@@ -833,6 +833,12 @@ try:
             _cfgm.CFG["instance"]["board_url"] = _was
         corpus = [x for x in refused + hostile + [form, ext] if _rows.valid(_row(x))]
         check("an entity in free text (a title) is still taken, and one in an address or a name is not", _rows.valid(_row('<li><span title="a &amp; b">x &amp; y</span></li>')) and not _rows.valid(_row('<li><a href="&#47;items/7">x</a></li>')), None)
+        cv = '<li><span class="askcanvas"><a class="askcanvas-link" href="/?board=zz&amp;canvas=3">c</a></span></li>'      # the canvas line, as a server with the shell writes it
+        off_host = [cv.replace('href="/', f'href="{lead}') for lead in ("//evil.example/", "/&amp;/../", "javascript:/", "https://evil.example/")] + [cv.replace("&amp;canvas=3", "&amp;canvas=3&amp;x=1"), cv.replace("/?", "/x?")]
+        check("... the canvas line's address, the one path of this host with an `&amp;`, is taken, and nothing that only looks like it",
+              _rows.valid(_row(cv)) and not any(_rows.valid(_row(x)) for x in off_host), [x for x in off_host if _rows.valid(_row(x))])
+        check("... and placed for another board it stays the root's shell address, while that board's own canvas pages stay under its name",
+              'href="/?board=zz&amp;canvas=3"' in _view.place(cv, "zz", "", True) and 'href="/zz/canvas/3"' in _view.place(cv.replace("/?board=zz&amp;canvas=3", "/canvas/3"), "zz", "", True), _view.place(cv, "zz", "", True))
         from html.parser import HTMLParser as _HP
         class _Dec(_HP):
             def __init__(s): super().__init__(convert_charrefs=True); s.t = []

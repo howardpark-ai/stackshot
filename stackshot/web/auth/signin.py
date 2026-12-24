@@ -7,6 +7,7 @@ that order. A suite that pins the sign-in's clock (`_ui_now`), replaces its call
 auth mode (`_auth_mode`) sets it on this module, the one place the readers look it up. What server.py's own routes read (`_ui_guard`, `_ui_email`, `_ui_open`, `_ui_renewed`, `_ui_key`, the public
 files) it imports from here."""
 from __future__ import annotations
+from stackshot.core import timing as _timing
 
 import json
 import os
@@ -99,6 +100,7 @@ def _ui_now() -> float:
     return time.time()
 
 
+@_timing.timed("auth")
 def _ui_session(request: Request) -> dict[str, Any]:
     """The board's session cookie as it stands: its payload when this server signed it, the address is still allowed and it has not run out, else {}."""
     try:
@@ -112,6 +114,7 @@ def _ui_session(request: Request) -> dict[str, Any]:
     return d if good else {}
 
 
+@_timing.timed("auth")
 def _ui_signed_in(request: Request) -> bool:
     """True when the request carries a sign-in this server signed that has not run out, whoever the address is: a person signed in to the host, member of this board or not. The board
     check of an address with a board's name in it (web/app.py BoardAddress) tells a caller who is not signed in at all from one who is signed in and not on the board."""
@@ -122,6 +125,7 @@ def _ui_signed_in(request: Request) -> bool:
         return False
 
 
+@_timing.timed("auth")
 def _ui_signed_address(request: Request) -> str:
     """The address of a sign-in this server signed that has not run out, '' when there is none, whatever board the address is on (the host's sign-in, as `_ui_signed_in` says). An invited address
     needs its account still (`session_holds`). Who the address is, and which boards it is on, is for the caller to ask the members file."""

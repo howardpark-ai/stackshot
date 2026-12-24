@@ -47,6 +47,7 @@ _PATH = re.compile(r"/(?![/\\])[^\x00-\x20\"'<>\\`]*")      # one slash, then no
 _BAD_SEG = re.compile(r"(?:^|/)(?:\.|%2e){1,2}(?:/|$)|%2f|%5c", re.I)      # a `.` or `..` segment, in the letters or percent-encoded, or an encoded slash or backslash: a path that can leave the board
 _FRAG = re.compile(r"#[^\x00-\x20\"'<>\\`]*")
 _ABS = re.compile(r"https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:[/?#][^\x00-\x20\"'<>\\`]*)?")      # a link in a row's text, on an <a> only
+_CANVAS = re.compile(r"/\?board=[A-Za-z0-9_.%~-]+&canvas=[1-9][0-9]{0,9}")      # the canvas line's address in the `/` shell (routes/my_boards_links.py `canvas_at`), as the browser reads it
 _ACTION = re.compile(r"(?:/[a-z0-9][a-z0-9-]*)?/(?:" + "items" + r"/[A-Za-z0-9._-]+/answer|landed/clear)")      # the answer form's address, spelled so the address scans see no item page literal, and the Clear form's of a New close
 _NAME = re.compile(r"[A-Za-z0-9_.:-]{1,200}")
 _GID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
@@ -154,7 +155,7 @@ def _own_host(v: str) -> bool:
 
 
 def _start_ok(t: Start) -> bool:
-    """One start tag's attributes: each listed, once, a flag bare and the rest with a value; an entity (`&`) only in free text; every address a path on this host, a `#fragment`, or on an <a> an http(s) link
+    """One start tag's attributes: each listed, once, a flag bare and the rest with a value; an entity (`&`) only in free text and, as `&amp;`, in an <a>'s http(s) address or the canvas line's; every address a path on this host, a `#fragment`, or on an <a> an http(s) link
     that opens a new tab with rel noopener, as the board writes it; the other values held to their pattern whole. A form names its action."""
     at = dict(t.attrs)
     if len(at) != len(t.attrs):
@@ -167,7 +168,7 @@ def _start_ok(t: Start) -> bool:
         u = v
         if "&" in v and k == "href" and t.tag == "a" and "&" not in v.replace("&amp;", ""):
             u = v.replace("&amp;", "&")      # the one entity an address may hold: the escaped ampersand of a query string, as the board's renderer writes a link's address; the address is held to its rule as the browser reads it
-            if not _ABS.fullmatch(u):
+            if not (_ABS.fullmatch(u) or _CANVAS.fullmatch(u)):      # of this host's paths, the canvas line's alone
                 return False
         elif "&" in v and k not in _TEXT_ATTRS:
             return False      # an entity in an address, an id, a class or any value the page reads: refused, never decoded and rewritten

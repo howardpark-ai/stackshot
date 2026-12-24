@@ -6,8 +6,15 @@ sender of a call is a label the caller typed. This module decides what the rule 
     `[agent_keys] mode`   "off" (the default, and any value this module does not know): the check does nothing.
                           "observe": a call the rule would refuse writes one `agent_key_shadow` access-log line (tool, board, the claimed sender, the rule) and goes on.
                           "enforce": the call is refused with a ToolError that names the rule. Nothing in the repo sets it; a test covers it.
-A `message` by an agent of another board is how a note reaches this board's agents, so it is refused in no mode, for a signed-in agent too: it writes the same access-log line with outcome `observed` and the rule `cross-board-message`.
+A `message` by an agent of another board is how a note reaches this board's agents, so this rule refuses it in no mode, for a signed-in agent too: it writes the same access-log line with outcome `observed` and the rule `cross-board-message`.
 A call of an agent signed in by its key (below) is not a shadow case: the rule refuses it in observe as in enforce, and it judges the agent the key proves, on every write: whatever sender it writes, with an empty one or none, and on a tool that takes no sender.
+
+Key rules (stage five), for a write of a call that is not signed in and claims a sender. Each is off until its key names a day, and runs in observe and enforce:
+    `[agent_keys] no_key_log_from`      `no-key`: the call's key proves no agent (none sent, or one that proves nobody). A member, a personal board's user agent (it has no key: it writes through a front door) and a `message`
+                                        by another board's agent are not held to it.
+    `[agent_keys] wrong_key_log_from`   `sender-differs`: the key of the header proves another agent than the sender. (A signed-in agent is held to this by `sign` already, with no wait.)
+The day (YYYY-MM-DD, in `[instance] timezone`) and the LOG_DAYS full days after it only log: one `agent_key_shadow` line, outcome `observed`, whose `detail.refused_from` is the first day of refusal. From that day the
+call is refused, with one `agent_key_refused` line.
 
 `check(tool, args)` is the one entry point; web/middleware.py `_AgentKeys` calls it for every tool call. A call with no signed-in agent that carries no sender claims nothing, so it is never judged, and a read is never judged.
 A fault of the check (a roster that cannot be built) writes one stderr line and lets the call through, in every mode. Arguments and texts are never logged: the line holds the tool name, the board, the sender
@@ -42,6 +49,7 @@ Stdlib plus the config, the roster, the key store, the front door's identity wor
 from __future__ import annotations
 
 import contextvars
+import datetime as dt
 import json
 import re
 import sys
@@ -68,6 +76,16 @@ MISMATCH_EVENT = "agent_key_mismatch"
 KEY_UNKNOWN, SENDER_DIFFERS = "key-unknown", "sender-differs"
 MALFORMED, MODE_OFF, WRONG_BOARD, BOARD_NAME = "malformed", "mode-off", _ident.AGENT_WRONG_BOARD, "board-name"
 CHECK_FAILED = "check-failed"
+NO_KEY = "no-key"
+KEY_RULES = {NO_KEY: "no_key_log_from", SENDER_DIFFERS: "wrong_key_log_from"}      # a key rule and the `[agent_keys]` key that switches it on
+LOG_DAYS = 3      # the full days a key rule only logs, after the day its config key names
+
+
+class _Unchecked(str):
+    pass
+
+
+UNCHECKED = _Unchecked()      # `verify`'s answer for a key it could not check: an empty name, so it proves nobody, and no key rule is held to the call
 SIGNIN_EVENT, REFUSED_EVENT = _ident.AGENT_SIGNIN_EVENT, _ident.AGENT_REFUSED_EVENT
 KEY_SHAPE = re.compile(rf"{re.escape(_store.PREFIX)}[A-Za-z0-9_-]{{43}}")      # a key as `agent_key_store.issue` makes it: the prefix and token_urlsafe(32)
 HEADER = "x-stackshot-agent-key"      # the one request header that carries the key (HTTP names are case-blind)
@@ -83,6 +101,12 @@ def mode() -> str:
     return v if v in MODES else OFF
 
 
+def refused_from(rule: str) -> dt.date | None:
+    """The first day the key rule `rule` refuses: the one after the LOG_DAYS full days that follow the day its `[agent_keys]` key names. None (the rule is off) when the key is unset or names no day."""
+    day = _cfg.iso_day(_cfg.get("agent_keys", KEY_RULES[rule], default=None))
+    return None if day is None else day + dt.timedelta(days=LOG_DAYS + 1)
+
+
 @dataclass(frozen=True)
 class World:
     """What the rule is decided against; `load_world` reads it, a test hands its own."""
@@ -96,13 +120,11 @@ class World:
 def decide(tool: str, args: Any, world: World) -> tuple[str, str, str]:
     """(rule, sender, board) for a call the rule would refuse, or CROSS_MESSAGE for a `message` by another board's agent; ("", "", "") for one it lets through unremarked: a read, a call with no sender, a person, an agent of the board, a user agent."""
     a = args if isinstance(args, dict) else {}
-    sender = re.sub(r"\s+", " ", str(a.get("sender") or "")).strip() if isinstance(a.get("sender"), str) else ""
-    if not sender or not _tools.is_write(tool, a):
+    sender = _claimed(tool, a)
+    if not sender or _passes(sender, world):
         return "", "", ""
-    board = a.get("board").strip() if isinstance(a.get("board"), str) and a["board"].strip() else world.board
+    board = _board_of_call(a, world)
     key = sender.casefold()
-    if world.is_person(sender) or world.user_agents.intersection(n.casefold() for n in (sender, *world.names_of_id(sender))):      # a user agent, by name or session id, writes on every board, one whose roster does not list it included
-        return "", "", ""
     home = world.board_of(key)
     if home is None:      # a caller may write its session id: it is judged by the first name of that session the roster lists
         key, home = next(((n.casefold(), world.board_of(n.casefold())) for n in world.names_of_id(sender) if world.board_of(n.casefold()) is not None), (key, None))
@@ -111,6 +133,42 @@ def decide(tool: str, args: Any, world: World) -> tuple[str, str, str]:
     if home.casefold() != board.casefold():
         return (CROSS_MESSAGE if tool == "message" else OTHER_BOARD), sender, board
     return "", "", ""
+
+
+def _claimed(tool: str, a: dict[str, Any]) -> str:
+    """The sender a write claims; "" for a read and for a call with none."""
+    sender = re.sub(r"\s+", " ", a["sender"]).strip() if isinstance(a.get("sender"), str) else ""
+    return sender if sender and _tools.is_write(tool, a) else ""
+
+
+def _passes(sender: str, world: World) -> bool:
+    """Whether the sender passes wherever it writes: a member of the board, or a user agent, by name or session id (on every board, one whose roster does not list it included)."""
+    return world.is_person(sender) or bool(world.user_agents.intersection(n.casefold() for n in (sender, *world.names_of_id(sender))))
+
+
+def _board_of_call(a: dict[str, Any], world: World) -> str:
+    return a["board"].strip() if isinstance(a.get("board"), str) and a["board"].strip() else world.board
+
+
+def _key_rule(tool: str, args: Any, world: World, rule: str, proven: str) -> tuple[str, str, str]:
+    """(key rule, sender, board) for a write of a call that is not signed in; ("", "", "") when neither key rule is about it. `rule` is what `decide` answered for it, `proven` the agent the header key proves ("" for none)."""
+    a = args if isinstance(args, dict) else {}
+    sender = _claimed(tool, a)
+    if not sender:
+        return "", "", ""
+    if proven:
+        broken = "" if _same_agent(sender, proven) else SENDER_DIFFERS
+    else:
+        broken = "" if rule == CROSS_MESSAGE or _passes(sender, world) else NO_KEY
+    return (broken, sender, _board_of_call(a, world)) if broken else ("", "", "")
+
+
+def _key_refusal_text(rule: str, sender: str, proven: str) -> str:
+    """The ToolError text of a key rule past its days of logging."""
+    who = sender if _NAME.fullmatch(sender) else "the sender"
+    if rule == NO_KEY:
+        return f"Refused: this write by {who} carries no agent key. An agent writes on the connection that holds the key its launcher issued."
+    return f"Refused: the key of this call belongs to {proven}, not to {who}. A write goes as the agent its key belongs to."
 
 
 def refusal_text(rule: str, sender: str, board: str) -> str:
@@ -165,10 +223,10 @@ def of_this_board(agent: str) -> bool:
     return home is not None and home.casefold() == w.board.casefold()
 
 
-def check(tool: str, args: Any, *, world: Callable[[], World] | None = None, signed: str = "") -> None:
+def check(tool: str, args: Any, *, world: Callable[[], World] | None = None, signed: str = "", proven: str = "") -> None:
     """The one entry point. off: nothing. observe: one access-log line for a call the rule would refuse. enforce: raises ToolError with the rule's text. CROSS_MESSAGE is one `observed` line in either, never a refusal. Never raises for a fault of its own.
     `signed` is the agent signed in by its key ("" for any other caller): every write of such a call is judged, by the agent's own name whatever sender it carries (`sign` has made it the agent's) or with none, a member
-    of that name lifts nothing, and a refusal holds in observe too."""
+    of that name lifts nothing, and a refusal holds in observe too. For any other caller the key rules follow (`proven`, the agent its header key proves)."""
     m = mode()
     if m == OFF:
         return
@@ -180,13 +238,34 @@ def check(tool: str, args: Any, *, world: Callable[[], World] | None = None, sig
     except Exception as e:  # noqa: BLE001 — a check that cannot be made never costs a call
         print(f"agent keys: check not made for {tool}: {e.__class__.__name__}", file=sys.stderr, flush=True)
         return
-    if not rule:
+    if rule:
+        refused = rule != CROSS_MESSAGE
+        if refused and (m == ENFORCE or signed):
+            from fastmcp.exceptions import ToolError          # at the call: the check of mode off needs none
+            raise ToolError(refusal_text(rule, sender, board))
+        _access.event(EVENT, "refused" if refused else "observed", actor=_name(sender), board=board, reason=rule, tool=tool)
+    if not signed and proven is not UNCHECKED:
+        _check_key(tool, args, w, rule, proven)
+
+
+def _check_key(tool: str, args: Any, world: World, rule: str, proven: str) -> None:
+    """The key rules for a call that is not signed in: nothing, one would-refuse line while a rule only logs, or its refusal (ToolError and one line). A fault of its own lets the call through, as in `check`."""
+    try:
+        broken, sender, board = _key_rule(tool, args, world, rule, proven)
+        start = refused_from(broken) if broken else None
+        if start is None:
+            return
+        early = dt.datetime.fromtimestamp(time.time(), _cfg.tz()).date() < start
+    except Exception as e:  # noqa: BLE001
+        print(f"agent keys: key rule not checked for {tool}: {e.__class__.__name__}", file=sys.stderr, flush=True)
         return
-    refused = rule != CROSS_MESSAGE
-    if refused and (m == ENFORCE or signed):
-        from fastmcp.exceptions import ToolError          # at the call: the check of mode off needs none
-        raise ToolError(refusal_text(rule, sender, board))
-    _access.event(EVENT, "refused" if refused else "observed", actor=_name(sender), board=board, reason=rule, tool=tool)
+    actor, detail = (_name(proven), {"claimed": _name(sender)}) if broken == SENDER_DIFFERS else (_name(sender), {})
+    if early:
+        _access.event(EVENT, "observed", actor=actor, board=board, reason=broken, tool=tool, detail={**detail, "refused_from": start.isoformat()})
+        return
+    _access.event(REFUSED_EVENT, "refused", actor=actor, board=board, reason=broken, tool=tool, detail=detail or None)
+    from fastmcp.exceptions import ToolError
+    raise ToolError(_key_refusal_text(broken, sender, proven))
 
 
 def verified() -> str:
@@ -206,7 +285,7 @@ def _same_agent(sender: str, agent: str) -> bool:
 
 
 def verify(tool: str, args: Any, headers: Any) -> str:
-    """The agent the request's key proves ("" for none), and one `agent_key_mismatch` line when a write's key proves nobody or another agent than its sender. Mode off returns "" without reading the key. Never raises, never blocks."""
+    """The agent the request's key proves ("" for none), and one `agent_key_mismatch` line when a write's key proves nobody or another agent than its sender. Mode off returns "" without reading the key. A fault of the check answers UNCHECKED. Never raises, never blocks."""
     try:
         if mode() == OFF:
             return ""
@@ -226,7 +305,7 @@ def verify(tool: str, args: Any, headers: Any) -> str:
         return agent
     except Exception as e:  # noqa: BLE001 — a key that cannot be checked costs nothing
         print(f"agent keys: key not checked for {tool}: {e.__class__.__name__}", file=sys.stderr, flush=True)
-        return ""
+        return UNCHECKED
 
 
 # ------------------------------------------------------------------------------------------------ sign-in by a bearer key
