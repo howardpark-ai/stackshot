@@ -61,7 +61,7 @@ from stackshot.model import model as _model
 from stackshot.model import migration as _mig
 from stackshot.model import model_guards as _mg
 from stackshot.service import front_turn as _front_turn
-from stackshot.model.needs import _after_of, _canon_needs, _needs_kinds, _NEEDS_KINDS, _needs_list, _needs_sessions, _observers_of, _waits_decision
+from stackshot.model.needs import _after_of, _canon_needs, _needs_kinds, _NEEDS_KINDS, _needs_list, _needs_sessions, _observers_of, _tell_him_of, _waits_decision
 from stackshot.model import nextlines as _nl
 from stackshot.model import note_read as _noteread
 from stackshot.model import said as _said
@@ -1921,11 +1921,11 @@ def gate_contact(name: str, project: str, keep: tuple[str, ...] = ()) -> str:
 
 
 def _named_sessions(item: dict[str, Any] | None) -> set[str]:
-    """Every word of the item that names who is to act: mover, then, the needs and each step's opener."""
+    """Every word of the item that names a session: mover, then, the needs and each step's opener, who is to act, and observers and tell_him, who are told of the item later."""
     meta = (item or {}).get("metadata") or {}
     nxt = meta.get("next")
     lines = "\n".join(map(str, nxt)) if isinstance(nxt, list) else str(nxt or "")
-    words = [_model.norm_who(meta.get("mover")), _model.norm_who(meta.get("then")), *_needs_sessions(meta), *re.findall(r"(?m)^\s*(?:- )?([^\s:]+)(?: \([^)\n]*\))?:", lines)]
+    words = [_model.norm_who(meta.get("mover")), _model.norm_who(meta.get("then")), *_needs_sessions(meta), *_observers_of(meta), *_tell_him_of(meta), *re.findall(r"(?m)^\s*(?:- )?([^\s:]+)(?: \([^)\n]*\))?:", lines)]
     return {str(w) for w in words if w}
 
 
