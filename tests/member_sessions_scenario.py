@@ -476,7 +476,7 @@ for n, name in enumerate((PRIVATE, OTHER)):
     claim = uid(932 + n)
     registered = post("sambox", "register", uuid=claim, name=name)[0]
     got, waits = lines_for(name, lambda: post("sambox", "drain", uuid=claim, name=name)[1]["deliveries"])
-    check(f"member's machine: a session it registered as {name!r} takes nothing", registered == 200 and not got and waits, (registered, got))
+    check(f"member's machine: a session it registered as {name!r} takes nothing", registered == 403 and not got and waits, (registered, got))
     claim = uid(934 + n)
     got, waits = lines_for(name, lambda: polled("sambox", [{"uuid": claim, "name": name}]))
     check(f"member's machine: a poll reporting {name!r} takes nothing", not got and waits, got)
@@ -557,6 +557,185 @@ from stackshot.waits import held as _held
 _held.add(_held.key_of(BUILDER), "fyi", f"[stackshot message] from {SAM}: the fixture build is green", sender=SAM)
 block, _ids = _held.lease(BUILDER)
 check("a held message is under a head that says it is no approval", "no approval" in block, block)
+
+# ---------------------------------------------------------------- every other write of a member's token
+from stackshot.projects import roster_read as _roster_read
+from stackshot.service import member_scope as _scope
+from stackshot.service import released as _relsvc
+
+
+def code(machine, verb, /, **body):
+    """(status, reply) of one client write; an exception counts as a status of its own."""
+    try:
+        return _client_api._client_post(machine, verb, body)
+    except Exception as e:      # noqa: BLE001
+        return 999, repr(e)
+
+
+def stored():
+    return len(list((T / "store").glob("?/*.json")))
+
+
+def named(sid):
+    return str(_reports.load()["sessions"].get(sid, {}).get("name") or "")
+
+
+(T / "secrets/clients.json").write_text(json.dumps({**json.loads(clients), "sambox2": {"member": SAM}}))      # a second box of the member's, which reports no board agent
+item(1, mover=BUILDER)
+
+# a script's `sender` is one the member may send under, on every route that takes one
+SCRIPTS = {"handover": {"to": NOTES, "text": "please take a1 over"},
+           "anchor-add": {"project": "alpha", "add": ["https://github.com/example-org/example-repo/pull/1"]},
+           "question": {"project": "alpha", "subject": "[home] Cut the fixture retry?", "request_id": "fixture-question",
+                        "ask": "Decide: whether to cut the retry to three · Recommend: yes · Stakes: the run waits an hour either way · By: Fri Mar 13th", "text": "Cut the retry to three, or keep five?",
+                        "options": [{"label": "Cut", "line": "Cut the retry to three and go on.", "recommended": True}, {"label": "Keep", "line": "Keep five retries and wait.", "recommended": False}]},
+           "item-open": {"marker": "fixture:marker", "project": "alpha", "subject": "[home] the fixture script item is done", "description": "- Goal: the fixture thing is done", "step": f"{BUILDER}: run it", "mover": BUILDER},
+           "item-sync": {"action": "open", "marker": "fixture:sync", "project": "alpha", "subject": "[home] the fixture condition is handled", "description": "- Goal: the fixture thing is done", "step": "Look at it", "mover": "Pat Example", "then": BUILDER},
+           "consent-stop": {"item": "a1", "consent": "c1"}}
+for verb, body in SCRIPTS.items():
+    before = stored()
+    for sender in (PRIVATE, FOREIGN[PRIVATE], "Pat Example"):
+        status, out = code("sambox", verb, sender=sender, **body)
+        check(f"member's machine: {verb} under {sender[:12]} is refused", status == 403, (status, out))
+    check(f"member's machine: a refused {verb} files nothing", stored() == before, stored() - before)
+for verb in ("handover", "anchor-add"):
+    status, out = code("plainbox", verb, sender=PRIVATE, **SCRIPTS[verb])
+    check(f"a token with no member: {verb} under any sender, as before", status == 200, (status, out))
+    status, out = code("patbox", verb, sender=PRIVATE, **SCRIPTS[verb])
+    check(f"an admin's token: {verb} under any sender, as before", status == 200, (status, out))
+status, out = code("sambox", "handover", sender=SAM, **SCRIPTS["handover"])
+check("member's machine: a hand-over under their own name is recorded", status == 200, (status, out))
+# what a script names is what the member may name
+status, out = code("sambox", "anchor-add", sender=SAM, project="alpha", add=["https://github.com/example-org/private-repo/pull/2"])
+check("member's machine: an anchor of a repository the board does not have is refused", status in (400, 403) and "private-repo" in json.dumps(out), (status, out))
+before = stored()
+status, out = code("sambox", "item-open", sender="sam-laptop", **{**SCRIPTS["item-open"], "marker": "fixture:m-repo", "subject": "[home] example-org/private-repo#3 is merged"})
+check("member's machine: an item naming a repository the board does not have is refused", status == 403 and stored() == before, (status, out))
+status, out = code("sambox", "item-open", sender="sam-laptop", **SCRIPTS["item-open"])
+check("member's machine: a script's item under their own session is filed", status == 200 and stored() == before + 1, (status, out))
+status, out = code("plainbox", "item-sync", sender="nightly-script", **{**SCRIPTS["item-sync"], "marker": "fixture:m-plain", "then": NOTES})
+check("a token with no member: a script's item is filed as before", status == 200, (status, out))
+
+# a session a page lists and the roster does not give this board (stood in for by taking it out of the board's own names)
+every_name = _scope.own_names
+_scope.own_names = lambda: every_name() - {NOTES}
+try:
+    status, out = code("sambox", "handover", sender=SAM, **SCRIPTS["handover"])
+    check("member's machine: nothing is handed to a session that is not the board's", status == 403, (status, out))
+    before = stored()
+    status, out = code("sambox", "item-sync", sender="sam-laptop", **{**SCRIPTS["item-sync"], "marker": "fixture:m-then", "then": NOTES})
+    check("member's machine: a script's item names no session outside the board", status >= 400 and stored() == before and "only this board's own sessions" in json.dumps(out), (status, out))
+    status, out = code("sambox", "repoint", **{"from": BUILDER, "to": NOTES, "apply": True})
+    check("member's machine: open items go to no session outside the board", status == 403, (status, out))
+    item(1, mover=BUILDER)
+finally:
+    _scope.own_names = every_name
+status, out = code("plainbox", "repoint", **{"from": BUILDER, "to": NOTES})
+check("a token with no member repoints as before", status == 200, (status, out))
+status, out = code("sambox", "repoint", **{"from": BUILDER, "to": NOTES})
+check("member's machine: open items still go between the board's own", status == 200, (status, out))
+
+mandate = {"project": "projects/alpha", "name": NOTES, "mandate": "keeps the fixture notes tidy", "sender": OWN["home-sparrow-main"]}
+status, out = code("sambox2", "project-agent-mandate", **mandate)
+check("member's machine: a mandate is changed under no other session's id", status == 403, (status, out))
+status, out = code("plainbox", "project-agent-mandate", **mandate)
+check("a token with no member changes a mandate as before", status == 200, (status, out))
+
+status, out = code("sambox", "terminal-prompt", action="open", session=PRIVATE, sender="sam-laptop", question="go on?")
+check("member's machine: no prompt is filed for another's pane", status == 403, (status, out))
+status, out = code("sambox", "terminal-prompt", action="clear", session=PRIVATE, sender="sam-laptop")
+check("member's machine: nor cleared", status == 403, (status, out))
+status, out = code("plainbox", "terminal-prompt", action="clear", session=PRIVATE, sender="nightly-script")
+check("a token with no member clears a prompt as before", status == 200, (status, out))
+
+# the fleet's own snapshots and another machine's events are not a member's to write
+for verb, body in (("agent-state", {"agents": []}), ("machines", {"machines": []})):
+    status, out = code("sambox", verb, **body)
+    check(f"member's machine: {verb} is refused", status == 403, (status, out))
+    status, out = code("plainbox", verb, **body)
+    check(f"a token with no member: {verb} as before", status != 403, (status, out))
+status, out = code("sambox", "event", kind="recycle", machine="patbox", name=BUILDER)
+check("member's machine: no event is reported for another machine", status == 403, (status, out))
+status, out = code("plainbox", "event", kind="recycle", machine="patbox", name=BUILDER)
+check("a token with no member reports events as before", status != 403, (status, out))
+
+kept_green, _relsvc._release_green = _relsvc._release_green, lambda *a: "logged"
+try:
+    status, out = code("sambox", "message", to=PRIVATE, text="green", sender=SAM, release="green")
+    check("member's machine: the release notice path reaches no other session", status == 400 and "logged" not in json.dumps(out), (status, out))
+    status, out = code("plainbox", "message", to=PRIVATE, text="green", sender="release", release="green")
+    check("a token with no member: the release notice path as before", status == 200 and out.get("result") == "logged", (status, out))
+finally:
+    _relsvc._release_green = kept_green
+
+# the session reports of a member's machine
+PLAIN, PLAIN_NAME = uid(960), "plain-pane"
+code("plainbox", "register", uuid=PLAIN, name=PLAIN_NAME)
+status, out = code("sambox", "seen", uuid=PLAIN)
+check("member's machine: another machine's session is not marked alive", out == {"ok": False}, (status, out))
+status, out = code("plainbox", "seen", uuid=PLAIN)
+check("a token with no member marks a session alive as before", out == {"ok": True}, (status, out))
+status, out = code("sambox", "register", uuid=PLAIN, name="sam-took-it")
+check("member's machine: another machine's session id is not registered", status == 403 and named(PLAIN) == PLAIN_NAME, (status, out, named(PLAIN)))
+polled("sambox", [{"uuid": PLAIN, "name": "sam-took-it"}])
+check("member's machine: nor taken by a poll", named(PLAIN) == PLAIN_NAME, named(PLAIN))
+status, out = code("sambox", "register", uuid=uid(961), name=PLAIN_NAME)
+check("member's machine: another machine's session name is not registered", status == 403 and not named(uid(961)), (status, out))
+polled("sambox", [{"uuid": uid(962), "name": PRIVATE}])
+check("member's machine: a poll records no other's name", not named(uid(962)), named(uid(962)))
+polled("sambox", [{"uuid": MINE, "name": "sam-laptop"}])
+status, out = code("sambox", "register", uuid=MINE, name="sam-laptop-2")
+check("member's machine: renames its own session", status == 200 and named(MINE) == "sam-laptop-2", (status, out))
+status, out = code("sambox", "seen", uuid=MINE)
+check("member's machine: marks its own session alive", out == {"ok": True}, (status, out))
+code("sambox", "register", uuid=MINE, name="sam-laptop")
+polled("sambox", [{"uuid": uid(963), "name": "sam-pane-new"}])
+check("member's machine: a poll records its own new session", named(uid(963)) == "sam-pane-new", named(uid(963)))
+status, out = code("patbox", "register", uuid=uid(966), name=PRIVATE)
+check("an admin's token registers any name as before", status == 200 and named(uid(966)) == PRIVATE, (status, out))
+
+
+# a name another board's roster places, which no session holds
+class _TwoBoards:
+    def __init__(self, roster): self._roster = roster
+    def __getattr__(self, key): return getattr(self._roster, key)
+    def board_of(self, name): return "side-board" if name == "home-sparrow-side" else self._roster.board_of(name)
+
+
+one_board = _roster_read.load_roster
+_roster_read.load_roster = lambda: _TwoBoards(one_board())
+try:
+    status, out = register("sambox", "home-sparrow-side", OWN["home-sparrow-main"])
+    check("member's machine: another board's agent is not listed here while it runs nowhere", status == 409, (status, out))
+    status, out = code("sambox", "register", uuid=uid(964), name="home-sparrow-side")
+    check("member's machine: nor registered as a session", status == 403, (status, out))
+    status, out = code("plainbox", "register", uuid=uid(965), name="home-sparrow-side")
+    check("a token with no member registers it as before", status == 200, (status, out))
+finally:
+    _roster_read.load_roster = one_board
+
+# lines are removed by the machine they are for
+theirs, mine = _inbox.put(PRIVATE, FOR_THEM, "hub"), _inbox.put("sam-laptop", "a line for sam", "hub")
+status, out = code("sambox", "ack", delivered=[theirs, mine])
+check("member's machine: an ack removes its own lines alone", status == 200 and out == {"removed": 1} and bool(_inbox.peek([theirs])) and not _inbox.peek([mine]), (status, out))
+status, out = code("sambox", "ack", failed=[theirs])
+check("member's machine: a failed ack of another's line is nothing", status == 200 and out == {"removed": 0}, (status, out))
+status, out = code("plainbox", "ack", delivered=[theirs])
+check("a token with no member acks any line as before", status == 200 and out == {"removed": 1}, (status, out))
+
+# a member's agent key writes under its own name
+item(1, mover=BUILDER)
+BODY = "- Goal: the fixture thing is done\n- It lives here\n- Done when all is done"
+for sender in (PRIVATE, FOREIGN[PRIVATE], BUILDER):
+    ok, text, _sent = tool("agent:sam-helper", "update", item_id="a1", sender=sender, description=BODY)
+    check(f"member's agent key: a write under {sender[:12]} is refused", not ok and "own name" in text, text)
+ok, text, _sent = tool("agent:sam-helper", "update", item_id="a1", sender="sam-helper", description=BODY)
+check("member's agent key: a write under its own name is taken", ok, text)
+for who in ("agent:helper", OWNER):
+    ok, text, _sent = tool(who, "update", item_id="a1", sender=BUILDER, description=BODY + " now")
+    check(f"{who}: a write under any sender, as before", ok, text)
+item(1, mover=BUILDER)
+(T / "secrets/clients.json").write_text(clients)
 
 print(f"member_sessions: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
