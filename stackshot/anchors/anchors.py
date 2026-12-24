@@ -451,9 +451,11 @@ class LiveRegistry(dict):
 def registry() -> dict[str, dict[str, Any]]:
     """The page registry with the project record's entries laid over it (project_registry.apply); {} when the file cannot be read. Built again only when projects.json or project-record.json was written or a setting
     it reads changed (core/filecache.py `derived`, which does not keep a file written a moment ago and which a writer here `drop`s). Each caller gets its own dict (a key added or replaced in it is no other caller's),
-    but the entries are shared by every caller: one that changes an entry takes a copy of it first."""
+    but the entries are shared by every caller: one that changes an entry takes a copy of it first. A page draw reads the settings once while the two files are as they were (passmemo.drawn)."""
     try:
-        return LiveRegistry(_fc.derived("anchors.registry", (REGISTRY, _pr.record_path()), _registry_token(), _registry_built))
+        record = _pr.record_path()
+        build = lambda: _fc.derived("anchors.registry", (REGISTRY, record), _registry_token(), _registry_built)      # noqa: E731
+        return LiveRegistry(_pm.drawn(("anchors.registry", str(REGISTRY), _fc.stamp(REGISTRY), _fc.stamp(record)), build))
     except Exception:
         return {}
 
@@ -963,13 +965,23 @@ def kind_of(anchor: str) -> str:
     return KINDS.get(str(anchor or "").split(":", 1)[0], "Link")
 
 
-_PILOT: dict = {"sig": None, "roots": []}
+_PILOT: dict = {"sig": None, "roots": [], "top": frozenset()}
 
 
 def pilot_roots() -> list[str]:
     """The top-level page keys the router rules: every page of the registry (the
     [pilot] projects list is gone, a key left in a config is ignored), a sub-page counting for its top-level page. Read from the registry
     file whenever it changed."""
+    return list(_pilot()[0])
+
+
+def _pilot() -> tuple[list[str], frozenset[str]]:
+    """_pilot_read, not copied; in a page draw, read once while the registry file is as it was."""
+    return _pm.drawn(("anchors.pilot_roots", str(REGISTRY), _fc.stamp(REGISTRY)), _pilot_read)
+
+
+def _pilot_read() -> tuple[list[str], frozenset[str]]:
+    """(pilot_roots' list, the same keys as a set)."""
     try:
         st = os.stat(REGISTRY)
         sig: Any = (st.st_mtime_ns, st.st_size, st.st_ino)
@@ -978,8 +990,8 @@ def pilot_roots() -> list[str]:
     if sig is None or sig != _PILOT["sig"]:
         dirs = set(_cfg.page_dirs())
         tops = {"/".join(k.split("/")[:2]) for k in registry() if k.count("/") >= 1 and k.split("/")[0] in dirs}
-        _PILOT.update(sig=sig, roots=sorted(tops))
-    return list(_PILOT["roots"])
+        _PILOT.update(sig=sig, roots=sorted(tops), top=frozenset(tops))
+    return _PILOT["roots"], _PILOT["top"]
 
 
 def pilot_root(project: str, roots: list[str] | None = None) -> str:
@@ -989,7 +1001,7 @@ def pilot_root(project: str, roots: list[str] | None = None) -> str:
     if len(parts) < 2:
         return ""
     top = "/".join(parts[:2])
-    return top if top in (pilot_roots() if roots is None else roots) else ""
+    return top if top in (_pilot()[1] if roots is None else roots) else ""
 
 
 def marked_for(root: str, reg: dict[str, dict[str, Any]]) -> str:
