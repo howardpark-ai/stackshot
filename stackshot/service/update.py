@@ -1570,9 +1570,11 @@ def update_unlocked(
         except Exception as e:  # noqa: BLE001  — the write is saved and published; a note that fails is a stderr line, never a failed write
             print(f"update: {gid} goal note not made: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         try:
-            # a write that names the item anew, moves its Goal under the same title or gives it its first Goal is told when the open item's title does not read as work; other rewrites do not name it again
+            # a write that names the item anew, moves its Goal under the same title or gives it its first Goal is told when the open item's title does not read as work. A question title is told on every write once no
+            # ask is open: it has been answered, and no write would name the title again
             title, first_goal = str(item.get("subject") or ""), stated_goal(item_was.get("description")) is None and goal_of(item.get("description")) is not None
-            if item.get("status") == "open" and (goal_note or first_goal or title.strip() != str(item_was.get("subject") or "").strip()):
+            answered = not (item.get("metadata") or {}).get("ask") and _fg.subject_reads_as(subject_sent or title) == "a question"
+            if item.get("status") == "open" and (goal_note or first_goal or answered or title.strip() != str(item_was.get("subject") or "").strip()):
                 goal_note += _fg.subject_form_note(title, subject_sent)
         except Exception as e:  # noqa: BLE001  — as above
             print(f"update: {gid} title note not made: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
