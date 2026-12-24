@@ -25,10 +25,10 @@ from stackshot.core import retired_inputs as _retired
 from stackshot.model import model as _model
 from stackshot.github import ghsync as _gh
 from stackshot.service import agent_keys as _agent_keys
-from stackshot.service import tool_access as _tool_access
 from stackshot.model.ids import _item_url, item_head, _norm_id
 from stackshot.service.store import _path
 from stackshot.web.auth import oauth as _oauth
+from stackshot.service import tool_access as _tool_access
 
 REFUSAL_LOG_MAX = 300      # characters of a refusal's reason kept in the log line
 
