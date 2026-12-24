@@ -35,10 +35,10 @@ def _barred(claims: dict) -> str:
 
 
 def _redirect_uris() -> list[str]:
-    """The redirect URIs a client may ask for: [auth] allowed_client_redirect_uris and the board's own callback, and on a board that can invite people those of the
-    apps its setup page names (`invites.APP_REDIRECT_URIS`)."""
+    """The redirect URIs a client may ask for: [auth] allowed_client_redirect_uris and the board's own callback, and those of the apps the setup page names
+    (`invites.APP_REDIRECT_URIS`) where `invites.takes_app_sign_ins`."""
     out = list(_cfg.CFG["auth"].get("allowed_client_redirect_uris") or []) + [str(_cfg.CFG["auth"]["base_url"]).rstrip("/") + "/ui/callback"]
-    if _invites.settings().on:
+    if _invites.takes_app_sign_ins():
         out += [u for u in _invites.APP_REDIRECT_URIS if u not in out]
     return out
 
