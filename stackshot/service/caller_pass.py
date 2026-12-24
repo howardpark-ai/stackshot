@@ -233,12 +233,16 @@ ASK_MAX = 240                      # the board's limit for an ask line, in chara
 
 
 def _ask_line(short: str, sender: str) -> str:
-    """The question the item puts to the owner. Its Stakes part says what approving gives: the whole of the New session form, and every sender label that starts with the key's own and a dash. A long sender
-    is shortened here to keep the line inside the board's limit (the item's description holds it whole). The sender is in a code span, so the board never draws anything the caller wrote as a link."""
+    """The question the item puts to the owner. Its Stakes part names, briefly, all that approving gives (fleet/caller_keys.py `grants` in short; the item's description holds it in full). A long sender
+    is shortened here to keep the line inside the board's limit (the description holds it whole). The sender is in a code span, so the board never draws anything the caller wrote as a link."""
     for cut in (len(sender), 24, 16, 8):
         s = sender if cut == len(sender) else sender[:cut - 1] + "…"
-        gets = (f"it can ask who may sign in and is told member names, plus the New session form and `{s}-…`" if sender == SIGN_IN_SENDER
-                else f"it gets the whole New session form (register an agent, rename, retire, For you) and every `{s}-…` label")
+        if _keys.sender_covers("sala", sender):
+            lead, web = ("Approve", "see who may sign in and names, ") if sender == SIGN_IN_SENDER else ("answer and Approve", "")
+            colors = ", colors" if _keys.sender_covers(sender, SIGN_IN_SENDER) else ", see colors"
+            gets = f"it can {lead} as you, record your words, {web}read items, edit agents, For you{colors}"
+        else:
+            gets = f"it can read items, add, rename, move or remove agents, mark For you seen, see colors, use `{s}-…`"
         ask = f"Decide: whether key {short} may call as `{s}` · Recommend: {REJECT} unless you enrolled it · Stakes: {gets} · By: no date"
         if len(ask) <= ASK_MAX:
             return ask
@@ -268,17 +272,16 @@ def _raise_item(fp: str, entry: dict[str, Any]) -> str:
                     return ""
                 rec, front = got
                 max_lines, line_max = _description_limits()
-                asks = ["It can ask whether any email address may sign in, and is told the name of the member who has it"] if entry.get("sender") == SIGN_IN_SENDER else []
+                sender = str(entry.get("sender", ""))
                 desc = _bt.bullets("\n".join([
-                    f"A caller asked to be trusted by a key of its own: label `{entry.get('label', '')}`, sender `{entry.get('sender', '')}`",
-                    *asks,
-                    f"The key's fingerprint starts {short} (the whole of it is in `stackshot client keys list` on the server box)",
-                    f"Approve on this item, or run `stackshot client keys approve {short}` on the server box; Reject drops the key",
+                    f"A caller asked for a key of its own: label `{entry.get('label', '')}`, sender `{sender}` (and `{sender}-…`)",
+                    *(f"It can {g}" for g in _keys.grants(sender)),
+                    f"Key {short}: approve here or with `stackshot client keys approve {short}` on the server box",
                     "Until you answer, the key is trusted for nothing",
                 ]), max_lines, line_max)
                 subject = f"decide whether to trust the caller key {short}"
                 ask = _ask_line(short, str(entry.get("sender", "")))
-                options = [{"label": APPROVE, "line": "Trust this key for its sender label", "recommended": False},
+                options = [{"label": APPROVE, "line": "Let this key do everything this item lists", "recommended": False},
                            {"label": REJECT, "line": "Drop the key; nothing changes", "recommended": True}]
                 then = _front_turn.door_back() if _front_turn.door_refusal("then", [front[0]]) else front[0]      # while the board's `back` field is set the front agent is no item's then (gates.gate_door_item): its back session takes the item; the owner is not gated and stays the front agent
                 _writes.QUESTION.on = True

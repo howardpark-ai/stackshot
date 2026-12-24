@@ -172,7 +172,7 @@ files.member_records([(ADA, {"boards": ["alpha"], "emails": [BEA, "x", ""], "ali
 check("warnings about a list keyed by addresses print none", len(notes) >= 6 and not any("@example" in n.lower() for n in notes), notes)
 
 ask_line = caller_pass._ask_line("0123456789abcdef", "sala-web")
-check("the approval question says what the web server's key may ask", "may sign in" in ask_line and "member names" in ask_line and len(ask_line) <= caller_pass.ASK_MAX, ask_line)
+check("the approval question says what the web server's key may ask", "who may sign in and names" in ask_line and len(ask_line) <= caller_pass.ASK_MAX, ask_line)
 check("another key's question does not", "may sign in" not in caller_pass._ask_line("0123456789abcdef", "sala"))
 
 LIST.write_text(json.dumps({BEA: {"boards": ["alpha"], "emails": [BEA], "admin": True}}), encoding="utf-8")
