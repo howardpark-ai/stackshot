@@ -10,7 +10,7 @@ folder of the letter folders, a git repository) with that config. The window is 
 Each repository an item has a live line for gets the figure ending at its own last line (`--repo` names the repository of a bare "PR #n" line, default: this checkout's origin). `--all-boards` reads every
 board of this machine (core/boards.py: the config's own, the boards folder's and the home one), each with its own config in a run of its own, and prints one record over them all: a row per repository
 with the median day's pull requests merged into its live checkout (PRs live per day), the repositories with merges and no live time, and each board's open items and their age. The CI runners page and the
-weekly release report show that record.
+weekly release report show that record; the page shows its last 24 hours alone (decision_time.recent), the report all --days.
 
 Exit status: 0 the report was printed, 2 the store or its git cannot be read."""
 from __future__ import annotations
@@ -41,19 +41,25 @@ def ages(seconds: list) -> dict:
             "median_text": "n/a" if mid is None else f"{int(mid)}d", "oldest_text": "n/a" if old is None else f"{int(old)}d"}
 
 
-def per_day(repo: str, own: str, days: int, now: float) -> float | None:
-    """The median day's pull requests merged into the repository's live checkout over the `days` whole days before today; None where there is no checkout to read."""
+def merge_times(repo: str, own: str) -> list[float] | None:
+    """When each pull request was merged into the repository's live checkout; None where there is no checkout to read."""
     from stackshot.core import config as cfg  # noqa: PLC0415
     from stackshot.service import released_live as live  # noqa: PLC0415
     if repo == own:
         merged = live.merged_prs(live.last_good() or live.git_commit("HEAD"))
     else:
         merged = live.foreign_prs(repo)[1]
-    if not merged:
+    return [at for _sha, at in merged.values()] if merged else None
+
+
+def per_day(times: list[float] | None, days: int, now: float) -> float | None:
+    """The median day's merges over the `days` whole days before today."""
+    from stackshot.core import config as cfg  # noqa: PLC0415
+    if times is None:
         return None
     today = dt.datetime.fromtimestamp(now, cfg.tz()).date()
     counts = {today - dt.timedelta(days=i): 0 for i in range(1, days + 1)}
-    for _sha, at in merged.values():
+    for at in times:
         day = dt.datetime.fromtimestamp(at, cfg.tz()).date()
         if day in counts:
             counts[day] += 1
@@ -77,6 +83,7 @@ def all_boards(args: argparse.Namespace, own: str, now: float) -> dict:
     home = boards.home_beside()
     got: list[dict] = []
     unreadable = [{"config": str(boards.boards_dir() / name / "stackshot.toml"), "board": name, "why": why} for name, why in skipped]
+    since = now - decision_time.PAGE_HOURS * 3600
     for b in listed + ([home] if home else []):
         try:
             rec = board_run(args, b.config, own)
@@ -84,11 +91,14 @@ def all_boards(args: argparse.Namespace, own: str, now: float) -> dict:
             unreadable.append({"config": b.config, "board": b.name, "why": str(e)[:200]})
             continue
         got.append({"config": b.config, "board": rec["board"] or (instance.NAME if b.name == boards.MAIN else b.name), "open": ages(rec["open"]),
-                    "items": [{"repos": r["repos"], "merged_repos": r["merged_repos"]} for r in rec["items"]],
-                    "left_out": len({x["item"] for x in rec["left_out"]} | set(rec["unreadable_open"]))})
+                    "items": [{"repos": r["repos"], "merged_repos": r["merged_repos"], "completed": r["completed"]} for r in rec["items"]],
+                    "left_out": len({x["item"] for x in rec["left_out"]} | set(rec["unreadable_open"])),
+                    "recent_left_out": len({x["item"] for x in rec["left_out"] if not 0 < x["at"] < since} | set(rec["unreadable_open"]))})
     found = sorted({repo for b in got for r in b["items"] for repo in r["repos"]})
-    merges = {repo: per_day(repo, own, int(args.days), now) for repo in found}
-    return {"generated": now, "days": args.days, "boards": got, "unreadable": unreadable, "per_day": merges, **decision_time.combine(got, unreadable, merges)}
+    times = {repo: merge_times(repo, own) for repo in found}
+    merges = {repo: per_day(t, int(args.days), now) for repo, t in times.items()}
+    merged = {repo: None if t is None else sum(since <= at <= now for at in t) for repo, t in times.items()}
+    return {"generated": now, "days": args.days, "boards": got, "unreadable": unreadable, "per_day": merges, "merged": merged, **decision_time.combine(got, unreadable, merges)}
 
 
 def summary(rows: list[dict]) -> dict:

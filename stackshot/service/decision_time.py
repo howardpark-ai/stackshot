@@ -29,6 +29,8 @@ from stackshot.model import states as _states
 from stackshot.model import timeline as _timeline
 from stackshot.waits import waiting as _wt
 
+PAGE_HOURS = 24      # the CI runners page's window (`recent`); the record itself and its other readers keep --days
+
 LIVE_LINE = re.compile(r"PR (?:(\S+?)#|#)?\d+ live \d\d:\d\d \(")
 
 
@@ -114,7 +116,7 @@ def measure(versions: list[tuple[float, dict[str, Any]]], now: float, own: str =
 
 
 def collect(store: Path, now: float, days: float, own: str = "") -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
-    """The rows of the items of `store` completed with outcome done in the last `days` days, oldest completion first, and the items left out because their History is not usable, each with why."""
+    """The rows of the items of `store` completed with outcome done in the last `days` days, oldest completion first, and the items left out because their History is not usable, each with why and `at`, its last write (0 when the file cannot be read)."""
     store = Path(store)
     log, why = _lap.store_log(store)
     if why:
@@ -125,6 +127,7 @@ def collect(store: Path, now: float, days: float, own: str = "") -> tuple[list[d
     unread: list[dict[str, str]] = []
     for p in sorted(store.glob("*/*.json")):
         gid = p.parent.name + p.stem
+        cur = {}
         try:
             cur = json.loads(p.read_text(encoding="utf-8"))
             meta = cur.get("metadata") or {}
@@ -139,17 +142,17 @@ def collect(store: Path, now: float, days: float, own: str = "") -> tuple[list[d
                 versions = [(t, _lo.history_version(v, legacy)) for t, v in versions]
                 _signals, why = _lap.replay(versions, now)      # the History's own test of whether it can be trusted
             if why:
-                unread.append({"item": _gh.shown(gid), "why": why})
+                unread.append({"item": _gh.shown(gid), "why": why, "at": _lap.vtime(cur)})
                 continue
             row = measure(versions, now, own)
             if row["completed"] < since:
                 continue
             if "moved_in" in row["flags"] and "no_open_history" in row["flags"]:
-                unread.append({"item": _gh.shown(gid), "why": "moved here already closed: its open History is on the other board"})
+                unread.append({"item": _gh.shown(gid), "why": "moved here already closed: its open History is on the other board", "at": _lap.vtime(cur)})
                 continue
             rows.append({"item": _gh.shown(gid), **row})
         except Exception as e:  # noqa: BLE001  — one item that cannot be read never stops the report
-            unread.append({"item": _gh.shown(gid), "why": f"{e.__class__.__name__}: {str(e)[:200]}"})
+            unread.append({"item": _gh.shown(gid), "why": f"{e.__class__.__name__}: {str(e)[:200]}", "at": _lap.vtime(cur) if isinstance(cur, dict) else 0})
     rows.sort(key=lambda r: r["completed"])
     return rows, unread
 
@@ -212,3 +215,14 @@ def combine(boards: list[dict[str, Any]], unreadable: list[dict[str, str]], per_
     unrecorded = [x.split("/")[-1] for x in sorted({repo for r in rows for repo in r["merged_repos"]} - {r["repo"] for r in repos})]
     return {"repos": repos, "unrecorded": unrecorded, "open": [{"board": b["board"], **b["open"]} for b in boards],
             "unread": [f"{u['board']}: {u['why']}"[:300] for u in unreadable], "left_out": sum(b["left_out"] for b in boards)}
+
+
+def recent(boards: list[dict[str, Any]], unreadable: list[dict[str, str]], merged: dict[str, int | None], since: float) -> dict[str, Any]:
+    """`combine` over the items completed since `since` alone. A repository the whole record has and this window has not keeps its row, with n 0 and no figure. `merged` is each repository's pull requests
+    merged in the window (the row's `merged`). Which repositories record no live time is a fact of the whole record."""
+    whole = combine(boards, unreadable, {})
+    got = combine([{**b, "items": [x for x in b["items"] if x["completed"] >= since], "left_out": b["recent_left_out"]} for b in boards], unreadable, {})
+    seen = {r["repo"] for r in got["repos"]}
+    got["repos"] += [{**r, "n": 0, "median": None, "p90": None, "median_text": duration(None), "p90_text": duration(None)} for r in whole["repos"] if r["repo"] not in seen]
+    got["repos"] = [{**r, "merged": merged.get(r["repo"])} for r in got["repos"]]
+    return {**got, "unrecorded": whole["unrecorded"]}

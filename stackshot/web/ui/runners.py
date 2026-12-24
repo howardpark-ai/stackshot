@@ -15,6 +15,7 @@ from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.service import decision_figure as _figure
+from stackshot.service.decision_time import PAGE_HOURS
 from stackshot.web import i18n as _i18n
 from stackshot.web.runners import LOST_WARN_S, ORG_MARK, ROUTER_VARS, SWITCH_ACTIONS, _columns, _machines, dur as _dur, _now, asof_html, conf, enabled, pending_html, since, switch_boxes, switch_enabled, unused, with_since
 from stackshot.web import live as _live
@@ -293,9 +294,9 @@ def figure_html(viewer: str, now: float) -> str:
         d = _figure.seen_by(kept, viewer)
         if d is None:
             return ""
-    days = f"{d['days']:g}" if d else "14"
-    tip = _xp.explain("runners-decision", _i18n.t("runners.decision.about"), _i18n.t("runners.decision.heading", days=days))
-    head = _xp.head(f'<h2>{_e(_i18n.t("runners.decision.heading", days=days))}</h2>', tip)
+    title = _i18n.t("runners.decision.heading_hours", hours=PAGE_HOURS)
+    tip = _xp.explain("runners-decision", _i18n.t("runners.decision.about_hours", hours=PAGE_HOURS), title)
+    head = _xp.head(f'<h2>{_e(title)}</h2>', tip)
     if d is None:
         return head + f'<p class="sub" role="status">{_e(_i18n.t("runners.decision.counting"))}</p>'
     if _figure.stale(d, now):
@@ -304,20 +305,21 @@ def figure_html(viewer: str, now: float) -> str:
     cards = []
     for r in d["repos"]:
         second = _i18n.t("runners.decision.p90_one", p90=r["p90_text"], n=r["n"]) if r["n"] == 1 else _i18n.t("runners.decision.p90_many", p90=r["p90_text"], n=r["n"])
-        cards.append(f'<div class="rcard"><span>{_e(_i18n.t("runners.decision.card", repo=r["name"]))}</span><b>{_e(r["median_text"])}</b><span>{_e(second)}</span></div>')
-    empty = "runners.decision.unreadable" if d["left_out"] or d["unread"] else "runners.decision.none"
-    out = [head, f'<div class="dcards">{"".join(cards)}</div>' if cards else f'<p class="sub">{_e(_i18n.t(empty))}</p>']
+        figures = f'<b>{_e(r["median_text"])}</b><span>{_e(second)}</span>' if r["n"] else f'<span>{_e(_i18n.t("runners.decision.card_none", hours=PAGE_HOURS))}</span>'
+        cards.append(f'<div class="rcard"><span>{_e(_i18n.t("runners.decision.card_hours", repo=r["name"], hours=PAGE_HOURS))}</span>{figures}</div>')
+    empty = "runners.decision.unreadable" if d["left_out"] or d["unread"] else "runners.decision.none_hours"
+    out = [head, f'<div class="dcards">{"".join(cards)}</div>' if cards else f'<p class="sub">{_e(_i18n.t(empty, hours=PAGE_HOURS))}</p>']
     if d["unrecorded"]:
         out.append(f'<p class="sub dref">{_e(_i18n.t("runners.decision.unrecorded", repos=", ".join(d["unrecorded"])))}</p>')
     lines = []
-    merged = " · ".join(f"{r['name']} {r['per_day']:g}" for r in d["repos"] if r.get("per_day") is not None)
+    merged = " · ".join(f"{r['name']} {r['merged']}" for r in d["repos"] if r["merged"] is not None)
     if merged:
-        lines.append(_i18n.t("runners.decision.per_day", list=merged))
+        lines.append(_i18n.t("runners.decision.live_hours", hours=PAGE_HOURS, list=merged))
     opened = " · ".join(_i18n.t("runners.decision.open_board", board=o["board"], n=o["n"], median=o["median_text"], oldest=o["oldest_text"]) for o in d["open"])
     if opened:
         lines.append(_i18n.t("runners.decision.open", list=opened))
     if lines:
-        ref = _xp.explain("runners-decision-ref", _i18n.t("runners.decision.ref_about"), _i18n.t("runners.decision.ref_what"))
+        ref = _xp.explain("runners-decision-ref", _i18n.t("runners.decision.ref_about_hours", hours=PAGE_HOURS), _i18n.t("runners.decision.ref_what"))
         out.append(f'<div class="dref"><p class="sub">{"<br>".join(_e(x) for x in lines)}</p>{ref}</div>')
     if d["unread"]:     # the names alone: a reason can carry a path of the machine
         out.append(f'<p class="sub dref">{_e(_i18n.t("runners.decision.unread", boards=", ".join(x.split(":")[0] for x in d["unread"])))}</p>')

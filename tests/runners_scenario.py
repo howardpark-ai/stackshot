@@ -183,13 +183,13 @@ other_conf = T / "other-board.toml"; other_conf.write_text('[[members]]\nname = 
 
 
 def board(config, name, repos, merged=(), left_out=0):
-    return {"config": config, "board": name, "items": [{"repos": r, "merged_repos": list(merged)} for r in repos], "left_out": left_out,
+    return {"config": config, "board": name, "items": [{"repos": r, "merged_repos": list(merged), "completed": T0 - 3600} for r in repos], "left_out": left_out, "recent_left_out": left_out,
             "open": {"n": 74, "median_text": "1d", "oldest_text": "22d"}}
 
 
 def figure(boards, unreadable=(), per_day=None):
     per_day = per_day or {}
-    return {"generated": T0 - 600, "days": 14, "boards": boards, "unreadable": list(unreadable), "per_day": per_day, **D.combine(boards, list(unreadable), per_day)}
+    return {"generated": T0 - 600, "days": 14, "boards": boards, "unreadable": list(unreadable), "per_day": per_day, "merged": per_day, **D.combine(boards, list(unreadable), per_day)}
 
 
 def page(viewer=me):
@@ -212,7 +212,7 @@ html = page()
 check("one big card per repository, above the runner counts", html.index("stackshot · median") < html.index('class="rcards"') and "<b>2h 23m</b>" in html
       and "p90 2h 23m · 756 items" in html and "not refreshed" not in html.split('class="rcards"')[0], html[:1500])
 check("a repository without live times gets no card and a line of small text", "No live times recorded: dark" in html and "dark · median" not in html)
-check("the reference lines", "PRs live / day: stackshot 29<" in html and "Open: stackshot-dev 74 (median 1d, oldest 22d)" in html)
+check("the reference lines", "PRs live, last 24 hours: stackshot 29<" in html and "Open: stackshot-dev 74 (median 1d, oldest 22d)" in html)
 check("the definitions are in click tooltips only", 'data-xp="runners-decision"' in html and 'data-xp="runners-decision-ref"' in html and "waits on you" in html.split('id="xp-runners-decision"')[1].split("</span>")[0])
 say.write_text("not json")
 check("a count that fails keeps the last figure", F.refresh() is False and F.read() == FIG)
@@ -231,6 +231,23 @@ say.write_text(json.dumps(figure([board("", "stackshot-dev", [], left_out=3)], [
 F.refresh(); html = page()
 check("nothing readable is said as that, with how many were left out, and a board is named without its reason", "The items could not be read" in html and "No item with a live pull request" not in html
       and "Items left out, their History not usable: 3" in html and "Not read, so not counted: notes<" in html and "readable folder" not in html, html[:1500])
+# the cards cover the 24 hours before the count: one item just inside, one just outside, one repository with nothing in them
+edge = board("", "stackshot-dev", [{"o/stackshot": 10}, {"o/stackshot": 5000}, {"o/quiet": 7}])
+for item, age in zip(edge["items"], (86400 - 60, 86400 + 60, 3 * 86400)):
+    item["completed"] = T0 - 600 - age
+say.write_text(json.dumps(figure([edge], per_day={"o/stackshot": 1, "o/quiet": 0})))
+F.refresh(); html = page()
+cards = {c.split("</span>")[0]: c for c in html.split('<div class="rcard"><span>')[1:] if "median" in c.split("</span>")[0]}
+inside = cards.get("stackshot · median, last 24 hours", "")
+quiet = cards.get("quiet · median, last 24 hours", "")
+check("the heading and each card's label say 24 hours", "<h2>Decision to live, last 24 hours</h2>" in html and sorted(cards) == ["quiet · median, last 24 hours", "stackshot · median, last 24 hours"] and "14 days" not in html, html[:1500])
+check("an item 23h59m old is counted and one 24h01m old is not", "<b>10m</b>" in inside and "p90 10m · 1 item<" in inside, inside)
+check("a repository with nothing in the window says so and shows no figure", "No item in the last 24 hours" in quiet and "<b>" not in quiet.split("</div>")[0] and "n/a" not in quiet, quiet)
+check("the tooltips say the same window", "in the last 24 hours" in html.split('id="xp-runners-decision"')[1].split("</span>")[0] and "in the last 24 hours" in html.split('id="xp-runners-decision-ref"')[1].split("</span>")[0])
+check("the client's read keeps the record's own window", json.loads(F.path().read_text())["days"] == 14 and {x["repo"]: x["n"] for x in F.read()["repos"]} == {"o/stackshot": 2, "o/quiet": 1})
+F.DATA = None; F.path().write_text(json.dumps({k: v for k, v in FIG.items() if k != "merged"}))
+check("a record kept from before this window is counted anew", F.read() is None)
+F.path().write_text(json.dumps(figure([board("", "stackshot-dev", [])])))
 F.DATA = None
 check("a restart draws the kept figure", F.read() is not None and F.read()["repos"] == [])
 F.TOOL = tool

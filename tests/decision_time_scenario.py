@@ -191,6 +191,8 @@ check("11 the durations are written out", repos.get("acme/own", {}).get("median_
 check("11 the median day's merges of the live checkout", repos.get("acme/other", {}).get("per_day") == 2, repos)
 check("11 a repository with merges and no live time is named", rec.get("unrecorded") == ["dark"] and repos.get("acme/own", {}).get("name") == "own", rec.get("unrecorded"))
 opened = {x["board"]: x for x in rec.get("open", [])}
+check("11 the merges of the last 24 hours, and each item's completion for the page's window", rec.get("merged", {}).get("acme/other") == sum(time.time() - 86400 <= (today - dt.timedelta(days=1)).timestamp() for _ in range(2))
+      and all("completed" in x and b["recent_left_out"] == 0 for b in rec.get("boards", []) for x in b["items"]), (rec.get("merged"), rec.get("boards")))
 check("11 each board's open items and their age", opened.get("second-board", {}).get("n") == 1 and opened["second-board"]["oldest_text"] == "5d" and rec.get("unread") == [], rec.get("open"))
 r = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); from stackshot.service.decision_time import duration; print([duration(x) for x in (0, 59.4, 143, 886, 2879, 2880, 31680)])",
                     STACK], capture_output=True, text=True, env={**os.environ, "STACKSHOT_CONFIG": str(CONFIG), "HOME": str(T / "home")})
