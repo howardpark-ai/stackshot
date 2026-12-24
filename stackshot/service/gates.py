@@ -80,6 +80,7 @@ from stackshot.router import router_live as _router_live
 from stackshot.service import admission as _admission
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
+from stackshot.service import member_scope as _scope
 from stackshot.service import said_vouch as _said_vouch
 from stackshot.service import telling as _telling
 from stackshot.service import wakes as _wakes
@@ -2103,7 +2104,8 @@ def _said_roots() -> tuple[str, ...]:
 def _box_refusal(who: str, sess: str, e: Exception) -> ToolError:
     """The refusal of a `said` entry whose transcript is on the box the agents run on ([agents_box] ssh) and that box did not answer. A session with no transcript there is stored unchecked, as before; a box that
     could not be asked is not "no transcript": the write is refused, with the reason, rather than stored unchecked without a word. The reason is logged by core/agentbox.py as well."""
-    return ToolError(f"Refused: {who}: the transcript of {_session_label(sess) or sess or 'the sender'} could not be read from the box the sessions run on ({e}); the entry is not stored unchecked in its place. "
+    label = (_session_label(sess) or sess) if _scope.caller_may_name(sess) else ""
+    return ToolError(f"Refused: {who}: the transcript of {label or 'the sender'} could not be read from the box the sessions run on ({e}); the entry is not stored unchecked in its place. "
                      f"Send the same call again in a minute; if it keeps failing, {_model.member_word()} needs to know that box is not reachable.")
 
 
@@ -2124,8 +2126,11 @@ def _said_verify(sess: str, spec: dict[str, str], root: Any, prefixes: Any, phra
 
 
 def _said_candidates(sess: str) -> tuple[str, list[str]]:
-    """The session's id and the transcript ids its `said` is looked for under, in order (see _said_verify)."""
+    """The session's id and the transcript ids its `said` is looked for under, in order (see _said_verify). None for a session the caller may not name (member_scope): no
+    transcript of it is read, and the entry is stored unchecked, as for a session with no transcript here."""
     _clients.require_links_copy()                     # [agents_box] ssh set: a name is resolved from the box's registry, and a copy that is missing or a day old is no ground for storing a quote unchecked: BoxError, the caller refuses
+    if str(sess or "").strip() and not _scope.caller_may_name(sess):
+        return "", []
     h = _hooks()
     sid = h.session_id(sess)                          # a pane name → its transcript uuid (old rule) or its permanent id (registry); ids pass through
     given = str(sess or "").strip().lower()
@@ -2246,7 +2251,7 @@ def gate_said(said: Any, default_session: str, by: str, dry: bool = False, item:
     prefixes, phrases = _said.prefixes_of(_cfg.get("said", "injected_prefixes")), _said.phrases_of(_cfg.get("said", "injected_phrases"))   # stopgaps for messages before the marker
     marker = str(_cfg.get("said", "injected_marker") or "")                   # what the fleet tool puts at the start of text it types; "" = none
     if quote := _said.plain_quote(said):      # text, not the structured form: his words as an Acked-by, his message found by them (the server takes the fix and says so)
-        if vouched := _said_vouched(quote, default_session, by, dry):      # sala vouched for this front agent's relay of that quote: no transcript to read here
+        if _scope.caller_may_name(default_session) and (vouched := _said_vouched(quote, default_session, by, dry)):      # sala vouched for this front agent's relay of that quote: no transcript to read here
             return vouched
         specs = _said_plain(quote, default_session, root, prefixes, phrases, marker, dry, item)
     else:

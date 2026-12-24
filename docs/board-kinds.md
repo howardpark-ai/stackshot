@@ -40,6 +40,7 @@ Enforced by code today:
 - A personal board's anchors on those accounts are added only for its owner and the owner's agents.
 - A shared board never keeps a twin item; only a personal board does.
 - An agent is listed on one board only, except a personal board's user agent.
+- A member who is no admin of the instance names only the board's own agents (`stackshot/service/member_scope.py`): a message goes to no other session, a quote is looked up in no other's transcript (the entry is stored unchecked), and the sessions listing and the front door's lookup show no other. An admin, an admin's agent key and the server's own sends are not held to this.
 
 Only a written rule, with no check in code:
 

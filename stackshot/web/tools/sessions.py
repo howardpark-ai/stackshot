@@ -8,7 +8,7 @@ from stackshot.anchors import anchors as _anc
 from stackshot.core import cloud as _cloud, config as _cfg
 from stackshot.fleet import clients as _clients, fleet as _fleet, liveness as _lv, sessions_registry as _sr
 from stackshot.fleet.sessions_registry import _sessions_index
-from stackshot.service import telling as _telling
+from stackshot.service import member_scope as _scope, telling as _telling
 from stackshot.web.auth import oauth as _oauth
 from stackshot.web.tools.text import ZONE, _lead, load_text
 
@@ -29,23 +29,24 @@ def _machine_states() -> dict[str, str]:
 
 
 def stackshot_sessions(name: str = "") -> str:
-    _oauth._who()
-    return _sessions_listing(name.strip().lower())
+    who = _oauth._who()
+    return _sessions_listing(name.strip().lower(), only=_scope.own_names() if _scope.restricted(who) else None)
 
 
 _ROLE_LABEL = {"front": "front agent", "back": "background agent"}
 
 
-def _sessions_listing(q: str = "", now: float | None = None) -> str:
+def _sessions_listing(q: str = "", now: float | None = None, only: frozenset[str] | None = None) -> str:
     """The sessions tool's answer. A session the view holds as gone is listed while it is still expected back (gone for less
     than the grace, "not running now") or while an open board item names it as mover ("not running", kept for its items); a
     session the fleet tool marks asleep (no process, its pane stays, a message wakes it) is listed as "sleeping" for as long as it is;
     a retired session nobody's item names is left out, though its identity stays in the view for the board (the owner
     identity apart from presence). On a shared board only that board's own agents are listed (the sessions its project record lists, and the movers of its open items), and the operator is left out; the
-    personal board lists the whole fleet. `now` is for tests."""
+    personal board lists the whole fleet. `only` (a member who is no admin of the instance, member_scope): the names of this board's own sessions, and nothing else is
+    listed, on any board: no operator, no cloud mover (no roster says whose it is). `now` is for tests."""
     states = _machine_states()
     names = _fleet_names()
-    shared = _cfg.board_kind() != "personal"        # a shared board's agents belong to it alone: it lists no other board's session, only the personal board lists the whole fleet
+    shared = only is not None or _cfg.board_kind() != "personal"        # a shared board's agents belong to it alone: it lists no other board's session, only the personal board lists the whole fleet
     out = ["Machines:"]
     for L in _fleet.drawn_letters():                  # the fleet's boxes: a retired box's folder is not listed
         st = states.get(L) or "state unknown"
@@ -84,14 +85,14 @@ def _sessions_listing(q: str = "", now: float | None = None) -> str:
         if t.get("status") not in ("open", "on_hold"): continue
         o = _telling.holder({**t, "status": "open"})
         owners.update(x for x in (o, str(m.get("owner_name") or "")) if x)
-        if not o.startswith("cse_") or o in seen: continue
+        if only is not None or not o.startswith("cse_") or o in seen: continue
         seen.add(o); ci = _cloud.info(o); nm = ci["title"] or m.get("owner_name") or o
         if not q or q in nm.lower():
             rows.append((nm.lower(), f"- {nm} — {ci['url']} · {'claude.ai chat' if ci['chat'] else 'cloud'}{role(o, str(nm))}"))
     for o in [x for x in owners if _sr.is_perm_id(x)]:        # a mover stored as a permanent id is its session's transcripts and names too
         owners.update(_sr.transcripts(o)); owners.update(_sr.names_of(o))
     for sid, v in _sessions_index().items():
-        if not v.get("name") or (q and q not in v["name"].lower()):
+        if not v.get("name") or (q and q not in v["name"].lower()) or (only is not None and v["name"] not in only):
             continue
         held = sid in owners or v["name"] in owners          # the mover of an open item of this board
         if shared and not (role(v["name"], sid) or held):      # on a shared board: an agent this board's project record lists, or the mover of one of its open items

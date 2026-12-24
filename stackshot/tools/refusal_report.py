@@ -473,6 +473,7 @@ HINTS: dict[str, str] = {
     "message: question-with-fyi": "send question=true or fyi=true, never both.",
     "message: bad-reply-to": "pass reply_to as the id of the message you answer: m- and 8 lowercase hex characters, from the ` · id m-…` end of its header.",
     "message: no-session": "address a running pane by the name the sessions listing shows, a cloud session by its cse_ id, or a project page as projects/<slug>.",
+    "message: not-own-session": "a member's message goes to one of this board's own sessions (the sessions listing shows them) or a page of this board as projects/<slug>.",
     "message: unknown-transcript-id": "address a pane by its name, or a cloud session by its cse_ id; a transcript id reaches only a pane some machine reports.",
     "message: front-not-held": "what asks nothing of the user does not go to a front agent: put it on the item it concerns, or send it to the project page.",
     "message: script-fyi-not-held": "a script sends an fyi to the project page (projects/<slug>) when the front agent cannot hold it.",
