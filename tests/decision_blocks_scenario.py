@@ -356,6 +356,7 @@ function $(q){return q==='.bsent'?{getAttribute:function(){return reply},textCon
 function load(){return {then:function(f){f({})}}}
 function entry(){return {}}
 function form(){return asks?{}:null}
+function left(){return false}
 function rowFor(){return {}}
 function rowAgain(){calls.push('again')}
 function rowSent(){calls.push('sent')}

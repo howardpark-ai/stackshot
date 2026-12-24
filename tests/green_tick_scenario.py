@@ -8,7 +8,7 @@ enough, merged meanwhile or given a new head restarts or drops its clock; and an
   7  a pull request held on purpose (`Release: hold (<tag>: <why>)`): its own alarm, a wake tag, an unheld one as before, an unverified hold quiet for the first 30 minutes
 
     tests/run-suite green_tick       -> exit 0 / 1"""
-import json, os, re, sys, pathlib, time, logging
+import datetime, json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="greentick-"); T = pathlib.Path(tmp)
@@ -87,7 +87,7 @@ def waits_after(i, dep):
 
 class Hub:
     """GitHub as the pass sees it: the open list, the detail of each pull request, a down switch."""
-    def __init__(self): self.prs = {}; self.down = False; self.reads = []; self.queue = []; self.queue_by = {}; self.queue_mode = "ok"; self.gql = []; self.runs = {}; self.wf = {}; self.wf_mode = "ok"; self.comments = {}; self.comments_down = False
+    def __init__(self): self.prs = {}; self.down = False; self.reads = []; self.queue = []; self.queue_by = {}; self.queue_mode = "ok"; self.gql = []; self.runs = {}; self.wf = {}; self.wf_mode = "ok"; self.comments = {}; self.comments_down = False; self.tl = []; self.tl_mode = "ok"; self.events = {}; self.state = {}
     def pr(self, n, ref, sha="s1", state="clean", draft=False, auto=None, merged=False, tail="", mergeable=None, base="main"):
         self.prs[n] = {"number": n, "body": f"Why\n\nSee board#{ref}.{tail}", "head": {"sha": sha}, "draft": draft, "state": "closed" if merged else "open", "merged": merged, "mergeable_state": state, "auto_merge": auto, "mergeable": mergeable, "base": {"ref": base}}
     repo_id = 0
@@ -98,8 +98,14 @@ class Hub:
             from stackshot.github import ghsync as G
             raise G.GitHubDown(503, "down")
         if path.endswith("/graphql"):
-            self.gql.append(body)
             from stackshot.github import ghsync as G
+            if "timelineItems" in body["query"]:      # the queue events of the tied pull requests: recorded apart from the queue reads
+                self.tl.append(body)
+                if self.tl_mode == "down": raise G.GitHubDown(503, "down")
+                if self.tl_mode == "errors": return {"errors": [{"message": "rate limited"}], "data": None}
+                asked_ = [int(x) for x in re.findall(r"pullRequest\(number: (\d+)\)", body["query"])]
+                return {"data": {"repository": {f"p{n}": {"state": self.state.get(n, "OPEN"), "timelineItems": {"nodes": self.events.get(n, [])[-1:]}} for n in asked_}}}
+            self.gql.append(body)
             if self.queue_mode == "down": raise G.GitHubDown(503, "down")
             if self.queue_mode == "error": raise G.GitHubError(502, "bad gateway")
             if self.queue_mode == "errors": return {"errors": [{"message": "rate limited"}], "data": None}
@@ -511,6 +517,61 @@ try:
     def green_told(n): return [p for p in pushes() if f"PR acme/widgets#{n} has been green" in p[1]]
     check("9 a bare id in the body of a pull request another board anchors ties no item of this board; one nobody else anchors still does", not green_told(120) and len(green_told(121)) == 1, (green_told(120), green_told(121)))
     _cfg.CFG.pop("board_create"); HUB.prs.clear()
+
+    # ================================================================ 10  a pull request that leaves the merge queue unmerged
+    T8 = now0 + 16000 * MIN
+    def iso(t): return datetime.datetime.fromtimestamp(int(t), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    def hm(t): return datetime.datetime.fromtimestamp(int(t), _cfg.tz()).strftime("%H:%M")
+    def added(t): return {"__typename": "AddedToMergeQueueEvent", "createdAt": iso(t)}
+    def removed(t, reason="merge_conflict"): return {"__typename": "RemovedFromMergeQueueEvent", "createdAt": iso(t), "reason": reason}
+    def qlines(i): return [e["text"] for e in mt(i).get("timeline", []) if "merge queue" in e["text"]]
+    def qhist(i): return [h for h in history(i) if "merge queue" in h]
+    put(600); HUB.pr(300, 600); HUB.events[300] = [added(T8 - 5 * MIN)]
+    tick(T8)
+    check("10 a pull request in the queue: no queue line", not qlines(600) and not qhist(600), (qlines(600), qhist(600)))
+    HUB.events[300] += [removed(T8 + 1 * MIN)]
+    tick(T8 + 5 * MIN)
+    first_ = f"{gt._rlive.pr_shown(KEY + '300')} removed from the merge queue {hm(T8 + 1 * MIN)} (a merge conflict with main)"
+    check("10 a removal is written on the tied item with GitHub's reason and the time of the removal: a timeline line and a History line", qlines(600) == [first_] and len(qhist(600)) == 1 and "left the merge queue unmerged" in qhist(600)[0], (qlines(600), qhist(600), first_))
+    tick(T8 + 10 * MIN); (T / "state/green-pr.json").unlink(); tick(T8 + 15 * MIN)
+    check("10 …once: later passes, and a pass with no state of its own left (a restart), write nothing more", qlines(600) == [first_] and len(qhist(600)) == 1, (qlines(600), qhist(600)))
+    HUB.events[300] += [added(T8 + 16 * MIN)]
+    tick(T8 + 20 * MIN); tick(T8 + 25 * MIN)
+    check("10 queued again after the line: one line says it is back, so the item does not read as removed", len(qlines(600)) == 2 and qlines(600)[1].endswith(f"back in the merge queue {hm(T8 + 16 * MIN)}"), qlines(600))
+    HUB.events[300] += [removed(T8 + 26 * MIN, "failed_checks")]
+    tick(T8 + 30 * MIN); tick(T8 + 35 * MIN)
+    check("10 …and a second removal is a second line", len(qlines(600)) == 3 and "(the merge group failed its required checks)" in qlines(600)[2], qlines(600))
+
+    HUB.prs.clear()
+    for n_ in (301, 302, 303, 304, 305, 306): put(300 + n_); HUB.pr(n_, 300 + n_)
+    HUB.events.update({301: [removed(T8 + 39 * MIN, "merged")], 302: [removed(T8 + 39 * MIN, "manual")], 303: [removed(T8 + 39 * MIN, None)], 304: [removed(T8 + 39 * MIN, "Something_New (x)")],
+                       305: [removed(T8 - 7 * H)], 306: [added(T8 + 39 * MIN)]})
+    HUB.state[302] = "MERGED"
+    tick(T8 + 40 * MIN)
+    check("10 a removal because it merged is none, and neither is one of a pull request that has merged", not qlines(601) and not qhist(601) and not qlines(602), (qlines(601), qlines(602)))
+    check("10 a reason GitHub does not give is said", len(qlines(603)) == 1 and qlines(603)[0].endswith("(GitHub gave no reason)"), qlines(603))
+    check("10 a reason that is not known is quoted, in plain characters", len(qlines(604)) == 1 and qlines(604)[0].endswith('(GitHub gives the reason as "something_new x")'), qlines(604))
+    check("10 a removal older than six hours is not written, and a re-queue with no removal line before it writes nothing", not qlines(605) and not qlines(606), (qlines(605), qlines(606)))
+
+    HUB.prs.clear(); put(610); put(640); waits_after(610, "a640"); HUB.pr(310, 610); HUB.events[310] = [removed(T8 + 44 * MIN, "manual")]
+    put(611, next="home-peer: land PR 311"); waits_after(611, "a640"); HUB.pr(311, 9999); HUB.events[311] = [removed(T8 + 44 * MIN)]
+    put(612); HUB.pr(312, 612, draft=True); HUB.events[312] = [removed(T8 + 44 * MIN)]
+    HUB.tl.clear(); tick(T8 + 45 * MIN)
+    check("10 an item that waits gets the line when the pull request is firmly tied to it", len(qlines(610)) == 1 and "(removed from the queue by hand)" in qlines(610)[0], qlines(610))
+    check("10 …not by a stray mention of its words; a draft gets none; and only the tied, open pull request is asked about", not qlines(611) and not qlines(612) and len(HUB.tl) == 1
+          and re.findall(r"pullRequest\(number: (\d+)\)", HUB.tl[0]["query"]) == ["310"], (qlines(611), qlines(612), HUB.tl[:2]))
+    HUB.prs.clear(); HUB.pr(313, 9999); HUB.tl.clear(); tick(T8 + 50 * MIN)
+    check("10 with no pull request tied to an item, GitHub is not asked", not HUB.tl, HUB.tl)
+
+    HUB.prs.clear(); put(620); HUB.pr(320, 620); HUB.events[320] = [removed(T8 + 54 * MIN)]
+    for i_, mode_ in enumerate(("down", "errors")):
+        HUB.tl_mode = mode_; tick(T8 + (55 + i_) * MIN)
+        check(f"10 the query failing ({mode_}) writes nothing", not qlines(620), qlines(620))
+    HUB.tl_mode = "ok"; tick(T8 + 60 * MIN)
+    check("10 …and the next pass that reads it writes the line", len(qlines(620)) == 1, qlines(620))
+    HUB.tl.clear(); HUB.events = {}; gt._queue_events("acme/widgets", list(range(1, 121)))
+    check("10 the pull requests of a repository are asked about fifty a query", [len(re.findall(r"pullRequest\(number:", b["query"])) for b in HUB.tl] == [50, 50, 20], len(HUB.tl))
+    HUB.prs.clear(); HUB.state.clear()
 finally:
     checks_svc.check_gh = _orig_gh; gt.time = time
 

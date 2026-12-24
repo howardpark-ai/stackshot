@@ -627,7 +627,7 @@ if _h0 >= 0 and shutil.which("node"):
     _guard_js = r"""
 const src = require('fs').readFileSync(0, 'utf8'); let now = 1000000; const out = []; let handler = null;
 const ctx = {SK: 'sk', JSON, Math, Date: {now: () => now}, window: {scrollY: 0}, pageScope: () => '', location: {pathname: '/'}, sessionStorage: {setItem() {}},
-  document: {addEventListener: (t, fn) => { if (t === 'submit') handler = fn }}};
+  document: {querySelector: () => null, addEventListener: (t, fn) => { if (t === 'submit') handler = fn }}};
 require('vm').runInNewContext(src, ctx);
 function form(token, answer) { const back = {value: ''};
   return {matches: sel => answer && sel === 'form.hanswer', querySelector: sel => sel === 'input[name=token]' ? (token ? {value: token} : {value: ''}) : sel === 'input[name=back]' ? back : null}; }
@@ -681,7 +681,7 @@ const form = el({action: '/items/g1/answer', matches: s => s === 'form.ianswer,f
 const ctx = {pageScope: () => '', SST: (k, f) => (SSD[k] || k).replace(/\{(\w+)\}/g, (m, n) => f[n]), FormData: function () { this.append = () => {} }, URLSearchParams: function (d) { return {d} },
   fetch: (u, o) => { calls.push([u, o.headers.Accept]); return new Promise((a, b) => { resolve = a; reject = b }) },
   setTimeout: () => 1, clearTimeout: () => {},
-  location: {replace: u => { replaced = u }}, window: {fetch: true, URLSearchParams: true}, document: {addEventListener: (t, fn) => { if (t === 'submit') handler = fn }}};
+  location: {replace: u => { replaced = u }}, window: {fetch: true, URLSearchParams: true}, document: {querySelector: () => null, addEventListener: (t, fn) => { if (t === 'submit') handler = fn }}};
 ctx.window.fetch = ctx.fetch; require('vm').runInNewContext(src, ctx);
 function press() { let stopped = false; handler({target: form, submitter: btn, defaultPrevented: false, preventDefault: () => { stopped = true }}); return stopped; }
 const tick = () => new Promise(r => setImmediate(r));
@@ -721,7 +721,7 @@ function page() {
   const ctx = {pageScope: () => '', SST: k => SSD[k] || k, CustomEvent: function (t, o) { this.detail = o.detail }, FormData: function () { this.append = () => {} }, URLSearchParams: function (d) { return {d} }, AbortController: Abort,
     setTimeout: (fn, ms) => { g.timers.push({fn, ms}); return g.timers.length }, clearTimeout: i => { if (g.timers[i - 1]) g.timers[i - 1].fn = null },
     fetch: (u, o) => new Promise((a, b) => { if (o.signal) o.signal.on = b; g.calls.push(a) }), location: {replace: u => { g.replaced = u }},
-    window: g.win = {fetch: true, URLSearchParams: true, AbortController: Abort}, document: {addEventListener: (t, fn) => { if (t === 'submit') handler = fn }}};
+    window: g.win = {fetch: true, URLSearchParams: true, AbortController: Abort}, document: {querySelector: () => null, addEventListener: (t, fn) => { if (t === 'submit') handler = fn }}};
   require('vm').runInNewContext(src, ctx);
   g.press = () => handler({target: g.form, submitter: btn, defaultPrevented: false, preventDefault() {}});
   g.giveUp = async () => { const t = g.timers[g.timers.length - 1], f = t.fn; t.fn = null; if (f) f(); for (let n = 0; n < 4; n++) await new Promise(r => setImmediate(r)); return t.ms };
@@ -788,7 +788,7 @@ const src = require('fs').readFileSync(0, 'utf8'), timers = [], calls = [], out 
 const f = {closest: () => ({getAttribute: () => ''}), getAttribute: () => '/items/g1/answer'}, d = {};
 const counts = {}, ctx = {LIMIT: 30000, SST: k => k, window: {ssSends: counts}, SENDS: counts, POSTS: {}, setTimeout: fn => { timers.push(fn); return timers.length }, clearTimeout: () => {},
   fetch: () => new Promise(a => calls.push(a)), URLSearchParams: function () { this.append = () => {} }, FormData: function () {},
-  cur: {k: 'g1', n: 0}, SENDING: {}, toast: null, P: null, chosen: () => null, noteOf: () => '', label: () => '', refOf: () => '', family: () => 'ask', stash: () => {},
+  left: () => false, cur: {k: 'g1', n: 0}, SENDING: {}, toast: null, P: null, chosen: () => null, noteOf: () => '', label: () => '', refOf: () => '', family: () => 'ask', stash: () => {},
   entry: () => d, save: () => {}, notes: () => {}, lockAll: () => {}, rowNote: () => {}, guard: () => {}, check: () => {}, tell: () => {}, answered: (k, code) => { out.push(k + ' ' + code); delete ctx.SENDING[k] }};
 require('vm').runInNewContext(src + ';this.send = send', ctx);
 const reply = async (i, body) => { calls[i]({ok: true, status: 200, text: () => Promise.resolve(body)}); for (let n = 0; n < 4; n++) await new Promise(r => setImmediate(r)) };

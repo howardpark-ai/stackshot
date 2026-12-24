@@ -2,12 +2,14 @@
 
 `install(mcp)` wraps the HTTP app. The wrapper holds one dict per GET or HEAD request in a context variable, so the code that draws a page (worker threads and tasks inherit the context) adds to it
 with `phase`, `timed` or `in_thread`; with no request held they do nothing. A phase is wall time, summed over its repeats, and may hold other phases (docs/request-log.md lists which); one entered
-inside itself counts once. The header goes on a 2xx HTML answer to a signed-in request (`signed_in`, called by the sign-in's own reads); the line is printed for one, or a redirect, that took more than SLOW_MS to start."""
+inside itself counts once. The header goes on a 2xx HTML answer to a signed-in request (`signed_in`, called by the sign-in's own reads); the line is printed for one, a redirect, or a `home_rows` answer, that took more than SLOW_MS to start."""
 from __future__ import annotations
 
+import atexit
 import contextlib
 import contextvars
 import functools
+import gc
 import inspect
 import sys
 import threading
@@ -20,6 +22,17 @@ _open: "contextvars.ContextVar[frozenset[str]]" = contextvars.ContextVar("stacks
 _lock = threading.Lock()
 _who: "contextvars.ContextVar[list[bool] | None]" = contextvars.ContextVar("stackshot.timing.who", default=None)
 _page: "contextvars.ContextVar[list[str] | None]" = contextvars.ContextVar("stackshot.timing.page", default=None)
+
+
+_gc_ms, _gc_from = 0.0, 0.0      # garbage collection stops every thread, so a request is charged what the process spent while it ran, not what its own threads set off
+
+
+def _collected(when: str, _info: dict) -> None:
+    global _gc_ms, _gc_from
+    if when == "start":
+        _gc_from = time.perf_counter()
+    elif _gc_from:
+        _gc_ms += (time.perf_counter() - _gc_from) * 1000
 
 
 def page(name: str) -> None:
@@ -107,10 +120,12 @@ class Timing:
         named: list[str] = []
         who: list[bool] = []
         token, label, asker = _held.set(rec), _page.set(named), _who.set(who)
-        t0 = time.perf_counter()
+        t0, gc0 = time.perf_counter(), _gc_ms
 
         async def out(message: dict[str, Any]) -> None:
             if message.get("type") == "http.response.start":
+                if _gc_ms - gc0 >= 1:
+                    add("gc", _gc_ms - gc0)
                 message = _answered(message, rec, (time.perf_counter() - t0) * 1000, named, bool(who))
             await send(message)
         try:
@@ -127,7 +142,7 @@ def _answered(message: dict[str, Any], rec: dict[str, float], total: float, name
         status = int(message.get("status") or 0)
         headers = list(message.get("headers") or ())
         page = 200 <= status < 300 and any(k.lower() == b"content-type" and v.lower().startswith(b"text/html") for k, v in headers)
-        if not page and not 300 <= status < 400:
+        if not page and not 300 <= status < 400 and named[:1] != ["home_rows"]:      # the other board's read of the all-boards page is JSON, and the longest part of that page
             return message
         with _lock:
             phases = [*rec.items(), ("total", total)]
@@ -143,6 +158,9 @@ def _answered(message: dict[str, Any], rec: dict[str, float], total: float, name
 def install(mcp: Any) -> None:
     """Make `mcp.http_app(...)` return the app inside the wrapper."""
     plain = mcp.http_app
+    if _collected not in gc.callbacks:
+        gc.callbacks.append(_collected)
+        atexit.register(gc.callbacks.remove, _collected)      # the interpreter's last collections run with `time` already cleared, and each would print a traceback
 
     def http_app(*a: Any, **kw: Any) -> Any:
         return Timing(plain(*a, **kw))

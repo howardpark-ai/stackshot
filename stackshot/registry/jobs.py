@@ -5,7 +5,7 @@
     rows(conn, machine, member, admins)                 the jobs the token may read, each with its machines and what no longer holds: member_now, member_left, runs_as_gone
     has_table(conn)
 
-The rules: a job has a class. `user`: a board, a member of it and an agent of it to run as. `operations`: a board, no member,
+The rules: a job's board is stored as its id, and a write may name it by its web name. A job has a class. `user`: a board, a member of it and an agent of it to run as. `operations`: a board, no member,
 and an agent of it if one is named. `server`: none of the three. The author is the member who created the job and never changes. A `repeating` job has a schedule. A new job is on a machine.
 Who may do what is the table RIGHTS, the same for reads and writes. `member` is the server's record of the caller's token and `admins` the names of the instance's admins, given only when that
 record holds the operations mark: never the request's words. A token with no member reads and writes nothing. The caller is the admin when their member is one of `admins`; a board's owner and
@@ -19,6 +19,8 @@ from __future__ import annotations
 import datetime as dt
 import re
 from typing import Any, NamedTuple
+
+from stackshot.core import boards as _boards
 
 TEXT = ("description", "description_ko", "class", "trigger", "board", "author", "member", "runs_as", "lane", "project", "repo", "script", "args")
 LISTS = ("schedule", "sign_ins")
@@ -194,9 +196,19 @@ def _machines(conn, name: str = "", machine: str = "") -> dict[str, list[dict[st
     return out
 
 
+def _board_id(conn, board: str) -> str:
+    """The id of the board `board` names: the id itself, else the board whose web name it is (core/boards.py address_of; case aside); else `board` as given."""
+    ids = [r[0] for r in conn.execute("SELECT name FROM boards ORDER BY name").fetchall()]
+    if board in ids:
+        return board
+    return next((i for i in ids if _boards.address_of(i).lower() == board.lower()), board)
+
+
 def _fields(conn, old: dict[str, Any] | None, given: dict[str, Any], own: str, notes: list[str]) -> dict[str, Any]:
     """The job's fields as the write leaves them: `old` (None: a new job) with what `given` names, held to the class's rules."""
     want: dict[str, Any] = {k: _line(k, given[k]) for k in TEXT if given.get(k) is not None}
+    if want.get("board"):
+        want["board"] = _board_id(conn, want["board"])     # stored and judged by id from here on
     if given.get("schedule") is not None:
         want["schedule"] = schedule_of(given["schedule"])
     if given.get("sign_ins") is not None:

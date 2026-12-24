@@ -33,7 +33,7 @@ document) and its row says `page_mark: true`, so `fields` answers "mark" for it;
 The verbs (project_verbs.py) write the mark: `agent_add` marks a project's first agent, `agent_retire` and `agent_rename` move it, `keeper` moves it on purpose, and `page_keeper` sets or clears the own mark of sub-pages. `successor` names the agent a
 retired keeper's mark moves to, and `problems_of` reads what is wrong with a mark (registry_report.keeper_debts turns it into the four debts the registry check carries).
 
-The debt of a page update (telling.pilot_keeper, who a board write on an item of that page owes) takes this order: the page's own mark (its row's role "agent"); else, only when the project is retired
+The debt of a page update (telling.pilot_keeper, who a board write on an item of that page owes) takes this order: the page's own mark (its row's role "agent"); else, for a sub-page, the mark that reaches it (anchors.sub_mark: a sub-page that is a project of its own has role "mark"); else, only when the project is retired
 and the page is a sub-page, the background agent that `named_lead` finds; else the project's keeper as above. `named_lead` reads the registry rows' background agents and their mandate lines, and
 takes, first, the background agents the sub-page's own row lists (its own project entry), else the background agents whose mandate line names the page's own key or, failing that, the nearest page
 above it (a key counts as named only as a whole path: `projects/alpha/cos` does not name `projects/alpha/cos2`; the top-level page itself is the last ancestor looked at); several agents at one

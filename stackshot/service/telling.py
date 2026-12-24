@@ -177,13 +177,16 @@ def tell_comment(gid: str, item: dict[str, Any], text: str, who: str = "") -> li
 def pilot_keeper(project: str) -> tuple[str, str]:
     """Who accounts for a board change on a pilot project: the agent that keeps the item's page when the item sits on a
     sub-page that marks its own keeper (the keeper is neither charged nor told for a page an agent keeps),
-    else the project's keeper. → (session name, "agent" | "name"); ("", "") outside the pilot or with nobody named."""
+    else the mark that reaches a sub-page (anchors.sub_mark: a sub-page that is a project of its own keeps its own debts), else the project's keeper. → (session name, "agent" | "name"); ("", "") outside the pilot or with nobody named."""
     try:
         if not _anc.pilot_root(project):
             return "", ""
         e = _anc.registry().get(project) or {}
         if e.get("role") == "agent" and e.get("session"):
             return str(e["session"]), "agent"
+        mark = _anc.sub_mark(project, _anc.registry())
+        if mark:
+            return mark, "name"
         lead = _kp.named_lead(project, _anc.registry())      # a sub-page of a retired project with no mark of its own: the background agent whose mandate names the page, before the project's front agent
         if lead:
             return lead, "agent"

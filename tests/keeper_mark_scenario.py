@@ -700,6 +700,23 @@ def part_keeper_gates():
     nt = pv._name_taken(ctx, "team-orchard", ids["projects/loft"]); nt2 = pv._name_taken(ctx, "team-orchard-docs", ids["projects/loft"])
     check("S3-c: the name check treats a marked page's name line as taken by that page, and the marked agent's name as no name line",
           "name line of projects/orchard" in nt and nt2 == "", (nt, nt2))
+
+    # ---- 16. the page debt of a sub-page that is a project of its own with a marked keeper goes to that keeper, never to the keeper of the project above it
+    SUB = "prj_" + "5c2d" + "8e14"
+    write_record({F: forge("team-forge-docs"), SUB: entry("projects/forge/sub", agents={"team-sub-keeper": agent(False, "handles outside events for this page", keeper=True)})})
+    subs = ("projects/forge/sub", "projects/forge/sub/deep")
+    check("a sub-page's own keeper changes its item: no page debt for anyone", all(telling.pilot_charge(k, "team-sub-keeper") == ("", "") for k in subs), [telling.pilot_charge(k, "team-sub-keeper") for k in subs])
+    check("another session changes it: the debt is the sub-page keeper's, and the writer owes it first as on any project", all(telling.pilot_charge(k, "someone") == ("team-sub-keeper", "name") for k in subs), [telling.pilot_charge(k, "someone") for k in subs])
+    sent16 = []
+    pdebt._telling.pilot_relay_many = lambda keeper, rows, head="": (sent16.append(keeper) or ["n1"]); pdebt._routing.rule = lambda nid, how, **kw: None
+    pdebt.page_debt_forget = lambda *a, **k: None
+    try:
+        to16 = pdebt.page_debt_fallback("projects/forge/sub", {}, [("a1", "changed", "someone")], "the call failed", 0.0)
+    finally:
+        pdebt._telling.pilot_relay_many, pdebt._routing.rule, pdebt.page_debt_forget = _relay, _rule, _forget
+    check("page debt fallback of that sub-page: its own keeper, not the mark of the project above", (to16, sent16) == ("team-sub-keeper", ["team-sub-keeper"]), (to16, sent16))
+    check("the project above keeps its own debts", telling.pilot_charge("projects/forge", "someone") == (telling._hooks().session_id("team-forge-docs"), "name"), telling.pilot_charge("projects/forge", "someone"))
+    write_record({})
     return ran, fails
 
 
