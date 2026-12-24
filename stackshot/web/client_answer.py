@@ -7,8 +7,8 @@ The config's old `[client] answer_machines` list is no longer read.
 The answer is the board's own: `post` hands the pick and the words to `service.answer._answer`, the function the page's answer form calls, as the owner's answer with `via` "app".
 It owns no second answer path: what the board records, refuses or keeps as a comment is `_answer`'s.
 
-Whose answer it is (`_answerer`): the one member of a board of one. On a board of several members it is the member who runs the instance (members.is_instance_admin_email), and only for a question asked of
-that member (member_gates.may_answer): the pass says the call is sala's, not who tapped, so no other member's question is answered here.
+Whose answer it is (`_answerer`): the one member of a board of one. On a board of several members it is the one member of it who runs the instance (members.is_instance_admin_email), when that member is also the one
+whose Approve counts for a sala key on the board (the first, member_gates.owners), and only on an item that member may answer (member_gates.may_answer): the pass says the call is sala's, not who tapped, so no other member's question is answered here.
 
 Body `{"key": "<board name>#<n>", "choice": "<an option's label, "" for none>", "text": "<free text, "" for none>", "ref": "<the ask reference the card was drawn from>"}`
 (`ref` is the `ask_ref` of `GET /client/items/{key}`, sent back unchanged). Answers:
@@ -16,7 +16,7 @@ Body `{"key": "<board name>#<n>", "choice": "<an option's label, "" for none>", 
   200 {"sent": <the code `_answer` returns: decision, comment, done, closed, empty, notyours, ...>}
   409 {"sent": "stale" | "closed" | "asksnothing"}   the ask changed after the card was drawn, the item is closed, or it asks no decision: nothing is written, words included
   400 a key that is missing or no id, a choice, text or ref that is no text, no choice and no text, no ref, or a choice the item does not offer (`options` lists the labels it does)
-  403 the call carries no pass of sala's key (`NOT_SALA`), or on a board of several members no single one of them runs the instance, or the question is asked of another member
+  403 the call carries no pass of sala's key (`NOT_SALA`), or on a board of several members no one can be named to record it under (`_answerer`), or the question is asked of another member
   404 no such item
   413 a body over the answer form's limit (web/answers.py `_ANSWER_BODY_MAX`), refused before it is parsed
 
@@ -50,7 +50,7 @@ _STALE = ("stale", "stalenote")
 _KEY_MAX = 80
 NOT_SALA = ("refused: only sala's own key may answer: the call must carry a pass of the approved key whose label is `sala` or starts with `sala-`; "
             "a machine token or a plain connector answers nothing")
-_SEVERAL = "refused: this board has several members and no single one of them runs the instance, so no member can be named to record the answer under"
+_SEVERAL = "refused: this board has several members, so no single member can be named to record the answer under"
 _ANOTHERS = "refused: the question is asked of another member, and only they can answer it: nothing was recorded"
 
 
@@ -80,11 +80,11 @@ def _text(body: dict[str, Any], name: str) -> str | None:
 
 
 def _answerer() -> str:
-    """The member a tap is recorded as: the one member of a board of one; on a board of several the one who runs the instance, "" when that is no single member of this board."""
+    """The member a tap is recorded as: the one member of a board of one; on a board of several the first, when they are the one member of it who runs the instance, else ""."""
     if not _mgates.many():
         return _members.first_name()
     runs = [p.name for p in _members.members() if any(_members.is_instance_admin_email(e) for e in p.emails)]
-    return runs[0] if len(runs) == 1 else ""
+    return runs[0] if runs == [_members.first_name()] else ""
 
 
 def _answered(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any], str, str]:
