@@ -460,13 +460,14 @@ function restore(){all('li.irow.hrow').forEach(function(li){var k=keyOf(li),r=ro
 document.addEventListener('stackshot:newer',function(e){if(cur&&cur.seen!==e.detail){cur.seen=e.detail;check()}});
 document.addEventListener('stackshot:swapped',function(){Object.keys(ANSWERED).forEach(function(k){var li=rowFor(k);if(li&&rowForm(li)&&!li.classList.contains('sent'))delete ANSWERED[k]});      // a row that asks again is open again
 lineBack();restore();lockAll();mark();check()});
-// a row's own Send: one at a time per item, and the item's other forms are shut with it
+// a row's own Send: one at a time per item, and the item's other forms are shut with it. Heard as the event bubbles, never in capture: the capture listeners that hold a press back (a repeat within 8 s,
+// files still uploading) have run by then, so a press that sends nothing shuts no form and leaves its message
 document.addEventListener('submit',function(e){var f=e.target;if(!f||!f.matches||!f.matches('form.hanswer')||e.defaultPrevented)return;var k=keyOf(f.closest('li.irow.hrow')),tk=$('input[name=token]',f);if(!k||!tk||!tk.value)return;
 if(SENDING[k]){e.preventDefault();return}
 var p=chosen(f),d=entry(k);if(d.f&&d.f!==family(f))stash(d);d.t=noteOf(f);d.c=p?p.value:'';d.l=p?label(p):'';d.r=refOf(f);d.f=d.c||d.t?family(f):'';d.s=Date.now();delete d.e;
 var s=SENDING[k]={v:e.submitter?e.submitter.value:'',row:true};save();
 setTimeout(lockAll,0);      // after the form's data is taken: a button shut now would not be sent
-setTimeout(function(){if(SENDING[k]!==s)return;delete SENDING[k];lockAll();failure(k,SST('js.brief.unsure'))},LIMIT)},true);
+setTimeout(function(){if(SENDING[k]!==s)return;delete SENDING[k];lockAll();failure(k,SST('js.brief.unsure'))},LIMIT)});
 // a row's send is over (ui/render.py _ANSWER_JS says so before it opens the reply's page, on a refusal and when no reply came): it is no longer in flight. A reply ends its stored marker too; with no reply the marker stays, so the page opened again within minutes still says to check the item
 document.addEventListener('stackshot:replied',function(e){var f=e.target,k=f&&f.closest?keyOf(f.closest('li.irow.hrow')):'';if(!k)return;
 if(SENDING[k]&&SENDING[k].row)delete SENDING[k];if(D[k]&&!(e.detail&&e.detail.lost))delete D[k].s;save();if(!(e.detail&&e.detail.ok))lockAll()});

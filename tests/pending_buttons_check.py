@@ -216,8 +216,11 @@ def dead_taps(br, scheme):
         document.addEventListener('submit', e => say(['submit', e.target === q, Date.now() - (e.target._sent || 0)]), true)
         new MutationObserver(() => { const n = document.querySelector(f), a = n && n.querySelector('.aerr'); say([n === q, a && a.textContent, a && a.hidden]) }).observe(document.body, {subtree: true, childList: true, attributes: true, characterData: true}) }""", F); tap(pg, SEND)
     said = told(pg, F, "You just pressed Send. Wait a moment.")
+    pg.evaluate("() => new Promise(done => setTimeout(done, 0))")      # queued after any zero-delay timer the press queued: the line is read as those leave it, not in the moment before
+    said = said and told(pg, F, "You just pressed Send. Wait a moment.")
     check(f"{scheme}: a repeat within 8 s says so", said, None if said else pg.evaluate("""f => { const a = document.querySelector(f + ' .aerr'), r = a && a.getBoundingClientRect()
         return {seen: window.__seen, line: a && a.outerHTML, box: r && [r.left, r.right, r.width, r.height], width: innerWidth} }""", F))
+    check(f"{scheme}: … and leaves Send ready, nothing shown as under way", pg.locator(SEND).is_enabled() and pg.locator(F + "[aria-busy]").count() == 0, pg.locator(F).evaluate("f => f.outerHTML.slice(0, 300)"))
     check(f"{scheme}: … and is logged once, as a repeat", logged(pg, 3, "repeat") and not any(d.get("error") == "not-sent" for d in lines(3)), lines(3))
     check(f"{scheme}: none of these sent anything", posts == [], posts)
     pg.click(G + " .acard:has-text('Wait')")
