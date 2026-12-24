@@ -60,6 +60,7 @@ from stackshot.service import fleet_events as _fleetev
 from stackshot.service import sibling_words as _sibling_words
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
+from stackshot.service import member_scope as _scope
 from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
@@ -1475,6 +1476,23 @@ def _page_fold(key: str) -> str:
     return (k[len("projects/"):] if k.startswith("projects/") else k).replace("-", "/")
 
 
+def _to_page_as_member(to: str, raw: str, sender: str, auth: str, origin: str, fyi: bool, question: bool, name_items: bool, no_self: bool, reply_to: str) -> str:
+    """A member's message to a page of the board (member_scope): it goes now to the agent that keeps the page, when that is one of the board's own, under every rule a send to
+    that agent meets. It is not left for the router, which picks its agent later, from the page's own lists, with no caller to hold to the board's sessions."""
+    key = to.rstrip("/").removesuffix(".md")
+    if key not in _anc.registry():
+        raise _unknown_page_key(to, _anc.registry())
+    kept = _telling.stand_in_keeper(key)
+    if not kept or not _scope.own(kept):
+        raise Refused("no-board-keeper", f"Refused: no agent of this board can take a message for {key}")
+    token = _NO_REDIRECT.set(True)      # a keeper that is retired cannot send the message back to its page: the refusal is the answer
+    try:
+        got = _message(kept, raw, sender, auth, origin, fyi, question, name_items, no_self, reply_to)
+    finally:
+        _NO_REDIRECT.reset(token)
+    return f"{key} is kept by {kept}: {got}"
+
+
 def _unknown_page_key(to: str, reg: dict[str, Any], matches: "list[str] | None" = None) -> Refused:
     """The refusal of a `to` that is shaped like a page key and names no one page: with `matches` (two or more registry keys that read alike) it lists them, else the nearest keys (up to 3, by the same folded spelling). Not raised here."""
     fold = _page_fold(to.rstrip("/").removesuffix(".md"))
@@ -1576,6 +1594,9 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     if len(raw) > _hooks().msg_max():
         raise Refused("message-too-long", f"Refused: message longer than {_hooks().msg_max()} characters — put the long form somewhere both sessions can read (a gbrain page, a file in the repo) and send the pointer")
     idx = _sr._sessions_index()
+    scoped = _scope.restricted(auth)      # a member who is no admin of the instance: only this board's own sessions are looked up, listed or written to (member_scope.py)
+    if scoped:
+        idx = _scope.own_rows(idx)
     if question:
         if _members.is_member(sender):
             raise Refused("question-from-owner", "Refused: question=true is for a front agent's question to the session it writes to; "
@@ -1587,6 +1608,12 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
         _calls.fixed("page-key", "")
         _tell(f"`{to}` is `{fixed_to}`; sent there")
         to = ref = fixed_to
+    if scoped:
+        if re.match(_cfg.page_dirs_re() + "/", to):
+            return _to_page_as_member(to, raw, sender, auth, origin, fyi, question, name_items, no_self, reply_to)
+        if not _scope.own(ref):      # one text whether or not such a session exists
+            raise Refused("not-own-session", f"Refused: {_clip_line(ref, 80)!r} is not a session of this board. A member's message goes only to one of this board's own sessions (the sessions tool lists them) "
+                                             f"or to a page of this board (projects/<slug>).")
     if no_self and (sender == to or _sr.same(sender, to) is True):          # the tool's own entry only: `same` reads an old name or a permanent id as the session it names; a script, a pass-on and the server's own sends keep their path
         raise Refused("message-to-self", f"Refused: this message would go to the sender itself ({to!r} is {sender!r}): check `sender` (your own session name) and `to` (the session you mean to reach)")
     fyi = bool(fyi) and not _members.is_member(sender)

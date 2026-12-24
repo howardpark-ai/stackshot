@@ -17,9 +17,11 @@ from starlette.responses import JSONResponse, Response
 from stackshot.anchors import anchors as _anc
 from stackshot.core import behind_door_settings as _door_settings
 from stackshot.core import config as _cfg
+from stackshot.core import members as _members
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.projects import projects as _prj
+from stackshot.service import member_scope as _scope
 from stackshot.web.routes import door_home as _home
 
 PATH = "/frontdoor/owns"
@@ -32,28 +34,31 @@ def owns_item(item: str) -> bool:
     return len(t) > 1 and t[1:].isascii() and t[1:].isdigit() and t[0] in (_gh.letter(), _gh.local_letter())
 
 
-def owns_recipient(to: str) -> bool:
-    """Whether `to` names a session of this board's registry or a project page of it."""
+def owns_recipient(to: str, member: str = "") -> bool:
+    """Whether `to` names a session of this board's registry or a project page of it. To a member who is no admin of the instance, only this board's own sessions count
+    (member_scope): the registry holds every board's, and the answer must not say which exist."""
     to = str(to or "").strip()
     if not to:
         return False
     key = _prj.to_key(to).rstrip("/").removesuffix(".md")
     if re.match(_cfg.page_dirs_re() + "/", key):
         return key in _anc.registry()
-    return _sr.resolve(to) is not None
+    person = next((p for p in _members.members() if p.name == member), None)
+    who = person.emails[0] if person and person.emails else member      # the name the rest of the board knows the caller by (oauth._who)
+    return _sr.resolve(to) is not None and (not _scope.restricted(who) or _scope.own(to))
 
 
 def make(mcp: Any):
     async def owns(request: Request) -> Response:
         try:
-            _who, refused = await _home.member_of(mcp, request)
+            who, refused = await _home.member_of(mcp, request)
             if refused is not None:
                 return refused
             q = request.query_params
             item, to = q.get("item"), q.get("to")
             if any(v is not None and len(v) > _MAX for v in (item, to)):
                 return JSONResponse({"error": "too_long"}, status_code=400, headers=_home._NO_STORE)
-            return JSONResponse({"item": None if item is None else owns_item(item), "to": None if to is None else owns_recipient(to)}, headers=_home._NO_STORE)
+            return JSONResponse({"item": None if item is None else owns_item(item), "to": None if to is None else owns_recipient(to, who)}, headers=_home._NO_STORE)
         except Exception as e:  # noqa: BLE001  (a read that failed says so and nothing more)
             print(f"owns read failed: {e.__class__.__name__}", file=sys.stderr, flush=True)
             return JSONResponse({"error": "unavailable"}, status_code=503, headers=_home._NO_STORE)

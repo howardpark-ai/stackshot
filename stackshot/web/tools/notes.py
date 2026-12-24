@@ -31,6 +31,7 @@ from stackshot.model.needs import _needs_kinds
 from stackshot.projects import projects as _prj
 from stackshot.service import client_words as _client_words
 from stackshot.service import item_read as _item_read
+from stackshot.service import member_scope as _scope
 from stackshot.service import store as _svcstore
 from stackshot.service import foryou_events as _fyev
 from stackshot.service import telling as _telling
@@ -71,6 +72,8 @@ def _off_map_note(sender: str, project: str) -> str:
     """The line a write's reply ends with when `sender` is a session no board's roster lists (anchors.off_map, the rule the audit's finding uses): it says the project's agents map has no line for it and names the project's
     front agent (its -main agent, while the project's page lists it as front) or, with no front on the page, its lead, so the sender can ask for a line. A note, never a refusal; "" for a session some board lists, the owner, a script or when the roster cannot be read."""
     try:
+        if not _scope.caller_may_name(sender):      # a member's reply names no session of another board (service/member_scope.py)
+            return ""
         project = _anc.project_of({"metadata": {"project": str(project or "")}})       # a bare slug is the page in the first [pages] dir
         who = _anc.off_map(sender, project)
         if not who:
