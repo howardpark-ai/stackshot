@@ -4,15 +4,19 @@ A page is cut into tags and text by a scan that never changes a byte it does not
 replaced by what `lookup` says (and left as written where it says nothing). Tags and every attribute in them, comments, doctype, and the whole content of script, style, textarea, pre, code, kbd, samp, svg,
 math, noscript and template are never text nodes: they come back exactly as they were. So is the content of an element that marks itself as text to keep: `translate="no"`, or a
 `data-deliverable-lang` attribute with any value (a draft post, an email or a message that is the deliverable, in the language it is written in). A text node is the run of text between two tags, its entities read (`&amp;`) and its runs of white space made one;
-a translation goes back escaped (`<`, `>`, `&`), so a translation can never open a tag."""
+a translation goes back escaped (`<`, `>`, `&`), so a translation can never open a tag.
+
+What is translated is a unit (`units`): a sentence that an inline tag (a link, a tooltip span, bold, code) cuts into several text nodes is one unit, with a token where each tag stands, so the translator can move the words and the tags
+together. `localize` writes the page's own tag bytes back at the tokens; a unit with no translation of its own (or one that broke a token) takes the translation of each of its text nodes, as before there were units."""
 from __future__ import annotations
 
 import html as _html
 import re
-from typing import Callable
+from typing import Callable, NamedTuple
 
 _NAME = re.compile(r"</?([A-Za-z][^\s/>]*)")
 _LETTER = re.compile(r"[A-Za-z]")
+_LETTERS = re.compile(r"[^\W\d_]")      # a letter of any script
 _RUN = re.compile(r"[^\s/>]*")        # what a tag name can run on through
 _STEP = re.compile(r"[^>\"']*")       # plain characters in a tag, up to its `>` or a quote
 _RAW = frozenset(("script", "style", "textarea"))      # their content ends at the next closing tag of the same name, whatever it holds
@@ -20,6 +24,11 @@ _SKIP = frozenset(("pre", "code", "kbd", "samp", "svg", "math", "noscript", "tem
 
 
 _VOID = frozenset(("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"))
+_INLINE = frozenset("a abbr acronym b bdi bdo big button cite data del dfn em font i ins label mark nobr q s small span strong sub sup time tt u var".split())      # a sentence runs on through these
+_OPAQUE = frozenset(("code", "kbd", "samp", "svg", "math"))      # inline, and kept as written: one token stands for the whole element
+_ATOM = frozenset(("img", "wbr"))      # inline and empty: a token too. `br` ends a sentence
+_TOKEN = re.compile(chr(0x27E6) + r"([+=-])(\d+)" + chr(0x27E7))      # +n opens the n-th tag of a unit, -n closes it, =n is something kept as written
+MAX_UNIT = 4_000      # a longer run is not joined: its text nodes are translated one by one
 _ATTR = re.compile(r"""([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]*)))?""")
 
 
@@ -198,17 +207,253 @@ def nodes(text: str) -> list[str]:
     return list(dict.fromkeys(c for a, b in _segments(text) if (c := collapse(text[a:b]))))
 
 
-def localize(text: str, lookup: Callable[[str], str | None]) -> str:
-    """The page with every text node `lookup` gives a replacement for replaced, its leading and trailing white space kept; the rest of the page byte for byte as it was."""
-    parts: list[str] = []
+class Unit(NamedTuple):
+    """A stretch of a page that is translated as one string: `source` (the words, with a token for each tag among them), where it starts and ends in the page, what each token stands for, and the text nodes inside it."""
+    source: str
+    start: int
+    end: int
+    tags: dict[str, str]
+    parts: tuple[str, ...]
+
+
+def _token(sign: str, n: int) -> str:
+    return f"{chr(0x27E6)}{sign}{n}{chr(0x27E7)}"
+
+
+def _element_end(text: str, tags: _Tags, name: str, pos: int) -> int:
+    """Where the element `name` whose opening tag ends at `pos` closes (the end of its closing tag), or -1."""
+    depth = 1
+    while m := tags.search(pos):
+        tag, pos = text[m[0]:m[1]], m[1]
+        named = _NAME.match(tag)
+        if named and named.group(1).lower() == name and not tag.endswith("/>"):
+            depth += -1 if tag.startswith("</") else 1
+            if not depth:
+                return pos
+    return -1
+
+
+def _runs(text: str) -> list[list[tuple[str, int, int, str]]]:
+    """The page as runs of (kind, start, end, tag name) that no block tag cuts: kind is text, space, atom, open or close, and every open in a run has its close in it."""
+    segments = set(_segments(text))
+    runs: list[list[tuple[str, int, int, str]]] = [[]]
+    tags = _Tags(text)
     at = 0
+    while True:
+        m = tags.search(at)
+        end = m[0] if m else len(text)
+        if end > at:
+            if (at, end) in segments:
+                runs[-1].append(("text", at, end, ""))
+            elif not text[at:end].strip():
+                runs[-1].append(("space", at, end, ""))
+            else:
+                runs.append([])
+        if not m:
+            break
+        a, at = m
+        tag = text[a:at]
+        named = _NAME.match(tag)
+        if not named:
+            runs[-1].append(("atom", a, at, ""))      # a comment
+            continue
+        name = named.group(1).lower()
+        closing = tag.startswith("</")
+        if name in _ATOM or (name in _INLINE and tag.endswith("/>")):
+            runs[-1].append(("atom", a, at, name))
+        elif not closing and (name in _OPAQUE or (name in _INLINE and _keeps(tag))):
+            stop = at if tag.endswith("/>") else _element_end(text, tags, name, at)
+            if stop < 0:
+                runs.append([])
+            else:
+                runs[-1].append(("atom", a, stop, name))
+                at = stop
+        elif name in _INLINE:
+            runs[-1].append(("close" if closing else "open", a, at, name))
+        else:
+            runs.append([])
+    return [piece for run in runs for piece in _balanced(run)]
+
+
+def _balanced(run: list[tuple[str, int, int, str]]) -> list[list[tuple[str, int, int, str]]]:
+    """`run` cut at every tag whose pair is not in it, and at the pairs around such a tag."""
+    bad: set[int] = set()
+    opened: list[tuple[int, int]] = []      # (place, how many bad tags there were when it opened)
+    named: dict[str, int] = {}
+    for i, (kind, _, _, name) in enumerate(run):
+        if kind == "open":
+            opened.append((i, len(bad)))
+            named[name] = named.get(name, 0) + 1
+        elif kind == "close":
+            if not named.get(name):
+                bad.add(i)
+                continue
+            while True:
+                j, before = opened.pop()
+                named[run[j][3]] -= 1
+                if run[j][3] == name:
+                    break
+                bad.add(j)
+            if len(bad) > before:
+                bad.update((i, j))
+    bad.update(j for j, _ in opened)
+    out: list[list[tuple[str, int, int, str]]] = [[]]
+    for i, item in enumerate(run):
+        if i in bad:
+            out.append([])
+        else:
+            out[-1].append(item)
+    return out
+
+
+def units(text: str) -> list[Unit]:
+    """The units of a page, in the order they start. Text nodes are joined where words stand outside the inline tags between them (`Read the <a>guide</a> first`); tags that only sit side by side (a row of links or chips)
+    give one unit each."""
+    out: list[Unit] = []
+    for run in _runs(text):
+        pair: dict[int, int] = {}
+        opened: list[int] = []
+        words = [0]      # how many of the items before each place are text
+        for i, (kind, a, b, _) in enumerate(run):
+            words.append(words[-1] + (kind == "text" and bool(collapse(text[a:b]))))
+            if kind == "open":
+                opened.append(i)
+            elif kind == "close":
+                j = opened.pop()
+                pair[j], pair[i] = i, j
+        todo = [(0, len(run))]
+        while todo:
+            lo, hi = todo.pop()
+            while lo < hi:      # what has no words at either end stays out of the unit
+                if run[lo][0] in ("space", "atom"):
+                    lo += 1
+                elif run[lo][0] == "open" and words[pair[lo]] == words[lo]:
+                    lo = pair[lo] + 1
+                elif run[hi - 1][0] in ("space", "atom"):
+                    hi -= 1
+                elif run[hi - 1][0] == "close" and words[pair[hi - 1]] == words[hi]:
+                    hi = pair[hi - 1]
+                else:
+                    break
+            children: list[int] = []
+            alone: list[int] = []
+            i = lo
+            while i < hi:
+                kind, a, b, _ = run[i]
+                if kind == "open":
+                    children.append(i)
+                    i = pair[i]
+                elif kind == "text":
+                    alone.append(i)
+                i += 1
+            if not alone and not children:
+                continue
+            if any(_LETTERS.search(_html.unescape(text[run[i][1]:run[i][2]])) for i in alone) and (unit := _unit(text, run, lo, hi)):
+                out.append(unit)
+                continue
+            for i in alone:
+                if unit := _unit(text, run, i, i + 1):
+                    out.append(unit)
+            todo.extend((i + 1, pair[i]) for i in children)
+    return sorted(out, key=lambda u: u.start)
+
+
+def _unit(text: str, run: list[tuple[str, int, int, str]], lo: int, hi: int) -> Unit | None:
+    """The items lo to hi of a run as one unit, or None when they hold no words, are too long to join, or hold a literal token bracket."""
+    pieces: list[str] = []
+    tags: dict[str, str] = {}
+    parts: list[str] = []
+    opened: list[int] = []
+    n = size = 0
+    for kind, a, b, _ in run[lo:hi]:
+        raw = text[a:b]
+        if kind in ("text", "space"):
+            piece = _html.unescape(raw)
+            if kind == "text" and (node := collapse(raw)):
+                parts.append(node)
+        else:
+            if kind == "close":
+                piece = _token("-", opened.pop())
+            else:
+                n += 1
+                piece = _token("+" if kind == "open" else "=", n)
+                if kind == "open":
+                    opened.append(n)
+            tags[piece] = raw
+        size += len(piece)
+        if size > MAX_UNIT and hi - lo > 1:
+            return None
+        pieces.append(piece)
+    source = " ".join("".join(pieces).split())
+    if not parts or (tags and any(chr(0x27E6) in p for p in parts)):
+        return None
+    return Unit(source, run[lo][1], run[hi - 1][2], tags, tuple(parts))
+
+
+def _shape(s: str) -> tuple[dict[str, str], set[str]] | None:
+    """({token: the pair it stands inside}, {the pairs that hold something}) of a string's tokens, or None when they do not nest."""
+    inside: dict[str, str] = {}
+    filled: set[str] = set()
+    opened: list[tuple[str, int]] = []      # (number, where its text starts)
+    for m in _TOKEN.finditer(s):
+        sign, n = m.groups()
+        parent = opened[-1][0] if opened else ""
+        if sign == "-":
+            if parent != n:
+                return None
+            _, start = opened.pop()
+            if s[start:m.start()].strip():
+                filled.add(n)
+        elif sign + n in inside:
+            return None
+        else:
+            inside[sign + n] = parent
+            if sign == "+":
+                opened.append((n, m.end()))
+    return None if opened else (inside, filled)
+
+
+def has_tags(s: str) -> bool:
+    """Does `s` hold the tokens of a joined unit?"""
+    return bool(_TOKEN.search(s))
+
+
+def faithful(source: str, out: str) -> bool:
+    """Does the translation `out` of a unit hold each token of `source` once, nested as it was, with no pair left empty that held words?"""
+    want = _shape(source)
+    if want is None:
+        return True      # the page's own words look like tokens: such a string is never joined, so there is nothing to put back
+    got = _shape(out)
+    return got is not None and got[0] == want[0] and want[1] <= got[1]
+
+
+def _padded(raw: str, new: str) -> str:
+    return raw[:len(raw) - len(raw.lstrip())] + new + raw[len(raw.rstrip()):]
+
+
+def localize(text: str, lookup: Callable[[str], str | None]) -> str:
+    """The page with every unit and text node `lookup` gives a replacement for replaced, leading and trailing white space kept; the rest of the page byte for byte as it was."""
+    changes: list[tuple[int, int, str]] = []
+    for unit in units(text):
+        got = lookup(unit.source) if unit.tags else None
+        if got and got.strip() and faithful(unit.source, got):
+            bits = _TOKEN.split(got.strip())      # text, sign, number, text, ...
+            built = _html.escape(bits[0], quote=False) + "".join(unit.tags[_token(sign, n)] + _html.escape(after, quote=False) for sign, n, after in zip(bits[1::3], bits[2::3], bits[3::3]))
+            changes.append((unit.start, unit.end, _padded(text[unit.start:unit.end], built)))
+    done = iter(sorted(changes))
+    span = next(done, None)
     for a, b in _segments(text):
+        while span and span[1] <= a:
+            span = next(done, None)
+        if span and span[0] < b:
+            continue
         raw = text[a:b]
         got = lookup(collapse(raw)) if collapse(raw) else None
-        if not got or not got.strip():
-            continue
-        lead = raw[:len(raw) - len(raw.lstrip())]
-        trail = raw[len(raw.rstrip()):]
-        parts.append(text[at:a] + lead + _html.escape(got.strip(), quote=False) + trail)
+        if got and got.strip():
+            changes.append((a, b, _padded(raw, _html.escape(got.strip(), quote=False))))
+    parts: list[str] = []
+    at = 0
+    for a, b, new in sorted(changes):
+        parts.append(text[at:a] + new)
         at = b
     return "".join(parts) + text[at:]
