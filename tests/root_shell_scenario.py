@@ -415,6 +415,8 @@ title = "Extra room"
         # ================================================================ a board with no such page
         saved = dict(_cfg.CFG["behind_frontdoor"])
         del _cfg.CFG["behind_frontdoor"]["members_file"]
+        r = req("GET", "/open-counts.json", ADA)
+        check("... and its count feed names no board", r.status_code == 200 and "board" not in r.json(), (r.status_code, r.text[:200]))
         r = req("GET", "/boards", ADA)
         check("a board that reads no front door's members file: no alias (404) and no link", r.status_code == 404 and not _mb.enabled(), r.status_code)
         r = req("GET", "/", ADA)
@@ -908,6 +910,10 @@ token_file = "{tmp}/secrets/main-token"
                 nav = c.get(f"{v}?board=main", follow_redirects=False, headers={"accept": "text/html", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document"})
                 nav_old = c.get(f"/main{v}", follow_redirects=False, headers={"accept": "text/html", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document"})
                 check(f"... in a browser the same page as /main{v}'s, which says the board was not found and holds nothing of this board", nav.status_code == 404 == nav_old.status_code and nav.text == nav_old.text and "Alpha" not in nav.text, (nav.status_code, nav_old.status_code))
+            feed = req("/open-counts.json")
+            check("a member's count feed names this server's board, and /projects?board=<that name> is its Projects page", feed.status_code == 200 and feed.json().get("board") == "main" and req(f"/projects?board={feed.json().get('board')}").status_code == 200, (feed.status_code, feed.text[:200]))
+            out = as_bea("/open-counts.json")
+            check("a signed-in person who is not on this board is told no board name", out.status_code in (401, 404) and "main" not in out.text, (out.status_code, out.text[:120]))
             check("a member still gets the page at all three (200)", all(req(f"{v}").status_code == 200 for v in ("/audits", "/runners")) and req("/projects?board=main").status_code == 200)
 
             # the pages the sidebar opens draw their own links to each other in the shell too: the count cards, the sidebar, the back link
