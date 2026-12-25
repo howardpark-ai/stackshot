@@ -1,0 +1,261 @@
+"""Scenario test for a personal board whose member runs no agent (`board-create --no-agent`, `[board] agents = false`): their own AI app reaches the board and its brain through the
+front door, and there is no machine, puller, session or builder. Offline and hermetic: a scratch folder, example.com addresses, stand-ins for the database server, the gbrain program
+and the brain; the board is the real server in a child process and the front door is the real one.
+
+Covers:
+  * board-create --no-agent: refused for a shared board and for a board that exists without the marker; the config says [board] agents = false, [paths] brain is the board's pages
+    folder, and `gbrain init` is given that folder with --content-root and --git (an agent board's init is given neither);
+  * through the front door: an item is refused while its project page does not exist, then the member writes the page (the brain's put_page) and creates the item on it;
+  * `board check --live` passes with the board's minute unit installed, and says what is not applicable; without the marker the same board fails on the agent pieces, and with no
+    minute unit or no pages folder it still fails;
+  * another board's menu does not offer the new board's brain.
+
+    tests/run-suite board_no_agent      -> exit 0 / 1"""
+import asyncio, contextlib, json, os, pathlib, re, subprocess, sys, time, tomllib, traceback
+
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+sys.path.insert(0, SCR); sys.path.insert(0, STACK)
+import _scratch, _instance
+
+T = pathlib.Path(_scratch.mkdtemp(prefix="boardnoagent-"))     # locked while the suite runs, removed when it ends
+for k in list(os.environ):
+    if k.startswith("STACKSHOT_") or k == "BOARD_MCP_AUTH": os.environ.pop(k)
+HOME = T / "home"; (HOME / ".config/stackshot").mkdir(parents=True)
+os.environ["HOME"] = str(HOME)
+for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"): os.environ[k] = os.devnull
+
+PAT = "pat@example.com"
+MEMBERS = T / "members.json"
+BOARDS = T / "boards"
+UNITS = T / "units"; UNITS.mkdir()
+(T / "locale").mkdir()
+IDENTITY = T / "identity.key"; IDENTITY.write_text("identity-secret-0123456789\n"); IDENTITY.chmod(0o600)      # the value _frontdoor_brains.Door signs with
+
+# the stand-in gbrain program: keeps each call's arguments, and prints a token for `auth create`
+GBRAIN = T / "gbrain"
+GBRAIN.write_text(f"#!{sys.executable}\nimport json, sys\nopen({str(T / 'gbrain.calls')!r}, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
+                  "a = sys.argv[1:]\n"
+                  "if '--content-root' in a:\n"
+                  "    import pathlib, subprocess\n"
+                  "    d = pathlib.Path(a[a.index('--content-root') + 1]); d.mkdir(parents=True)\n"
+                  "    subprocess.run(['git', 'init', '-q', str(d)], check=True)\n"
+                  "if a[:2] == ['auth', 'create']: print('gbrain_' + 'a' * 32)\n", encoding="utf-8")
+GBRAIN.chmod(0o755)
+
+
+def instance_config() -> str:
+    """The main board's config: the instance's settings and the front door's."""
+    toml = _instance.apply(_instance.base_toml())
+    for key, val in (("repo", T), ("store", T / "store"), ("markdown", T / "board.md"), ("brain", T / "brain"), ("fleet_names", T / "names.tsv"), ("state", T / "state"),
+                     ("secrets", T / "secrets"), ("session_links", T / "sala"), ("project_touch", T / "touch"), ("timezone", "Asia/Dubai")):
+        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+
+    for sec, key, val in (("ui", "locale_dir", f'"{T / "locale"}"'), ("router", "command", '["true"]'), ("agents_box", "ssh", '"agents@agents.invalid"')):
+        toml = _instance._set(toml, sec, key, val)
+    return toml + f'\n[frontdoor]\nidentity_header = "X-Forwarded-User"\nidentity_secret_file = "{IDENTITY}"\nmembers_file = "{MEMBERS}"\n\n[behind_frontdoor]\nmembers_file = "{MEMBERS}"\n'
+
+
+MAIN = HOME / ".config/stackshot/stackshot.toml"
+from stackshot.core import board_create as bc
+from stackshot import cli
+from stackshot.tools import board_check as chk
+
+MAIN.write_text(instance_config() + f'[board_create]\nboards_dir = "{BOARDS}"\n', encoding="utf-8")
+MEMBERS.write_text("{}", encoding="utf-8"); MEMBERS.chmod(0o640)
+
+fails, ran = [], []
+
+
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond:
+        fails.append(name); print(f"FAIL {name}" + (f": {str(got)[-1500:]}" if got is not None else ""), flush=True)
+
+
+def raised(fn, *a, **kw):
+    try:
+        fn(*a, **kw)
+    except bc.CreateError as e:
+        return str(e)
+    return ""
+
+
+class FakeServer:
+    """A stand-in BrainServer (core/board_create.py)."""
+    def __init__(self): self.made = set()
+    def state(self, login, database): return (login in self.made, database in self.made)
+    def create(self, login, database, comment, password): self.made.add(login)
+    def drop(self, login, database): self.made.discard(login)
+    def address(self, login, database): return f"postgresql://{login}@db.invalid/{database}"
+    def admin_address(self, database): return f"postgresql://admin@db.invalid/{database}"
+    def env(self, login, password=""): return {}
+    def admin_env(self): return {}
+    def prepare(self, database): pass
+    def hand_over(self, login, database): pass
+
+
+SERVER, FAKE = bc.ServerSettings(host="db.invalid", port=5432, admin_user="admin"), FakeServer()
+
+
+def settings():
+    return bc.Settings(boards_dir=str(BOARDS), members_file=str(MEMBERS), server=SERVER, gbrain_program=str(GBRAIN))
+
+
+def make(req):
+    minter = bc.GbrainMinter(str(GBRAIN))
+    plan = bc.make_plan(settings(), req, FAKE, minter=minter)
+    bc.apply(plan, settings(), req, FAKE, lambda p: cli.board_files(p, req, tomllib.loads(MAIN.read_text()), str(MEMBERS)), pathlib.Path(STACK), lambda line: None, minter)
+    return plan
+
+
+def init_calls():
+    return [c for c in (json.loads(ln) for ln in (T / "gbrain.calls").read_text().splitlines()) if c[0] == "init"]
+
+
+def fail_lines(home, live=True):
+    return chk.check(home / "stackshot.toml", live, UNITS, "pat", MAIN, lambda unit: "")
+
+
+async def through_the_door(plan, port):
+    """The member's AI app: the real front door over the running board and a stand-in brain that writes its page files where the board's brain writes them."""
+    import _frontdoor_brains as fb
+    from fastmcp import FastMCP
+    home = plan.home
+    pages = pathlib.Path(tomllib.loads((home / "stackshot.toml").read_text())["paths"]["brain"])
+    m = FastMCP("brain-pat")
+
+    @m.tool
+    def put_page(slug: str, content: str) -> str:
+        """Write a page (gbrain writes <its content root>/<slug>.md)."""
+        f = pages / f"{slug}.md"; f.parent.mkdir(parents=True, exist_ok=True); f.write_text(content, encoding="utf-8")
+        return f"wrote {slug}"
+
+    @m.tool
+    def get_page(slug: str) -> str:
+        """Read a page."""
+        return (pages / f"{slug}.md").read_text(encoding="utf-8")
+
+    class Backend:
+        def __init__(self, url, token): self.url, self.token = url, token
+
+    brain = Backend("", "BRAINTOK-pat-0123456789abcdef")
+    server = fb.Server(fb.Bearer(m.http_app(path="/mcp"), brain.token, [])).start()
+    brain.url = server.url + "/mcp"
+    board = Backend(f"http://127.0.0.1:{port}/mcp", (home / "secrets/frontdoor.token").read_text().strip())
+    door = None
+    try:
+        door = fb.Door(T, {"pat-brain": (brain, "pat")}, json.loads(MEMBERS.read_text()), boards={"pat": board})
+        async with door.client(PAT) as c:
+            tools = {t.name for t in await c.list_tools()}
+            check("door: the member is offered the board's create and the brain's put_page", {"create", "put_page"} <= tools, sorted(tools))
+            # The member here does not run the instance, so the board takes a sender only if it is one of their own: the server's label for them is (service/member_scope.py may_send_as)
+            from stackshot.core import members
+            sender = members.write_label(members.Person(PAT))
+            item = {"subject": "[todo] Renew the passport", "description": "- Goal: The passport is renewed.", "project": "projects/passport",
+                    "sender": sender, "mover": sender, "next": f"{sender}: draft the renewal form"}
+
+            async def create():
+                try:
+                    return await fb.call(c, "create", item)
+                except Exception as e:      # noqa: BLE001 - a refusal is the tool error
+                    return f"ERROR {e}"
+            out = await create()
+            check("door: an item is refused while its project page does not exist", "names no page" in out, out)
+            out = await fb.call(c, "put_page", {"slug": "projects/passport", "content": "---\ntitle: Passport\ntype: project\n---\n\n# Passport\n"})
+            check("door: the member's put_page writes the page into the board's [paths] brain", (pages / "projects/passport.md").is_file(), out)
+            out = await create()
+            check("door: the item is then created on that page", re.search(r"created \[\S+#\d+\]", out), out)
+        stored = [json.loads(f.read_text()) for f in (home / "data/board-data").rglob("[0-9]*.json")]
+        check("door: the item is in the board's store, on its project page", [s["metadata"].get("project") for s in stored] == ["projects/passport"], stored)
+        check("door: no template builder or agent moves it", not [s for s in stored if str(s["metadata"].get("mover") or "").startswith("my-")], stored)
+    finally:
+        if door is not None: door.stop()
+        server.stop()
+
+
+def free_port():
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0)); return s.getsockname()[1]
+
+
+def run():
+    port = free_port()
+    check("create: --no-agent is refused for a shared board", "--kind personal" in raised(bc.make_plan, settings(), bc.Request("pat", (PAT,), port, no_agent=True), FAKE))
+    plan = make(bc.Request("pat", (PAT,), port, kind="personal", no_agent=True))
+    home = plan.home
+    cfg = tomllib.loads((home / "stackshot.toml").read_text())
+    check("create: the config says [board] agents = false", cfg["board"]["agents"] is False, cfg["board"])
+    check("create: [paths] brain is the board's pages folder", cfg["paths"]["brain"] == str(home / "pages"), cfg["paths"])
+    check("create: gbrain init is given that folder", init_calls()[-1][-3:] == ["--content-root", str(home / "pages"), "--git"], init_calls()[-1])
+    check("create: the plan names it", str(home / "pages") in bc.render_plan(plan))
+    team = make(bc.Request("team", ("kim@example.com",), port + 2))
+    tcfg = tomllib.loads((team.home / "stackshot.toml").read_text())
+    check("create: an agent board is made as before", tcfg["board"]["agents"] is True and tcfg["paths"]["brain"] == str(team.home / "data/pages") and "--content-root" not in init_calls()[-1],
+          (tcfg["board"], init_calls()[-1]))
+    check("create: --no-agent does not rewrite a board made without it", "agents = false" in raised(bc.make_plan, settings(), bc.Request("team", ("kim@example.com",), port + 2, kind="personal", no_agent=True), FAKE))
+
+    # the board runs: the front door's entries in the main config, the minute unit `./install.sh units` writes, the server itself
+    MAIN.write_text(MAIN.read_text().replace("\n[board_create]\n", f"\n{plan.edge}\n[board_create]\n"), encoding="utf-8")
+    (UNITS / "stackshot-minute-pat.service").write_text(f"[Service]\nEnvironment=STACKSHOT_CONFIG={home / 'stackshot.toml'}\nExecStart=/usr/bin/env stackshot minute\n", encoding="utf-8")
+    env = {**os.environ, "STACKSHOT_CONFIG": str(home / "stackshot.toml"), "PYTHONPATH": STACK}
+    for line in (home / "secrets/oauth.env").read_text().splitlines():
+        if line.startswith("STACKSHOT_"): env.update([line.split("=", 1)])
+    log = (T / "server.log").open("w")
+    proc = subprocess.Popen([sys.executable, "-m", "stackshot", "server"], cwd=STACK, env=env, stdout=log, stderr=log)
+    try:
+        import httpx
+        for _ in range(150):
+            if proc.poll() is not None: break
+            with contextlib.suppress(Exception):
+                if httpx.get(f"http://127.0.0.1:{port}/healthz", timeout=2).status_code == 200: break
+            time.sleep(0.2)
+        if proc.poll() is not None:
+            raise RuntimeError("the board did not start")
+        asyncio.run(through_the_door(plan, port))
+
+        bad, notes = fail_lines(home)
+        check("check: a fresh no-agent board is complete, live", bad == [], (bad, notes))
+        check("check: it says what is not applicable", any(n.startswith("NOTE: no agent on this board") for n in notes), notes)
+        check("check: no agent probe is listed as skipped without --live", not [n for n in fail_lines(home, False)[1] if n.startswith("SKIP") and ("heartbeat" in n or "/client/" in n)])
+
+        text = (home / "stackshot.toml").read_text()
+        (home / "stackshot.toml").write_text(re.sub(r"(?m)^agents = false", "agents = true", text), encoding="utf-8")
+        bad = "\n".join(fail_lines(home)[0])
+        for piece in ("[paths] fleet_names", "[audit] agent", "[audit] builder", "[audit] project", "unit: anchor-hub", "FAIL token", "FAIL inbox", "route /client/*", "heartbeat", "brain pat: not registered"):
+            check(f"check: without the marker the board is asked for {piece}", piece in bad, bad)
+        (home / "stackshot.toml").write_text(text, encoding="utf-8")
+
+        (UNITS / "stackshot-minute-pat.service").unlink()
+        bad = fail_lines(home)[0]
+        check("check: a no-agent board still needs its minute unit", [ln for ln in bad if "unit: minute" in ln] and len(bad) == 1, bad)
+        (home / "pages").rename(home / "pages.away")
+        bad = "\n".join(fail_lines(home)[0])
+        check("check: and its pages folder", "[paths] brain" in bad, bad)
+        (home / "pages.away").rename(home / "pages")
+
+        from stackshot.core import behind_door_members as bdm
+        rec = json.loads(MEMBERS.read_text())
+        key = next(k for k, v in rec.items() if PAT in v["emails"])
+        rec[key]["boards"] = ["main", *rec[key]["boards"]]
+        MEMBERS.write_text(json.dumps(rec), encoding="utf-8")
+        menu = bdm.board_ids_of(PAT, {**tomllib.loads(MAIN.read_text()), "behind_frontdoor": {"members_file": str(MEMBERS), "board_name": "main"}})
+        check("menu: another board offers the new board and not its brain", menu is not None and "pat" in [n for _, n in menu] and not [i for i, _ in menu if i.endswith("-brain")], (menu, rec[key]))
+    finally:
+        if proc.poll() is None:      # this child only: its own pid, never a name
+            proc.terminate()
+            try: proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill(); proc.wait(timeout=10)
+        log.close()
+        if fails:
+            print("--- server log ---\n" + (T / "server.log").read_text()[-3000:], flush=True)
+
+
+try:
+    run()
+except Exception:      # noqa: BLE001
+    fails.append("raised"); traceback.print_exc()
+    if (T / "server.log").exists(): print("--- server log ---\n" + (T / "server.log").read_text()[-3000:])
+print(f"board_no_agent_scenario: {len(ran) - len([f for f in fails if f != 'raised'])}/{len(ran)} checks passed" + (f"; FAILED: {fails}" if fails else ""))
+sys.exit(1 if fails else 0)

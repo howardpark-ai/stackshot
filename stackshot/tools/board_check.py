@@ -10,6 +10,7 @@ The probes that need the running board (its route through the front door, the he
 is-enabled` of its minute unit, and, when the main config has the sala app's or the sessions relay's table, whether this board takes the app's
 answers and keeps /sessions/ for the main board's admin) run with `--live` and are printed `SKIP (needs a live board)` without it, so CI (no board) is told what it did not prove.
 The exit status is 1 when any piece fails, else 0; a skipped probe never fails. Nothing here raises: a file that cannot be read is a FAIL line (or a SKIP line for a probe).
+A board whose member runs no agent says `[board] agents = false` (`board-create --no-agent`): what only an agent machine supplies (AGENT_PIECES) is then not asked, and a NOTE line says so.
 The audit is not checked here: one registry-level unit audits every board (audit/all_boards.py), so a board has none of its own to lack.
 """
 from __future__ import annotations
@@ -50,6 +51,8 @@ LANE_FIX = 'a command that runs on a logged-in lane, e.g. ["salamander", "lane",
 # the units a board needs, each found by what its ExecStart runs (the forms units/*.service.in have): (name, ExecStart pattern, the template that makes it)
 UNITS = (("minute", r"\bstackshot minute\b", "units/stackshot-minute.service.in"),
          ("anchor-hub", r"\bstackshot anchor-hub\b", "units/anchor-hub.service.in"))
+AGENT_PIECES = "[paths] fleet_names, [audit] agent, builder and project, [anchor_hub] and its unit, machine token, state/inbox, and with --live the /client/* route, heartbeat sessions and main instance's brain read"
+AGENT_PROBES = (0, 1, 3)     # the PROBES only a board with agents has: its machines' route and heartbeat, and the main instance's brain read of its pages
 POINTING = "installed and pointing at this config"
 HUB_PIECES = (("anchor_hub", "hook_url"), ("anchor_hub", "enabled"))     # a board the main instance's anchor-hub serves needs neither (it has no hub of its own to address or start)
 
@@ -161,6 +164,11 @@ def served_by_main(config: Path, main: dict[str, Any] | None) -> bool:
         return False
 
 
+def no_agent(cfg: dict[str, Any]) -> bool:
+    """Is this a board whose member runs no agent? Only `[board] agents = false` (a TOML boolean, `board-create --no-agent`) says so: a piece that is merely absent never does."""
+    return _get(cfg, "board", "agents") is False
+
+
 def hub_fix(own: str, main_config: Path) -> str:
     return (f"either the board's own anchor-hub ({own}), or the main instance's, which serves this board with both [anchor_hub] pieces left as they are when the board is a folder of "
             f"[board_create] boards_dir in the main config ({main_config}; --main-config) and that config has [anchor_hub] enabled = true")
@@ -180,12 +188,15 @@ def static_problems(cfg: dict[str, Any], config: Path, template: dict[str, Any] 
         bad("[ui] locale_dir", "unset, so the pages are English", "set it to the folder that holds the language files (ko.json ...)")
     elif not _isdir(loc):
         bad("[ui] locale_dir", f"{loc} is not a folder", "point it at the existing folder of language files")
+    agents = not no_agent(cfg)
     names = _path(_get(cfg, "paths", "fleet_names"))
-    if names is None or not _isfile(names):
+    if agents and (names is None or not _isfile(names)):
         bad("[paths] fleet_names", f"{names or 'unset'} is not a file, so every machine is shown as `a`", "point it at the board's session-names.tsv and make the file")
     mc = main_config or Path(os.path.expanduser(MAIN_CONFIG))
     by_main = served_by_main(config, main)
     for sec, key in TEMPLATE_VALUES:
+        if not agents and sec in ("audit", "anchor_hub"):
+            continue
         if by_main and (sec, key) in HUB_PIECES:
             continue
         have = _get(cfg, sec, key)
@@ -199,6 +210,8 @@ def static_problems(cfg: dict[str, Any], config: Path, template: dict[str, Any] 
                 LANE_FIX if (sec, key) == ("router", "command") else
                 hub_fix(f"set this board's own {key}", mc) if sec == "anchor_hub" else f"set this board's own {key}")
     for sec, key in MUST_BE_ON:
+        if not agents and sec == "anchor_hub":
+            continue
         if by_main and (sec, key) in HUB_PIECES:
             continue
         if _get(cfg, sec, key) is not True:
@@ -216,17 +229,17 @@ def static_problems(cfg: dict[str, Any], config: Path, template: dict[str, Any] 
         bad("[canvas] write", f"false while {state / 'canvas'} holds canvases, so the `canvas` tool refuses to save", "set write = true")
     found = installed_units(unit_dir, config)
     for kind, _, tpl in UNITS:
-        if not found[kind]:
+        if not found[kind] and (agents or kind == "minute"):
             bad(f"unit: {kind}", f"no unit in {unit_dir} is {POINTING} (STACKSHOT_CONFIG={config}, ExecStart of the {kind} runner); a file check, not a check that it runs",
                 f"install one from {tpl} with this config")
     try:
         clients = json.loads(_read(secrets / "clients.json")) if secrets else {}
     except (OSError, ValueError):
         clients = {}
-    if not clients:
+    if agents and not clients:
         bad("token", f"no machine token in {secrets / 'clients.json' if secrets else '[paths] secrets'}, so no puller can poll this board",
             f"run STACKSHOT_CONFIG={config} stackshot client mint <machine>, and install the token on the machine")
-    if state is not None and not _isdir(state / "inbox"):
+    if agents and state is not None and not _isdir(state / "inbox"):
         bad("inbox", f"{state / 'inbox'} does not exist, so a line pushed to a session of this board has nowhere to wait", "make the folder")
     own = str(_get(cfg, "behind_frontdoor", "board_name") or "")
     if own and f"{own}-brain" in (_get(cfg, "behind_frontdoor", "brains") or []) and not isinstance(cfg.get("brain_db"), dict):
@@ -250,7 +263,7 @@ def static_problems(cfg: dict[str, Any], config: Path, template: dict[str, Any] 
         except OSError as e:
             bad("[paths] brain", f"{pages} cannot be read all through ({_why(e)})", "make the folder readable by the user that runs the board")
         else:
-            if none:
+            if none and agents:          # a new member's brain holds no page until they write the first
                 bad("[paths] brain", f"{pages} holds no page yet", "check the clone out")
     return out
 
@@ -443,6 +456,7 @@ def live_problems(cfg: dict[str, Any], name: str, route: Callable[[str, str], st
     """((where, what, fix) of each live probe that fails, the SKIP lines of each that could not run for a reason of this box). `name` "" (not known): the probes that need it are skipped."""
     out: list[tuple[str, str, str]] = []
     skips: list[str] = []
+    agents = not no_agent(cfg)
     url = str(_get(cfg, "client", "url") or "")
     secrets = _path(_get(cfg, "paths", "secrets"))
     try:
@@ -461,7 +475,9 @@ def live_problems(cfg: dict[str, Any], name: str, route: Callable[[str, str], st
         except OSError as e:
             out.append(("route /client/*", f"{tokens[0]} cannot be read ({_why(e)}), so the route cannot be probed with the board's own token", "make the token file readable by the user that runs this check"))
             tokens = []
-    if not url:
+    if not agents:
+        pass                        # no machine polls this board: nothing to route or to hear from
+    elif not url:
         out.append(("route /client/*", "[client] url is empty, so the route through the front door cannot be probed (and no puller knows where to poll)", "set [client] url to the board's own address"))
     elif not tokens:
         if not any(w == "route /client/*" for w, _, _ in out):
@@ -469,14 +485,15 @@ def live_problems(cfg: dict[str, Any], name: str, route: Callable[[str, str], st
                         "run STACKSHOT_CONFIG=<this config> stackshot client mint <machine>"))
     elif why := (probe_route(url, token, socket_path=sock) if (sock := local_socket.of(url, cfg)) else route(url, token)):     # a loopback url of a server on a socket: the token never goes to the free port
         out.append(("route /client/*", f"{url}/client/whoami {why}", "route /client/* of this board's own address to its port at the front door (docs/front-door.md)"))
-    if heartbeat_sessions(cfg) == 0:
+    if agents and heartbeat_sessions(cfg) == 0:
         out.append(("heartbeat", "the board holds 0 sessions from its machines' polls", "start a puller on a machine with STACKSHOT_CONFIG pointing at this board's client url and token"))
     main, main_why = read_main(main_config or Path(os.path.expanduser(MAIN_CONFIG)))
+    named = PROBES[2:4] if agents else PROBES[2:3]
     if not name:
-        for probe in PROBES[2:4]:
+        for probe in named:
             skips.append(f"{SKIP_HERE}: {probe}: the board's name is not known (give the name instead of the path, or set [behind_frontdoor] board_name)")
     elif main is None:
-        for probe in PROBES[2:4]:
+        for probe in named:
             skips.append(f"{SKIP_HERE}: {probe}: {main_why}")
     else:
         state, why = probe_all_boards(name, main)
@@ -486,7 +503,7 @@ def live_problems(cfg: dict[str, Any], name: str, route: Callable[[str, str], st
             out.append(("all-boards view", f"the main instance reads this board as state={state} {why}".strip(),
                         "state=error: GET /frontdoor/home-rows of the board gave an answer home_rows.checked refused as a whole (is the board on this release, is [web] path_prefix its name?); closed/refused/away: the backend, its token and the member"))
         pages = _path(_get(cfg, "paths", "brain"))
-        if pages is not None:
+        if agents and pages is not None:
             state, why = probe_main_brain(main, pages)
             if state == "skip":
                 skips.append(f"{SKIP_HERE}: {PROBES[3]}: {why}")
@@ -558,6 +575,8 @@ def check(config: Path, live: bool, unit_dir: Path, name: str = "", main_config:
         template = None
         skips.append(f"{SKIP_HERE}: comparison with the shipped template: {EXAMPLE} cannot be read here")
     name = name or str(_get(cfg, "behind_frontdoor", "board_name") or "")
+    if no_agent(cfg):
+        skips.append(f"{NOTE}: no agent on this board ([board] agents = false), so not applicable: {AGENT_PIECES}")
     try:
         main_path = main_config or Path(os.path.expanduser(MAIN_CONFIG))
         main, _ = read_main(main_path)
@@ -574,5 +593,5 @@ def check(config: Path, live: bool, unit_dir: Path, name: str = "", main_config:
         problems += more
         skips += sk
     else:
-        skips += [f"{SKIP}: {w}" for w in PROBES]
+        skips += [f"{SKIP}: {w}" for i, w in enumerate(PROBES) if not (no_agent(cfg) and i in AGENT_PROBES)]
     return [f"FAIL {w}: {what}. Fix: {fix}" for w, what, fix in problems], skips
