@@ -68,7 +68,7 @@ async def _status_of(url: str, timeout: float = HEALTH_TIMEOUT) -> int:
     return await asyncio.wait_for(get(), timeout)
 
 
-def _factory(url: str) -> Any:
+def client_factory(url: str) -> Any:
     """The HTTP client of a backend reached through a Unix socket; None (the library's own client) for one on TCP. Over a socket it follows no redirect."""
     path = _local.of(url)
     if not path:
@@ -96,7 +96,7 @@ class BackendTransport(StreamableHttpTransport):
 
     @contextlib.asynccontextmanager
     async def connect_session(self, *, transport_options: TransportOptions | None = None, **kw: Any):
-        inner = StreamableHttpTransport(self._backend_url, headers=self._headers, auth=self._auth, httpx_client_factory=_factory(self._backend_url))
+        inner = StreamableHttpTransport(self._backend_url, headers=self._headers, auth=self._auth, httpx_client_factory=client_factory(self._backend_url))
         opts = replace(transport_options or TransportOptions(), forward_incoming_headers=False)
         async with inner.connect_session(transport_options=opts, **kw) as session:
             yield session

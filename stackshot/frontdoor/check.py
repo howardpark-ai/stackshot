@@ -45,6 +45,8 @@ from urllib.parse import urlsplit
 from stackshot.core import frontdoor_config as _fc
 from stackshot.core import frontdoor_signin_config as _sc
 from stackshot.core import frontdoor_splitter_config as _sp
+from stackshot.core import local_socket as _local
+from stackshot.frontdoor import backend as _backend
 from stackshot.frontdoor import config as _config
 
 TOOL = "sessions"
@@ -77,8 +79,11 @@ def status(url: str, method: str = "GET", headers: dict[str, str] | None = None)
     u = urlsplit(url)
     where = f"{method} {u.path or '/'}"
     try:
-        make = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
-        c = make(u.hostname or "", u.port, timeout=STEP_TIMEOUT)
+        if path := _local.of(url):
+            c: http.client.HTTPConnection = _local.Connection(path, u.hostname or "", u.port, timeout=STEP_TIMEOUT)
+        else:
+            make = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
+            c = make(u.hostname or "", u.port, timeout=STEP_TIMEOUT)
         try:
             h = {"Accept": "application/json, text/event-stream", **({"Content-Type": "application/json"} if method == "POST" else {}), **(headers or {})}
             c.request(method, u.path or "/", body=INITIALIZE if method == "POST" else None, headers=h)
@@ -99,7 +104,7 @@ def tool_call(url: str, headers: dict[str, str], board: str, secret: str = "") -
     from fastmcp.client.transports import StreamableHttpTransport
 
     async def go() -> Any:
-        async with Client(StreamableHttpTransport(url, headers=headers), log_handler=_ignore, init_timeout=STEP_TIMEOUT) as c:
+        async with Client(StreamableHttpTransport(url, headers=headers, httpx_client_factory=_backend.client_factory(url)), log_handler=_ignore, init_timeout=STEP_TIMEOUT) as c:
             return await c.call_tool(TOOL, {"board": board} if board else {}, raise_on_error=False)
 
     async def bounded() -> Any:
@@ -286,7 +291,7 @@ def installed_checks() -> list[tuple[str, Callable[[], str]]]:
     def part(p: str) -> Callable[[], str]:
         def run() -> str:
             if p == "door":
-                base = "http://" + _sp.address(s.door.host, s.door.port)
+                base = "http://" + _sp.address(_sc.HOST if s.door.socket else s.door.host, s.door.port)
                 if not s.door.boards():
                     got = status(base + "/healthz")
                     if got != 200:

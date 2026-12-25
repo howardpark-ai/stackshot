@@ -1,11 +1,12 @@
 """The server code under an account that cannot read another account's home (.github/workflows/second-user.yml; not a suite: it needs a machine with a second account).
 
 Fails when a home under /home other than this account's own is readable, or when no other account has one (then the run proves nothing). Then, from this checkout and with a new
-HOME of its own: `stackshot setup`, the server on `[server] socket`, a write and a read over that socket, `board-create` (attached to a brain URL: no database), and the new board's
+HOME of its own: `stackshot setup`, the server on `[server] socket`, a write and a read over that socket, the front door and the sign-in service
+on their sockets, `board-create` (attached to a brain URL: no database), and the new board's
 server on the socket made beside the first. Every check runs and every failure is named.
 
     python tests/second_user_job.py        → exit 0 / 1"""
-import asyncio, os, pathlib, pwd, re, signal, socket, subprocess, sys, time, tomllib
+import asyncio, os, pathlib, pwd, re, secrets, signal, socket, subprocess, sys, time, tomllib, urllib.error
 import _scratch
 
 STACK = pathlib.Path(__file__).resolve().parent.parent
@@ -47,7 +48,7 @@ def free_port():
         s.bind(("127.0.0.1", 0)); return s.getsockname()[1]
 
 
-PORT, PORT2 = free_port(), free_port()
+PORT, PORT2, DOOR_PORT, SIGNIN_PORT = free_port(), free_port(), free_port(), free_port()
 
 
 def run(*args, **env):
@@ -109,7 +110,7 @@ async def write_and_read(url, sock):
     from fastmcp import Client
     from fastmcp.client.transports import StreamableHttpTransport
     from stackshot.frontdoor import backend
-    async with Client(StreamableHttpTransport(url, httpx_client_factory=backend._factory(url))) as c:
+    async with Client(StreamableHttpTransport(url, httpx_client_factory=backend.client_factory(url))) as c:
         made = await c.call_tool("create", {"subject": SUBJECT, "description": "- Goal: an item written over the socket reads back",
                                             "project": "projects/getting-started", "sender": "second-user-job", "mover": "second-user-job",
                                             "next": "second-user-job: read it back"}, raise_on_error=False)
@@ -117,6 +118,37 @@ async def write_and_read(url, sock):
         new = re.search(r"[\w-]+#\d+|\b[a-z]\d+\b", made)
         read = await c.call_tool("get", {"item_id": new[0] if new else "?"}, raise_on_error=False)
     return made, str(read.content)
+
+
+def front_services():
+    """The front door and the sign-in service, each on its socket beside the board's."""
+    for name in ("identity.key", "verify.key", "second.token"):
+        (CONFIG.parent / name).write_text(secrets.token_hex(24) + "\n", encoding="utf-8"); (CONFIG.parent / name).chmod(0o600)
+    front = CONFIG.parent / "front.toml"
+    d = "~/.config/stackshot"
+    front.write_text(CONFIG.read_text(encoding="utf-8")
+                     + f'\n[frontdoor]\nlisten_port = {DOOR_PORT}\nsocket = "~/run/door.sock"\nidentity_header = "X-Forwarded-User"\nidentity_secret_file = "{d}/identity.key"\n'
+                     + f'members_file = "{d}/members.json"\n\n[[frontdoor.backends]]\nname = "first"\nurl = "http://127.0.0.1:{PORT}/mcp"\ntoken_file = "{d}/second.token"\n'
+                     + f'\n[frontdoor_signin]\nlisten_port = {SIGNIN_PORT}\nsocket = "~/run/signin.sock"\nboard_verify_url = "http://127.0.0.1:{PORT}/frontdoor/verify"\nverify_secret_file = "{d}/verify.key"\n',
+                     encoding="utf-8")
+    for module, what, name, port in (("stackshot.frontdoor", "the front door", "door", DOOR_PORT), ("stackshot.frontdoor.signin", "the sign-in service", "signin", SIGNIN_PORT)):
+        sock, log = HOME / f"run/{name}.sock", HOME / f"{name}.log"
+        with open(log, "w") as out:
+            proc = subprocess.Popen([sys.executable, "-m", module], stdout=out, stderr=out, cwd=STACK, env={**os.environ, "STACKSHOT_CONFIG": str(front)})
+        try:
+            code, end = 0, time.time() + 90
+            while time.time() < end and proc.poll() is None and not code:
+                try:
+                    with local_socket.urlopen(f"http://127.0.0.1:{port}/healthz", 10, path=str(sock)) as r: code = r.status
+                except urllib.error.HTTPError as e: code = e.code      # 503: the front door says its one backend takes no such token; it answered
+                except OSError: time.sleep(0.3)
+            with socket.socket() as s:
+                tcp = s.connect_ex(("127.0.0.1", port)) == 0
+            check(f"{what} answers on its socket and not on its port", code in (200, 503) and not tcp, (code, proc.poll(), tcp, log.read_text(errors="replace")))
+        finally:
+            proc.terminate()
+            try: proc.wait(20)
+            except subprocess.TimeoutExpired: proc.kill(); proc.wait(10)
 
 
 SUBJECT = "A second account keeps the board"
@@ -127,6 +159,7 @@ with Server(CONFIG, SOCK, PORT) as server:
         check("an item written over the socket reads back", SUBJECT in read, f"made: {made[:700]} | read: {read[:700]}")
         rc, out = run(str(STACK / "stackshot/fleet/client.py"), "get", "brief")
         check("this machine's client reads the board over the socket", rc == 0 and out.startswith("Board:"), out)
+        front_services()
 
     rc, out = run(str(STACK / "bin/stackshot"), "board-create", "second", "pat@example.org", "--port", str(PORT2), "--brain-url", "http://127.0.0.1:9/mcp", "--yes")
     board = HOME / ".config/stackshot/boards/second"

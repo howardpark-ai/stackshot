@@ -22,7 +22,7 @@ from mcp.shared.exceptions import MCPError
 from starlette.middleware import Middleware as AsgiMiddleware
 from starlette.responses import JSONResponse
 
-from stackshot.core import access_log as _access, registry_snapshot as _snapshot
+from stackshot.core import access_log as _access, local_socket as _local, registry_snapshot as _snapshot
 from stackshot.core.frontdoor_config import Settings
 from stackshot.frontdoor import skills_area
 from stackshot.frontdoor.backend import log
@@ -141,4 +141,11 @@ def serve(settings: Settings) -> None:
     _snapshot.serving()
     front, door = build(settings)
     door.skills.reread = skills_area.config_source(settings)      # the skills owner and editors are read from the config file at each write: a change needs no restart
-    front.run(transport="http", host=settings.host, port=settings.port, path="/mcp", show_banner=False, middleware=[AsgiMiddleware(IdentityGate, door=door)])
+    on: dict[str, Any] = {}
+    if settings.socket:      # the socket in place of the port: only this account reaches it, so no other one can send the identity header
+        try:
+            on["sockets"] = [_local.listen(settings.socket, "[frontdoor] socket")]
+        except (_local.Refused, OSError) as e:
+            raise SystemExit(f"the front door does not start: {e}") from None
+        _local.wrap(front, ("127.0.0.1", settings.port))
+    front.run(transport="http", host=settings.host, port=settings.port, path="/mcp", show_banner=False, middleware=[AsgiMiddleware(IdentityGate, door=door)], **on)

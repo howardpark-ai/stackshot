@@ -22,6 +22,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from stackshot.core import config as _cfg
+from stackshot.core import local_socket as _local
 
 TABLE = "frontdoor_signin"
 DEFAULT_PORT = 8021
@@ -46,6 +47,7 @@ class Settings:
     accept_portal_token: bool = False               # true: the board's own machine token is passed on as its person's sign-in (off: refused)
     more_boards: tuple[tuple[str, str], ...] = ()   # (board name, that board's GET /frontdoor/verify): asked in this order for a token that board_verify_url's board refused
     board_name: str = ""                            # the name of board_verify_url's board: an agent key it answers for is accepted only when the key is for this board ("": no agent key is accepted from it)
+    socket: str = ""                                # the Unix socket the service listens on in place of its port, "" = TCP
 
 
 def _text(v: Any) -> str:
@@ -83,6 +85,9 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
     if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
         out.append(f"[{TABLE}] listen_port = {str(port)[:60]!r} is not a whole number from 1 to 65535, so {DEFAULT_PORT} is used")
         port = DEFAULT_PORT
+    raw_socket = t.get("socket", "")
+    if not isinstance(raw_socket, str):
+        out.append(f"[{TABLE}] socket = {str(raw_socket)[:60]!r} is not a path, so the sign-in service listens on its port")
     if "listen_host" in t:
         out.append(f"[{TABLE}] listen_host is not a key: the sign-in service listens on {HOST} only, because the reverse proxy on this machine is its one caller")
     url = t.get("board_verify_url")
@@ -148,7 +153,8 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
     if not isinstance(portal, bool):
         out.append(f"[{TABLE}] accept_portal_token = {str(portal)[:60]!r} is not true or false, so the board's machine token is not accepted")
         portal = False
-    return Settings(True, port, verify_url, secret_file, members_file, identity_files, timeout, cache, portal, tuple(more), bname.strip().casefold() if isinstance(bname, str) else ""), out
+    return Settings(True, port, verify_url, secret_file, members_file, identity_files, timeout, cache, portal, tuple(more), bname.strip().casefold() if isinstance(bname, str) else "",
+                    _local.path_of(raw_socket)), out
 
 
 def blocking(settings: Settings) -> list[str]:

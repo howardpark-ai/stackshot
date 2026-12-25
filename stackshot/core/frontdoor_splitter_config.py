@@ -97,7 +97,7 @@ def address(host: str, port: int) -> str:
 
 
 def _upstream(socket_path: str, host: str, port: int) -> str:
-    """What the Caddyfile proxies to: the board's Unix socket when it has one, else host:port."""
+    """What the Caddyfile proxies to: the service's Unix socket when it has one, else host:port."""
     return f"unix/{socket_path}" if socket_path else address(host, port)
 
 
@@ -184,7 +184,12 @@ def blocking(settings: Settings, cfg: dict[str, Any] | None = None) -> list[str]
     if not port:
         out.append("[server] port is not a number")
     rows = _cfg.get("frontdoor", "backends", cfg=cfg)
-    for label, path_ in [("[server] socket", _local.own(cfg))] + [(f"[[frontdoor.backends]] {str(r.get('name'))[:40]!r} socket", _local.path_of(r.get("socket")))
+    own_sockets = [("[server] socket", _local.own(cfg)), ("[frontdoor] socket", door.socket if door.present else ""),
+                   (f"[{_signin.TABLE}] socket", signin.socket if signin.present else "")]
+    given = [p for _, p in own_sockets if p]
+    if len(set(given)) != len(given):
+        out.append("the board, the front door and the sign-in service need a socket each (two of their `socket` keys name one path)")
+    for label, path_ in own_sockets + [(f"[[frontdoor.backends]] {str(r.get('name'))[:40]!r} socket", _local.path_of(r.get("socket")))
                                                                    for r in (rows if isinstance(rows, list) else []) if isinstance(r, dict) and r.get("kind", "board") == "board"]:
         if path_ and (why := _local.problem(path_)):
             out.append(f"{label} {path_[:120]!r} {why}")
@@ -216,8 +221,8 @@ def values(settings: Settings, cfg: dict[str, Any] | None = None) -> dict[str, s
     door, _ = _door.parse(cfg)
     signin, _ = _signin.parse(cfg)
     host, port, _path = _board(cfg)
-    return {"LISTEN_PORT": str(settings.port), "BOARD_ADDR": _upstream(_local.own(cfg), host, port), "DOOR_ADDR": address(door.host, door.port),
-            "SIGNIN_ADDR": address(_signin.HOST, signin.port), "IDENTITY_HEADER": door.identity_header, "CADDY": settings.caddy}
+    return {"LISTEN_PORT": str(settings.port), "BOARD_ADDR": _upstream(_local.own(cfg), host, port), "DOOR_ADDR": _upstream(door.socket, door.host, door.port),
+            "SIGNIN_ADDR": _upstream(signin.socket, _signin.HOST, signin.port), "IDENTITY_HEADER": door.identity_header, "CADDY": settings.caddy}
 
 
 def board_routes_text(cfg: dict[str, Any] | None = None) -> str:

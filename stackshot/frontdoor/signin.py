@@ -404,7 +404,11 @@ def load(settings: _sc.Settings) -> Any:
 def serve(settings: _sc.Settings, app: Any) -> None:
     import uvicorn
     _snapshot.serving()
-    uvicorn.run(app, **options(settings))
+    if not settings.socket:
+        uvicorn.run(app, **options(settings))
+        return
+    sock = _local.listen(settings.socket, f"[{_sc.TABLE}] socket")
+    uvicorn.Server(uvicorn.Config(_local.UnixPeer(app, (_sc.HOST, settings.port)), **options(settings))).run(sockets=[sock])
 
 
 def main(argv: list[str]) -> int:
@@ -433,11 +437,15 @@ def main(argv: list[str]) -> int:
         if not matches:
             print(f"the sign-in service cannot work as set: {about}", file=sys.stderr)
             return 2
-        print(f"sign-in service: {_sc.HOST}:{settings.port}, asks {settings.board_verify_url}{''.join(f', then {n} at {u}' for n, u in settings.more_boards)}, header {IDENTITY_HEADER}, timeout {settings.timeout_seconds:g}s, "
+        print(f"sign-in service: {settings.socket or f'{_sc.HOST}:{settings.port}'}, asks {settings.board_verify_url}{''.join(f', then {n} at {u}' for n, u in settings.more_boards)}, header {IDENTITY_HEADER}, timeout {settings.timeout_seconds:g}s, "
               f"cache {settings.cache_seconds:g}s, machine token {'accepted' if settings.accept_portal_token else 'refused'}, verify secret {about} (config {_cfg.PATH})")
         return 0
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
-    serve(settings, app)
+    try:
+        serve(settings, app)
+    except (_local.Refused, OSError) as e:
+        print(f"the sign-in service does not start: {e}", file=sys.stderr)
+        return 2
     return 0
 
 
