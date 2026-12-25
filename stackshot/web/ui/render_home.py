@@ -277,8 +277,9 @@ class HomeMixin:
         if not say: return entries
         under = [ln for c in cmds for ln in ("```", c, "```")] + list(rest)
         others = []
+        bare = lambda t: _steps.loose_key(t).casefold().rstrip(" .!?,;:\u2026\u3002")      # a closing full stop is no other words
         for f, ls in entries[1:]:
-            if _steps.loose_key(f).casefold() == _steps.loose_key(say).casefold(): under += ls
+            if bare(f) == bare(say): under += ls
             else: others.append((f, ls))
         return [(say, under), *others]
     def settled_split_steps(self, r):
