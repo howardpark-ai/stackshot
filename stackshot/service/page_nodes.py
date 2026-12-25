@@ -10,9 +10,10 @@ What is translated is a unit (`units`): a sentence that an inline tag (a link, a
 together. `localize` writes the page's own tag bytes back at the tokens; a unit with no translation of its own (or one that broke a token) takes the translation of each of its text nodes, as before there were units."""
 from __future__ import annotations
 
+import bisect
 import html as _html
 import re
-from typing import Callable, NamedTuple
+from typing import Callable, Iterator, NamedTuple
 
 _NAME = re.compile(r"</?([A-Za-z][^\s/>]*)")
 _LETTER = re.compile(r"[A-Za-z]")
@@ -152,6 +153,20 @@ class _Tags:
                 return i, end
 
 
+def _markup(text: str) -> Iterator[tuple[int, int, int]]:
+    """The (start, end, resume) of every tag and comment of a page, where `resume` is where reading goes on: past the whole content of a script, style or textarea, which is never read for tags."""
+    tags = _Tags(text)
+    pos = 0
+    while m := tags.search(pos):
+        a, b = m
+        pos = b
+        named = _NAME.match(text, a, b)
+        if named and (name := named.group(1).lower()) in _RAW and not text.startswith("</", a) and not text.startswith("/>", b - 2):
+            close = re.compile(rf"</{re.escape(name)}(?![A-Za-z0-9])", re.I).search(text, b)
+            pos = close.start() if close else len(text)
+        yield a, b, pos
+
+
 def _segments(text: str) -> list[tuple[int, int]]:
     """The (start, end) of every run of text outside a tag and outside the skipped elements."""
     out: list[tuple[int, int]] = []
@@ -159,18 +174,12 @@ def _segments(text: str) -> list[tuple[int, int]]:
     kept: list[str] = []      # the name of the element that keeps its content, and how many of its own name are open inside it
     inside = 0
     at = 0
-    pos = 0
-    tags = _Tags(text)
-    while True:
-        m = tags.search(pos)
-        end = m[0] if m else len(text)
-        if end > at and not depth and not kept and text[at:end].strip():
-            out.append((at, end))
-        if not m:
-            return out
-        tag = text[m[0]:m[1]]
+    for a, b, resume in _markup(text):
+        if a > at and not depth and not kept and text[at:a].strip():
+            out.append((at, a))
+        tag = text[a:b]
         named = _NAME.match(tag)
-        pos = at = m[1]
+        at = resume
         if not named:
             continue
         name = named.group(1).lower()
@@ -187,14 +196,14 @@ def _segments(text: str) -> list[tuple[int, int]]:
             inside = 1
             if name not in _RAW:
                 continue
-        if name in _RAW and not closing and not tag.endswith("/>"):
-            close = re.compile(rf"</{re.escape(name)}(?![A-Za-z0-9])", re.I).search(text, pos)
-            pos = at = close.start() if close else len(text)
-        elif name in _SKIP:
+        if name in _SKIP:
             if closing:
                 depth = max(0, depth - 1)
             elif not tag.endswith("/>"):
                 depth += 1
+    if len(text) > at and not depth and not kept and text[at:].strip():
+        out.append((at, len(text)))
+    return out
 
 
 def collapse(raw: str) -> str:
@@ -220,56 +229,62 @@ def _token(sign: str, n: int) -> str:
     return f"{chr(0x27E6)}{sign}{n}{chr(0x27E7)}"
 
 
-def _element_end(text: str, tags: _Tags, name: str, pos: int) -> int:
-    """Where the element `name` whose opening tag ends at `pos` closes (the end of its closing tag), or -1."""
-    depth = 1
-    while m := tags.search(pos):
-        tag, pos = text[m[0]:m[1]], m[1]
+def _element_ends(text: str, markup: list[tuple[int, int, int]]) -> dict[int, int]:
+    """{where an element's opening tag starts: the end of its closing tag}, for every element that closes, in one pass."""
+    ends: dict[int, int] = {}
+    opened: dict[str, list[int]] = {}      # per name, where each element still open starts
+    for a, b, _ in markup:
+        tag = text[a:b]
         named = _NAME.match(tag)
-        if named and named.group(1).lower() == name and not tag.endswith("/>"):
-            depth += -1 if tag.startswith("</") else 1
-            if not depth:
-                return pos
-    return -1
+        if not named or tag.endswith("/>"):
+            continue
+        name = named.group(1).lower()
+        if not tag.startswith("</"):
+            opened.setdefault(name, []).append(a)
+        elif opened.get(name):
+            ends[opened[name].pop()] = b
+    return ends
 
 
 def _runs(text: str) -> list[list[tuple[str, int, int, str]]]:
     """The page as runs of (kind, start, end, tag name) that no block tag cuts: kind is text, space, atom, open or close, and every open in a run has its close in it."""
     segments = set(_segments(text))
+    starts = sorted(a for a, _ in segments)
     runs: list[list[tuple[str, int, int, str]]] = [[]]
-    tags = _Tags(text)
+    markup = list(_markup(text))
+    ends = _element_ends(text, markup)
     at = 0
-    while True:
-        m = tags.search(at)
-        end = m[0] if m else len(text)
-        if end > at:
-            if (at, end) in segments:
-                runs[-1].append(("text", at, end, ""))
-            elif not text[at:end].strip():
-                runs[-1].append(("space", at, end, ""))
+    for a, b, resume in markup + [(len(text), len(text), len(text))]:
+        if a < at:
+            continue      # inside an element one token stands for
+        if a > at:
+            if (at, a) in segments:
+                runs[-1].append(("text", at, a, ""))
+            elif not text[at:a].strip():
+                runs[-1].append(("space", at, a, ""))
             else:
                 runs.append([])
-        if not m:
+        at = resume
+        if a == len(text):
             break
-        a, at = m
-        tag = text[a:at]
+        tag = text[a:b]
         named = _NAME.match(tag)
         if not named:
-            runs[-1].append(("atom", a, at, ""))      # a comment
+            runs[-1].append(("atom", a, b, ""))      # a comment
             continue
         name = named.group(1).lower()
         closing = tag.startswith("</")
         if name in _ATOM or (name in _INLINE and tag.endswith("/>")):
-            runs[-1].append(("atom", a, at, name))
+            runs[-1].append(("atom", a, b, name))
         elif not closing and (name in _OPAQUE or (name in _INLINE and _keeps(tag))):
-            stop = at if tag.endswith("/>") else _element_end(text, tags, name, at)
-            if stop < 0:
+            stop = b if tag.endswith("/>") else ends.get(a, -1)
+            if stop < 0 or bisect.bisect_left(starts, b) != bisect.bisect_left(starts, stop):      # badly nested tags can leave words inside that are read on their own
                 runs.append([])
             else:
                 runs[-1].append(("atom", a, stop, name))
                 at = stop
         elif name in _INLINE:
-            runs[-1].append(("close" if closing else "open", a, at, name))
+            runs[-1].append(("close" if closing else "open", a, b, name))
         else:
             runs.append([])
     return [piece for run in runs for piece in _balanced(run)]
@@ -416,6 +431,11 @@ def _shape(s: str) -> tuple[dict[str, str], set[str]] | None:
 def has_tags(s: str) -> bool:
     """Does `s` hold the tokens of a joined unit?"""
     return bool(_TOKEN.search(s))
+
+
+def without_tags(s: str) -> str:
+    """`s` with the tokens of a joined unit taken out."""
+    return _TOKEN.sub("", s)
 
 
 def faithful(source: str, out: str) -> bool:

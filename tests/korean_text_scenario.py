@@ -1221,7 +1221,7 @@ def part_page_korean():
         check(f"sentence: {count} {label} take under 3 seconds (took {seen:.2f}s)", seen < 3.0, seen)
 
     # what a script, style or textarea holds is no tag to the sentence scan
-    AFTER = "<h1>Release notes heading</h1><p>The first paragraph here.</p><p>The second paragraph here.</p>"
+    AFTER = "<h1 class='t'>Release notes heading</h1><p>The first paragraph here.</p><p>The second paragraph here.</p>"
     WANT = ["Release notes heading", "The first paragraph here.", "The second paragraph here."]
     for n, label, page in ((64, "a < and a quote in a script", "<script>for (let i = 0; i<n; i++) { // it's one row\n }</script>" + AFTER),
                            (65, "a comment opener in a script string", "<script>s.replace('<!--','')</script>" + AFTER + "<!-- a real comment -->"),
@@ -1260,7 +1260,7 @@ def part_page_korean():
         def __call__(self, system, user, max_tokens):
             self.calls.append(user)
             rows = [(int(m.group(1)), m.group(2)) for m in (LINE.match(x) for x in user.splitlines()) if m]
-            return tr.Reply("\n".join(f"{n}| {KO} {t.replace(mark('-1'), '') if 'stubborn' in t else t}" for n, t in rows), 100, 100, "end_turn")
+            return tr.Reply("\n".join(f"{n}| {KO} {mark('+1') + KO if 'stubborn' in t else t}" for n, t in rows), 100, 100, "end_turn")
 
     MANY = "".join(f"<p>Paragraph {i} has <b>bold words</b> in it.</p>" for i in range(20)) + "<p>The stubborn <b>marked words</b> stay.</p>"
     canvas(70, "x", [MANY.encode()])

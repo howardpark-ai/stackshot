@@ -522,7 +522,7 @@ class Prepared:
                 raise Rejected("a placeholder is missing, repeated or made up")
             if "```" in _MARK.sub("", out) and "```" not in _MARK.sub("", text):
                 raise Rejected("a code fence was added")
-            if Counter(re.findall(r"\d", _MARK.sub("", text))) - Counter(re.findall(r"\d", _MARK.sub("", out))):
+            if Counter(re.findall(r"\d", _cnodes.without_tags(_MARK.sub("", text)))) - Counter(re.findall(r"\d", _cnodes.without_tags(_MARK.sub("", out)))):      # a sentence's tag marks are checked by `faithful`, line by line
                 raise Rejected("a digit is lost")
             if commentary(text, out):
                 raise Rejected("the model's own words came with the translation")
@@ -789,7 +789,7 @@ class Translator:
             done = self._source(gid, rec["title"], [])
         parts = {u.source: u.parts for u in _cnodes.units(text) if canvas_wants(u.source)}
         found = list(parts)
-        if sum(map(len, found)) > CANVAS_CHARS:
+        if sum(len(n) for n in _cnodes.nodes(text) if canvas_wants(n)) > CANVAS_CHARS:      # the page's words: the marks of a joined sentence do not count
             return done
         have = cached(gid)
         if canvas_mark(entry["sha256"]) in have:        # a page finished node by node is not sent again as sentences: that waits for its next revision
@@ -808,13 +808,14 @@ class Translator:
                 lines = answer.split("\n")
                 if len(lines) != len(batch):
                     raise Rejected("a line is missing, or one was made up")
-                if not all(map(_cnodes.faithful, batch, lines)):
+                good = [(n, line) for n, line in zip(batch, lines) if _cnodes.faithful(n, line)]
+                if not good:
                     raise Rejected("a tag's mark is missing or out of place")
-                for n, line in zip(batch, lines):
+                for n, line in good:        # a line that lost a mark is left out, and asked again alone
                     c["strings"][key(n)] = line
             ok = self._source(gid, "\n".join(batch), [], put)
             if len(batch) > 1 and not all(kept(cached(gid), n) for n in batch):
-                ok = self._nodes_alone(gid, batch)          # the batch was not kept: its answer is not what settles the page
+                ok = self._nodes_alone(gid, batch)          # not all of the batch was kept: its answer is not what settles the page
             done = ok and done
         have = cached(gid)
         mark = canvas_mark(entry["sha256"])
@@ -824,7 +825,7 @@ class Translator:
         return done
 
     def _nodes_alone(self, gid: str, batch: list[str]) -> bool:
-        """The nodes of a batch whose answer was not kept (a line missing, one empty, a mark lost: a long batch fails in one of them almost every time), asked one to a call, so that a page is whole after the
+        """The lines of a batch that were not kept (a line missing, one empty, a mark lost: a long batch fails in one of them almost every time), asked one to a call, so that a page is whole after the
         first round and one bad line costs one line. True when every one of them is stored or out of tries."""
         done = True
         for n in batch:
