@@ -10,6 +10,7 @@ import argparse
 import http.client
 import os
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -27,23 +28,52 @@ def systemctl(*args):
 
 
 def port_of(unit):
-    """(the port of the unit's own config, "") or ("", why there is none)."""
+    """(the port of the unit's own config, its [server] socket or "", "") or ("", "", why there is none)."""
     env = systemctl("show", "-p", "Environment", "--value", unit).split()
     name = unit[len("stackshot-board-"):-len(".service")]
     config = next((e.split("=", 1)[1] for e in env if e.startswith("STACKSHOT_CONFIG=")), "") or os.path.expanduser(f"~/.config/stackshot/boards/{name}/stackshot.toml")
-    r = subprocess.run([sys.executable, "stackshot/core/config.py", "get", "server.port"], capture_output=True, text=True, timeout=30, env={**os.environ, "STACKSHOT_CONFIG": config})
-    port = r.stdout.strip()
-    if r.returncode != 0:
-        return "", (r.stderr.strip().splitlines() or [f"config.py exit {r.returncode}"])[-1][:200]
-    return (port, "") if port.isdigit() else ("", "its config names no [server] port")
+    got = []
+    for key in ("server.port", "server.socket"):
+        r = subprocess.run([sys.executable, "stackshot/core/config.py", "get", key], capture_output=True, text=True, timeout=30, env={**os.environ, "STACKSHOT_CONFIG": config})
+        if r.returncode != 0:
+            return "", "", (r.stderr.strip().splitlines() or [f"config.py exit {r.returncode}"])[-1][:200]
+        got.append(r.stdout.strip())
+    port, sock = got
+    return (port, os.path.expanduser(sock), "") if port.isdigit() else ("", "", "its config names no [server] port")
 
 
-def answers(port, deadline):
+class SocketConnection(http.client.HTTPConnection):
+    """stackshot/core/local_socket.py's connection, again here: this file is fed to python on its own."""
+
+    def __init__(self, path):
+        super().__init__("127.0.0.1", timeout=3)
+        self.path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self.path)
+
+
+def socket_answers(path):
+    c = SocketConnection(path)
+    try:
+        c.request("GET", "/healthz")
+        return 200 <= c.getresponse().status < 300
+    finally:
+        c.close()
+
+
+def answers(port, deadline, sock=""):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # this box itself: never through a proxy
     while True:
         try:
-            with opener.open(f"http://127.0.0.1:{port}/healthz", timeout=3):   # the status, as deploy.sh reads it (`curl -sf`): the body carries extra lines on some boards
-                return True
+            if sock:
+                if socket_answers(sock):
+                    return True
+            else:
+                with opener.open(f"http://127.0.0.1:{port}/healthz", timeout=3):   # the status, as deploy.sh reads it (`curl -sf`): the body carries extra lines on some boards
+                    return True
         except (OSError, ValueError, http.client.HTTPException):
             pass
         if time.monotonic() >= deadline:
@@ -65,9 +95,9 @@ def main():
         print(f"board_health: the boards could not be listed: {e}")
         return 2
     deadline, bad = time.monotonic() + args.retry_seconds, 0
-    for unit, port, why in ports:
-        if not why and not answers(port, deadline):
-            why = f"/healthz on port {port} did not answer"
+    for unit, port, sock, why in ports:
+        if not why and not answers(port, deadline, sock):
+            why = f"/healthz on {f'socket {sock}' if sock else f'port {port}'} did not answer"
         print(f"FAIL {unit}: {why}" if why else f"ok {unit}")
         bad += bool(why)
     print(f"board_health: {len(units) - bad} of {len(units)} boards answer" if units else "board_health: no board unit on this box")

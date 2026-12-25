@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 from stackshot.core import board_addresses as _addresses
 from stackshot.core import board_names as _names
 from stackshot.core import config as _cfg
-from stackshot.core import frontdoor_config as _door, frontdoor_signin_config as _signin
+from stackshot.core import frontdoor_config as _door, frontdoor_signin_config as _signin, local_socket as _local
 
 TABLE = "frontdoor_splitter"
 DEFAULT_CADDY = "/usr/bin/caddy"
@@ -96,6 +96,11 @@ def address(host: str, port: int) -> str:
     return f"[{h}]:{port}" if ":" in h else f"{h}:{port}"
 
 
+def _upstream(socket_path: str, host: str, port: int) -> str:
+    """What the Caddyfile proxies to: the board's Unix socket when it has one, else host:port."""
+    return f"unix/{socket_path}" if socket_path else address(host, port)
+
+
 def board_routes(cfg: dict[str, Any] | None = None) -> tuple[list[tuple[str, str]], list[str]]:
     """(the (address, host:port) of each other board the Caddyfile routes by its path, why none is rendered ([] when all is well)).
     Other: a `[[frontdoor.backends]]` board that is not on the port the catch-all serves ([server] port). Its path is the board's one name (core/board_addresses.py: the names file, else the `address` key, else the
@@ -140,7 +145,7 @@ def board_routes(cfg: dict[str, Any] | None = None) -> tuple[list[tuple[str, str
             out.append(f"{label} address {addr!r} is already the address of another board of this front door")
             continue
         taken.add(addr.lower())
-        routes.append((addr.lower(), address(host, port)))
+        routes.append((addr.lower(), _upstream(_local.path_of(r.get("socket")), host, port)))
     return routes, out
 
 
@@ -178,6 +183,11 @@ def blocking(settings: Settings, cfg: dict[str, Any] | None = None) -> list[str]
         out.append(f"[server] path is {path[:60]!r}: the front door serves {MCP_PATH}, so the board's MCP path has to be {MCP_PATH}")
     if not port:
         out.append("[server] port is not a number")
+    rows = _cfg.get("frontdoor", "backends", cfg=cfg)
+    for label, path_ in [("[server] socket", _local.own(cfg))] + [(f"[[frontdoor.backends]] {str(r.get('name'))[:40]!r} socket", _local.path_of(r.get("socket")))
+                                                                   for r in (rows if isinstance(rows, list) else []) if isinstance(r, dict) and r.get("kind", "board") == "board"]:
+        if path_ and (why := _local.problem(path_)):
+            out.append(f"{label} {path_[:120]!r} {why}")
     for label, h in (("[server] host", host),) + ((("[frontdoor] listen_host", door.host),) if door.present else ()):
         if not _HOST.fullmatch(h.strip().strip("[]")):
             out.append(f"{label} = {h[:60]!r} is not a host name or address the splitter can connect to")
@@ -206,7 +216,7 @@ def values(settings: Settings, cfg: dict[str, Any] | None = None) -> dict[str, s
     door, _ = _door.parse(cfg)
     signin, _ = _signin.parse(cfg)
     host, port, _path = _board(cfg)
-    return {"LISTEN_PORT": str(settings.port), "BOARD_ADDR": address(host, port), "DOOR_ADDR": address(door.host, door.port),
+    return {"LISTEN_PORT": str(settings.port), "BOARD_ADDR": _upstream(_local.own(cfg), host, port), "DOOR_ADDR": address(door.host, door.port),
             "SIGNIN_ADDR": address(_signin.HOST, signin.port), "IDENTITY_HEADER": door.identity_header, "CADDY": settings.caddy}
 
 

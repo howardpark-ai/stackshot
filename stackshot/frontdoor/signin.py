@@ -59,7 +59,7 @@ import time
 from collections import OrderedDict
 from typing import Any
 
-from stackshot.core import access_log as _access, frontdoor_files as _files, frontdoor_identity as _ident, frontdoor_signin_config as _sc, registry_snapshot as _snapshot
+from stackshot.core import access_log as _access, frontdoor_files as _files, frontdoor_identity as _ident, frontdoor_signin_config as _sc, local_socket as _local, registry_snapshot as _snapshot
 from stackshot.core.behind_door import ASKING_OTHERS_HEADER, VERIFY_HEADER, VERIFY_WHO
 
 log = logging.getLogger("stackshot.frontdoor.signin")
@@ -166,6 +166,8 @@ class Service:
         # The board is reached directly (never through a proxy of the environment), a redirect is not followed (its status is the answer), no cookie is kept (the jar's policy allows
         # no domain), and what is read of an answer is bounded below.
         self.client = client or httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=httpx.Timeout(settings.timeout_seconds),
+                                                  mounts=_local.mounts([settings.board_verify_url, *(url for _, url in settings.more_boards)],
+                                                                       limits=httpx.Limits(max_connections=MAX_CONNECTIONS, max_keepalive_connections=8)),
                                                   cookies=http.cookiejar.CookieJar(policy=http.cookiejar.DefaultCookiePolicy(allowed_domains=[])),
                                                   limits=httpx.Limits(max_connections=MAX_CONNECTIONS, max_keepalive_connections=8))
 

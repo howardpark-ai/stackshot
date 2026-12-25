@@ -19,7 +19,7 @@ KillMode=mixed
 TimeoutStopSec=60
 # boot order gbrain → stackshot → anchor-hub: a user unit cannot order itself after system units, so wait for stackshot
 # (at most 2 min; start anyway after that)
-ExecStartPre=/bin/sh -c 'for i in $(seq 60); do curl -sf -m 3 http://127.0.0.1:@PORT@/healthz >/dev/null && exit 0; sleep 2; done; exit 0'
+ExecStartPre=/bin/sh -c 'for i in $(seq 60); do curl -sf -m 3 @SOCKET_FLAG@http://127.0.0.1:@PORT@/healthz >/dev/null && exit 0; sleep 2; done; exit 0'
 
 [Install]
 WantedBy=default.target

@@ -102,11 +102,12 @@ def checked(data: Any) -> dict[str, Any] | None:
 
 async def _over_http(settings: Any, backend: Any, member: str, q: str, limit: int, lang: str) -> tuple[str, dict[str, Any] | None]:
     import httpx2 as httpx      # installed with the `server` extra, as the front door needs it
+    from stackshot.core import local_socket
     from stackshot.frontdoor.backend import Backends
     hdr, auth = Backends(settings).http_headers(backend.name, member)
     u = urllib.parse.urlsplit(backend.url)
     url = f"{u.scheme}://{u.netloc}{PATH}?" + urllib.parse.urlencode({"q": q, "limit": limit, "lang": lang})
-    async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=httpx.Timeout(_ab.TIMEOUT_SECONDS), headers=hdr, auth=auth) as c:
+    async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=httpx.Timeout(_ab.TIMEOUT_SECONDS), headers=hdr, auth=auth, mounts=local_socket.mounts([url])) as c:
         r = await c.get(url)
     if r.status_code in (401, 403):
         return _ab.REFUSED, None

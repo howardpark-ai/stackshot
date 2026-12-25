@@ -33,6 +33,7 @@ from stackshot.core import board_fields as _bf
 from stackshot.core import boards as _boards
 from stackshot.core import config as _config
 from stackshot.core import config_notes as _config_notes
+from stackshot.core import local_socket
 
 EXAMPLE = _paths.ROOT / "stackshot.example.toml"
 MAIN_CONFIG = "~/.config/stackshot/stackshot.toml"   # the main instance's config: read explicitly, never whichever STACKSHOT_CONFIG the process holds
@@ -254,7 +255,7 @@ def static_problems(cfg: dict[str, Any], config: Path, template: dict[str, Any] 
     return out
 
 
-def probe_route(url: str, token: str, timeout: float = 5.0) -> str:
+def probe_route(url: str, token: str, timeout: float = 5.0, socket_path: str = "") -> str:
     """"" when `url`/client/whoami, asked with the board's own machine token, answers 200 with a JSON {"machine": ...}: only the board that minted the token knows it, so the front door sent
     the call to this board (a 302 to the sign-in, a 404, or the first board's 401 is a way that does not reach it). Else why not. Never raises."""
     class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -262,7 +263,7 @@ def probe_route(url: str, token: str, timeout: float = 5.0) -> str:
             return None
     try:
         req = urllib.request.Request(url.rstrip("/") + "/client/whoami", headers={"Authorization": f"Bearer {token}"})
-        with urllib.request.build_opener(NoRedirect).open(req, timeout=timeout) as r:
+        with (local_socket.urlopen(req, timeout, path=socket_path) if socket_path else urllib.request.build_opener(NoRedirect).open(req, timeout=timeout)) as r:
             body = json.loads(r.read(4096).decode("utf-8", "replace"))
             return "" if isinstance(body, dict) and body.get("machine") else "answered 200 but not with a machine"
     except urllib.error.HTTPError as e:
@@ -381,10 +382,10 @@ def probe_app(config: Path, main_config: Path, origins: list[str]) -> dict[str, 
     return got if isinstance(got, dict) else {"skip": "the probe gave no answer"}
 
 
-def ask_board(port: int, method: str, path: str) -> int | None:
-    """The status the board on this machine's `port` gives a script's request with no cookie and no token, or None when nothing answers there. `Sec-Fetch-Mode: cors` says it is a script's:
+def ask_board(port: int, method: str, path: str, socket_path: str = "") -> int | None:
+    """The status the board on this machine's `port` (or its Unix socket) gives a script's request with no cookie and no token, or None when nothing answers there. `Sec-Fetch-Mode: cors` says it is a script's:
     without it the board takes a GET for a browser opening the page and sends it to the sign-in (a 302) instead of refusing it."""
-    c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    c = local_socket.Connection(socket_path, "127.0.0.1", port, timeout=5) if socket_path else http.client.HTTPConnection("127.0.0.1", port, timeout=5)
     try:
         c.request(method, path, headers={"Accept": "application/json", "Sec-Fetch-Mode": "cors"})
         return c.getresponse().status
@@ -415,18 +416,19 @@ def app_problems(config: Path, main: dict[str, Any], main_config: Path, app: Cal
         if got.get("let_in"):
             out.append(("/sessions/", f"{got['let_in']} sign-in addresses that are not the main board's admin's would pass the sessions relay's check", fix))
     try:
-        port = int(_get(_config.load(config), "server", "port") or 0)
+        board = _config.load(config)
+        port, sock = int(_get(board, "server", "port") or 0), local_socket.path_of(_get(board, "server", "socket"))
     except (OSError, ValueError, TypeError):
-        port = 0
+        port, sock = 0, ""
     if not port:
         skips.append(f"{SKIP_HERE}: {PROBES[6]}: the board's config names no [server] port")
         return out, skips
     for on, method, path, table in ((sessions, "GET", "/sessions/", "[sessions_proxy]"), (sala, "POST", "/api/call-record", "[sala_app]")):
         if not on:
             continue
-        status = ask(port, method, path)
+        status = ask(port, method, path, **({"socket_path": sock} if sock else {}))
         if status is None:
-            skips.append(f"{SKIP_HERE}: {PROBES[6]}: nothing answers at 127.0.0.1:{port}")
+            skips.append(f"{SKIP_HERE}: {PROBES[6]}: nothing answers at {sock or f'127.0.0.1:{port}'}")
             break
         if status == 404:
             out.append((path, f"the running board answers 404, so it does not serve {table}", fix))
@@ -465,7 +467,7 @@ def live_problems(cfg: dict[str, Any], name: str, route: Callable[[str, str], st
         if not any(w == "route /client/*" for w, _, _ in out):
             out.append(("route /client/*", f"no client-tokens/*.token file under {secrets / 'client-tokens' if secrets else '[paths] secrets'}, so the route cannot be probed with the board's own token",
                         "run STACKSHOT_CONFIG=<this config> stackshot client mint <machine>"))
-    elif why := route(url, token):
+    elif why := (probe_route(url, token, socket_path=sock) if (sock := local_socket.of(url, cfg)) else route(url, token)):     # a loopback url of a server on a socket: the token never goes to the free port
         out.append(("route /client/*", f"{url}/client/whoami {why}", "route /client/* of this board's own address to its port at the front door (docs/front-door.md)"))
     if heartbeat_sessions(cfg) == 0:
         out.append(("heartbeat", "the board holds 0 sessions from its machines' polls", "start a puller on a machine with STACKSHOT_CONFIG pointing at this board's client url and token"))

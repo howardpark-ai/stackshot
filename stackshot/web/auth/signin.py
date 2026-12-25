@@ -25,6 +25,7 @@ from stackshot.core import behind_door_settings as _door
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_identity as _ident
 from stackshot.core import invites as _invites
+from stackshot.core import local_socket
 from stackshot.core import members as _members
 from stackshot.web import render as _rmod
 from stackshot.core.instance import NAME
@@ -238,13 +239,13 @@ def _ui_guard(request: Request):
     return RedirectResponse("/ui/login?next=" + quote(nxt, safe=""), status_code=302)       # the path as asked: sign-in comes back to the page it started from
 
 def _ui_http(method: str, path: str, data: dict[str, Any], form: bool = False) -> tuple[int, dict[str, Any]]:
-    """One call to this server's own OAuth endpoints, over its local port."""
+    """One call to this server's own OAuth endpoints, over its local port, or its socket when [server] socket is set."""
     import urllib.error, urllib.parse, urllib.request
     url = f"http://{_cfg.CFG['server'].get('host', '127.0.0.1')}:{_cfg.CFG['server'].get('port', 8020)}{path}"
     body = urllib.parse.urlencode(data).encode() if form else json.dumps(data).encode()
     req = urllib.request.Request(url, data=body, method=method, headers={"Content-Type": "application/x-www-form-urlencoded" if form else "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=20) as r:
+        with local_socket.urlopen(req, 20, path=local_socket.own()) as r:      # never the port while the server is on its socket: another account can take it and read the code and verifier
             return r.status, json.loads(r.read().decode() or "{}")
     except urllib.error.HTTPError as e:
         try:

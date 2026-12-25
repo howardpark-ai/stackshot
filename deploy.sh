@@ -306,6 +306,13 @@ board_cfg() {   # the config of a board unit: the one its unit names (STACKSHOT_
     cfg="$(systemctl --user show -p Environment --value "$1" 2>/dev/null | tr ' ' '\n' | sed -n 's/^STACKSHOT_CONFIG=//p;T;q')"
     echo "${cfg:-$HOME/.config/stackshot/boards/$n/stackshot.toml}"
 }
+health_ok() {   # health_ok <port> <socket or "">: /healthz of the server on that port, asked on its [server] socket when it has one (what takes the free port then is not the server)
+    local s="${2/#\~/$HOME}"
+    curl -sf -m 3 ${s:+--unix-socket "$s"} "http://127.0.0.1:$1/healthz" >/dev/null
+}
+board_sock() {   # the [server] socket of a board unit's own config, "" for none
+    STACKSHOT_CONFIG="$(board_cfg "$1")" python3 stackshot/core/config.py get server.socket
+}
 board_port() {   # the port of a board unit's own config; fails with the error when the config cannot be read
     STACKSHOT_CONFIG="$(board_cfg "$1")" python3 stackshot/core/config.py get server.port
 }
@@ -313,7 +320,7 @@ BOARD_WAIT="${DEPLOY_BOARD_WAIT:-180}"; case "$BOARD_WAIT" in ''|*[!0-9]*) BOARD
 board_was_down() { case " ${DEPLOY_BOARDS_DOWN_BEFORE:-} " in *" $1 "*|*" unknown "*) return 0 ;; esac; return 1; }
 down_words() { case " ${DEPLOY_BOARDS_DOWN_BEFORE:-} " in *" unknown "*) echo "the boards were not checked before this deploy" ;; *) echo "$1" ;; esac; }
 board_check() {   # each restarted board's /healthz, like the main one's; returns 1 when one does not answer in BOARD_WAIT seconds (a board whose port cannot be read, or whose config names none, does not answer). A unit in DEPLOY_BOARDS_DOWN_BEFORE (release.sh: it did not answer before this deploy, or `unknown`: the boards were not checked before) is said and does not fail it
-    local u bp why bdeadline bad=0
+    local u bp bs why bdeadline bad=0
     for u in $BOARDS_DONE; do
         if ! bp="$(board_port "$u" 2>/dev/null)" || [ -z "$bp" ]; then
             why="$(board_port "$u" 2>&1 >/dev/null | tail -n 1)" || true
@@ -321,11 +328,13 @@ board_check() {   # each restarted board's /healthz, like the main one's; return
             if board_was_down "$u"; then echo "  WARNING: $why ($(down_words 'it did not answer before this deploy either'))"; else echo "  $why" >&2; bad=1; fi
             continue
         fi
+        bs="$(board_sock "$u" 2>/dev/null)" || bs=""
+        on="port $bp"; [ -z "$bs" ] || on="socket $bs"
         bdeadline=$((SECONDS + BOARD_WAIT))
-        while ! curl -sf -m 3 "http://127.0.0.1:${bp}/healthz" >/dev/null; do
+        while ! health_ok "$bp" "$bs"; do
             if [ $SECONDS -ge $bdeadline ]; then
-                if board_was_down "$u"; then echo "  WARNING: $u: /healthz did not answer on port $bp, $(down_words 'as before this deploy'): systemctl --user status $u"
-                else echo "  $u: /healthz did not answer on port $bp within ${BOARD_WAIT} s after the restart: systemctl --user status $u" >&2; bad=1; fi
+                if board_was_down "$u"; then echo "  WARNING: $u: /healthz did not answer on $on, $(down_words 'as before this deploy'): systemctl --user status $u"
+                else echo "  $u: /healthz did not answer on $on within ${BOARD_WAIT} s after the restart: systemctl --user status $u" >&2; bad=1; fi
                 continue 2
             fi
             sleep 2
@@ -348,6 +357,7 @@ board_wiring() {   # `stackshot board check --live` for each board this deploy r
     return 0
 }
 port="$(python3 stackshot/core/config.py get server.port)"
+sock="$(python3 stackshot/core/config.py get server.socket)"
 # Wait up to 180 s: a start reads thousands of files in turn, and on a busy disk (a weekly fstrim, for one)
 # it can take a minute while the server comes up fine; 60 s would call that a failed release.
 HEALTH_WAIT=180; deadline=$((SECONDS + HEALTH_WAIT))
@@ -400,7 +410,7 @@ minute_check() {   # minute_check <since> [unit [config]]: waits for the runner 
     return 0
 }
 while [ $SECONDS -lt $deadline ]; do
-    if curl -sf -m 3 "http://127.0.0.1:${port}/healthz" >/dev/null; then
+    if health_ok "$port" "$sock"; then
         echo "healthz ok at $(git rev-parse --short HEAD)"
         if [ $server = 1 ]; then      # the live board was rendered by the old code until now: one publish, so a release never lags its own deploy
             # This is a command, so on a server that [release] deploy_ssh names by an address or an ssh alias it is refused (it reads as another box) and the warning says so; the running server asks nothing

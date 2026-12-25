@@ -29,7 +29,8 @@ try: print(json.load(open(sys.argv[1])).get("at",""))
 except Exception: print("")' "$PAUSED"; }
 paused_note() { [ -f "$PAUSED" ] && echo ", messages paused since $(pause_at)"; }
 queued_note() { python3 "$Q" count --source msg | python3 -c 'import json,sys; d=json.load(sys.stdin); n,s=d["items"],d["sessions"]; print(", %d message(s) queued for %d session(s)" % (n, s) if n else "")'; }
-up() { curl -sf -m 5 "$HEALTH" >/dev/null 2>&1; }
+SOCK="$(python3 "$HERE/../stackshot/core/config.py" get server.socket)"; SOCK="${SOCK/#\~/$HOME}"      # [server] socket: the server answers there, and what takes its freed port is not it
+up() { curl -sf -m 5 ${SOCK:+--unix-socket "$SOCK"} "$HEALTH" >/dev/null 2>&1; }
 active() { systemctl --user is-active -q "$UNIT"; }
 ctl() { systemctl --user "$@" 2>>"$LOG"; }    # start/stop through the user manager
 reachable() {   # the user manager answers (else every unit verb would read it as stopped)

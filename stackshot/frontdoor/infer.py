@@ -19,6 +19,8 @@ from typing import Any, Awaitable, Callable
 
 from fastmcp.exceptions import ToolError
 
+from stackshot.core import local_socket as _local
+
 ITEM_ARG, RECIPIENT_ARG = "item_id", "to"      # the arguments of a board tool that carry an item id and a recipient
 PATH = "/frontdoor/owns"      # web/routes/door_owns.py PATH (not imported: that module needs the server)
 Probe = Callable[[str, str, "str | None", "str | None"], Awaitable["dict[str, Any] | None"]]      # (board id, caller, item, recipient) -> the board's answer, None when none
@@ -59,7 +61,8 @@ async def over_http(door: Any, board: str, user: str, item: str | None, to: str 
         u = urllib.parse.urlsplit(door.backends.by_name[board].url)
         params = {k: v for k, v in (("item", item), ("to", to)) if v is not None}
         limit = door.settings.backend_timeout_seconds
-        async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=httpx.Timeout(limit), headers=hdr, auth=auth) as c:
+        async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=httpx.Timeout(limit), headers=hdr, auth=auth,
+                                     mounts=_local.mounts([door.backends.by_name[board].url])) as c:
             r = await asyncio.wait_for(c.get(f"{u.scheme}://{u.netloc}{PATH}", params=params), limit)
         got = r.json() if r.status_code == 200 and len(r.content) < 10_000 else None
         asked = [k for k, v in (("item", item), ("to", to)) if v is not None]

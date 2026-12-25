@@ -636,6 +636,7 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
 import datetime, getpass, glob, hashlib, json, os, re, secrets, socket, stat, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 from stackshot.core import config as _cfg
+from stackshot.core import local_socket as _local
 from stackshot.core import members as _members
 from stackshot.core import retired_inputs as _retired
 
@@ -1094,7 +1095,7 @@ def get(what: str, key: str = "", timeout: float = 10.0, *, machine_token: bool 
     url = f"{server_url()}/client/{what}" + ("?" + urllib.parse.urlencode(q) if q else "")
     req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok, "User-Agent": "stackshot-client"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r: return r.status, r.read() if raw else _scrub(r.read().decode("utf-8", "replace"), pas)
+        with _local.urlopen(req, timeout=timeout) as r: return r.status, r.read() if raw else _scrub(r.read().decode("utf-8", "replace"), pas)
     except urllib.error.HTTPError as e: return e.code, _scrub(e.read().decode("utf-8", "replace"), pas) + _wrong_board(e.code)
     except Exception as e: return 0, _fail(e, pas)
 
@@ -1111,7 +1112,7 @@ def post(what: str, body: dict, timeout: float = 20.0, raw: bytes | None = None)
         try: return json.loads(text)
         except Exception: return text
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r: return r.status, dec(r.read())
+        with _local.urlopen(req, timeout=timeout) as r: return r.status, dec(r.read())
     except urllib.error.HTTPError as e:
         d = dec(e.read()); hint = _wrong_board(e.code)
         if hint: d = {**d, "error": str(d.get("error", "")) + hint} if isinstance(d, dict) else str(d) + hint
@@ -2449,7 +2450,7 @@ def fetch_file(key: str, fid: str, timeout: float = 120.0) -> tuple[int, bytes |
     url = f"{server_url()}/client/items/{urllib.parse.quote(key, safe='')}/files/{fid}/file"      # the route finds the file by its id; the last segment is only the name
     req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok, "User-Agent": "stackshot-client"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with _local.urlopen(req, timeout=timeout) as r:
             data = r.read(FILE_MAX + 1)
             if len(data) > FILE_MAX: return 413, f"the file is over {FILE_MAX >> 20} MB", ""
             return r.status, data, _file_name(r.headers, fid)

@@ -28,6 +28,7 @@ from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.client.transports.base import TransportOptions
 from fastmcp.server.providers.proxy import ProxyClient
 
+from stackshot.core import local_socket as _local
 from stackshot.core.frontdoor_config import Backend, Settings
 from stackshot.frontdoor import config as _config, identity as _identity
 
@@ -45,8 +46,11 @@ async def _status_of(url: str, timeout: float = HEALTH_TIMEOUT) -> int:
         u = urllib.parse.urlsplit(url)
         tls = u.scheme == "https"
         host = u.hostname or ""
-        reader, writer = await asyncio.open_connection(
-            host, u.port or (443 if tls else 80), ssl=ssl.create_default_context() if tls else None, server_hostname=host if tls else None)
+        if unix := _local.of(url):
+            reader, writer = await asyncio.open_unix_connection(unix)
+        else:
+            reader, writer = await asyncio.open_connection(
+                host, u.port or (443 if tls else 80), ssl=ssl.create_default_context() if tls else None, server_hostname=host if tls else None)
         try:
             path = urllib.parse.quote(u.path or "/", safe="/%:@!$&'()*+,;=~-._") + (("?" + urllib.parse.quote(u.query, safe="/%:@!$&'()*+,;=~-._?")) if u.query else "")
             who = f"[{host}]" if ":" in host else host
@@ -60,6 +64,19 @@ async def _status_of(url: str, timeout: float = HEALTH_TIMEOUT) -> int:
             raise OSError("not an HTTP answer")
         return int(parts[1])
     return await asyncio.wait_for(get(), timeout)
+
+
+def _factory(url: str) -> Any:
+    """The HTTP client of a backend reached through a Unix socket; None (the library's own client) for one on TCP."""
+    path = _local.of(url)
+    if not path:
+        return None
+
+    def make(headers: Any = None, timeout: Any = None, auth: Any = None, follow_redirects: bool = True, **kw: Any) -> Any:
+        import httpx2
+        return httpx2.AsyncClient(transport=_local.transport(path), headers=headers, timeout=timeout or httpx2.Timeout(30.0, read=300.0),
+                                  auth=auth, follow_redirects=follow_redirects, **kw)
+    return make
 
 
 class NotMember(Exception):
@@ -77,7 +94,7 @@ class BackendTransport(StreamableHttpTransport):
 
     @contextlib.asynccontextmanager
     async def connect_session(self, *, transport_options: TransportOptions | None = None, **kw: Any):
-        inner = StreamableHttpTransport(self._backend_url, headers=self._headers, auth=self._auth)
+        inner = StreamableHttpTransport(self._backend_url, headers=self._headers, auth=self._auth, httpx_client_factory=_factory(self._backend_url))
         opts = replace(transport_options or TransportOptions(), forward_incoming_headers=False)
         async with inner.connect_session(transport_options=opts, **kw) as session:
             yield session

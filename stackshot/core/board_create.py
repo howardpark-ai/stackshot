@@ -51,7 +51,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
-from stackshot.core import board_addresses, board_names
+from stackshot.core import board_addresses, board_names, local_socket
 
 ID = re.compile(r"[0-9a-f]{32}")
 DEFAULT_BOARDS_DIR = "~/.config/stackshot/boards"
@@ -358,6 +358,7 @@ class Settings:
     voyage_env_file: str = ""        # a private env file holding the operator's VOYAGE_API_KEY, copied into a new brain's brain.env; "" = that line is left empty
     backends: tuple[Any, ...] = ()   # the front door's [[frontdoor.backends]] (frontdoor_config.Backend): the ids and addresses a new board's address must not take
     google_env_file: str = ""         # an env file with the operator's Google sign-in client, copied into the board's oauth.env; "" = placeholders to fill by hand
+    socket: str = ""                  # the owner's own [server] socket: a new board gets one beside it (core/local_socket.py); "" = TCP
 
 
 def _tbl(d: Any, *keys: str) -> dict[str, Any]:
@@ -378,7 +379,8 @@ def settings_of(cfg: dict[str, Any]) -> Settings:
     from stackshot.core import frontdoor_config as _fc      # at the call: that module reads core/config, which reads this one's neighbours
     return Settings(boards_dir=str(t.get("boards_dir") or DEFAULT_BOARDS_DIR), members_file=members, server=server,
                     gbrain_program=str(t.get("gbrain_program") or "gbrain"),
-                    voyage_env_file=str(t.get("voyage_env_file") or ""), backends=_fc.parse(cfg)[0].backends, google_env_file=str(t.get("google_env_file") or ""))
+                    voyage_env_file=str(t.get("voyage_env_file") or ""), backends=_fc.parse(cfg)[0].backends, google_env_file=str(t.get("google_env_file") or ""),
+                    socket=local_socket.own(cfg))
 
 
 def _voyage_key(s: Settings) -> str:
@@ -515,16 +517,16 @@ def brain_backend_name(name: str) -> str:
     return f"{name}-brain"
 
 
-def edge_text(name: str, port: int, home: Path, brain_port: int, brain_url: str = "", personal: bool = False) -> str:
+def edge_text(name: str, port: int, home: Path, brain_port: int, brain_url: str = "", personal: bool = False, socket_path: str = "") -> str:
     """The front door entries of the new board and its brain. A personal board's brain is written `personal = true`: the door then serves it to the one member listed for it and to nobody else."""
     brain_url, brain_health = check_brain_url(brain_url) if brain_url else (f"http://127.0.0.1:{brain_port}/mcp", f"http://127.0.0.1:{brain_port}/health")
-    return (f'[[frontdoor.backends]]\nname = "{name}"\nkind = "board"\nurl = "http://127.0.0.1:{port}/mcp"\nhealth_url = "http://127.0.0.1:{port}/healthz"\n'
+    return (f'[[frontdoor.backends]]\nname = "{name}"\nkind = "board"\nurl = "http://127.0.0.1:{port}/mcp"\nhealth_url = "http://127.0.0.1:{port}/healthz"\n' + (f'socket = "{socket_path}"\n' if socket_path else "") +
             f'token_file = "{home / "secrets" / "frontdoor.token"}"\n\n'
             f'[[frontdoor.backends]]\nname = "{brain_backend_name(name)}"\nkind = "brain"\nboard = "{name}"\nurl = "{brain_url}"\n'
             f'health_url = "{brain_health}"\ntoken_file = "{home / "secrets" / "brain.token"}"\n' + ("personal = true\n" if personal else "") + "\n"
             f'# The board answers at /{name}/... once its config names it (its name is its web address: nothing else is set) and the edge sends that path to it. '
             f'In the site block, after the check for /mcp (the splitter\'s Caddyfile gets it generated: a re-render, `install.sh units`, and a restart of the splitter apply it; by hand for any other edge):\n'
-            f'#   handle /{name}/* {{\n#       reverse_proxy 127.0.0.1:{port}\n#   }}\n')
+            f'#   handle /{name}/* {{\n#       reverse_proxy {f"unix/{socket_path}" if socket_path else f"127.0.0.1:{port}"}\n#   }}\n')
 
 
 def _members_state(path: str, members: tuple[str, ...], name: str) -> tuple[tuple[str, ...], tuple[tuple[str, tuple[str, ...]], ...], str, str, tuple[str, ...]]:
@@ -653,6 +655,9 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
         raise CreateError(f"not a TCP port: {req.brain}")
     elif req.brain == req.port:
         raise CreateError(f"the brain's port {req.brain} is the board's own port: pass another --brain-port")
+    sock = local_socket.beside(s.socket, name)
+    if sock and (why := local_socket.problem(sock)):
+        raise CreateError(f"the new board's socket {sock} {why}: give [server] socket a shorter folder, or the board a shorter name")
     base = Path(os.path.expanduser(s.boards_dir))
     home = base / name
     p = paths_of(home, name)
@@ -759,7 +764,7 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
         lines.append(Line("spend cap", "none: the board's config has no [brain_db]", SKIPPED))
     else:
         lines.append(Line("spend cap", "an unset key in the board's [brain_db]: set spend_cap_usd_per_day to turn the cap on; with no value the brain's model steps are refused", STUB))
-    return Plan(name, board_id, home, login, tuple(lines), edge_text(name, req.port, home, req.brain, brain_url, req.kind == "personal"), address, not home.exists(), reached, new_members, web_address, joins, admin,
+    return Plan(name, board_id, home, login, tuple(lines), edge_text(name, req.port, home, req.brain, brain_url, req.kind == "personal", sock), address, not home.exists(), reached, new_members, web_address, joins, admin,
                 brain_url)
 
 

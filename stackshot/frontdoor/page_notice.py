@@ -14,6 +14,7 @@ import asyncio
 import urllib.parse
 from typing import Any
 
+from stackshot.core import local_socket as _local
 from stackshot.core.frontdoor_config import Backend
 from stackshot.frontdoor.backend import Backends, log
 
@@ -56,7 +57,7 @@ async def notify(backends: Backends, brain: str, caller: str, bodies: list[dict[
         hdr, auth = backends._headers(board, caller)
 
         async def post() -> None:
-            async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=httpx.Timeout(limit), headers=hdr, auth=auth) as c:
+            async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=httpx.Timeout(limit), headers=hdr, auth=auth, mounts=_local.mounts([url])) as c:
                 for body in bodies:
                     r = await c.post(url, json=body)
                     if r.status_code != 200:

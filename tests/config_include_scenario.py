@@ -160,7 +160,7 @@ check("7 `config.py get` reads a key only the base holds", r.returncode == 0 and
 def render(cfg):
     sh = pathlib.Path(STACK, "install.sh").read_text(encoding="utf-8")
     code = re.search(r"<<'PY'\n(.*?)\nPY\n", sh, re.S).group(1)
-    argv = ["x", f"{STACK}/units/stackshot-reload.path.in", STACK, str(cfg), tmp, "uv", "8080", "UTC", "unit", "03:00", "", ""]
+    argv = ["x", f"{STACK}/units/stackshot-reload.path.in", STACK, str(cfg), tmp, "uv", "8080", "UTC", "unit", "03:00", "", "", ""]
     e = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}; e.pop("BOARD_NAME", None)
     return subprocess.run([sys.executable, "-I", "-c", code] + argv[1:], capture_output=True, text=True, env=e, timeout=120, cwd=tmp)
 r1, r0 = render(live), render(plain)

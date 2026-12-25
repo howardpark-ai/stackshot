@@ -1687,6 +1687,7 @@ if _bad:
 RESTART_ONLY: dict[str, str] = {
     "server": "",                                 # host, port, path: uvicorn binds and mounts them at start
     "server.port": "after ./install.sh units",    #   (anchor-hub's unit waits for the server on its port)
+    "server.socket": "after ./install.sh units",  #   (the splitter and anchor-hub's unit connect to it)
     "auth.mode": "",                              # the OAuth provider is built at import (_auth): Google client, base URL,
     "auth.base_url": "",                          #   redirect URIs, the portal token's identity
     "auth.allowed_client_redirect_uris": "",
