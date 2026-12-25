@@ -9,6 +9,7 @@
   stackshot client install   store a machine token, start the puller and add the four Claude Code hooks
   stackshot client mint NAME mint a token for another machine (on the server box); prints the token file's path
   stackshot render-cookie issue|list|revoke ID  (server box) a 30-day read-only cookie for a headless renderer: written to ~/.config/stackshot/render-cookie, never printed (docs/render-cookie.md)
+  stackshot sample-board [--port N]        the item, brief and list pages of an invented board on 127.0.0.1, read-only, no sign-in (docs/render-cookie.md, A sample board)
   stackshot board check NAME|CONFIG [--live]  one FAIL line per piece a board still lacks or has as the template's (locale, names, audit, router, units, token, front-door route ...); exit 1 on any (docs/front-door.md, Checking a board)
   stackshot board-personal [--yes]         print (or with --yes make) a personal board for each member who signed in and has none (docs/front-door.md, Creating a board)
   stackshot board-create NAME ADDRESS...  print the plan for one more board with its brain (database, process, token; or --brain-url to use one that already runs) and, per address, a new member or an existing one; with --yes make it (docs/front-door.md, Creating a board)
@@ -1474,6 +1475,7 @@ PROGRAMS = {
     "pages-mirror": ("stackshot.projects.pages_mirror", "keep a git mirror of the pages folder current: copy it into a checkout, commit and push, on the [pages] mirror_* settings (docs/pages-mirror.md)"),
     "memo-files-clean": ("stackshot.tools.memo_files_clean", "the daily pass over the memo-box files: remove them 30 days after the item closed and unsent uploads after 24 hours (docs/memo-files.md)"),
     "render": ("stackshot.web.render", "the board's text renderer"),
+    "sample-board": ("stackshot.tools.sample_board", "the item, brief and list pages of an invented board, read-only on 127.0.0.1, for a render check (needs the server extra: uv run --extra server stackshot sample-board)"),
     "render-cookie": ("stackshot.web.auth.render_cookie", "issue, list and revoke the read-only session cookie a headless renderer uses (server box only; needs the server extra; docs/render-cookie.md)"),
 }
 
