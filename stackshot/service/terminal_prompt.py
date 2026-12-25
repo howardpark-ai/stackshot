@@ -30,6 +30,7 @@ from stackshot.projects.project_registry import _registry
 from stackshot.service import create as _create_svc
 from stackshot.service import front_turn as _front_turn
 from stackshot.service import item_read as _item_read
+from stackshot.service import member_scope as _scope
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import store as _svcstore
 from stackshot.service import update as _update_svc
@@ -77,6 +78,13 @@ def _terminal_open_items(session: str) -> list[str]:
         if it.get("status") == "open" and mark and _terminal_same(mark, session):
             out.append(gid)
     return out
+
+
+def _filed_here(found: list[str], machine: str) -> list[str]:
+    """The script's rows of `found` that this caller may change or close: a held one's (member_scope.restricted) are those its own machine filed; any other caller's are all of them."""
+    if not _scope.restricted(_scope.CALLER.get()):
+        return found
+    return [gid for gid in found if str(_svcstore._load(gid).get("filed_by") or "").endswith(f" via a script on {machine}")]
 
 
 def _terminal_projects(session: str) -> list[tuple[dict[str, Any], list[str]]]:
@@ -132,7 +140,8 @@ def _terminal_prompt(machine: str, body: dict[str, Any]) -> tuple[int, dict[str,
     open <the pane's address> and answer: <question>", marked metadata.terminal_prompt = the session's name; then its state is set to your-step with the step "Answer <session>'s
     question in its terminal" (a create sets no step). A second open for a session that has an open item changes that item's next line and creates nothing; the same question
     again writes nothing. clear: closes the session's open item (outcome done, reason "the pane stopped waiting"); with none open it does nothing and answers 200. The session is
-    matched through the registry, so an id, an old name and the current name reach one item. The writes are a script's (like _question's): the guard on alarming words does not judge
+    matched through the registry, so an id, an old name and the current name reach one item. A held caller changes and closes only a row its own machine filed (`_filed_here`): an open for a session
+    whose open row another machine filed is a 409. The writes are a script's (like _question's): the guard on alarming words does not judge
     a pane's own question (QUESTION) and the script owes no page. -> (status, {item, session, project, repeat} | {session, cleared: [ids]})."""
     action = str(body.get("action") or "").strip()
     session, sender = (str(body.get(k) or "").strip() for k in ("session", "sender"))
@@ -165,9 +174,12 @@ def _terminal_prompt(machine: str, body: dict[str, Any]) -> tuple[int, dict[str,
             _writes.TERMINAL_ROW.on = True  # the row owes no page and tells no session (create_item, _update, the tell_* notices)
             try:
                 found = _terminal_open_items(name)
+                mine = _filed_here(found, machine)
                 if action == "clear":
-                    return 200, _terminal_clear(found, name, sender, machine, by)
-                return _terminal_open(found, session, name, question, sender, machine, by)
+                    return 200, _terminal_clear(mine, name, sender, machine, by)
+                if found and not mine:
+                    return 409, {"error": "session = a session with no open prompt that another machine filed (this one has one, and only that machine changes it)"}
+                return _terminal_open(mine, session, name, question, sender, machine, by)
             finally:
                 _writes.QUESTION.on = _writes.TERMINAL_ROW.on = False
     except ToolError as e:

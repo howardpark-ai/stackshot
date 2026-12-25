@@ -146,7 +146,7 @@ def _jobgap_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any
             try:
                 found = _jobgap_open_items(mark)
                 if action == "clear":
-                    return 200, _jobgap_clear(found, timer, code, sender, machine, by)
+                    return 200, _jobgap_clear(_terminal._filed_here(found, machine), timer, code, sender, machine, by)
                 return _jobgap_open(found, rec, repo, timer, code, detail, sender, machine, by, mark)
             finally:
                 _writes.QUESTION.on = _writes.TERMINAL_ROW.on = False

@@ -5,7 +5,7 @@ line per catch in `<paths.state>/catches/<YYYY-MM>.jsonl` (a month by the catch'
 that does not parse skipped on read. tools/catch_report.py reads the lines for its daily count.
 
 The body is `{hook, id, t, pane, kind, sender, outcome, first}`, all text: `hook` the hook's name, `id` the catch's own id (a replay of the same id is safe: it is answered ok with `duplicate: true` and
-written once), `t` the time of the catch (ISO with its offset or Z, from Jan 1st 2020 to two days ahead of now: any other time is a 400), `pane` the front agent's session, `kind` how the turn that began it was started (`notice`, `message`, `script`, any other word), `sender` the
+written once; a line a held caller wrote carries its machine as `by` and answers that machine's replay alone), `t` the time of the catch (ISO with its offset or Z, from Jan 1st 2020 to two days ahead of now: any other time is a 400), `pane` the front agent's session, `kind` how the turn that began it was started (`notice`, `message`, `script`, any other word), `sender` the
 raw sender of that turn, `outcome` what the hook did, `first` the first words of the reply (folded to one line, clipped to 200 characters, never refused for its length). Every other field is one line of printable text: a control character, a line or paragraph separator (U+2028, U+2029, U+0085), a tab or any other character
 `str.isprintable()` refuses is a 400 that names the field (the file is read split on newline only, so none of them can cut a line in two). A line adds `source`, `project` and `day`:
 
@@ -240,7 +240,7 @@ def _tell_builder(row: dict[str, Any], when: dt.datetime, own_only: bool) -> str
 
 def _catch_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     """`client.py post catch` / POST /client/catch: one catch of a hook, `{hook, id, t, pane, kind, sender, outcome, first}` (see the module's text) -> (200, {ok, duplicate, id, source, project, day, told}) or (400, {error}).
-    The line is written once per id (the month of its day is searched: a replay is answered ok with duplicate true and written, and told, no more). `told` is the builder the held fyi went to, "" when
+    The line is written once per id (the month of its day is searched: a replay is answered ok with duplicate true and written, and told, no more; a held caller's line counts for its own machine alone). `told` is the builder the held fyi went to, "" when
     none was held: the first catch of an hour for one pane and sender holds one, a project with no builder, a builder that does not fetch held lines or one over its hour's cap none."""
     f, bad = _clean(body)
     if bad:
@@ -259,12 +259,12 @@ def _catch_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]
         f["sender"] = ""
     source, sender_project = source_of(f["sender"], f["kind"])
     project = _role_of(f["pane"])[1] or sender_project
-    row = {**f, "source": source, "project": project, "day": day}
+    row = {**f, "source": source, "project": project, "day": day, **({"by": machine} if held else {})}
     path, hour = _file(day), _hour(when)
     with _LOCK:
         first_of_hour = True
         for old in _rows(path):
-            if old.get("id") == f["id"]:
+            if old.get("id") == f["id"] and old.get("by") in (None, machine):      # a held caller's line counts as written for its own machine alone
                 return 200, {"ok": True, "duplicate": True, "id": f["id"], "source": str(old.get("source") or ""), "project": str(old.get("project") or ""), "day": str(old.get("day") or day), "told": ""}
             if old.get("pane") == f["pane"] and old.get("sender") == f["sender"] and first_of_hour:
                 t0 = _parse_t(str(old.get("t") or ""))

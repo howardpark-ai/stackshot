@@ -1130,7 +1130,9 @@ def _gate_front(to: str, text: str, idx: dict[str, dict[str, Any]], sender: str 
     at = next((i for i, ln in enumerate(lines) if ln.strip()), len(lines))
     first = lines[at] if at < len(lines) else ""
     back = background_of(project)
-    sname = (_sr._role_name(roles, sender, str((idx.get(sender) or {}).get("name") or "")) or "") if sender.strip() else ""
+    if back and not _scope.caller_may_name(back):      # not on this caller's board list: no reply or refusal names it, and nothing is passed to it
+        back = ""
+    sname =(_sr._role_name(roles, sender, str((idx.get(sender) or {}).get("name") or "")) or "") if sender.strip() else ""
     if listed := _to_background_sender(sender, idx, roles):          # a sender that sends nothing to front agents: before the mark checks and the answer rule, whatever the message says
         _refuse_unseen_decision(listed, to, text, sender)
         rerouted = _reroute_front(listed, name, project, _live_background(project), _holdable(to, idx))
@@ -1316,7 +1318,7 @@ def _builder_named(text: str, roles: dict[str, Any], sname: str) -> str:
         for gid in _agent_names._item_refs(text):
             it = _svcstore._load(gid)
             who = _sr._role_name(roles, _anc.mover_of(it), "")
-            if who and roles[who]["role"] == "back" and who.casefold() != str(sname or "").casefold():
+            if who and roles[who]["role"] == "back" and who.casefold() != str(sname or "").casefold() and _scope.caller_may_name(who):
                 return who
     except Exception:  # noqa: BLE001
         pass
