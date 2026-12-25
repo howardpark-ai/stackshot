@@ -263,5 +263,37 @@ def filed_under(page):
 
 check("the next draw reads where a project's page moved", (filed_under("projects/first"), filed_under("projects/second")) == ("projects/first", "projects/second"))
 
+# what a lookup made for each project (or row) reads is not as large as the fleet: the roster's memberships are indexed once, the roles are read once, a project's line is made once
+from stackshot.core import roster as _roster
+from stackshot.web.ui import kit as _kit
+
+
+class Agents(dict):
+    scans = 0
+
+    def items(self):
+        Agents.scans += 1
+        return super().items()
+
+
+KEYS = [f"projects/q{i}" for i in range(20)]
+fleet = _roster.Roster("b", Agents({f"m{i}": _roster.Entry(f"m{i}", "b", "project", False, (_roster.Membership(key, f"prj_{i:08x}", True, ("builder",)),)) for i, key in enumerate(KEYS)}),
+                      {**{key: ("b", f"prj_{i:08x}") for i, key in enumerate(KEYS)}, **{f"prj_{i:08x}": ("b", f"prj_{i:08x}") for i in range(20)}})
+got = [(fleet.front_of_project(key), fleet.front_of_project(f"prj_{i:08x}"), fleet.builder_of(key)) for i, key in enumerate(KEYS)]
+check("the roster answers each project by its page key and its id", got == [((f"m{i}",), (f"m{i}",), f"m{i}") for i in range(20)], got[:3])
+check("twenty projects' agents are looked up with one pass over the fleet", Agents.scans == 1, Agents.scans)
+
+real_roster, _anc._roster = _anc._roster, lambda: fleet
+try:
+    with one_read():
+        built, asked = counted(_anc, "session_roles", lambda: [_anc.stored_builder(key, lambda: [], "test") for key in KEYS])
+finally:
+    _anc._roster = real_roster
+check("each project's builder is named", built == [[f"m{i}"] for i in range(20)], built[:3])
+check("twenty projects' builders copy the roles no more than once", len(asked) <= 1, len(asked))
+
+page, lines = counted(_kit, "project_line", lambda: ui_render.Board(str(T / "store")).html())
+check("forty rows of one project make its line once", len(lines) == 1 and "goal number 40" in page, len(lines))
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

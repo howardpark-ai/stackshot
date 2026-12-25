@@ -545,14 +545,15 @@ class HomeMixin:
         """The names a next line may open with and have the row drop them: the item's mover, owner and the one who picks it up when its wait ends, as stored (a name or a session id) and as the board names them
         (mover_name, the owner's display name), and the names of the fleet's sessions the board holds (the sala links use them)."""
         w = mod.wait
-        who = [mod.mover, r.get("owner"), r.get("owner_name"), (w.mover if w else ""), mod.then]
-        names = [self.mover_name(x) for x in who if x]
-        o = self._sess_obj(r) or {}
-        kept = getattr(self, "_fleet_rows", None)
-        if kept is None or kept[0] is not self.sess:      # the same list for every row of the draw
-            kept = self._fleet_rows = (self.sess, [x.get("name") for x in self.sess.values() if isinstance(x, dict)])
-        fleet = kept[1]
-        return tuple(dict.fromkeys(str(x) for x in who + names + [o.get("name")] + fleet if x))
+        who = tuple(str(x) if x else "" for x in (mod.mover, r.get("owner"), r.get("owner_name"), (w.mover if w else ""), mod.then))
+        own = str((self._sess_obj(r) or {}).get("name") or "")
+        def build():
+            names = [self.mover_name(x) for x in who if x]
+            kept = getattr(self, "_fleet_rows", None)
+            if kept is None or kept[0] is not self.sess:      # the same list for every row of the draw
+                kept = self._fleet_rows = (self.sess, [x.get("name") for x in self.sess.values() if isinstance(x, dict)])
+            return tuple(dict.fromkeys(str(x) for x in list(who) + names + [own] + kept[1] if x))
+        return _passmemo.drawn(("render_home.known_movers", self, who, own), build)      # rows that name the same movers share the list
     def act_parts(self, r, labelled=False):
         """The last activity of an open item (its metadata.last_activity record, model/last_activity.py) as an On agent row and the item page draw it: (age_html, line_html), None when the item has no record or is parked (on hold, or after
         another item: nothing is expected of it, so no idle flag). The age is the time since the activity ("46m", "1h 44m", "2d 3h"), drawn on the title line in place of the age since the row's state began; the line is the pill (active
@@ -669,7 +670,7 @@ class HomeMixin:
         own sub-page badge and the who line name that); "" for an item with no project. Reads the registry the board already holds, no lookup of its own."""
         k = proj_top(r) or proj_key(r)
         if not k: return ""
-        return _ui.project_line(_view("/" + (self.row_of(k) or k)), self.proj_label(k))
+        return _passmemo.drawn(("render_home.project_line", self, k), lambda: _ui.project_line(_view("/" + (self.row_of(k) or k)), self.proj_label(k)))      # once per project of a draw, not once per row
     def sent_notes_html(self):
         """The hidden element the home page's script (_HOME_JS) reads to show the notice of an answer sent from a row: the item page's own notices (one text per ?sent= code, the home wording where it has
         one) and the prefix an issue-numbered id is written with. The home page and the project page carry it, both draw answer forms in their rows; the notice shows after #counts, else after this element."""

@@ -34,9 +34,11 @@ on any board, or its page's status, with no live record anywhere), or whose own 
 Pure: the functions here read no file, no clock and no config; the caller hands the data over. Stdlib only."""
 from __future__ import annotations
 
+import itertools
 import re
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Mapping
+from functools import cached_property
+from typing import Any, Iterable, Iterator, Mapping
 
 from stackshot.core import board_fields as _bf
 
@@ -86,6 +88,23 @@ class Roster:
     drift: tuple[Drift, ...] = ()
     fields: Mapping[str, str] = field(default_factory=dict)                  # the agents the board itself names: front, audit_agent, builder (core/board_fields.py)
 
+    @cached_property
+    def _memberships(self) -> "tuple[dict[str, list[tuple[str, Entry, Membership]]], dict[str, list[tuple[str, Entry, Membership]]]]":
+        """Every membership by its page key and by its permanent id, built at the first project asked: a lookup then reads that project's agents, not every agent."""
+        by_project: dict[str, list[tuple[str, Entry, Membership]]] = {}
+        by_id: dict[str, list[tuple[str, Entry, Membership]]] = {}
+        for n, e in self.entries.items():
+            for m in e.projects:
+                by_project.setdefault(m.project, []).append((n, e, m))
+                if m.id:
+                    by_id.setdefault(m.id, []).append((n, e, m))
+        return by_project, by_id
+
+    def _on(self, key: str, *ids: str) -> "Iterator[tuple[str, Entry, Membership]]":
+        """(agent, entry, membership) of the memberships on the page `key` or under one of the permanent `ids`."""
+        by_project, by_id = self._memberships
+        return itertools.chain(by_project.get(key, ()), *(by_id.get(i, ()) for i in ids if i))
+
     # ---- the readers: every one answers from what is stored, None or () when nothing is
     def front_of(self, board: str) -> tuple[str, ...]:
         """The front agents of `board`, sorted (a surface agent is one: it is front for the gates that guard a front agent)."""
@@ -97,8 +116,7 @@ class Roster:
         if got is None:
             return ()
         board, pid = got
-        return tuple(sorted(n for n, e in self.entries.items() if e.board == board
-                            and any(m.front and (m.project == key or (m.id and (m.id == key or m.id == pid))) for m in e.projects)))
+        return tuple(sorted({n for n, e, m in self._on(key, key, pid) if m.front and e.board == board}))
 
     def agents_of(self, board: str) -> tuple[str, ...]:
         return tuple(sorted(n for n, e in self.entries.items() if e.board == board))
@@ -129,11 +147,7 @@ class Roster:
         got = self.projects.get(str(project or ""))
         if got is None:
             return None
-        for n in sorted(self.entries):
-            for m in self.entries[n].projects:
-                if role in m.roles and (m.project == project or (m.id and m.id == project) or (got[1] and m.id == got[1])):
-                    return n
-        return None
+        return min((n for n, _e, m in self._on(project, project, got[1]) if role in m.roles), default=None)
 
     def to_json(self) -> dict[str, Any]:
         """The published document without its stamp: {schema, board, agents: {name: {board, kind, front, projects, aliases}}, projects: {key or id: {board, id}}, drift: [lines]}."""
