@@ -253,6 +253,20 @@ def may_report(who: str, sid: str, name: str) -> bool:
     return name.casefold() not in taken and not _anothers(name, sid, p)
 
 
+def as_reported(who: str, rec: dict[str, Any], held: bool | None = None) -> dict[str, Any]:
+    """`rec`, a session the machine token `who` reports, as the server writes it down. A held one's is marked `member`, which makes its word give way to a later report that is no member's
+    (`clients._yield_to`), and loses a cloud session id (`bridge`) that another machine's report named first. A report cannot set the mark itself. `held`: `restricted(who)` where the
+    caller has read it already."""
+    rec = {k: v for k, v in rec.items() if k != "member"}
+    if not (restricted(who) if held is None else held):
+        return rec
+    rec["member"] = True
+    rows = _clients.sessions_on(who.removeprefix(MACHINE))
+    if any(u not in rows for u in _clients.bridged(str(rec.get("bridge") or ""))):
+        rec.pop("bridge", None)
+    return rec
+
+
 def own_lines(who: str, lines: list[dict[str, Any]]) -> list[str]:
     """The ids of the waiting inbox lines `who` may remove or hand back: a held machine token's are those addressed to a session it may take for (`may_take`)."""
     if not restricted(who):

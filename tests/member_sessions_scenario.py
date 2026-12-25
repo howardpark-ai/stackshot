@@ -1062,5 +1062,115 @@ for label, rid in (("x\x1fplainbox\x1ffixture-folder", "0123456789b1"), ("fixtur
 status, out = retire("plainbox", "fixture-folder", "0123456789b1")
 check("a token with no member retires its own, under its own label", status == 200 and out.get("closed") is True and "Closed by fixture-folder (a script on plainbox)" in json.dumps(filed_item(theirs)), (status, out))
 
+# ---------------------------------------------------------------- a refusal names no agent the board's own list leaves out
+every_name, fetches = _scope.own_names, _held.can_fetch
+_scope.own_names = lambda: every_name() - {BUILDER}
+_held.can_fetch = lambda target, now=None: True          # a front agent whose next turn can be handed a held line: the reply then says why it was held
+try:
+    for label, text in (("an unmarked message", "the fixture build is green"), ("a mark below the first line", f"the fixture build is green\n[for Pat] {PHRASE}"),
+                        ("a marked message with no item", "[for Pat] the fixture build is green")):
+        ok, reply, sent = tool(MEMBER, "message", to="home-sparrow-main", text=text, sender=SAM)
+        check(f"member: {label}: the reply names no agent that is not on the board's list", BUILDER not in reply and not any(BUILDER in json.dumps(x) for x in sent), (ok, reply, sent))
+        status, out = code("sambox", "message", to="home-sparrow-main", text=text, sender="sam-laptop")
+        check(f"member's machine: {label}: nor does the reply", BUILDER not in json.dumps(out), (status, out))
+finally:
+    _scope.own_names, _held.can_fetch = every_name, fetches
+
+# ---------------------------------------------------------------- a cloud session id stays with the machine that named it first
+from stackshot.service import agent_keys as _agent_keys
+registry = (T / "sala/a/session-registry.json").read_text()
+listed = json.loads(registry)
+listed["sessions"][uid(1102)] = row("sam-helper", uid(1102))      # the member's listed agent, which the registry then names
+(T / "sala/a/session-registry.json").write_text(json.dumps(listed))
+sr.reset()
+try:
+    CSE, CSE_MINE = "cse_" + "1b" * 12, "cse_" + "2c" * 12
+    status, out = code("plainbox", "register", uuid=OWN[BUILDER], name=BUILDER, bridge=CSE)
+    check("a cloud id reads as the session that named it", status == 200 and _agent_keys._names_of_id(CSE) == [BUILDER], (status, out, _agent_keys._names_of_id(CSE)))
+    status, out = code("sambox", "register", uuid=uid(1102), name="sam-helper", bridge=CSE)
+    check("member's machine: a report naming another machine's cloud id is taken", status == 200, (status, out))
+    check("member's machine: and the cloud id still reads as the first session", _agent_keys._names_of_id(CSE) == [BUILDER] and _reports.bridged(CSE) == [OWN[BUILDER]], (_agent_keys._names_of_id(CSE), _reports.bridged(CSE)))
+    polled("sambox", [{"uuid": uid(1103), "name": "sam-more", "bridge": CSE.replace("cse_", "session_")}])
+    check("member's machine: a poll does not move it either", _reports.bridged(CSE) == [OWN[BUILDER]] and uid(1103) in _reports.sessions_on("sambox"), _reports.bridged(CSE))
+    status, out = code("sambox", "register", uuid=uid(1105), name="sam-work", bridge=CSE_MINE)
+    status, out = code("sambox", "register", uuid=uid(1106), name="sam-work", bridge=CSE_MINE)
+    check("member's machine: its own cloud id is recorded on each of its sessions", sorted(_reports.bridged(CSE_MINE)) == [uid(1105), uid(1106)], (status, out, _reports.bridged(CSE_MINE)))
+    CSE_LATE = "cse_" + "3d" * 12
+    status, out = code("sambox", "register", uuid=uid(1102), name="sam-helper", bridge=CSE_LATE)
+    status, out = code("plainbox", "register", uuid=OWN[NOTES], name=NOTES, bridge=CSE_LATE)
+    check("a cloud id a member's machine reported first goes to the token with no member that names it", status == 200 and _reports.bridged(CSE_LATE) == [OWN[NOTES]] and _agent_keys._names_of_id(CSE_LATE) == [NOTES],
+          (status, out, _reports.bridged(CSE_LATE), _agent_keys._names_of_id(CSE_LATE)))
+finally:
+    (T / "sala/a/session-registry.json").write_text(registry)
+    sr.reset()
+
+# ---------------------------------------------------------------- a member's machine's word of a new id yields to one that is no member's
+EARLY, FIRST = uid(1110), uid(1111)
+status, out = code("sambox", "register", uuid=EARLY, name="sam-early")
+check("member's machine: a new session is registered", status == 200, (status, out))
+status, out = code("plainbox", "register", uuid=EARLY, name="fixture-late")
+check("a token with no member registers an id a member's machine reported before it", status == 200 and EARLY in _reports.sessions_on("plainbox") and EARLY not in _reports.sessions_on("sambox"), (status, out))
+check("and the record carries nothing of the member's report", _reports.sessions_on("plainbox").get(EARLY, {}).get("name") == "fixture-late" and not _reports.sessions_on("plainbox").get(EARLY, {}).get("previous_name"),
+      _reports.sessions_on("plainbox").get(EARLY))
+status, out = code("sambox", "register", uuid=EARLY, name="sam-early")
+check("member's machine: and it does not take the id back", status == 403 and EARLY not in _reports.sessions_on("sambox"), (status, out))
+status, out = code("plainbox", "register", uuid=FIRST, name="fixture-first")
+status, out = code("sambox", "register", uuid=FIRST, name="sam-second")
+check("member's machine: an id another machine reported stays there", status == 403 and FIRST in _reports.sessions_on("plainbox"), (status, out))
+
+
+# ---------------------------------------------------------------- a catch id counts for the machine that sent it
+def noted(machine, cid, pane):
+    return code(machine, "catch", hook="fixture-watch", id=cid, t=SEEN, pane=pane, kind="message", sender="")
+
+
+for first, pane, second, other in (("sambox", "sam-laptop", "plainbox", BUILDER), ("sambox", "sam-laptop", "sambox2", "sam-helper")):
+    cid = f"early-{second}"
+    status, out = noted(first, cid, pane)
+    check(f"{first}: a catch is recorded", status == 200 and out.get("duplicate") is False, (status, out))
+    status, out = noted(second, cid, other)
+    check(f"{second}: a catch with an id a member's machine sent before it is recorded", status == 200 and out.get("duplicate") is False, (status, out))
+    for machine, p in ((first, pane), (second, other)):
+        status, out = noted(machine, cid, p)
+        check(f"{machine}: its own replay is written once", status == 200 and out.get("duplicate") is True, (status, out))
+status, out = noted("plainbox", "plain-first", BUILDER)
+status, out = noted("sambox", "plain-first", "sam-laptop")
+check("member's machine: an id already recorded by another machine is a duplicate, as before", status == 200 and out.get("duplicate") is True, (status, out))
+
+
+# ---------------------------------------------------------------- a member's machine closes and changes the rows it opened
+def open_rows(key, value):
+    return [x for x in marked(key, value) if x.get("status") == "open"]
+
+
+gap = {"timer": "other-box.timer", "code": "no-lane"}
+status, out = code("plainbox", "job-gap", action="open", repo="example-org/example-repo", sender="nightly-script", **gap)
+check("a token with no member files a job gap", status == 200 and len(open_rows("job_gap", "other-box.timer: no-lane")) == 1, (status, out))
+status, out = code("sambox", "job-gap", action="clear", sender="sala-unit-gaps", **gap)
+check("member's machine: it closes no job gap another machine opened", status == 200 and not out.get("cleared") and len(open_rows("job_gap", "other-box.timer: no-lane")) == 1, (status, out))
+status, out = code("plainbox", "job-gap", action="clear", sender="nightly-script", **gap)
+check("a token with no member closes it", status == 200 and len(out.get("cleared") or []) == 1, (status, out))
+status, out = code("sambox", "job-gap", action="open", repo="example-org/example-repo", sender="sala-unit-gaps", **gap)
+status, out = code("plainbox", "job-gap", action="clear", sender="nightly-script", **gap)
+check("a token with no member closes a member's machine's job gap, as before", status == 200 and len(out.get("cleared") or []) == 1, (status, out))
+
+HELD_ROW = "quiet-pane"
+status, out = code("plainbox", "terminal-prompt", action="open", session=HELD_ROW, sender="nightly-script", question="ship it?")
+before = [x["metadata"].get("next") for x in open_rows("terminal_prompt", HELD_ROW)]
+check("a token with no member files a prompt for a pane", status == 200 and len(before) == 1, (status, out, before))
+status, out = code("sambox", "register", uuid=uid(1120), name=HELD_ROW)
+status, out = code("sambox", "terminal-prompt", action="open", session=HELD_ROW, sender="sala-stuck", question="scrap it?")
+after = [x["metadata"].get("next") for x in open_rows("terminal_prompt", HELD_ROW)]
+check("member's machine: it does not change the question of a prompt another machine opened", status == 409 and after == before, (status, out, before, after))
+status, out = code("sambox", "terminal-prompt", action="clear", session=HELD_ROW, sender="sala-stuck")
+check("member's machine: nor close it", status == 200 and not out.get("cleared") and len(open_rows("terminal_prompt", HELD_ROW)) == 1, (status, out))
+status, out = code("plainbox", "terminal-prompt", action="clear", session=HELD_ROW, sender="nightly-script")
+check("a token with no member closes its own prompt", status == 200 and len(out.get("cleared") or []) == 1, (status, out))
+status, out = code("sambox", "terminal-prompt", action="open", session="sam-laptop", sender="sala-stuck", question="go on?")
+status, out = code("sambox", "terminal-prompt", action="open", session="sam-laptop", sender="sala-stuck", question="go on now?")
+check("member's machine: it changes the question of its own prompt", status == 200 and out.get("repeat") is True and "go on now?" in json.dumps(open_rows("terminal_prompt", "sam-laptop")), (status, out))
+status, out = code("plainbox", "terminal-prompt", action="clear", session="sam-laptop", sender="nightly-script")
+check("a token with no member closes a member's machine's prompt, as before", status == 200 and len(out.get("cleared") or []) == 1, (status, out))
+
 print(f"member_sessions: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

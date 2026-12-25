@@ -609,9 +609,18 @@ def register(address: str, by: str, s: Settings, anew: Callable[[set[str]], None
     wanted_names = [s.board, *([s.brain] if s.brain else [])]
     created: list[bool] = []      # set when this call wrote a new entry: only a person new to the file is due a personal board
 
+    def own_label(doc: _Object) -> None:
+        """InviteError when another entry listed on this board or its brain would be written under the same member label (`members.write_label`) as `address`."""
+        from stackshot.core import members as _members
+        label = lambda name: _members.write_label(_members.Person(name)).casefold()
+        for k, v in doc.pairs:
+            if k.strip().lower() != address and label(k) == label(address) and any(_listed_on(v, n) for n in wanted_names):
+                raise InviteError(f"{address} would be written under the same member name as {k}, a member of this board: use another address")
+
     def add(doc: _Object) -> tuple[tuple[bool, bool], bool]:
         holders = [(k, v) for k, v in doc.pairs if _holds(k, v, address, aliases=True)]
         if not holders:
+            own_label(doc)
             if anew:
                 anew({address})
             created[:] = [True]
@@ -632,6 +641,7 @@ def register(address: str, by: str, s: Settings, anew: Callable[[set[str]], None
             if not joined:
                 _send(value)
             return (bool(missing), joined), bool(missing) or not joined
+        own_label(doc)
         if anew:
             anew(_written_as(holders) | {address})
         back = all(str(b).endswith(_names.BRAIN) for b in value["boards"])      # on no board: back from a removal

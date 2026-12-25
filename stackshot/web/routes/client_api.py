@@ -521,7 +521,7 @@ def _client_verb(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
             return 400, {"error": str(e)}
     if what == "register":      # a session says it exists (its SessionStart hook)
         try:
-            s = _clients.register(machine, body)
+            s = _clients.register(machine, _scope.as_reported(_scope.MACHINE + machine, body))
         except ValueError as e:
             return 400, {"error": str(e)}
         return 200, {"ok": True, "name": s.get("name") or "", "machine": s.get("machine")}
@@ -583,7 +583,7 @@ def _client_verb(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
             if not _scope.may_report(_scope.MACHINE + machine, uuid, claimed):
                 return 200, {"deliveries": []}
             try:
-                rec = _clients.register(machine, {"uuid": uuid, "name": str(body.get("name") or "")})
+                rec = _clients.register(machine, _scope.as_reported(_scope.MACHINE + machine, {"uuid": uuid, "name": str(body.get("name") or "")}))
             except ValueError as e:
                 return 400, {"error": str(e)}
         else:
@@ -601,11 +601,12 @@ def _client_verb(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
 
 
 def _may_report(machine: str, sessions: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The sessions of a poll the server may record: all of them, or for a token held to its own, those `member_scope.may_report` lets through."""
+    """The sessions of a poll as the server records them (`member_scope.as_reported`): all of them, or for a token held to its own, those `member_scope.may_report` lets through."""
     who = _scope.MACHINE + machine
-    if not _scope.restricted(who):
-        return sessions
-    return [x for x in sessions if _scope.may_report(who, str(x.get("uuid") or x.get("sessionId") or "").strip().lower(), str(x.get("name") or "").strip())]
+    held = _scope.restricted(who)
+    if held:
+        sessions = [x for x in sessions if _scope.may_report(who, str(x.get("uuid") or x.get("sessionId") or "").strip().lower(), str(x.get("name") or "").strip())]
+    return [_scope.as_reported(who, x, held) for x in sessions]
 
 
 _BODY_CUT = "the body ended before it was complete"
