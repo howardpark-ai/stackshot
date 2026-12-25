@@ -7,7 +7,8 @@ A machine where Claude Code runs needs three things from stackshot, and no copy 
 - **A machine token.** `bin/stackshot client mint <machine>` on the server box writes it to
   `<secrets>/client-tokens/<machine>.token`; the server keeps only its hash. On the machine,
   `bin/stackshot client install --url <base URL> --token-file <file>` stores it at `~/.config/stackshot/client.token`,
-  beside `client.url` (one line, the server's address).
+  beside `client.url` (one line, the server's address). A token minted with `--member <member>` is refused (401) while
+  that member does not have the board ([Inviting a person](front-door.md#inviting-a-person)).
 - **The puller.** One `stackshot/fleet/puller.py` per machine: a user unit on Linux (`install.sh puller` renders
   `stackshot-puller.service`, and `client install` installs and starts it), a scheduled task on Windows. It delivers
   notices and messages and reports the machine's sessions and liveness. From puller 8 it reloads itself when the

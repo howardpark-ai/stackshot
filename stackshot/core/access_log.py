@@ -28,7 +28,7 @@ from typing import Any
 LOG = logging.getLogger("stackshot.access")
 FIELDS = ("event", "outcome", "actor", "account", "board", "reason")
 SHOWN = ("boards", "emails", "aliases")                       # member fields whose before/after are written
-SHOWN_INVITED = ("by", "at", "removed_from")                 # the same, for the members-file `invited` entry
+SHOWN_INVITED = ("by", "at", "removed_from", "cut_off")                 # the same, for the members-file `invited` entry
 TAGGED_INVITED = ("google_sub", "former_subs")               # written as a short tag of the account id
 _SECRETISH = re.compile(r"token|cookie|secret|password|passwd|code|state|key|verifier|sub$", re.I)
 MAX_TEXT = 300

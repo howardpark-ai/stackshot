@@ -218,14 +218,14 @@ def part_registry_invite_read():
     """Scenario test for the invite tool's reads from the registry database (core/invites.py `_document`, registry/reader.py).
 Only a THROWAWAY Postgres cluster: initdb in a scratch folder, a unix socket in that folder and no TCP, stopped and removed when the suite ends. No other cluster is ever connected to.
 
-Covers: with the registry loaded into the database and both files ABSENT, `invited`, `session_account`, `session_holds`, `has_former` and `admit` answer as they did from the file, and an
+Covers: with the registry loaded into the database and both files ABSENT, `invited`, `session_account`, `session_holds`, `signed_out` and `admit` answer as they did from the file, and an
 invite, a first sign-in's record and a removal go through the database (the next read sees them). The database stopped: the same reads answer from the last-good copy of it, the files being
 there or not; with no usable copy each of them refuses and says so in the log, and a change is refused too. A database below the migration that holds an entry's other fields is no source and
 is no reason to read a file. With no `[registry_database]` table the same reads are the file's.
 
     tests/run-suite registry_reads   -> exit 0 / 1
 Skipped, with the reason printed, where there are no Postgres server binaries (initdb, pg_ctl) or the suite runs as root (Postgres refuses to run as root)."""
-    import glob, json, logging, os, pathlib, shutil, socket, subprocess, sys
+    import glob, json, logging, os, pathlib, shutil, socket, subprocess, sys, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     sys.path.insert(0, SCR); sys.path.insert(0, STACK)
     import _scratch
@@ -343,7 +343,6 @@ Skipped, with the reason printed, where there are no Postgres server binaries (i
         check("session_account: the invited address keeps its account, others none", inv.session_account("inv@example.invalid", SUB) == SUB and inv.session_account("ada@example.invalid", SUB) == "")
         check("session_holds: the account the entry recorded holds, another does not, a hand entry holds with none, and an unjoined invitation does not hold",
               inv.session_holds("inv@example.invalid", SUB) and not inv.session_holds("inv@example.invalid", "222") and inv.session_holds("ada@example.invalid", "") and not inv.session_holds("fresh@example.invalid", ""))
-        check("has_former: the entry that lists earlier accounts says so, the others do not", inv.has_former("inv@example.invalid", ST) and not inv.has_former("fresh@example.invalid", ST))
         check("admit: a stranger is asked nothing, the recorded account's former one is refused",
               inv.admit("nobody@example.invalid", "5", True) == "" and inv.admit("inv@example.invalid", "999", True) == "other_account")
         check("the files stayed absent", not MEMBERS.exists() and not ADDRESSES.exists())
@@ -354,8 +353,8 @@ Skipped, with the reason printed, where there are no Postgres server binaries (i
               (files_away(), inv.session_holds("fresh@example.invalid", "777"))[1] and not inv.session_holds("fresh@example.invalid", "888"))
         removed = inv.remove("fresh@example.invalid", ST, by="Ada")
         files_away()
-        check("a removal is read back from the database: the entry keeps the account it had as a former one and holds no board", removed is not None and inv.has_former("fresh@example.invalid", ST)
-              and inv.session_holds("fresh@example.invalid", ""), removed)
+        check("a removal is read back from the database: the sign-ins made before it are over, those made after it hold", removed is not None and inv.signed_out("fresh@example.invalid", 0)
+              and not inv.session_holds("fresh@example.invalid", "") and inv.session_holds("fresh@example.invalid", "", time.time()), removed)
         inv.register("late@example.invalid", "Ada", ST)      # invited, never signed in: its first sign-in needs a write
         check("an invitation is read back from the database", inv.invited(M, "late@example.invalid"))
 
@@ -365,8 +364,8 @@ Skipped, with the reason printed, where there are no Postgres server binaries (i
         check("the database is stopped", stopped.returncode == 0, stopped.stderr[-300:])
         rreader.reset()
         check("database down: invited answers from the copy, not from the file", inv.invited(M, "inv@example.invalid") and inv.invited(M, "late@example.invalid") and not inv.invited(M, "only-file@example.invalid"))
-        check("database down: session_holds, session_account and has_former answer from the copy",
-              inv.session_holds("inv@example.invalid", SUB) and not inv.session_holds("inv@example.invalid", "222") and inv.session_account("inv@example.invalid", SUB) == SUB and inv.has_former("inv@example.invalid", ST))
+        check("database down: session_holds, session_account and signed_out answer from the copy",
+              inv.session_holds("inv@example.invalid", SUB) and not inv.session_holds("inv@example.invalid", "222") and inv.session_account("inv@example.invalid", SUB) == SUB and inv.signed_out("fresh@example.invalid", 0))
         check("database down: a joined account is admitted and a former one refused", inv.admit("inv@example.invalid", SUB, True) == "" and inv.admit("inv@example.invalid", "999", True) == "other_account")
         check("database down: a first sign-in, which needs a write, is refused", inv.admit("late@example.invalid", "555", True) == "unrecorded")
         text = MEMBERS.read_text()
@@ -378,7 +377,7 @@ Skipped, with the reason printed, where there are no Postgres server binaries (i
         check("no copy: invited refuses, though the file holds invitations", refused(inv.invited, M, "only-file@example.invalid") is not None)
         check("no copy: admit refuses a sign-in", inv.admit("only-file@example.invalid", "1", True) == "unreadable" and inv.admit("inv@example.invalid", SUB, True) == "unreadable")
         check("no copy: no browser session holds", not inv.session_holds("inv@example.invalid", SUB) and not inv.session_holds("ada@example.invalid", ""))
-        check("no copy: has_former is false, and session_account keeps the account to be checked", not inv.has_former("inv@example.invalid", ST) and inv.session_account("ada@example.invalid", SUB) == SUB)
+        check("no copy: signed_out is false (admit refuses the sign-in itself), and session_account keeps the account to be checked", not inv.signed_out("fresh@example.invalid", 0) and inv.session_account("ada@example.invalid", SUB) == SUB)
         check("no copy: the refusal is logged", any(l.startswith("registry: ") and "no usable last-good copy" in l for l in LOGS.lines), LOGS.lines)
         again = pg_ctl("-l", str(T / "pg.log"), "-o", OPTS, "start"); started = again.returncode == 0
         check("the database is started again", started, again.stderr[-300:])

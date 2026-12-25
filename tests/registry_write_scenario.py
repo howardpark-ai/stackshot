@@ -222,11 +222,11 @@ try:
     before = dump()
     check("a join that adds nothing writes nothing", inv.join("Pat", ("main",), str(MEMBERS), "Ada") is False and dump() == before)
     left, listed = inv.remove("new@example.invalid", st_main, "Ada")
-    check("remove takes the board off; an entry whose account joined stays on no board with its id kept as a former account",
-          left == () and not listed and dict(db_registry().members)["new@example.invalid"]["boards"] == [] and dict(db_registry().members)["new@example.invalid"]["invited"]["former_subs"] == ["account-1"] and files_equal_database())
+    check("remove takes the board off; the entry stays on no board with no account and the time of the removal",
+          left == () and not listed and dict(db_registry().members)["new@example.invalid"]["boards"] == [] and dict(db_registry().members)["new@example.invalid"]["invited"]["google_sub"] == "" and bool(dict(db_registry().members)["new@example.invalid"]["invited"].get("cut_off")) and files_equal_database())
     inv.register("second@example.invalid", "Ada", st_main)
     inv.remove("second@example.invalid", st_main, "Ada")
-    check("remove deletes an entry that no one joined from the database and the file", "second@example.invalid" not in dict(db_registry().members) and "second@example.invalid" not in json.loads(MEMBERS.read_text()) and files_equal_database())
+    check("remove keeps an entry that no one joined, on no board with the time of the removal, in the database and the file", dict(db_registry().members)["second@example.invalid"]["boards"] == [] and bool(dict(db_registry().members)["second@example.invalid"]["invited"].get("cut_off")) and json.loads(MEMBERS.read_text())["second@example.invalid"]["boards"] == [] and files_equal_database())
     try:
         inv.register("ada@example.invalid", "Ada", st_main); check("a registration over an entry written by hand is refused", False)
     except inv.InviteError:

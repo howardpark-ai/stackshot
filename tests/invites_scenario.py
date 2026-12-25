@@ -214,42 +214,51 @@ def part_file():
     check("remove: this board is taken from the entry, which stays for the other", left == ("side",) and not listed and members()["new@example.com"]["boards"] == ["side"], (left, listed, members()))
     check("remove: not registered on this board is said", "not registered on board main" in str(raised(invites.remove, "new@example.com", S)))
     left, listed = invites.remove("new@example.com", other)
-    check("remove: the last board deletes the entry", left == () and "new@example.com" not in members(), members())
+    check("remove: the last board leaves the entry on no board, with the time of the removal", left == () and members()["new@example.com"]["boards"] == [] and members()["new@example.com"]["invited"].get("cut_off"), members())
     check("remove: an address that is nowhere is not registered", "is not registered" in str(raised(invites.remove, "new@example.com", S)))
     check("remove: a hand entry is not removed", "by hand" in str(raised(invites.remove, "bob@example.com", S)) and "bob" in members())
     inv = {"boards": ["main"], "emails": ["x@example.com"], "invited": {"by": "alice", "at": "", "google_sub": ""}}
     reset_members({"x@example.com": inv, "xx": {"boards": ["main"], "emails": ["x@example.com"]}})
-    check("remove: an address a hand entry lists too says so", invites.remove("x@example.com", S) == ((), True) and "xx" in members() and "x@example.com" not in members(), members())
+    check("remove: an address a hand entry lists too says so", invites.remove("x@example.com", S) == ((), True) and "xx" in members() and members()["x@example.com"]["boards"] == [], members())
     reset_members({"alice2": {**inv}})
     check("remove: an admin's own entry is not removed", "admin" in str(raised(invites.remove, "x@example.com", replace(S, admins=("alice2",)))) and "alice2" in members())
 
-    # a person removed and invited again: the new registration is the new person's own
+    # a person removed and invited again: one invitation, and nothing made before the removal holds
     reset_members()
     invites.register("new@example.com", "alice", S); invites.register("new@example.com", "alice", other)
     invites.admit("new@example.com", "111", True)
+    before = time.time()
     invites.remove("new@example.com", S)
-    ino = os.stat(REAL_MEMBERS).st_ino
-    e = raised(invites.register, "new@example.com", "alice", S)
-    check("re-invite: a board taken off an entry that keeps the earlier account is refused with the way out", isinstance(e, invites.InviteError) and "remove new@example.com from every board first" in str(e)
-          and members()["new@example.com"]["boards"] == ["side"] and os.stat(REAL_MEMBERS).st_ino == ino, (e, members()))
-    check("re-invite: the earlier account is not given the board again, and keeps the other", invites.admit("new@example.com", "111", True) == "" and members()["new@example.com"]["boards"] == ["side"])
-    invites.remove("new@example.com", other)
-    check("re-invite: removed from every board, the entry is gone and a new registration has no account", invites.register("new@example.com", "alice", S) == (True, False)
-          and members()["new@example.com"]["invited"]["google_sub"] == "", members())
-    check("re-invite: the new person's sign-in is the one recorded, and the earlier account is then refused", invites.admit("new@example.com", "222", True) == ""
-          and members()["new@example.com"]["invited"]["google_sub"] == "222" and invites.admit("new@example.com", "111", True) == "other_account")
-    # the last board: the entry is gone from every board, and the earlier account's connector is still signed in
+    check("re-invite: a board taken off one of two keeps the sign-ins and the account for the other",
+          invites.session_holds("new@example.com", "111", before) and members()["new@example.com"]["invited"].get("removed_from") == ["main"] and members()["new@example.com"]["invited"]["google_sub"] == "111", members())
+    check("re-invite: the board is given again, to the same account, and the sign-ins made before are over", invites.register("new@example.com", "alice", S) == (True, True) and invites.admit("new@example.com", "111", True) == ""
+          and invites.admit("new@example.com", "222", True) == "other_account" and not invites.session_holds("new@example.com", "111", before) and invites.session_holds("new@example.com", "111", time.time())
+          and "removed_from" not in members()["new@example.com"]["invited"], members())
+    before = time.time()
+    invites.remove("new@example.com", S)
+    check("re-invite: a board put back by a join ends the sign-ins made before too", invites.join("new@example.com", ("main",), str(REAL_MEMBERS), "alice") and not invites.session_holds("new@example.com", "111", before), members())
+    # the last board: the entry stays on no board with the time of the removal
     reset_members()
     invites.register("new@example.com", "alice", S); invites.admit("new@example.com", "111", True)
+    before = time.time()
     invites.remove("new@example.com", S)
-    check("re-invite: the last board taken off keeps no board and no recorded account, only the earlier account's id to refuse",
-          members().get("new@example.com", {}).get("boards") == [] and members()["new@example.com"]["invited"].get("google_sub") == "" and members()["new@example.com"]["invited"].get("former_subs") == ["111"], members())
-    check("re-invite: before a new registration the earlier account records nothing", invites.admit("new@example.com", "111", True) == "" and not members().get("new@example.com", {}).get("invited", {}).get("google_sub"))
-    check("re-invite: the address is registered again with no account", invites.register("new@example.com", "alice", S) == (True, False) and members()["new@example.com"]["boards"] == ["main"])
-    check("re-invite: the earlier account's still-connected app cannot record itself first", invites.admit("new@example.com", "111", True) == "other_account"
-          and not members()["new@example.com"]["invited"]["google_sub"] and not invites.session_holds("new@example.com", "111"), members())
-    check("re-invite: the new person's sign-in is then the one recorded", invites.admit("new@example.com", "222", True) == "" and members()["new@example.com"]["invited"]["google_sub"] == "222"
-          and invites.admit("new@example.com", "111", True) == "other_account")
+    check("re-invite: the last board taken off keeps no board and no recorded account, only the time of the removal",
+          members()["new@example.com"]["boards"] == [] and members()["new@example.com"]["invited"]["google_sub"] == "" and members()["new@example.com"]["invited"].get("cut_off")
+          and not {"former_subs", "removed_from"} & set(members()["new@example.com"]["invited"]), members())
+    check("re-invite: before a new registration a sign-in records nothing", invites.admit("new@example.com", "111", True) == "" and not members()["new@example.com"]["invited"]["google_sub"])
+    check("re-invite: one invitation registers the address again with no account", invites.register("new@example.com", "alice", S) == (True, False) and members()["new@example.com"]["boards"] == ["main"])
+    check("re-invite: the returning account's new sign-in is recorded", invites.admit("new@example.com", "111", True) == "" and members()["new@example.com"]["invited"]["google_sub"] == "111")
+    check("re-invite: a session made before the removal does not hold, one made after does",
+          not invites.session_holds("new@example.com", "111", before) and not invites.session_holds("new@example.com", "111") and invites.session_holds("new@example.com", "111", time.time()))
+    cut = members()["new@example.com"]["invited"]["cut_off"]
+    invites.remove("new@example.com", S)
+    invites.register("new@example.com", "alice", S)
+    check("re-invite: a further removal and invitation keep an earlier sign-in over", members()["new@example.com"]["invited"]["cut_off"] > cut and invites.signed_out("new@example.com", before), members())
+    check("re-invite: an address never removed has no cut-off, so a sign-in with no time holds", not invites.signed_out("bob@example.com", None))
+    # an entry an earlier release wrote gets a cut-off when the address is registered again
+    reset_members({"new@example.com": {"boards": [], "emails": ["new@example.com"], "invited": {"by": "alice", "at": "", "google_sub": "", "former_subs": ["111"]}}})
+    check("re-invite: an entry with former accounts gets a cut-off in their place", invites.register("new@example.com", "alice", S) == (True, False)
+          and "former_subs" not in members()["new@example.com"]["invited"] and members()["new@example.com"]["invited"].get("cut_off") and invites.admit("new@example.com", "111", True) == "", members())
     reset_members()
     invites.register("new@example.com", "alice", S); invites.register("new@example.com", "alice", other)
     invites.remove("new@example.com", S)
@@ -336,7 +345,7 @@ def part_brain():
     check("brain: the access log line names the brain given", any(x["event"] == "invite_created" and "main-brain" in json.dumps(x["changes"]) for x in lines), lines)
     check("brain: inviting again changes nothing", invites.register(new, "alice", shared) == (False, False))
     left, _listed = invites.remove(new, shared)
-    check("brain: removal takes the board and its brain, and the entry goes", left == () and new not in members() and door.brains_of(new) == [], (left, members()))
+    check("brain: removal takes the board and its brain, and the entry is on no board", left == () and members()[new]["boards"] == [] and door.brains_of(new) == [], (left, members()))
     invites.register(new, "alice", shared)
     check("brain: a new invite gives both again", boards() == ["main", "main-brain"], boards())
 
@@ -355,7 +364,7 @@ def part_brain():
     invites.register(new, "alice", S)
     check("brain: an invite of a person already on the board gives the brain they lack", invites.register(new, "alice", shared) == (True, False) and boards() == ["main", "main-brain"], boards())
     invites.remove(new, settings_of("personal"))
-    check("brain: removal takes the brain even where an invite would not give it", new not in members(), members())
+    check("brain: removal takes the brain even where an invite would not give it", members()[new]["boards"] == [], members())
 
     from stackshot.registry import store
     pairs = [("alice", {"boards": ["team"]}), ("new", {"boards": ["team", "team-brain"]})]
@@ -697,8 +706,8 @@ def part_chain():
 
             # removal blocks the next request of a token already in use (the sign-in service still caches its address)
             out, e = invite("alice", "new@example.com", remove=True)
-            check("remove: the reply says what stops and that machine tokens are revoked separately", not e and out.startswith("Removed the registration of new@example.com from board main.")
-                  and "From its next request on, that address gets no list, read or call of this board through a connector" in out and "Machine tokens and enrolled keys are not part of a registration: revoke separately" in out and members()["new@example.com"]["boards"] == [], (out, e))
+            check("remove: the reply says what stops and which machine tokens are revoked separately", not e and out.startswith("Removed the registration of new@example.com from board main.")
+                  and "From its next request on, that address gets no list, read or call of this board through a connector" in out and "Machine tokens that name them are revoked." in out and "Enrolled keys, and machine tokens that name no member, are not part of a registration: revoke separately" in out and members()["new@example.com"]["boards"] == [], (out, e))
             r = verify(first)
             who = r.headers.get("x-verified-user", "")
             _n, e = through(who or "x", listing)
@@ -742,19 +751,12 @@ def part_direct():
         check("direct: a removed address is refused at its next call", "is not allowed on this board" in str(raised(_oauth._who)))
         claims.clear(); claims.update(email="alice@example.com", sub="900", email_verified="true")
         out = _tool.stackshot_invite("new@example.com")
-        check("direct: a registration that keeps an earlier account says so and names the way to let it in again", out.startswith("Registered new@example.com on board main.\nNote: an earlier Google account of new@example.com was kept")
-              and "is refused on this registration" in out and 'remove this registration (invite(address="new@example.com", remove=true)) and invite again' in out, out)
-        # the way back holds only until the new person signs in: the note and the tool text carry that condition, and the entry after sign-in proves it
-        check("direct: the note says the way back holds only before the new person signs in, and what to do after", "only while the new person has not signed in" in out
-              and "delete the entry from the members file" in out and "or delete the entry from the members file" not in out, out)
-        tool_doc = (pathlib.Path(_tool.__file__).parent / "text" / "invite.md").read_text()
-        check("direct: the tool text carries the same condition", "only while the new person has not signed in" in " ".join(tool_doc.split()) and "deletes the entry from the members file" in tool_doc, tool_doc)
-        invites.admit("new@example.com", "222", True)
-        invites.remove("new@example.com", S)
-        invites.register("new@example.com", "alice", S)
-        check("direct: after the new person signed in, remove and invite again keeps the earlier account refused",
-              members()["new@example.com"]["invited"]["former_subs"] == ["111", "222"] and invites.admit("new@example.com", "111", True) == "other_account", members())
-        check("direct: a registration with no earlier account carries no such note", "earlier Google account" not in _tool.stackshot_invite("fresh@example.com"))
+        check("direct: a removed person is registered again with one invitation and no note", out.startswith("Registered new@example.com on board main.\nThe invitation expires")
+              and invites.admit("new@example.com", "111", True) == "" and members()["new@example.com"]["invited"]["google_sub"] == "111", out)
+        out = _tool.stackshot_invite("new@example.com", remove=True)
+        check("direct: the removal's reply says the sign-ins made until now have ended", "have ended for good: invited again, it signs in anew" in out, out)
+        tool_doc = " ".join((pathlib.Path(_tool.__file__).parent / "text" / "invite.md").read_text().split())
+        check("direct: the tool text says a removal ends the sign-ins made until then", "until then end for good: invited again" in tool_doc, tool_doc)
         addr_file = pathlib.Path(__import__("stackshot.core.board_addresses", fromlist=["x"]).path_for(S.members_file))
         addr_file.write_text(json.dumps({"main": "north", "zzz": "zzz-room"}))
         try:
