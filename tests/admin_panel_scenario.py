@@ -134,6 +134,15 @@ if True:
         r = req("POST", "/runners/switch", ADA, content=b"box=x&act=off&token=x")
         check("POST /runners/switch: the admin gets past the admin check (the form's own checks answer)", r.text != _admin.REFUSED, (r.status_code, r.text[:80]))
 
+        # ============================================================ the refusal page is in the member's language
+        saved_ui = dict(_cfg.CFG.get("ui") or {})
+        (T / "locales").mkdir()
+        (T / "locales/ko.json").write_text(json.dumps({"adminonly.title": "KO-ADMIN-TITLE", "adminonly.text": "KO-ADMIN-TEXT"}), encoding="utf-8")
+        _cfg.CFG.setdefault("ui", {})["locale_dir"] = str(T / "locales")
+        r = req("GET", "/audits", BEA, headers={"Accept": "text/html", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"})
+        check("a member who opens an admin page reads the refusal page in the catalog's language", r.status_code == 403 and 'lang="ko"' in r.text and "KO-ADMIN-TITLE" in r.text and "KO-ADMIN-TEXT" in r.text, (r.status_code, r.text[:200]))
+        _cfg.CFG["ui"] = saved_ui
+
         # ============================================================ board.md
         import stackshot.web.routes.board_pages as _bp
         from stackshot.web import render as _rmod

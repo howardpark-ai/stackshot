@@ -284,6 +284,12 @@ def sent_at(request: Request, key: str, sent: str) -> str:
     return f"/?sent={quote(sent, safe='')}&item={quote(key, safe='')}"      # a notice, not an item address: it opens nothing, and the redirect names no board the request did not (the page's script links the item through its own board's name, `data-own`)
 
 
+def before_move(request: Request) -> Response | None:
+    """The sign-in's answer ahead of a redirect from an older page address, where the new one carries the board's name (the shell, or a path prefix): a Location would tell it to someone who may not see the board.
+    None where the person may see it, and where the new address names no board: that move stays ahead of the sign-in."""
+    return _signin._ui_guard(request) if enabled() or _ui.PREFIX else None
+
+
 def item_page_at(request: Request, key: str) -> str:
     """Where item page `key` is for a request: `item_at` where the shell is offered, else under the board's prefix."""
     if not enabled():
