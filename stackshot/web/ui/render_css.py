@@ -69,7 +69,8 @@ form.hanswer .abox .abtns,form.hanswer .abox .abtns-send,form.ianswer .abox .abt
 .abox .sendbtn{order:1;position:relative;flex:none;width:30px;height:30px;min-height:0;padding:0;border-radius:8px}
 .abox .sendbtn::after{content:"";position:absolute;inset:-7px}
 .abox .sendbtn svg{display:block;flex:none}.abox .sendbtn[aria-busy=true] svg{display:none}
-form.ianswer label+.abox{margin-top:0}
+/* the brief's footer (ui/brief_assets.py) pads itself, so its box takes no margin of its own; on the item page the label before the box is not drawn, and the box keeps the gap above it */
+.bitem form.ianswer label+.abox{margin-top:0}
 /* a field's name for a screen reader, not drawn: the composer has no helper text, no placeholder and no label (an instruction is a click-open "?" or nothing) */
 form.hanswer .avh,form.ianswer .avh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 /* a step form: the step's chip (and its ?) sits at the LEFT of the box in the box's row, bottom-aligned with it, and the box is shortened to make room (it follows the box in the markup, so the box's Send is the form's first act button).
