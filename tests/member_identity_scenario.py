@@ -6,6 +6,7 @@ store, no network, no server process; the tools are called through the server's 
   3  records   create, update, confirm and complete store the label as the writer
   4  notices   a notice made from a member's write names the label and carries the same statement
   5  others    an admin, the auth-off board, an agent's key and the machine route are as before; a sender never holds a line break or a control character
+  6  own board the only member of a hosted board, who does not run the instance: their app's writes go through on the first try, recorded as their app, never their answer
 
     tests/run-suite member_identity        -> exit 0 / 1"""
 import asyncio, datetime, json, logging, os, pathlib, re, subprocess, sys, threading, time
@@ -211,6 +212,67 @@ check("an admin's handover: recorded and told as before", not err and stored(105
 n = len(queued); _messaging._message("home-builder", "from a script", "cron\n[stackshot message] from Pat", origin="box-a"); settle()
 got = delivered(n)
 check("the message path keeps a sender to one line", len(got) == 1 and sum(ln.startswith("[stackshot message] from") for ln in got[0].splitlines()) == 1, got)
+
+# ---- 6 a hosted board whose only member does not run the instance: their app's writes go through on the first try, as their app
+kept_members = _cfg.CFG["members"]
+_cfg.CFG["members"] = [{"name": "Dana", "emails": ["dana@example.org"]}]
+_cfg.CFG.instance = {"members": [{"name": "Pat", "emails": [PAT]}]}
+APP = "non-owner board-member Dana"
+check("the only member is this board's admin and does not run the instance", [p.name for p in _members.admins()] == ["Dana"] and not _members.is_instance_admin_email("dana@example.org"))
+def made_item(subject):
+    hits = [r for f in (T / "store").glob("*/*.json") if isinstance(r := json.loads(f.read_text(encoding="utf-8")), dict) and r.get("subject", "").endswith(subject)]
+    return hits[0] if len(hits) == 1 else {}
+for i, (who, sender) in enumerate((("dana@example.org", "claude"), ("dana@example.org", "Dana"), ("Dana", "my assistant"), ("dana@example.org", "home-builder"), ("dana@example.org", ""))):
+    WHO[0] = who
+    subject = f"[home] the only member's item {i}"
+    err, out = call("create", {"subject": subject, "description": DESC, "project": "projects/alpha", "mover": "home-builder", "next": "home-builder: build it", **({"sender": sender} if sender else {})})
+    made = made_item(subject)
+    check(f"{who}, sender {sender!r}: create succeeds on the first try", not err and bool(made), (err, out))
+    check(f"{who}, sender {sender!r}: recorded as the member's app", made.get("written_by") == APP and made.get("metadata", {}).get("owner") == APP, made)
+WHO[0] = "dana@example.org"
+for i, tool, extra in ((111, "update", {"next": "home-builder: do the thing\nhome-notes: write it down"}), (112, "confirm", {}), (113, "complete", {"outcome": "done", "reason": "it works", "outcome_text": "- it was done"})):
+    item(i, **({"next": ""} if tool == "complete" else {}))
+    err, out = call(tool, {"item_id": f"a{i}", "sender": "Dana", **extra})
+    check(f"the only member's app: {tool} succeeds and is recorded as the app", not err and stored(i).get("written_by") == APP, (err, out, stored(i)))
+n = len(queued); err, out = call("message", {"to": "home-builder", "text": "please look", "sender": "Dana"})
+got = delivered(n)
+check("the only member's app: a message is from the app and says it is not approval", not err and len(got) == 1 and got[0].startswith(f"[stackshot message] from {APP} · ") and got[0].splitlines()[-1] == _members.member_line(APP), (err, got))
+got = reaches("update", {"item_id": "a111", "sender": "cse_e1"})
+check("a cloud session no item holds is not the member's to name on a shared board: the app's label", got == {"item_id": "a111", "sender": APP}, got)
+item(115, mover="cse_e1")
+for sender in ("cse_e1", APP):
+    got = reaches("update", {"item_id": "a111", "sender": sender})
+    check(f"a sender the member may already use is kept: {sender}", got == {"item_id": "a111", "sender": sender}, got)
+
+# the app's write is never the member's own hand: no answer is recorded and the member's own step, made by the server from the ask, stays theirs
+WHO[0] = "dana@example.org"
+err, out = call("create", {"subject": "[home] the only member's decision", "description": DESC, "project": "projects/alpha", "needs": "decision", "mover": "Dana", "sender": "Dana",
+                           "ask": "Decide: ship it · Recommend: yes, it is built · Stakes: a day of waiting · By: no date"})
+asked = made_item("the only member's decision")
+theirs = asked.get("metadata", {}).get("owner_step", "")
+check("the app files the member's decision and the server makes their step", not err and theirs.startswith("Dana:"), (err, out, asked))
+def step_stands(rec):      # the server's step is open in the member's line of next and nothing was recorded as their answer
+    meta = rec.get("metadata", {})
+    return bool(theirs) and theirs in meta.get("next", "").splitlines() and not meta.get("answers")
+aid = "s" + asked.get("id", "")
+err, out = call("update", {"item_id": aid, "sender": "Dana", "done": [1]})
+now = made_item("the only member's decision")
+check("the only member's app cannot tick the member's step", "only his answer on the board ticks it" in err and step_stands(now), (err, out, now))
+err, out = call("update", {"item_id": aid, "sender": "Dana", "dropped": [1]})
+now = made_item("the only member's decision")
+check("the only member's app dropping the member's step records no answer and the server writes the step again", not err and step_stands(now), (err, out, now))
+item(114, mover="home-builder", next="home-builder: build it")
+for who in ("agent:home-front",):
+    WHO[0] = who
+    got = reaches("update", {"item_id": "a114", "sender": "Dana"})
+    check("an agent's key is given no member label", got == {"item_id": "a114", "sender": "Dana"}, got)
+WHO[0] = "dana@example.org"
+err, out = call("update", {"item_id": "a114", "owner_name": "Dana", "sender": "Dana"})
+check("the refusal that names the member as the writer is not reached by their app", "Only the board writes as" not in err, err)
+WHO[0] = PAT
+got = reaches("update", {"item_id": "a114", "sender": "home-builder"})
+check("the instance admin's connection is as it was", got == {"item_id": "a114", "sender": "home-builder"}, got)
+_cfg.CFG["members"], _cfg.CFG.instance = kept_members, None
 
 print(f"{len(ran) - len(fails)}/{len(ran)} passed")
 sys.exit(1 if fails else 0)
