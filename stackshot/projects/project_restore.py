@@ -16,7 +16,7 @@ the entry as saved, its row of the id table, the rows of its page's sub-pages an
 Without one, the whole file comes back as saved, and what was made after the revision is gone from it (the dry run says which projects those are).
 
 Refused, with nothing written (VerbError; the CLI exits 1): a revision git does not know, or one with no record file; a record at that revision that does not read; a PROJECT the revision
-does not hold; an entry that would sit on the page key of a live project with another id, or take the name of one; a record that is being written (the lock stays held for the five seconds
+does not hold; an agent put back on a project that another board lists (the one-board check of agent_add); an entry that would sit on the page key of a live project with another id, or take the name of one; a record that is being written (the lock stays held for the five seconds
 the restore waits); for one project, a current record that does not read (restore the whole file then).
 
 Stdlib plus the repo's modules; no network."""
@@ -336,6 +336,11 @@ def fingerprint(d: dict) -> str:
     return hashlib.sha256(json.dumps(doc, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
 
 
+def _listed(ents: dict) -> dict:
+    """{folded name: name} of the agents the entries list (an archived project lists none, as `boards.agent_boards` reads it)."""
+    return {str(n).casefold(): n for e in ents.values() if str(e.get("status") or "").strip().lower() != "archived" for n in (e.get("agents") or {})}
+
+
 def plan(cur: dict | None, why_cur: str, rev: dict, project: str, sha: str) -> dict:
     """What a restore of `project` (or the whole record when "") from the revision `rev` (the parts of its record) would do to the current parts `cur` (None: the file does not read, `why_cur`).
     → {"mode", "project", "new": the parts to write, "changed", "added", "removed", "changed_projects", "status_changes" ({id: [was, now]}, "" for a project that comes back), "ids", "marks", "pending", "other", "lines", "notes"}. Raises VerbError for a refusal."""
@@ -401,6 +406,12 @@ def plan(cur: dict | None, why_cur: str, rev: dict, project: str, sha: str) -> d
     added, removed, changed = _diff(_canon_ents(cur_ents), _canon_ents(new_ents))
     if project:
         removed = []
+    from stackshot.projects.project_verbs import _board_clash
+    held = _listed(cur_ents)
+    for k, n in _listed(new_ents).items():                     # the agents the restore lists again: one that another board lists refuses it, as agent_add does
+        clash = "" if k in held else _board_clash(n)
+        if clash:
+            raise _err(409, clash)
     cp = {i: describe(cur_ents[i], new_ents[i]) for i in changed}
     status_changes = {i: [cur_ents[i].get("status") or "active", new_ents[i].get("status") or "active"] for i in changed
                       if (cur_ents[i].get("status") or "active") != (new_ents[i].get("status") or "active")}
