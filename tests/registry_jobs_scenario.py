@@ -134,7 +134,7 @@ try:
     check("below 0009 a write is 503 and names the command", status == 503 and "registry_provision.py --migrate" in d["error"], (status, d))
     status, text = listed()
     check("below 0009 a read is 503 and names the command", status == 503 and "registry_provision.py --migrate" in text, (status, text))
-    prov = provision()
+    prov = provision("--through", "9")
     check("--migrate applies 9", prov.returncode == 0 and "9" in prov.stdout, (prov.stdout, prov.stderr[-300:]))
     check("the schema version is 9", sql("SELECT schema_version FROM registry_state") == [(9,)])
 

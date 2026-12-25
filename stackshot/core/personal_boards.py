@@ -7,6 +7,9 @@ The choices that are the owner's are settings of `[board_create]`, each with a d
 
     personal_port_base   the port numbers above it are the ones a personal board takes (unset: the verb refuses and says so)
     personal_accounts    "signed_in" (the default): a member counts once an account has signed in with their address; "registered": every registered address counts, even before the first sign-in
+    personal_job         true: the fixed job `stackshot personal-boards` (core/personal_job.py) makes them with no hand step (unset: it makes nothing)
+    personal_spend_cap_usd_per_day, personal_backup_destination
+                         that job's daily spend cap (default 10) and backup destination (a short name, in the board's brain record)
 
 `missing` reads the members as the members file holds them (`frontdoor_files.member_pairs`) and the boards as (name, kind) pairs (`kinds_in`): nothing else."""
 from __future__ import annotations
@@ -31,13 +34,18 @@ NOT_MEMBERS = ("agent", "machine")      # the `kind` an entry of the members fil
 class Settings:
     port_base: int = 0                  # 0 = unset
     accounts: str = SIGNED_IN
+    job: bool = False                   # `stackshot personal-boards` makes boards only when this is true
+    cap: float = 10.0                   # its boards' daily spend cap, in dollars
+    backup: str = ""                    # its boards' backup destination
 
 
 def settings_of(cfg: dict[str, Any]) -> Settings:
     """The verb's settings from the owner's parsed config. `accounts` is returned as written when it is not one of ACCOUNTS, so the caller can refuse it by name."""
     t = cfg.get("board_create") if isinstance(cfg.get("board_create"), dict) else {}
     base = t.get("personal_port_base")
-    return Settings(base if isinstance(base, int) and not isinstance(base, bool) and 0 < base < 65535 else 0, str(t.get("personal_accounts") or SIGNED_IN))
+    cap = t.get("personal_spend_cap_usd_per_day", 10)
+    return Settings(base if isinstance(base, int) and not isinstance(base, bool) and 0 < base < 65535 else 0, str(t.get("personal_accounts") or SIGNED_IN), t.get("personal_job") is True,
+                    float(cap) if isinstance(cap, (int, float)) and not isinstance(cap, bool) and cap > 0 else 0.0, str(t.get("personal_backup_destination") or ""))
 
 
 def kinds_in(boards_dir: str, cfg: dict[str, Any] | None = None) -> list[tuple[str, str]]:

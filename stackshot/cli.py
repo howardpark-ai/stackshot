@@ -12,6 +12,8 @@
   stackshot sample-board [--port N]        the item, brief and list pages of an invented board on 127.0.0.1, read-only, no sign-in (docs/render-cookie.md, A sample board)
   stackshot board check NAME|CONFIG [--live]  one FAIL line per piece a board still lacks or has as the template's (locale, names, audit, router, units, token, front-door route ...); exit 1 on any (docs/front-door.md, Checking a board)
   stackshot board-personal [--yes]         print (or with --yes make) a personal board for each member who signed in and has none (docs/front-door.md, Creating a board)
+  stackshot personal-boards                the fixed job: make and finish each due personal board (off unless [board_create] personal_job = true)
+  stackshot brains list|seed               the registry's brain records, one for each board's brain (docs/front-door.md, The registry database)
   stackshot board-create NAME ADDRESS...  print the plan for one more board with its brain (database, process, token; or --brain-url to use one that already runs) and, per address, a new member or an existing one; with --yes make it (docs/front-door.md, Creating a board)
 
   stackshot <program> ...    run one of the package's programs with the arguments it takes: `stackshot pages clear <key>`,
@@ -44,6 +46,7 @@ import socket
 import subprocess
 import time
 import tomllib
+import traceback
 import urllib.request
 from pathlib import Path
 
@@ -600,10 +603,26 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
              "\n[brain_db]                                        # this board's brain database (the server's own settings are [board_create.brain_server] in the front door's config)\n"
              f"url = {toml_str(plan.address)}\npassword_file = {toml_str(str(plan.home / 'secrets' / 'brain-db.password'))}\n"
              f"serve_port = {req.brain}                            # the port of this board's own gbrain (stackshot-brain-{plan.name}.service)\n"
-             "# spend_cap_usd_per_day =                          # unset = the brain's model steps are refused; set it (10 = ten dollars a day, KST day) to turn the cap on\n"))
+             + (f"spend_cap_usd_per_day = {req.spend_cap:g}\n" if req.spend_cap else
+                "# spend_cap_usd_per_day =                          # unset = the brain's model steps are refused; set it (10 = ten dollars a day, KST day) to turn the cap on\n")))
     tomllib.loads(t)                                         # never write a file the code cannot read
     rules = RULES_MD.format(title=f"stackshot: {plan.name}", owner=owner, tz=tzname, pages=str(data / "pages"), prefixes="`[todo] `", max_lines=8, line_max=120)
     return t, rules
+
+
+def _record_brain(plan, req, s, backup: str = "") -> None:
+    """The brain record of a board just made (core/brain_records.py). Said and never raised: the board is made, and `stackshot brains seed --apply` writes a record this run could not."""
+    from stackshot.core import board_create as bc
+    from stackshot.core import brain_records as br
+    from stackshot.registry import connect
+    if not connect.configured():
+        return
+    fields = {"mode": "attached", "url": plan.brain_url, "maintenance": False} if req.brain_url else br.of_board(plan.name, bc.paths_of(plan.home, plan.name)["config"], s.backends)
+    try:
+        for name, got in br.write([(plan.name, req.kind, {**(fields or {}), "backup_destination": backup or None})]):
+            say(f"  brain record of {name}: {got}")
+    except br.Unavailable as e:
+        say(f"  brain record of {plan.name} not written: {e}; then run `stackshot brains seed --apply`")
 
 
 def cmd_board_create(a: argparse.Namespace) -> int:
@@ -641,6 +660,7 @@ def cmd_board_create(a: argparse.Namespace) -> int:
             say("\nnothing to do: the board is as the plan says.")
             return 0
         bc.apply(plan, s, req, server, lambda p: board_files(p, req, owner_cfg, s.members_file), HERE, say, minter)
+        _record_brain(plan, req, s)
     except bc.CreateError as e:
         say(f"board-create: {e}")
         return 1 if a.yes else 2
@@ -728,7 +748,13 @@ def cmd_board_personal(a: argparse.Namespace) -> int:
     except (files.FileError, bc.CreateError) as e:
         say(t("personal.refuse.read", why=str(e)))
         return 2
-    due = pb.missing(pairs, pb.kinds_in(s.boards_dir, owner_cfg), registered=mine.accounts == pb.REGISTERED)
+    by_job = getattr(a, "job", False)
+    unfinished: dict[str, str] = {}
+    if by_job:
+        from stackshot.core import personal_job as pj
+        unfinished = pj.pending(s.boards_dir)
+    # a board the job left unfinished does not count as its member's, so the member stays due and that board is made whole
+    due = pb.missing(pairs, [k for k in pb.kinds_in(s.boards_dir, owner_cfg) if k[0] not in unfinished.values()], registered=mine.accounts == pb.REGISTERED)
     if not due:
         say(t("personal.none", accounts=mine.accounts))
         return 0
@@ -744,32 +770,142 @@ def cmd_board_personal(a: argparse.Namespace) -> int:
     chosen: list[str] = []
     used: set[int] = set()
     made = 0
+    failed = False
     for member, address in due:
+        who = pj.shown(member) if by_job else member
         try:
-            name = ba.default_for(member, _personal_names(s, chosen))
-            port = pb.next_port(mine.port_base, lambda p: bool(bc._port_holder(base, name, p)), used, not brain_url)
+            held = unfinished.get(invites.address_of(address), "")
+            name = held or ba.default_for(member, _personal_names(s, chosen))
+            config = base / name / "stackshot.toml"
+            if held and config.is_file():
+                port = tomllib.loads(config.read_text(encoding="utf-8"))["server"]["port"]
+                used.update((port, port + 1))
+            else:
+                port = pb.next_port(mine.port_base, lambda p: bool(bc._port_holder(base, name, p)), used, not brain_url)
             chosen.append(name)
-            req = bc.Request(bc.check_name(name), (invites.address_of(address),), port, "", 0, bc.check_kind("personal", (address,)), brain_url)
+            req = bc.Request(bc.check_name(name), (invites.address_of(address),), port, "", 0, bc.check_kind("personal", (address,)), brain_url, mine.cap if by_job else 0, by_job)
             plan = bc.make_plan(s, req, server, minter=minter)
-            say(t("personal.member", member=member, address=address, name=name, port=port))
-            say(bc.render_plan(plan))
-            say(t("personal.door_line", member=member, name=name))
+            if by_job:
+                say(f"personal-boards: {name}: " + ("resuming" if held else "making") + f" the personal board of {who}, on port {port}")
+            else:
+                say(t("personal.member", member=member, address=address, name=name, port=port))
+                say(bc.render_plan(plan))
+                say(t("personal.door_line", member=member, name=name))
             if not a.yes:
                 continue
             if plan.done:
                 say(t("personal.present", name=name))
                 continue
             bc.apply(plan, s, req, server, lambda p, r=req: board_files(p, r, owner_cfg, s.members_file), HERE, say, minter)
+            _record_brain(plan, req, s, mine.backup)
             made += 1
-            say(t("personal.made", name=name, member=member, home=str(plan.home)))
-        except (bc.CreateError, ValueError) as e:
-            say(t("personal.failed", member=member, why=str(e)))
-            return 1 if a.yes else 2
+            if by_job:
+                say(f"personal-boards: {name}: the board is made ({plan.home}). The job starts its units and writes its front door entry next. Nothing is sent to the member.")
+                say(t("personal.door_line", member=who, name=name))
+            else:
+                say(t("personal.made", name=name, member=member, home=str(plan.home)))
+        except (bc.CreateError, ValueError, OSError, KeyError) as e:
+            say(t("personal.failed", member=who, why=str(e)))
+            if not by_job:
+                return 1 if a.yes else 2
+            failed = True      # one member's board does not hold up the others'
+
     if not a.yes:
         say(t("personal.dry"))
         return 0
     say(t("personal.summary", count=made))
-    return 0
+    return 1 if failed else 0
+
+
+def cmd_personal_boards(a: argparse.Namespace) -> int:
+    """`stackshot personal-boards`: the fixed job (core/personal_job.py). It makes each due personal board as `board-personal --yes` does, then finishes every board it made: units, front door entry,
+    splitter, brain record. No arguments; off unless `[board_create] personal_job = true`."""
+    from stackshot.core import board_create as bc
+    from stackshot.core import personal_boards as pb
+    from stackshot.core import personal_job as job
+    cfg = default_config()
+    if not cfg.exists():
+        say(f"no config at {cfg}: this command runs where the front door's config is")
+        return 2
+    with job.no_addresses():
+        try:
+            owner_cfg = load_config(cfg)
+            s, mine = bc.settings_of(owner_cfg), pb.settings_of(owner_cfg)
+            if not mine.job:
+                say("personal-boards: off ([board_create] personal_job is not true); nothing is made")
+                return 0
+            lacks = job.lacks(owner_cfg, s, mine)
+            if lacks:
+                for line in lacks:
+                    say(f"personal-boards: {line}")
+                say("personal-boards: nothing is made until a board can be made with no hand step")
+                return 2
+            made = cmd_board_personal(argparse.Namespace(yes=True, record=False, brain_url="", job=True))
+            failed = job.finish_all(cfg, s, mine, HERE, say)
+            return made or (1 if failed else 0)
+        except Exception:      # noqa: BLE001  (printed here, inside the context that takes the addresses out)
+            say(f"personal-boards: failed\n{traceback.format_exc()}")
+            return 1
+
+
+def cmd_brains(a: argparse.Namespace) -> int:
+    """`stackshot brains list|seed`: the brain records of the registry (registry/brains.py)."""
+    from stackshot.core import board_create as bc
+    from stackshot.core import brain_records as br
+    from stackshot.core import personal_boards as pb
+    from stackshot.core import personal_job as pj
+    from stackshot.registry import brains
+    cfg = default_config()
+    if not cfg.exists():
+        say(f"no config at {cfg}: this command runs where the front door's config is")
+        return 2
+    owner_cfg = load_config(cfg)
+    s = bc.settings_of(owner_cfg)
+    try:
+        if a.bcmd == "list":
+            with br.open_registry() as conn:
+                records = brains.rows(conn)
+            for r in records:      # an ops job's log may hold this: a member whose name is an address is named without it
+                r["owners"] = [pj.shown(o) for o in r["owners"]]
+            if a.json:
+                say(json.dumps(records, indent=1, sort_keys=True))
+            else:
+                for r in records:
+                    say("  ".join(f"{k}={','.join(v) if isinstance(v, list) else '-' if v is None else v}" for k, v in r.items()))
+            return 0
+        backup: dict[str, str] = {}
+        for pair in a.backup:
+            board, eq, dest = pair.partition("=")
+            if not (eq and board and dest):
+                say(f"brains seed: --backup takes BOARD=DESTINATION, not {pair!r}")
+                return 2
+            backup[board] = dest
+        kinds = pb.kinds_in(s.boards_dir, owner_cfg)
+        unknown = sorted(set(backup) - {name for name, _kind in kinds})
+        if unknown:
+            say(f"brains seed: --backup names no board here: {', '.join(unknown)}")
+            return 2
+        records = []
+        for name, kind in kinds:
+            home = Path(os.path.expanduser(s.boards_dir)) / name / "stackshot.toml"
+            fields = br.of_board(name, home if home.is_file() else cfg, s.backends)
+            if fields is None:
+                say(f"{name}: no brain ([brain_db] in its config, or a front door brain backend)")
+                continue
+            records.append((name, kind, {**fields, "backup_destination": backup.get(name)}))
+        if not a.apply:
+            for name, _kind, fields in records:
+                say(f"{name}: would record " + "  ".join(f"{k}={v}" for k, v in fields.items() if v is not None))
+            say("dry run: nothing was written and the database was not asked. Run again with --apply to write.")
+            return 0
+        # a record already there is left whole, but a destination given here is written on it
+        out = br.write([r for r in records if r[0] not in backup], keep=True) + br.write([r for r in records if r[0] in backup])
+    except br.Unavailable as e:
+        say(f"brains: {e}")
+        return 1
+    for name, got in out:
+        say(f"{name}: {got}")
+    return 1 if any(got not in ("written", "kept") for _n, got in out) else 0
 
 
 def cmd_board_check(a: argparse.Namespace) -> int:
@@ -1595,6 +1731,23 @@ def setup_main(argv: list[str]) -> int:
     bp.add_argument("--yes", action="store_true", help="make what the plans mark new (without it the command only prints them)")
     bp.add_argument("--record", action="store_true", help="only record each board in the registry database, hosted nowhere and on no list; board-create makes it later under the same name")
     bp.set_defaults(fn=cmd_board_personal)
+
+    pj = sub.add_parser("personal-boards", help="the fixed job: make each due personal board and its brain with no hand step (off unless [board_create] personal_job = true)",
+                        description="Takes no argument. Makes each due personal board as `board-personal --yes` does (with the daily cap of [board_create] personal_spend_cap_usd_per_day, the Google sign-in client of "
+                                    "google_env_file and the brain record with personal_backup_destination), then links, enables and starts its units, adds its front door entry to the config and restarts the front "
+                                    "door. A board that did not finish is finished by the next run. Refuses, making nothing, while a setting it needs is missing (docs/front-door.md, Creating a board).")
+    pj.set_defaults(fn=cmd_personal_boards)
+
+    bn = sub.add_parser("brains", help="the brain records of the registry: list them, or write the missing ones",
+                        description="One record for each board's brain in the registry database (migration 0010): hosted or attached, database server, database, login, port, address, daily cap, maintenance, "
+                                    "backup destination and owners. No password or token is in it.")
+    bns = bn.add_subparsers(dest="bcmd", required=True)
+    bl = bns.add_parser("list", help="every record, one line each (--json for a job to read)")
+    bl.add_argument("--json", action="store_true", help="print the records as a JSON list")
+    bs = bns.add_parser("seed", help="write the record of each board that has none, from the board's config; a dry run by default")
+    bs.add_argument("--apply", action="store_true", help="write (without it nothing is written)")
+    bs.add_argument("--backup", action="append", default=[], metavar="BOARD=DESTINATION", help="the backup destination of a board, a short name; repeatable; written on a record already there too")
+    bn.set_defaults(fn=cmd_brains)
 
     br = sub.add_parser("board-rename", help="change the name of a board (the one name: its web address, its label, the `board` argument)",
                         description="Set the name of the board BOARD (its id, as in [[frontdoor.backends]] name) to NAME: 2 to 32 lower-case letters, digits and hyphens, a letter first, "

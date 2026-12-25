@@ -1,0 +1,17 @@
+# stackshot-personal-boards.service — one run of the fixed job `stackshot personal-boards`: each due personal board and its brain is made and finished with no hand step. Started by stackshot-personal-boards.timer.
+# Install: ./install.sh units, with [board_create] personal_job = true in the config (else it is left out, and a pair an earlier run installed is removed)
+[Unit]
+Description=stackshot — make each due personal board and its brain
+# model lane: none — no model is called here; the units it starts carry their own
+X-Model-Lane=none
+X-Model-Note=no model call: makes boards, databases, unit files and front door entries
+X-Project=@AUDIT_PROJECT@
+X-Runs-With=servers
+
+[Service]
+Type=oneshot
+TimeoutStartSec=30min
+WorkingDirectory=@CHECKOUT@
+Environment=STACKSHOT_CONFIG=@CONFIG@
+Environment=PATH=@HOME@/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=@UV@ run --project @CHECKOUT@ --locked --extra server stackshot personal-boards

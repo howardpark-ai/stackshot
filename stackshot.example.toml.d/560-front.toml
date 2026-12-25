@@ -122,6 +122,9 @@ request_item_senders = []                           # the agents whose hand-off 
 # voyage_env_file = "~/.config/stackshot/voyage.env"   # an env file private to the owner (mode 600) with the operator's VOYAGE_API_KEY= line: the value is copied into a new brain's secrets/brain.env. Unset = that line is left empty, to fill by hand
 # personal_port_base = 9100                         # `stackshot board-personal` (docs/front-door.md, "Creating a board"): the port numbers above this are the ones a personal board takes (and the one above it, its brain's). Unset = the command refuses
 # personal_accounts = "signed_in"                   # whose personal board it makes: "signed_in" (a member with a recorded sign-in, or an entry written by hand; the default) or "registered" (every registered address, even before its first sign-in)
+# personal_job = false                              # true: `stackshot personal-boards` makes each due personal board with no hand step, and `install.sh units` installs and starts its timer
+# personal_spend_cap_usd_per_day = 10               # the daily spend cap, in dollars, of a board that job makes
+# personal_backup_destination = ""                  # the backup destination (a short name) in the brain record of a personal board. The job makes nothing without it
 # [board_create.brain_server]                       # the boards' Postgres server; the command makes a login and a database per board there. Unset = the command prints its plan and makes nothing
 # host = "127.0.0.1"                                #   a host name, an address or a folder (a unix socket)
 # port = 5440                                       #   the server's port

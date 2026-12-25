@@ -41,6 +41,7 @@
 #                                   person's own step (systemctl --user enable --now ...). With --restart or --start one whose file changed is restarted only when it already runs. A config without the tables
 #                                   changes nothing of the install; a unit an earlier run installed is never removed, and the installed splitter's own check (ExecStartPre) refuses a start the config no longer allows.
 #   ./install.sh puller             the puller's user unit alone (a box that only fetches; never sudo)
+#                                   stackshot-personal-boards.{service,timer} with [board_create] personal_job = true (the timer enabled and started)
 #   ./install.sh render [name]      print the rendered unit(s), install nothing (no name: the units `units` would install, the splitter's Caddyfile among them);
 #                                   the unit directory goes to stderr
 #   options: --checkout DIR  --config FILE  --restart (restart the units whose file changed; otherwise only say which)
@@ -124,7 +125,7 @@ server_python() {   # python as the services run it (uv run --project --locked -
     "$UV" run --project "$CHECKOUT" --locked --extra server python "$@"
 }
 # the front door's units: which of its tables the config has, and why there is no splitter to render ("" when there is one, "absent" with no [frontdoor_splitter] table)
-read -r DOOR SIGNIN SPLITTER_WHY < <(STACKSHOT_CONFIG="$CONFIG" server_python -c 'import sys; sys.path.insert(0, sys.argv[1]); from stackshot.core import config as c, frontdoor_splitter_config as sp; s = sp.parse()[0]; print(int(c.get("frontdoor") is not None), int(c.get("frontdoor_signin") is not None), "; ".join(sp.blocking(s)) if s.present else "absent")' "$CHECKOUT")
+read -r DOOR SIGNIN PJOB SPLITTER_WHY < <(STACKSHOT_CONFIG="$CONFIG" server_python -c 'import sys; sys.path.insert(0, sys.argv[1]); from stackshot.core import config as c, frontdoor_splitter_config as sp; s = sp.parse()[0]; print(int(c.get("frontdoor") is not None), int(c.get("frontdoor_signin") is not None), int((c.get("board_create") or {}).get("personal_job") is True), "; ".join(sp.blocking(s)) if s.present else "absent")' "$CHECKOUT")
 CADDYFILE="$HOME/.config/stackshot/splitter.Caddyfile"
 . "$HERE/units/scope.sh"      # UNIT_DIR, xdg_repair, user_manager_ok (config.py refused a removed mode above, with its line)
 MEMO=1; [ "${STACKSHOT_READ_ONLY:-}" = 1 ] && MEMO=0      # the memo-box files' daily clean-up (docs/memo-files.md): not where this script runs with STACKSHOT_READ_ONLY=1 (a standby's copy of the data is the server's to change). No question to the user manager here: a standby set up by a drop-in gets the pair too, and the program itself does nothing there
@@ -207,6 +208,8 @@ AUDITU=(stackshot-audit.service stackshot-audit.timer); [ $AUDIT = 1 ] && USERU+
 PUSHU=(stackshot-standby-push.service stackshot-standby-push.timer); [ $PUSH = 1 ] && USERU+=("${PUSHU[@]}")
 MIRRORU=(stackshot-pages-mirror.service stackshot-pages-mirror.timer); [ $MIRROR = 1 ] && USERU+=("${MIRRORU[@]}")
 MEMOU=(stackshot-memo-files-clean.service stackshot-memo-files-clean.timer); [ $MEMO = 1 ] && USERU+=("${MEMOU[@]}")
+[ "${STACKSHOT_READ_ONLY:-}" = 1 ] && PJOB=0      # the personal boards' job (docs/front-door.md, Creating a board): only with [board_create] personal_job = true, never on a standby
+PJOBU=(stackshot-personal-boards.service stackshot-personal-boards.timer); [ "$PJOB" = 1 ] && USERU+=("${PJOBU[@]}")
 FRESHU=(stackshot-unit-freshness.service stackshot-unit-freshness.timer); [ $FRESH = 1 ] && USERU+=("${FRESHU[@]}")
 HEALTHU=(stackshot-health.service stackshot-health.timer); [ $HEALTH = 1 ] && USERU+=("${HEALTHU[@]}")
 STALEU=(stackshot-stale-waits.service stackshot-stale-waits.timer); [ $STALEW = 1 ] && USERU+=("${STALEU[@]}")
@@ -364,6 +367,12 @@ case "$VERB" in
                     echo "  stackshot-memo-files-clean.timer, stackshot-memo-files-clean.service: skipped (STACKSHOT_READ_ONLY=1)"
                 fi
             fi
+            if [ "$PJOB" != 1 ] && { [ -f "$UNIT_DIR/stackshot-personal-boards.timer" ] || [ -f "$UNIT_DIR/stackshot-personal-boards.service" ]; }; then      # switched off: the pair an earlier run installed goes
+                systemctl --user disable --now --quiet stackshot-personal-boards.timer 2>/dev/null || true
+                rm -f "${UNIT_DIR:?}/stackshot-personal-boards.timer" "${UNIT_DIR:?}/stackshot-personal-boards.service"
+                systemctl --user reset-failed stackshot-personal-boards.service 2>/dev/null || true
+                echo "  stackshot-personal-boards.timer, stackshot-personal-boards.service: disabled and removed ([board_create] personal_job is not true)"
+            fi
             if [ $FRESH = 0 ]; then         # STACKSHOT_READ_ONLY=1 in this run: a pair an earlier run installed goes
                 if [ -f "$UNIT_DIR/stackshot-unit-freshness.timer" ] || [ -f "$UNIT_DIR/stackshot-unit-freshness.service" ]; then
                     systemctl --user disable --now --quiet stackshot-unit-freshness.timer 2>/dev/null || true
@@ -432,6 +441,10 @@ case "$VERB" in
             systemctl --user enable --now --quiet stackshot-memo-files-clean.timer 2>/dev/null || true
             case " ${changed[*]:-} " in *" stackshot-memo-files-clean.timer "*) systemctl --user restart stackshot-memo-files-clean.timer 2>/dev/null || true ;; esac
         fi
+        if [ "$VERB" = units ] && [ "$PJOB" = 1 ]; then      # arming the timer: the job looks every ten minutes; the service is never started here
+            systemctl --user enable --now --quiet stackshot-personal-boards.timer 2>/dev/null || true
+            case " ${changed[*]:-} " in *" stackshot-personal-boards.timer "*) systemctl --user restart stackshot-personal-boards.timer 2>/dev/null || true ;; esac
+        fi
         if [ "$VERB" = units ] && [ $FRESH = 1 ]; then     # arming the timer: the first check is 15 minutes after the timer starts (the deploy restarts the servers after this step), then every 10 minutes; the service is never started here
             systemctl --user enable --now --quiet stackshot-unit-freshness.timer 2>/dev/null || true
             case " ${changed[*]:-} " in *" stackshot-unit-freshness.timer "*) systemctl --user restart stackshot-unit-freshness.timer 2>/dev/null || true ;; esac
@@ -465,7 +478,7 @@ case "$VERB" in
             if [ "$RESTART" = 1 ]; then
                 for n in "${changed[@]}"; do
                     case "$n" in
-                        stackshot-reload.service|stackshot-portal-sync.service|stackshot-audit.service|stackshot-audit.timer|stackshot-standby-push.service|stackshot-standby-push.timer|stackshot-pages-mirror.service|stackshot-pages-mirror.timer|stackshot-memo-files-clean.service|stackshot-memo-files-clean.timer|stackshot-unit-freshness.service|stackshot-unit-freshness.timer|stackshot-health.service|stackshot-stale-waits.service|stackshot-stale-waits.timer|stackshot-health.timer) ;;   # the audit's: a restart of its service would cue an audit, the push's would push; the timers are re-armed above
+                        stackshot-reload.service|stackshot-portal-sync.service|stackshot-audit.service|stackshot-audit.timer|stackshot-standby-push.service|stackshot-standby-push.timer|stackshot-pages-mirror.service|stackshot-pages-mirror.timer|stackshot-memo-files-clean.service|stackshot-memo-files-clean.timer|stackshot-personal-boards.service|stackshot-personal-boards.timer|stackshot-unit-freshness.service|stackshot-unit-freshness.timer|stackshot-health.service|stackshot-stale-waits.service|stackshot-stale-waits.timer|stackshot-health.timer) ;;   # the audit's: a restart of its service would cue an audit, the push's would push; the timers are re-armed above
                         stackshot-frontdoor.service|stackshot-signin.service|stackshot-splitter.service|stackshot-splitter.Caddyfile) ;;   # front_restart below: only one that runs already
                         stackshot-minute.service|stackshot-minute-*.service) systemctl --user reset-failed "$n" 2>/dev/null || true; systemctl --user restart "$n" && echo "  restarted $n" ;;   # reset-failed first: past its start limit a plain restart is refused
                         *) systemctl --user restart "$n" && echo "  restarted $n" ;;
