@@ -13,7 +13,10 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, Response
 
 from stackshot.core import behind_door_members as _door_members
+from stackshot.core import boards as _boards
+from stackshot.core import config as _cfg
 from stackshot.core import members as _members
+from stackshot.core import personal_boards as _personal
 from stackshot.core import timing as _timing
 from stackshot.web import i18n as _i18n
 from stackshot.web import ui as _ui
@@ -53,8 +56,15 @@ def _board(request: Request, who: str) -> str:
     return theirs[0] if len(theirs) == 1 else ""
 
 
-def _href(row: dict, board: str) -> str:
-    """Where a row goes, "" for one with no page (it is drawn greyed)."""
+def _own_board(who: str) -> str:
+    """The person's own personal board, by its address name (`personal_boards.held_by`); "" when they have none, or more than one."""
+    held = _personal.held_by(_door_members.everyone(), _personal.kinds_in(str(_boards.boards_dir()), _cfg.CFG)).get(_door_members.member_key_of(who), ())
+    own = [name for board, name in (_door_members.board_ids_of(who) or ()) if board in held]
+    return own[0] if len(own) == 1 else ""
+
+
+def _href(row: dict, board: str, own: str) -> str:
+    """Where a row goes, "" for one with no page (it is drawn greyed). `board` is `_board`'s; with none, a page drawn for one board only opens the person's `own`."""
     if row["kind"] == "screen":
         return _chrome._at(PATH + row["id"])
     if row["id"] not in _VIEWS:
@@ -62,8 +72,9 @@ def _href(row: dict, board: str) -> str:
     path, one_board = _VIEWS[row["id"]]
     if not _links.enabled():
         return _ui.under(path)
-    if board:
-        return path + "?board=" + quote(board, safe="")
+    to = board or (own if one_board else "")
+    if to:
+        return path + "?board=" + quote(to, safe="")
     return _links.ROOT if one_board else path
 
 
@@ -87,8 +98,9 @@ def put(request: Request, resp, lang: str):
         if _chrome.LAYOUT not in page or _HEADER not in page:
             return resp
         board = _board(request, who)
+        own = "" if board else _own_board(who)
         with _i18n.use(lang):
-            button, menu = _menu.draw(lambda row: _href(row, board), _here(request))
+            button, menu = _menu.draw(lambda row: _href(row, board, own), _here(request))
         resp.body = page.replace(_chrome.LAYOUT, menu + _chrome.LAYOUT, 1).replace(_HEADER, _HEADER + button, 1).encode("utf-8")
         resp.headers["content-length"] = str(len(resp.body))
     except Exception as e:  # noqa: BLE001
