@@ -161,8 +161,8 @@ says("sambox", 21, "home-petrel-main")
 refused("a name an open item holds", PETREL, "home-petrel-main")
 KNOT = made("home-knot")
 says("sambox", 22, "home-knot-main")
-registry("home-knot-main")
-refused("a name the registry holds, a retired session's", KNOT, "home-knot-main")
+registry("home-knot-main", "home-knot-main")      # two rows carry it, so it resolves to neither: the registry holds it all the same
+refused("a name the registry holds, two retired sessions'", KNOT, "home-knot-main")
 registry()
 
 DUNLIN = made("home-dunlin")

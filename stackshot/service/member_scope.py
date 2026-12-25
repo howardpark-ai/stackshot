@@ -20,6 +20,7 @@ import json
 import sys
 from typing import Any, Callable
 
+from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.core.store import _item_files
@@ -259,6 +260,23 @@ def lists_held(who: str, name: str) -> bool:
     if (known := _sr.resolve(name)) and any(_sr.resolve(sid) == known for sid in rows):
         return False
     return _takes_held("", name, rows, _token_person(machine))
+
+
+def reports_alone(who: str, name: str) -> bool:
+    """Whether the session name `name`, in any case, is reported by machines of the held caller `who`'s member alone and nothing else holds it: `post project-agent` then lists it,
+    though `foreign` says yes until a roster places it here. A report counts by the token that sent it (`by`, written by `clients.register` and `checkin`), never by the machine
+    letter. Nothing else holds it: no registry row has the name or a reporting id, no other board has it, no open item holds it. What cannot be read answers no."""
+    p = _token_person(who.removeprefix(MACHINE))
+    index = _sr._sessions_index()
+    if p is None or index.unreadable or _sr.unreadable():
+        return False
+    rows, low = _clients.load()["sessions"], name.casefold()
+    ids = {sid for sid, v in (*rows.items(), *index.items()) if str(v.get("name") or "").casefold() == low}
+    if not ids or not all((r := rows.get(sid) or {}).get("member") and (by := str(r.get("by") or "")) and _token_person(by) == p for sid in ids):
+        return False
+    if _sr.spellings(name) or any(_sr.resolve(x) for x in (name, *ids)):
+        return False
+    return not (any(_anothers(name, sid, p) for sid in ids) or _boards.other_board_of(name) or _on_open_item(name, held_names))
 
 
 def _anothers(name: str, sid: str, p: _members.Person | None) -> bool:

@@ -466,6 +466,7 @@ def register(machine: str, rec: dict[str, Any], now: float | None = None) -> dic
         s = _upsert(st, m["letter"], rec, "hook", now, renamed)
         if s is None:
             raise ValueError("uuid = the session's transcript id (a UUID), and not one that is live on another machine")
+        s["by"] = machine      # the token that reported it: a letter is handed on when a box is revoked (member_scope.reports_alone)
         m["seen"] = _iso(now)
         _write(STATE, st); _materialize(st, now)
         out = dict(s)
@@ -508,6 +509,7 @@ def checkin(machine: str, sessions: list[dict[str, Any]], facts: dict[str, Any] 
         for rec in sessions or []:
             s = _upsert(st, m["letter"], rec, "puller", now, renamed)
             if s is not None:
+                s["by"] = machine
                 keep.add(str(rec.get("uuid") or rec.get("sessionId")).lower())
         keep = {u for u in keep if (st["sessions"].get(u) or {}).get("machine") == m["letter"]}
         if not partial:
