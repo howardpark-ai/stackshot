@@ -2,6 +2,8 @@
 
 The pages are the board's own renderers (ui/render.py, ui/brief.py) over a store written here into a temporary folder: a change to a page shows here with no edit of this file.
 The process's environment is replaced before any module that reads settings is imported, so no config, store, secret or brain of the box is read; every request but GET and HEAD is refused.
+A shell (an app that draws board pages inside its own frame) gets what a board gives it: the route list at /fragment-routes.json and, for a request with `X-Sala-Shell: 1`, the page's fragment (ui/fragment.py).
+/answer-tokens answers a fixed made-up token for each invented item, so an inline answer box draws as usable; sending it is refused like any other write.
 
     uv run --extra server stackshot sample-board [--port N]
 
@@ -22,11 +24,12 @@ import time
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 HOST = "127.0.0.1"                 # no option binds anything else
 MEMBER, BUILDER, PROJECT = "Sam", "example-builder", "projects/sample-app"
 SESSION = "00000000-0000-4000-8000-000000000001"
+TOKEN = "sample"      # what an answer box carries: no sign-in key makes it and nothing accepts it
 
 
 def _prepare(root: Path) -> None:
@@ -111,7 +114,7 @@ def _pages(store: Path, paths: dict[str, str]) -> dict:
         return render.Board(str(store))
 
     def answer(gid: str) -> dict:      # the box a signed-in member gets; its form posts here and is refused
-        return {"action": under(ghsync.item_path(gid, "/answer")), "token": "sample", "sent": "", "member": MEMBER}
+        return {"action": under(ghsync.item_path(gid, "/answer")), "token": TOKEN, "sent": "", "member": MEMBER}
 
     draw = {"home": lambda: board().html(), "closed": lambda: board().landed_html(), "projects": lambda: board().projects_html(),
             "project": lambda: board().routing_html(PROJECT)}
@@ -135,9 +138,9 @@ def _files() -> dict:
     return out
 
 
-def _server(port: int, pages: dict, files: dict) -> ThreadingHTTPServer:
-    from stackshot.web.ui import under
-    stamp = under("/render-stamp")
+def _server(port: int, pages: dict, files: dict, items: set[str]) -> ThreadingHTTPServer:
+    from stackshot.web.ui import fragment, under
+    stamp, routes, tokens = under("/render-stamp"), under(fragment.ROUTES_PATH), under("/answer-tokens")
     one_at_a_time = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
@@ -146,14 +149,19 @@ def _server(port: int, pages: dict, files: dict) -> ThreadingHTTPServer:
         def log_message(self, *args) -> None:
             pass
 
-        def _send(self, code: int, media: str, body: bytes) -> None:
+        def _send(self, code: int, media: str, body: bytes, vary: str = "") -> None:
             self.send_response(code)
+            if vary:
+                self.send_header("Vary", vary)
             self.send_header("Content-Type", media)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             if self.command != "HEAD":
                 self.wfile.write(body)
+
+        def _json(self, value: object, vary: str = "") -> None:
+            self._send(200, "application/json", json.dumps(value).encode("utf-8"), vary)
 
         def _live(self) -> None:
             """The pages' live stream, held open and silent: nothing here ever changes, and a refused or closed stream would draw the "connection lost" banner."""
@@ -177,11 +185,19 @@ def _server(port: int, pages: dict, files: dict) -> ThreadingHTTPServer:
             if u.path in pages:
                 try:
                     with one_at_a_time:
-                        body = pages[u.path]().encode("utf-8")
+                        page = pages[u.path]()
+                        if fragment.wanted(self.headers):
+                            page = fragment.to_fragment(page, url=self.path) or page
+                        body = page.encode("utf-8")
                 except Exception:  # noqa: BLE001 — a renderer that raises is what a check has to see
                     traceback.print_exc()
                     return self._send(500, "text/plain; charset=utf-8", b"the page did not draw\n")
-                return self._send(200, "text/html; charset=utf-8", body)
+                return self._send(200, "text/html; charset=utf-8", body, fragment.VARY)
+            if u.path == routes:
+                return self._json({"pages": fragment.listing(), "boxes": fragment.box_listing()}, fragment.VARY)
+            if u.path == tokens:
+                asked = parse_qs(u.query).get("ids", [""])[0].split(",")
+                return self._json({gid: TOKEN for gid in asked if gid in items})
             if u.path in files:
                 body, media = files[u.path]
                 return self._send(200, media, body)
@@ -201,6 +217,7 @@ def _server(port: int, pages: dict, files: dict) -> ThreadingHTTPServer:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Serve the item, brief and list pages of an invented board on 127.0.0.1, read-only and with no sign-in, for a render check. "
+                                            "Also serves the fragments and route list a shell reads, and made-up answer tokens (a sent answer is refused). "
                                             "Reads no board, config or secret of this box. Needs the server extra: uv run --extra server stackshot sample-board",
                                 epilog="Prints one JSON line, {\"url\": ..., \"pages\": {name: path}}, then serves until SIGTERM.")
     p.add_argument("--port", type=int, default=0, help="port on 127.0.0.1 (default: a free one)")
@@ -219,7 +236,8 @@ def main(argv: list[str] | None = None) -> int:
             _prepare(root)
             _fixture(root)
             paths = _paths()
-            with _server(args.port, _pages(root / "data/store", paths), _files()) as server:
+            items = {f"s{p.stem}" for p in (root / "data/store/s").glob("*.json")}
+            with _server(args.port, _pages(root / "data/store", paths), _files(), items) as server:
                 print(json.dumps({"url": f"http://{HOST}:{server.server_address[1]}", "pages": paths}), flush=True)
                 server.serve_forever()
         finally:
