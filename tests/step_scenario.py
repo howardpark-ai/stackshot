@@ -634,6 +634,13 @@ b190 = re.search(r'<div class="iask istep"><b>Your step</b><div class="istepbody
 b190 = b190.group(1) if b190 else ""
 check("13 page: a line of his that is a command alone shows the step's summary first, then the command, as one numbered step",
       b190.count("<li>") == 1 and b190.count('class="cmd"') == 1 and 0 <= b190.find("Sign in to the code host again on box-a") < b190.find("gh auth login") and b190.count("Sign in to the code host") == 1, b190[:600])
+item(191, needs=["team-back"], next="team-back: build it")
+upd(191, step="Sign in to the code host again on box-a", next="Oliver: `gh auth login -h github.com -w`\nOliver: Sign in to the code host again on box-a.\nteam-back: check it")
+p191 = page(191, answer=BOX)
+b191 = re.search(r'<div class="iask istep"><b>Your step</b><div class="istepbody">(.*?)</div></div><form class="ianswer"', p191, re.S)
+b191 = b191.group(1) if b191 else ""
+check("13 page: a later line of his that reads as the summary but for its closing full stop is not said a second time",
+      b191.count("<li>") == 1 and b191.count('class="cmd"') == 1 and b191.count("Sign in to the code host") == 1, b191[:600])
 item(91, desc=DESC, **HOW, step="Run `ssh -t box-a 'ls'` and say done")
 upd(91, priority="p2")
 refused_nw("13 legacy: a step stored with a command and no place keeps the older judgement on a write that leaves the step alone (a command needs a place)", 91,
