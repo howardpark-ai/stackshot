@@ -463,8 +463,8 @@ class Request:
     kind: str = "shared"          # [board] kind written to the new board's config: "shared" (the default) or "personal" (one member: check_kind)
     brain_url: str = ""           # the MCP address of a brain that already runs (check_brain_url): the board is attached to it and no brain is made; "" = make one
     spend_cap: float = 0             # the daily spend cap written in the board's [brain_db]; 0 = the key is left unset
-    no_agent: bool = False           # `--no-agent`: a personal board whose member runs no agent: [board] agents = false, and its brain writes its pages into the board's own folder
     by_job: bool = False             # made by `stackshot personal-boards`: the folder holds PENDING until that job has finished the board (core/personal_job.py)
+    no_agent: bool = False           # `--no-agent`: a personal board whose member runs no agent: [board] agents = false, and its brain writes its pages into the board's own folder
 
     @property
     def brain(self) -> int:

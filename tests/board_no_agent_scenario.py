@@ -204,6 +204,18 @@ def run():
     check("units: install.sh is given the minute unit the check asks for", units == str([("pat", "minute", "stackshot-minute-pat.service")]), units)
     told = "from stackshot.core import config; print(repr(config.audit_builder()))"
     got = (read(home / "stackshot.toml", told), read(team.home / "stackshot.toml", told))
+    wait = ("from stackshot.anchors import anchors; from stackshot.service import wait_gates as g; anchors.signins_serve_board = lambda: True\n"
+            "try: g._anchor_wait_gate({}, {'wait_kind': 'anchor', 'wait_anchor': 'https://github.com/a/b/pull/1', 'project': 'projects/passport'}); print('stored')\n"
+            "except Exception as e: print(e)\n")
+    out = read(home / "stackshot.toml", wait)
+    check("waits: a no-agent board with no anchor-hub takes no anchor wait", "would never end" in out, out)
+    had = MAIN.read_text()
+    MAIN.write_text(_instance._set(had, "anchor_hub", "enabled", "true"), encoding="utf-8")
+    out = read(home / "stackshot.toml", wait)
+    check("waits: with the instance's anchor-hub on, the anchor wait is judged as on any board", "would never end" not in out and "anchors" in out, out)
+    MAIN.write_text(had, encoding="utf-8")
+    out = read(team.home / "stackshot.toml", wait)
+    check("waits: an agent board is judged as before", "would never end" not in out and "anchors" in out, out)
     check("notes: a no-agent board has nobody to queue a runner note for, an agent board is as before", got == ("''", "'my-engineer'"), got)
 
     # the board runs: the front door's entries in the main config, the minute unit `./install.sh units` writes, the server itself
