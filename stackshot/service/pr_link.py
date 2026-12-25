@@ -88,6 +88,9 @@ def _link(row: dict[str, Any], t: dict[str, Any], now: float) -> bool:
     url = f"https://github.com/{row['repo']}/pull/{int(row['n'])}"
     if not project:
         return False
+    if not _anc.signins_serve_board():
+        print(f"pr link: {gid} not anchored: {_anc.NOT_SERVED}", file=sys.stderr, flush=True)
+        return False
     with _anc.LOCK:
         store = _anc.load()
         here = [e for e in _ascope.clean_entries(store.get(project)) if gid in (e.get("linked") or [])]
