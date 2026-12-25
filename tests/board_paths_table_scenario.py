@@ -48,7 +48,7 @@ make_board(BD / "fresh", puller=True)          # the board made after the others
 OTHERS = {"beta", "gamma", "fresh"}
 
 from stackshot.core import boards as _boards, personal_boards
-from stackshot.audit import all_boards, red_minutes
+from stackshot.audit import all_boards, brain_marks, red_minutes
 from stackshot.health import all_boards as health_boards
 from stackshot.audit import stale_waits_boards as stale_boards
 from stackshot.tools import unit_freshness, memo_files_clean
@@ -146,6 +146,7 @@ PROBES = {      # row id -> function returning the names of the other boards the
     "decision-canvas-migrate": p_listing,
     "board-personal": lambda: {n for n, _k in personal_boards.kinds_in(str(BD))},
     "decision-time": p_decision,
+    "brain-mark": lambda: set(brain_marks._kinds()[0]) - {_boards.MAIN},
     "audit-red-minutes": lambda: set(red_minutes.view(0.0)["boards"]) - {_boards.main_name() or _boards.MAIN},
 }
 STATIC = {      # row id -> [(file, text it must hold)]: the call the probe stands for in a function that does much more than list the boards
