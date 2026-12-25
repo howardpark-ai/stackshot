@@ -2520,6 +2520,12 @@ review_gate() {   # $1 = the PR, $2 = its head commit. 0 when it may be released
     [ -z "$OTHER" ] || return 0
     python3 "$ENGINE/tools/review_gate.py" "$1" "$2" "$REPO" 2>&1 9>&-
 }
+gh_head() {   # $1 = the PR: its head commit as GitHub says it now; empty when that cannot be read
+    gh pr view "$1" --repo "$REPO" --json headRefOid 2>/dev/null 4>&- 6>&- 7>&- 8>&- 9>&- | python3 -c 'import json,sys; print(json.load(sys.stdin).get("headRefOid") or "")' 2>/dev/null
+}
+gh_head() {   # $1 = the PR: its head commit as GitHub says it now; empty when that cannot be read
+    gh pr view "$1" --repo "$REPO" --json headRefOid 2>/dev/null 4>&- 6>&- 7>&- 8>&- 9>&- | python3 -c 'import json,sys; print(json.load(sys.stdin).get("headRefOid") or "")' 2>/dev/null
+}
 locale_gap_check() {   # $1 = the PR, $2 = its head commit. 0 when the host's language files (the folder [ui] locale_dir names; they are not in the repository) give every key of the catalog this PR brings, or none is set, or the head has no such check (an older
                        # tree); 1 on a gap (the keys are printed); anything the check could not read or run (the head cannot be fetched, the folder is unreadable, the tool is missing) is a WARNING only, as in deploy.sh's locale_gate. It runs on the head's own
                        # tree (git archive of its stackshot/, the checkout is not touched). A gap there is judged again on the head merged into current main (git merge-tree), so a key main has retired is not required of an older head; a conflict
@@ -2839,13 +2845,19 @@ print(s + (" " + oid if oid else ""))' 2>/dev/null
     [ -z "$premerged" ] || pre_note="; $premerged had been merged by an earlier run of this group and went out with it"
     [ ${#merged_prs[@]} -eq 0 ] || q_fail=pause
     if [ -z "$OTHER" ] && [ ${#addprs[@]} -gt 0 ]; then   # the second review, for each PR on the head GitHub shows now: a refused one is dropped and the rest go on
-        local mhead rg_out kept=()
+        local mhead rg_out i kept=() checked=()
         for m in "${addprs[@]}"; do
-            mhead="$(gh pr view "$m" --repo "$REPO" --json headRefOid 2>/dev/null 4>&- 6>&- 7>&- 8>&- 9>&- | python3 -c 'import json,sys; print(json.load(sys.stdin).get("headRefOid") or "")' 2>/dev/null)"
-            if rg_out="$(review_gate "$m" "$mhead")"; then kept+=("$m"); [ -z "$rg_out" ] || gsay "$rg_out"
+            mhead="$(gh_head "$m")"
+            if [ -z "$mhead" ]; then member_fail "$m" "second review" "the PR's head cannot be read from GitHub"
+            elif rg_out="$(review_gate "$m" "$mhead")"; then kept+=("$m"); checked+=("$mhead"); [ -z "$rg_out" ] || gsay "$rg_out"
             else member_fail "$m" "second review" "$rg_out"; fi
         done
-        addprs=("${kept[@]}")
+        addprs=()
+        for i in "${!kept[@]}"; do   # `mq add` takes no head: each is read again right before it, and one that moved since its check is not handed over
+            m="${kept[$i]}"; mhead="$(gh_head "$m")"
+            if [ "$mhead" = "${checked[$i]}" ]; then addprs+=("$m")
+            else member_fail "$m" "second review" "the PR's head is not the one that was checked (${checked[$i]:0:7}, now ${mhead:0:7}): queue the PR again"; fi
+        done
     fi
     if [ ${#addprs[@]} -gt 0 ]; then
         for m in "${addprs[@]}"; do mqh_set "$m"; done   # before the add: from here the old path refuses these PRs

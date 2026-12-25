@@ -1290,4 +1290,9 @@ glog = (s["dir"] / "releases/pr-25.log").read_text() if (s["dir"] / "releases/pr
 check("second review: a refused PR of a group is never handed to the merge queue, and its log says why; the other goes on", [c for c in s["mq"] if c.startswith("mq add")] == ["mq add 23 --repo example-owner/stackshot"]
       and "FAILED at second review: PR #25 is not released" in glog and s["deploys"] == [M1] and "25" not in s["queue"], (s["rc"], s["mq"], glog, s["deploys"], s["queue"], s["log"][-600:]))
 
+s = grp("gate-group-moved", tip=M1, gheads="25=" + "1" * 40 + "|" + "2" * 40, mq_prs=f"23=merged@{M1[:7]}")
+glog = (s["dir"] / "releases/pr-25.log").read_text() if (s["dir"] / "releases/pr-25.log").exists() else ""
+check("second review: a group PR whose head moved after its check is not handed to the merge queue; the other goes on", [c for c in s["mq"] if c.startswith("mq add")] == ["mq add 23 --repo example-owner/stackshot"]
+      and "is not the one that was checked (1111111, now 2222222)" in glog and s["deploys"] == [M1] and "25" not in s["queue"], (s["rc"], s["mq"], glog, s["deploys"], s["queue"], s["log"][-600:]))
+
 finish()

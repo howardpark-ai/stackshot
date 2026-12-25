@@ -123,6 +123,20 @@ check("a head that only merged main in cleanly keeps the verdict", rc == 0, (rc,
 extra = commit(work, "stackshot/registry/store.py", (work / "stackshot/registry/store.py").read_text() + "e = 5\n", "one more"); push(2, extra)
 rc, said = gate(2, extra, [(BOT, verdict_before)])
 check("a commit of its own after the verdict needs a new one", rc == 1 and "another diff" in said, (rc, said))
+rc, said = gate(2, extra, [(BOT, passing(head, pid="0" * 40).replace(head, "1" * 40))])
+check("a verdict whose head is not in the checkout reads as another diff", rc == 1 and "another diff" in said, (rc, said))
+
+# several gates at once after main advanced: their fetches race on the remote-tracking ref
+refused = []
+for n in range(6):
+    git("checkout", "-q", "main", cwd=work); commit(work, "docs/page.md", f"round {n}\n", f"round {n}"); git("push", "-q", "origin", "main", cwd=work)
+    runs = [subprocess.Popen([sys.executable, GATE, "1", plain, "example-owner/app"], cwd=co, env=ENV, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for _ in range(4)]
+    for p in runs:
+        out = p.communicate(timeout=120)[0]
+        if p.returncode != 0:
+            refused.append(out.strip())
+check("gates run at the same time after main moved all pass", not refused, refused)
+
 rc, said = gate(99, head)
 check("a PR whose head cannot be fetched is refused", rc == 1, (rc, said))
 
@@ -134,7 +148,9 @@ tracked = subprocess.run(["git", "ls-files", "-z"], cwd=STACK, capture_output=Tr
 if len(tracked) > 1:
     stale = [e for e in entries if not any(review_gate.listed(f, [e]) for f in tracked)]
     check("every entry of the list names a tracked file", not stale, stale)
-for f in ("tools/review_gate.py", ".github/second-review-paths", "release.sh", "stackshot/core/board_create.py", "stackshot/registry/store.py", "stackshot/frontdoor/provider.py", "stackshot/web/auth/oauth.py"):
+for f in ("tools/review_gate.py", ".github/second-review-paths", "release.sh", "stackshot/core/board_create.py", "stackshot/registry/store.py", "stackshot/frontdoor/provider.py", "stackshot/web/auth/oauth.py", "stackshot/web/app.py", "stackshot/web/middleware.py", "stackshot/web/door_guard.py",
+          "stackshot/web/all_boards.py", "stackshot/web/search_json.py", "stackshot/web/routes/door_home.py", "stackshot/web/tools/invite.py", ".github/workflows/tests.yml",
+          "tests/review_gate_scenario.py"):
     check(f"the list covers {f}", review_gate.listed(f, entries), entries)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")

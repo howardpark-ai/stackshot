@@ -937,6 +937,21 @@ def part_personal():
     check("personal: --brain-url naming a brain the door already serves is refused", isinstance(e, bc.CreateError) and "team-brain" in str(e), e)
     check("personal: a shared board may still be attached to that brain", raised(bc.make_plan, served, bc.Request("carol", ("carol@example.com",), 8081, "", 0, "shared", URL), Fake(), lambda: "d" * 32, MINT) is None)
 
+    # one address in other spellings is the same brain, and a personal brain serves no other board
+    def served_as(url, **mark):
+        return bc.Settings(str(BOARDS), str(MEMBERS), SERVER, gbrain_program="/opt/fake/gbrain",
+                           backends=fc.parse({"frontdoor": {"backends": [{"name": "other-brain", "kind": "brain", "url": url, "token_file": str(T / "team.token"), **mark}]}})[0].backends)
+
+    def asked(st_, kind, url):
+        return raised(bc.make_plan, st_, bc.Request("carol", ("carol@example.com",), 8081, "", 0, kind, url), Fake(), lambda: "d" * 32, MINT)
+
+    for theirs, ours in (("http://localhost:3002/mcp", URL), ("http://Brain.Example.org/mcp", "http://brain.example.org:80/mcp"), ("https://brain.example.org:443/mcp", "https://BRAIN.example.org/mcp/")):
+        e = asked(served_as(theirs), "personal", ours)
+        check(f"personal: {ours} is the brain served at {theirs}", isinstance(e, bc.CreateError) and "other-brain" in str(e), e)
+        e = asked(served_as(theirs, personal=True), "shared", ours)
+        check(f"personal: a shared board is refused the personal brain at {theirs}", isinstance(e, bc.CreateError) and "one person's own brain" in str(e), e)
+    check("personal: another port is another brain", asked(served_as("http://127.0.0.1:3003/mcp", personal=True), "personal", URL) is None)
+
     # the front door over the printed entries: the addresses and token files are the stand-ins', everything else is as printed
     brains = {f"{n}-brain": fb.Brain(n) for n in plans}
     doors = []

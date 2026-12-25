@@ -170,6 +170,10 @@ if a[:2] == ["pr", "view"]:
                           "isCrossRepository": env("RT_CROSS") == "1", "headRefOid": (env("RT_PRHEADS") or env("RT_HEAD", "abc1234def5678abc1234def5678abc1234def56")).split(",")[min(mn, len((env("RT_PRHEADS") or "x").split(","))) - 1]})); sys.exit(0)
     if fields in ("state,mergeCommit", "state,mergeCommit,headRefOid"):   # a group release's state read with no RT_PRSTATE: every PR is open (closed between a close and a reopen call: pr_closed)
         print(json.dumps({"state": "CLOSED" if os.path.exists(f"{d}/pr_closed") else "OPEN", "mergeCommit": None, "headRefOid": "abc1234def5678abc1234def5678abc1234def56"})); sys.exit(0)
+    if fields == "headRefOid":   # a group release's head reads: RT_GHEADS = "<pr>=<oid>[|<oid>...],..." one per read of that PR, the last repeated
+        seq = dict(kv.split("=", 1) for kv in env("RT_GHEADS").split(",") if kv).get(a[2], "abc1234def5678abc1234def5678abc1234def56").split("|")
+        hn = int(open(f"{d}/head_reads_{a[2]}").read()) + 1 if os.path.exists(f"{d}/head_reads_{a[2]}") else 1
+        open(f"{d}/head_reads_{a[2]}", "w").write(str(hn)); print(json.dumps({"headRefOid": seq[min(hn, len(seq)) - 1]})); sys.exit(0)
     if fields == "isDraft": print(json.dumps({"isDraft": env("RT_DRAFT") == "1"})); sys.exit(0)
     sys.exit(3)
 if a[:2] == ["pr", "list"]:   # the open PRs based on the merged head branch (retarget_and_delete_branch): RT_STACKED, comma-separated numbers, none by default; RT_LIST=fail: the call errors

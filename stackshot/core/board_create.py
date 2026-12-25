@@ -538,19 +538,36 @@ def _members_state(path: str, members: tuple[str, ...], name: str) -> tuple[tupl
     return tuple(fresh), tuple(joins.items()), admin, "", tuple(said)
 
 
-def _check_private(s: Settings, name: str, member: str, brain_url: str, members_problem: str) -> None:
-    """CreateError when the personal board `name` of `member` would not be one person's: another member already has it or its brain in the members file, or the brain `brain_url`
-    attaches it to is already served by the front door as another backend (the members of that one would read what this one's person writes). A members file that cannot be read
-    is the plan's `members` line, which stops the run."""
+def _brain_address(url: str) -> tuple[str, str, int, str]:
+    """What two spellings of one brain's address share: the host's case, a loopback name (localhost, 127.0.0.1, ::1), a default port left out and a trailing slash make no difference."""
+    from urllib.parse import urlsplit
+    from stackshot.core import frontdoor_config as fc
+    u = urlsplit(url)
+    host = (u.hostname or "").lower()
+    return u.scheme.lower(), "127.0.0.1" if host in fc._LOOPBACK else host, u.port or (443 if u.scheme.lower() == "https" else 80), u.path.rstrip("/")
+
+
+def _check_brain_shared(s: Settings, name: str, kind: str, brain_url: str) -> None:
+    """CreateError when `--brain-url` would give one brain to a person's own board and another: a personal board takes no brain the front door already serves, and no board takes a personal one."""
+    if not brain_url:
+        return
+    personal = kind == "personal"
+    mine, wanted = brain_backend_name(name), _brain_address(brain_url)
+    served = sorted(b.name for b in s.backends if b.kind == "brain" and (b.personal or personal) and not (personal and b.name == mine) and _brain_address(b.url) == wanted)
+    if served:
+        why = "a personal board takes a brain of its own" if personal else "that is one person's own brain, which serves no other board"
+        raise CreateError(f"--brain-url {brain_url} is the brain the front door already serves as {', '.join(served)}: {why}")
+
+
+def _check_private(s: Settings, name: str, member: str, members_problem: str) -> None:
+    """CreateError when the personal board `name` of `member` would not be one person's: another member already has it or its brain in the members file. A members file that cannot be
+    read is the plan's `members` line, which stops the run."""
     from stackshot.core import frontdoor_files as files
     mine = brain_backend_name(name)
     if not members_problem:
         others = sorted(m for m, r in files.read_member_records(s.members_file).items() if m != member and (name in r.boards or mine in r.boards))
         if others:
             raise CreateError(f"a personal board has exactly one member, and {s.members_file} already lists {name!r} or {mine!r} for: {', '.join(others)}")
-    shared = sorted(b.name for b in s.backends if brain_url and b.kind == "brain" and b.name != mine and b.url.rstrip("/") == brain_url)
-    if shared:
-        raise CreateError(f"--brain-url {brain_url} is the brain the front door already serves as {', '.join(shared)}: a personal board takes a brain of its own")
 
 
 def choose_address(s: Settings, req: Request) -> str:
@@ -714,7 +731,8 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
 
     new_members, joins, admin, problem, said = _members_state(s.members_file, req.members, name)
     if req.kind == "personal":
-        _check_private(s, name, admin, brain_url, problem)
+        _check_private(s, name, admin, problem)
+    _check_brain_shared(s, name, req.kind, brain_url)
     where = f"{s.members_file or '(none)'}  (+ its .lock file), each on {name!r} and {brain_backend_name(name)!r}: " + "; ".join(said or req.members)
     lines.append(Line("members", where + (f"  [{problem}]" if problem else ""), UNKNOWN if problem else (NEW if new_members or joins else PRESENT)))
     web_address = choose_address(s, req)

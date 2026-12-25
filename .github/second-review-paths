@@ -1,4 +1,4 @@
-# Code that decides who reads a member's data: brain access, database sign-in, the member registry and the server account.
+# Code that decides who reads a member's data: brain access, database sign-in, the member registry, the web access checks and the server account, with the workflows and the tests that prove the guards.
 # A pull request that changes one of these is not released (tools/review_gate.py, run by release.sh) until a verifier's PASS for its diff is recorded on it.
 # This is the one list. One entry a line: a file, a folder ending in "/", or a glob ("*" also matches "/"). The list in origin/main is the one that counts.
 
@@ -12,6 +12,15 @@ stackshot/core/personal_boards.py
 stackshot/projects/brains.py
 stackshot/projects/move_pages.py
 tools/frontdoor_*.py
+
+# web access: who gets an answer, a board, a search result or an invite
+stackshot/web/app.py
+stackshot/web/middleware.py
+stackshot/web/door_guard.py
+stackshot/web/all_boards.py
+stackshot/web/search_json.py
+stackshot/web/routes/door_home.py
+stackshot/web/tools/invite.py
 
 # database sign-in and the member registry
 stackshot/registry/
@@ -43,6 +52,21 @@ portal-sync.sh
 release.sh
 release.toml
 tools/release_config.py
+
+# CI, and the tests that prove the guards
+.github/workflows/
+tests/review_gate_scenario.py
+tests/board_create_scenario.py
+tests/personal_boards_scenario.py
+tests/members_only_scenario.py
+tests/frontdoor_*.py
+tests/_frontdoor_brains.py
+tests/all_boards*.py
+tests/search_json_scenario.py
+tests/invites*_scenario.py
+tests/release_scenario.py
+tests/release_queue_scenario.py
+tests/_release_harness.py
 
 # the gate itself
 tools/review_gate.py

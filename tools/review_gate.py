@@ -22,6 +22,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 LIST = ".github/second-review-paths"
 BOT = ("Bot", 352082364)                                  # an author by account type and numeric id: a login string can be taken by another account
@@ -61,6 +62,26 @@ def git(*args: str, stdin: bytes | None = None) -> bytes:
 
 def diff(head: str, *extra: str) -> bytes:
     return git("diff", "--no-ext-diff", "--no-textconv", "--no-color", "--full-index", *extra, f"refs/remotes/origin/main...{head}", "--")
+
+
+def have(commit: str) -> bool:
+    try:
+        git("cat-file", "-e", commit + "^{commit}")
+    except Refused:
+        return False
+    return True
+
+
+def fetch(pr: int) -> None:
+    """main and the pull request's head, three tries as release.sh `fetch_retry`: another run's fetch in this checkout can race the ref update ("incorrect old value provided")."""
+    for left in (2, 1, 0):
+        try:
+            git("fetch", "--quiet", "--no-tags", "origin", "+refs/heads/main:refs/remotes/origin/main", f"refs/pull/{pr}/head")
+            return
+        except Refused:
+            if not left:
+                raise
+            time.sleep(2)
 
 
 def patch_id(head: str) -> str:
@@ -130,7 +151,7 @@ def newest_verdict(pr: int, repo: str) -> tuple[str, str]:
 
 def judge(pr: int, head: str, repo: str) -> str:
     """The line that says why the pull request may be released; Refused when it may not."""
-    git("fetch", "--quiet", "--no-tags", "origin", "+refs/heads/main:refs/remotes/origin/main", f"refs/pull/{pr}/head")
+    fetch(pr)
     git("cat-file", "-e", head + "^{commit}")
     touched = sensitive(head)
     if not touched:
@@ -139,7 +160,7 @@ def judge(pr: int, head: str, repo: str) -> str:
     try:
         passed, at = newest_verdict(pr, repo)
         now = patch_id(head)
-        if now != passed and not (patch_id(at) == passed and only_clean_merges_of_main(at, head)):
+        if now != passed and not (have(at) and patch_id(at) == passed and only_clean_merges_of_main(at, head)):
             raise Refused(f"the newest PASS is for another diff (patch-id {passed[:12]}, this head's is {now[:12]})")
     except Refused as e:
         raise Refused(f"{what} and {e}: a verifier other than the builder records `verify: PASS patch-id=<40 hex> head=<40 hex>` for this head") from None
