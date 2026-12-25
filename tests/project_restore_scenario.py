@@ -590,6 +590,28 @@ put(live["projects"], {**live["ids"], P: "projects/new"}, live.get("marks"), pen
 u = pv.restore(rev=R3, apply=True, run_dir=T / "runs", now="2026-11-09T06:03:00Z")["undo"]
 there("new-eng")
 undo_refused("undo that puts a pending row back", "new-eng is already listed", u)
+# an archived project's pending rows are listed nowhere (boards.agent_boards), until the project is active again
+from stackshot.projects import project_verbs as verbs
+gone = ent("new", "projects/new", status="archived")
+put({**live["projects"], P: gone}, {**live["ids"], P: "projects/new"}, live.get("marks"), pending=waiting, commit="r10 archived with a pending agent", date="2026-11-09T05:40:00+09:00")
+R10 = git("rev-parse", "HEAD")
+ARCHIVED = recb()
+REC.write_bytes(LIVE); git("add", "-A"); git("commit", "-q", "-m", "r11 live again", date="2026-11-09T05:41:00+09:00")
+there("new-eng")
+def tried(fn):
+    try: return fn()
+    except Exception as e: return str(e)
+check("a pending row of an archived project is listed nowhere: a restore that brings it back is not refused", isinstance(got := tried(lambda: pv.restore(rev=R10)), dict) and got["changed"], got)
+REC.write_bytes(ARCHIVED)
+put({**live["projects"], P: ent("new", "projects/new")}, {**live["ids"], P: "projects/new"}, live.get("marks"), pending=waiting, commit="r12 the same project active", date="2026-11-09T05:42:00+09:00")
+R12 = git("rev-parse", "HEAD")
+REC.write_bytes(LIVE); git("add", "-A"); git("commit", "-q", "-m", "r13 live again", date="2026-11-09T05:43:00+09:00")
+REC.write_bytes(ARCHIVED)
+refused("a restore that un-archives a project with a pending row another board lists is refused (409)", 409, "new-eng is already listed", lambda: pv.restore(P, rev=R12))
+refused("reopen is refused over the pending row too, and names the way out here (409)", 409, "leftover pending entry here", lambda: verbs.reopen(P, dry=True))
+check("agent-retire on the archived project still drops that pending row", (got := tried(lambda: verbs.agent_retire(P, "new-eng", dry=True)["result"])) == "dropped", got)
+there()
+check("reopen with the pending row listed on no other board passes", isinstance(got := tried(lambda: verbs.reopen(P, dry=True)), dict) and got["changed"], got)
 REC.write_bytes(LIVE)
 shutil.rmtree(other)
 
