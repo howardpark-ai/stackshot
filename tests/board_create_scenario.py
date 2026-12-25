@@ -12,6 +12,8 @@ Covers:
   * refusals: another port for an existing board, a held login without its password file, a server not set or not reached (nothing is made), a members file that is
     not there;
   * a failing database step and a failing file step leave nothing behind (no folder, no login, no members), and a second run then succeeds;
+  * a personal board: its brain entry is marked `personal = true` with one member, a front door built from the printed entries refuses another member's read, and a brain
+    that is not the one person's (listed for another member, or already served by the door) is refused;
   * the command through the CLI: the dry run writes nothing, `--yes` makes the board, the exit codes, and that no program that sends mail is touched;
   * PsqlServer against a real throwaway server when one can be started: state, create twice, the comment, connection rights, drop, and that an error never holds the password.
 
@@ -898,6 +900,107 @@ def part_existing_brain():
     check("existing cli: the help names --brain-url", "--brain-url" in help_text.getvalue() and "already runs" in help_text.getvalue(), help_text.getvalue()[:400])
 
 
+def part_personal():
+    """A personal board as board-create makes it: its printed brain entry says `personal = true`, the members file lists exactly one member for that brain, and a front door built from
+    those printed entries and that members file refuses every other member's read."""
+    import asyncio
+    import _frontdoor_brains as fb
+    from stackshot.core import frontdoor_config as fc
+    from stackshot.frontdoor import app as fdapp, config as fdconfig, provider as fdprov
+    shutil.rmtree(BOARDS, ignore_errors=True); reset_members()
+    st = settings()
+    plans = {}
+    for name, port, ident in (("alice", 8051, "a"), ("bob", 8061, "b")):
+        req = bc.Request(name, (f"{name}@example.com",), port, "", 0, "personal")
+        fake = Fake()
+        plans[name] = bc.make_plan(st, req, fake, lambda i=ident: i * 32, MINT)
+        bc.apply(plans[name], st, req, fake, lambda p, r=req: render(p, r), pathlib.Path(STACK), lambda m: None, MINT)
+    entries = [e for p in plans.values() for e in tomllib.loads(p.edge)["frontdoor"]["backends"]]
+    check("personal: each printed brain entry says personal = true, and no board entry does", [e.get("personal") for e in entries] == [None, True, None, True], entries)
+    shared = bc.make_plan(st, bc.Request("lab", ("alice@example.com",), 8071), Fake(), lambda: "c" * 32, MINT)
+    check("personal: a shared board's brain entry has no mark", all("personal" not in e for e in tomllib.loads(shared.edge)["frontdoor"]["backends"]), shared.edge)
+    members = json.loads(MEMBERS.read_text())
+    holders = {f"{n}-brain": [m for m, r in members.items() if f"{n}-brain" in r["boards"]] for n in plans}
+    check("personal: the members file lists exactly one member for each personal brain", all(len(v) == 1 for v in holders.values()) and holders["alice-brain"] != holders["bob-brain"], holders)
+
+    # another member already listed for the board or its brain: nothing is planned
+    kept = MEMBERS.read_bytes()
+    doc = json.loads(kept); doc["zed"]["boards"].append("carol-brain"); MEMBERS.write_text(json.dumps(doc))
+    e = raised(bc.make_plan, st, bc.Request("carol", ("carol@example.com",), 8081, "", 0, "personal"), Fake(), lambda: "d" * 32, MINT)
+    check("personal: a brain another member is listed for is refused", isinstance(e, bc.CreateError) and "exactly one member" in str(e) and "zed" in str(e), e)
+    MEMBERS.write_bytes(kept)
+    # a brain the door already serves to others: attaching a personal board to it is refused, a shared board may
+    URL = "http://127.0.0.1:3002/mcp"
+    served = bc.Settings(str(BOARDS), str(MEMBERS), SERVER, gbrain_program="/opt/fake/gbrain",
+                         backends=fc.parse({"frontdoor": {"backends": [{"name": "team-brain", "kind": "brain", "url": URL + "/", "token_file": str(T / "team.token")}]}})[0].backends)
+    e = raised(bc.make_plan, served, bc.Request("carol", ("carol@example.com",), 8081, "", 0, "personal", URL), Fake(), lambda: "d" * 32, MINT)
+    check("personal: --brain-url naming a brain the door already serves is refused", isinstance(e, bc.CreateError) and "team-brain" in str(e), e)
+    check("personal: a shared board may still be attached to that brain", raised(bc.make_plan, served, bc.Request("carol", ("carol@example.com",), 8081, "", 0, "shared", URL), Fake(), lambda: "d" * 32, MINT) is None)
+
+    # one address in other spellings is the same brain, and a personal brain serves no other board
+    def served_as(url, **mark):
+        return bc.Settings(str(BOARDS), str(MEMBERS), SERVER, gbrain_program="/opt/fake/gbrain",
+                           backends=fc.parse({"frontdoor": {"backends": [{"name": "other-brain", "kind": "brain", "url": url, "token_file": str(T / "team.token"), **mark}]}})[0].backends)
+
+    def asked(st_, kind, url):
+        return raised(bc.make_plan, st_, bc.Request("carol", ("carol@example.com",), 8081, "", 0, kind, url), Fake(), lambda: "d" * 32, MINT)
+
+    for theirs, ours in (("http://localhost:3002/mcp", URL), ("http://Brain.Example.org/mcp", "http://brain.example.org:80/mcp"), ("https://brain.example.org:443/mcp", "https://BRAIN.example.org/mcp/")):
+        e = asked(served_as(theirs), "personal", ours)
+        check(f"personal: {ours} is the brain served at {theirs}", isinstance(e, bc.CreateError) and "other-brain" in str(e), e)
+        e = asked(served_as(theirs, personal=True), "shared", ours)
+        check(f"personal: a shared board is refused the personal brain at {theirs}", isinstance(e, bc.CreateError) and "one person's own brain" in str(e), e)
+    check("personal: another port is another brain", asked(served_as("http://127.0.0.1:3003/mcp", personal=True), "personal", URL) is None)
+
+    # the front door over the printed entries: the addresses and token files are the stand-ins', everything else is as printed
+    brains = {f"{n}-brain": fb.Brain(n) for n in plans}
+    doors = []
+    try:
+        for b in brains.values():
+            b.start(); b.pages["notes/secret"] = f"MARK-{b.name}"
+        served_entries = []
+        for i, entry in enumerate(entries):
+            entry = dict(entry)
+            if entry["kind"] == "brain":
+                b = brains[entry["name"]]
+                token = T / f"door-{i}.token"; token.write_text(b.token + "\n"); token.chmod(0o600)
+                entry.update(url=b.url, health_url=b.server.url + "/healthz", token_file=str(token))
+            else:
+                entry.update(url="http://127.0.0.1:1/mcp", health_url="http://127.0.0.1:1/healthz")
+            served_entries.append(entry)
+        secret = T / "door-identity.key"; secret.write_text("identity-secret-0123456789\n"); secret.chmod(0o600)
+        settled, _notes = fc.parse({"frontdoor": {"listen_port": 8999, "identity_header": fb.IDENT_HEADER, "identity_secret_file": str(secret), "members_file": str(MEMBERS),
+                                                  "health_cache_seconds": 0, "backends": served_entries}})
+        check("personal: the door reads the printed entries as two personal brains with no fault", sorted(b.name for b in settled.brains() if b.personal) == ["alice-brain", "bob-brain"]
+              and fdconfig.personal_faults(settled) == [], fdconfig.personal_faults(settled))
+        front, door = fdapp.build(settled)
+        srv = fb.Server(fdapp.asgi_app(front, door)).start(); doors.append(srv)
+        fdprov.MISS_RECHECK_SECONDS = 0
+
+        async def read(who, board):
+            async with fb.Client(fb.StreamableHttpTransport(srv.url + "/mcp", headers={fb.IDENT_HEADER: f"{who}@example.com", "authorization": "Bearer CALLER"}), mode="legacy") as c:
+                try:
+                    return True, await fb.call(c, "get_page", {"slug": "notes/secret", "board": board})
+                except Exception as err:      # noqa: BLE001
+                    return False, str(err)
+
+        for who, other in (("alice", "bob"), ("bob", "alice")):
+            ok, text = asyncio.run(read(who, who))
+            check(f"personal: {who} reads their own brain through the door", ok and f"MARK-{who}" in text, text)
+            before = len(brains[f"{other}-brain"].calls)
+            ok, text = asyncio.run(read(who, other))
+            check(f"personal: {who}'s read of {other}'s brain is refused and never reaches it", not ok and f"MARK-{other}" not in text and len(brains[f"{other}-brain"].calls) == before, text)
+        ok, text = asyncio.run(read("zed", "alice"))
+        check("personal: a member with no personal board reads nobody's", not ok and "MARK-" not in text, text)
+        doc = json.loads(MEMBERS.read_text()); doc[holders["bob-brain"][0]]["boards"].append("alice-brain"); MEMBERS.write_text(json.dumps(doc))
+        before = len(brains["alice-brain"].calls)
+        ok, text = asyncio.run(read("bob", "alice"))
+        check("personal: a second member written into the file later is served nothing, for the mark", not ok and "MARK-alice" not in text and len(brains["alice-brain"].calls) == before, text)
+    finally:
+        for x in doors: x.stop()
+        for b in brains.values(): b.stop()
+
+
 def part_minter():
     prog = T / "fake-gbrain"
     prog.write_text(FAKE_GBRAIN); prog.chmod(0o755)
@@ -1157,7 +1260,7 @@ def part_psql():
 
 
 try:
-    for part in (part_name, part_plan, part_run, part_runnable, part_repeat, part_existing_member, part_voyage, part_refusals, part_failures, part_cli, part_existing_brain, part_minter, part_socket, part_handover_text, part_psql):
+    for part in (part_name, part_plan, part_run, part_runnable, part_repeat, part_existing_member, part_voyage, part_refusals, part_failures, part_cli, part_existing_brain, part_personal, part_minter, part_socket, part_handover_text, part_psql):
         try:
             part()
         except Exception:      # noqa: BLE001

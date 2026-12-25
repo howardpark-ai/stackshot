@@ -4,11 +4,12 @@ loopback with one made-up board, in a temporary folder; the sign-in starts at th
 
   - an invitee whose invitation was sent eight days ago and never used reads one line that says to ask the board's admin for a new one, and gets no session;
   - once an admin sends it again, the same sign-in opens the board;
-  - a person who joined long ago signs in as before.
+  - a person who joined long ago signs in as before;
+  - the setup page an invitation's link names, `GET /join`, is read signed out: the line about who can see a person's data is shown, the page does not scroll sideways, and a screenshot of it is saved.
 
     tests/run-suite invite_expiry_check     -> exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)"""
-import datetime, json, logging, os, pathlib, re, socket, sys, threading, time
+import datetime, json, logging, os, pathlib, re, socket, sys, threading, time, types
 from urllib.parse import parse_qs, urlsplit
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
@@ -67,8 +68,12 @@ logging.disable(logging.WARNING)
 
 import uvicorn
 from fastmcp.server.auth import AccessToken
-from stackshot.web import server
 from stackshot.core import invites
+from stackshot.web import i18n
+from stackshot.web.routes import join as _join
+# the board here is on plain http, where [invites] stays off; the setup page's module alone is told it is on, so the server has the real /join route
+_join._invites = types.SimpleNamespace(PAGE_PATH=invites.PAGE_PATH, settings=lambda: invites.Settings(on=True, mcp_url="https://board.example.invalid/mcp"))
+from stackshot.web import server
 from stackshot.web import publish as _web_publish
 from stackshot.web.auth import signin as _signin
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
@@ -151,6 +156,16 @@ try:
             ctx = br.new_context(**options); page = ctx.new_page()
             r = sign_in(ctx, page, NEW, "111")
             check(f"{width} px: a person who joined long ago signs in as before", r.status == 200 and urlsplit(page.url).path == "/" and signed_in(ctx), (r.status, page.url))
+            ctx.close()
+
+            ctx = br.new_context(**options); page = ctx.new_page()
+            r = page.goto(BASE + invites.PAGE_PATH)
+            line = page.get_by_text(i18n.t("join.operator"), exact=True)
+            check(f"{width} px: the setup page, read signed out, says who can see a person's data", r.status == 200 and line.is_visible(), (r.status, page.url, page.locator("body").inner_text()[:300]))
+            wide = page.evaluate("document.documentElement.scrollWidth")
+            check(f"{width} px: ... and does not scroll sideways", wide <= width, wide)
+            if SHOTS:
+                page.screenshot(path=os.path.join(SHOTS, f"join-{width}.png"), full_page=True)
             ctx.close()
         br.close()
 finally:
