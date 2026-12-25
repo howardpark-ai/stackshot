@@ -1422,5 +1422,84 @@ check("member's machine: and closes it", status == 200 and bool(out.get("closed"
 status, out = code("patbox", "job-ok", unit="fixture.service", host="plainbox", time=RECOVERED)
 check("an admin's token closes another host's job alert, as before", status == 200 and bool(out.get("closed")), (status, out))
 
+# ---------------------------------------------------------------- what a member's machine reports ends only the waits of its own sessions
+AHEAD = (datetime.date.today() + datetime.timedelta(days=5)).isoformat()
+
+
+def waits_on(i, mover, event):
+    item(i, mover=mover, next=f"{mover}: do the thing", needs=[], wait_kind="event", wait_event=event, ask_by=AHEAD)
+
+
+def waits_on_list(i, mover):
+    item(i, mover=mover, next=f"{mover}: do the thing", needs=[], wait_kind="list", wait_mode="any", until=AHEAD, waits=[{"kind": "event", "event": "job_ok fixture-x"}, {"kind": "event", "event": "recycle"}])
+
+
+def waiting(i):
+    return bool(meta(i).get("wait_kind"))
+
+
+def states(*ids):
+    return {i: waiting(i) for i in ids}
+
+
+for i, mover, phrase in ((1601, BUILDER, "job_ok fixture-x"), (1602, "sam-laptop", "job_ok fixture-x"), (1603, BUILDER, "recycle"), (1604, "sam-laptop", "recycle"),
+                         (1605, BUILDER, "fleet_op any"), (1606, BUILDER, "recycle sambox"), (1607, "sam-laptop", "fleet_op lane")):
+    waits_on(i, mover, phrase)
+waits_on_list(1608, BUILDER)
+waits_on_list(1609, "sam-laptop")
+status, out = code("sambox", "job-ok", unit="fixture-x", host="sambox", time=RECOVERED)
+check("member's machine: its job-ok ends no other session's wait", status == 200 and waiting(1601) and waiting(1608), (status, out, states(1601, 1608)))
+check("member's machine: its job-ok ends its own session's wait", not waiting(1602) and not waiting(1609), states(1602, 1609))
+waits_on_list(1609, "sam-laptop")
+status, out = code("sambox", "event", kind="recycle")
+check("member's machine: its recycle report ends no other session's wait", status == 200 and waiting(1603) and waiting(1608), (status, out, states(1603, 1608)))
+check("member's machine: its recycle report ends its own session's wait", not waiting(1604) and not waiting(1609), states(1604, 1609))
+check("member's machine: its recycle report ends a wait that names this machine", not waiting(1606), states(1606))
+status, out = code("sambox", "event", kind="fleet_op", verb="lane")
+check("member's machine: its fleet op report ends no other session's wait", status == 200 and waiting(1605), (status, out, states(1605)))
+check("member's machine: its fleet op report ends its own session's wait", not waiting(1607), states(1607))
+waits_on(1610, BUILDER, "fleet_op recycle")
+waits_on(1611, "sam-laptop", "fleet_op recycle")
+status, out = code("sambox", "recycled", kind="recycle")
+check("member's machine: its end-of-recycle report ends no other session's wait", status == 200 and waiting(1603) and waiting(1605) and waiting(1610), (status, out, states(1603, 1605, 1610)))
+check("member's machine: its end-of-recycle report ends its own session's wait", not waiting(1611), states(1611))
+status, out = code("plainbox", "job-ok", unit="fixture-x", host="plainbox", time=RECOVERED)
+check("a token with no member ends any session's job wait, as before", status == 200 and not waiting(1601), (status, out, states(1601)))
+status, out = code("patbox", "event", kind="recycle")
+check("an admin's token ends any session's recycle wait, as before", status == 200 and not waiting(1603) and not waiting(1608), (status, out, states(1603, 1608)))
+status, out = code("plainbox", "recycled", kind="recycle")
+check("a token with no member ends any session's fleet op wait, as before", status == 200 and not waiting(1605) and not waiting(1610), (status, out, states(1605, 1610)))
+
+# ---------------------------------------------------------------- a name an open item holds is not a member's machine's to take
+HELD_BY = {"mover": {"mover": "gone-mover", "next": "gone-mover: do the thing"}, "then": {"mover": BUILDER, "then": "gone-then"},
+           "needs": {"mover": BUILDER, "needs": ["gone-needs"]}, "observers": {"mover": BUILDER, "observers": ["gone-observers"]},
+           "tell him": {"mover": BUILDER, "tell_him": ["gone-tell"]}, "next step": {"mover": BUILDER, "next": "gone-next: do the thing"}}
+TAKEN = {"mover": "gone-mover", "then": "gone-then", "needs": "gone-needs", "observers": "gone-observers", "tell him": "gone-tell", "next step": "gone-next"}
+for n, (field, held) in enumerate(HELD_BY.items()):
+    item(1620 + n, **held)
+for n, (field, name) in enumerate(TAKEN.items()):
+    claim, before = uid(1620 + n), whole()
+    status, out = code("sambox", "register", uuid=claim, name=name)
+    check(f"member's machine: registering a name an open item holds ({field}) is refused", status == 403, (status, out))
+    status, out = code("sambox", "repoint", **{"from": name, "to": NOTES, "apply": True})
+    check(f"member's machine: and nothing is repointed from it ({field})", status == 403 and whole() == before, (status, out))
+    polled("sambox", [{"uuid": uid(1640 + n), "name": name.upper()}])
+    status, out = code("sambox", "repoint", **{"from": name.upper(), "to": NOTES, "apply": True})
+    check(f"member's machine: nor after a poll reports that name ({field})", status == 403 and whole() == before, (status, out))
+item(1630, mover=uid(1630))
+status, out = code("sambox", "register", uuid=uid(1630), name="sam-fresh")
+check("member's machine: registering a transcript id an open item holds is refused", status == 403, (status, out))
+status, out = code("sambox", "register", uuid=MINE, name="sam-laptop")
+check("member's machine: its own session's name, which items hold, is registered again", status == 200, (status, out))
+item(1631, mover="sam-helper")
+status, out = code("sambox", "register", uuid=uid(1631), name="sam-helper")
+check("member's machine: the name of an agent listed as the member's is registered, whatever items hold it", status == 200, (status, out))
+item(1632, mover="gone-closed", next="gone-closed: do the thing")
+(T / "store/a/1632.json").write_text((T / "store/a/1632.json").read_text().replace('"status": "open"', '"status": "completed"'))
+status, out = code("sambox", "register", uuid=uid(1632), name="gone-closed")
+check("member's machine: a name only a closed item holds is registered", status == 200, (status, out))
+status, out = code("plainbox", "register", uuid=uid(1633), name="gone-mover")
+check("a token with no member registers a name an open item holds, as before", status == 200, (status, out))
+
 print(f"member_sessions: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
