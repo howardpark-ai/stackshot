@@ -28,14 +28,16 @@ def check(name, cond, got=None):
         fails.append(name)
 
 
-# the page's status, the top of its highest text or link, what scrolls sideways, and whether the header and a way home are there
+# the page's status, the top of its highest visible thing (a line of text, a field or a box drawn with a top edge, as a count card is), what scrolls sideways, and whether the header and a way home are there
 LOOK = r"""() => {
   const tops = [];
+  const floats = e => { for (let a = e; a && a !== document.body; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') return true; return false; };
   for (const e of document.body.querySelectorAll('*')) {
     if (['SCRIPT', 'STYLE', 'TEMPLATE'].includes(e.tagName)) continue;
     const own = [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()) || e.tagName === 'INPUT';
     const r = e.getBoundingClientRect(), s = getComputedStyle(e);
-    if (own && r.width > 1 && r.height > 1 && s.visibility !== 'hidden' && s.position !== 'fixed') tops.push([Math.round(r.top + window.scrollY), e.tagName + '.' + e.className]);
+    const boxed = parseFloat(s.borderTopWidth) > 0 && s.borderTopStyle !== 'none' && s.borderTopColor !== 'rgba(0, 0, 0, 0)';
+    if ((own || boxed) && r.width > 1 && r.height > 1 && r.bottom + window.scrollY > 0 && s.visibility !== 'hidden' && !floats(e)) tops.push([Math.round(r.top + window.scrollY), e.tagName + '.' + e.className]);
   }
   tops.sort((a, b) => a[0] - b[0]);
   return {first: tops[0] || null, sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
