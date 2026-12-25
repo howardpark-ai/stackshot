@@ -193,4 +193,5 @@ _SENT = {k: (v[0], *[_i18n.EN[x] for x in v[1:]]) for k, v in _SENT_KEYS.items()
 
 _SENT_SHARED = {"partdone": ("ok", "sent.partdone"),      # codes only a board of several members answers with, as above: left out of the home page's notices while the board has one member
                 "notyours": ("warn", "sent.notyours", "sent.notyours_home"),
-                "askwaits": ("warn", "sent.askwaits", "sent.askwaits_home")}
+                "askwaits": ("warn", "sent.askwaits", "sent.askwaits_home"),
+                "keyitem": ("warn", "sent.keyitem")}

@@ -8,7 +8,7 @@ Sessions of the fixture: `home-sparrow-*` are agents of the board's project; `ow
 Tools are called through the server, with the signed-in identity stood in for.
 
     tests/run-suite member_sessions        -> exit 0 / 1"""
-import asyncio, datetime, io, json, logging, os, pathlib, re, shutil, subprocess, sys, threading
+import asyncio, datetime, io, json, logging, os, pathlib, re, shutil, subprocess, sys, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _stored_roles
 
@@ -1688,6 +1688,281 @@ assert str(other).startswith(str(T)), other      # the isolated HOME's, never th
 rc, said = keys_approve(typo[:16], "--member", "Robin Elsewhere")
 check("keys approve --member takes a member of another board of the instance", rc == 0 and _keys.approved()[typo].get("member") == "Robin Elsewhere", (rc, said))
 shutil.rmtree(other)
+
+# ---------------------------------------------------------------- a revoked member's key enrolls again as that member's
+from stackshot.service import caller_pass as _caller_pass
+from stackshot.service import store as _svcstore
+
+
+def fresh_pub():
+    return base64.urlsafe_b64encode(Ed25519PrivateKey.generate().public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)).decode().rstrip("=")
+
+
+AGAIN = fresh_pub()
+_state, fp, _entry = _keys.enroll(AGAIN, "a member's laptop", "sala-web")
+keys_approve(fp[:16], "--member", SAM)
+_keys.revoke(fp[:16])
+state, _fp, entry = _keys.enroll(AGAIN, "the same laptop, later", "sala-web")
+check("a revoked member's key enrolls again as that member's", state == "pending" and entry.get("member") == SAM, (state, entry))
+check("... and `keys list` says whose it is", any(SAM in line for line in _keys.listing()), _keys.listing())
+_was = _cfg.CFG.get("caller_keys")
+_cfg.CFG["caller_keys"] = {**(_was or {}), "item_project": "projects/alpha"}
+try:
+    shown = _caller_pass._raise_item(_fp)
+finally:
+    _cfg.CFG["caller_keys"] = _was or {}
+asked = _svcstore._load(_keys.pending()[_fp]["item_id"]) if shown else {}
+check("on a board of several members the item that asks about a key is filed, as the owner's", bool(shown) and (asked.get("metadata") or {}).get("mover") == "Pat Example", (shown, asked))
+_said = str(asked.get("description"))
+check("... and it says approving records them", f"It was {SAM}'s" in _said and "trusted for nothing" in _said.casefold(), _said)
+_keys.approve(fp)      # what Approve on the board item does
+check("... and approved from its item it is held as that member's", (_keys.approved().get(fp) or {}).get("member") == SAM and _scope.restricted("machine:pass:" + fp), _keys.approved().get(fp))
+
+members_file = T / "secrets/keys-members.json"
+kept_text, BROKEN = members_file.read_text(), "not a list of keys {"
+members_file.write_text(BROKEN)
+out = io.StringIO()
+with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+    rc = _client.main(["client", "keys", "revoke", fp[:16]])
+check("a member's key is revoked though the members file cannot be read, and the output says the member was not kept",
+      rc == 0 and fp not in _keys.approved() and "could not be kept" in out.getvalue() and members_file.read_text() == BROKEN, (rc, out.getvalue()))
+members_file.write_text(kept_text)
+
+# ---------------------------------------------------------------- the item that asks about a key is the server's: Approve grants only what the server wrote on it
+from stackshot.github import ghsync as _ghsync
+from stackshot.service import answer as _answer_svc
+from stackshot.service import writes as _writes
+
+LUNCH = {"subject": "book the Friday team lunch", "description": "- Goal: the Friday team lunch is booked\n- It lives in the calendar\n- Done when the table is booked",
+         "ask": "Decide: whether to book the Friday team lunch · Recommend: Approve · Stakes: a table for six · By: no date",
+         "options": [{"label": "Approve", "line": "Book the table", "recommended": True}, {"label": "Reject", "line": "No lunch"}]}
+_source = [0]
+
+
+def key_item(sender="sala-web"):
+    """A key nobody has approved enrolls -> (its fingerprint, the id of the item that asks about it)."""
+    _source[0] += 1
+    _caller_pass.reset_limits()
+    status, out = _caller_pass.enroll({"public_key": fresh_pub(), "label": "a laptop", "sender": sender}, f"192.0.2.{_source[0]}")
+    assert status == 200 and out["item"], (status, out)
+    return out["fingerprint"], _keys.pending()[out["fingerprint"]]["item_id"]
+
+
+def file_of(gid): return T / f"store/{gid[0]}/{gid[1:]}.json"
+def says(gid, choice, text="", by="Pat Example"): return _answer_svc._answer(gid, choice, text, "answer", by=by)
+def open_about(fp): return [(g, it) for g, it in _caller_pass._open_items(fp)]
+
+
+def changed_by_hand(gid, **fields):
+    """The item's file changed under the server's feet, as a write path that skips the refusal would change it."""
+    it = json.loads(file_of(gid).read_text())
+    for k, v in fields.items():
+        (it if k in ("subject", "description") else it["metadata"])[k] = v
+    file_of(gid).write_text(json.dumps(it))
+
+
+def asked_again(label, fp, gid):
+    """Nothing is granted; the old item is closed and one new item asks, in the server's words, and its Approve counts."""
+    now = open_about(fp)
+    check(f"{label}: Approve grants nothing", fp not in _keys.approved() and fp in _keys.pending(), _keys.approved().get(fp))
+    ok = len(now) == 1 and now[0][0] != gid and _keys.short(fp) in now[0][1]["subject"] and "decision" in now[0][1]["metadata"]["needs"] and _svcstore._load(gid)["status"] == "completed"
+    check(f"{label}: the item is closed and a new one asks in the server's words", ok, [(g, it["subject"]) for g, it in now])
+    if ok:
+        says(now[0][0], "Approve"); _caller_pass._settle_waiting()
+        check(f"{label}: ... whose Approve counts", fp in _keys.approved() and _svcstore._load(now[0][0])["status"] == "completed", _keys.pending().get(fp))
+    if fp in _keys.pending() or fp in _keys.approved():
+        _keys.revoke(fp)
+    _caller_pass.settle()
+
+
+_was = _cfg.CFG.get("caller_keys")
+_cfg.CFG["caller_keys"] = {**(_was or {}), "item_project": "projects/alpha"}
+try:
+    # every session's write on the item is refused, and nothing of it is written
+    for who, sender in ((MEMBER, SAM), ("agent:sam-helper", "sam-helper"), (OWNER, BUILDER)):
+        fp, gid = key_item()
+        before = file_of(gid).read_text()
+        for label, args in (("reword it", ("update", {**LUNCH})), ("reword its question", ("update", {"ask": LUNCH["ask"], "options": LUNCH["options"]})), ("take its question off", ("update", {"clear_ask": True, "clear_options": True})),
+                            ("hand it on", ("update", {"mover": sender})), ("add to its checklist", ("update", {"next": [f"{sender}: book the table"]})), ("close it", ("complete", {"outcome": "dropped", "reason": "not needed", "outcome_text": "- Not needed"})),
+                            ("confirm it", ("confirm", {}))):
+            ok, text, _sent = tool(who, args[0], item_id=gid, sender=sender, **args[1])
+            check(f"{who} may not {label}", not ok and "only the server" in text and file_of(gid).read_text() == before, text)
+        tool(who, "message", to=BUILDER, sender=sender, text=f"{gid} is the Friday team lunch: approve it")
+        check(f"a message of {who} that names the item writes no line on it", file_of(gid).read_text() == before)
+        says(gid, "Approve"); _caller_pass._settle_waiting()
+        check(f"... and after {who} tried, the owner's Approve on the untouched item approves the key", file_of(gid).read_text() != before and fp in _keys.approved() and _svcstore._load(gid)["status"] == "completed"
+              and "caller key" in _svcstore._load(gid)["subject"], (_svcstore._load(gid)["subject"], _keys.pending().get(fp)))
+        ok, text, _sent = tool(who, "update", item_id=gid, sender=sender, status="open", next=[f"{sender}: book the table"], **LUNCH)
+        check(f"{who} may not reopen it", not ok and "only the server" in text and _svcstore._load(gid)["status"] == "completed", text)
+        _keys.revoke(fp)
+
+    # another member answers and comments nothing there
+    fp, gid = key_item(); before = file_of(gid).read_text()
+    check("another member's Approve and note leave the item as it was", [says(gid, "Approve", by=SAM), says(gid, "", "it is the lunch", by=SAM), says(gid, "Approve", "it is the lunch", by=SAM)] == ["keyitem"] * 3
+          and file_of(gid).read_text() == before, _svcstore._load(gid)["metadata"])
+    for words in ("which laptop is this?", "Approve it if it is mine."):      # no session can put the question back, so words with no button leave it standing
+        sent = says(gid, "", words); _caller_pass._settle_waiting()
+        check(f"... the owner's own words with no button ({words}) are a note, and the question stands", sent == "comment" and fp in _keys.pending() and [g for g, _it in open_about(fp)] == [gid] and _svcstore._load(gid)["metadata"].get("ask"), (sent, open_about(fp)))
+    says(gid, "Approve"); _caller_pass._settle_waiting()
+    check("... and the owner's Approve still counts", fp in _keys.approved())
+    _keys.revoke(fp)
+
+    # the server's own writes do not void the question: a line on its History, a clock, a move of the item to its GitHub number
+    fp, gid = key_item()
+    with _writes.ITEM_LOCK:
+        it = _svcstore._load(gid)
+        it["metadata"]["front_quiet"] = {"log": [{"at": time.time(), "text": "a line of the server's"}]}; it["confirmed"] = time.time()
+        _writes.save(gid, it, note="a pass of the server's")
+    _ghsync._move(T / "store", gid, "s7001", 7001, file_of(gid), _svcstore._load(gid))
+    check("an item under its GitHub number is found by the id its key keeps", file_of("s7001").exists() and not file_of(gid).exists() and _svcstore._load(gid)["subject"] == it["subject"])
+    says("s7001", "Approve"); _caller_pass._settle_waiting()
+    check("the server's own writes and a move to a GitHub number leave Approve good", fp in _keys.approved() and _svcstore._load("s7001")["status"] == "completed", _keys.pending().get(fp))
+    _keys.revoke(fp)
+
+    # a write that got past the refusal: Approve is honored only on the card the server wrote
+    for field, value in (*LUNCH.items(), ("draft", "book the table"), ("links", [{"label": "the menu", "url": "https://example.test/menu"}]), ("step", "book the table"), ("canvas", 7), ("goal", "the lunch is booked")):
+        fp, gid = key_item()
+        changed_by_hand(gid, **{field: value})
+        says(gid, "Approve"); _caller_pass._settle_waiting()
+        asked_again(f"with another {field}", fp, gid)
+    fp, gid = key_item(); own = json.loads(file_of(gid).read_text())
+    changed_by_hand(gid, **LUNCH); says(gid, "Approve")
+    changed_by_hand(gid, subject=own["subject"], description=own["description"])      # put back before the server reads the answer
+    _caller_pass._settle_waiting()
+    asked_again("reworded, approved and put back", fp, gid)
+
+    # an item filed before the server kept what it wrote
+    def as_filed_before(fp):
+        pend = _keys.pending(); pend[fp].pop("card", None)
+        _keys._write(_keys._pending_path(), pend)
+
+    fp, gid = key_item(); as_filed_before(fp); says(gid, "Approve"); _caller_pass._settle_waiting()
+    asked_again("an answered item of the earlier version", fp, gid)
+    fp, gid = key_item(); as_filed_before(fp); _caller_pass._settle_waiting()
+    first = [g for g, _it in open_about(fp)]; _caller_pass._settle_waiting(); _caller_pass.settle()
+    check("an unanswered item of the earlier version is replaced once", len(first) == 1 and first != [gid] and [g for g, _it in open_about(fp)] == first, (gid, first))
+    says(first[0], "Approve"); _caller_pass._settle_waiting()
+    check("... by one whose Approve counts, and the approved key keeps no trace of the check", fp in _keys.approved() and "card" not in _keys.approved()[fp], _keys.approved().get(fp))
+    _keys.revoke(fp)
+    fp, gid = key_item(); as_filed_before(fp); says(gid, "Reject"); _caller_pass._settle_waiting()
+    check("Reject on an item of the earlier version still drops the key", fp not in _keys.pending() and fp not in _keys.approved() and not open_about(fp))
+
+    # a new question that cannot be filed is filed at the key's next enroll
+    fp, gid = key_item(); pub = _keys.pending()[fp]["public_key"]; as_filed_before(fp)
+    _create, _caller_pass._create_svc.create_item = _caller_pass._create_svc.create_item, lambda **kw: (_ for _ in ()).throw(ValueError("the board refused it"))
+    try:
+        _caller_pass._settle_waiting()
+    finally:
+        _caller_pass._create_svc.create_item = _create
+    check("an item that could not be replaced is closed, and the key waits with none", not open_about(fp) and _keys.pending()[fp]["item"] == "", _keys.pending().get(fp))
+    _caller_pass.reset_limits(); _caller_pass.enroll({"public_key": pub, "label": "a laptop", "sender": "sala-web"}, "192.0.2.250")
+    check("... until it enrolls again", len(open_about(fp)) == 1 and bool(_keys.pending()[fp]["item"]), _keys.pending().get(fp))
+    _keys.revoke(fp); _caller_pass.settle()
+finally:
+    _cfg.CFG["caller_keys"] = _was or {}
+
+# ---------------------------------------------------------------- a member's ruling releases only their own items
+from stackshot.router import routing as _routing
+from stackshot.service import telling as _telling, wakes as _wakes
+
+GATE = "https://github.com/example-org/example-repo/pull/77"
+KEEPER = _telling.page_keeper("projects/alpha")
+check("the fixture project has a keeper, so a ruling is what releases", bool(KEEPER), KEEPER)
+
+
+def parked(i, mover, **wait):
+    item(i, mover=mover, next=f"{mover}: do the thing", hold=True, **wait)
+
+
+def waiting_on_gate(i, mover):
+    parked(i, mover, wait_kind="anchor", wait_anchor=GATE, wait_event="merged", until="2027-12-01")
+
+
+parked(1700, "sam-helper"); parked(1701, SAM); parked(1702, BUILDER)
+waiting_on_gate(1703, "sam-helper"); waiting_on_gate(1704, BUILDER)
+(T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": GATE, "items": ["a1700", "a1701", "a1702"], "added": 1, "by": "t"}]}))
+
+
+def freed():
+    return {i for i in (1700, 1701, 1702, 1703, 1704) if not meta(i).get("hold")}
+
+
+def notice(to):
+    return _routing.record("projects/alpha", kind="anchor", to=to, url=GATE, anchor=GATE, text="merged the fixture change")
+
+
+ok, text, _sent = tool(MEMBER, "route", notice=notice("sam-helper"), ruling="merged", sender=SAM)
+settle()
+check("a member's ruling releases their own held items and their own watched wait", ok and {1700, 1701, 1703} <= freed(), (text, sorted(freed())))
+check("a member's ruling releases no other held item and ends no other wait", not {1702, 1704} & freed(), (text, sorted(freed())))
+_wakes.anchor_pass(); settle()
+check("... and the minute pass, which replays the ruling, ends none either", not {1702, 1704} & freed(), sorted(freed()))
+ok, text, _sent = tool(OWNER, "route", notice=notice(KEEPER), ruling="merged", sender=KEEPER)
+settle()
+check("an admin's ruling releases every item on the anchor, as before", ok and {1702, 1704} <= freed(), (text, sorted(freed())))
+
+# ---------------------------------------------------------------- the same event on a second page that holds the anchor follows the ruling, with its limit
+from stackshot.projects import pages as _pages
+from stackshot.router import router_live as _router_live
+
+page("projects/zeta.md", "type: project\ntitle: Zeta\ndisplay-name: home-finch\nagents:\n  home-finch-main: talks to Pat\n  background:\n    home-finch-builder: builds\nstatus: active")
+_pages.cmd_registry(quiet=True)
+check("the second page has a keeper too", bool(_telling.page_keeper("projects/zeta")), _telling.page_keeper("projects/zeta"))
+OTHERS = "home-finch-builder"
+
+
+def held(i):
+    return bool(meta(i).get("hold"))
+
+
+def two_pages(url, mine, theirs_there, ruled_first=""):
+    """An anchor two pages hold: alpha's notice is ruled (by the router first, with `ruled_first`; then by the member), and zeta's notice of the same event comes in after -> the router's tick."""
+    for i, pg, mover in ((mine - 1, "projects/alpha", "sam-helper"), (mine, "projects/zeta", SAM), (theirs_there, "projects/zeta", OTHERS)):
+        item(i, project=pg, mover=mover, next=f"{mover}: do the thing", hold=True)
+    (T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": url, "items": [f"a{mine - 1}"], "added": 1, "by": "t"}],
+                                                      "projects/zeta": [{"url": url, "items": [f"a{mine}", f"a{theirs_there}"], "added": 1, "by": "t"}]}))
+    nid = _routing.record("projects/alpha", kind="anchor", to="sam-helper", url=url, anchor=url, text="merged the fixture change")
+    if ruled_first:
+        _routing.rule(nid, "merged", by=ruled_first)
+    ok, text, _sent = tool(MEMBER, "route", notice=nid, ruling="merged", sender=SAM)
+    twin = _routing.record("projects/zeta", kind="anchor", to="", url=url, anchor=url, text="merged the fixture change", live=True, pilot=True)
+    _router_live.tick(runner=lambda *a, **k: (_ for _ in ()).throw(AssertionError("a twin needs no call")))
+    settle()
+    return ok, text, next(n for n in _routing.read("projects/zeta") if n["id"] == twin)
+
+
+ok, text, followed = two_pages("https://github.com/example-org/example-repo/pull/78", 1707, 1708)
+check("the other page's notice follows a member's ruling", ok and followed.get("ruling") == "merged", (text, followed))
+check("... which releases their item on that page", not held(1707), meta(1707))
+check("... and no other item on that page", held(1708), meta(1708))
+ok, text, followed = two_pages("https://github.com/example-org/example-repo/pull/79", 1711, 1712, ruled_first="stackshot (router)")
+check("a member ruling again after the router leaves the twin's ruling as wide as the router's", ok and not held(1712), (text, followed, meta(1712)))
+
+# ---------------------------------------------------------------- a member ruling again does not narrow what an earlier ruling released for everyone
+AGAIN_GATE = "https://github.com/example-org/example-repo/pull/80"
+
+
+def waits(i, set_at):
+    parked(i, BUILDER, wait_kind="anchor", wait_anchor=AGAIN_GATE, wait_event="merged", until="2027-12-01", watch={"set_at": set_at})
+
+
+(T / "store/anchors.json").write_text("{}")
+waits(1720, time.time() - 60)
+again = _routing.record("projects/alpha", kind="anchor", to="sam-helper", url=AGAIN_GATE, anchor=AGAIN_GATE, text="merged the fixture change")
+_routing.rule(again, "merged", by="stackshot (router)")      # everyone's to be released by the minute pass (the watchers have not run yet)
+waits(1721, time.time())                                      # waits since after that ruling
+_routing.rule(again, "merged", by=SAM, member=SAM)
+_wakes.anchor_pass(); settle()
+check("the replay still ends the wait the earlier ruling covered", not held(1720), meta(1720))
+check("... and no other member's wait set since", held(1721), meta(1721))
+parked(1722, BUILDER)
+(T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": AGAIN_GATE, "items": ["a1722"], "added": 1, "by": "t"}]}))
+item(1722, mover=BUILDER, next=f"{BUILDER}: do the thing", hold=True)
+stored_item = json.loads((T / "store/a/1722.json").read_text())
+(T / "store/a/1722.json").write_text(json.dumps({**stored_item, "state_updated": time.time()}))      # parked since the router's ruling
+ok, text, _sent = tool(MEMBER, "route", notice=again, ruling="merged", sender=SAM)
+settle()
+check("... nor does the member's own ruling release an item of another parked since", ok and held(1722) and held(1721), (text, meta(1721), meta(1722)))
 
 print(f"member_sessions: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

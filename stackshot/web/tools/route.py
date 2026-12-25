@@ -38,12 +38,12 @@ def _route_released(rel: list[str]) -> str:
     return out + (f"\n({'; '.join(turned)}: its wait on this anchor ended)" if turned else "")
 
 
-def _route(notice: str, ruling: str, to: str = "", reason: str = "", sender: str = "") -> str:
+def _route(notice: str, ruling: str, to: str = "", reason: str = "", sender: str = "", member: str = "") -> str:
     ruling = ruling.strip().lower()
     if ruling == "passed" and not to.strip():
         raise ToolError("Refused: a notice that was passed names the agent it went to — to=<agent's session name>")
     try:
-        project, n = _routing.rule(notice, ruling, to, reason, by=_session_label(_session_id(sender)) if sender.strip() else "")
+        project, n = _routing.rule(notice, ruling, to, reason, by=_session_label(_session_id(sender)) if sender.strip() else "", member=member)
     except KeyError:
         raise ToolError(f"Refused: no notice {notice!r} in the routing log — the id is the last word of the notice you received (\"notice a1b2c3\")")
     except ValueError as e:
@@ -77,11 +77,14 @@ def _check_ruler(who: str, notice: str) -> None:
 
 def stackshot_route(notice: str, ruling: str, to: str = "", reason: str = "", sender: str = "") -> str:
     who = _oauth._who()
+    member = ""
     if _scope.restricted(who):      # an admin rules any notice, to any target
         _check_ruler(who, notice)
         if to.strip():
             _check_target(notice, to.strip())
-    return _route(notice, ruling, to, reason, sender)
+        p = _scope.person(who)
+        member = p.name if p else who
+    return _route(notice, ruling, to, reason, sender, member)
 
 
 def register(mcp, *, anchor_release, watch_label) -> None:

@@ -10,7 +10,7 @@ planned: complete(item_id="<board name>#N", sender="my-x", outcome="dropped", re
 export moved to another team"); replaced: complete(item_id="<board name>#N", sender="my-x", outcome="superseded",
 superseded_by="<board name>#M", reason="Merged into <board name>#M", outcome_text="- Scope moved to <board name>#M"); outcome, reason and
 outcome_text go together (except for an item with no open step and at least one step done, below: there a missing reason or outcome_text is filled in, also when you sent outcome="done" alone). {{CLOSE_FORM}}A close settles no mover and ends no hand-off line: it drops the mover,
-then and any wait, and a closed item shows no hand-off. Never delete items. The reply shows the closed item and lists
+then and any wait, and a closed item shows no hand-off. Never delete items. Whether to trust a caller's key is {{OWNER}}'s call: the item that asks it is refused here, his answer settles it and the server closes it. The reply shows the closed item and lists
 the project anchors that were scoped to this item and now have no open item left, for the project's builder, else the
 front agent, to keep (project-wide) or drop — nothing is removed by a completion. sender = your own session (name or
 cse_… id) when you close an item you do not own; a session named in the item's needs always passes sender=<itself>, so
@@ -23,5 +23,5 @@ Mark an item still true, as it stands: confirm(item_id="<board name>#N", sender=
 item reads stale after {{CALL_DAYS}} d without a state change or a confirm when it needs {{OWNER}}'s call,
 {{AGENT_DAYS}} d on agent, {{EXTERNAL_DAYS}} d when it waits on others; a parked item never does. Changes nothing
 else: no field, no state clock, no page owed, nobody told. Stale means unverified, not wrong: re-read the item against
-its project page, then confirm, update or complete it. sender = your own session (name or cse_… id). item_id = <board name>#N
+its project page, then confirm, update or complete it. Whether to trust a caller's key is {{OWNER}}'s call: the item that asks it takes no confirm. sender = your own session (name or cse_… id). item_id = <board name>#N
 (a bare number N or #N is read as <board name>#N). {{SENDER_MIRROR_STRIPPED}}

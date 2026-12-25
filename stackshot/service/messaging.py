@@ -45,6 +45,7 @@ from stackshot.fleet import retired_recipient as _rr
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import activity as _activity
+from stackshot.model import key_card as _key_card
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.needs import _needs_kinds, _needs_sessions
 from stackshot.projects import projects as _prj
@@ -383,13 +384,13 @@ def _write_notes(cut: bool, left: list[str]) -> str:
 
 
 def _note_onto(target: str, gids: list[str], text: str, kind: str) -> list[str]:
-    """Write the History line `text` (metadata.front_quiet.log) onto each open item of `gids` and save it under the activity `kind` → the items the line stands on (a closed one takes none, one whose write fails is left out, one whose newest line already says it counts and is not saved again)."""
+    """Write the History line `text` (metadata.front_quiet.log) onto each open item of `gids` and save it under the activity `kind` → the items the line stands on (a closed one and one that asks about a caller's key take none, one whose write fails is left out, one whose newest line already says it counts and is not saved again)."""
     stands: list[str] = []
     for gid in gids:
         try:
             with _writes.ITEM_LOCK:
                 it = _svcstore._load(gid)
-                if it.get("status") != "open":
+                if it.get("status") != "open" or _key_card.asks_about(it):      # the item about a caller's key shows no session's words (writes.key_item_guard)
                     continue
                 meta = dict(it.get("metadata") or {})
                 if _quiet.note(meta, time.time(), text):

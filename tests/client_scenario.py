@@ -1404,6 +1404,7 @@ def part_caller_keys():
     import _door
     from stackshot.core import readonly as _ro
     from stackshot.fleet import caller_keys as K
+    from stackshot.model import key_card as KC
     from stackshot.fleet import client as _client
     from stackshot.service import caller_pass as CP
     from stackshot.web.routes import client_api as _client_api_mod
@@ -1468,7 +1469,7 @@ def part_caller_keys():
     def answer(gid, choice, ts=None):
         """The owner's answer on an item, given at `ts` (the real clock's now or later when none: a key's enrollment is stamped by the real clock)."""
         p = T / f"store/{gid[0]}/{gid[1:]}.json"; it = json.loads(p.read_text()); m = it["metadata"]
-        m["answers"] = [{"ts": max(CLOCK[0], time.time()) if ts is None else ts, "kind": "decision", "choice": choice, "via": "board"}]
+        m["answers"] = [{"ts": max(CLOCK[0], time.time()) if ts is None else ts, "kind": "decision", "choice": choice, "via": "board", "card": KC.seal(it)}]      # `card` as the answer path keeps it
         p.write_text(json.dumps(it))
 
     JH = {"Content-Type": "application/json"}
@@ -1912,6 +1913,30 @@ def part_caller_keys():
             enroll_from(w2, "192.0.2.22", sender="alpha"); CP.settle()
             check("an answer older than the key's enrollment is ignored by the settle too", w2.fp in K.pending() and w2.fp not in K.approved() and [it for g, it in items() if g == g2][0]["status"] == "open")
             _cfg.CFG["caller_keys"] = {"item_project": "projects/alpha"}
+
+            # the item is the server's on a board of one member too: neither a session nor an agent's key rewords it, and Approve counts only on what the server wrote
+            import asyncio
+            from stackshot.web.auth import oauth as _oauth
+            from stackshot.service import answer as _answer_svc
+            lunch = {"subject": "book the Friday team lunch", "description": "- Goal: the Friday team lunch is booked\n- It lives in the calendar\n- Done when the table is booked",
+                     "ask": "Decide: whether to book the Friday team lunch · Recommend: Approve · Stakes: a table for six · By: no date",
+                     "options": [{"label": "Approve", "line": "Book the table", "recommended": True}, {"label": "Reject", "line": "No lunch"}]}
+            who_was = _oauth._who
+            for who, name in (("", "a session"), ("agent:helper", "an agent's key")):
+                wipe(); k = Caller(); enroll(k, sender="sala-web"); gid, filed = [(g, it) for g, it in open_items() if it["metadata"]["caller_key"] == k.fp][0]
+                _oauth._who = lambda who=who: who
+                try:
+                    said = asyncio.run(server.mcp.call_tool("update", {"item_id": gid, "sender": "helper", **lunch})).content[0].text
+                except Exception as e: said = str(e)
+                finally: _oauth._who = who_was
+                now = dict(items())[gid]
+                check(f"one member: {name} may not reword the item that asks about a key", "only the server" in said and now == filed, (said, now["subject"]))
+                code = _answer_svc._answer(gid, "Approve", "", "answer"); got = trade(k.claim())
+                check(f"… and the owner's Approve grants the key only for the words the server wrote ({name} tried)", code == "decision" and got.status_code == (200 if now["subject"] == filed["subject"] else 403), (code, now["subject"], got.status_code))
+            wipe(); k = Caller(); enroll(k, sender="sala-web"); gid = [g for g, it in open_items() if it["metadata"]["caller_key"] == k.fp][0]
+            f = T / f"store/{gid[0]}/{gid[1:]}.json"; f.write_text(json.dumps({**json.loads(f.read_text()), "subject": lunch["subject"]}))
+            _answer_svc._answer(gid, "Approve", "", "answer"); got = trade(k.claim()); left = [g for g, it in open_items() if it["metadata"]["caller_key"] == k.fp]
+            check("one member: Approve on an item changed some other way grants nothing, and the key is asked about again", got.status_code == 403 and k.fp in K.pending() and len(left) == 1 and left != [gid], (got.text, left))
 
             # B: a weak public key is refused at enroll
             wipe(); reset_limits()

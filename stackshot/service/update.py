@@ -294,6 +294,7 @@ def update_unlocked(
         opts = []
     gid = _norm_id(item_id, bare=True)
     item = _load(gid)
+    _writes.key_item_guard(gid, item)      # on its own, before any other refusal: no correction of the call makes it go through
     if status == "completed":
         _name_read(gid, item)          # a close read from a bare number or #N says which item it is: its group and title's first words
     answered_note = _answered_since_note(gid, item, sender)      # read now: the write below is the sender's too
@@ -1664,6 +1665,7 @@ def confirm_item(item_id: str, sender: str = "") -> str:
     gid = _norm_id(item_id, bare=True)
     with _writes.ITEM_LOCK:         # read, changed and saved under the item lock: a write that lands between (an update, a pass in another process) is kept
         item = _load(gid)
+        _writes.key_item_guard(gid, item)
         item["confirmed"] = time.time()
         # a bare confirm moves `confirmed` only, never `activity`
         # a confirm changes nothing but its clock: no mover is settled and no hand-off record ended by it

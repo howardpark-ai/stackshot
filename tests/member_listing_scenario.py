@@ -255,6 +255,29 @@ kim_is_refused("a session the token reported while it was another member's")
 says("sparebox", 44, "")
 kim_is_refused("... and after the token reports it with no name")
 
+# ---------------------------------------------------------------- the report counts only while its token still names the member, and only for the name it carried
+SWAN = made("home-swan")
+_client_tool.mint("lostbox", SAM)
+says("lostbox", 61, "home-swan-main")
+check("lostbox is revoked", _client_tool.revoke("lostbox"))
+refused("a name the member's since-revoked machine reported", SWAN, "home-swan-main")
+_client_tool.mint("lostbox", SAM)
+listed("... and listed once that machine has a token of theirs again", SWAN, "home-swan-main")
+
+GREBE = made("home-grebe")
+says("sambox", 62, "home-grebe-main")
+links = T / "sala" / letter("sambox") / "sessions.json"      # the fleet tool's row of a session renamed while it sleeps: the view takes the new name, the server's record and its stamp keep the old
+links.parent.mkdir(exist_ok=True)
+links.write_text(json.dumps({uid(62): {"name": "home-grebe-renamed", "sleeping": "2026-10-22T21:00:00Z"}}), encoding="utf-8")
+says("sambox", 63, "home-grebe-own")      # any report writes the view again
+rec = _clients.load()["sessions"][uid(62)]
+view = {v.get("name") for k, v in sr._sessions_index().items() if k == uid(62)}
+check("the view has the new name and the record's stamp the old", view == {"home-grebe-renamed"} and rec.get("by", {}).get("name") == "home-grebe-main", (view, rec))
+refused("a name no report of the member's machine has carried", GREBE, "home-grebe-renamed")
+says("sambox", 62, "home-grebe-renamed")
+listed("... and listed once the machine reports it under that name", GREBE, "home-grebe-renamed")
+links.unlink()
+
 # ---------------------------------------------------------------- what cannot be read answers no
 @contextlib.contextmanager
 def broken(path, text="{"):

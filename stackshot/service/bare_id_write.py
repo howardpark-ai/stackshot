@@ -42,6 +42,7 @@ def write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
     gid = _norm_id(str(spec.get("item") or ""))
     with _writes.ITEM_LOCK:
         item = _store._load(gid)
+        _writes.key_item_guard(gid, item)
         if item.get("status") != "open":
             raise ToolError(f"Refused: {_gh.shown(gid)} is not open; a closed item is left alone")
         new, a, b = _bbi.item_fixed(item, _own())

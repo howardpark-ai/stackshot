@@ -1219,7 +1219,7 @@ def _act(n: dict[str, Any], key: str, root: str, ln: dict[str, Any], cx: "_route
         else:
             base["outcome"] = ""
             try:
-                _project, ruled = _routing.rule(n["id"], ruling, reason=reason, by=BY, next_turn=str(base.get("hold") or "") if ruling == "held" else "")
+                _project, ruled = _routing.rule(n["id"], ruling, reason=reason, by=BY, next_turn=str(base.get("hold") or "") if ruling == "held" else "", member=str(ln.get("member") or ""))
             except Exception as e:  # noqa: BLE001
                 return {**base, "status": "error", "stage": "rule", "error": f"not ruled: {type(e).__name__}: {str(e)[:100]}"}
         done = _HOOKS["after_rule"]
@@ -1381,16 +1381,22 @@ def tick(now: float | None = None, runner: Any = None) -> dict[str, int]:
         for root, key, n in later:      # the notices of one event that follow the ruling of the one for the page it is about (or of one ruled at an earlier tick)
             nid = str(n["id"])
             rid, rroot, rkey = followers[nid]
+            member = ""      # whose limit the followed ruling carries: a member's ruling releases only their items on this page too (wakes.anchor_release)
             if nid in ruled_twins:
                 m = _routing.lookup(rid, rkey)
                 ruling, how = (str(m[1].get("ruling") or "merged"), str(m[1].get("ruled_to") or m[1].get("ruling"))) if m else ("merged", "ruled earlier")
+                if m and m[1].get("ruled_member"):
+                    if m[1].get("ruled_wide_at"):      # ruled for everyone before the member ruled it again: that is what is followed
+                        ruling = "merged"
+                    else:
+                        member = str(m[1]["ruled_member"])
             else:
                 r = results.get(rid)
                 if not r or r.get("status") != "ruled":
                     continue      # the ruled one is not ruled yet (its call is tried again, or its delivery failed): this one waits for it
                 ruling, how = str(r.get("ruling") or "merged"), f"{r.get('ruling')} {r.get('target') or r.get('held_for') or ''}".strip()
             ln = _router.twin_line(n, key, root, rid, rroot, ruling, how)
-            res = _act(n, key, root, ln, cx, last.get(nid, {}))
+            res = _act(n, key, root, {**ln, "member": member} if member else ln, cx, last.get(nid, {}))
             _log(res)
             out["errors"] += res["status"] == "error"
             out["ruled"] += res["status"] == "ruled"
