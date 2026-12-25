@@ -1737,6 +1737,23 @@ check("…and the record is not copied to it either: no ssh at all, one message 
       ssh_all(s) == [] and len(not_copied(s)) == 1 and "is not an ssh host name" in not_copied(s)[0], (ssh_all(s), s["msgs"]))
 
 
+# [release] deploy_request (tools/deploy_unit.py, docs/deploy-unit.md): the deploy is asked of the unit on that box, never run from here
+def unit_log(s): return (s["dir"] / "unit.log").read_text().splitlines() if (s["dir"] / "unit.log").exists() else []
+START = f"-o BatchMode=yes -o ConnectTimeout=15 {SSHH} systemctl --user start stackshot-deploy.service"
+RESULT = f"-o BatchMode=yes -o ConnectTimeout=15 {SSHH} cd ~/stackshot && python3 tools/deploy_unit.py result " + "ab" * 20
+s = fast("unit-fwd", merge="ok", deploy_ssh=SSHH, deploy_request="on", localdiff="docs/x.md")
+check("deploy_request: one request (the merge, the last good commit to go back to, main passed), the unit started and its result read; no deploy.sh and no record copy over ssh",
+      s["rc"] == 0 and unit_log(s) == [f"write {MERGE} {GOOD} 1", "result " + "ab" * 20] and [l for l in ssh_all(s) if "release_running" not in l] == [START, RESULT] and s["deploys"] == [] and s["lastgood"] == MERGE, (s["rc"], unit_log(s), ssh_all(s), s["log"][-600:]))
+s = fast("unit-off", merge="ok", deploy_ssh=SSHH, localdiff="docs/x.md")
+check("deploy_request off (the default): deploy.sh over ssh as before, no request", s["rc"] == 0 and unit_log(s) == [] and ssh_calls(s) == [SSH_FWD], (s["rc"], ssh_calls(s)))
+s = fast("unit-fail", merge="ok", deploy_ssh=SSHH, deploy_request="on", localdiff="docs/x.md", extra={"RT_UNIT_RC": "1"})
+check("deploy_request, the unit reports a failed deploy: red, and the way back is asked of the unit too (target = rollback, never passed), no deploy.sh over ssh, the record stays",
+      s["rc"] == 1 and [l for l in unit_log(s) if l.startswith("write ")] == [f"write {MERGE} {GOOD} 1", f"write {GOOD} {GOOD} 0"] and ssh_calls(s) == [] and s["lastgood"] == GOOD, (s["rc"], unit_log(s), s["log"][-600:]))
+s = fast("unit-nowrite", merge="ok", deploy_ssh=SSHH, deploy_request="on", extra={"RT_UNIT_NOWRITE": "1"})
+check("deploy_request, the request cannot be written: red, nothing started", s["rc"] == 1 and START not in ssh_all(s) and s["deploys"] == [], (s["rc"], ssh_all(s), s["log"][-600:]))
+s = fast("unit-boards", merge="ok", deploy_ssh=SSHH, deploy_request="on", localdiff="docs/x.md", extra={"RT_UNIT_OUT": "boards not vouched: not answering: stackshot-board-x.service"})
+check("deploy_request, the unit cannot vouch for a board: said, and this box records no last good commit", s["lastgood"] == GOOD and "could not vouch for every board: not answering: stackshot-board-x.service" in s["log"], (s["rc"], s["lastgood"], s["log"][-600:]))
+
 # ---- 20. the server box's copy of the last-good record (record_sync, [release] deploy_ssh): the server there reads its own <state>/releases/last-good, so the record made here is copied over the same ssh, before `client.py released` asks and when the
 # release ends. In the harness "the other box" is the state folder remote/ (config.py under RT_REMOTE), seeded with an older record (STALE) so a copy that did not happen shows. Never a commit whose run did not pass; a copy that fails is loud and never fails the release.
 STALE = "57a1e000000000000000000000000000000057a1"

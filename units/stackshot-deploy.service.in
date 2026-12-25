@@ -1,0 +1,16 @@
+# stackshot-deploy.service — one deploy of the commit the deploy request ref names (tools/deploy_unit.py, docs/deploy-unit.md). It takes no arguments: it fetches the request and main from
+# origin itself and accepts only commits already on origin/main. Started by release.sh over ssh when [release] deploy_request is on.
+# Nothing installs or enables it: ./install.sh does not know it. It belongs in the server account's own user manager, run from that account's own checkout.
+[Unit]
+Description=stackshot — deploy the commit the deploy request names
+# model lane: none — no model is called: the unit runs deploy.sh
+X-Model-Lane=none
+X-Model-Note=no model call: fetches the deploy request and runs deploy.sh
+
+[Service]
+Type=oneshot
+TimeoutStartSec=1h
+WorkingDirectory=@CHECKOUT@
+Environment=STACKSHOT_CONFIG=@CONFIG@
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 -I @CHECKOUT@/tools/deploy_unit.py
