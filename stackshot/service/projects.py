@@ -106,7 +106,7 @@ def _project_agent_locked(machine: str, body: dict[str, Any], pages: dict | None
     fields, bad = _verbs.agent_fields(body)
     if bad: return bad
     project, name, role, mandate, sender, front = fields
-    who = f"{_scope.MACHINE}{machine}"      # a member's token or key (member_scope): its own sender, no running session of another board, no agent that is not theirs and no name that holds another's work listed
+    who = f"{_scope.MACHINE}{machine}"      # a member's token or key (member_scope): its own sender, no running session of another board, no agent that is not theirs and no held name listed
     member = ""
     if _caller_pass.is_pass(machine) and not _caller_pass.label_covers(machine, sender):       # a pass is the New session form's and nothing else: the other branches take a session id as the proof of who asks
         return 403, {"error": PASS_NOT_FORM}
@@ -118,7 +118,8 @@ def _project_agent_locked(machine: str, body: dict[str, Any], pages: dict | None
         if _scope.anothers_agent(who, name):
             return 409, {"error": f"{name!r} is an agent of this board that is not yours, so it is not listed here"}
         if _scope.lists_held(who, name):
-            return 409, {"error": f"{name!r} is a name an open item of someone else holds, so it is not listed here"}
+            return 409, {"error": f"{name!r} is a name an open item holds (your own items count too), so it is not listed here: take the name off that item (give it another mover and drop its steps that name it), or ask the board's owner to; "
+                                  "then list the agent, and name it in a step of the item again"}
         member = _scope.agent_member_of(who)
     surface, bad = _verbs.agent_surface(body, role, front)         # "" for sala, the default; a slack agent is a front agent that answers his Slack app messages
     if bad: return bad

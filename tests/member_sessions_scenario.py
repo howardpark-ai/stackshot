@@ -1530,19 +1530,30 @@ item(1652, mover="home-sparrow-wanted", next="home-sparrow-wanted: do the thing"
 status, out = register("plainbox", "home-sparrow-wanted", OWN["home-sparrow-main"])
 check("a token with no member lists a name an open item holds, as before", status == 200, (status, out))
 
-# ---------------------------------------------------------------- a name only the member's own items hold is theirs to list (their planned agent)
+# ---------------------------------------------------------------- no creator of an item makes a held name the member's: it is a string their machine can report
+CREATOR = "cse_" + "3d" * 12
+for n, (creator, gull) in enumerate(((CREATOR, "home-gull"), ("sala-stuck", "home-skua"), (uid(1699), "home-shag"))):
+    project = made(gull)
+    item(1680 + n, owner=creator, mover=f"{gull}-main", next=f"{gull}-main: do the thing")
+    kept = {"uuid": creator} if creator == uid(1699) else {"uuid": uid(1690 + n), "name": creator}
+    status, out = code("sambox", "register", **kept)
+    status, out = first_agent("sambox", project, f"{gull}-main")
+    check(f"member's machine: a session reported as an item's creator ({creator[:10]}) does not get the name that item holds", status == 409 and agent_row(f"{gull}-main") is None, (status, out))
+
+# ---------------------------------------------------------------- their own item's planned name too: taken off it, listed, named again
 FINCH = made("home-linnet")
-item(1653, owner=MINE, mover="home-linnet-main", next="home-linnet-main: do the thing")
+item(1653, owner="sam-helper", mover="home-linnet-main", next="home-linnet-main: do the thing")
 status, out = first_agent("sambox", FINCH, "home-linnet-main")
-check("member's machine: a name only an item its session created holds is listed", status == 200 and (agent_row("home-linnet-main") or {}).get("member") == SAM, (status, out))
-TERN = made("home-tern")
-item(1654, owner="sam-helper", mover="home-tern-main", next="home-tern-main: do the thing")
-item(1655, mover="home-tern-main", next="home-tern-main: do the thing")
-status, out = first_agent("sambox", TERN, "home-tern-main")
-check("member's machine: a name another's item holds beside their own is not listed", status == 409 and agent_row("home-tern-main") is None, (status, out))
-item(1655, mover=BUILDER)
-status, out = first_agent("sambox", TERN, "home-tern-main")
-check("member's machine: and it is listed once only the item of an agent listed as theirs holds it", status == 200, (status, out))
+check("member's machine: a name their own item holds is not listed, and the refusal says the way", status == 409 and "take the name off" in str(out) and agent_row("home-linnet-main") is None, (status, out))
+ok, text, _sent = tool(MEMBER, "update", item_id="a1653", sender="sam-helper", mover=BUILDER, dropped=[1], next=[f"{BUILDER}: do the thing"])
+check("member: takes the name off their item", ok and "home-linnet-main" not in json.dumps({k: v for k, v in meta(1653).items() if k in ("mover", "then", "needs", "observers", "tell_him", "contact", "next")}), (ok, text, meta(1653)))
+status, out = first_agent("sambox", FINCH, "home-linnet-main")
+check("member's machine: then lists the agent", status == 200 and (agent_row("home-linnet-main") or {}).get("member") == SAM, (status, out))
+status, out = code("sambox", "register", uuid=uid(1653), name="home-linnet-main")
+check("member's machine: runs the agent it listed", status == 200, (status, out))
+polled("sambox", [{"uuid": uid(1653), "name": "home-linnet-main"}])
+ok, text, _sent = tool(MEMBER, "update", item_id="a1653", sender="sam-helper", next=[f"{BUILDER}: do the thing", "home-linnet-main: do the other thing"])
+check("member: and names it in a step of the item again", ok and "home-linnet-main: do the other thing" in str(meta(1653).get("next")), (ok, text, meta(1653)))
 
 # ---------------------------------------------------------------- a renamed session still ends the waits stored under the name it had
 status, out = code("sambox", "register", uuid=uid(1660), name="sam-desk")
@@ -1648,6 +1659,13 @@ def colors(label, member):
 
 check("member's key: listing the saved colors is refused", colors("sala-web", SAM) == 403)
 check("an admin's key lists the saved colors, as before", colors("sala-web", "Pat Example") == 200)
+
+# ---------------------------------------------------------------- a sign-in address typed in capitals is that member's
+SHOUT = key_of("sam-helper", MEMBER.upper())
+check("member's key approved by an address in capitals: resolves to the member", getattr(_scope._token_person(SHOUT), "name", "") == SAM and _scope.restricted("machine:" + SHOUT))
+SWIFT = made("home-swift", sender="sam-helper")
+status, out = first_agent(SHOUT, SWIFT, "home-swift-main", sender="sam-helper")
+check("... and lists the first agent of its own project", status == 200 and (agent_row("home-swift-main") or {}).get("member") == SAM, (status, out))
 
 # ---------------------------------------------------------------- keys approve --member takes only a member some board knows
 _tok, TYPO = _form_pass.issue("sala-web")

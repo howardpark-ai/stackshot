@@ -69,6 +69,11 @@ def has_board(member: str) -> bool:
     return any(p.declared and want in {plain(t) for t in (p.name, *p.aliases, *p.emails)} for p in (*_members.members(), *_members.instance_admins()))
 
 
+def _recorded(member: str) -> _members.Person | None:
+    """The person a machine token or a key records as `member`: `person`, else the one with that sign-in address in any letter case (it is kept as it was typed; `has_board` reads it so too)."""
+    return person(member) or next((p for p in _members.members() if plain(member) in {plain(e) for e in p.emails}), None)
+
+
 def _token_member(machine: str) -> str | None:
     """The member the clients file records for the token `machine`: "" for none, None when the file is there and cannot be read. For a key's pass (`pass:<fingerprint>`), the member
     on the key's entry (`keys approve --member`)."""
@@ -93,7 +98,7 @@ def restricted(who: str) -> bool:
             return True
         if not member or member.casefold() in _admin_names():
             return False
-        p = person(member)
+        p = _recorded(member)
     elif who.startswith(AGENT):
         p = person(who)
         if p is None:
@@ -204,9 +209,9 @@ def _records_of(low: set[str], entries: dict[str, Any]) -> list[dict[str, Any]]:
     return [a for agents in maps for n, a in agents.items() if n.casefold() in low]
 
 
-def held_names(skip: Callable[[str], bool] | None = None) -> tuple[frozenset[str], frozenset[str]]:
+def held_names() -> tuple[frozenset[str], frozenset[str]]:
     """The sessions the open items hold: each item's mover and `then`, its `needs`, `observers` and `tell_him`, its contact and the head of each `next` line -> (the writings, case
-    folded; the ids the registry gives them). One read of every item file, so a caller that asks about many names reads it once (`may_report`'s `held`). `skip`: leaves out an item by its creator (`owner`)."""
+    folded; the ids the registry gives them). One read of every item file, so a caller that asks about many names reads it once (`may_report`'s `held`)."""
     refs: set[str] = set()
     for _gid, path in _item_files():
         try:
@@ -216,8 +221,6 @@ def held_names(skip: Callable[[str], bool] | None = None) -> tuple[frozenset[str
         if item.get("status") != "open":
             continue
         meta = item.get("metadata") or {}
-        if skip is not None and skip(str(meta.get("owner") or "")):
-            continue
         held = [meta.get("mover"), meta.get("then"), meta.get("contact"), *_nd._needs_of(meta), *_nd._observers_of(meta), *_nd._tell_him_of(meta),
                 *(_st.opener(line) for line, _writer in _nl.resolve(meta, str(meta.get("owner") or "")))]
         refs.update(str(x) for x in held if x)
@@ -248,19 +251,14 @@ def _takes_held(sid: str, name: str, rows: dict[str, Any], p: _members.Person | 
 
 
 def lists_held(who: str, name: str) -> bool:
-    """Whether listing `name` as an agent would give the held caller `who` a name that holds someone else's work: an open item whose creator is not a session of theirs
-    (`_sessions_of`) holds it, and it is not theirs already: not one their machine's records give, not the registry's name for a session the machine reports, not one the record of
-    agents has (`anothers_agent` has refused every agent there that is not theirs). An agent's name is kept against every report (`may_report`), so listing one first would take it.
-    A name only their own items hold is theirs to list, as their planned agent is."""
+    """Whether listing `name` as an agent would give the held caller `who` a name an open item holds and that is not theirs already: not one their machine's records give, not the
+    registry's name for a session the machine reports, not one the record of agents has (`anothers_agent` has refused every agent there that is not theirs). An agent's name is kept
+    against every report (`may_report`), so listing one first would take it."""
     machine = who.removeprefix(MACHINE)
     rows = _clients.sessions_on(machine)
     if (known := _sr.resolve(name)) and any(_sr.resolve(sid) == known for sid in rows):
         return False
-
-    def theirs(creator: str) -> bool:
-        return bool(creator) and any(_same(creator, n) for n in _sessions_of(who))
-
-    return _takes_held("", name, rows, _token_person(machine), lambda: held_names(theirs))
+    return _takes_held("", name, rows, _token_person(machine))
 
 
 def _anothers(name: str, sid: str, p: _members.Person | None) -> bool:
@@ -317,7 +315,7 @@ def _reported(machine: str, p: _members.Person | None) -> list[str]:
 
 def _token_person(machine: str) -> _members.Person | None:
     member = _token_member(machine)
-    return person(member) if member else None
+    return _recorded(member) if member else None
 
 
 def anothers_agent(who: str, name: str) -> bool:
@@ -456,7 +454,7 @@ def _machines_of(p: _members.Person) -> list[str]:
     """The machine tokens that record the member `p`; none when the clients file cannot be read."""
     try:
         doc = json.loads(_jobs._CLIENTS.read_text(encoding="utf-8"))
-        return [m for m, v in doc.items() if (named := str((v or {}).get("member") or "")) and person(named) == p]
+        return [m for m, v in doc.items() if (named := str((v or {}).get("member") or "")) and _recorded(named) == p]
     except FileNotFoundError:
         return []
     except Exception as e:  # noqa: BLE001
@@ -465,10 +463,10 @@ def _machines_of(p: _members.Person) -> list[str]:
 
 
 def _sessions_of(who: str) -> list[str]:
-    """The names and ids of the own sessions of the held caller `who`, a signed-in member, an agent by its key or a machine token: the agent itself, the agents listed as the member's (`[[members]]
+    """The names and ids of the own sessions of the held caller `who`, a signed-in member or an agent by its key: the agent itself, the agents listed as the member's (`[[members]]
     agents`, and the record's `member`), and what each of their machines reports, under its name now or before its last rename."""
     mine = [who.removeprefix(AGENT)] if who.startswith(AGENT) else []
-    p = _token_person(who.removeprefix(MACHINE)) if who.startswith(MACHINE) else person(who)
+    p = person(who)
     if p is None:
         return mine
     mine += p.agents
