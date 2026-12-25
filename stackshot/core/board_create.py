@@ -276,6 +276,9 @@ def _url_password(url: str) -> str:
         return ""
 
 
+GENERAL_PAGE = "---\ntype: project\ntitle: General\n---\n\n# General\n\nItems that belong to no other project.\n"
+
+
 class GbrainMinter:
     """TokenMinter over the gbrain program. The database address goes in the environment, never in an argument; the token is read from the program's output and returned, never printed."""
 
@@ -295,8 +298,10 @@ class GbrainMinter:
     def mint(self, name: str, url: str, gbrain_home: Path, env: dict[str, str] | None = None, content_root: Path | None = None) -> str:
         """`content_root`: the folder `gbrain init` gives the brain for its page files (new or empty), made a git repository; None leaves gbrain's own default under `gbrain_home`."""
         init, migrate = self.STEPS
+        pages: tuple[tuple[str, ...], ...] = ()
         if content_root:
             init = (*init, "--content-root", str(content_root), "--git")
+            pages = (("put", "projects/general", "--content", GENERAL_PAGE),)      # where a connected app files an item that has no page of its own
         extra = dict(env or {})
         env = {**os.environ, "GBRAIN_DATABASE_URL": url, "GBRAIN_HOME": str(gbrain_home)}
         for k in ("DATABASE_URL", "PGHOST", "PGPORT", "PGUSER", "PGUSERNAME", "PGPASSWORD"):    # the driver reads these: none of the caller's own may steer the admin's connection
@@ -308,7 +313,7 @@ class GbrainMinter:
         pg_password = extra.get("PGPASSWORD", "")
         out = ""
         try:
-            for args in (init, migrate, ("auth", "create", f"stackshot-{name}", "--scopes", "read,write")):
+            for args in (init, migrate, *pages, ("auth", "create", f"stackshot-{name}", "--scopes", "read,write")):
                 try:
                     r = subprocess.run([self.program, *args], capture_output=True, text=True, env=env, timeout=300, stdin=subprocess.DEVNULL, cwd=str(gbrain_home))
                 except FileNotFoundError:

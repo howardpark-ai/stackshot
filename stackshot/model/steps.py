@@ -512,7 +512,7 @@ def opener(text: Any) -> str:
     return m.group("name") if m else ""
 
 
-_OPENER_RX = re.compile(r"^(?P<pre>\s*(?:(?:[-*+•]|\d+[.)])\s+)?\*{0,2})(?P<name>[^\W_][\w.\-]*(?: [\w.\-]+){0,2})(?P<post>\*{0,2}(?:\s*\([^)\n]{1,40}\))?\*{0,2}\s*:)")
+_OPENER_RX = re.compile(r"^(?P<pre>\s*(?:(?:[-*+•]|\d+[.)])\s+)?\*{0,2})" + _mg.ACTOR_NAME + r"(?P<post>\*{0,2}(?:\s*\([^)\n]{1,40}\))?\*{0,2}\s*:)")
 
 
 KINDS = ("decision", "external")      # openers that name no session: a kind of need, kept as words
@@ -573,7 +573,7 @@ def strip_opener(line: Any) -> str:
     t = _MARKER.sub("", str(line or "").strip(), count=1)          # a bullet needs a space after it: "**<owner>:**" opens with bold, not a bullet
     if not _mg._NAME_RX.match(t.replace("**", "")):
         return t
-    return re.sub(r"^\*{0,2}[^:*]{1,40}:\*{0,2}[ \t]*", "", t, count=1).strip()
+    return re.sub(rf"^\*{{0,2}}(?:{_mg.ADDRESS}[^:*]{{1,40}}):\*{{0,2}}[ \t]*", "", t, count=1).strip()
 
 
 def _owner_led(text: Any) -> bool:

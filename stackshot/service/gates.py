@@ -679,6 +679,8 @@ def gate_brief_owed(item: dict[str, Any], was: dict[str, Any] | None = None, wri
     passes one) and, for a decision, a Searched: line (brief_text.searched_lacks): refused with what to add and how, all named in one refusal, nothing written. The router's and the server's own writes are not judged, nor those _brief_judged leaves out."""
     if not _writes.session_next() or not _brief_judged(writer) or not _brief_text.put_anew(item, was):
         return
+    if _cfg.get("board", "agents") is False and not _brief_text.decision_anew(item, was):
+        return          # a step on a board with no agents is the member's own, filed by their app: no agent is putting it to them, so there is nothing to brief
     lacks = _brief_text.searched_lacks(_brief_text.kept(item)) if _brief_text.decision_anew(item, was) else ""      # a decision's ask is new or changed and its brief names no search of his earlier ones
     searched = _brief_text.SEARCHED_ALSO.format(lacks=lacks) if lacks else ""
     also = _timeline.ALSO if not happened else ""
@@ -2567,6 +2569,7 @@ def gate_metadata(meta: dict[str, Any], *, creating: bool, refile: bool = False)
                     f"(gbrain projects/<slug>, or infra/<slug> for a machine/service item, written as the bare slug or the full key); "
                     f"create the page first, then the item. Existing project slugs: {', '.join(known)}. Infra pages: {', '.join(infra)}"
                     + (f". Where it looked: {where}." if (where := _brains.looked_in(_pages.norm(str(val)))) else "")
+                    + _cfg.file_pages_line()
                 )
             if rule["registry"] == "projects":
                 hits = registry_hits(rule["registry"], str(val))

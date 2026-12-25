@@ -35,6 +35,8 @@ RULES_DIR = "member-rules"
 _ROLE, _RULES_NOTE, _NO_RULES, _UNREAD_RULES, _DATA_NOTE, _AGENT_REFUSED, _NO_MEMBER = (
     _T.piece(n) for n in ("ROLE", "RULES_NOTE", "NO_RULES", "UNREAD_RULES", "DATA_NOTE", "AGENT_REFUSED", "NO_MEMBER"))
 _HOW = tuple(_T.piece(n) for n in ("SENDER", "ASK_FIRST", "NO_DELETE", "DECISION", "LOOK_FIRST", "VENDOR", "BOARD_RULES"))
+if _cfg.get("board", "agents") is False:
+    _HOW += (_T.piece("FILE_PAGES"),)
 
 
 def _clip(text: object) -> str:

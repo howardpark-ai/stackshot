@@ -115,11 +115,14 @@ def _line_content(line: str) -> str:
 
 
 _BARE_RX = re.compile(r"^\s*(?:[-*+•]|\d+[.)])\s+\S")      # a bullet or numbered line (a sub-line when a named step stands above it)
-_NAME_RX = re.compile(r"^(?P<name>[^\W_][\w.\-]*(?: [\w.\-]+){0,2})(?:\s*\([^)\n]{1,40}\))?\s*:(?:\s+|$)")      # an optional parenthetical after the name (`my-agent (builder):`) is a role, not part of the name
+# On a board with no agents a member's name may be their email address (the members file's key), so a line may open with a whole address; on any other board a name holds no "@".
+ADDRESS = r"[^\W_][\w.+\-]*@[\w\-]+(?:\.[\w\-]+)+|" if _cfg.get("board", "agents") is False else ""      # one alternative of a name pattern, "" or ending in "|"
+ACTOR_NAME = rf"(?P<name>{ADDRESS}[^\W_][\w.\-]*(?: [\w.\-]+){{0,2}})"
+_NAME_RX = re.compile(rf"^{ACTOR_NAME}(?:\s*\([^)\n]{1,40}\))?\s*:(?:\s+|$)")      # an optional parenthetical after the name (`my-agent (builder):`) is a role, not part of the name
 # Labels that open a line the way a name would but name nobody: a status or a note is not an actor. Used by the write checks only (next_rules.unnamed, the next_unnamed guard);
 # a line already stored is read as it is (steps.opener), so no stored step changes hands.
 NOT_ACTORS = frozenset({"status", "note", "notes", "result", "results", "progress", "update", "updates", "done", "summary", "fyi", "blocked", "todo", "to do", "tbd", "n/a"})
-_NOSPACE_RX = re.compile(r"^(?P<name>[^\W_][\w.\-]*(?: [\w.\-]+){0,2}):(?P<rest>[^\s/:]\S*)")
+_NOSPACE_RX = re.compile(rf"^{ACTOR_NAME}:(?P<rest>[^\s/:]\S*)")
 
 
 def not_actor(name: Any) -> bool:

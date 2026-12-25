@@ -1018,6 +1018,15 @@ def kind_line(cfg: dict[str, Any] | None = None) -> str:
     return "Board kind: shared. It never reads a person's own accounts (mailbox, Drive, Slack direct messages); a board with no kind counts as shared."
 
 
+def file_pages_line() -> str:
+    """On a board with no agents (`[board] agents = false`), what a connected app is told about filing: the instructions text and the no-such-page refusal. "" on any other board."""
+    if get("board", "agents") is not False:
+        return ""
+    pages = page_dirs()[0]
+    return (f" This board has no agents: file an item on project={pages}/general unless it belongs to another page; make that page first with the brain's put_page (slug {pages}/<name>). "
+            "A create with no mover, needs or next is the member's own step.")
+
+
 def personal_owner_ok(who: str) -> bool:
     """May a capability that reads a person's own accounts (mailbox, calendar, drive) act for `who`, the signed caller: personal board: its owner and its owner's agents; shared board: never.
     The board's agents act for its one member (they connect with the machine token, which stands for `[auth] portal_identity`, the owner by default), so the caller is the owner's identity; any

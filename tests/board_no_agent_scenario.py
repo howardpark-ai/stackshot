@@ -34,12 +34,17 @@ IDENTITY = T / "identity.key"; IDENTITY.write_text("identity-secret-0123456789\n
 
 # the stand-in gbrain program: keeps each call's arguments, and prints a token for `auth create`
 GBRAIN = T / "gbrain"
-GBRAIN.write_text(f"#!{sys.executable}\nimport json, sys\nopen({str(T / 'gbrain.calls')!r}, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
+GBRAIN.write_text(f"#!{sys.executable}\nimport json, os, sys\nopen({str(T / 'gbrain.calls')!r}, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
                   "a = sys.argv[1:]\n"
                   "if '--content-root' in a:\n"
                   "    import pathlib, subprocess\n"
                   "    d = pathlib.Path(a[a.index('--content-root') + 1]); d.mkdir(parents=True)\n"
                   "    subprocess.run(['git', 'init', '-q', str(d)], check=True)\n"
+                  "    pathlib.Path(os.environ['GBRAIN_HOME'], 'content-root').write_text(str(d))\n"
+                  "if a[0] == 'put':\n"
+                  "    import pathlib\n"
+                  "    f = pathlib.Path(pathlib.Path(os.environ['GBRAIN_HOME'], 'content-root').read_text(), a[1] + '.md')\n"
+                  "    f.parent.mkdir(parents=True, exist_ok=True); f.write_text(a[a.index('--content') + 1])\n"
                   "if a[:2] == ['auth', 'create']: print('gbrain_' + 'a' * 32)\n", encoding="utf-8")
 GBRAIN.chmod(0o755)
 
@@ -149,7 +154,7 @@ async def first_items(c, pages, home):
     check("first: it is recorded as the member's app, with no answer", made.get("written_by") == app and meta.get("owner") == app and not meta.get("answers"), made)
     start = json.loads(await tool("start", {}))
     mine = [i for i in start["waiting_on_you"]["items"] if i["title"] == subject]
-    check("first: it waits on the member, with their step", mine and mine[0].get("your_steps") == [subject], start["waiting_on_you"])
+    check("first: it waits on the member, with their step", mine and mine[0].get("your_steps") == [f"{PAT}: {subject}"], start["waiting_on_you"])
 
     named = "Pay the water bill"
     out = await tool("create", {"subject": named, "description": "- Goal: The bill is paid.", "project": "projects/general", "mover": PAT, "next": f"{PAT}: pay it online"})
@@ -243,8 +248,7 @@ def run():
     check("create: [paths] brain is the board's pages folder", cfg["paths"]["brain"] == str(home / "pages"), cfg["paths"])
     check("create: gbrain init is given that folder", init_calls()[-1][-3:] == ["--content-root", str(home / "pages"), "--git"], init_calls()[-1])
     general = home / "pages/projects/general.md"
-    check("create: the board starts with a general page, committed in the pages repository", general.is_file()
-          and "projects/general.md" in subprocess.run(["git", "-C", str(home / "pages"), "ls-files"], capture_output=True, text=True).stdout, general)
+    check("create: the board starts with a general page, put through its brain", general.is_file() and ["put", "projects/general"] in [json.loads(ln)[:2] for ln in (T / "gbrain.calls").read_text().splitlines()], general)
     check("create: the plan names it", str(home / "pages") in bc.render_plan(plan))
     team = make(bc.Request("team", ("kim@example.com",), port + 2))
     tcfg = tomllib.loads((team.home / "stackshot.toml").read_text())
