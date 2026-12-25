@@ -68,7 +68,7 @@ A stored translation is not made again when this changes; `stackshot translate -
 
 ## On the page
 
-When the page's language is Korean, the item page and the side panel show the translation of each piece they have one for, and so does the answer frame when its own language (`lang`, else the person's) is Korean. A piece with none, or whose translation failed, shows as written, with no gap and no notice. One button under an item that has a translation, *Show original*, switches the whole item to the original and back; the choice is kept in a cookie of that browser.
+When the page's language is Korean, the item page and the side panel show the translation of each piece they have one for, and so does the answer frame when its own language (`lang`, else the person's) is Korean. A piece with none, or whose translation failed, shows as written, with no gap and no notice. One icon button at the title of an item that has a translation, *Show original*, switches the whole item to the original and back and shows as pressed while the original is on; the choice is kept in a cookie of that browser.
 
 The lists show the same translations: titles, the question and its options, the next step and a close reason. Search still matches the original words, so its excerpt is the original too. The button's choice applies to the item page, the side panel and the [answer frame](answer-frame.md), not to the lists. A translation stored since the home page was last drawn redraws it at the next load.
 

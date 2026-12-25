@@ -351,7 +351,7 @@ def part_brief():
         check("the stakes are one plain line under the recommendation, and no ? holds the background or an ellipsis", facts == "Stakes: stakesword either way" and art.find('class="breco ') < art.find('class="bfacts"') < art.find('name="choice"')
               and "pointone" not in art and "brief-more" not in art and not [v for v in d.tips.values() if "pointone" in v or "…" in v], (facts, d.tips))
         pj = re.search(r'<header class="bhead"><div class="ir-proj">(.*?)</div><h1 class="ir-top">', art)
-        check("the head has the home row's project line above the title and the age at the right of it", pj and "Alpha" in pj.group(1) and re.search(r'</span><span class="tip ir-age" data-ts="\d+"[^>]*>[^<]+</span></h1></header>', art), art[:900])
+        check("the head has the home row's project line above the title and the age at the right of it", pj and "Alpha" in pj.group(1) and re.search(r'</span><span class="tip ir-age" data-ts="\d+"[^>]*>[^<]+</span></h1><span class="bcorner">', art), art[:900])
         check("an answer's note and the comments are nowhere in it, the ? included", not [w for w in ("words4", "commentword") if w in art], art[-1500:])
         check("the draft to paste is there", "draftword to send as it is" in text)
         check("a title is never cut: no head carries the one-line class", all('class="bhead"' in x and "bwhole" not in x for x in (art, article(brief("a9")[0].text), article(brief("a3")[0].text), article(brief("a4")[0].text))))
@@ -478,7 +478,7 @@ def part_brief():
         check("a changed brief changes the block's fingerprint and shows its new words", fp_of(a25b) != before and "anotherrisk" in a25b, a25b[:300])
         from stackshot.web.i18n_catalog import CATALOG as _CAT
         check("the label of each part is in the catalog, English, and the retired ones are gone", all(_CAT.get(f"brief.part.{k}") for k in ("question", "recommendation", "next", "risk", "now", "check", "said", "answer")) and not {"brief.part.after", "brief.part.now_after"} & set(_CAT))
-        check("the panel's \"?\" is at its top right corner, before the head, and says only what the panel is: its words are the catalog's, with no item field", a24.find('class="bhelp"') < a24.find('class="bhead') and a24.count('class="bhelp"') == 1 and d24.tips["xp-brief-help-a24"] == _CAT["brief.help"] and "canvas shows above" in _CAT["brief.help"]
+        check("the panel's \"?\" is at its top right corner, in the head, and says only what the panel is: its words are the catalog's, with no item field", a24.find('class="bhead') < a24.find('class="bhelp"') < a24.find('class="bbody"') and a24.count('class="bhelp"') == 1 and d24.tips["xp-brief-help-a24"] == _CAT["brief.help"] and "canvas shows above" in _CAT["brief.help"]
               and not [w for w in ("briefq", "briefrisk", "titleword") if w in _CAT["brief.help"]], d24.tips)
         check("the old combined label of a stored brief still draws, as the Now part with its text", "Now" in re.findall(r'<b class="bpl">([^<]*)</b>', article(brief("a26")[0].text)) and "oldcombinedword" in article(brief("a26")[0].text))
 
@@ -722,8 +722,8 @@ def part_brief():
         full = get("/items/a1/brief", headers=NAV).text
         fd = Doc(full)
         hrefs = [a.get("href") for t, a in fd.tags if t == "a"]
-        check("the full page: the board's header (the way home), then the view alone, with the pinned id line and the view's title as its two links to the item's page and no panel", '<div id="brief-page"><div class="bback"><a class="b" href="/?item=a1">Back to panel</a></div><article class="bitem"' in full and full.count('<article class="bitem"') == 1
-              and hrefs.count("/?item=a1") == 1 and "/" in hrefs and hrefs.count("/items/a1") == 2 and '<div class="pinline"><a class="pid" href="/items/a1">' in full and 'class="bpbar"' not in full and 'id="brief"' not in full and 'id="brief-main"' not in full, hrefs[:20])
+        check("the full page: the board's header (the way home), then the view alone, with the view's title as its one link to the item's page, shown once, and no panel", '<div id="brief-page"><div class="bback"><a class="b" href="/?item=a1">Back to panel</a></div><article class="bitem"' in full and full.count('<article class="bitem"') == 1
+              and hrefs.count("/?item=a1") == 1 and "/" in hrefs and hrefs.count("/items/a1") == 1 and 'pinline' not in full and 'class="bpbar"' not in full and 'id="brief"' not in full and 'id="brief-main"' not in full, hrefs[:20])
         from stackshot.web.i18n_catalog import CATALOG
         named = [k for k, v in CATALOG.items() if "brief" in v.lower() and ("brief" in k) and k != "brief.help"]      # the panel's own "?" is the one place that says who writes the brief
         seen = lambda doc, tags: [doc.shown()] + list(doc.tips.values()) + [a.get(n, "") for _, a in tags for n in ("aria-label", "title", "placeholder", "alt")]

@@ -156,8 +156,13 @@ def options(opts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{**o, "shown": unkeep(tr(o.get("shown", o["label"]))), "shown_line": unkeep(tr(o.get("shown_line", o["line"])))} for o in opts]      # a `{keep}` marker is never drawn: the lookup above is on the stored text, the markers go after it
 
 
+# the switch's mark: two scripts, for one text in its other language
+_ICON = ('<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+         '<path d="M4 5h9M8.5 3v2M11 5c-1 5-3.5 8-7 10M6 9c1.5 3 3.5 5 6 6M12 21l4.5-11L21 21M14 17.5h5"/></svg>')
+
+
 def control(item: dict[str, Any]) -> str:
-    """The button under an item's title that switches the whole item to its original and back; "" on a page not in Korean and for an item with nothing translated."""
+    """The switch at an item's title that flips the whole item to its original and back; "" on a page not in Korean and for an item with nothing translated."""
     if _i18n.current() != _translate.LANG or not _cached(item):
         return ""
     gid = str(item.get("gid") or "")
@@ -165,6 +170,7 @@ def control(item: dict[str, Any]) -> str:
     script = ("var g=this.getAttribute('data-orig'),m=document.cookie.match(/(?:^|; )" + COOKIE + "=([^;]*)/),l=(m?m[1].split('|'):[]).filter(function(x){return x&&x!==g});"
               "if(this.getAttribute('data-to')==='original')l.push(g);"
               f"document.cookie='{COOKIE}='+l.slice(-{KEEP}).join('|')+'; path=/; SameSite=Lax';location.reload()")
-    label = _i18n.t("item.show_translation") if original else _i18n.t("item.show_original")
-    return (f'<p class="iorig"><button type="button" class="b" data-orig="{esc(gid)}" data-to="{"translation" if original else "original"}" '
-            f'onclick="{esc(script)}">{esc(label)}</button></p>')
+    name = _i18n.t("item.show_original")      # a toggle keeps one name; `aria-pressed` says whether it is on, the tooltip what a press does
+    tip = _i18n.t("item.show_translation") if original else name
+    return (f'<button type="button" class="b ico iorig" aria-label="{esc(name)}" title="{esc(tip)}" aria-pressed="{"true" if original else "false"}" data-orig="{esc(gid)}" data-to="{"translation" if original else "original"}" '
+            f'onclick="{esc(script)}">{_ICON}</button>')

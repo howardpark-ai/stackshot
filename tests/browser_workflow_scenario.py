@@ -110,7 +110,7 @@ check("each job that draws screenshots uploads them even after a failure, and a 
 every = {c[1]: "true" for c in bl.CHECKS}
 shots = {k: v for _, _, extra in bl.planned(every, "/r") for k, v in extra.items()}
 check("each check that draws screenshots gets a folder of its own under the one light-checks uploads",
-      set(shots) == {"ALL_BOARDS_SHOTS", "ANSWER_FRAME_SHOTS", "BRIEF_SHOTS", "CANVAS_SHOTS", "EXPLAIN_SHOTS", "LINK_CHIPS_SHOTS", "MAIN_USER_SHOTS", "ACCOUNT_PAGES_SHOTS", "RELEASE_STAGE_SHOTS", "INVITE_EXPIRY_SHOTS"}
+      set(shots) == {"ALL_BOARDS_SHOTS", "ANSWER_FRAME_SHOTS", "BRIEF_SHOTS", "CANVAS_SHOTS", "EXPLAIN_SHOTS", "LINK_CHIPS_SHOTS", "MAIN_USER_SHOTS", "ACCOUNT_PAGES_SHOTS", "RELEASE_STAGE_SHOTS", "INVITE_EXPIRY_SHOTS", "FRAGMENT_SHOTS"}
       and len(set(shots.values())) == len(shots) and all(v.startswith("/r/browser-shots/") for v in shots.values()) and uploads["light-checks"][0]["with"]["path"].endswith("/browser-shots"), shots)
 check("home-look's screenshots are the HOME_LOOK_SHOTS folder it uploads", "HOME_LOOK_SHOTS" in str(jobs["home-look"]) and "home-look-shots" in str(jobs["home-look"]))
 

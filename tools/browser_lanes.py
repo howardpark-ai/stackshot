@@ -21,7 +21,7 @@ CHECKS = (
     ("all_boards_check", "all_boards", 15, ("ALL_BOARDS_SHOTS", "all-boards")),         # the all-boards view at /
     ("explain_check", "explain", 15, ("EXPLAIN_SHOTS", "explain")),                     # the explainer "?"
     ("main_user_check", "main_user", 20, ("MAIN_USER_SHOTS", "main-user")),             # the board's main user (docs/main-user-check.md)
-    ("fragment_check", "fragment", 15, None),                                           # the board root and the item page as fragments for a shell
+    ("fragment_check", "fragment", 15, ("FRAGMENT_SHOTS", "fragment")),                 # the board root and the item page as fragments for a shell
     ("answer_frame_check", "answer_frame", 15, ("ANSWER_FRAME_SHOTS", "answer-frame")), # the answer frame
     ("canvas_check", "canvas", 15, ("CANVAS_SHOTS", "canvas")),                         # the canvas
     ("link_chips_check", "link_chips", 15, ("LINK_CHIPS_SHOTS", "link-chips")),         # the reference-link chips of a decision

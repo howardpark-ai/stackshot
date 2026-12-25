@@ -14,7 +14,7 @@ from stackshot.core import members as _members
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
 from stackshot.web.ui.render_js import _AUDIT_JS
 from stackshot.web.ui.render_text import esc
-from stackshot.web.ui.render_state import parse_ask, RELEASE_LIST, id_href, shown_full
+from stackshot.web.ui.render_state import parse_ask, RELEASE_LIST
 
 
 def _panel_btn(is_open: bool = True, lang: str | None = None) -> str:
@@ -84,12 +84,13 @@ def _back_to_panel(key: str) -> str:
     return f'<div class="bback"><a class="b" href="{esc(href)}">{esc(_t(label))}</a></div>'
 
 
-def _pinned_item(gid: str, title: str) -> str:
-    """The one line an item's page and brief page pin under the header (board tabs included): the item's id with its board name, a link to the item's page (id_href, which is ghsync.item_page), then its subject
-    in the viewer's language (`title`, plain text, as the h1 shows it), cut with an ellipsis where it overflows and whole in a click tip (data-tip with an empty title: the click-only tip of ui/explain.py, which
-    ignores a link, so the subject is outside it; never `.tip`, which opens on hover). CSS: render_css `.pinline`."""
-    return (f'<div class="pinline"><a class="pid" href="{esc(id_href(gid))}">{esc(shown_full(gid))}</a>'
-            f'<span class="pst" data-tip="{esc(title)}" title="">{esc(title)}</span></div>')
+# Where a page's title sticks (the brief page's card head, the item page's title row): under the header where the header sticks, else at the top. Measured here because a shell that draws the
+# page as a fragment drops the header-height script (ui/fragment.py), so `--hdr` is not set there. A shell runs this from <head>, so the title is found by a selector with an id in it, which
+# the fragment looks up in its own wrapper (fragment.py shell_safe), and the header in that title's <main>. The full page carries this text as written, with no fragment helper in it.
+_STICK_JS = ("<script>(function(){var p=document.querySelector('#brief-page,.ihead'),m=p&&p.closest('main'),h=m&&m.querySelector('header.top');if(!h||!window.ResizeObserver)return;"
+             "new ResizeObserver(function(){p.style.setProperty('--bhd',(getComputedStyle(h).position==='sticky'?h.offsetHeight:0)+'px')}).observe(h)})();</script>")
+
+
 def _view(path: str) -> str:
     """The address of a view the side panel, the count cards and a project's name link to (`/audits`, `/runners`, `/projects`, `/<page key>`): `<path>?board=<this board>` in the `/` shell where it is offered (routes/my_boards.py own_view), else under(path)."""
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
