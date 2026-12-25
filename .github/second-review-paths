@@ -1,0 +1,49 @@
+# Code that decides who reads a member's data: brain access, database sign-in, the member registry and the server account.
+# A pull request that changes one of these is not released (tools/review_gate.py, run by release.sh) until a verifier's PASS for its diff is recorded on it.
+# This is the one list. One entry a line: a file, a folder ending in "/", or a glob ("*" also matches "/"). The list in origin/main is the one that counts.
+
+# brain access
+stackshot/frontdoor/
+stackshot/core/frontdoor_*.py
+stackshot/core/behind_door*.py
+stackshot/core/brain_*.py
+stackshot/core/board_create.py
+stackshot/core/personal_boards.py
+stackshot/projects/brains.py
+stackshot/projects/move_pages.py
+tools/frontdoor_*.py
+
+# database sign-in and the member registry
+stackshot/registry/
+stackshot/web/auth/
+stackshot/core/members.py
+stackshot/core/invites.py
+stackshot/core/registry_snapshot.py
+stackshot/service/agent_key*.py
+stackshot/service/member_*.py
+stackshot/service/sign_in_check.py
+stackshot/service/caller_pass.py
+stackshot/service/tool_access.py
+stackshot/tools/registry_*.py
+stackshot/tools/agent_keys.py
+stackshot/tools/members_migrate.py
+stackshot/tools/roles_migrate.py
+tools/registry_provision.py
+
+# the server account: what runs as it, and what installs, deploys and releases it
+stackshot/cli.py
+stackshot/core/readonly_standby.py
+stackshot/tools/standby_*.py
+units/
+reboot-hooks/
+bin/stackshot
+install.sh
+deploy.sh
+portal-sync.sh
+release.sh
+release.toml
+tools/release_config.py
+
+# the gate itself
+tools/review_gate.py
+.github/second-review-paths

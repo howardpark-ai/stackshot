@@ -17,6 +17,8 @@
 #     (`release.sh --group N N...`, which the release queue starts itself): one deploy and one `done:` line per PR; one queued PR is released alone. GitHub's queue is the default (no host file, or mode off).
 #   - A PR whose branch is behind main is not touched: the merge queue builds it on main's tip. A PR that conflicts with main only on generated files (tests/tool_text.snapshot.json, the split docs, stackshot.example.toml: GENERATORS of tools/single_writer.py) is mended (2a below).
 #     Watch a release with `release.sh --status N`: the log's newest line says what is waited for.
+#   - A PR that changes a path of .github/second-review-paths needs a verifier's recorded PASS for its diff (tools/review_gate.py; CONTRIBUTING.md). Without it the release, queued or by hand or in a group,
+#     fails `second review` before anything is merged, and its log says why: get the verdict, then run it again.
 #   - With [release] deploy_ssh set, a release copies its last-good record to the server box itself; after a copy that failed, `release.sh --copy-record` does it now (4c-record). It also tells that box that it runs (4c-running).
 #   - Auto mode also refuses a loop of release.sh runs.
 #   - `release.sh --merged N` releases a PR that is merged already and stops if it is not, so it never merges one.
@@ -2512,6 +2514,12 @@ queue_cmd() {   # release.sh queue N [N...] | --list | --drop N | --resume
     hold_note
     q_locked queue_add_locked "$@"
 }
+review_gate() {   # $1 = the PR, $2 = its head commit. 0 when it may be released: tools/review_gate.py (a PR that changes a path of .github/second-review-paths needs a verifier's recorded PASS for its diff;
+                  # whatever it cannot read is refused). Its words, the reason of a refusal among them, come out on stdout. Another repository released through --repo is not asked: the list is this one's
+    trace "fn review_gate"
+    [ -z "$OTHER" ] || return 0
+    python3 "$ENGINE/tools/review_gate.py" "$1" "$2" "$REPO" 2>&1 9>&-
+}
 locale_gap_check() {   # $1 = the PR, $2 = its head commit. 0 when the host's language files (the folder [ui] locale_dir names; they are not in the repository) give every key of the catalog this PR brings, or none is set, or the head has no such check (an older
                        # tree); 1 on a gap (the keys are printed); anything the check could not read or run (the head cannot be fetched, the folder is unreadable, the tool is missing) is a WARNING only, as in deploy.sh's locale_gate. It runs on the head's own
                        # tree (git archive of its stackshot/, the checkout is not touched). A gap there is judged again on the head merged into current main (git merge-tree), so a key main has retired is not required of an older head; a conflict
@@ -2830,6 +2838,15 @@ print(s + (" " + oid if oid else ""))' 2>/dev/null
     done
     [ -z "$premerged" ] || pre_note="; $premerged had been merged by an earlier run of this group and went out with it"
     [ ${#merged_prs[@]} -eq 0 ] || q_fail=pause
+    if [ -z "$OTHER" ] && [ ${#addprs[@]} -gt 0 ]; then   # the second review, for each PR on the head GitHub shows now: a refused one is dropped and the rest go on
+        local mhead rg_out kept=()
+        for m in "${addprs[@]}"; do
+            mhead="$(gh pr view "$m" --repo "$REPO" --json headRefOid 2>/dev/null 4>&- 6>&- 7>&- 8>&- 9>&- | python3 -c 'import json,sys; print(json.load(sys.stdin).get("headRefOid") or "")' 2>/dev/null)"
+            if rg_out="$(review_gate "$m" "$mhead")"; then kept+=("$m"); [ -z "$rg_out" ] || gsay "$rg_out"
+            else member_fail "$m" "second review" "$rg_out"; fi
+        done
+        addprs=("${kept[@]}")
+    fi
     if [ ${#addprs[@]} -gt 0 ]; then
         for m in "${addprs[@]}"; do mqh_set "$m"; done   # before the add: from here the old path refuses these PRs
         out="$(trace "call salamander mq add"; timeout "$MQ_ON_ADD_TIMEOUT" salamander mq add "${addprs[@]}" --repo "$REPO" 2>&1 4>&- 6>&- 7>&- 8>&- 9>&-)"; rc=$?
@@ -3289,6 +3306,8 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
         lg_out="$(locale_gap_check "$pr" "$headsha" 2>&1 9>&-)"; lg_rc=$?   # the language files again, on the head about to be enqueued (a regenerated head comes round this loop again); a gap fails as a skip, nothing is merged
         [ -z "$lg_out" ] || printf '%s\n' "$lg_out" | while IFS= read -r lg_l; do say "$lg_l"; done
         [ $lg_rc = 0 ] || fail "language files" "a language file lacks a key of the catalog PR #$pr brings; the language file must get the key, then queue the PR again (nothing was merged)"
+        rg_out="$(review_gate "$pr" "$headsha")" || fail "second review" "$rg_out (nothing was merged)"   # on the head about to be enqueued, a regenerated one too
+        [ -z "$rg_out" ] || say "$rg_out"
         queued_head="$headsha"
         enqueue_pr
         wait_merged && break

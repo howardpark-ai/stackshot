@@ -703,6 +703,14 @@ SYSTEMD_RUN = ('#!/bin/sh\n' + SYSRUN_CODEX + SYSRUN_WARM + SYSRUN_AFTER + 'n=$(
                '[ "$n" != "${RT_START_FAIL:-}" ] || { echo "Failed to start transient service unit: Unit stackshot-release-$n.service was already loaded" >&2; exit 1; }\n'
                'echo "$n" >> "$RT_DIR/started"\necho "start:$n" >> "$RT_DIR/order.log"\necho "$*" >> "$RT_DIR/started-args"\n')   # started-args: what each unit was asked to run (a group's PRs follow --run-group)
 
+REVIEW_GATE = """import os, sys
+with open(os.environ["RT_DIR"] + "/gate.log", "a") as f: f.write(" ".join(sys.argv[1:]) + "\\n")
+if sys.argv[1] in os.environ.get("RT_GATE_REFUSE", "").split():
+    print(f"PR #{sys.argv[1]} is not released: it changes a sensitive path and no verify comment by an allowed verifier is on the pull request")
+    sys.exit(1)
+"""
+
+
 def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, secs=None, pr="23", reuse=None, pending=None, kill_at=False, raw=None, units=None, files=None, lockhook=None, side=None, **env):
     """hold: a number of seconds, True (until the run ends) or "until-waiting" (until the release logs that it waits for the lock, then 0.3 s more)
     the lock file is held by this process, as another release's deploy would.
@@ -724,6 +732,7 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
     (box / "stackshot/core").mkdir(parents=True, exist_ok=True); shutil.copy(os.path.join(STACK, "stackshot/core/release_running.py"), box / "stackshot/core/release_running.py")   # the real one: what a release with deploy_ssh runs on both sides
     (box / "tools").mkdir(exist_ok=True); shutil.copy(os.path.join(STACK, "tools/release_config.py"), box / "tools/release_config.py")   # the real loader and stackshot's own release.toml: release.sh reads [session] enabled through them
     shutil.copy(os.path.join(STACK, "tools/check_rows.py"), box / "tools/check_rows.py")
+    (box / "tools/review_gate.py").write_text(REVIEW_GATE)   # a stand-in (review_gate_scenario runs the real one): gate_refuse="23 24" refuses those PRs
     toml = pathlib.Path(STACK, "release.toml").read_text()
     if env.pop("session_off", False): toml = toml.replace("[session]\nenabled = true", "[session]\nenabled = false")   # session_off: the file says enabled = false
     if env.pop("snapshot_off", False): toml = toml.replace("[snapshot_mend]\nenabled = true", "[snapshot_mend]\nenabled = false")   # snapshot_off: the snapshot mend is off
