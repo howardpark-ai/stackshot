@@ -102,11 +102,12 @@ _STAMP_JS = ("<script>(function(){var g=document.getElementById('rendered'),s=g&
              "tick();setInterval(tick,30000)})();</script>")
 _AUDIT_GROUPS = {v: k[len("panel.audit.group."):] for k, v in _i18n.EN.items() if k.startswith("panel.audit.group.")}     # an audit group's English name -> its key (audit_overview.GROUPS names, the audit card)
 _AUDIT_NOTES = {v: k[len("panel.audit.note."):] for k, v in _i18n.EN.items() if k.startswith("panel.audit.note.")}        # the card's note line, English -> key (audit_overview.NOTE_*)
-# The copy button on a command block: the clipboard API on the https board, a hidden textarea where it is missing
+# The copy button on a command block: the clipboard API on the https board, a hidden textarea where it is missing or where the write is refused. A refusal comes later than the click, and selecting the textarea takes
+# the focus, so the focus goes back to what held it (a note the person has gone on to type).
 _COPY_JS = ("<script>document.addEventListener('click',function(ev){var b=ev.target.closest&&ev.target.closest('button.copy');if(!b)return;"
             "var p=b.closest('.draft')||b.parentNode,t=p.querySelector('code').textContent;function ok(){b.textContent=SST('js.copied');setTimeout(function(){b.textContent=SST('js.copy')},1500)}"
-            "function fb(){var a=document.createElement('textarea');a.value=t;a.setAttribute('readonly','');a.style.position='fixed';a.style.opacity='0';"
-            "document.body.appendChild(a);a.select();var d=false;try{d=document.execCommand('copy')}catch(e){}a.remove();"
+            "function fb(){var h=document.activeElement,a=document.createElement('textarea');a.value=t;a.setAttribute('readonly','');a.style.position='fixed';a.style.opacity='0';"
+            "document.body.appendChild(a);a.select();var d=false;try{d=document.execCommand('copy')}catch(e){}a.remove();if(h&&h!==document.body)h.focus({preventScroll:true});"
             "if(d)ok();else{var c=p.querySelector('code'),g=document.createRange(),n=window.getSelection();g.selectNodeContents(c);n.removeAllRanges();n.addRange(g)}}"      # no copy at all: the text is selected, for the person's own copy
             "if(navigator.clipboard&&window.isSecureContext)navigator.clipboard.writeText(t).then(ok,fb);else fb()});</script>")
 _SAID_JS = ("<script>(function(){function o(){var h=location.hash;if(!h||h.indexOf('#said-')!==0)return;var d=document.getElementById(h.slice(1));"
