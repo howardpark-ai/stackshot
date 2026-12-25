@@ -1866,8 +1866,18 @@ deploy_fail_rollback() {   # $1 = the live commit before this deploy, $2 = the l
                            # a refusal that left the checkout where it was (the language-file gate, a lock, a dirty tree) resets nothing. Sets $rb_note (the words the report adds). The target is the last-good commit when it is in the history
                            # of the live commit before the deploy, else that live commit itself (it ran, so it is the way back)
                            # ($1 is read after take_lock: a release that waited behind another release's successful deploy rolls back to that deploy, the way back that ran, not to the older last-good record)
-    local before="$1" want="$2" rc3="$3" log_before="${4:-}" now target out rc=0
+    local before="$1" want="$2" rc3="$3" log_before="${4:-}" now target out rc=0 last=""
     rb_note=""; deploy_unmoved=""; now="$(git rev-parse HEAD)"
+    [ -z "$DEPLOY_REQUEST" ] || last="$(tail -1 <<<"${5:-}")"   # deploy_request: the unit's last line says what it did itself; no second request for what it settled
+    case "$last" in
+        "deploy unit refused: "*|"deploy refused: the deploy request could not be written")   # refused before anything moved: nothing changed, so nothing is paused either
+            say "the deploy was refused and nothing moved: nothing to roll back, and deploys are not paused"
+            deploy_unmoved=1; rb_note="; nothing moved on the server, so nothing was rolled back"; return 0 ;;
+        "deploy failed: "*"; rolled back to "????????????)
+            dp_write "deploy"; rb_note="; the deploy unit rolled the server back to ${last##* } (this checkout is at $(git rev-parse --short HEAD))"; say "the deploy unit rolled back to ${last##* }"; return 0 ;;
+        "deploy failed: "*"; the checkout did not move (still "????????????")")
+            dp_write "deploy"; rb_note="; the server's checkout did not move, so nothing was rolled back"; say "the deploy failed without moving the server's checkout: nothing to roll back"; return 0 ;;
+    esac
     # [deploy] hold_until_resume: a deploy that provably never moved HEAD (its reflog is as it was) changed nothing, so it pauses nothing. An unchanged HEAD is not proof: a deploy script may move it, fail, and go back by itself
     if [ -n "$PAUSE_HOLDS" ] && [ "$now" = "$before" ] && [ -n "$log_before" ] && [ "$(head_log)" = "$log_before" ]; then
         say "the deploy failed without ever moving the checkout from ${now:0:7} (deploy.sh refused or stopped before it moved anything): nothing to roll back, and deploys are not paused"
@@ -3055,7 +3065,7 @@ print(("paused: " + str(p.get("reason", ""))) if p else ("blocked: " + str(b.get
         [ $rc -ne 0 ] || boards_after "$out" || { rc=1; out="$out"$'\n'"$BOARDS_OUT"; }
         sha="$(git rev-parse --short HEAD)"
         rb_note=""
-        if [ $rc -ne 0 ] && grep -q "^a board does not answer after the deploy\|a board's health check failed after the deploy" <<<"$out"; then deploy_fail_rollback "$before" "${good:-}" "$rc"; fi
+        if [ $rc -ne 0 ] && grep -q "^a board does not answer after the deploy\|a board's health check failed after the deploy" <<<"$out"; then deploy_fail_rollback "$before" "${good:-}" "$rc" "" "$out"; fi
         [ $rc -eq 0 ] || q_pause_now "deploy"   # a failed deploy (or one this checkout could not follow, deploy_ssh) pauses the queue before the lock is let go (a group's pause; a single release calls dp_write "deploy" and pauses deploys only)
         [ $rc -ne 0 ] || { record_deployed; boards_pause "$live_pr" "$verified"; }
         exec 9>&-
@@ -3418,7 +3428,7 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
         [ $rc -ne 0 ] || boards_after "$out" || { rc=1; out="$out"$'\n'"$BOARDS_OUT"; }
         sha="$(git rev-parse --short HEAD)"
         if [ $rc -ne 0 ]; then   # a failed deploy (or one this checkout could not follow, deploy_ssh): deploys pause and the checkout goes back, both before the lock is let go
-            deploy_fail_rollback "$cur" "$prev_good" "$rc" "$hlog"
+            deploy_fail_rollback "$cur" "$prev_good" "$rc" "$hlog" "$out"
         elif [ -z "$PAUSE_HOLDS" ] && [ -f "$DEPLOY_PAUSED" ]; then   # a deploy of a commit whose run on main passed went through: the deploy pause is over
             q_log "deploys resumed by itself: the deploy of ${verified:0:7} (main's run passed) succeeded (was: $(head -1 "$DEPLOY_PAUSED"))"; say "the deploy pause is cleared: this deploy of a green commit succeeded (was: $(head -1 "$DEPLOY_PAUSED"))"; rm -f "$DEPLOY_PAUSED"
         fi

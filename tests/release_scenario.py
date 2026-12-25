@@ -1758,6 +1758,12 @@ BACK = "bac0" * 10
 def followed(s, to): return f"reset --keep --quiet {to}" in (s["dir"] / "git.log").read_text().splitlines()
 s = fast("unit-behind", merge="ok", deploy_ssh=SSHH, deploy_request="on", extra={"RT_UNIT_RC": "1", "RT_UNIT_OUT": f"deploy failed: healthz did not answer; rolled back to {BACK[:12]}"})
 check("deploy_request, the unit went back further than this checkout is: this checkout follows it there, so it is never ahead of the server", s["rc"] == 1 and followed(s, BACK[:12]), (s["rc"], (s["dir"] / "git.log").read_text()[-900:]))
+def writes(s): return [l for l in unit_log(s) if l.startswith("write ")]
+check("…and no second request: the unit already went back", writes(s) == [f"write {MERGE} {GOOD}"] and "the deploy unit rolled the server back to " + BACK[:12] in s["log"] and "FAILED too" not in s["log"] and s["dpaused"], (writes(s), s["dpaused"], s["log"][-600:]))
+s = fast("unit-refused", merge="ok", deploy_ssh=SSHH, deploy_request="on", extra={"RT_UNIT_RC": "1", "RT_UNIT_OUT": "deploy unit refused: main's run has not passed on 0123456789ab"})
+check("deploy_request, the unit refuses: red with its words, no second request, deploys not paused", s["rc"] == 1 and len(writes(s)) == 1 and not s["dpaused"] and "nothing moved on the server" in s["log"] and "FAILED too" not in s["log"], (writes(s), s["dpaused"], s["log"][-600:]))
+s = fast("unit-unmoved", merge="ok", deploy_ssh=SSHH, deploy_request="on", extra={"RT_UNIT_RC": "1", "RT_UNIT_OUT": f"deploy failed: deploy refused: the tree is dirty; the checkout did not move (still {GOOD[:12]})"})
+check("deploy_request, deploy.sh on the server failed without moving it: deploys pause, no second request", s["rc"] == 1 and len(writes(s)) == 1 and s["dpaused"] and "nothing was rolled back" in s["log"], (writes(s), s["dpaused"], s["log"][-600:]))
 s = fast("unit-first", merge="ok", deploy_ssh=SSHH, deploy_request="on", localdiff="docs/x.md", extra={"RT_UNIT_LACKS": GOOD})
 w = unit_log(s)[0].split()
 check("deploy_request, the last good commit is older than the unit's script: the way back asked for is the live commit, which has it", s["rc"] == 0 and w[:2] == ["write", MERGE] and w[2] not in (GOOD, "-", MERGE), (s["rc"], w, s["log"][-600:]))

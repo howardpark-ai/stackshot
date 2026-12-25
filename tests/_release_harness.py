@@ -602,7 +602,7 @@ DEPLOY = ('#!/bin/sh\ntouch "$RT_DIR/deployed"\necho "${DEPLOY_TO:-}" > "$RT_DIR
 DEPLOY_UNIT = ('import os, sys\nlog = os.environ["RT_DIR"] + "/unit.log"\nopen(log, "a").write(" ".join(sys.argv[1:]) + "\\n")\n'
                'if sys.argv[1] == "write":\n if os.environ.get("RT_UNIT_NOWRITE"): sys.exit("deploy unit: git push failed")\n print("ab" * 20); sys.exit(0)\n'
                'w = [l.split() for l in open(log).read().splitlines() if l.startswith("write ")][-1]\nrc = 0 if w[1] == w[2] else int(os.environ.get("RT_UNIT_RC") or 0)\n'
-               'print(os.environ.get("RT_UNIT_OUT") or "  restarted stackshot.service")\nif rc: print("deploy failed: healthz did not answer; rolled back")\nsys.exit(rc)\n')
+               'print(os.environ.get("RT_UNIT_OUT") or "  restarted stackshot.service")\nif rc and not os.environ.get("RT_UNIT_OUT"): print("deploy failed: healthz did not answer; rolled back")\nsys.exit(rc)\n')
 
 # `ssh -o BatchMode=yes -o ConnectTimeout=15 <host> '<command>'` (release.sh deploy_run, [release] deploy_ssh): one line per call in ssh.log; RT_SSH_FAIL = the connection fails (255). Otherwise the command runs here, as the host would run it, but in the
 # environment a login there has: no DEPLOY_LOCK_FILE, HOME = a folder whose stackshot is the scenario's checkout, and the state folder of "the other box" (config.py's `state releases` under remote/ while RT_REMOTE is set), so a lock the

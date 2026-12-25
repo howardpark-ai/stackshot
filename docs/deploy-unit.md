@@ -25,21 +25,21 @@ The unit fetches the ref and main itself. It refuses, and records as refused:
 - a request that is not such a commit;
 - a target or rollback that is not on `origin/main`'s own line (`git rev-list --first-parent`). A commit inside a merged branch is an ancestor of main that no run of main tested;
 - a rollback newer than the target, a commit without `tools/deploy_unit.py`, and a rollback to a commit known to hang a board;
-- a target on which main's run has not passed, or cannot be read.
+- a target or rollback that the server does not know as good (below) and on which main's run has not passed, or cannot be read.
 
 A request it has already recorded is not run again.
 
 ## Main's run
 
-The unit asks GitHub itself, with no token (the repository is public): the push runs of `tests.yml` on `main` for exactly the target commit, then the jobs of a completed one. It passes when the step `run every suite, measured` succeeded, or when the run succeeded and GitHub has not filled in that step yet. This also holds for going back to an older commit.
+Before anything moves, the target and the rollback must each be a commit the server knows as good (the commit its checkout is at, or its `last-good` record) or one on which main's run passed. For a commit it does not know, the unit asks GitHub itself, with no token (the repository is public): the push runs of `tests.yml` on `main` for exactly that commit, then the jobs of a completed one. It passes when the step `run every suite, measured` succeeded, or when the run succeeded and GitHub has not filled in that step yet.
 
-GitHub allows 60 such reads an hour for one public address, shared with everything else behind it that reads without a token. A deploy uses two (more when a commit has several runs). When they are used up, or GitHub does not answer, the unit refuses and says when the limit resets; nothing moves. Going back is refused then too. To go back without the unit, turn `deploy_request` off.
+GitHub allows 60 such reads an hour for one public address, shared with everything else behind it that reads without a token. Each commit asked about takes two (more when it has several runs). When they are used up, or GitHub does not answer, the unit refuses such a commit and says when the limit resets; nothing moves. Going back to the last-good commit needs no read. `release.sh` names its own `last-good` record or the live commit, which the server may not know: after a commit was deployed by hand there, after boards that could not be vouched for, or for the live commit of before a deploy once the server has moved off it. Those are asked about like any other. To go back without the unit, turn `deploy_request` off.
 
-What it still takes on trust: whoever can push the ref can ask for any commit on main's own line that has the script and passed, an older one too. The rollback's own run is not asked: it is used only after a failed deploy of the target.
+What it still takes on trust: whoever can push the ref can ask for any commit on main's own line that has the script and is known good or passed, an older one too. The account that writes requests must not be able to write `last-good` or move the server's checkout: that holds once the unit runs under its own account with the ssh key restricted (below), and not while both are one account.
 
 ## What the unit does and writes
 
-It holds `deploy.lock`, asks GitHub about the target, asks the boards, runs `deploy.sh` with `DEPLOY_TO`, asks the boards again (after going back, with the board check it read before the checkout moved, not the older commit's), and after a failed deploy that moved the checkout goes back to `rollback`. In its own state folder (`python3 stackshot/core/config.py state releases`) it writes:
+It holds `deploy.lock`, checks the target and the rollback, asks the boards, runs `deploy.sh` with `DEPLOY_TO`, asks the boards again (after going back, with the board check it read before the checkout moved, not the older commit's), and after a failed deploy that moved the checkout goes back to `rollback`. The last line of its output says what it did when it failed: refused (nothing moved), rolled back, the checkout did not move, or a rollback that failed; `release.sh` asks for no second rollback after the first three, and pauses no deploys after a refusal. In its own state folder (`python3 stackshot/core/config.py state releases`) it writes:
 
 - `deploy-record.jsonl`: one line per request.
 - `deploy-result/<request id>`: the output and status of the last 20 requests.

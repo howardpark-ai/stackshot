@@ -30,6 +30,7 @@ def check(name, ok, got=""):
 # deploy.sh's stand-in: logs its settings, moves HEAD to DEPLOY_TO; a commit holding a file `broken` moves and then fails
 DEPLOY = """#!/bin/sh
 echo "to=$DEPLOY_TO rollback=${DEPLOY_ROLLBACK:-} down=$DEPLOY_BOARDS_DOWN_BEFORE" >> ../deploys.log
+[ ! -f ../refuse ] || { echo "deploy refused: the tree is dirty"; exit 1; }
 git reset --quiet --hard "$DEPLOY_TO" || exit 1
 [ ! -f broken ] || { echo "healthz did not answer"; exit 1; }
 echo "  restarted stackshot.service"
@@ -194,10 +195,48 @@ def judged(world):
     Api.answer = None
     for name, run in (("a later step failed, the tests step passed", ("completed", "failure", "success")), ("a green run with its step results not filled in", ("completed", "success", None))):
         git(w.server, "reset", "--quiet", "--hard", base)
+        (w.d / "state/last-good").unlink(missing_ok=True)      # or `new` is known and not asked about
         Api.runs[new], Api.asked[:] = run, []
         w.write(new, base)
         r = w.run()
         check(f"deployed: {name}; two reads, of this commit's run", r.returncode == 0 and w.head() == new and len(Api.asked) == 2 and Api.asked[0].endswith(ours) and Api.asked[1].split("?")[0].endswith("/jobs"), (r.stdout, Api.asked))
+
+    w = world("rollback")
+    base = w.head()                       # the server's HEAD
+    failed, unrun = w.commit("failed"), w.commit("unrun")
+    new = w.commit("broken")
+    Api.runs[failed], Api.runs[unrun] = ("completed", "failure", "failure"), None
+    for name, back in (("its run failed", failed), ("it has no run", unrun)):
+        w.write(new, back)
+        r = w.run()
+        check(f"refused: a rollback {name}, though the target passed; nothing moves", r.returncode == 1 and f"deploy unit refused: main's run has not passed on {back[:12]}" in r.stdout and w.head() == base and w.deploys() == [], (r.stdout, w.deploys()))
+
+    w = world("known")
+    old = w.head()
+    new = w.commit("new")
+    w.write(new, old)
+    w.run()
+    newest = w.commit("broken")
+    git(w.server, "pull", "--quiet", "--ff-only")      # a broken commit is live; last-good is `new`
+    spent = (403, {"x-ratelimit-remaining": "0", "x-ratelimit-reset": str(int(time.time()) + 600)}, "{}")
+    Api.answer, Api.asked[:] = spent, []
+    w.write(new, new)
+    r = w.run()
+    check("GitHub rate limited: going back to the last-good commit needs no read", r.returncode == 0 and w.head() == new and Api.asked == [] and w.deploys()[-1] == f"to={new} rollback=1 down=", (r.stdout, Api.asked))
+    w.write(old, old)
+    r = w.run()
+    check("…a commit that is neither the server's HEAD nor last-good is still asked about, and refused", r.returncode == 1 and w.head() == new and "hourly reads" in r.stdout, r.stdout)
+    Api.answer = None
+    git(w.server, "reset", "--quiet", "--hard", old)
+    Api.asked[:] = []
+    w.write(newest, old)
+    r = w.run()
+    check("…a rollback to the server's HEAD is not asked about: two reads, the target's", r.returncode == 1 and w.head() == old and len(Api.asked) == 2 and all(old not in a for a in Api.asked), (r.stdout, Api.asked))
+
+    (w.d / "refuse").touch()
+    w.write(newest, old)
+    r = w.run()
+    check("deploy.sh refuses before it moves: the last line says the checkout did not move", r.returncode == 1 and w.head() == old and r.stdout.rstrip().splitlines()[-1] == f"deploy failed: deploy refused: the tree is dirty; the checkout did not move (still {old[:12]})", r.stdout)
 
     w = world("checker")
     old = w.commit("old")

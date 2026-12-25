@@ -13,8 +13,9 @@ The request is a commit (empty tree, no parent) at the ref REF on origin. Its me
     rollback <full commit id | ->  where to go back to when that deploy fails; equal to target, the checkout elsewhere: go back to it now
     nonce <32 hex>
 
-Whoever can push the ref can write a request, so the unit trusts it for nothing but a choice: the target and the rollback must be on origin/main's own line (its first parents, not a commit inside a merged branch), and the unit
-asks GitHub itself whether main's run passed on the target. Anything else, an answer it cannot get included, is refused and recorded. Standard library only."""
+Whoever can push the ref can write a request, so the unit trusts it for nothing but a choice: the target and the rollback must be on origin/main's own line (its first parents, not a commit inside a merged branch), and before anything
+moves each of them is either a commit this server knows as good (its HEAD, or its last-good record) or one on which the unit asks GitHub itself whether main's run passed. Anything else, an answer it cannot get included, is refused
+and recorded. Standard library only."""
 from __future__ import annotations
 
 import fcntl
@@ -177,6 +178,24 @@ def main_passed(sha: str) -> None:
     raise Refused(f"main's run has not passed on {sha[:12]}")
 
 
+def known_good(state: Path) -> set[str]:
+    """What needs no answer from GitHub: the commit the server is at and its last-good record. Whoever writes a request writes neither."""
+    good = {head()}
+    try:
+        current = (state / "last-good").read_text().strip()
+    except FileNotFoundError:
+        current = ""
+    if re.fullmatch(r"[0-9a-f]{7,64}", current):
+        good.add(git("rev-parse", "--verify", "--quiet", f"{current}^{{commit}}", check=False).stdout.strip())
+    return good
+
+
+def reflog() -> bytes:
+    """HEAD's reflog: every move of HEAD adds a line, a move and the way back included. Empty when it cannot be read."""
+    p = HERE / git("rev-parse", "--git-path", "logs/HEAD").stdout.strip()
+    return p.read_bytes() if p.is_file() else b""
+
+
 def checker() -> str:
     """the board check's source as the checkout holds it now, "" when it has none."""
     p = HERE / CHECKER
@@ -236,8 +255,11 @@ def deploy(target: str, rollback: str, state: Path) -> tuple[int, str]:
     back_now = rollback == target and before != target      # deploy.sh refuses one that is not older than the checkout: never a forward deploy
     if back_now and target in NEVER_ROLLBACK:
         raise Refused(f"{target[:12]} is known to hang a board, never a rollback target")
-    main_passed(target)
-    asks = checker()      # read before anything moves
+    good = known_good(state)
+    for sha in dict.fromkeys((target, rollback)):      # both, before anything moves: the rollback goes live too
+        if sha != "-" and sha not in good:
+            main_passed(sha)
+    asks, moves = checker(), reflog()      # read before anything moves
     unknown, seen, down = boards(asks, 15)
     rc, said = deploy_sh(target, state, rollback=back_now, down="unknown" if unknown else " ".join(sorted(down)))
     unvouched = unknown
@@ -255,6 +277,8 @@ def deploy(target: str, rollback: str, state: Path) -> tuple[int, str]:
             back_rc, back_said = deploy_sh(rollback, state, rollback=True, down="unknown" if unknown else " ".join(sorted(down)))
             ok = back_rc == 0 and head() == rollback
             said = f"{said}\n{back_said}\ndeploy failed: {why}; " + (f"rolled back to {rollback[:12]}" if ok else f"the rollback to {rollback[:12]} FAILED too")
+        elif target != before and head() == before and moves and reflog() == moves:      # release.sh reads this line: it asks for no rollback
+            said = f"{said}\ndeploy failed: {why}; the checkout did not move (still {before[:12]})"
         return rc, said
     if unvouched:
         return 0, f"{said}\nboards not vouched: {unvouched}"      # release.sh reads this line: no last-good record, no green report
@@ -301,7 +325,7 @@ def run() -> int:
             entry.update(target=target, rollback=rollback)
             rc, said = deploy(target, rollback, state)
         except Refused as e:
-            rc, said = 1, f"deploy refused: {e}"
+            rc, said = 1, f"deploy unit refused: {e}"      # release.sh reads this line: nothing moved
         print(said, flush=True)     # the unit's journal holds what the result file does
         entry["to"] = head()
         entry["last_line"] = (said.splitlines() or [""])[-1][:300]
