@@ -6,11 +6,14 @@ tests/_member_boards.py; the browser's requests are handed to them with that mem
   - a refused page has a link back to `/`;
   - there is no script error.
 
+Then the left menu of that member, who has no sala account, at both widths, light and dark: at 390 px a button opens it and a tap outside closes it, at 1280 px it stands at the left, clear of the page;
+every row is there, a tap on each opens its page (a sala screen's row, the not-set-up page), and the button lies over no control and no words. Screenshots: the menu, the Chat page, the Shell page.
+
     tests/run-suite member_pages_check     -> exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
     MEMBER_PAGES_SHOTS=<folder> also saves a screenshot of each page there."""
 import os, pathlib, sys
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -46,6 +49,38 @@ LOOK = r"""() => {
 }"""
 
 
+# the left menu's rows as that member sees them: (the row, its name, what a tap opens: the end of the page's path, "" for a greyed row)
+MENU = (("search", "Search", "/search"), ("chat", "Chat", "/not-set-up/chat"), ("open", "Open items", "/open"), ("done", "Closed", "/closed"), ("projects", "Projects", "/projects"),
+        ("canvas", "Canvas (in preparation)", ""), ("overview", "Overview", "/not-set-up/overview"), ("jobs", "Scheduled jobs", "/not-set-up/jobs"), ("machines", "Machines", "/not-set-up/machines"),
+        ("usage", "Usage", "/not-set-up/usage"), ("shell", "Shell", "/not-set-up/shell"))
+# the menu's rows and colors (lightness 0 to 1), whether it and its button are drawn, how far it reaches and where the page starts, what the button lies over, the current row
+MENU_LOOK = r"""() => {
+  const nav = document.getElementById('mm'), button = document.getElementById('mm-show'), main = document.querySelector('#layout > main');
+  const shown = e => !!e && e.getClientRects().length > 0;
+  const light = c => { const v = (c.match(/[\d.]+/g) || []).map(Number); return (0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]) / 255; };
+  const under = [];
+  if (shown(button)) {
+    const b = button.getBoundingClientRect();
+    const met = r => r.width > 1 && r.height > 1 && r.left < b.right - 1 && r.right > b.left + 1 && r.top < b.bottom - 1 && r.bottom > b.top + 1;
+    const seen = e => e !== button && !button.contains(e) && !nav.contains(e) && shown(e) && getComputedStyle(e).visibility !== 'hidden';
+    for (const e of document.body.querySelectorAll('a[href], button, input, select, textarea'))
+      if (seen(e) && met(e.getBoundingClientRect())) under.push(e.tagName + '#' + e.id + '.' + e.className);
+    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = texts.nextNode(); n; n = texts.nextNode()) {
+      if (!n.textContent.trim() || ['SCRIPT', 'STYLE', 'TEMPLATE'].includes(n.parentElement.tagName) || !seen(n.parentElement)) continue;
+      const range = document.createRange(); range.selectNodeContents(n);
+      if ([...range.getClientRects()].some(met)) under.push(n.textContent.trim().slice(0, 40));
+    }
+    const at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+    if (at && !button.contains(at)) under.push('itself under ' + at.tagName + '#' + at.id + '.' + at.className);
+  }
+  return {rows: nav ? [...nav.querySelectorAll('.mm-r')].map(e => [e.id.slice(3), e.innerText.trim()]) : [], menu: shown(nav), button: shown(button), under,
+          reach: shown(nav) ? nav.getBoundingClientRect().right : 0, start: main ? main.getBoundingClientRect().left : 0,
+          paper: nav ? light(getComputedStyle(nav).backgroundColor) : -1, ink: nav ? light(getComputedStyle(nav).color) : -1,
+          current: nav ? [...nav.querySelectorAll('[aria-current]')].map(e => e.id.slice(3)).join() : ''};
+}"""
+
+
 def handler(boards, who):
     def handle(route):
         req = route.request
@@ -55,9 +90,92 @@ def handler(boards, who):
         if "live=1" in u.query.split("&"):      # the live stream never ends, and requests are answered here, on the browser's own thread: left open, never refused (a refusal puts up the connection notice, which pushes the page down)
             return None
         headers = {k: v for k, v in req.headers.items() if k.lower() not in ("host", "cookie", "content-length", "accept-encoding")}
-        r = boards.send(req.method, u.path + ("?" + u.query if u.query else ""), who, headers, content=req.post_data_buffer)
+        address = u.path + ("?" + u.query if u.query else "")
+        r = boards.send(req.method, address, who, headers, content=req.post_data_buffer)
+        for _ in range(5):      # followed here: a redirect handed to the browser goes to the network, which has no such host
+            to = urlsplit(urljoin(BOARD + address, r.headers.get("location", "")))
+            if r.status_code not in (301, 302, 303, 307, 308) or f"{to.scheme}://{to.netloc}" != BOARD:
+                break
+            address = to.path + ("?" + to.query if to.query else "")
+            r = boards.send("GET", address, who, headers)
         route.fulfill(status=r.status_code, headers={k: v for k, v in r.headers.items() if k.lower() not in ("content-length", "content-encoding", "transfer-encoding", "connection")}, body=r.content)
     return handle
+
+
+def walk_menu(boards, browser):
+    """The left menu of zed, who has no sala account: opened, every row tapped and followed, at both widths, light and dark."""
+    for width, height, touch in ((390, 844, True), (1280, 900, False)):
+        for scheme in ("light", "dark"):
+            context = browser.new_context(viewport={"width": width, "height": height}, is_mobile=touch, has_touch=touch, color_scheme=scheme)
+            page = context.new_page()
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.route("**/*", handler(boards, "zed"))
+            here = f"{width} px {scheme}"
+            press = (lambda target: target.tap()) if touch else (lambda target: target.click())
+
+            def shot(name):
+                if SHOTS:
+                    page.screenshot(path=f"{SHOTS}/{name}-{width}-{scheme}.png")
+
+            def opened():
+                """The menu in view: at phone width through its button, at desktop width as it stands."""
+                got = page.evaluate(MENU_LOOK)
+                if touch and got["button"] and not got["menu"]:
+                    press(page.locator("#mm-show"))
+                    got = page.evaluate(MENU_LOOK)
+                return got
+
+            page.goto(BOARD + "/")
+            first = page.evaluate(MENU_LOOK)
+            check(f"{here}: the menu " + ("waits behind its button" if touch else "stands at the left with no button"), (first["button"], first["menu"]) == (touch, not touch), first)
+            got = opened()
+            shot("menu")
+            check(f"{here}: every row is in the menu, under its name", got["menu"] and got["rows"] == [[rid, name] for rid, name, _to in MENU], got["rows"])
+            check(f"{here}: the menu takes the {scheme} colors", got["rows"] and (got["paper"] > got["ink"] if scheme == "light" else got["paper"] < got["ink"]), (got["paper"], got["ink"]))
+            if not got["menu"]:      # no menu to walk
+                context.close()
+                continue
+            if touch:
+                page.touchscreen.tap(width - 10, height // 2)
+                check(f"{here}: a tap outside closes the menu", not page.evaluate(MENU_LOOK)["menu"])
+            else:
+                check(f"{here}: the page starts clear of the menu", got["start"] >= got["reach"], (got["reach"], got["start"]))
+
+            for rid, name, to in MENU:
+                page.goto(BOARD + "/")
+                opened()
+                row = page.locator(f"#mm-{rid}")
+                if row.count() != 1:
+                    check(f"{here}, {rid}: the row is there", False, row.count())
+                    continue
+                if not to:
+                    check(f"{here}, {rid}: greyed, no link", row.get_attribute("aria-disabled") == "true" and row.get_attribute("href") is None)
+                    continue
+                row.scroll_into_view_if_needed()
+                box = row.bounding_box()
+                check(f"{here}, {rid}: a row a finger can hit", bool(box) and box["height"] >= 44, box)
+                with page.expect_navigation() as moved:
+                    press(row)
+                status, path = moved.value.status, urlsplit(page.url).path
+                check(f"{here}, {rid}: a tap opens its page", status == 200 and path.endswith(to), (status, page.url))
+                got = page.evaluate(MENU_LOOK)
+                check(f"{here}, {rid}: the page has the menu, that row marked", len(got["rows"]) == len(MENU) and got["current"] == rid, (got["current"], len(got["rows"])))
+                check(f"{here}, {rid}: the menu's button lies over nothing", not got["under"], got["under"])
+                wide = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+                check(f"{here}, {rid}: no sideways scroll", wide <= 0, wide)
+                if "/not-set-up/" in to:
+                    said = page.locator("#layout > main").inner_text()
+                    check(f"{here}, {rid}: the page says it is not set up yet", f"{name} is not set up yet. It comes with your own machine." in said, said[:300])
+                    if rid in ("chat", "shell"):
+                        shot(rid)
+
+            page.goto(BOARD + "/shop/items/a2")      # an item, with its answer box
+            got = page.evaluate(MENU_LOOK)
+            shot("item")
+            check(f"{here}, an item: the menu or its button is there and the button lies over nothing", (got["button"] or got["menu"]) and not got["under"], got)
+            check(f"{here}: no script error", not errors, errors[:3])
+            context.close()
 
 
 def main():
@@ -100,6 +218,7 @@ def main():
             check(f"{width} px, refused: a way back to `/`", got["home"], got["text"])
             check(f"{width} px: no script error", not errors, errors[:3])
             context.close()
+        walk_menu(boards, browser)
         browser.close()
     print(f"\n{len(fails)} failed", flush=True)
     return 1 if fails else 0
