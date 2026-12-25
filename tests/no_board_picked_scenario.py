@@ -174,6 +174,46 @@ def sweep(label, req):
             check(f"[{label}] {path}: the account page links no `?board=`", not re.search(r"[?&]board=", body), re.findall(r"[^\"']{0,120}[?&]board=[^\"']{0,120}", body)[:5])
 
 
+SHELL = {"X-Sala-Shell": "1"}      # a shell's fetch of a page's fragment (web/ui/fragment.py)
+SCRIPT = {"Sec-Fetch-Dest": "empty"}      # the panel's fetch of the brief's article
+
+
+def follow(req, path, headers):
+    url, chain = path, []
+    for _ in range(6):
+        r = req(url, headers=headers)
+        chain.append((url, r.status_code, r.headers.get("location")))
+        if r.status_code not in HOPS or not r.headers.get("location"):
+            break
+        url = r.headers["location"]
+    return chain, r, url
+
+
+def item_subpages(label, req):
+    """Every GET sub-page of an item asked with no board in the address lands on the same sub-page under `/<board>/items/<key>`, however it is asked: never on a home. A page load of the brief keeps going to
+    the item's address, which draws it."""
+    item = f"/{NAME}/items/a1"
+    cases = [("a page load", p, {}, item + q) for p, q in (("/items/a1", ""), ("/items/a1/brief", ""), ("/items/a1/brief?sent=done", "?sent=done"))]
+    for who, hdr in (("a shell's fetch", SHELL), ("a script's fetch", SCRIPT)):
+        cases += [(who, "/items/a1/brief", hdr, item + "/brief"), (who, "/items/a1/brief?sent=done", hdr, item + "/brief?sent=done")]
+    cases += [("a shell's fetch", p, SHELL, item) for p in ("/items/a1", "/items/a1.html", "/items/a1/")]
+    for who, path, hdr, to in cases:
+        chain, r, end = follow(req, path, hdr)
+        check(f"[{label}] {who} of {path} ends on {to}", r.status_code == 200 and end == to and "the agent job" in r.text, (chain, r.text[:80]))
+        if hdr is SHELL:
+            check(f"[{label}] ... as the fragment", r.text.startswith('<div data-ss-fragment="1"'), r.text[:80])
+    for hdr in (SHELL, SCRIPT):      # `board=` naming this board: the same page (the prefix's own move of an old address keeps the query, which changes nothing there)
+        chain, r, end = follow(req, f"/items/a1/brief?board={NAME}", hdr)
+        check(f"[{label}] a fetch of the brief with ?board= lands on it ({hdr})", r.status_code == 200 and urlsplit(end).path == item + "/brief" and "the agent job" in r.text, chain)
+    chain, r, _ = follow(req, "/items/a1/brief?board=nobody", {})
+    check(f"[{label}] another board's name on a brief address is the one 404", r.status_code == 404, chain)
+    # the data sub-pages (a frame, an attachment) have no shell page: whatever they answer, they never turn into another page
+    for sub in ("/answer-frame", "/files/1/note.txt"):
+        for hdr in ({}, SHELL, SCRIPT):
+            chain, r, end = follow(req, "/items/a1" + sub, hdr)
+            check(f"[{label}] /items/a1{sub} stays that sub-page ({hdr})", urlsplit(end).path.endswith("/items/a1" + sub), chain)
+
+
 def shell_names(req):
     """The addresses that DO name a board still answer."""
     for path in (f"/projects?board={NAME}", f"/projects/alpha?board={NAME}", f"/?board={NAME}", f"/closed?board={NAME}"):
@@ -196,6 +236,7 @@ try:
         _ab.clear(); _rows.clear()
         check("the shell is offered here", _mb.enabled())
         sweep("prefix", req)
+        item_subpages("prefix", req)
         shell_names(req)
         r = req(f"/{NAME}/projects")
         check("the board's own address names it: /northwind/projects is one hop to the shell's address", r.status_code == 302 and r.headers.get("location") == f"/projects?board={NAME}", (r.status_code, r.headers.get("location")))
@@ -212,6 +253,7 @@ try:
             return c.get(path, follow_redirects=False, **kw)
         _ab.clear(); _rows.clear()
         sweep("bare", req)
+        item_subpages("bare", req)
         shell_names(req)
 finally:
     _ui.PREFIX = ""
