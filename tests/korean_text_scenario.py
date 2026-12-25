@@ -1319,6 +1319,34 @@ def part_page_korean():
     translator(fake).canvas(71)
     check("sentence: and it is not asked for again", len(fake.calls) == before == tr.MAX_TRIES + 2, (before, len(fake.calls)))
 
+    # a bold label that opens a block is translated apart from what follows it: this translator moves the words of a joined line over the label's end
+    FOUR, ONE = chr(0x2463), chr(0x2460)          # circled 4 and 1
+    LABELS = f"<p><b>Later, {FOUR}</b> More than one session machine.</p><div><strong>Merge screens only</strong>{ONE} only.</div>"
+
+    class Moves(Fake):
+        def __call__(self, system, user, max_tokens):
+            self.calls.append(user)
+            out = []
+            for m in (LINE.match(x) for x in user.splitlines()):
+                n, t = m.group(1), m.group(2)
+                if mark("+1") in t:
+                    head, tail = t.split(mark("-1"))
+                    moved = head.endswith(FOUR)
+                    out.append(f"{n}| {KO} {head.replace(FOUR, '').rstrip() if moved else head}{mark('-1')}{'' if moved else KO}{tail}{' ' + FOUR if moved else ''}")
+                else:
+                    out.append(f"{n}| {KO} {t}")
+            return tr.Reply("\n".join(out), 100, 100, "end_turn")
+
+    want = f"<p><b>{KO} Later, {FOUR}</b> {KO} More than one session machine.</p><div><strong>{KO} Merge screens only</strong>{KO} {ONE} only.</div>"
+    sha = canvas(72, "x", [LABELS.encode()])
+    translator(Moves()).canvas(72)
+    got = tr.canvas_page(72, sha, LABELS)
+    check("label: nothing moves between a bold label that opens a block and the text after it", got == want, got)
+    for head, tail in (("Never", "delete it."), ("Ask", "Dana first."), ("Open", "Settings and press Save."), ("Then", "I run it."), ("Do not", "Delete the folder."), ("However,", "Slack keeps it.")):
+        page = f"<p><b>{head}</b> {tail}</p>"
+        check(f"label: a bold opening of one sentence stays joined with it ({head} / {tail})", [u.source for u in ct.units(page)] == [f"{mark('+1')}{head}{mark('-1')} {tail}"], ct.units(page))
+    check("label: a bold label that ends in punctuation is cut from the sentence after it", [u.source for u in ct.units("<p><b>Note:</b> Slack keeps it.</p>")] == ["Note:", "Slack keeps it."], ct.units("<p><b>Note:</b> Slack keeps it.</p>"))
+
     # ---------------------------------------------------------------- 6  translation off
     shutil.rmtree(T / "state/translations")
     turn(False)
@@ -1341,16 +1369,22 @@ def part_page_korean():
     # the watcher meets a canvas that is older than its first run, once after a start
     import os as _os
     canvas(34, "An old canvas with no Korean yet", [b"<html><body><p>This page was written before the translator was switched on</p></body></html>"])
+    # a page finished before the cut: its cache holds the joined lines, moved words and all
+    sha35 = canvas(35, "x", [LABELS.encode()])
     for c in (T / "state/canvas").glob("*/canvas.json"):
         _os.utime(c, (time.time() - 90_000, time.time() - 90_000))
     turn(True)
     (T / "state/translations/ko").mkdir(parents=True, exist_ok=True)
     (T / "state/translations/ko/watch.since").write_text(str(time.time() - 3600))
-    fakeW = Fake()
+    JOINED = (f"{mark('+1')}Later, {FOUR}{mark('-1')} More than one session machine.", f"{mark('+1')}Merge screens only{mark('-1')}{ONE} only.")
+    (T / "state/translations/ko/canvas-35.json").write_text(json.dumps({"strings": {**{tr.key(x): f"{mark('+1')}{KO}{mark('-1')} {KO}" for x in JOINED}, f"page:{sha35}": "1"}, "tries": {}}))
+    fakeW = Moves()
     w = tr.Watcher(make_model=lambda s: fakeW)
     for _ in range(3):
         w.run_once()
     check("watcher: a canvas older than the first run, with no Korean page, is translated after a start", any("before the translator" in c for c in fakeW.calls) and any(k.startswith("page:") for k in cache_of("canvas-34").get("strings", {})), (len(fakeW.calls), cache_of("canvas-34")))
+    got = tr.canvas_page(35, sha35, LABELS)
+    check("label: a page finished before the cut has its new pieces translated after a start", got == want, got)
     turn(False)
 
     print(f"{len(FAILS)} failed" if FAILS else "all passed")
