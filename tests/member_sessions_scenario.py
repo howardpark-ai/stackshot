@@ -1530,6 +1530,20 @@ item(1652, mover="home-sparrow-wanted", next="home-sparrow-wanted: do the thing"
 status, out = register("plainbox", "home-sparrow-wanted", OWN["home-sparrow-main"])
 check("a token with no member lists a name an open item holds, as before", status == 200, (status, out))
 
+# ---------------------------------------------------------------- a name only the member's own items hold is theirs to list (their planned agent)
+FINCH = made("home-linnet")
+item(1653, owner=MINE, mover="home-linnet-main", next="home-linnet-main: do the thing")
+status, out = first_agent("sambox", FINCH, "home-linnet-main")
+check("member's machine: a name only an item its session created holds is listed", status == 200 and (agent_row("home-linnet-main") or {}).get("member") == SAM, (status, out))
+TERN = made("home-tern")
+item(1654, owner="sam-helper", mover="home-tern-main", next="home-tern-main: do the thing")
+item(1655, mover="home-tern-main", next="home-tern-main: do the thing")
+status, out = first_agent("sambox", TERN, "home-tern-main")
+check("member's machine: a name another's item holds beside their own is not listed", status == 409 and agent_row("home-tern-main") is None, (status, out))
+item(1655, mover=BUILDER)
+status, out = first_agent("sambox", TERN, "home-tern-main")
+check("member's machine: and it is listed once only the item of an agent listed as theirs holds it", status == 200, (status, out))
+
 # ---------------------------------------------------------------- a renamed session still ends the waits stored under the name it had
 status, out = code("sambox", "register", uuid=uid(1660), name="sam-desk")
 check("member's machine: registers the session that is renamed below", status == 200, (status, out))
@@ -1617,6 +1631,43 @@ _tok, PATFORM = _form_pass.issue("sala-web")
 keys_approve(PATFORM.removeprefix("pass:")[:16], "--member", "Pat Example")
 status, out = _client_api._client_foryou_seen(PATFORM, {"id": "all", "sender": "sala-web"})
 check("an admin's key is not held, as before", status == 200, (status, out))
+
+# ---------------------------------------------------------------- a member's key reads no saved colors, as their token reads none
+from starlette.requests import Request
+from stackshot.web.routes import ui_api as _ui_api
+
+
+def colors(label, member):
+    """(status) of listing the saved colors with the pass of a key labelled `label` approved for `member`."""
+    tok, machine = _form_pass.issue(label)
+    keys_approve(machine.removeprefix("pass:")[:16], "--member", member)
+    scope = {"type": "http", "method": "GET", "path": "/client/colors/combos", "query_string": b"", "client": ("127.0.0.1", 1), "state": {},
+             "headers": [(b"authorization", f"Bearer {tok}".encode())]}
+    return asyncio.run(_ui_api._colors_machine(Request(scope), "list")).status_code
+
+
+check("member's key: listing the saved colors is refused", colors("sala-web", SAM) == 403)
+check("an admin's key lists the saved colors, as before", colors("sala-web", "Pat Example") == 200)
+
+# ---------------------------------------------------------------- keys approve --member takes only a member some board knows
+_tok, TYPO = _form_pass.issue("sala-web")
+typo = TYPO.removeprefix("pass:")
+rc, said = keys_approve(typo[:16], "--member", "Sma Example")
+check("keys approve --member refuses a name no board knows, and records nothing", rc == 1 and "Sma Example" in said and "member" not in _keys.approved()[typo], (rc, said))
+pub = base64.urlsafe_b64encode(Ed25519PrivateKey.generate().public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)).decode().rstrip("=")
+_state, fp, _entry = _keys.enroll(pub, "a mistyped form", "sala-web")
+rc, said = keys_approve(fp[:16], "--member", "Sma Example")
+check("... and a waiting key stays waiting", rc == 1 and fp in _keys.pending() and fp not in _keys.approved(), (rc, said))
+rc, said = keys_approve(typo[:16], "--member", MEMBER)
+check("keys approve --member takes a member's sign-in address", rc == 0 and _keys.approved()[typo].get("member") == MEMBER, (rc, said))
+from stackshot.core import boards as _boards_core
+other = _boards_core.boards_dir() / "other"
+assert str(other).startswith(str(T)), other      # the isolated HOME's, never the box's own boards
+(other / "store").mkdir(parents=True)
+(other / "stackshot.toml").write_text(f'[paths]\nstore = "{other}/store"\nstate = "{other}/state"\n\n[[members]]\nname = "Robin Elsewhere"\n', encoding="utf-8")
+rc, said = keys_approve(typo[:16], "--member", "Robin Elsewhere")
+check("keys approve --member takes a member of another board of the instance", rc == 0 and _keys.approved()[typo].get("member") == "Robin Elsewhere", (rc, said))
+shutil.rmtree(other)
 
 print(f"member_sessions: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

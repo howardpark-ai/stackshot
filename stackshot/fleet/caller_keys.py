@@ -143,7 +143,7 @@ PASS_MACHINE = "pass:"      # a pass stands in for a machine's name as "pass:<fi
 def member_grant(member: str) -> str:
     """What `keys approve` and `keys list` say of a key that records a member."""
     return (f"recorded as a key of {member}'s machine: unless {member} is an admin of the instance, it is held to what a machine token of theirs may do "
-            "(no answering as you, no sign-in question, and none of the form's rename, retire, move, For you or color writes)")
+            "(no answering as you, no sign-in question, no saved colors, and none of the form's rename, retire, move or For you writes)")
 
 
 def grants(sender: str) -> list[str]:
