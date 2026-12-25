@@ -1501,5 +1501,122 @@ check("member's machine: a name only a closed item holds is registered", status 
 status, out = code("plainbox", "register", uuid=uid(1633), name="gone-mover")
 check("a token with no member registers a name an open item holds, as before", status == 200, (status, out))
 
+# ---------------------------------------------------------------- a held name is not taken by listing it as an agent first
+def made(name, sender=MINE):
+    """A project the member's machine makes under `sender` -> its id."""
+    status, out = code("sambox", "project", name=name, scope="work", sender=sender)
+    check(f"member's machine: makes the project {name}", status == 200, (status, out))
+    return (out.get("project") or {}).get("id", "")
+
+
+def first_agent(machine, project, name, sender=MINE):
+    return code(machine, "project-agent", project=project, name=name, role="main", front=True, mandate="talks to Sam", sender=sender)
+
+
+item(1650, mover="home-robin-main", next="home-robin-main: do the thing")
+ROBIN = made("home-robin")
+status, out = first_agent("sambox", ROBIN, "home-robin-main")
+check("member's machine: a name an open item holds is not listed as an agent of its own new project", status == 409 and agent_row("home-robin-main") is None, (status, out, agent_row("home-robin-main")))
+status, out = code("sambox", "register", uuid=uid(1650), name="home-robin-main")
+check("member's machine: and it is not registered after that", status == 403, (status, out))
+LARK = made("home-lark")
+status, out = code("sambox", "register", uuid=uid(1651), name="home-lark-main")
+item(1651, mover="home-lark-main", next="home-lark-main: do the thing")
+status, out = first_agent("sambox", LARK, "home-lark-main")
+check("member's machine: a held name its own session record gives it is listed", status == 200 and (agent_row("home-lark-main") or {}).get("member") == SAM, (status, out))
+status, out = first_agent("sambox", LARK, "home-lark-main")
+check("member's machine: listing its own listed agent again changes nothing", status == 200, (status, out))
+item(1652, mover="home-sparrow-wanted", next="home-sparrow-wanted: do the thing")
+status, out = register("plainbox", "home-sparrow-wanted", OWN["home-sparrow-main"])
+check("a token with no member lists a name an open item holds, as before", status == 200, (status, out))
+
+# ---------------------------------------------------------------- a renamed session still ends the waits stored under the name it had
+status, out = code("sambox", "register", uuid=uid(1660), name="sam-desk")
+check("member's machine: registers the session that is renamed below", status == 200, (status, out))
+waits_on(1660, "sam-desk", "job_ok fixture-y")
+waits_on(1661, "sam-desk", "recycle")
+status, out = code("sambox", "register", uuid=uid(1660), name="sam-desk-two")
+check("member's machine: renames it", status == 200 and named(uid(1660)) == "sam-desk-two", (status, out))
+status, out = code("sambox", "job-ok", unit="fixture-y", host="sambox", time=RECOVERED)
+check("member's machine: its job-ok ends the wait held under the name it had", status == 200 and not waiting(1660), (status, out, states(1660)))
+status, out = code("sambox", "event", kind="recycle")
+check("member's machine: and its recycle report the recycle wait", status == 200 and not waiting(1661), (status, out, states(1661)))
+status, out = code("sambox", "register", uuid=uid(1663), name="sam-bench")
+waits_on(1662, "sam-bench", "recycle")
+status, out = code("sambox", "register", uuid=uid(1663), name="sam-bench-two")
+status, out = code("plainbox", "register", uuid=uid(1664), name="sam-bench")
+status, out = code("sambox", "event", kind="recycle")
+check("member's machine: a former name another machine's session goes by now ends none of its waits", status == 200 and waiting(1662), (status, out, states(1662)))
+
+# ---------------------------------------------------------------- a poll of refused names reads the items once
+reads = []
+_listing = _scope._item_files
+_scope._item_files = lambda: (reads.append(1), _listing())[1]
+try:
+    wanted = ["gone-then", "gone-needs", "gone-observers", "gone-tell", "gone-next"] * 2
+    got = _client_api._may_report("sambox", [{"uuid": uid(1670 + n), "name": name} for n, name in enumerate(wanted)])
+finally:
+    _scope._item_files = _listing
+check("member's machine: ten refused names in one poll are all refused", got == [], got)
+check("member's machine: and the items are read once for them", len(reads) == 1, len(reads))
+
+# ---------------------------------------------------------------- a key pass approved for a member is held as their token is
+import contextlib
+import _form_pass
+from stackshot.fleet import caller_keys as _keys
+from stackshot.fleet import client as _client
+
+
+def keys_approve(*args):
+    """`client.py keys approve <args>` -> (its exit code, what it printed)."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        return _client.main(["client", "keys", "approve", *args]), out.getvalue()
+
+
+def key_of(label, member):
+    """A live pass of a key labelled `label` that was approved before, then approved for `member`."""
+    _tok, machine = _form_pass.issue(label)
+    fp = machine.removeprefix("pass:")
+    rc, said = keys_approve(fp[:16], "--member", member)
+    check(f"keys approve --member records the member on an approved {label} key", rc == 0 and _keys.approved()[fp].get("member") == member, (rc, said))
+    return machine
+
+
+def pass_call(label, machine, verb, **body):
+    before = (everything(), (T / "store/project-record.json").read_text())
+    status, out = code(machine, verb, **body)
+    check(f"member's key: {label} is refused and writes nothing", status == 403 and (everything(), (T / "store/project-record.json").read_text()) == before, (status, str(out)[:300]))
+
+
+SAMFORM = key_of("sala-web", SAM)
+pass_call("a new agent on the board's project under the form's label", SAMFORM, "project-agent", project="projects/alpha", name="home-sparrow-passed", role="extra", front=False,
+          mandate="does the extra fixture work", sender="sala-web")
+pass_call("renaming the board's agent", SAMFORM, "project-agent-rename", project="projects/alpha", old="home-sparrow-main", new="home-sparrow-chief", sender="sala-web")
+pass_call("retiring the board's agent", SAMFORM, "project-agent-retire", project="projects/alpha", name="home-sparrow-notes", sender="sala-web")
+pass_call("moving the board's agent", SAMFORM, "project-agent-move", project="projects/alpha", name="home-sparrow-builder", to_project=WREN, sender="sala-web")
+pass_call("asking who may sign in", SAMFORM, "may-sign-in", address=OWNER, door="relay", sender="sala-web")
+pass_call("asking who may sign in under the member's name", SAMFORM, "may-sign-in", address=OWNER, door="relay", sender=SAM)
+status, out = _client_api._client_foryou_seen(SAMFORM, {"id": "all", "sender": "sala-web"})
+check("member's key: marking the For you list seen is refused", status == 403, (status, out))
+SAMSALA = key_of("sala", SAM)
+for sender in ("sala", SAM):
+    pass_call(f"answering as the owner (sender {sender})", SAMSALA, "answer", key="1", choice="approve", ref="x", sender=sender)
+    pass_call(f"vouching for typed words (sender {sender})", SAMSALA, "said-vouch", agent="home-sparrow-main", text=PHRASE, sender=sender)
+PLOVER = made("home-plover", sender="sam-helper")
+status, out = first_agent(key_of("sam-helper", SAM), PLOVER, "home-plover-main", sender="sam-helper")
+check("member's key labelled as the member's own agent: lists the first agent of its own project, as their token does", status == 200 and (agent_row("home-plover-main") or {}).get("member") == SAM, (status, out))
+import base64
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+pub = base64.urlsafe_b64encode(Ed25519PrivateKey.generate().public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)).decode().rstrip("=")
+_state, fp, _entry = _keys.enroll(pub, "a member's form", "sala-web")
+rc, said = keys_approve(fp[:16], "--member", SAM)
+check("keys approve --member approves a waiting key for the member", rc == 0 and (_keys.approved().get(fp) or {}).get("member") == SAM and fp not in _keys.pending(), (rc, said))
+_tok, PATFORM = _form_pass.issue("sala-web")
+keys_approve(PATFORM.removeprefix("pass:")[:16], "--member", "Pat Example")
+status, out = _client_api._client_foryou_seen(PATFORM, {"id": "all", "sender": "sala-web"})
+check("an admin's key is not held, as before", status == 200, (status, out))
+
 print(f"member_sessions: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
