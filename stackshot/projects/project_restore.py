@@ -16,7 +16,7 @@ the entry as saved, its row of the id table, the rows of its page's sub-pages an
 Without one, the whole file comes back as saved, and what was made after the revision is gone from it (the dry run says which projects those are).
 
 Refused, with nothing written (VerbError; the CLI exits 1): a revision git does not know, or one with no record file; a record at that revision that does not read; a PROJECT the revision
-does not hold; an agent put back on a project that another board lists (the one-board check of agent_add); an entry that would sit on the page key of a live project with another id, or take the name of one; a record that is being written (the lock stays held for the five seconds
+does not hold; an agent put back on a project that another board lists (the one-board check); an entry that would sit on the page key of a live project with another id, or take the name of one; a record that is being written (the lock stays held for the five seconds
 the restore waits); for one project, a current record that does not read (restore the whole file then).
 
 Stdlib plus the repo's modules; no network."""
@@ -408,7 +408,7 @@ def plan(cur: dict | None, why_cur: str, rev: dict, project: str, sha: str) -> d
         removed = []
     from stackshot.projects.project_verbs import _board_clash
     held = _listed(cur_ents)
-    for k, n in _listed(new_ents).items():                     # the agents the restore lists again: one that another board lists refuses it, as agent_add does
+    for k, n in _listed(new_ents).items():                     # the agents the restore lists again: one that another board lists refuses it
         clash = "" if k in held else _board_clash(n)
         if clash:
             raise _err(409, clash)
