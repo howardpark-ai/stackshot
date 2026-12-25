@@ -108,13 +108,21 @@ def readable_in(folder: Path, client_only: bool = False) -> tuple[list[Board], l
     With `client_only`, a folder that holds only `puller/stackshot.toml` is listed too, as a board with no store or state (see the module text)."""
     out, skipped = [], []
     try:
-        folders = sorted(d for d in folder.iterdir() if d.is_dir() and ((d / "stackshot.toml").is_file() or (client_only and _client_only(d))))
+        folders = sorted(folder.iterdir())
     except OSError:
         return out, skipped          # no boards folder
     for d in folders:
         if d.name == MAIN:
             continue
-        try:
+        try:                         # one folder that cannot be looked into is skipped by name; the others are still read
+            if not d.is_dir():
+                continue
+            try:
+                (d / "stackshot.toml").stat()      # raises for a folder with no search permission, on every Python
+            except FileNotFoundError:
+                pass
+            if not ((d / "stackshot.toml").is_file() or (client_only and _client_only(d))):
+                continue
             out.append(_client_only(d) or _read(d))
         except (OSError, ValueError) as e:
             skipped.append((d.name, str(e)[:160]))

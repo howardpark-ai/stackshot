@@ -99,7 +99,7 @@ FIX = {
     "reads-as-wait": "set the wait itself (a park with its reason, an after item, an event wait), or write next as the action to take now",
     "no-operator": "name the session that runs the fleet in [fleet] operator_session (its name or session id), and point [client] session_links at the fleet tool's store so sessions can be told apart",
     "mover-load": "hand the oldest idle items to the engineer with the shortest queue (mover=), or write the items the session is on",
-    "brain-mark": "mark that brain's [[frontdoor.backends]] entry personal = true, list one member for it, restart the front door; make what cannot be read readable",
+    "brain-mark": _brains.FIX_MARK,      # an unreadable source and a board with no config here carry their own (brain_marks)
 }
 
 # Which findings need the person. A finding of the categories below is about how an item is written, filed or waited on (its ask, its next, its state, its wait): no decision and no step of his is in it, so on an item
@@ -1014,8 +1014,8 @@ def brain_mark_findings(items: dict[str, dict[str, Any]]) -> list[dict[str, Any]
     if not problems or (found := _filed_on(items)) is None:
         return []
     gid, project, mover = found
-    return [{"id": _nr.shown(gid), "project": project, "owner": mover, "mover": mover, "category": "brain-mark", "detail": f"{subject}: {why}", "fix": FIX["brain-mark"],
-             "source": "code", "to": _cfg.audit_builder()} for subject, why in problems]
+    return [{"id": _nr.shown(gid), "project": project, "owner": mover, "mover": mover, "category": "brain-mark", "detail": f"{subject}: {why}", "fix": fix,
+             "source": "code", "to": _cfg.audit_builder()} for subject, why, fix in problems]
 
 
 # ---------- the proof-waits rule: an item held for a real event closes once the fix is tested and live ----------
