@@ -16,7 +16,7 @@ the entry as saved, its row of the id table, the rows of its page's sub-pages an
 Without one, the whole file comes back as saved, and what was made after the revision is gone from it (the dry run says which projects those are).
 
 Refused, with nothing written (VerbError; the CLI exits 1): a revision git does not know, or one with no record file; a record at that revision that does not read; a PROJECT the revision
-does not hold; an agent put back on a project that another board lists (the one-board check); an entry that would sit on the page key of a live project with another id, or take the name of one; a record that is being written (the lock stays held for the five seconds
+does not hold; an agent or a pending agent put back (by a restore or by its undo) that another board lists (the one-board check); an entry that would sit on the page key of a live project with another id, or take the name of one; a record that is being written (the lock stays held for the five seconds
 the restore waits); for one project, a current record that does not read (restore the whole file then).
 
 Stdlib plus the repo's modules; no network."""
@@ -336,9 +336,41 @@ def fingerprint(d: dict) -> str:
     return hashlib.sha256(json.dumps(doc, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
 
 
-def _listed(ents: dict) -> dict:
-    """{folded name: name} of the agents the entries list (an archived project lists none, as `boards.agent_boards` reads it)."""
-    return {str(n).casefold(): n for e in ents.values() if str(e.get("status") or "").strip().lower() != "archived" for n in (e.get("agents") or {})}
+def _listed(doc: Any) -> dict:
+    """{folded name: name} of the agents a record document lists on its projects (an archived project lists none, as `boards.agent_boards` reads it). A part that is not the expected shape lists none."""
+    ents = doc.get(pr.SECTION) if isinstance(doc, dict) else None
+    out: dict = {}
+    for e in ents.values() if isinstance(ents, dict) else []:
+        if isinstance(e, dict) and str(e.get("status") or "").strip().lower() != "archived" and isinstance(e.get("agents"), dict):
+            out.update({str(n).casefold(): n for n in e["agents"]})
+    return out
+
+
+def _waiting(doc: Any) -> dict:
+    """{folded name: name} of the pending agents of a record document. A pending row is folded into its project's agents later with no check of its own (project_verbs.fold_pending), so it is checked here."""
+    pend = doc.get("pending_agents") if isinstance(doc, dict) else None
+    return {str(n).casefold(): n for m in (pend.values() if isinstance(pend, dict) else []) if isinstance(m, dict) for n in m}
+
+
+def _check_back(was: Any, will: Any) -> None:
+    """Refuse (409, the text of the one-board check) a write of the record document `will` over `was` that puts back an agent another board lists."""
+    from stackshot.projects.project_verbs import _board_clash
+    held = _listed(was)
+    back = {k: n for k, n in _listed(will).items() if k not in held}
+    waited = held.keys() | _waiting(was).keys()
+    back.update({k: n for k, n in _waiting(will).items() if k not in waited})
+    for n in back.values():
+        clash = _board_clash(n)
+        if clash:
+            raise _err(409, clash)
+
+
+def _doc_of(data: bytes | None) -> Any:
+    """A record file's bytes as a document, {} when there is no file or it is not JSON."""
+    try:
+        return json.loads(data.decode("utf-8")) if data is not None else {}
+    except ValueError:
+        return {}
 
 
 def plan(cur: dict | None, why_cur: str, rev: dict, project: str, sha: str) -> dict:
@@ -406,12 +438,7 @@ def plan(cur: dict | None, why_cur: str, rev: dict, project: str, sha: str) -> d
     added, removed, changed = _diff(_canon_ents(cur_ents), _canon_ents(new_ents))
     if project:
         removed = []
-    from stackshot.projects.project_verbs import _board_clash
-    held = _listed(cur_ents)
-    for k, n in _listed(new_ents).items():                     # the agents the restore lists again: one that another board lists refuses it
-        clash = "" if k in held else _board_clash(n)
-        if clash:
-            raise _err(409, clash)
+    _check_back({pr.SECTION: cur_ents, "pending_agents": cur_parts["pending_agents"]}, {pr.SECTION: new_ents, "pending_agents": new["pending_agents"]})
     cp = {i: describe(cur_ents[i], new_ents[i]) for i in changed}
     status_changes = {i: [cur_ents[i].get("status") or "active", new_ents[i].get("status") or "active"] for i in changed
                       if (cur_ents[i].get("status") or "active") != (new_ents[i].get("status") or "active")}
@@ -670,6 +697,7 @@ def restore_undo(path: Path | str, *, apply: bool = False) -> dict:
                 res["lines"] = ["the record is the saved file already; nothing to do"]; res["changed"] = False
                 return res
         if (want and _sha(cur_text) == want) or (planned and _is_planned(cur_text, planned)):   # still what the restore wrote (its hash, or, when it did not get to note it, what it planned): the file as it was comes back whole
+            _check_back(_doc_of(cur_text), _doc_of(before))
             if apply:
                 if saved:
                     _restore_file(rec, before)
@@ -682,6 +710,7 @@ def restore_undo(path: Path | str, *, apply: bool = False) -> dict:
             raise _err(409, f"the record was written after the restore, so the file before it cannot go back whole without losing that; nothing changed. The file as it was is {saved or '(none: there was no file)'}")
         cur = prj._read()
         ents = _ents(cur)
+        now_ents = dict(ents)
         why = []
         r, prior = meta.get("restored") or {}, meta["prior"]
         if ents.get(pid) != r.get("entry"):
@@ -702,6 +731,7 @@ def restore_undo(path: Path | str, *, apply: bool = False) -> dict:
                     cur[name].pop(i, None)
                 else:
                     cur[name][i] = old
+        _check_back({pr.SECTION: now_ents}, {pr.SECTION: ents})     # pending rows are not part of this undo
         _set_ents(cur, ents)
         res["changed"] = True
         res["lines"] = [("" if apply else "dry run: ") + f"the record changed after the restore: take back only {pid}'s entry ({'removed' if prior.get('entry') is None else 'as it was'}), "
