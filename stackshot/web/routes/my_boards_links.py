@@ -244,12 +244,12 @@ def own_home() -> str:
     return _scope_href(own_name())
 
 
-def full_redirect(request: Request, key: str) -> Response:
-    """`/items/<key>/brief`, the full view's older address, goes to `/<board>/items/<key>`, its query kept but `board`; another board's name is the one 404. A path, never absolute."""
+def full_redirect(request: Request, key: str, tail: str = "") -> Response:
+    """To `/<board>/items/<key><tail>`, the query kept but `board`; another board's name is the one 404. A path, never absolute. With no `tail` it is also where `/items/<key>/brief`, the full view's older address, goes."""
     if named_boards(request) - {own_name()}:
         return PlainTextResponse("not found", status_code=404)
     q = urlencode([(k, v) for k, v in request.query_params.multi_items() if k != "board"])
-    return RedirectResponse(item_at(key) + (f"?{q}" if q else ""), status_code=302, headers=_HEADERS)
+    return RedirectResponse(item_at(key) + tail + (f"?{q}" if q else ""), status_code=302, headers=_HEADERS)
 
 
 def item_redirect(request: Request, key: str) -> Response | None:

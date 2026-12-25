@@ -205,6 +205,11 @@ async def _page_at(request: Request, name: str):
         if m.group(2) or at != raw:
             return RedirectResponse(_my_boards.item_page_at(request, at), status_code=301)
         return await _item_page(request, gid)
+    items = _gh.item_page("").lstrip("/")
+    if request.scope.get("board_own_address") and name.startswith(items) and name.endswith("/brief"):      # `<board>/items/<key>/brief` with no path prefix (my_boards_links.unprefixed_item): no route of its own takes it
+        from stackshot.web.routes import brief
+        request.path_params["key"] = name[len(items):-len("/brief")]
+        return await brief.item_brief(request)
     key = _details_key(name)
     if key:                               # /<page key>: the project's details page; /<key>.html and /<key>/ → 301 to /<key>
         if name != key:
