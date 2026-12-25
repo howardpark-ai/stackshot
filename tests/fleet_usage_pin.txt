@@ -33,7 +33,7 @@ runs on every box.
                                 (update clear_hold=true). Reads only: nothing is released here. Exit 0 listed · 1 not reached.
                                 `--board all` (`get holds` too): every board is asked, each board's report under a `board <name>:` line, and a board with no answer is named in a last line (never read as nothing parked); no board answered: the failure of a single read.
   client.py get <read> [key] [--board <name>]    registry | rules | brief | page-ts <page key | project id> | items <session> | involved <session> | item-record <id> | open-records <session> | consents <member> | anchors-record | projects-record | project-fields <id | page key | slug> | agent-listed <name> | roster | project <id | page key | slug> | holds |
-                                search <words> (below) | answer <<board name>#N> (below) | for-you (below) | your-move (below) | test-items (below) | whoami | config | roles | state-files — read from the server with this machine's token (<secrets>/client.token);
+                                search <words> (below) | answer <<board name>#N> (below) | for-you (below) | your-move (below) | test-items (below) | autonomy [<person>] (below) | whoami | config | roles | state-files — read from the server with this machine's token (<secrets>/client.token);
                                 config = the instance's non-secret settings;
                                 roles = every session's role, {"generated": <UTC>, "sessions": {name: {role, project}}}; an agent
                                 the project record holds whose page line is still owed is listed under its project like a page's, front
@@ -582,6 +582,9 @@ runs on every box.
   client.py get consents <member>
                                 the items whose consent is state A for that member, which the member's personal board watches and tells a verdict (post consent-verdict): {"consents": [{item, anchor, condition, member, source}]},
                                 no text of the source. [] while `[consent] enforce_from` is unset, on a personal board and for a member with no `personal_board`. 400 no member. Reads only.
+  client.py get autonomy [<person>]
+                                the autonomy levels of one member, the board's owner when none is named: {"person", "levels": {<kind of action>: auto | when-told | ask-first | hand-on}}, every kind listed; an unknown person, a missing entry
+                                and a file that does not read give hand-on. Wants this board's own machine token (a member's who does not run the instance, or a caller's pass, is refused). Reads only.
   client.py get anchors-record  the anchors map as the board's file holds it: {"anchors": {<project key>: [{url, items, added, by}]}, "truncated": true when a very large map was cut}; {} without a file, 503 when it does not read. Reads only.
   client.py get projects-record the project record alone, the value `get state-files` carries as `projects` (projects.json as the server publishes it, one JSON object), without that read's other files. 503 when it is not there or does not read. Reads only.
   client.py get project-fields <id | page key | slug>

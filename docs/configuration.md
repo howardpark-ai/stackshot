@@ -284,6 +284,8 @@ A missing file, person, kind or level word, an unknown kind and a file that is n
 
 `stackshot autonomy <person> <kind>` is the same read for a script that does not import stackshot: it prints the level word and exits 0 for `auto`, 10 for `when-told`, 11 for `ask-first` and 12 for `hand-on` (also for an unknown person or kind, a missing file and a config that does not load), and 2 for a usage error. It calls `autonomy.level` and has no flag that writes.
 
+On a machine that does not run the server, `stackshot client get autonomy [<person>]` reads the same profile from the server: `{"person": ..., "levels": {<kind>: <level>}}`, the board owner's when no person is named ([client contract](client-contract.md#what-a-job-read-from-the-servers-folders)).
+
 In this release nothing acts on the profile: no hook or rule reads it yet.
 
 ## Host words: naming a machine by its role

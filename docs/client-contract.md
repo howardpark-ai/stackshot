@@ -824,6 +824,7 @@ These serve, over the client API, what a script used to take from the server's s
 | `item-ids` | | `{items: [shown ids]}` | the store's file names |
 | `panel-status` | | `{versions, status, commit, machines, checkins: {<key>: {fleet, puller}}}`; a file that does not read is `{_unreadable}` | `site/versions.json`, `anchor-hub/status.json`, `clients/` |
 | `item-lock` | | `{held}` | `flock -n -s item.lock` |
+| `autonomy` | a member's name, or none for the board's owner | `{person, levels: {<kind>: <level>}}`, every kind; an unknown person, a missing entry and a file that does not read give `hand-on` | `stackshot autonomy <person> <kind>` run on the server ([Autonomy profile](configuration.md#autonomy-profile)) |
 
 `brains` and `boards` are the whole instance's: they answer only a token that names a member who runs the instance (`client.py mint <name> --member <admin>`); a token with no member, one minted here included, gets 403.
 
