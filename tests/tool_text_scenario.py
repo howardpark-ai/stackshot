@@ -272,6 +272,11 @@ def _other(a):
     check("every job of tests.yml, clean-text.yml and suitemap-refresh.yml runs on ubuntu-latest, except tests.yml's `measure` (the repository variable HEAVY_RUNNER) and its light jobs (LIGHT_RUNNER), each else ubuntu-latest, and `changes`, `fast-check`, `proof` and `suites` (ubuntu-latest except for a merge-queue entry and a push to main) (a merge-queue entry follows QUEUE_RUNNER, a fork's pull request is always ubuntu-latest)",
           all(r == (HEAVY_RUNS_ON if (f, n) == ("tests.yml", "measure") else LIGHT_RUNS_ON if f == "tests.yml" and n in LIGHT_JOBS else GATE_RUNS_ON if f == "tests.yml" and n in GATE_JOBS else "ubuntu-latest") for f, rs in sw.items() for n, r in rs)
           and sum(len(rs) for rs in sw.values()) == 13, sw)   # tests.yml: proof (main's read of the queue's run), changes (the fast-lane qualifier), fast-check (the fast lane's narrow checks), shards (the full run's shard plan), measure (the full run, a matrix), suites, tool-text, single-writer; one in clean-text.yml; suitemap-refresh.yml: shards, measure, refresh, report
+    y = yaml.safe_load((pathlib.Path(STACK) / ".github/workflows/second-user.yml").read_text(encoding="utf-8"))
+    on, runs = y[True], [j["runs-on"] for j in y["jobs"].values()]   # YAML reads the key `on` as true
+    SECOND_RUNS_ON = "${{ fromJSON(matrix.where == 'hosted' && '[\"ubuntu-latest\"]' || " + FORK + "vars.LIGHT_RUNNER || '[\"ubuntu-latest\"]') }}"
+    check("second-user.yml cannot hold a release: no push or merge_group run, and every runner it names falls back to a hosted one",
+          set(on) == {"pull_request", "workflow_dispatch"} and runs == [SECOND_RUNS_ON], (on, runs))
 
     # ================================================================= 5. the generated what-changed line
     S = lambda tools, **kw: {"format": 1, "instructions": kw.get("ins", "i"), "resources": kw.get("res", {}), "tools": tools}

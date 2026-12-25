@@ -3,7 +3,7 @@
 Covers: the socket's folder is made 0700 and the socket 0600, so another account reaches neither; a folder open to others, a file that is no socket, a live socket and a path that would
 need quoting are refused, a stale socket is replaced; a real server on a socket answers there and not on its port, the client on this machine, the sign-in service's HTTP client, the
 front door's health check and MCP transport and the health and freshness checks all reach it, and a second server is refused; the proxy headers of the splitter are honored; with the key
-empty the server answers on the port as before; a client sends nothing over a socket whose folders another account writes or owns, and follows no redirect; with sign-in on, /ui/login and /ui/callback call the server over its socket and a stand-in that took the freed port receives nothing;
+empty the server answers on the port as before; a client and the front door's health check send nothing over a socket whose folders, those of each link in a chain included, another account writes or owns, and follow no redirect; the server does not listen under such a folder and makes missing parents closed; with sign-in on, /ui/login and /ui/callback call the server over its socket and a stand-in that took the freed port receives nothing;
 deploy.sh's health wait, the reboot hook and the board check's route probe ask the socket; install.sh renders the anchor-hub unit and the splitter's Caddyfile for the socket and as before without it; a new board gets a socket
 beside the owner's, and none when the owner has none.
 
@@ -318,6 +318,48 @@ with Listener(kept, answer(b"200 OK")) as srv:
     srv.got.clear()
     try: check("a client sends nothing when the folders belong to neither it nor root", by_urllib(kept) == 0 and by_httpx(kept) == 0 and srv.got == [], srv.got[:1])
     finally: os.geteuid = real_uid
+
+# every folder a chain of links passes through is checked, the middle link's included
+ends = RUN / "trust" / "ends"; middle = RUN / "trust" / "middle"; start_ = RUN / "trust" / "start"
+for d in (ends, middle, start_): d.mkdir(); d.chmod(0o700)
+(middle / "hop").symlink_to(ends / "c.sock"); (start_ / "first").symlink_to(middle / "hop"); (start_ / "dir").symlink_to(middle / "hopdir"); (middle / "hopdir").symlink_to(ends)
+two = [str(start_ / "first"), str(start_ / "dir" / "c.sock")]
+with Listener(str(ends / "c.sock"), answer(b"200 OK")) as srv:
+    check("a chain of two links whose folders are this account's is used", [by_urllib(x) for x in two] == [200, 200], [ls.distrust(x) for x in two])
+    middle.chmod(0o770); srv.got.clear()
+    try: check("a client sends nothing when the folder of a middle link is writable by another account", [by_urllib(x) for x in two] == [0, 0] and srv.got == [], [ls.distrust(x) for x in two])
+    finally: middle.chmod(0o700)
+
+deep = RUN / "umask"
+old = os.umask(0o002)
+try: check("missing folders above the socket's are made closed to the group, whatever the umask", refused(str(deep / "a" / "run" / "a.sock")) == "" and not stat.S_IMODE((deep / "a").stat().st_mode) & 0o022)
+finally: os.umask(old)
+(deep / "a").chmod(0o770)
+try: check("the server does not listen under a folder another account writes", "writable by other accounts" in refused(str(deep / "a" / "run" / "a.sock")))
+finally: (deep / "a").chmod(0o700)
+
+# the front door's health check and MCP transport
+from stackshot.frontdoor import backend
+os.environ["STACKSHOT_CONFIG"] = str(ON)
+real_of = backend._local.of
+backend._local.of = lambda url, cfg=None: kept
+moved_on = answer(b"307 Temporary Redirect", more=b"Location: " + URL.encode() + b"/elsewhere\r\n")
+def health():
+    try: return asyncio.run(backend._status_of(URL + "/healthz", 5))
+    except OSError: return 0
+async def by_mcp_client():
+    async with backend._factory(URL + "/mcp")(follow_redirects=True) as c:
+        return (await c.get(URL + "/mcp")).status_code
+try:
+    with Listener(kept, moved_on, answer(b"200 OK")) as srv:
+        got = asyncio.run(by_mcp_client())
+        check("the front door's MCP client follows no redirect over the socket, though the library asks it to", got == 307 and len(srv.got) == 1, (got, len(srv.got)))
+    with Listener(kept, answer(b"200 OK")) as srv:
+        held.chmod(0o770)
+        try: check("the front door's health check sends nothing over a socket whose folder another account writes", health() == 0 and srv.got == [], srv.got[:1])
+        finally: held.chmod(0o700)
+finally:
+    backend._local.of = real_of
 
 from stackshot.tools import board_check as bchk, unit_freshness as uf
 moved = answer(b"302 Found", more=b"Location: " + URL.encode() + b"/elsewhere\r\n")

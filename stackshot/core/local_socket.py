@@ -75,17 +75,40 @@ def of(url: str, cfg: dict[str, Any] | None = None) -> str:
 
 def distrust(path: str) -> str:
     """Why a client sends nothing over the socket at `path`, "" when it may: another account that can write to its folder, or to a folder above it, can put a socket of its own there.
-    Every folder on the way, as written and with its links followed, belongs to this account or root and is closed to writing by group and others. Above the socket's own folder a sticky
-    folder such as /tmp passes, since no other account can replace an entry there."""
+    The path is walked one name at a time, so every folder it passes through is checked, those of each link in a chain of links included: it belongs to this account or root (a link's
+    owner too) and is closed to writing by group and others. A sticky folder such as /tmp passes, since no other account can replace an entry there, unless the socket or a link to it
+    stands in it."""
     mine = (os.geteuid(), 0)
+    at, todo, links = "/", list(Path(os.path.abspath(path)).parts[1:]), 0
     try:
-        for way in (os.path.dirname(os.path.abspath(path)), os.path.dirname(os.path.realpath(path))):
-            for i, folder in enumerate((Path(way), *Path(way).parents)):
-                link, st = os.lstat(folder), os.stat(folder)
-                if link.st_uid not in mine or st.st_uid not in mine:
-                    return f"{folder} belongs to another account"
-                if st.st_mode & 0o022 and (i == 0 or not st.st_mode & stat.S_ISVTX):
-                    return f"{folder} is writable by other accounts"
+        while todo:
+            name = todo.pop(0)
+            st = os.stat(at)
+            if st.st_uid not in mine:
+                return f"{at} belongs to another account"
+            if st.st_mode & 0o022 and (not todo or not st.st_mode & stat.S_ISVTX):
+                return f"{at} is writable by other accounts"
+            entry = os.path.normpath(os.path.join(at, name))      # `at` holds no link, so `..` of a link's target is the folder above
+            try:
+                there = os.lstat(entry)
+            except FileNotFoundError:
+                if todo:
+                    raise
+                break                                             # no socket yet: the connection fails by itself
+            if stat.S_ISLNK(there.st_mode):
+                if there.st_uid not in mine:
+                    return f"{entry} belongs to another account"
+                links += 1
+                if links > 40:
+                    return f"the folders of {path} cannot be checked (too many links)"
+                target = Path(os.readlink(entry))
+                if target.is_absolute():
+                    at = "/"
+                todo[:0] = target.parts[1 if target.is_absolute() else 0:]
+            elif todo:
+                if there.st_uid not in mine:
+                    return f"{entry} belongs to another account"
+                at = entry
     except OSError as e:
         return f"the folders of {path} cannot be checked ({e.strerror})"
     return ""
@@ -155,14 +178,18 @@ class Refused(Exception):
 
 
 def listen(path: str) -> socket.socket:
-    """Bind and listen on `path`: its folder is made 0700 when missing and must be this account's alone, and a socket file that nothing listens on is replaced."""
+    """Bind and listen on `path`: its folder is made 0700 when missing and must be this account's alone, the folders above it must be what a client sends over (`distrust`), and a
+    socket file that nothing listens on is replaced."""
     if why := problem(path):
         raise Refused(f"[server] socket {path} {why}")
     folder = Path(path).parent
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for missing in reversed([f for f in (folder, *folder.parents) if not f.exists()]):
+        missing.mkdir(mode=0o700, exist_ok=True)          # the parents too: under a umask of 002 they would else be writable by the group
     st = folder.stat()
     if st.st_uid != os.geteuid() or st.st_mode & 0o077:
         raise Refused(f"the folder {folder} of [server] socket must belong to this account and be closed to group and others (chmod 700)")
+    if why := distrust(path):
+        raise Refused(f"[server] socket {path}: {why}, so no client would send anything over it")
     try:
         there = os.lstat(path)
     except FileNotFoundError:

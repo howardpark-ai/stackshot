@@ -47,6 +47,8 @@ async def _status_of(url: str, timeout: float = HEALTH_TIMEOUT) -> int:
         tls = u.scheme == "https"
         host = u.hostname or ""
         if unix := _local.of(url):
+            if why := _local.distrust(unix):
+                raise OSError(f"nothing is sent over the socket {unix}: {why}")
             reader, writer = await asyncio.open_unix_connection(unix)
         else:
             reader, writer = await asyncio.open_connection(
@@ -67,15 +69,15 @@ async def _status_of(url: str, timeout: float = HEALTH_TIMEOUT) -> int:
 
 
 def _factory(url: str) -> Any:
-    """The HTTP client of a backend reached through a Unix socket; None (the library's own client) for one on TCP."""
+    """The HTTP client of a backend reached through a Unix socket; None (the library's own client) for one on TCP. Over a socket it follows no redirect."""
     path = _local.of(url)
     if not path:
         return None
 
-    def make(headers: Any = None, timeout: Any = None, auth: Any = None, follow_redirects: bool = True, **kw: Any) -> Any:
+    def make(headers: Any = None, timeout: Any = None, auth: Any = None, follow_redirects: bool = False, **kw: Any) -> Any:      # the MCP library asks to follow: not over a socket
         import httpx2
         return httpx2.AsyncClient(transport=_local.transport(path), headers=headers, timeout=timeout or httpx2.Timeout(30.0, read=300.0),
-                                  auth=auth, follow_redirects=follow_redirects, **kw)
+                                  auth=auth, follow_redirects=False, **kw)
     return make
 
 
