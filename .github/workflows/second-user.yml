@@ -1,18 +1,20 @@
-# The server code under an account that cannot read another account's home (tests/second_user_job.py). Our self-hosted runners' account is such a second account, so the job is pinned to
-# them (no hosted fallback: a hosted runner has no other account to be kept out of) and waits while none is free. A fork's code never runs on our machines, so it is skipped there.
+# The server code under an account that cannot read another account's home (tests/second_user_job.py). Two runs: a hosted runner, where a second account is made and the first one's home
+# closed, and the light runners (LIGHT_RUNNER, hosted while unset), whose own account is already such a second account. No push or merge_group trigger: a release waits for every run of the
+# merge commit on main, so a run of this waiting for a runner there would hold it (tests/tool_text_scenario.py pins both).
 name: second-user
 on:
   pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
 concurrency:
   group: second-user-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   second-user:
-    if: github.repository == 'howardpark-ai/stackshot' && github.event.pull_request.head.repo.fork != true
-    runs-on: [self-hosted, pool, light]
+    strategy:
+      fail-fast: false
+      matrix:
+        where: [hosted, light]
+    runs-on: ${{ fromJSON(matrix.where == 'hosted' && '["ubuntu-latest"]' || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 15
     permissions:
       contents: read   # the checkout
@@ -23,7 +25,16 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.14"
-      - name: the one test environment
-        run: echo "UV_PROJECT_ENVIRONMENT=${XDG_CACHE_HOME:-$HOME/.cache}/stackshot/test-venv" >> "$GITHUB_ENV"
+      - name: a hosted runner has one account, so a second one is made and the first one's home closed
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo chmod 750 /home/*
+          sudo useradd --create-home second
+          sudo install -m 755 "$(command -v uv)" /usr/local/bin/uv-second
+          git archive HEAD | sudo -u second -H sh -c 'mkdir "$HOME/checkout" && tar -x -C "$HOME/checkout"'
+          sudo -u second -H sh -c 'cd "$HOME/checkout" && uv-second run --python 3.14 --locked --only-group tests python tests/second_user_job.py'
       - name: the server runs where another account's home is closed
-        run: uv run --locked --only-group tests python tests/second_user_job.py
+        if: runner.environment != 'github-hosted'
+        run: |
+          export UV_PROJECT_ENVIRONMENT="${XDG_CACHE_HOME:-$HOME/.cache}/stackshot/test-venv"
+          uv run --locked --only-group tests python tests/second_user_job.py

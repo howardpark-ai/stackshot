@@ -5,12 +5,15 @@ HOME of its own: `stackshot setup`, the server on `[server] socket`, a write and
 server on the socket made beside the first. Every check runs and every failure is named.
 
     python tests/second_user_job.py        → exit 0 / 1"""
-import asyncio, os, pathlib, pwd, re, socket, subprocess, sys, time, tomllib
+import asyncio, os, pathlib, pwd, re, signal, socket, subprocess, sys, time, tomllib
 import _scratch
 
 STACK = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(STACK))
 fails = []
+# A stopped run leaves nothing: the signal raises, so the server's `with` stops its child first, and then _scratch removes the folders (its own handler would remove them under a live server).
+for s in (signal.SIGTERM, signal.SIGHUP):
+    signal.signal(s, lambda num, frame: sys.exit(128 + num))
 
 
 def check(name, cond, got=None):
@@ -85,7 +88,10 @@ class Server:
             self.proc = subprocess.Popen([sys.executable, str(STACK / "bin/stackshot"), "server"], stdout=log, stderr=log, cwd=HOME,
                                          env={**os.environ, "STACKSHOT_CONFIG": str(self.config), "STACKSHOT_AUTH": "off"})
         end = time.time() + 90
-        while time.time() < end and self.proc.poll() is None and self.status() != 200: time.sleep(0.3)
+        try:
+            while time.time() < end and self.proc.poll() is None and self.status() != 200: time.sleep(0.3)
+        except BaseException:      # stopped while it starts: `with` has not been entered, so nothing else would stop it
+            self.__exit__(); raise
         return self
 
     def __exit__(self, *exc):
