@@ -190,11 +190,13 @@ def apply_panel_open(page: str, is_open: bool, lang: str | None = None) -> str:
 _CHROME = (('aria-label="Reload" title="Reload page"', "chrome.reload", "chrome.reload_tip"), ('aria-label="Back to top" title="Back to top"', "chrome.totop", "chrome.totop"))      # fixed English markup every page carries (the floating buttons), in the person's language by apply_lang
 def apply_lang(page: str, lang: str) -> str:
     """The page (drawn in `lang` by a Board) with the language put in on the way out: <html lang>, the page scripts' words (window.SSI, the table's js.* and age.* keys in that language, ahead of the English ones the head
-    carries), and the fixed chrome the pages share as constants (the floating buttons). English comes back as it was; so does a page already done (the marker id="ssi")."""
+    carries), and the fixed chrome the pages share as constants (the floating buttons). English comes back as it was; so does a page already done (the marker id="ssi").
+    The words go only on a page that carries the head script that reads them (render_js._SST_HEAD): a page without it may allow no script but its own (canvas_guard.py SHELL_CSP, routes/drive.py, routes/join.py)."""
     if not isinstance(lang, str) or lang == _i18n.DEFAULT or 'id="ssi"' in page: return page
     page = page.replace('<html lang="en">', f'<html lang="{esc(lang)}">', 1)
     blob = json.dumps(_i18n.js_table(lang)).replace("</", "<\\/")
-    page = page.replace('<meta charset="utf-8">', f'<meta charset="utf-8"><script id="ssi">window.SSI={blob};</script>', 1)
+    if "<script>window.SSD=" in page:
+        page = page.replace('<meta charset="utf-8">', f'<meta charset="utf-8"><script id="ssi">window.SSI={blob};</script>', 1)
     for frag, aria, tip in _CHROME:
         if frag in page: page = page.replace(frag, f'aria-label="{esc(_t(aria, lang))}" title="{esc(_t(tip, lang))}"')
     page = page.replace('<span class="fab-l">New</span>', f'<span class="fab-l">{esc(_t("home.conn.pill", lang))}</span>')

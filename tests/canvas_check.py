@@ -14,13 +14,15 @@ network beyond this machine), and a second server on another port, which is anot
   - a reload and a board address inside the frame: what they show is printed; neither writes anything nor sends the browser to sign in;
   - a page on another origin cannot frame it;
   - the item page and the item brief page use a PC window's width (1152 and 1440 px: the column the window less the scrollbar's room and 32 px, up to 1600 px, the canvas frame wider than 900 px on the brief page, the header and the item box on the same edges) and a phone's as before;
+  - for a reader of the second language (an ASCII test locale), no page with a script policy of its own (the canvas's shell and a version of it, the Drive opener, the setup page) has a script blocked, the shell's
+    and the Drive opener's own scripts run, and the canvas's bar reads in that language, at 390 and 1280 px;
   - a page of `data-tip` spans gets the shared tooltip, which opens on a click, never on hover alone, and closes on a second click, a click outside or Esc, inside the screen; a page with no link color
     gets the default one.
 
     tests/run-suite canvas_check     → exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
     CANVAS_SHOTS=<folder> also saves screenshots there."""
-import base64, hashlib, http.server, json, logging, os, pathlib, re, socket, ssl, subprocess, sys, threading, time
+import base64, hashlib, http.server, json, logging, os, pathlib, re, socket, ssl, subprocess, sys, threading, time, types
 from urllib.parse import quote
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
@@ -63,7 +65,8 @@ for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/
 toml = _instance.set_person(toml)
 for pat, rep in ((r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                  (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{EMAIL}"]'), (r'(?m)^ui_open = true', 'ui_open = false'),
-                 (r'(?m)^import = false', 'import = true'), (r'(?m)^# drive_scheme = ', 'drive_scheme = ')):
+                 (r'(?m)^import = false', 'import = true'), (r'(?m)^# drive_scheme = ', 'drive_scheme = '),
+                 (r'(?m)^# locale_dir = "[^"]*"', f'locale_dir = "{tmp}/locales"')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
@@ -91,10 +94,17 @@ git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
 
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 import uvicorn
-from stackshot.web import server
+from stackshot.web import i18n as _i18n
+MARK = lambda v: f"[x:{v}]"          # the second language: an ASCII test locale, on disk before the server lists its page files
+(T / "locales").mkdir(); (T / "locales/ko.json").write_text(json.dumps({k: MARK(v) for k, v in _i18n.EN.items()}), encoding="utf-8")
+from stackshot.core import invites as _invites
+from stackshot.web.routes import join as _join      # the setup page is added only on a board that can invite: said so to it alone
+_join._invites = types.SimpleNamespace(PAGE_PATH=_invites.PAGE_PATH, settings=lambda: types.SimpleNamespace(on=True, mcp_url=BOARD + "/mcp"))
+from stackshot.web import server, uiprefs as _uiprefs
 from stackshot.web.auth import signin as _signin
 from stackshot.service import canvas as _canvas
 _signin._auth_mode = lambda: "oauth"          # the board's own sign-in on
+_uiprefs.set_lang(EMAIL, "en")      # every part but the second language's own reads English
 
 # the stored page: its own script tries everything, then writes down what happened
 PROBE = """<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>probe</title><body><h1>probe page</h1><a id="blank" href="__BOARD__/?from=blank" target="_blank">window</a><pre id="out"></pre><script>
@@ -463,6 +473,41 @@ def run(br):
     check("drive link in a framed item's text: the opener takes the whole window", *landed(LINKED))
     shot(p6, "08-drive-from-a-frame")
     c6.close()
+
+    # ---- 6h. a reader of the second language: nothing a page's own script policy refuses is put into it
+    put(OLD, VID, number=20)
+    put('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>plain</title><body><h1>plain page</h1></body>', number=20, title="Plan", item="a1")
+    _uiprefs.set_lang(EMAIL, "ko")
+    for width, height in ((390, 844), (1280, 800)):
+        ko = br.new_context(viewport={"width": width, "height": height}, ignore_https_errors=True)
+        ko.add_cookies([cookie()])
+        ko.add_init_script("window.blocked = []; document.addEventListener('securitypolicyviolation', e => window.blocked.push(e.violatedDirective + ' ' + e.blockedURI));"
+                           "try{localStorage.setItem('stackshot-theme','dark')}catch(e){}")
+        k = ko.new_page(); said = []
+        k.on("console", lambda m: said.append(m.text) if "Content Security Policy" in m.text else None)
+
+        def opened(path):
+            del said[:]
+            k.goto(BOARD + path); k.wait_for_load_state("load"); k.wait_for_timeout(500)
+            got = k.evaluate("() => [document.documentElement.lang, window.blocked, document.documentElement.getAttribute('data-theme')]")
+            check(f"second language, {width} px, {path}: read in that language, and no script blocked", got[0] == "ko" and got[1] == [] and said == [], (got, said))
+            return got
+
+        for path, name in (("/canvas/20", "canvas"), (f"/canvas/20/versions/{VID}", "canvas-version")):
+            got = opened(path)
+            k.query_selector("iframe").content_frame().wait_for_selector("h1")
+            check(f"second language, {width} px, {path}: the shell's own script ran (it gave the shell the board's theme)", got[2] == "dark", got)
+            bar = k.evaluate("() => { const t = q => { const e = document.querySelector(q); return e ? e.textContent : null };"
+                             " return [t('header a'), t('.cv-name'), document.querySelector('summary').getAttribute('aria-label'), t('#cv-new span'), t('#cv-new button')] }")
+            want = [chr(0x2039) + " " + MARK("Board"), MARK("Canvas 20") + " " + chr(0xB7) + " Plan", MARK("Versions")] + (
+                [None, None] if "versions" in path else [MARK(_i18n.EN["canvas.newer"]), MARK("Reload")])
+            check(f"second language, {width} px, {path}: the bar's words are that language's", bar == want, (bar, want))
+            shot(k, f"09-second-language-{name}-{width}")
+        opened("/drive")
+        check(f"second language, {width} px: the Drive opener's own script ran (it says there is nothing to open)", k.is_visible("#none"), k.inner_text("body")[:200])
+        opened("/join")
+        ko.close()
+    _uiprefs.set_lang(EMAIL, "en")
 
     # ---- 7. signed out
     out = br.new_context(viewport={"width": 390, "height": 800}, ignore_https_errors=True)
