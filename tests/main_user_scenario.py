@@ -81,6 +81,18 @@ try:
     for k in ("brief.box.decide", "item.ask.recommend", "home.pick_hint"):
         check(f"the old-link sheet says {k} in Korean", HL.KOR.get(k, "") in sheet_words or any(w.startswith(HL.KOR.get(k, "")) for w in sheet_words), sorted(sheet_words)[:60])
 
+    # the old link's full view (the address itself, not the panel's fetch of the sheet) has the button back to the list, and the home's scripts have the line a row shows when its Send cannot be had
+    st, full = call(f"/{MU.OLD_LINK['board']}/items/{MU.OLD_LINK['gid']}")
+    full_words = words(full)
+    check("the old-link page answers in Korean", st == 200 and '<html lang="ko">' in full, st)
+    check("the old-link page shows no English on its way back to the list", not english(("brief.back_list",), full_words) and HL.KOR.get("brief.back_list", "") in full_words, sorted(full_words)[:60])
+    scripts = home + "".join(call(src)[1] for src in re.findall(r'<script[^>]* src="([^"]+\.js)"', home))
+    tables = {}
+    for m in re.finditer(r"window\.SSI=(?=\{\")", scripts):
+        tables.update(json.JSONDecoder().raw_decode(scripts, m.end())[0])
+    said = tables.get("js.send.no_token")
+    check("a row that cannot send says so in Korean", bool(said) and said != _i18n.EN["js.send.no_token"], said)
+
     st, body = call("/answer-tokens?ids=" + ",".join(a["gid"] for a in MU.ACTIONS), accept="application/json")
     tokens = json.loads(body) if st == 200 else {}
     check("the answer tokens come for each row", all(a["gid"] in tokens for a in MU.ACTIONS), (st, sorted(tokens)))

@@ -145,6 +145,8 @@ MOVED = {"projects": ("projects", ["projects.note"]), "closed-new": ("closed", [
 def board(): return r2.Board(str(T / "store"))
 drawn = dict(pages)
 drawn["item, all of a list"] = board().item_html("a2"); drawn["item, any of a list"] = board().item_html("a3"); drawn["item, a relay wait"] = board().item_html("a4")
+chases = drawn["item, a relay wait"].partition('<ul class="ichases">')[2].partition("</ul>")[0]
+check("a chase a session logged shows its note with no empty name before it", "asked again" in chases and "<b></b>" not in chases, chases)
 real_root, real_enabled = _anc.pilot_root, ui_runners.enabled
 try:
     _anc.pilot_root = lambda *a, **k: ""
