@@ -589,12 +589,13 @@ def _lay_entries(reg: dict, ents: dict) -> dict:
     for k in changed:
         if "agent_records" in out[k]:                  # the records name each agent's role from the project's name: after every entry is laid
             out[k]["agent_records"] = _p.agent_records(k, out[k], out)
-    hubbed = [x for x in out if _top(x) not in tops and x not in changed and isinstance(out.get(_top(x)), dict)       # a page that names no agents and falls to its hub's: its derived keeper follows the hub's agents
+    laid = set(changed)      # asked once a page below: the list would be walked for each
+    hubbed = [x for x in out if _top(x) not in tops and x not in laid and isinstance(out.get(_top(x)), dict)       # a page that names no agents and falls to its hub's: its derived keeper follows the hub's agents
               and _top(str(out[_top(x)].get("hub") or "")) in tops]
-    splits = [x for x, r in out.items() if isinstance(r, dict) and x not in changed and _top(x) not in tops and (_kp.reads_split(x, out) or _kp.reads_split(x, reg))]      # a page that was split off another follows its keeper, which may sit in a project that changed, and so does a page under that one; asked of the rows before the change too, because a change can end the split page's reading (a mark laid on it, a hand-back) while the pages under it still hold the old keeper
+    splits = [x for x, r in out.items() if isinstance(r, dict) and x not in laid and _top(x) not in tops and (_kp.reads_split(x, out) or _kp.reads_split(x, reg))]      # a page that was split off another follows its keeper, which may sit in a project that changed, and so does a page under that one; asked of the rows before the change too, because a change can end the split page's reading (a mark laid on it, a hand-back) while the pages under it still hold the old keeper
     from stackshot.anchors import anchors as _anc      # it imports this module
     with _anc.scoped_held(out):
-        for k in [*changed, *(x for x in out if _top(x) in tops and x not in changed), *hubbed, *splits]:
+        for k in [*changed, *(x for x in out if _top(x) in tops and x not in laid), *hubbed, *splits]:
             if "keeper_source" in out[k]:              # a registry file written before the keeper fields has none to refresh: the published record reads them itself
                 if out[k] is reg.get(k):
                     out[k] = dict(out[k])
