@@ -431,6 +431,7 @@ case "$*" in
   "-c core.hooksPath=/dev/null worktree add "*) eval "mkdir -p \"\${$(( $# - 1 ))}\"" ;;   # the index build's checkout (release.sh warm_run): a folder, so the command can run in it
   "reset --keep "*) [ -z "${RT_RESET_FAIL:-}" ] || { echo "fatal: could not reset, aborting." >&2; exit 128; }; [ -z "${RT_MOVE_FAIL:-}" ] || { echo "fatal: Not possible to fast-forward, aborting." >&2; exit 128; } ;;   # RT_RESET_FAIL: only the rollback's move fails
   "merge --ff-only "*) [ -z "${RT_MOVE_FAIL:-}" ] || { echo "fatal: Not possible to fast-forward, aborting." >&2; exit 128; } ;;
+  "cat-file -e "*":tools/deploy_unit.py") for c in ${RT_UNIT_LACKS:-}; do case "$3" in "$c":*) exit 1 ;; esac; done ;;   # RT_UNIT_LACKS: commits older than the deploy unit's script
   "cat-file -e "*) if [ -n "${RT_REMOTE:-}" ] && [ -n "${RT_REMOTE_LACKS:-}" ]; then case "$*" in *"$RT_REMOTE_LACKS"*) [ -f "$RT_DIR/remote-fetched" ] || exit 1 ;; esac; fi   # RT_REMOTE_LACKS: a commit the other box's checkout has only after a fetch there
     [ -z "${RT_NOHEAD:-}" ] || case "$*" in *"$RT_NOHEAD"*) exit 1 ;; esac ;;
   "merge-base --is-ancestor "*)   # A is an ancestor of B in a linear history, oldest first: RT_HISTORY (comma-separated); B = HEAD is the live checkout, RT_LIVE (unset: A is in it)
@@ -468,6 +469,7 @@ CONFIG = ('import os, sys\nif sys.argv[1:] == ["state", "releases"]: print(os.en
           ' def release_codex_review():\n  if os.environ.get("RT_CODEX_CFG") == "crash": raise RuntimeError("config unreadable")\n  return os.environ.get("RT_CODEX_CFG") != "off"\n'
           'if os.environ.get("RT_DEPLOY_SSH_CFG") != "missing":\n'                  # [release] deploy_ssh: RT_DEPLOY_SSH (unset = ""); RT_DEPLOY_SSH_CFG = missing (a config.py that predates the key)
           ' def release_deploy_ssh():\n  return os.environ.get("RT_DEPLOY_SSH", "")\n'
+          'def release_deploy_request(): return os.environ.get("RT_DEPLOY_REQUEST") == "on"\n'   # [release] deploy_request: RT_DEPLOY_REQUEST = on; unset = off
           'if os.environ.get("RT_WARM_CFG") != "missing":\n'                        # [release] suitemap_warm_cmd, as words: RT_WARM (unset = none); RT_WARM_CFG = crash (the call raises) | missing (a config.py that predates the key)
           ' def release_suitemap_warm():\n  if os.environ.get("RT_WARM_CFG") == "crash": raise RuntimeError("config unreadable")\n  return os.environ.get("RT_WARM", "").split()\n')
 CLIENT = ('import os, sys\nif sys.argv[1:2] == ["released"]:\n r = os.environ["RT_DIR"] + "/remote/releases/last-good"; open(os.environ["RT_DIR"] + "/remote_at_released", "a").write((open(r).read().strip() if os.path.isfile(r) else "-") + "\\n")\n'   # the server box's record at the moment it is asked
@@ -595,6 +597,13 @@ DEPLOY = ('#!/bin/sh\ntouch "$RT_DIR/deployed"\necho "${DEPLOY_TO:-}" > "$RT_DIR
           '[ -z "${RT_DEPLOY_FAIL:-}" ] || [ -n "${DEPLOY_ROLLBACK:-}" ] || { [ -z "${RT_MOVE_ON_FAIL:-}" ] || touch "$RT_DIR/moved"; echo "${RT_DEPLOY_FAIL_TEXT:-healthz did not answer}"; exit 1; }\n'   # RT_DEPLOY_FAIL_TEXT: what the failing deploy says; RT_MOVE_ON_FAIL: deploy.sh fast-forwarded first and failed later, so the checkout is at RT_MOVED_HEAD
           '[ -z "${RT_ROLLBACK_FAIL:-}" ] || [ -z "${DEPLOY_ROLLBACK:-}" ] || { echo "rollback: healthz did not answer"; exit 1; }\n')
 
+# tools/deploy_unit.py as release.sh uses it with [release] deploy_request: `write` logs the request to unit.log and prints an id (RT_UNIT_NOWRITE: it fails); `result <id>` prints RT_UNIT_OUT (default: a restart) and ends with RT_UNIT_RC
+# for a forward request, 0 for one that goes back (target == rollback).
+DEPLOY_UNIT = ('import os, sys\nlog = os.environ["RT_DIR"] + "/unit.log"\nopen(log, "a").write(" ".join(sys.argv[1:]) + "\\n")\n'
+               'if sys.argv[1] == "write":\n if os.environ.get("RT_UNIT_NOWRITE"): sys.exit("deploy unit: git push failed")\n print("ab" * 20); sys.exit(0)\n'
+               'w = [l.split() for l in open(log).read().splitlines() if l.startswith("write ")][-1]\nrc = 0 if w[1] == w[2] else int(os.environ.get("RT_UNIT_RC") or 0)\n'
+               'print(os.environ.get("RT_UNIT_OUT") or "  restarted stackshot.service")\nif rc and not os.environ.get("RT_UNIT_OUT"): print("deploy failed: healthz did not answer; rolled back")\nsys.exit(rc)\n')
+
 # `ssh -o BatchMode=yes -o ConnectTimeout=15 <host> '<command>'` (release.sh deploy_run, [release] deploy_ssh): one line per call in ssh.log; RT_SSH_FAIL = the connection fails (255). Otherwise the command runs here, as the host would run it, but in the
 # environment a login there has: no DEPLOY_LOCK_FILE, HOME = a folder whose stackshot is the scenario's checkout, and the state folder of "the other box" (config.py's `state releases` under remote/ while RT_REMOTE is set), so a lock the
 # release holds on this side is never the one the remote command takes. Never a real ssh.
@@ -621,7 +630,7 @@ MAX_POLLS = 200   # a scenario that waits main's run out to the default RELEASE_
 
 # the release queue's scenarios: systemctl answers is-active from RT_ACTIVE (the PRs whose release unit runs), systemd-run starts nothing and writes down the PR it was asked to
 # start (and start:<pr> in the order log); RT_START_FAIL: that PR's start fails. Never the host's systemd
-SYSTEMCTL = ('#!/bin/sh\necho "$*" >> "$RT_DIR/systemctl.log"\n[ "${1:-} ${2:-}" != "--user restart" ] || exit "${RT_RESTART_RC:-0}"\nfor a; do u=$a; done\nq=0; case " $* " in *" --quiet "*) q=1 ;; esac\n'
+SYSTEMCTL = ('#!/bin/sh\necho "$*" >> "$RT_DIR/systemctl.log"\n[ "${3:-}" != stackshot-deploy.service ] || exit 0\n[ "${1:-} ${2:-}" != "--user restart" ] || exit "${RT_RESTART_RC:-0}"\nfor a; do u=$a; done\nq=0; case " $* " in *" --quiet "*) q=1 ;; esac\n'
              'for p in ${RT_ACTIVE:-}; do [ "$u" = "stackshot-release-$p.service" ] && { [ $q = 1 ] || echo active; exit 0; }; done\n[ $q = 1 ] || echo inactive; exit 3\n')
 # The review's own unit (release.sh codex_review_start): `systemd-run --user --quiet --collect --unit salamander-codex-review-<pr>-<epoch> -p StandardOutput=append:<log> ... --setenv=K=V ... <salamander> codex-review <repo> <pr>`.
 # Its argument line is written to sysrun.log, one line per call. RT_SYSRUN = ok (the default) | fail (no user manager: exit 1, nothing started) | timeout, kill (below). On ok the stand-in starts the command detached, as a transient unit would: its own session,
@@ -759,6 +768,7 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
     if units is None: (d / "bin/systemd-run").write_text(SYSTEMD_RUN_DEFAULT); (d / "bin/systemd-run").chmod(0o755)   # the review's unit is answered here, whatever a scenario is about (the host's own systemd-run would start a real unit)
     if env.get("sysrun") in ("timeout", "kill") or env.get("warm_sysrun") in ("timeout", "kill"): (d / "bin/timeout").write_text(TIMEOUT_CUT); (d / "bin/timeout").chmod(0o755)
     if units is None and env.get("deploy_ssh"): (d / "bin/systemctl").write_text(SYSTEMCTL); (d / "bin/systemctl").chmod(0o755)   # a release with [release] deploy_ssh restarts the puller here: the stub answers, never the host's systemd (the other scenarios read the real one, as before)
+    if env.get("deploy_request"): (box / "tools").mkdir(exist_ok=True); (box / "tools/deploy_unit.py").write_text(DEPLOY_UNIT)   # a stand-in for both sides (deploy_unit_scenario runs the real one)
     (d / "bin/ssh").write_text(SSH); (d / "bin/ssh").chmod(0o755)   # what [release] deploy_ssh runs (RT_DEPLOY_SSH)
     if env.get("killtee"): shutil.copy(shutil.which("tee"), d / "bin/tee")   # RT_KILLTEE: the log's tee is the scenario's own copy of the real one, so the stub that ends it finds it by its executable, never by name
     (d / "bin/warmcmd").write_text(WARMCMD); (d / "bin/warmcmd").chmod(0o755)   # what [release] suitemap_warm_cmd names (RT_WARM)

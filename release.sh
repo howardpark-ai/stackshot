@@ -188,6 +188,8 @@
 #                                 its log and that log's age, and one marked ended as it exits (core/release_running.py). An entry counts for 300 s there, so a release that died without a word holds nothing for long. Each send is cut after
 #                                 RELEASE_RUNNING_LIMIT s (20), and the command there after that less the connect and 2 s. The sends before the end run beside the release and never delay it; a send that fails never fails it (a line in
 #                                 <state>/releases/running-publish.log, said once; a last word that fails is a line in the release log). Unset (one box): no process, no ssh, no file;
+#                                 4c-unit. [release] deploy_request (default off, needs deploy_ssh; docs/deploy-unit.md): the deploy and the rollback are not run over ssh from here. The target and the rollback commit are written to the deploy
+#                                 request ref, stackshot-deploy.service on that box is started and its result read back; the unit asks GitHub whether main's run passed on the target, writes the last-good record there and asks the boards, and a deploy waits for main's tests.
 #                                 THE REPOSITORY'S SWITCHES for 4c-ssh to 4c-running, in release.toml's [deploy] (deploy_switches): ssh = "" = this repository has no server box, whatever the host file's deploy_ssh says, so the release takes the one-box path;
 #                                 last_good_copy = false = no copy of the record (4c-record); running_notice = false = the server box is not told (4c-running). A missing key, and a file that cannot be read, leave each on;
 #                                 4e. THE PICKER'S INDEX (suitemap_warm_start, `--warm`): right after a deploy (not after a release that found its merge already live), [release] suitemap_warm_cmd is started on the deployed
@@ -370,6 +372,9 @@ deploy_switches() {   # [deploy] ssh, last_good_copy and running_notice of relea
 SSH_ON=true; RECORD_ON=true; RUNNING_ON=true
 [ -z "$DEPLOY_SSH" ] || deploy_switches   # a host file that names no other box has nothing to switch
 [ "$SSH_ON" = true ] || DEPLOY_SSH=""     # [deploy] ssh = "": this repository has no server box, so every step takes the one-box path
+# [release] deploy_request (default off; docs/deploy-unit.md): the deploy and the rollback on that box are asked of its stackshot-deploy.service through the deploy request ref, never run from here
+DEPLOY_REQUEST=""
+[ -z "$DEPLOY_SSH" ] || [ ! -f tools/deploy_unit.py ] || DEPLOY_REQUEST="$(python3 -c 'from stackshot.core import config; print("on" if getattr(config, "release_deploy_request", lambda: False)() else "")' 2>/dev/null)" || DEPLOY_REQUEST=""
 WAIT_CHECKS="${RELEASE_WAIT_CHECKS:-3000}"   # seconds a PR's checks may stay pending (50 min); the knob lets the tests prove the give-up on a short cap, one scenario pins this default
 ORPHAN_QUEUED="${RELEASE_ORPHAN_QUEUED:-1800}"   # seconds a workflow run may stay `queued` with an empty job list before the wait for the PR's checks replaces it, or the wait for the merge queue fails on it (30 min): GitHub can leave such a run for days, and it cannot be cancelled or rerun; the knob lets the tests prove it on a short cap, one scenario pins this default
 orphan_done=" "   # ids of the runs already replaced in this release (a replaced run stays listed as queued: it never counts again, even while it is still the newest of its workflow)
@@ -1003,7 +1008,7 @@ record_good() {   # $1 = a commit main's run passed on. Read, compare and write 
 # one) stays, which counts as copied and is said in the log. The whole command there is cut 20 s before this ssh is (its 15 s connect and the 5 s of timeout -k fit), so it does not outlive a copy that was given up.
 record_sync() {
     trace "fn record_sync"
-    [ -n "$DEPLOY_SSH" ] && [ "$RECORD_ON" = true ] || return 0
+    [ -n "$DEPLOY_SSH" ] && [ "$RECORD_ON" = true ] && [ -z "$DEPLOY_REQUEST" ] || return 0   # deploy_request: the deploy unit writes the record there
     local out rc=0
     out="$( (
         flock -w "$((RECORD_TIMEOUT + 30))" 5 || { echo "$LAST_GOOD.sync.lock was not free"; exit 1; }
@@ -1091,7 +1096,7 @@ no_rollback_words() { echo "no rollback command for ${1:0:7}: it is known to han
 board_health() {   # $1 = seconds to wait, then units to ask for by name: tools/board_health.py on the box that serves them, its status. 3 = no check (switched off, --repo, or a checkout without the tool)
     trace "fn board_health"
     local wait="$1"; shift
-    [ "${RELEASE_BOARD_CHECK:-on}" != off ] && [ -z "$OTHER" ] && [ -f tools/board_health.py ] || return 3
+    [ "${RELEASE_BOARD_CHECK:-on}" != off ] && [ -z "$OTHER" ] && [ -f tools/board_health.py ] && [ -z "$DEPLOY_REQUEST" ] || return 3   # deploy_request: the deploy unit asks the boards itself
     if [ -z "$DEPLOY_SSH" ]; then timeout -k 5 "$((wait + 60))" python3 -I - --retry-seconds "$wait" "$@" < tools/board_health.py 2>&1 6>&- 7>&- 8>&- 9>&-; return; fi
     [[ "$DEPLOY_SSH" =~ ^[A-Za-z0-9_][A-Za-z0-9._@:-]*$ ]] || { echo "[release] deploy_ssh = \"$DEPLOY_SSH\" is not an ssh host name"; return 2; }
     timeout -k 5 "$((wait + 75))" ssh -o BatchMode=yes -o ConnectTimeout=15 "$DEPLOY_SSH" "cd ~/stackshot && exec timeout -k 5 $((wait + 60)) python3 -I - --retry-seconds $wait $*" < tools/board_health.py 2>&1 6>&- 7>&- 8>&- 9>&-
@@ -1117,6 +1122,11 @@ boards_before() {   # before the deploy: which boards there are, and which of th
 boards_after() {   # $1 = deploy_run's output. 1 when a board that answered before (or was not seen) does not answer now; BOARDS_OUT = the words. BOARDS_BAD = why this release cannot vouch for every board (one down before, or boards not checked, before or after): paused, reported, never green, never last-good
     trace "fn boards_after"
     local out rc=0 u fresh="" still="" restarted fails
+    if [ -n "$DEPLOY_REQUEST" ]; then   # the unit's own check, in the deploy's output
+        out="$(sed -n 's/^boards not vouched: //p' <<<"$1" | tail -1)"
+        [ -z "$out" ] || { BOARDS_BAD="the deploy unit could not vouch for every board: $out"; say "WARNING: $BOARDS_BAD"; }
+        return 0
+    fi
     BOARDS_OUT=""; restarted="$(sed -n 's/^  restarted \(stackshot-board-[^ ]*\.service\)$/\1/p' <<<"$1" | paste -sd' ' -)"
     out="$(board_health "$BOARD_WAIT_RELEASE" $BOARDS_SEEN $restarted)" || rc=$?
     fails="$(board_units_in FAIL <<<"$out")"
@@ -1169,11 +1179,40 @@ deploy_run() {
     [[ "$sha" =~ ^[0-9a-f]{40,64}$ ]] || { echo "deploy refused: $sha is not a full commit id"; return 1; }
     if [ -n "$rb" ]; then cmd='cd ~/stackshot && L="$(python3 stackshot/core/config.py state releases)/deploy.lock" && mkdir -p "$(dirname "$L")" && exec 9>"$L" && { flock -w '"$LOCK_WAIT"' 9 || { echo "rollback not run: another deploy held the deploy lock $L on this box for more than '"$LOCK_WAIT"' s" >&2; exit 1; }; } && env DEPLOY_LOCK_FILE="$L" DEPLOY_ROLLBACK=1 DEPLOY_TO='"$sha"' '"$down"'./deploy.sh'
     else cmd='cd ~/stackshot && DEPLOY_TO='"$sha"' '"$down"'./deploy.sh'; fi
-    echo "deploying on $DEPLOY_SSH over ssh ([release] deploy_ssh)"
-    trace "call deploy ssh${rb:+ rollback}"
-    ssh -o BatchMode=yes -o ConnectTimeout=15 "$DEPLOY_SSH" "$cmd" </dev/null || rc=$?
+    if [ -n "$DEPLOY_REQUEST" ]; then
+        deploy_request "$sha" "$rb" || rc=$?
+    else
+        echo "deploying on $DEPLOY_SSH over ssh ([release] deploy_ssh)"
+        trace "call deploy ssh${rb:+ rollback}"
+        ssh -o BatchMode=yes -o ConnectTimeout=15 "$DEPLOY_SSH" "$cmd" </dev/null || rc=$?
+    fi
     if [ $rc -ne 0 ]; then [ $rc -ne $FOLLOW_SKIPPED_RC ] || rc=1; return $rc; fi   # a deploy.sh that exits with the follow's own status is a plain failure
     follow_local "$sha" "$rb"
+}
+# deploy_request <sha> [rollback]: deploy_run with [release] deploy_request on. The request (target, rollback) is written to the ref, the unit on the deploy box is started
+# and its result read back; the output and the status are deploy.sh's, as over plain ssh. The two ssh commands are fixed but for the request id (docs/deploy-unit.md).
+deploy_request() {
+    trace "fn deploy_request"
+    local sha="$1" back live went id said rc=0
+    if [ -n "${2:-}" ]; then back="$sha"
+    else   # where the unit goes back to when the deploy fails: the last-good commit when the live history has it, else the live commit (deploy_fail_rollback's rule); the unit refuses one without its own script
+        live="$(git rev-parse HEAD)"; back="$live"
+        ! { read_good && git merge-base --is-ancestor "$good" "$live" && git cat-file -e "$good:tools/deploy_unit.py" 2>/dev/null; } || back="$good"
+        { [ "$back" != "$sha" ] && git merge-base --is-ancestor "$back" "$sha" 2>/dev/null; } || back=-   # back = target would ask to go back now
+        if [ "$back" != - ] && ! git cat-file -e "$back:tools/deploy_unit.py" 2>/dev/null; then
+            echo "no rollback for this deploy: ${back:0:7} is older than tools/deploy_unit.py, so the unit could not go back to it"; back=-
+        fi
+    fi
+    id="$(python3 tools/deploy_unit.py write "$sha" "$back")" || { echo "deploy refused: the deploy request could not be written"; return 1; }
+    echo "deploy request ${id:0:7} written; starting stackshot-deploy.service on $DEPLOY_SSH ([release] deploy_request)"
+    trace "call deploy request${2:+ rollback}"
+    said="$(ssh -o BatchMode=yes -o ConnectTimeout=15 "$DEPLOY_SSH" "systemctl --user start stackshot-deploy.service" </dev/null 2>&1)" || [ -z "$said" ] || echo "$said"
+    said="$(ssh -o BatchMode=yes -o ConnectTimeout=15 "$DEPLOY_SSH" "cd ~/stackshot && python3 tools/deploy_unit.py result $id" </dev/null 2>&1)" || rc=$?
+    went="$(sed -n 's/^deploy failed: .*; rolled back to \([0-9a-f]\{12\}\)$/\1/p' <<<"$said" | tail -1)"
+    # the unit can go back further than this checkout is (to last-good): follow it, whatever the caller does next, so this checkout is never ahead of the server. The unit's words stay last
+    if [ -n "$went" ] && [[ "$(git rev-parse HEAD)" != "$went"* ]] && git merge-base --is-ancestor "$went" HEAD; then follow_local "$went" rollback || true; fi
+    [ -z "$said" ] || echo "$said"
+    return $rc
 }
 # follow_local <sha> [rollback]: after a deploy on another box, this checkout (the one release.sh runs in, which the gate and the rollback read as the live one) goes to the same commit: git merge --ff-only, or git reset --keep for
 # a rollback; never the server's units. The puller runs from this checkout: it is restarted only when the move touched its files (deploy.sh's puller list), the rest it reloads on its own. A move that cannot be made (local changes, or the git
@@ -1211,6 +1250,7 @@ deploy_gate() {   # $1 = the merge commit M, $2 = 1 when the merge came through 
     local cur st rid verdict rsha detail bad rg cn tip; cur="$(git rev-parse HEAD)"; gate_why=""
     [ "${2:-0}" = 1 ] || { gate_why="${3:-the merge did not come through the merge queue}"; return 1; }
     [ -z "$pv_block" ] || { gate_why="$pv_block"; return 1; }
+    [ -z "$DEPLOY_REQUEST" ] || { gate_why="[release] deploy_request: only a commit whose run on main passed is asked of the deploy unit"; return 1; }
     [ ! -f "$QUEUE.paused" ] || { gate_why="the release queue is paused ($(head -1 "$QUEUE.paused"))"; return 1; }
     [ ! -f "$DEPLOY_PAUSED" ] || { gate_why="deploys are paused ($(head -1 "$DEPLOY_PAUSED"))"; return 1; }
     git merge-base --is-ancestor "$cur" "$1" || { gate_why="(a) the live checkout (${cur:0:7}) is not an ancestor of the merge ${1:0:7}: deploy.sh could not fast-forward to it"; return 1; }
@@ -1743,6 +1783,7 @@ merges_between() {   # $1..$2 on main's line: $merges_n of them, $merges_arr as 
 rollback_by_hand() {   # $1 = the commit to go back to: the command that does by hand what deploy_run <sha> rollback does here, quoted to be pasted into a shell
     local cmd=./deploy.sh q="'\\''" w words=""
     if never_rollback "$1"; then no_rollback_words "$1"; return 0; fi
+    if [ -n "$DEPLOY_REQUEST" ]; then printf '%s' "by hand, in $HERE: python3 tools/deploy_unit.py write $1 $1 && ssh $(printf '%q' "$DEPLOY_SSH") 'systemctl --user start stackshot-deploy.service'"; return 0; fi
     [ -z "$ROLLBACK_CMD" ] || cmd="bash -c '${ROLLBACK_CMD//\'/$q}'"
     for w in "${DEPLOY_ENV[@]}"; do words+="$(printf '%q' "$w") "; done
     printf '%s' "by hand, in $HERE: flock $LOCK_FILE env ${words}DEPLOY_ROLLBACK=1 DEPLOY_TO=$1 $cmd"
@@ -1767,7 +1808,7 @@ rollback() {   # main's run failed on $verified, deployed at the merge: go back 
     q_pause_now "main's tests"   # before the deploy lock is taken, and so before it is let go: a queued release waiting on the lock must find the pause when it gets it
     read_good   # only for the words of the by-hand command; the record is read again under the lock
     byhand="$(rollback_by_hand "${good:-<the last good commit, in $LAST_GOOD>}")"
-    [ -n "$ROLLBACK_CMD" ] || never_rollback "$good" || byhand="$byhand (deploy.sh refuses a rollback unless the lock is held)"
+    [ -n "$ROLLBACK_CMD$DEPLOY_REQUEST" ] || never_rollback "$good" || byhand="$byhand (deploy.sh refuses a rollback unless the lock is held)"
     take_lock "main's tests failed on ${m:0:7} ($mg_why) and nothing was rolled back; $byhand"
     now="$(git rev-parse HEAD)"; read_good; rg=$?
     if [ $rg = 1 ]; then why_not="no last-good commit is recorded ($LAST_GOOD)"
@@ -1825,8 +1866,18 @@ deploy_fail_rollback() {   # $1 = the live commit before this deploy, $2 = the l
                            # a refusal that left the checkout where it was (the language-file gate, a lock, a dirty tree) resets nothing. Sets $rb_note (the words the report adds). The target is the last-good commit when it is in the history
                            # of the live commit before the deploy, else that live commit itself (it ran, so it is the way back)
                            # ($1 is read after take_lock: a release that waited behind another release's successful deploy rolls back to that deploy, the way back that ran, not to the older last-good record)
-    local before="$1" want="$2" rc3="$3" log_before="${4:-}" now target out rc=0
+    local before="$1" want="$2" rc3="$3" log_before="${4:-}" now target out rc=0 last=""
     rb_note=""; deploy_unmoved=""; now="$(git rev-parse HEAD)"
+    [ -z "$DEPLOY_REQUEST" ] || last="$(tail -1 <<<"${5:-}")"   # deploy_request: the unit's last line says what it did itself; no second request for what it settled
+    case "$last" in
+        "deploy unit refused: "*|"deploy refused: the deploy request could not be written")   # refused before anything moved: nothing changed, so nothing is paused either
+            say "the deploy was refused and nothing moved: nothing to roll back, and deploys are not paused"
+            deploy_unmoved=1; rb_note="; nothing moved on the server, so nothing was rolled back"; return 0 ;;
+        "deploy failed: "*"; rolled back to "????????????)
+            dp_write "deploy"; rb_note="; the deploy unit rolled the server back to ${last##* } (this checkout is at $(git rev-parse --short HEAD))"; say "the deploy unit rolled back to ${last##* }"; return 0 ;;
+        "deploy failed: "*"; the checkout did not move (still "????????????")")
+            dp_write "deploy"; rb_note="; the server's checkout did not move, so nothing was rolled back"; say "the deploy failed without moving the server's checkout: nothing to roll back"; return 0 ;;
+    esac
     # [deploy] hold_until_resume: a deploy that provably never moved HEAD (its reflog is as it was) changed nothing, so it pauses nothing. An unchanged HEAD is not proof: a deploy script may move it, fail, and go back by itself
     if [ -n "$PAUSE_HOLDS" ] && [ "$now" = "$before" ] && [ -n "$log_before" ] && [ "$(head_log)" = "$log_before" ]; then
         say "the deploy failed without ever moving the checkout from ${now:0:7} (deploy.sh refused or stopped before it moved anything): nothing to roll back, and deploys are not paused"
@@ -3014,7 +3065,7 @@ print(("paused: " + str(p.get("reason", ""))) if p else ("blocked: " + str(b.get
         [ $rc -ne 0 ] || boards_after "$out" || { rc=1; out="$out"$'\n'"$BOARDS_OUT"; }
         sha="$(git rev-parse --short HEAD)"
         rb_note=""
-        if [ $rc -ne 0 ] && grep -q "^a board does not answer after the deploy\|a board's health check failed after the deploy" <<<"$out"; then deploy_fail_rollback "$before" "${good:-}" "$rc"; fi
+        if [ $rc -ne 0 ] && grep -q "^a board does not answer after the deploy\|a board's health check failed after the deploy" <<<"$out"; then deploy_fail_rollback "$before" "${good:-}" "$rc" "" "$out"; fi
         [ $rc -eq 0 ] || q_pause_now "deploy"   # a failed deploy (or one this checkout could not follow, deploy_ssh) pauses the queue before the lock is let go (a group's pause; a single release calls dp_write "deploy" and pauses deploys only)
         [ $rc -ne 0 ] || { record_deployed; boards_pause "$live_pr" "$verified"; }
         exec 9>&-
@@ -3377,7 +3428,7 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
         [ $rc -ne 0 ] || boards_after "$out" || { rc=1; out="$out"$'\n'"$BOARDS_OUT"; }
         sha="$(git rev-parse --short HEAD)"
         if [ $rc -ne 0 ]; then   # a failed deploy (or one this checkout could not follow, deploy_ssh): deploys pause and the checkout goes back, both before the lock is let go
-            deploy_fail_rollback "$cur" "$prev_good" "$rc" "$hlog"
+            deploy_fail_rollback "$cur" "$prev_good" "$rc" "$hlog" "$out"
         elif [ -z "$PAUSE_HOLDS" ] && [ -f "$DEPLOY_PAUSED" ]; then   # a deploy of a commit whose run on main passed went through: the deploy pause is over
             q_log "deploys resumed by itself: the deploy of ${verified:0:7} (main's run passed) succeeded (was: $(head -1 "$DEPLOY_PAUSED"))"; say "the deploy pause is cleared: this deploy of a green commit succeeded (was: $(head -1 "$DEPLOY_PAUSED"))"; rm -f "$DEPLOY_PAUSED"
         fi
@@ -3522,6 +3573,7 @@ case "${1:-}" in
         [ $# -eq 1 ] || { echo "usage: release.sh --copy-record" >&2; exit 2; }
         [ "$SSH_ON" = true ] || { echo "nothing to copy: release.toml has [deploy] ssh = \"\", so this repository has no server box"; exit 0; }
         [ -n "$DEPLOY_SSH" ] || { echo "nothing to copy: [release] deploy_ssh names no other box (unset, or this box), so the server reads this box's record"; exit 0; }
+        [ -z "$DEPLOY_REQUEST" ] || { echo "nothing to copy: [release] deploy_request is on, so the deploy unit writes the record on $DEPLOY_SSH"; exit 0; }
         [ "$RECORD_ON" = true ] || { echo "nothing to copy: release.toml has [deploy] last_good_copy = false"; exit 0; }
         [ -s "$LAST_GOOD" ] || { echo "nothing to copy: no last-good record in $LAST_GOOD"; exit 0; }
         SYNC_TOLD=1; record_sync; exit $? ;;   # by hand: the output is the report, no message

@@ -761,6 +761,13 @@ def release_codex_review() -> bool:
     return True if v is None else (v not in (False, 0) and str(v).strip().lower() not in ("false", "no", "off", "0"))
 
 
+def release_deploy_request() -> bool:
+    """[release] deploy_request (default false): release.sh asks the stackshot-deploy.service on the deploy_ssh box for each deploy and rollback, through the deploy request ref, instead of running deploy.sh over
+    ssh itself (docs/deploy-unit.md). Only true or "true" turns it on, and it does nothing without deploy_ssh. Read by release.sh at each release."""
+    v = get("release", "deploy_request")
+    return v is True or str(v).strip().lower() == "true"
+
+
 def release_suitemap_warm() -> list[str]:
     """[release] suitemap_warm_cmd: the command, as words, that release.sh starts (detached, never waited for) after it deploys a merge: run in a checkout of the merge commit, it builds the
     suite picker's index of that commit where picks are made (see tests/suitemap.py warm), so the first pick after the merge loads it. "" (the default) = nothing is started. Never able to fail or delay a release."""
