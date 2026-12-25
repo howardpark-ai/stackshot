@@ -107,6 +107,7 @@ item(37, "[home] misshaped options", needs=["decision"], ask=ASK, mover="Oliver"
 item(70, "[home] verifying item", state="verifying", proof="the link opens on the phone", end="2099-01-01", needs=["home-other"], mover="home-other", next="home-other: check the result")
 item(71, "[home] commented item", mover="home-other", next="home-other: x")
 item(72, "[home] commented from the board's box", mover="home-other", next="home-other: x")
+item(73, "[home] commented, then changed many times", mover="home-other", next="home-other: x")
 (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": "https://x.slack.com/archives/C0000000001", "items": ["a1"], "added": 1, "by": "t"}]}))
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
 git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
@@ -121,6 +122,9 @@ SENT = [{"ts": now - 3 * H, "kind": "comment", "text": BOARD_WORDS, "via": "boar
         {"ts": now - H, "kind": "step-reply", "text": "stepnoteword", "via": "board"}]
 for k in range(len(SENT)):      # one write each, as the box stores them: a comment, an answer to an ask, a note on a step
     commit(72, f"s{k}", {"answers": SENT[:k + 1]}, written_by="home-other", updated=SENT[k]["ts"])
+commit(73, "o0", {"answers": [{"ts": now - 3 * H, "kind": "comment", "text": "oldcommentword", "via": "board"}]}, written_by="home-other", updated=now - 3 * H)
+for k in range(1, 56):      # more changes after the comment than the History keeps rows for
+    commit(73, f"o{k}", {"priority": "p1" if k % 2 else "p3"}, written_by="home-other", updated=now - 3 * H + k)
 commit(8, "r2",{"priority": "p1"}, written_by="home-other", updated=now - 2 * H)
 commit(8, "r3", written_by="Oliver", updated=now - H, subject="[home] history item, renamed")
 commit(41, "m2", {"mover": "home-here"}, written_by="home-other", updated=now - H)                # a mover change is History's `mover: A → B`
@@ -537,6 +541,10 @@ check("a comment sent from the board's box is listed under Comments, whole and e
 check("…an answer to an ask and a note on a step stay out of Comments, and History keeps a line for all three writes",
       "answerword" not in cm(p72) and "stepnoteword" not in cm(p72)
       and all(w in p72[p72.index('id="history"'):p72.index('id="comments"')] for w in ("to the last word", "answerword", "stepnoteword")), cm(p72)[:900])
+p73 = page("a73", answer=BOX)
+h73 = p73[p73.index('id="history"'):p73.index('id="comments"')]
+check("a comment stays under Comments after more changes than History keeps, and History keeps its 50 rows",
+      "oldcommentword" in cm(p73) and '<span class="count">1</span>' in cm(p73) and h73.count('<li class="ev ') == 50 and "oldcommentword" not in h73 and "older" in h73, (cm(p73)[:600], h73.count('<li class="ev ')))
 check("the Comments fold is still closed by default; the comment box is not behind it",
       all('<details class="fold" data-fold="item.comments" id="comments">' in h for h in PG_THEIRS.values()) and all(CF not in cm(h) for h in PG_THEIRS.values()), None)
 check("a closed item keeps today's page: no form of any kind for the answer or a comment, with or without the box",
