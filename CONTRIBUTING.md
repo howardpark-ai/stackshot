@@ -409,6 +409,8 @@ A push to main runs `changes`, `proof` and `suites` on `QUEUE_RUNNER` too, under
 Each variable holds a JSON list of labels, for example `["self-hosted","heavy"]` (`HEAVY_RUNNER`) while enough self-hosted runners labelled `heavy` are free, `["ubuntu-latest"]` otherwise. A timer outside this repository keeps it so; unset or empty it means hosted, so a repository without it (a fork, a mirror) needs no variable.
 On every other event (a pull request, a `queue/**` push, a manual run) `suites` (the merge queue's required check), `changes` and `fast-check` stay on `ubuntu-latest`, as does every job not named above. `browser.yml`, `clean-text.yml` and `quarantine-expiry.yml` run hosted as before.
 
+`second-user.yml` is pinned to our `pool`, `light` runners, with no hosted fallback: it proves the server runs where another account's home is closed (`tests/second_user_job.py`), which a hosted machine cannot show. It waits while none is free, is not a required check, and is skipped for a fork.
+
 - **A trial from a branch**: `gh workflow run tests.yml --ref <branch>`. `tests.yml` also takes `-f suites="pilot release"` (names, space-separated) for a manual run of those suites, plainly; with no names it runs every suite, plainly, without the suite map. The suite map itself is `gh workflow run suitemap-refresh.yml --ref main`, a measured run of every suite that saves and publishes the map.
   `clean-text.yml` on a manual run checks the branch's commits against `main`.
 - **What a hosted runner gets.** `astral-sh/setup-uv` (every job runs it, with the Python the job needs: uv fetches the interpreter, so no `setup-python`), and the suites build their own fixtures with `git -c user.name=…` and a temp `HOME`, so no git identity or home folder is set up.
