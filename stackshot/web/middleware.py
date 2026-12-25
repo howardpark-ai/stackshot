@@ -278,8 +278,15 @@ class _RetiredInputs(_MW):
         return await call_next(context)
 
 
-def _member_label() -> str:
-    """The label a signed-in member who does not run the board writes under (`members.write_label`); "" for every other caller: an admin (`members.admins`), an agent signed in by its key, a board with sign-in off."""
+def _usable_sender(who: str, tool: str, args: Any) -> bool:
+    """Whether the call names a writer the member `who` may write under as it stands: an agent listed as theirs, their label, a cloud session the board lets them name. Their name or an alias is none: only the board writes as that."""
+    sender = str(args.get("sender") or "").strip() if isinstance(args, dict) else ""
+    return bool(sender) and not _members.is_member(sender) and _scope.may_send_as(who, sender) and not _member_sources.refusal(tool, {"sender": sender}, who)
+
+
+def _member_label(tool: str, args: Any) -> str:
+    """The label a signed-in member's write goes under (`members.write_label`): always for a member who does not run the board, and for an admin of this board who does not run the instance (the one member of a
+    board of their own) when the call names no writer they may use (`_usable_sender`). "" for every other caller: the instance's admin, an agent signed in by its key, a board with sign-in off."""
     try:
         who = _oauth._who()
     except ToolError:
@@ -287,7 +294,9 @@ def _member_label() -> str:
     if not who or who.startswith(_oauth.AGENT_LABEL):
         return ""
     p = _members.person_of_email(who) or _members.person_of(who)      # a front door signs a member who has no address by name
-    return "" if p is None or p in _members.admins() else _members.write_label(p)
+    if p is None or (p in _members.admins() and (not _scope.restricted(who) or _usable_sender(who, tool, args))):
+        return ""
+    return _members.write_label(p)
 
 
 class _AgentKeys(_MW):
@@ -295,14 +304,14 @@ class _AgentKeys(_MW):
     its key (`oauth._agent`) is the one `VERIFIED` holds and the writer of its call (`sign`: an argument that names another writer refuses the call), and the rule refuses its write in observe as in enforce. It also
     reads the agent key header (`verify`): the agent it proves is held in `agent_keys.VERIFIED` for the call and a mismatch with the claimed sender is logged; `verify` refuses nothing, and `check` refuses for a key only past the days a dated key rule logs. After _ArgShape, so
     the call's arguments are the ones the tool gets; inside _RefusalLog, which logs a refusal.
-    A write by a signed-in member who does not run the board goes on under that member's own label (`sign_member`), and the board-boundary and key rules have nothing to judge there. For every other caller a writer's name
+    A write `_member_label` gives a label (a signed-in member who does not run the board, or one who runs their own board but not the instance and names no writer they may use) goes on under it (`sign_member`), and the board-boundary and key rules have nothing to judge there. For every other caller a writer's name
     only loses its line breaks and control characters (`one_line`)."""
     async def on_call_tool(self, context, call_next):  # type: ignore[override]
         msg = context.message
         name, args = str(getattr(msg, "name", "") or ""), getattr(msg, "arguments", None)
         agent = signed = ""
         if _tool_access.is_write(name, args if isinstance(args, dict) else {}):
-            if label := _member_label():
+            if label := _member_label(name, args):
                 msg.arguments = _agent_keys.sign_member(name, args, label)
                 return await call_next(context)
             clean = _agent_keys.one_line(name, args)
