@@ -430,11 +430,34 @@ def _jobalert_add(gid: str, unit: str, host: str, when: str, machine: str) -> tu
             return 200, _jobalert_answer(gid, unit, host, "seen")
         meta["job_alert_runs"] = sorted([*runs, when], key=lambda t: _jobalert_instant(t))[-_JOBALERT_KEEP:]
         meta["job_alert_count"] = int(meta.get("job_alert_count") or len(runs)) + 1
-        meta.pop("job_alert_recovered", None)
+        ok_at = _jobalert_instant(str(meta.get("closed_by_ok_at") or ""))
+        again = bool(meta.get("job_alert_recovered")) and (ok_at is None or at > ok_at)      # broken again after the success that held the item; an earlier run that came late is not
         _writes.save(gid, item, note="job alert: another failed run")      # the metadata first: the description below is made from it, so a refusal of the description leaves a count that is right
+    if again:
+        _jobalert_again(gid, unit, host, machine)
     desc = _jobalert_text(unit, host, meta, machine)
     _update_svc._update(gid, description=desc, sender=f"{_JOBALERT_LABEL} (a script on {machine})")
     return 200, _jobalert_answer(gid, unit, host, "added")
+
+
+def _jobalert_mover(key: str, keeper: str) -> tuple[str, str, str]:
+    """(the project's lead with a pane or "", the item's mover, the words for a mover that stands in for the front agent or ""), for a first failure and for one on a held item."""
+    builder = _jobalert_lead(key, _admission.pick_for(key))      # the least-loaded builder (service/admission.py), else the first with a pane
+    stand_in = _telling.stand_in_keeper(key) or keeper
+    mover, as_ = (builder, "") if builder else _front_turn.mover_for(key, stand_in)      # never the board's front agent while the board's `back` field is set: the create would be refused and the alert lost
+    return builder, mover, as_
+
+
+def _jobalert_again(gid: str, unit: str, host: str, machine: str) -> None:
+    """A new failure on an item a success left open: the server's step comes back and the mover is told, as at the first failure. The held mark goes only once that is written, so a refused write is tried again at the next failure."""
+    meta = _svcstore._load(gid).get("metadata") or {}
+    builder, mover, as_ = _jobalert_mover(str(meta.get("project") or ""), str(meta.get("owner") or ""))
+    tell = [builder] if builder else _front_turn.needs_for(mover) if as_ else []
+    _terminal._script_refailed(gid, _jobalert_step(unit, host), lambda t: _terminal._is_line(t, _jobalert_step(unit, host)), mover, tell, f"{_JOBALERT_LABEL} (a script on {machine})")
+    with _writes.ITEM_LOCK:
+        item = _svcstore._load(gid)
+        item.setdefault("metadata", {}).pop("job_alert_recovered", None)
+        _writes.save(gid, item, note="job alert: failing again")
 
 
 def _jobalert_place(project: str) -> tuple[dict[str, Any] | None, str, str, bool, tuple[int, dict[str, Any]] | None]:
@@ -476,9 +499,7 @@ def _jobalert_open(project: str, unit: str, host: str, runs: list[str], count: i
         return bad
     assert rec is not None
     key = rec["key"]
-    builder = _jobalert_lead(key, _admission.pick_for(key))      # the least-loaded builder (service/admission.py), else the first with a pane
-    stand_in = _telling.stand_in_keeper(key) or owner
-    mover, as_ = (builder, "") if builder else _front_turn.mover_for(key, stand_in)      # never the board's front agent while the board's `back` field is set: the create would be refused and the alert lost
+    builder, mover, as_ = _jobalert_mover(key, owner)
     notes = [why] if why else ([str(rec["via"])] if rec.get("via") else [])
     if not builder:
         notes.append(f"{key} lists no builder, so this is with {mover}, " + (as_ or (("its front agent" if fronted else "its lead") if mover == owner else "its stand-in")))
@@ -498,7 +519,7 @@ def _jobalert_open(project: str, unit: str, host: str, runs: list[str], count: i
 def _jobalert_ok_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     """`client.py job-ok <unit> <host> <ISO-Z time>`: a scheduled job's run succeeded. body: unit, host, time (ISO UTC): all text, nothing else is taken.
     Closes the open item of (unit, host) through the update tool's own close (outcome done, the run's time as the reason within [close] reason_max, the end state in outcome_text).
-    With any open step besides the server's own, nothing is closed (terminal_prompt._script_recovered): only that step is marked done and History says the run succeeded.
+    With any open step besides the server's own, nothing is closed (terminal_prompt._script_recovered): only that step is marked done and History says the run succeeded; the next failed run brings the step back and tells the mover (_jobalert_again).
     With no open item it answers 200 (`closed` empty); so does a time older than the latest failed run the item holds (a success sent late, after a newer failure opened it, is no news about that failure). A call sent twice closes once.
     -> (200, {unit, host, closed: [ids as shown], note}); 400 a check."""
     got, bad = _jobalert_check(body, ("unit", "host", "time"))

@@ -22,11 +22,12 @@ from stackshot.core.store import _item_files
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import bullet_text as _bt
+from stackshot.model.needs import _needs_of
 from stackshot.model import owner_steps as _hs
 from stackshot.model import states as _states
 from stackshot.model import steps as _steps
 from stackshot.waits import stall as _stall
-from stackshot.model.field_gates import _description_limits, _next_line_max, fit_subject
+from stackshot.model.field_gates import _description_limits, _fit, _next_line_max, fit_subject
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
 from stackshot.service import create as _create_svc
@@ -35,6 +36,7 @@ from stackshot.service import item_read as _item_read
 from stackshot.service import member_scope as _scope
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import store as _svcstore
+from stackshot.service import telling as _telling
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
 
@@ -84,6 +86,21 @@ def _script_recovered(gid: str, own: Callable[[str], bool], history: str, by: st
             _stall.note(item.setdefault("metadata", {}), time.time(), history)
             _writes.save(gid, item, note="a script's condition is gone: other steps are open")
     return True
+
+
+def _script_refailed(gid: str, step: str, own: Callable[[str], bool], mover: str, tell: list[str], by: str) -> None:
+    """The condition is back on an item `_script_recovered` left open: the route's own step is open again, `mover` moves the item, and `tell` (who a first failure names in needs) hears it as at the create, by the needs
+    notice. With the route's own step already open (a session wrote it back), nothing."""
+    item = _svcstore._load(gid)
+    meta = item.get("metadata") or {}
+    steps = _steps.view(meta, keeper=str(meta.get("owner") or ""))
+    if any(own(_steps.strip_opener(_steps.first_line(steps[i]["text"]))) for i in _steps.open_order(steps)):
+        return
+    needs, label = _needs_of(meta), _sr._session_label
+    there = [s for s in tell if label(s) in {label(x) for x in needs}]      # the update tells only a session this write newly names: one already in needs is told here
+    _update_svc._update(gid, next=_fit(f"{mover}: {step}", _next_line_max()), mover=mover, needs=[*needs, *(s for s in tell if s not in there)], sender=by)
+    if there:
+        _telling.tell_needed(gid, {**_svcstore._load(gid), "gid": gid}, there, by)
 
 
 def _is_line(text: str, line: str) -> bool:

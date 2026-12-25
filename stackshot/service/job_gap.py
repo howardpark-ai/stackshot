@@ -101,7 +101,7 @@ def _jobgap_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any
     agent (its -main first); a project with no builder is moved by that -main agent (by its lead or the back session where that is the board's front agent behind the board's `back` field: front_turn.mover_for), and the item says so (`fallback` in the answer). The subject is "<the task>", as "Add X-Model-Lane= to <timer>" or "Put <timer> in git" (no tag in front) cut to [subject]
     max_length, p2, the description says what the gap is and how to fix it, next "<mover>: <the fix>", marked metadata.job_gap = "<timer>: <code>". The builder is told once, at the create
     (the needs notice: the item names it in needs), no front agent is woken; the row owes the page nothing (a script's notification). A repeat open of an open (timer, code) changes nothing and
-    answers the existing item. clear: closes the open item (outcome done, reason within [close] reason_max, bullets); with any open step besides the server's fix step only that one is marked done and the item stays open; with none open it does nothing and answers 200 (`cleared` empty).
+    answers the existing item. clear: closes the open item (outcome done, reason within [close] reason_max, bullets); with any open step besides the server's fix step only that one is marked done and the item stays open (the next `open` of the gap brings the step back and tells the mover); with none open it does nothing and answers 200 (`cleared` empty).
     -> (status, {item, timer, code, project, mover, owner, repeat, fallback} | {timer, code, cleared: [ids], note})."""
     action = str(body.get("action") or "").strip()
     timer, code, repo, sender = (str(body.get(k) or "").strip() for k in ("timer", "code", "repo", "sender"))
@@ -169,6 +169,10 @@ def _jobgap_clear(found: list[str], timer: str, code: str, sender: str, machine:
     held = []
     for gid in found:
         if _terminal._script_recovered(gid, _jobgap_own(timer, code), f"{code} is fixed on {timer}; the item stays open for its other open steps", by, False):
+            with _writes.ITEM_LOCK:
+                item = _svcstore._load(gid)
+                item.setdefault("metadata", {})["job_gap_held"] = True      # the next `open` of this gap brings the fix step back
+                _writes.save(gid, item, note="job gap: fixed")
             held.append(_gh.shown(gid))
             continue
         desc = _terminal._terminal_bullets(f"{timer}: the gap ({code}) is fixed", f"Closed by {sender} (a script on {machine}): the job-gap watcher no longer finds it")
@@ -177,8 +181,24 @@ def _jobgap_clear(found: list[str], timer: str, code: str, sender: str, machine:
     return {"timer": timer, "code": code, "cleared": done, "note": "" if done else f"{', '.join(held)} stays open for its other open steps" if held else f"no open item for {timer}: {code}; nothing was closed"}
 
 
+def _jobgap_again(gid: str, repo: str, timer: str, code: str, by: str) -> None:
+    """The gap is back on an item a `clear` left open: the fix step comes back and the mover is told, as at the first `open`."""
+    meta = _svcstore._load(gid).get("metadata") or {}
+    key = str(meta.get("project") or "")
+    builder = _admission.pick_for(key)
+    mover, as_ = (builder, "") if builder else _front_turn.mover_for(key, str(meta.get("owner") or ""))
+    tell = [builder] if builder else _front_turn.needs_for(mover) if as_ else []
+    _terminal._script_refailed(gid, _JOBGAP_FIX.get(code, _JOBGAP_FIX_OTHER).format(unit=timer, repo=repo), _jobgap_own(timer, code), mover, tell, by)
+    with _writes.ITEM_LOCK:
+        item = _svcstore._load(gid)
+        item.setdefault("metadata", {}).pop("job_gap_held", None)
+        _writes.save(gid, item, note="job gap: back")
+
+
 def _jobgap_open(found: list[str], rec: dict[str, Any], repo: str, timer: str, code: str, detail: str, sender: str, machine: str, by: str, mark: str) -> tuple[int, dict[str, Any]]:
     if found:
+        if (_svcstore._load(found[0]).get("metadata") or {}).get("job_gap_held"):
+            _jobgap_again(found[0], repo, timer, code, by)
         meta = _svcstore._load(found[0]).get("metadata") or {}
         return 200, {"item": _gh.shown(found[0]), "timer": timer, "code": code, "project": str(meta.get("project") or ""), "mover": _sr._session_label(str(meta.get("mover") or "")),
                      "owner": _sr._session_label(str(meta.get("owner") or "")), "repeat": True, "fallback": bool(meta.get("job_gap_fallback"))}
