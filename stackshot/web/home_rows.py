@@ -183,7 +183,7 @@ def _start_ok(t: Start) -> bool:
 
 _lock = threading.Lock()
 _gen = 0      # moved by clear(): a draw begun before it is not kept
-_kept: dict[tuple[str, str, int, bool], tuple[float, tuple[int, int], dict[str, Any]]] = {}      # (language, viewer, page, closed_rows) -> (when, (_gen, store writes) before the draw, rows)
+_kept: dict[tuple[str, str, int, bool, bool], tuple[float, tuple[int, int], dict[str, Any]]] = {}      # (language, viewer, page, closed_rows, cards) -> (when, (_gen, store writes) before the draw, rows)
 class _Draw:
     """One draw of a key's rows: the one under way, or the one queued behind it."""
     def __init__(self) -> None:
@@ -194,7 +194,7 @@ class _Draw:
         self.hung = False                             # given up as hung: a read waiting on it leaves it
 
 
-_draws: dict[tuple[str, str, int, bool], list[_Draw]] = {}      # the same key -> the draw under way and at most one queued behind it, which takes every reader the first began too early for
+_draws: dict[tuple[str, str, int, bool, bool], list[_Draw]] = {}      # the same key -> the draw under way and at most one queued behind it, which takes every reader the first began too early for
 HUNG_SECONDS = 30.0      # a draw under way this long is given up and the queued one takes its place: far above a slow draw (about 3 s on the live server)
 
 
@@ -210,7 +210,7 @@ def _leave(q: list[_Draw]) -> None:
         _start(q[0])
 
 
-def _left(key: tuple[str, str, int, bool]) -> float:
+def _left(key: tuple[str, str, int, bool, bool]) -> float:
     """The seconds until the key's draw under way counts as hung; one already there is given up now. Called without _lock."""
     with _lock:
         q = _draws.get(key)
@@ -248,13 +248,13 @@ def pages_of(n: int) -> int:
     return max(1, -(-n // CLOSED_ROWS))
 
 
-def _draw(viewer: str, page: int = 1, closed_rows: bool = True) -> dict[str, Any]:
+def _draw(viewer: str, page: int = 1, closed_rows: bool = True, cards: bool = True) -> dict[str, Any]:
     from stackshot.core import members as _members
     with _members.held():
-        return _lists(viewer, page, closed_rows)
+        return _lists(viewer, page, closed_rows, cards)
 
 
-def _lists(viewer: str, page: int, closed_rows: bool) -> dict[str, Any]:
+def _lists(viewer: str, page: int, closed_rows: bool, cards: bool) -> dict[str, Any]:
     from stackshot.core import store as _store
     from stackshot.web import ui as _ui
     from stackshot.web.ui import render as R
@@ -265,7 +265,7 @@ def _lists(viewer: str, page: int, closed_rows: bool) -> dict[str, Any]:
     with _timing.phase("cards", cpu=True):
         for name in LISTS:
             out["counts"][name] = len(lists[name])
-            out["lists"][name] = [board.home_row(r, mod, name) for r, mod in lists[name][:ROWS_MAX]]
+            out["lists"][name] = [board.home_row(r, mod, name) for r, mod in lists[name][:ROWS_MAX]] if cards else []
         out["counts"][CLOSED] = len(board.done)
         page = min(max(page, 1), pages_of(len(board.done)))      # the page of the Last 14 days list asked for (`closed_page` in the answer says which one is drawn; a board of an older release sends none and draws the first)
         out["closed_page"] = page
@@ -277,11 +277,11 @@ def _lists(viewer: str, page: int, closed_rows: bool) -> dict[str, Any]:
     return out
 
 
-def read(viewer: str, page: int = 1, closed_rows: bool = True) -> dict[str, Any]:
-    """The rows for `viewer` ("" for the shared page), in the request's language, from the copy kept for CACHE_SECONDS or drawn now. `page` is the page of the Last 14 days rows (CLOSED_ROWS to a page). The copy is kept per language: the rows hold the words of the draw (the Done chip's), and the board's own page and the front door's read ask in different languages. `closed_rows` False leaves the rows of the Closed page (lists `closed` and `landed`) undrawn and empty, for a page that shows only the four home lists; the counts are the same. Each key has at most one draw under way and one queued behind it. A read that arrives during a draw waits for it; one that a write or clear() has made too late for it waits for the queued draw, with every other such read. A draw that raises raises in every read that waited for it: none draws again. Neither a kept copy nor a draw is taken that began before clear() was called or this process wrote an item file, where that happened before the read."""
+def read(viewer: str, page: int = 1, closed_rows: bool = True, cards: bool = True) -> dict[str, Any]:
+    """The rows for `viewer` ("" for the shared page), in the request's language, from the copy kept for CACHE_SECONDS or drawn now. `page` is the page of the Last 14 days rows (CLOSED_ROWS to a page). The copy is kept per language: the rows hold the words of the draw (the Done chip's), and the board's own page and the front door's read ask in different languages. `closed_rows` False leaves the rows of the Closed page (lists `closed` and `landed`) undrawn and empty, for a page that shows only the four home lists; the counts are the same. `cards` False leaves the rows of the four home lists undrawn and empty, for the Closed page, which shows only their counts. Each key has at most one draw under way and one queued behind it. A read that arrives during a draw waits for it; one that a write or clear() has made too late for it waits for the queued draw, with every other such read. A draw that raises raises in every read that waited for it: none draws again. Neither a kept copy nor a draw is taken that began before clear() was called or this process wrote an item file, where that happened before the read."""
     from stackshot.core import store as _store
     from stackshot.web import i18n as _i18n
-    key = (_i18n.current(), viewer, page, closed_rows)
+    key = (_i18n.current(), viewer, page, closed_rows, cards)
     while True:
         with _lock:
             seen = (_gen, _store.writes())
@@ -310,7 +310,7 @@ def read(viewer: str, page: int = 1, closed_rows: bool = True) -> dict[str, Any]
     with _lock:
         d.seen = seen = (_gen, _store.writes())
     try:
-        got = _draw(viewer, page, closed_rows)
+        got = _draw(viewer, page, closed_rows, cards)
     except BaseException as e:
         _end(key, d)
         d.done.set_exception(e)
@@ -320,7 +320,7 @@ def read(viewer: str, page: int = 1, closed_rows: bool = True) -> dict[str, Any]
     return got
 
 
-def _end(key: tuple[str, str, int, bool], d: _Draw, seen: tuple[int, int] | None = None, got: dict[str, Any] | None = None) -> None:
+def _end(key: tuple[str, str, int, bool, bool], d: _Draw, seen: tuple[int, int] | None = None, got: dict[str, Any] | None = None) -> None:
     """A draw is over: its place goes to the queued one, and its rows are kept unless it failed, was given up, or something was written since it began."""
     from stackshot.core import store as _store
     with _lock:

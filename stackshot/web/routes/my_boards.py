@@ -303,7 +303,7 @@ def _stream(request: Request, closed: bool) -> Response:
 
         async def drawn():
             _rows.keep_board()
-            reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, number, closed_rows=closed) if boards else None
+            reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, number, closed_rows=closed, cards=not closed) if boards else None
             return _live.version(await run_in_threadpool(page, boards, member=member, reads=reads, scope=scope, closed=closed))      # off the event loop, as for a page view
 
         v = await _push.shared(("landing", who, member, scope, closed, number, _i18n.current()), _live.LOOK_S, drawn)
@@ -332,7 +332,7 @@ async def closed_review(request: Request) -> Response:
         return _stream(request, closed=True)
     at = request.query_params.get("page", "")      # one board's Last 14 days rows are paged (`?page=2` for a person of one board, `?board=a&page=2`), home_rows.CLOSED_ROWS to a page); a combination shows each board's first
     _rows.keep_board()
-    reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, int(at) if len(shown) == 1 and at.isdecimal() and len(at) < 9 else 1, fresh=_fresh(request))
+    reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, int(at) if len(shown) == 1 and at.isdecimal() and len(at) < 9 else 1, fresh=_fresh(request), cards=False)
     drawn = await _timing.in_thread(page, boards, member=bool(_signin._ui_email(request)), reads=reads, scope=scope, closed=True)
     return HTMLResponse(drawn, headers={**_HEADERS, "Referrer-Policy": "same-origin"})      # same-origin: the Clear forms' 303 returns to this page and its query (`closed_back`)
 

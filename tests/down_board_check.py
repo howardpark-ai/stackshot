@@ -50,7 +50,7 @@ REFUSE = set()    # the boards that answer that the person may not read them
 ROWS = _rows.read("")
 
 
-async def over_http(settings, backend, member, page=1, lang="en", lean=False):
+async def over_http(settings, backend, member, page=1, lang="en", lean=False, cards=True):
     if backend.name in DOWN:
         raise ConnectionRefusedError
     if backend.name in REFUSE:
