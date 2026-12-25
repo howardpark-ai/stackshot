@@ -885,11 +885,18 @@ import json, sys
 from stackshot.core import members
 from stackshot.model import model, owner_steps, states, steps
 from stackshot.waits import waiting
+from stackshot.web import home
 two = sys.argv[1] == "two"
 if two:
     members._seen = (members._inputs(None), [members.Person("Pat", ("PJ",), ("pat@example.com",)), members.Person("Sam", ("SM",), ("sam@example.com",))])
 P = {"mover": "Sam"}
+def on_lists(extra, ask="Decide: Sam: which day"):      # a stored question: whose it is, then the list it is on for each member
+    m = {"needs": ["decision"], "ask": ask + " · Recommend: Monday · Stakes: a day · By: today", **extra}
+    mod = model.derive({"id": "1", "subject": "[x] y", "status": "open", "metadata": m})
+    return [model.item_person(m).name, mod.mover] + [home.list_of(mod, v, m) == home.YOUR_MOVE for v in ("Pat", "Sam")]
 out = {
+    "asked": {"colon": on_lists({}), "alias_to": on_lists({}, "Decide: SM to pick a day"), "unnamed": on_lists({}, "Decide: which day"),
+              "stored_mover": on_lists({"mover": "Pat"}), "next_line": on_lists({"next": "Pat: look"}), "no_question": on_lists({"needs": []})[0]},
     "persons": [p.name for p in members.members()],
     "item_person": {
         "none": model.item_person(None).name,
@@ -935,6 +942,11 @@ print(json.dumps(out))
         check("owner_key writes the opener as its member's name", two["key"] == ["Sam: do it", "Pat: do it", "home-agent: do it"], two["key"])
         check("collapse_owner keeps the member the line opens with", two["collapse"] == ["Sam: x", "Pat: x", "Sam: x"], two["collapse"])
         check("next_names_owner names the member the line opens with", two["names_owner"] == ["Sam", "Pat", "", "Sam"], two["names_owner"])
+        asked = two["asked"]
+        check("a question with no stored mover and no next line naming a member is on the asked member's Your move only", asked["colon"] == ["Sam", "Sam", False, True] and asked["alias_to"] == ["Sam", "Sam", False, True], asked)
+        check("…one that names nobody stays the first member's, and with no decision need the ask is not read", asked["unnamed"] == ["Pat", "Pat", True, False] and asked["no_question"] == "Pat", asked)
+        check("…a stored mover of one member with an ask for another shows under both, and a next line still names the item's member", asked["stored_mover"] == ["Pat", "Pat", True, True] and asked["next_line"] == ["Pat", "Pat", True, True], asked)
+        check("one member: a question is on their Your move, as it was", one["asked"]["unnamed"] == ["Pat", "Pat", True, False] and one["asked"]["colon"] == ["Pat", "Pat", True, False], one["asked"])
         # one member: everything is the first member's, as it was
         check("one member: every answer is the member's name", one["display"] == ["Pat"] * 3 and one["norm"] == ["sm", "PJ", "Pat", "home-agent", "Sam"], (one["display"], one["norm"]))
         check("one member: defaults, mover_of, the server's step and the keys read as before",

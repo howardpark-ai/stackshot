@@ -103,7 +103,7 @@ def named_people(meta: dict[str, Any] | None = None, extra: Any = "") -> list[_m
 
 
 def item_person(meta: dict[str, Any] | None = None) -> _members.Person:
-    """The member an item is for: the one its stored `mover` names, else the one a line of its `next` opens with, else the member an agent of the item (its mover, else a session in its needs) acts as (`[[members]] agents`), else the first member (the only one while a board serves one member).
+    """The member an item is for: the one its stored `mover` names, else the one a line of its `next` opens with, else the one its standing question names (member_gates.named_in), else the member an agent of the item (its mover, else a session in its needs) acts as (`[[members]] agents`), else the first member (the only one while a board serves one member).
     With no item, the first member."""
     m = meta or {}
     p = _members.person_of(clean(m.get("mover")))
@@ -112,6 +112,10 @@ def item_person(meta: dict[str, Any] | None = None) -> _members.Person:
     named = named_people(m)
     if named:
         return named[0]
+    if "decision" in _states.kinds_of(m):
+        from stackshot.model import member_gates as _mgates, owner_steps as _os      # both import this module
+        if _mgates.many() and (p := _mgates.named_in(_os.decide_of(m.get("ask")))) is not None:
+            return p
     for s in (m.get("mover"), *_states.sessions_of(m)):      # an agent the board lists under a member (`[[members]] agents`): the mover's, else the first one in needs
         p = _members.agent_member(clean(s))
         if p is not None:
