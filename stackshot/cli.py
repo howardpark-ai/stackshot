@@ -551,8 +551,10 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
     tzname = str(inst.get("timezone") or "UTC")
     from stackshot.core import members as _members
     from stackshot.core import board_create as _bc
+    from stackshot.core import local_socket
     owner = _members.build(owner_cfg)[0].name               # the front door's own first member: the board's rulebook speaks of them
     base = (req.base_url or f"http://127.0.0.1:{req.port}").rstrip("/")
+    sock = local_socket.beside(local_socket.own(owner_cfg), plan.name)
     home, data = plan.home, plan.home / "data"
     t = EXAMPLE.read_text(encoding="utf-8")
     for sec, key, val in (
@@ -577,6 +579,8 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
         ("github", "issues_letter", toml_str("s")),          # no GitHub mirror: the board writes its items <board name>#N (stored s/<n>.json), not s<n>
     ):
         t = patch(t, sec, key, val)
+    if sock:
+        t = patch(t, "server", "socket", toml_str(sock))
     from stackshot.core.config import INSTANCE_DEFAULTS, INSTANCE_KEYS, INSTANCE_TABLES
     example = tomllib.loads(t)
     for sec, key in [(sec, key) for sec in INSTANCE_TABLES for key in example.get(sec, {})] + list(INSTANCE_KEYS):
@@ -1041,7 +1045,14 @@ def read_only_standby() -> bool:
     return v == "1"
 
 
-def http_ok(url: str, timeout: int = 10) -> bool:
+def http_ok(url: str, timeout: int = 10, socket_path: str = "") -> bool:
+    if socket_path:
+        from stackshot.core import local_socket
+        try:
+            with local_socket.urlopen(url, timeout, path=socket_path) as r:
+                return 200 <= r.status < 300
+        except Exception:
+            return False
     if shutil.which("curl"):
         return subprocess.run(["curl", "-sf", "-o", os.devnull, "-m", str(timeout), url], capture_output=True).returncode == 0
     try:
@@ -1254,17 +1265,19 @@ def cmd_doctor(a: argparse.Namespace) -> int:
         skip(why)
 
     healthz = f"http://127.0.0.1:{port}/healthz"
+    from stackshot.core import local_socket
+    sock = local_socket.path_of(c.get("server", {}).get("socket"))
     up = False
     for _ in range(30 if started else 1):
-        if http_ok(healthz, 3):
+        if http_ok(healthz, 3, socket_path=sock):
             up = True; break
         if started:
             time.sleep(1)
-    other = someone_else(port)
+    other = None if sock else someone_else(port)
     if other:                              # what answers there is not this instance's server: another person's on this box, or another program
         line(False, f"port {port} belongs to {other}, not to you", "give this instance a port of its own ([server] port), then ./install.sh units --start")
     else:
-        line(up, f"the server answers {healthz}", f"check `journalctl {jflag}-u stackshot.service -n 50`" if sd else "the server is not running")
+        line(up, f"the server answers {f'on its socket {sock}' if sock else healthz}", f"check `journalctl {jflag}-u stackshot.service -n 50`" if sd else "the server is not running")
     if hub and (other := someone_else(int(c.get("anchor_hub", {}).get("hook_port") or 8010))):
         line(False, f"anchor-hub's hook port belongs to {other}, not to you", "give this instance its own [anchor_hub] hook_port")
     meta = base + METADATA_PATH

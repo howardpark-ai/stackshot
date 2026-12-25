@@ -33,6 +33,7 @@ from stackshot.core import board_fields as _bf
 from stackshot.core import boards as _boards
 from stackshot.core import config as _config
 from stackshot.core import config_notes as _config_notes
+from stackshot.core import local_socket
 
 EXAMPLE = _paths.ROOT / "stackshot.example.toml"
 MAIN_CONFIG = "~/.config/stackshot/stackshot.toml"   # the main instance's config: read explicitly, never whichever STACKSHOT_CONFIG the process holds
@@ -381,10 +382,10 @@ def probe_app(config: Path, main_config: Path, origins: list[str]) -> dict[str, 
     return got if isinstance(got, dict) else {"skip": "the probe gave no answer"}
 
 
-def ask_board(port: int, method: str, path: str) -> int | None:
-    """The status the board on this machine's `port` gives a script's request with no cookie and no token, or None when nothing answers there. `Sec-Fetch-Mode: cors` says it is a script's:
+def ask_board(port: int, method: str, path: str, socket_path: str = "") -> int | None:
+    """The status the board on this machine's `port` (or its Unix socket) gives a script's request with no cookie and no token, or None when nothing answers there. `Sec-Fetch-Mode: cors` says it is a script's:
     without it the board takes a GET for a browser opening the page and sends it to the sign-in (a 302) instead of refusing it."""
-    c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    c = local_socket.Connection(socket_path, "127.0.0.1", port, timeout=5) if socket_path else http.client.HTTPConnection("127.0.0.1", port, timeout=5)
     try:
         c.request(method, path, headers={"Accept": "application/json", "Sec-Fetch-Mode": "cors"})
         return c.getresponse().status
@@ -415,18 +416,19 @@ def app_problems(config: Path, main: dict[str, Any], main_config: Path, app: Cal
         if got.get("let_in"):
             out.append(("/sessions/", f"{got['let_in']} sign-in addresses that are not the main board's admin's would pass the sessions relay's check", fix))
     try:
-        port = int(_get(_config.load(config), "server", "port") or 0)
+        board = _config.load(config)
+        port, sock = int(_get(board, "server", "port") or 0), local_socket.path_of(_get(board, "server", "socket"))
     except (OSError, ValueError, TypeError):
-        port = 0
+        port, sock = 0, ""
     if not port:
         skips.append(f"{SKIP_HERE}: {PROBES[6]}: the board's config names no [server] port")
         return out, skips
     for on, method, path, table in ((sessions, "GET", "/sessions/", "[sessions_proxy]"), (sala, "POST", "/api/call-record", "[sala_app]")):
         if not on:
             continue
-        status = ask(port, method, path)
+        status = ask(port, method, path, **({"socket_path": sock} if sock else {}))
         if status is None:
-            skips.append(f"{SKIP_HERE}: {PROBES[6]}: nothing answers at 127.0.0.1:{port}")
+            skips.append(f"{SKIP_HERE}: {PROBES[6]}: nothing answers at {sock or f'127.0.0.1:{port}'}")
             break
         if status == 404:
             out.append((path, f"the running board answers 404, so it does not serve {table}", fix))

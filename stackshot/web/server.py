@@ -93,6 +93,17 @@ def _take_port() -> Any:
     """Bind and listen on [server] host:port the way uvicorn would (SO_REUSEADDR, IPv6 for a host with a colon) → the socket.
     A port already listened on exits 1 with one line, before any state is read or written."""
     import socket
+    from stackshot.core import local_socket
+    if path := local_socket.own():
+        if str(_cfg.CFG["server"]["host"]).strip().lower() not in local_socket.LOOPBACK:
+            print(f"stackshot: not started: with [server] socket set, [server] host must be a loopback address, which the services on this machine are told; config {_cfg.PATH}; nothing was touched.",
+                  file=sys.stderr, flush=True)
+            sys.exit(1)
+        try:
+            return local_socket.listen(path)
+        except (local_socket.Refused, OSError) as e:
+            print(f"stackshot: not started: {e}; config {_cfg.PATH}; nothing was touched.", file=sys.stderr, flush=True)
+            sys.exit(1)
     s = _cfg.CFG["server"]
     host, port = str(s["host"]), int(s["port"])
     sock = socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET, socket.SOCK_STREAM)
@@ -242,6 +253,10 @@ async def _serve() -> None:
     if _EARLY_HUP:
         _on_hup()
     s = _cfg.CFG["server"]
+    from stackshot.core import local_socket
+    if local_socket.own():          # the outermost wrapper: every guard inside it sees the caller's address
+        plain, address = mcp.http_app, (str(s["host"]), int(s["port"]))
+        mcp.http_app = lambda *a, **kw: local_socket.UnixPeer(plain(*a, **kw), address)
     await mcp.run_async(transport="http", host=s["host"], port=int(s["port"]), path=s["path"], show_banner=False,
                         **({"sockets": [_LISTEN]} if _LISTEN is not None else {}))   # the socket bound before the passes
 

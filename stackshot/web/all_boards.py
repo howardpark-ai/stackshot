@@ -108,12 +108,13 @@ def _with_last(address: str, got: Read, page: int, lang: str, rows: tuple[bool, 
 
 async def _over_http(settings: Any, backend: Any, member: str, page: int = 1, lang: str = "en", lean: bool = False, cards: bool = True) -> Read:
     import httpx2 as httpx      # installed with the `server` extra, as the front door needs it
+    from stackshot.core import local_socket
     from stackshot.frontdoor.backend import Backends
     hdr, auth = Backends(settings).http_headers(backend.name, member)
     u = urllib.parse.urlsplit(backend.url)
     q = urllib.parse.urlencode(([("page", page)] if page > 1 else []) + ([("lang", lang)] if lang != "en" else []) + ([("closed", "0")] if lean else []) + ([] if cards else [("cards", "0")]))      # the viewer's language rides along: the board draws its rows in it (a board of an older release ignores it and draws English); `closed=0` asks for no Closed page row and `cards=0` for no home list row (an older board ignores either and sends them all)
     url = f"{u.scheme}://{u.netloc}{PATH}" + (f"?{q}" if q else "")
-    async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=httpx.Timeout(TIMEOUT_SECONDS), headers=hdr, auth=auth) as c:
+    async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=httpx.Timeout(TIMEOUT_SECONDS), headers=hdr, auth=auth, mounts=local_socket.mounts([url])) as c:
         r = await c.get(url)
     if r.status_code in (401, 403):
         return Read(backend.name, "", REFUSED)

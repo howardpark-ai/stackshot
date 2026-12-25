@@ -39,6 +39,7 @@ from typing import Callable
 
 from stackshot import paths as _paths
 from stackshot.core import config as _cfg
+from stackshot.core import local_socket as _local
 from stackshot.core import readonly as _ro
 from stackshot.core import runner_files as _files
 
@@ -86,7 +87,7 @@ def server_ready(url: str, timeout: float = READY_TIMEOUT) -> bool:
     """One look at /healthz: True when the server answers 200 and its body starts with `ok`. Never raises (a refused connection, a timeout, an odd answer are all "not yet"); no proxy is used."""
     try:
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with opener.open(url, timeout=timeout) as r:
+        with (_local.urlopen(url, timeout) if _local.of(url) else opener.open(url, timeout=timeout)) as r:
             return r.status == 200 and r.read(64).decode("utf-8", "replace").split()[:1] == ["ok"]
     except Exception:  # noqa: BLE001
         return False

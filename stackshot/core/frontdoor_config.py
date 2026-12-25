@@ -169,6 +169,8 @@ def _backend(i: int, raw: Any, seen: set[str]) -> tuple[Backend | None, list[str
         if not NAME.fullmatch(belongs):
             return None, [f"{label} board = {str(raw.get('board'))[:40]!r} is not a usable board name (letters, digits, '.', '_' and '-', starting with a letter or digit), so it is left out: "
                           f"it is the value of a brain tool's board argument"]
+    if kind == "brain" and raw.get("socket") is not None:
+        out.append(f"{label} socket is for a board only, so it is ignored: a brain is reached on the port of its url")
     health = raw.get("health_url")
     if health is not None and not _http_url(health):
         out.append(f"{label} health_url is not an http(s) URL with a host, so {_default_health(url.strip())} is used")

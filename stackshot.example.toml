@@ -1193,6 +1193,7 @@ shared_path = ""                                    # a path, `~` expanded: anot
 host = "127.0.0.1"
 port = 8020
 path = "/mcp"
+socket = ""                                         # a Unix socket the server listens on in place of the port, e.g. "/var/lib/stackshot/run/board.sock", in a folder only the server's account can enter (made 0700 at start). "" = the TCP port. The port stays set: it still names this board to the front door and the splitter, which connect to the socket. A board made by `board-create` gets one in the same folder. Restart-only (docs/front-door.md, The board on a Unix socket)
 # box = true                                        # whether this machine is the server box: it then reads the page registry, page times and the board's brief from its own checkouts
                                                     # ([paths] brain, store). false = never (a pane hook always asks the server's client API, whatever clones the machine holds): set it on
                                                     # a machine that only runs sessions (`./install.sh units` refuses there too, `--force-host` overrides; so do `stackshot publish publish`, `bump` and `flush`; a running server publishes all the same). Unset (the default): a machine that holds the pages checkout is taken for the server box, unless [release] deploy_ssh names another machine

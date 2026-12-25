@@ -30,6 +30,7 @@ from stackshot.core import brain_records as br
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_config as fc
 from stackshot.core import frontdoor_files as files
+from stackshot.core import local_socket
 
 DESTINATION = re.compile(r"[a-z0-9][a-z0-9_-]*")
 DOOR_UNIT = "stackshot-frontdoor.service"
@@ -157,7 +158,7 @@ def finish(config: Path, home: Path, s: bc.Settings, mine, checkout: Path, say: 
     for u in units:
         _run("systemctl", "--user", "enable", "--now", u.name)
     say(f"  units of {name}: linked, enabled and started")
-    add_entries(config, name, bc.edge_text(name, port, home, brain_port, "", True))
+    add_entries(config, name, bc.edge_text(name, port, home, brain_port, "", True, local_socket.path_of(doc["server"].get("socket"))))
     _run("systemctl", "--user", "try-restart", DOOR_UNIT)
     if "frontdoor_splitter" in _cfg.read(config):
         _run(str(checkout / "install.sh"), "units")

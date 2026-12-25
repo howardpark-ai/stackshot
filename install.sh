@@ -105,7 +105,9 @@ def g(k):
     v = c.get(*k.split(".")); return ("" if v is None else v if isinstance(v, str) else json.dumps(v)).rstrip("\n")
 def has(k): return any(ch not in " \t\n\r\f\v" for ch in g(k))
 hub = g("anchor_hub.enabled").translate({i: i + 32 for i in range(65, 91)})
-print("\x1f".join([cfg.rstrip("\n"), g("server.port"), g("instance.timezone"), str(int(bool(g("portal.account_id")))), str(int(hub in ("true", "1", "yes"))), str(int(has("standby_copy.push_to"))),
+from stackshot.core import local_socket as ls; sock = ls.own()
+if sock and ls.problem(sock): sys.exit("config %s: [server] socket %s %s" % (cfg, sock, ls.problem(sock)))
+print("\x1f".join([cfg.rstrip("\n"), ("--unix-socket %s " % sock) if sock else "", g("server.port"), g("instance.timezone"), str(int(bool(g("portal.account_id")))), str(int(hub in ("true", "1", "yes"))), str(int(has("standby_copy.push_to"))),
                    str(int(has("pages.mirror_source") and has("pages.mirror_checkout"))),
                    " ".join((str(int(c.audit_enabled())), ",".join(c.audit_times()), c.runner_process(), c.audit_project()))]))' "$CONFIG" "$CHECKOUT"
 }
@@ -117,7 +119,7 @@ else
     STACKSHOT_CONFIG="$CONFIG" python3 "$CHECKOUT/stackshot/core/config.py" get server.port >/dev/null
     CONFIG_VALS="$(read_config)"
 fi
-IFS=$'\x1f' read -r -d '' CONFIG PORT TZNAME PORTAL HUB PUSH MIRROR AUDIT_LINE <<<"$CONFIG_VALS" || true
+IFS=$'\x1f' read -r -d '' CONFIG SOCKET_FLAG PORT TZNAME PORTAL HUB PUSH MIRROR AUDIT_LINE <<<"$CONFIG_VALS" || true
 TZNAME="${TZNAME:-UTC}"
 read -r AUDIT AUDIT_AT RUNNER_PROCESS AUDIT_PROJECT <<<"$AUDIT_LINE"   # the audit's timer pair, its HH:MM times, and [runner] process
 UV="$(command -v uv || echo "$HOME/.local/bin/uv")"
@@ -154,9 +156,9 @@ render() {   # render <name> → stdout: the template with its placeholders fill
     local t="$HERE/units/$1.in"; [ -f "$t" ] || { echo "no template $t" >&2; return 1; }
     local kind=unit; case "$SERVERU" in *" $1 "*) kind=server ;; esac
     local py=python3; case "$1" in stackshot-splitter.*) py=server_python ;; esac      # only the splitter's templates read the registry (its board routes); the rest need no driver
-    "$py" - "$t" "$CHECKOUT" "$CONFIG" "$HOME" "$UV" "$PORT" "$TZNAME" "$kind" "$AUDIT_AT" "$AUDIT_PROJECT" "$CADDYFILE" <<'PY'
+    "$py" - "$t" "$CHECKOUT" "$CONFIG" "$HOME" "$UV" "$PORT" "$TZNAME" "$kind" "$AUDIT_AT" "$AUDIT_PROJECT" "$CADDYFILE" "$SOCKET_FLAG" <<'PY'
 import os, re, sys
-t, checkout, config, home, uv, port, tz, kind, audit_at, audit_project, caddyfile = sys.argv[1:12]
+t, checkout, config, home, uv, port, tz, kind, audit_at, audit_project, caddyfile, socket_flag = sys.argv[1:13]
 name = t.rsplit("/", 1)[1]
 s = open(t, encoding="utf-8").read()
 # a line that carries @AUDIT_AT@ is written once per time of [audit] at (audit_at is the comma-joined list), so the timer has one OnCalendar line for each
@@ -164,7 +166,7 @@ s = "".join("".join(l.replace("@AUDIT_AT@", t) for t in audit_at.split(",")) if 
 board = os.environ.get("BOARD_NAME", "")      # set for one board's own minute runner or puller (put below): its name, its config, its server unit
 if board:
     config = os.environ["BOARD_CONFIG"]
-pairs = [("@CHECKOUT@", checkout), ("@CONFIG@", config), ("@HOME@", home), ("@UV@", uv), ("@PORT@", port), ("@TZ@", tz), ("@AUDIT_PROJECT@", audit_project),
+pairs = [("@CHECKOUT@", checkout), ("@CONFIG@", config), ("@HOME@", home), ("@UV@", uv), ("@SOCKET_FLAG@", socket_flag), ("@PORT@", port), ("@TZ@", tz), ("@AUDIT_PROJECT@", audit_project),
          ("@BOARD_DESC@", " of the board " + board if board else ""), ("@SERVER_UNIT@", "stackshot-board-%s.service" % board if board else "stackshot.service")]
 if name.startswith("stackshot-splitter."):      # the splitter's values come from the module that also says whether this config allows a splitter at all
     sys.path.insert(0, checkout)

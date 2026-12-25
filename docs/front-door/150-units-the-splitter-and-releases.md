@@ -37,6 +37,23 @@ A splitter left enabled after the config gave the port back does not start at th
 
 Before the server is rolled back to a commit from before the splitter's unit existed, undo the move with the two steps above. Such a rollback takes the module of the splitter's check out of the checkout and leaves the unit installed: a splitter that is running goes on, but from its next start, a reboot's included, the check cannot run, so the splitter does not start and nothing answers at the old address.
 
+### The board on a Unix socket
+
+A loopback port is open to every account of the machine. `[server] socket` puts the board on a Unix socket in a folder only the server's own account can enter, so the server can run under an account whose files and ports the other accounts cannot reach. Off by default (`""`): nothing changes until it is set.
+
+```toml
+[server]
+host = "127.0.0.1"                                  # stays a loopback address
+port = 8020                                         # stays set: it names the board; nothing listens on it
+socket = "/var/lib/stackshot/run/board.sock"
+```
+
+- At start the server makes the folder `0700` when it is missing, refuses one that another account owns or that group or others can enter, makes the socket `0600` and replaces a socket file nothing listens on. The path holds letters, digits and `_ . / @ + : , = -` only, at most 107 bytes.
+- Each board on a socket, the first one included, names the same path as `socket = "..."` in its `[[frontdoor.backends]]` entry, which is how the other boards reach it; its `url` stays `http://127.0.0.1:<its port>/mcp`. `board-create` and the personal boards' job write both when the front door's config has `[server] socket`: the new board's socket is `board-<name>.sock` in the same folder.
+- The splitter, the sign-in service, the front door, anchor-hub's wait for the server, the client on this machine, `doctor` and the health and freshness checks connect to the socket. All of them run as the server's account. A brain stays on its TCP port, and so do the front door, the sign-in service, the splitter and anchor-hub's hook port.
+- What still asks the TCP port and gets no answer: a client on this machine under another account (give it the splitter's address), an edge, tunnel or proxy pointed at the board's port (point it at the splitter or at the socket), and `deploy.sh`, whose health wait reads `127.0.0.1:<port>`. Move those first.
+- After setting or changing it: `./install.sh units`, then restart the board, anchor-hub, the front door, the sign-in service and the splitter.
+
 ### An app-only listener
 
 `[frontdoor_splitter] app_listen_port` is optional. Unset or 0, the Caddyfile is what it always was. Set to a port, `./install.sh units` adds a second site block, `http://:<port>`, on the loopback address only (the global `trusted_proxies` option covers it). It is for a second hostname that only the sala app uses, the app-only hostname.

@@ -46,6 +46,7 @@ class Unit:
     name: str
     age_s: float | None           # seconds since the unit entered "active"; None: never (or unreadable)
     port: int | None              # the port of the config the unit runs; None: unreadable
+    socket: str = ""              # that config's [server] socket: the server answers there in place of the port
 
 
 @dataclass(frozen=True)
@@ -108,13 +109,14 @@ def _uptime() -> float:
     return float(Path("/proc/uptime").read_text().split()[0])
 
 
-def _port(config: str | None, name: str) -> int | None:
+def _address(config: str | None, name: str) -> tuple[int | None, str]:
     if not config:
         config = str(Path.home() / ".config" / "stackshot" / "boards" / re.sub(r"^stackshot-board-|\.service$", "", name) / "stackshot.toml")
     try:
-        return int(tomllib.loads(Path(config).read_text(encoding="utf-8"))["server"]["port"])
-    except (OSError, KeyError, ValueError, TypeError):
-        return None
+        server = tomllib.loads(Path(config).read_text(encoding="utf-8"))["server"]
+        return int(server["port"]), os.path.expanduser(str(server.get("socket") or "").strip())
+    except (OSError, KeyError, ValueError, TypeError, AttributeError):
+        return None, ""
 
 
 def real_units(main_port: int | None) -> list[Unit]:
@@ -129,7 +131,11 @@ def real_units(main_port: int | None) -> list[Unit]:
             mono = 0
         age = max(0.0, _uptime() - mono / 1e6) if mono > 0 else None
         cfg = next((w[len("STACKSHOT_CONFIG="):] for w in props.get("Environment", "").split() if w.startswith("STACKSHOT_CONFIG=")), None)
-        out.append(Unit(n, age, main_port if n == MAIN_UNIT and not cfg else _port(cfg, n)))
+        if n == MAIN_UNIT and not cfg:
+            from stackshot.core import local_socket
+            out.append(Unit(n, age, main_port, local_socket.own()))
+        else:
+            out.append(Unit(n, age, *_address(cfg, n)))
     return out
 
 
@@ -209,7 +215,9 @@ _OPENER = urllib.request.build_opener(_NoRedirect)
 def real_fetch(u: Unit) -> str:
     if u.port is None:
         raise ValueError("port_unreadable")
-    with _OPENER.open(f"http://127.0.0.1:{u.port}/healthz?format=json", timeout=5) as r:     # a 3xx is an HTTPError (an OSError): the unit did not answer as a server does
+    url = f"http://127.0.0.1:{u.port}/healthz?format=json"
+    from stackshot.core import local_socket
+    with (local_socket.urlopen(url, 5, path=u.socket) if u.socket else _OPENER.open(url, timeout=5)) as r:     # a 3xx is an HTTPError (an OSError): the unit did not answer as a server does
         body = json.loads(r.read().decode("utf-8"))
     if not isinstance(body, dict):
         raise ValueError("not_a_healthz_answer")
