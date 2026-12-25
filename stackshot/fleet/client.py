@@ -645,15 +645,21 @@ CLIENTS = os.path.join(SECRETS, "clients.json")
 TOKENS = os.path.join(SECRETS, "client-tokens")
 TOKEN = os.path.join(SECRETS, "client.token")
 URLF = os.path.join(SECRETS, "client.url")
-READS = ("registry", "rules", "brief", "page-ts", "items", "involved", "item-facts", "asks-named", "item-record", "open-records", "consents", "anchors-record", "projects-record", "project-fields", "agent-listed", "roster", "holds", "whoami", "config", "recycle-wanted", "puller-lag", "background-wanted", "project-activity", "roles", "state-files", "project", "projects", "agent-name", "answer", "notice", "for-you", "your-move", "test-items", "inbox-holds", "inbox-waiting", "search", "jobs", "decision-time")
+READS = ("registry", "rules", "brief", "page-ts", "items", "involved", "item-facts", "asks-named", "item-record", "open-records", "consents", "anchors-record", "projects-record", "project-fields", "agent-listed", "roster", "holds", "whoami", "config", "recycle-wanted", "puller-lag", "background-wanted", "project-activity", "roles", "state-files", "project", "projects", "agent-name", "answer", "notice", "for-you", "your-move", "test-items", "inbox-holds", "inbox-waiting", "search", "jobs", "decision-time",
+         "keys-list", "events", "message-log", "routing-log", "delivery", "brains", "boards", "item-ids", "panel-status", "item-lock")
 
 
 def _write_private(path: str, text: str) -> None:
-    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-    tmp = path + ".tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f: f.write(text)
-    os.replace(tmp, path)
+    """`text` in `path`, mode 0600: through a temporary file made new for this write, so one left behind with a looser mode is never written into."""
+    import tempfile
+    folder = os.path.dirname(os.path.abspath(path))
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=os.path.basename(path) + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f: f.write(text)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp): os.unlink(tmp)
 
 
 def _clients() -> dict:
@@ -1079,9 +1085,9 @@ def _fail(e: Exception, tok: str) -> str:
     return f"{type(e).__name__}: {_scrub(str(e), tok)[:160]}"
 
 
-def get(what: str, key: str = "", timeout: float = 10.0, *, machine_token: bool = False, **extra: str) -> tuple[int, str]:
+def get(what: str, key: str = "", timeout: float = 10.0, *, machine_token: bool = False, raw: bool = False, **extra: str) -> tuple[int, str]:
     """One read from the server with this machine's token (or, when $STACKSHOT_CLIENT_PASS is set, with that pass; for another board, that board's token or $STACKSHOT_CLIENT_PASS_<BOARD>) → (HTTP status, body). 0 = the server could not be reached. `machine_token`: send this
-    machine's token even when a pass is set (the roster read that finds a project's board: a pass is not opened to reads). `extra`: further query parameters (item-facts' ids)."""
+    machine's token even when a pass is set (the roster read that finds a project's board: a pass is not opened to reads). `raw`: a 200 body comes back as its bytes (the event feed). `extra`: further query parameters (item-facts' ids)."""
     if what not in READS: return 404, "no such read: " + " | ".join(READS)
     pas, tok, why = _auth(machine_token)
     if why: return 401, why
@@ -1089,7 +1095,7 @@ def get(what: str, key: str = "", timeout: float = 10.0, *, machine_token: bool 
     url = f"{server_url()}/client/{what}" + ("?" + urllib.parse.urlencode(q) if q else "")
     req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok, "User-Agent": "stackshot-client"})
     try:
-        with _local.urlopen(req, timeout=timeout) as r: return r.status, _scrub(r.read().decode("utf-8", "replace"), pas)
+        with _local.urlopen(req, timeout=timeout) as r: return r.status, r.read() if raw else _scrub(r.read().decode("utf-8", "replace"), pas)
     except urllib.error.HTTPError as e: return e.code, _scrub(e.read().decode("utf-8", "replace"), pas) + _wrong_board(e.code)
     except Exception as e: return 0, _fail(e, pas)
 
@@ -2549,6 +2555,35 @@ def _names_a_member(name: str) -> bool:
     return any(p.declared and plain(name) in {plain(t) for t in (p.name, *p.aliases, *p.emails)} for p in people)
 
 
+_ACCESS_USAGE = {"keys-approve": "usage: client.py post keys-approve <fingerprint>", "client-mint": "usage: client.py post client-mint <name> --out <file>",
+                 "delivery-points": 'usage: client.py post delivery-points < {"days": n, "points": {"<item>": [epoch]}}'}
+
+
+def _post_access(what: str, args: list[str]) -> int:
+    """The writes of service/outside_reads.py. A minted token goes to `--out` (0600) and is never printed."""
+    out = ""
+    if what == "delivery-points" and not args:
+        try: body = json.loads(sys.stdin.read())
+        except ValueError: body = None
+        if not isinstance(body, dict): print(_ACCESS_USAGE[what], file=sys.stderr); return 1
+    elif what == "keys-approve" and len(args) == 1:
+        body = {"prefix": args[0]}
+    elif what == "client-mint" and len(args) == 3 and args[1] == "--out":
+        body, out = {"name": args[0]}, os.path.abspath(args[2])
+        os.makedirs(os.path.dirname(out), mode=0o700, exist_ok=True)
+        if not os.access(os.path.dirname(out), os.W_OK) or os.path.isdir(out):      # found before the mint: a token that cannot be kept is lost
+            print(f"{out} cannot be written. Nothing was minted", file=sys.stderr); return 1
+    else:
+        print(_ACCESS_USAGE[what], file=sys.stderr); return 1
+    status, d = post(what, body, timeout=600.0 if what == "delivery-points" else 20.0)
+    if status != 200 or not isinstance(d, dict):
+        print(f"[{status}] {d.get('error', d) if isinstance(d, dict) else d}"); return 1
+    if out:
+        _write_private(out, str(d.pop("token")) + "\n")
+        d["token_file"] = out
+    print(json.dumps(d)); return 0
+
+
 def main(argv: list[str]) -> int:
     argv, refused = _select_board(argv)
     if refused is not None: return refused
@@ -2615,6 +2650,15 @@ def main(argv: list[str]) -> int:
     if cmd == "sweep-released":
         try: return sweep_released(argv[2:])
         except Exception as e: print(f"stackshot: sweep not run ({type(e).__name__}: {str(e)[:160]})"); return 1
+    if cmd == "get" and len(argv) > 2 and argv[2] == "events":      # bytes, written as they came: the feed's offsets count bytes
+        status, body = get("events", argv[3] if len(argv) > 3 else "", timeout=60.0, raw=True)
+        if status != 200: print(f"[{status}] {body}"); return 1
+        sys.stdout.buffer.write(body); return 0
+    if cmd == "get" and len(argv) > 2 and argv[2] == "delivery":      # reads the store's git: minutes on a large board
+        status, body = get("delivery", argv[3] if len(argv) > 3 else "", timeout=600.0)
+        print(body if status == 200 else f"[{status}] {body}"); return 0 if status == 200 else 1
+    if cmd == "post" and len(argv) > 2 and argv[2] in ("keys-approve", "client-mint", "delivery-points"):
+        return _post_access(argv[2], argv[3:])
     if cmd == "post" and len(argv) > 2 and argv[2] == "project-agent":
         try: return project_agent(argv[3:])
         except Exception as e: print(f"stackshot: agent not listed ({type(e).__name__}: {str(e)[:160]})"); return 1
