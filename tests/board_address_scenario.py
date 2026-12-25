@@ -363,10 +363,13 @@ with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=F
         check(f"old address {p}: a member gets a 302 to the same address under the prefix, query kept", r.status_code == 302 and r.headers.get("location") == new and r.headers.get("cache-control") == "no-store", (r.status_code, r.headers.get("location")))
         lo = req("GET", p)
         check(f"old address {p}: signed out, the sign-in redirect asks for the new address", lo.status_code == 302 and lo.headers.get("location") == "/ui/login?next=" + quote(new, safe=""), (lo.status_code, lo.headers.get("location")))
-        if p in ("/items/a1.html", "/landed", "/items/a1/answer-frame"): continue      # the app's own answers there are not a member check (a 301 to the page under the prefix, the frame's public page): unchanged by this step, so no claim here
+        if p in ("/landed", "/items/a1/answer-frame"): continue      # the app's own answers there are not a member check (the frame's public page among them): unchanged by this step, so no claim here
         nm = req("GET", p, BEA)
         check(f"old address {p}: signed in and on no list of this board's, no redirect to the board's address (today's answer: the sign-in's)", "/bd" not in nm.headers.get("location", "") and nm.status_code in (302, 401, 403, 404) and "ZEBRAWORD" not in nm.text, (nm.status_code, nm.headers.get("location")))
         check(f"old address {p}: the same answer for a non-member as with the switch's own code absent (the sign-in for the old address)", nm.headers.get("location", "") in ("", "/ui/login?next=" + quote(p, safe="")), nm.headers.get("location"))
+    for p in ("/items/a1/", "/projects/alpha.html", "/projects/alpha/", "/routing/projects/alpha.html", "/routing/projects/alpha"):
+        nm = req("GET", p, BEA)
+        check(f"older page form {p}: signed in and on no list of this board's, no redirect to the board's address", "/bd" not in nm.headers.get("location", ""), (nm.status_code, nm.headers.get("location")))
     check("HEAD of an old address is the same 302 as GET", all((lambda h, g: (h.status_code, h.headers.get("location")) == (g.status_code, g.headers.get("location")) == (302, "/bd" + p))(req("HEAD", p, ADA), req("GET", p, ADA)) for p in ("/items/a1", "/closed", "/search?q=x")))
     check("HEAD of an old address, signed out, is the sign-in redirect", (lambda r: r.status_code == 302 and r.headers["location"] == "/ui/login?next=%2Fbd%2Fitems%2Fa1")(req("HEAD", "/items/a1")))
     # ---- the clean home address: `<prefix>/index.html` is a 302 to `<prefix>/`

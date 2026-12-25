@@ -534,12 +534,12 @@ async def site_runners_switch(request: Request):
 
 async def site_routing(request: Request):
     """The old address of a details page (/routing/<key>.html): a permanent redirect to /<key>, query
-    dropped. It serves nothing itself, so it answers before the sign-in; a path that is not a page key is a plain 404."""
+    dropped. It serves nothing itself, so it answers before the sign-in unless the new address carries the board's name (my_boards_links.before_move); a path that is not a page key is a plain 404."""
     key = _details_key(str(request.path_params.get("key", "")))
     if not key:
         return PlainTextResponse("not found", status_code=404)
     from stackshot.web.routes import my_boards as _mb
-    return RedirectResponse(_mb.page_at(request, key), status_code=301)
+    return _mb.before_move(request) or RedirectResponse(_mb.page_at(request, key), status_code=301)
 
 
 # The daily board audit: the board's "Audit now" button and its "last audit ran" line. Both sit

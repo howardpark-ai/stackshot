@@ -933,6 +933,37 @@ token_file = "{tmp}/secrets/main-token"
                 check(f"... and the sign-in keeps {old} as it is, so its flow cookie holds no board name", _signin._safe_next(old) == old, _signin._safe_next(old))
                 r = req(old)
                 check(f"a member's {old} still moves under the board's address", r.status_code == 302 and r.headers.get("location") == "/main" + old, (r.status_code, r.headers.get("location")))
+            # a `?board=` moves an old address under the board's name for someone let in; a visitor not signed in is told the name only when the query already names this board, and only it
+            OLD = ("/items/a1", "/items/3003", "/items/a1/brief", "/items/a1.html", "/items/a1/answer-frame", "/items/a1/files/f1/x.txt", "/canvas/9", "/canvas/9/raw", "/search", "/drive", "/index.html", "/landed",
+                   "/routing/projects/alpha.html", "/projects/alpha.html")
+            for q in ("board=x", "board=barn", "board=x&board=main", "board=x,main", "board=", "board=ma%69n&board=x"):
+                told = {}
+                for old in OLD:
+                    asked = f"{old}?{q}"
+                    for method in ("GET", "HEAD"):
+                        c.cookies.clear()
+                        r = c.request(method, asked, follow_redirects=False, headers={"Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate"})
+                        if "main" in r.headers.get("location", "").split("next=")[-1].replace(quote(q, safe=""), ""):
+                            told[f"{method} {asked}"] = r.headers.get("location")
+                    c.cookies.clear()
+                    r = c.get(asked, follow_redirects=False, headers={"Sec-Fetch-Dest": "iframe", "Sec-Fetch-Mode": "navigate"})
+                    if "main" in r.headers.get("location", "").replace(quote(q, safe=""), "").replace(q, ""):      # the query as written is the asker's own
+                        told[f"iframe {asked}"] = r.headers.get("location")
+                    if "main" in _signin._safe_next(asked).replace(q, ""):
+                        told[f"sign-in cookie {asked}"] = _signin._safe_next(asked)
+                    loc = as_bea(asked).headers.get("location", "")
+                    if "main" in loc.replace(quote(q, safe=""), "").replace(q, ""):
+                        told[f"non-member {asked}"] = loc
+                check(f"?{q} puts the board's name in no redirect or sign-in cookie for someone not let in", not told, list(told.items())[:4])
+                lost = {o: (r.status_code, r.headers.get("location")) for o in OLD for r in [req(f"{o}?{q}")]
+                        if o not in ("/index.html", "/landed") and not (r.status_code == 302 and r.headers.get("location", "").startswith("/main/"))}
+                if q != "board=":
+                    check(f"a member's old links with ?{q} still move under the board's address", not lost, list(lost.items())[:4])
+            for q in ("board=main", "board=ma%69n"):
+                c.cookies.clear()
+                r = c.get(f"/items/a1/files/f1/x.txt?{q}", follow_redirects=False)
+                check(f"signed out, ?{q} names this board already: the sign-in asks for the new address", r.headers.get("location") == "/ui/login?next=" + quote(f"/main/items/a1/files/f1/x.txt?{q}", safe=""), r.headers.get("location"))
+                check(f"... and the sign-in keeps it", _signin._safe_next(f"/items/a1?{q}") == f"/main/items/a1?{q}", _signin._safe_next(f"/items/a1?{q}"))
             r = req(issue)
             check("a member's older item address still moves to the item's address", r.status_code == 301 and r.headers.get("location") == "/main/items/3003", (r.status_code, r.headers.get("location")))
             feed = req("/open-counts.json")

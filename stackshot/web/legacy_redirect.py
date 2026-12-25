@@ -99,11 +99,15 @@ def bare_home(path: str, query: str) -> str | None:
     return "/closed" + ("?" + query if query else "") if path == "/landed" else "/"
 
 
-def as_asked(path: str, query: str) -> bool:
-    """True for an old root data address (`_DATA`) on a server that offers the `/` shell, with no board in its query. Its move puts the board's name in the address, so only someone let in is moved:
-    a person not signed in is sent to the sign-in for the address as asked, which comes back to it (`moved` leaves it)."""
+def hides(prefix: str, where: str, query: str) -> bool:
+    """Whether `where`, where an old root address moves, must not be told to someone not let in: it starts with the board's name, on a server that offers the `/` shell, and the query does not already name
+    this board and no other (`?board=<name>`: an asker who wrote the name is told nothing by it). Such a person is sent to the sign-in for the address as asked, which comes back to it and is moved then.
+    The one rule of that: web/app.py BoardAddress asks it for the sign-in's way back and `moved` for a stale sign-in link."""
+    from urllib.parse import parse_qs
     from stackshot.web.routes import my_boards as _mb
-    return bool(_DATA & set(path.split("/"))) and not names_boards(query) and _mb.enabled()
+    if not where.startswith(prefix + "/") or not _mb.enabled():
+        return False
+    return {n for v in parse_qs(query).get("board") or [] for n in v.split(",") if n} != {prefix[1:]}
 
 
 def moved(prefix: str, address: str) -> str | None:
@@ -112,11 +116,12 @@ def moved(prefix: str, address: str) -> str | None:
         return None
     path = address.split("?", 1)[0].split("#", 1)[0]
     query = address.partition("?")[2].split("#", 1)[0]
-    if not is_page(path) or shell_page(path, query) or refused(path, query) or as_asked(path, query):
+    if not is_page(path) or shell_page(path, query) or refused(path, query):
         return None
     if (home := bare_home(path, query)) is not None:
         return home
-    return prefix + "/" + address[len("/index.html"):] if path == "/index.html" else prefix + address      # the old home goes straight to the clean address `<prefix>/`
+    new = prefix + "/" + address[len("/index.html"):] if path == "/index.html" else prefix + address      # the old home goes straight to the clean address `<prefix>/`
+    return None if hides(prefix, new, query) else new
 
 
 def target(scope: dict[str, Any], prefix: str) -> str | None:

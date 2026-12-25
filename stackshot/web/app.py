@@ -372,7 +372,7 @@ class BoardAddress:
 
     async def _legacy(self, scope: dict[str, Any], receive: Any, send: Any) -> bool:
         """The old root address of a board page (web/legacy_redirect.py): True when this answered it. A member of the board (or anyone, where the edge decides who comes in) gets a 302 to the same address under
-        the prefix, query kept; a browser not signed in gets the sign-in redirect for the new address (as asked for a data address in the `/` shell, web/legacy_redirect.py `as_asked`); a person signed in and on no list of this board's, a script's request and every other method get what the app says
+        the prefix, query kept; a browser not signed in gets the sign-in redirect for the new address (in the `/` shell for the address as asked, unless the query already names this board: web/legacy_redirect.py `hides`); a person signed in and on no list of this board's, a script's request and every other method get what the app says
         today, so no Location tells a non-member the board's address. With [web] legacy_redirects off a GET or HEAD of such an address is the one 404."""
         from stackshot.web import legacy_redirect as _lr
         if scope.get("method") not in ("GET", "HEAD") or not _lr.is_page(str(scope.get("path") or "")):
@@ -395,7 +395,7 @@ class BoardAddress:
         elif not _signin._ui_signed_in(request) and _signin._ui_is_navigation(request) and _signin._ui_opened_as_page(request):      # a frame (the answer frame's signed-out page, a canvas) is no page to sign in on: the app answers it as before
             from urllib.parse import quote
             query = bytes(scope.get("query_string") or b"").decode("latin-1")
-            back = raw + ("?" + query if query else "") if _lr.as_asked(path, query) else where
+            back = raw + ("?" + query if query else "") if _lr.hides(self.prefix, where, query) else where
             resp = RedirectResponse("/ui/login?next=" + quote(back, safe=""), status_code=302)
         else:
             return False
