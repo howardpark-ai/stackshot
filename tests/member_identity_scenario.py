@@ -6,7 +6,7 @@ store, no network, no server process; the tools are called through the server's 
   3  records   create, update, confirm and complete store the label as the writer
   4  notices   a notice made from a member's write names the label and carries the same statement
   5  others    an admin, the auth-off board, an agent's key and the machine route are as before; a sender never holds a line break or a control character
-  6  own board the only member of a hosted board, who does not run the instance: their app's writes go through on the first try, recorded as their app, and never tick their step
+  6  own board the only member of a hosted board, who does not run the instance: their app's writes go through on the first try, recorded as their app, never their answer
 
     tests/run-suite member_identity        -> exit 0 / 1"""
 import asyncio, datetime, json, logging, os, pathlib, re, subprocess, sys, threading, time
@@ -251,10 +251,16 @@ err, out = call("create", {"subject": "[home] the only member's decision", "desc
 asked = made_item("the only member's decision")
 theirs = asked.get("metadata", {}).get("owner_step", "")
 check("the app files the member's decision and the server makes their step", not err and theirs.startswith("Dana:"), (err, out, asked))
-for label, extra in (("tick the member's step", {"done": [1]}), ("drop the member's step", {"dropped": [1]})):
-    err, out = call("update", {"item_id": asked.get("id", ""), "sender": "Dana", **extra})
-    now = made_item("the only member's decision")
-    check(f"the only member's app cannot {label}", err and bool(theirs) and theirs in now.get("metadata", {}).get("next", "") and not now["metadata"].get("answers"), (err, out, now))
+def step_stands(rec):      # the server's step is open in the member's line of next and nothing was recorded as their answer
+    meta = rec.get("metadata", {})
+    return bool(theirs) and theirs in meta.get("next", "").splitlines() and not meta.get("answers")
+aid = "s" + asked.get("id", "")
+err, out = call("update", {"item_id": aid, "sender": "Dana", "done": [1]})
+now = made_item("the only member's decision")
+check("the only member's app cannot tick the member's step", "only his answer on the board ticks it" in err and step_stands(now), (err, out, now))
+err, out = call("update", {"item_id": aid, "sender": "Dana", "dropped": [1]})
+now = made_item("the only member's decision")
+check("the only member's app dropping the member's step records no answer and the server writes the step again", not err and step_stands(now), (err, out, now))
 item(114, mover="home-builder", next="home-builder: build it")
 for who in ("agent:home-front",):
     WHO[0] = who
