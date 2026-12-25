@@ -417,7 +417,7 @@ def _upsert(st: dict[str, Any], letter: str, rec: dict[str, Any], via: str, now:
     if name and old and name != old:
         if s.get("name_source") not in PROVISIONAL and not placeholder(old, user, s.get("name_source") or ""):
             s["previous_name"] = old; s["renamed_at"] = _iso(now)            # what the fleet tool records for a /rename (a placeholder was never the name)
-            if renamed is not None:
+            if renamed is not None and not rec.get("unfollowed"):      # member_scope.as_reported: the old name is not this caller's to move
                 renamed.append((old, name))                                  # the places that store the name follow it (ON_RENAME), after the lock
         log.info("rename: %s → %s for %s (name_source %r, via %s)", old, name, uuid, src, via)
     elif name and not old:
