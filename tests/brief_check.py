@@ -1740,8 +1740,37 @@ def commentimage(br, errors):
     (T / "store/a/950.json").unlink(); git("add", "-A"); git("commit", "-q", "-m", "a950 gone"); board_home._board_home_drop()
 
 
+# the pixels between an item page's answer box and what stands above it: the last option card, or the box's heading; for a step form (only hidden things above the box in it) the box's place in the form
+# and against the Done chip beside it. In the brief's footer, which pads itself, the box's place in the footer.
+BOX_GAP = """() => { const f = document.querySelector('main.itempage form.ianswer'), b = f && f.querySelector('.abox'); if (!b) return null; const top = b.getBoundingClientRect().top;
+    let a = b.previousElementSibling; while (a && (getComputedStyle(a).position === 'absolute' || !a.getClientRects().length)) a = a.previousElementSibling;
+    const c = f.querySelector('.astepdone');
+    return {above: a ? (a.className || a.tagName.toLowerCase()) : null, gap: a ? top - a.getBoundingClientRect().bottom : top - f.getBoundingClientRect().top,
+            chip: c ? c.getBoundingClientRect().top + parseFloat(getComputedStyle(c).marginTop) - top : null} }"""
+
+
+def boxgap(br, errors):
+    for w, h in ((390, 844), (1280, 800)):
+        ctx = br.new_context(ignore_https_errors=True, viewport={"width": w, "height": h}); ctx.add_cookies([cookie()]); ctx.set_default_timeout(10000)
+        pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+        for i, kind in ((2, "a decision's options"), (10, "the comment box's heading"), (7, "the step form")):
+            pg.goto(BOARD + f"/items/a{i}"); pg.wait_for_selector("main.itempage form.ianswer .abox"); g = pg.evaluate(BOX_GAP)
+            print(f"measured at {w} px, {kind}: {g}", flush=True)
+            if i == 2: ok = g["above"] == "acards" and abs(g["gap"] - 8) <= 0.5
+            elif i == 10: ok = g["above"] == "b" and g["gap"] >= 8
+            else: ok = g["above"] is None and abs(g["gap"] - 8) <= 0.5 and abs(g["chip"]) <= 0.5
+            check(f"item page at {w} px: the answer box stands clear of {kind}", ok, g)
+            shot(pg, f"box-gap-a{i}-{w}")
+        pg.goto(BOARD + "/items/a2/brief"); pg.wait_for_selector("#brief-page .bfoot .abox")
+        g = pg.evaluate("() => { const f = document.querySelector('#brief-page .bfoot'); return f.querySelector('.abox').getBoundingClientRect().top - f.getBoundingClientRect().top }")
+        print(f"measured at {w} px, the brief's footer: {g}", flush=True)
+        check(f"brief page at {w} px: the footer's padding and line alone stand above the box", 0 < g <= 10.5, g)
+        ctx.close()
+
+
 def run(br):
     errors = []
+    boxgap(br, errors)
     floating(br, errors)
     desktop(br, errors); fullpage(br, errors); phone(br, errors, "light"); phone(br, errors, "dark"); phone(br, errors, "light", 360, 740)
     timeline(br, errors); commentimage(br, errors); sentview(br, errors); korean(br, errors)
