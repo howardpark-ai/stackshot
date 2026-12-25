@@ -143,6 +143,9 @@ def _fold(lines: list[str]) -> dict[str, dict[str, Any]]:
             n = notices.get(str(d.get("id")))
             if n is not None:
                 n.update({"ruling": ruling_of(d["ruling"], d.get("next_turn"), d.get("reason")), "ruled_to": d.get("to", ""), "reason": d.get("reason", ""), "ruled_at": d.get("ts", 0), "ruled_by": d.get("by", "")})
+                n.pop("ruled_member", None)      # the latest ruling's own: an earlier member's limit does not outlive a ruling of someone else
+                if d.get("member"):
+                    n["ruled_member"] = d["member"]
         elif "reminder" in d and "kind" not in d:              # a reminder line of the earlier form (sessions were reminded): stage → when; no new one is written
             n = notices.get(str(d.get("id")))
             if n is not None:
@@ -205,9 +208,10 @@ def find(nid: str) -> tuple[str, dict[str, Any]] | None:
     return hit if hit is not None and float(hit[1].get("ts", 0)) >= time.time() - KEEP_DAYS * 86400 else None
 
 
-def rule(nid: str, ruling: str, to: str = "", reason: str = "", by: str = "", next_turn: str = "") -> tuple[str, dict[str, Any]]:
+def rule(nid: str, ruling: str, to: str = "", reason: str = "", by: str = "", next_turn: str = "", member: str = "") -> tuple[str, dict[str, Any]]:
     """Record the ruling on a notice (again to overrule an earlier one). → (project, the notice as it now reads). `held` is the ruling of a
-    notice held for a session's next turn and is written only with `next_turn`, the kind of hold; without it the word is the older one for `archived`."""
+    notice held for a session's next turn and is written only with `next_turn`, the kind of hold; without it the word is the older one for `archived`.
+    `member` = who ruled, when a member held to their own work ruled (read back as `ruled_member`): that ruling releases only their items (wakes.anchor_release)."""
     ruling = str(ruling).strip().lower()
     if ruling not in RULINGS:
         raise ValueError(f"ruling must be one of {' | '.join(RULINGS)}")
@@ -218,7 +222,7 @@ def rule(nid: str, ruling: str, to: str = "", reason: str = "", by: str = "", ne
         raise KeyError(nid)
     project, _n = hit
     _append(project, {"id": str(nid).strip().lower(), "ruling": ruling, "to": str(to).strip(), "reason": " ".join(str(reason).split())[:300], "by": str(by).strip(), "ts": time.time(),
-                      **({"next_turn": str(next_turn)[:20]} if ruling == HELD else {})})
+                      **({"next_turn": str(next_turn)[:20]} if ruling == HELD else {}), **({"member": member} if member else {})})
     return project, next(n for n in read(project) if n["id"] == str(nid).strip().lower())
 
 

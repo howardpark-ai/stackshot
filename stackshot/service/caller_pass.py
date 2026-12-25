@@ -278,11 +278,15 @@ def _raise_item(fp: str, entry: dict[str, Any]) -> str:
                 rec, front = got
                 max_lines, line_max = _description_limits()
                 sender = str(entry.get("sender", ""))
+                until = "Until you answer, the key is trusted for nothing"
+                if member := str(entry.get("member") or ""):      # enrolled again after a revoke: Approve records the member too (caller_keys.enroll)
+                    p = _scope.person(member)
+                    until = f"Trusted for nothing until you answer. It was {p.name if p else member}'s: approving holds it to their access"
                 desc = _bt.bullets("\n".join([
                     f"A caller asked for a key of its own: label `{entry.get('label', '')}`, sender `{sender}` (and `{sender}-…`)",
                     *(f"It can {g}" for g in _keys.grants(sender)),
                     f"Key {short}: approve here or with `stackshot client keys approve {short}` on the server box",
-                    "Until you answer, the key is trusted for nothing",
+                    until,
                 ]), max_lines, line_max)
                 subject = f"decide whether to trust the caller key {short}"
                 ask = _ask_line(short, str(entry.get("sender", "")))

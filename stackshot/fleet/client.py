@@ -25,7 +25,7 @@ runs on every box.
                                 item and canvas page, see the saved colors, add, rename, move or remove agents, and mark For you rows as seen. A `sala` or `sala-...` key can also answer
                                 your questions as you (Approve included) and record words as typed by you. `sala` and `sala-web` can also change the saved colors, and `sala-web`
                                 can ask who may sign in. `list` and `approve` name what that key can do.
-                                revoke: delete the key, pending or approved (the passes it traded stop at once). A fingerprint is typed with at
+                                revoke: delete the key, pending or approved (the passes it traded stop at once); a member it recorded is recorded again when the key enrolls again. A fingerprint is typed with at
                                 least its first 8 characters, as many as name one key.
   client.py holds [--board <name> | all]   the open parked items that nothing holds now (no open after item, pane recycle, needs=external or
                                 item-scoped anchor): item, mover, wake, who set it and when ("before the record" for a park stored

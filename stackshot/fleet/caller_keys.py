@@ -5,12 +5,14 @@ approves it (by his answer on the board item the server raises for it, or with `
 beside `clients.json`, and the caller may trade a signed claim for a short pass (`POST /keys/pass`, service/caller_pass.py). Revoking deletes the entry.
 
 A key that a member's own machine holds is approved with `keys approve <fingerprint> --member <member>`: its entry records the member, and the server holds its passes to what a machine token of
-that member may do (service/member_scope.py). The board item's Approve records no member.
+that member may do (service/member_scope.py). The board item's Approve records no member of its own. A revoked key's member is kept by its fingerprint and written back on the entry when that key
+enrolls again, so approving it again, on the item too, keeps it that member's.
 
-Two files in the secrets directory, both written whole to a temporary file and swapped in with `os.replace` (0600), under one lock file (`keys.lock`, 0600, an exclusive `flock`) so the server and the
+Three files in the secrets directory, both written whole to a temporary file and swapped in with `os.replace` (0600), under one lock file (`keys.lock`, 0600, an exclusive `flock`) so the server and the
 command line never write over each other:
   keys.json          {<fingerprint>: {"public_key", "label", "sender", "enrolled", "approved", "item", "item_id", "source", "member"?}}   the approved keys
-  keys-pending.json  {<fingerprint>: {"public_key", "label", "sender", "enrolled", "item", "item_id", "source"}}               the keys waiting for the owner (at most MAX_PENDING, each kept PENDING_TTL)
+  keys-pending.json  {<fingerprint>: {"public_key", "label", "sender", "enrolled", "item", "item_id", "source", "member"?}}    the keys waiting for the owner (at most MAX_PENDING, each kept PENDING_TTL)
+  keys-members.json  {<fingerprint>: {"member"}}                                                                                 the member of each revoked key that recorded one
 
 The fingerprint is the SHA-256 of the key's 32 raw bytes in hex (64 characters, stored whole); it is shown as its first 16 (`short`). `public_key` is those 32 bytes in base64url without padding (43
 characters). `sender` is the label family the key speaks as: a call's own label is that, or that and a `-` and more (`sala` covers `sala-web`). `item` is the board item raised for the key ("" when none), as
@@ -59,6 +61,10 @@ def _approved_path() -> Path:
 
 def _pending_path() -> Path:
     return Path(_cfg.secrets("keys-pending.json"))
+
+
+def _members_path() -> Path:
+    return Path(_cfg.secrets("keys-members.json"))
 
 
 def decode_key(public_key: Any) -> bytes | None:
@@ -197,7 +203,7 @@ def _write(path: Path, d: dict[str, Any]) -> None:
 
 @contextmanager
 def _locked() -> Iterator[None]:
-    """The two files' lock: one thread at a time in this process, one process at a time on the box."""
+    """The key files' lock: one thread at a time in this process, one process at a time on the box."""
     p = Path(_cfg.secrets("keys.lock"))
     p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with _THREAD, os.fdopen(os.open(p, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a") as lf:
@@ -316,6 +322,8 @@ def enroll(public_key: str, label: str, sender: str, now: float | None = None, s
         if source and sum(1 for e in pend.values() if e.get("source") == source) >= MAX_PENDING_PER_SOURCE:
             return "busy", fp, None
         pend[fp] = {"public_key": public_key, "label": label, "sender": sender, "enrolled": _stamp(now), "enrolled_at": now, "item": "", "item_id": "", "source": source}
+        if member := str(_read(_members_path(), True).get(fp, {}).get("member") or ""):      # revoked while it recorded one: still that member's
+            pend[fp]["member"] = member
         _write(_pending_path(), pend)
         return "pending", fp, pend[fp]
 
@@ -366,12 +374,16 @@ def approve(prefix: str, now: float | None = None, member: str = "") -> tuple[st
 
 
 def revoke(prefix: str) -> tuple[str, str]:
-    """Delete a key, approved or pending -> (its fingerprint, "approved" | "pending"), or ("", "") when no one key starts with `prefix`."""
+    """Delete a key, approved or pending -> (its fingerprint, "approved" | "pending"), or ("", "") when no one key starts with `prefix`. A member on its entry is kept for its next enroll."""
     with _locked():
         for kind, path in (("approved", _approved_path()), ("pending", _pending_path())):
             d = _read(path, True)
             fp = _match(d, prefix)
             if fp:
+                if member := str(d[fp].get("member") or ""):
+                    kept = _read(_members_path(), True)
+                    kept[fp] = {"member": member}
+                    _write(_members_path(), kept)      # first: a crash between the two writes leaves the key, never a key that forgot its member
                 del d[fp]
                 _write(path, d)
                 return fp, kind

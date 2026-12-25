@@ -38,6 +38,7 @@ from stackshot.model.needs import _after_of
 from stackshot.projects import pages as _pages
 from stackshot.router import router_live as _router_live
 from stackshot.router import routing as _routing
+from stackshot.service import member_scope as _scope
 from stackshot.service import telling as _telling
 from stackshot.service import watching as _watching
 from stackshot.service import writes as _writes
@@ -491,7 +492,8 @@ def anchor_release(project: str, n: dict[str, Any], by: str = "", only_watched: 
     The hold and its wake go, an open `after` stays (the item still waits on that). → the gids released.
     A routine event on the fleet's own PR (the turn rule's third build) is logged with no recipient and ruled
     `merged` by _routing.AUTO_RULER at once (_watching.auto_line): it releases exactly as the keeper's own `merged` would; only its delivery to a
-    session is skipped. The minute loop finds it (anchor_pass). A notice names its anchor by id (github:<repo>#<n>, what
+    session is skipped. The minute loop finds it (anchor_pass). A ruling of a member held to their own work (`ruled_member`) releases and wakes only their items (member_scope.members_item);
+    in a project with no keeper the arrival releases, so it limits nothing. A notice names its anchor by id (github:<repo>#<n>, what
     the anchor receiver records) and the anchors store by URL: the two are compared as anchor ids (_watching.same_anchor)."""
     url = str(n.get("anchor") or "")
     if n.get("kind") != "anchor" or not url or not (n.get("to") or n.get("live") or _watching.auto_line(n)):
@@ -508,6 +510,11 @@ def anchor_release(project: str, n: dict[str, Any], by: str = "", only_watched: 
     else:
         at = float(n.get("ts") or 0)
         how = "arrived (nobody rules this project's notices)"
+    ruler = str(n.get("ruled_member") or "") if stew else ""
+
+    def theirs(it: dict[str, Any]) -> bool:
+        return not ruler or _scope.members_item(ruler, _model.norm_who((it.get("metadata") or {}).get("mover")), _telling.holder(it))
+
     released = []
     failed: Exception | None = None
     try:
@@ -521,7 +528,7 @@ def anchor_release(project: str, n: dict[str, Any], by: str = "", only_watched: 
             except Exception:
                 continue
             date_wait = bool(_wt.stored_until(it.get("metadata") or {})) and not str((it.get("metadata") or {}).get("wait_kind") or "").strip()      # a wait on the date alone (until, no kind): what a hold with a wake was, released by the notice
-            if it.get("status") != "open" or not (_hooks().is_held(it) or date_wait) or (_watch.watches(it) and not date_wait) or at <= float(it.get("state_updated") or 0):      # a watched wait is the watchers' (_watching.watch_anchor_notice below)
+            if it.get("status") != "open" or not (_hooks().is_held(it) or date_wait) or (_watch.watches(it) and not date_wait) or at <= float(it.get("state_updated") or 0) or not theirs(it):      # a watched wait is the watchers' (_watching.watch_anchor_notice below)
                 continue
             meta = it["metadata"]
             had_until = bool(_wt.stored_until(meta))
@@ -542,7 +549,7 @@ def anchor_release(project: str, n: dict[str, Any], by: str = "", only_watched: 
                 print(f"anchor wait: {g} not told: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         print(f"anchor wait: {g} released ({project}, notice {n.get('id')})", file=sys.stderr, flush=True)
         released.append(g)
-    released += _watching.watch_anchor_notice(project, url, n, at, how)       # the items whose stored wait is an anchor event on this very anchor
+    released += _watching.watch_anchor_notice(project, url, n, at, how, theirs)       # the items whose stored wait is an anchor event on this very anchor
     if failed is not None:
         raise failed
     return released

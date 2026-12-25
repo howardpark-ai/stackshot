@@ -487,6 +487,14 @@ def may_rule(who: str, recipient: str) -> bool:
     return bool(to) and all(any(_same(t, n) for n in mine) for t in to)
 
 
+def members_item(member: str, mover: str, holder: str) -> bool:
+    """Whether an item is the held caller `member`'s: its stored `mover` names them; when it names no member, `holder`, the session its notices go to, is one of their own (`_sessions_of`)."""
+    if _members.is_member(mover):
+        p = person(member)
+        return p is not None and _members.person_of(mover) == p
+    return bool(holder) and any(_same(holder, n) for n in _sessions_of(member))
+
+
 def own_name_of(who: str) -> str:
     """What a refusal tells `who` to send as; "" when the member list has no name for them."""
     if who.startswith(AGENT):

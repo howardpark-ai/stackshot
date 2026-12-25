@@ -486,10 +486,11 @@ def _watch_list_clock(gid: str, now: float, out: dict[str, list[tuple[str, dict[
             return False
 
 
-def watch_anchor_notice(project: str, url: str, n: dict[str, Any], at: float, how: str) -> list[str]:
+def watch_anchor_notice(project: str, url: str, n: dict[str, Any], at: float, how: str, theirs: Callable[[dict[str, Any]], bool] = lambda it: True) -> list[str]:
     """A notice for `url` reached the server (_wakes.anchor_release: the keeper passed or merged it, or nobody rules the project, or it is the fleet's own routine line): every open item of the project
     whose stored wait is an anchor event on that anchor turns, with the notice's gist on it. Only a notice newer than the item's last move and than its wait counts; the router keeps ruling
-    the notice as before, and the post-wake mover judges a false hit. A routine line of the fleet's own PR (a push, CI passing) does not end a wait for a merge or a close. → the gids turned."""
+    the notice as before, and the post-wake mover judges a false hit. A routine line of the fleet's own PR (a push, CI passing) does not end a wait for a merge or a close. `theirs` leaves out
+    the items a member's ruling is not to wake. → the gids turned."""
     if _watch.paused():
         return []
     out: dict[str, list[tuple[str, dict[str, Any], str]]] = {}
@@ -505,7 +506,7 @@ def watch_anchor_notice(project: str, url: str, n: dict[str, Any], at: float, ho
                 continue
             m = it.get("metadata") or {}
             if _watch.watches(it) and _watch.stored_kind(m) == _wl.LIST:          # a wait on a list: every open anchor line on this anchor that the notice answers is marked (a notice that does not answer the line's event, as for a single wait, is not its arrival)
-                if not _wl.lines_for_anchor(m, url, same_anchor) or (str(m.get("project") or "") != project and project not in held_by) or at <= watch_floor(it):
+                if not _wl.lines_for_anchor(m, url, same_anchor) or (str(m.get("project") or "") != project and project not in held_by) or at <= watch_floor(it) or not theirs(it):
                     continue
                 answers = lambda meta: [i for i in _wl.lines_for_anchor(meta, url, same_anchor) if _watch.anchor_hit(_wl.lines(meta)[i]["event"], n.get("text"), auto_line(n))]
                 if answers(m) and watch_mark(gid, "anchor", time.time(), out, answers, _watch.what_anchor(url, str(n.get("text") or ""), how)):
@@ -516,7 +517,7 @@ def watch_anchor_notice(project: str, url: str, n: dict[str, Any], at: float, ho
                 continue
             if str(m.get("project") or "") != project and project not in held_by:
                 continue
-            if at <= watch_floor(it) or not _watch.anchor_hit(m.get("wait_event"), n.get("text"), auto_line(n)):
+            if at <= watch_floor(it) or not _watch.anchor_hit(m.get("wait_event"), n.get("text"), auto_line(n)) or not theirs(it):
                 continue
             if watch_fire(gid, "anchor", time.time(), out, {"what": _watch.what_anchor(str(m.get("wait_anchor") or url), str(n.get("text") or ""), how)}):
                 fired.append(gid)
