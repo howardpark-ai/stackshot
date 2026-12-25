@@ -324,8 +324,9 @@ def _balanced(run: list[tuple[str, int, int, str]]) -> list[list[tuple[str, int,
 
 
 def _labelled(text: str, run: list[tuple[str, int, int, str]]) -> list[list[tuple[str, int, int, str]]]:
-    """`run` cut after a bold label that opens it, so the label and what follows are translated apart: joined, a translation can carry words over the label's end (`<b>Later, (4)</b> More ...`). A label is a `b` or
-    `strong` that opens the run and is followed by text that starts as a new sentence does, with a capital letter or an enclosed number; `<b>Never</b> delete it.` stays one sentence."""
+    """`run` cut after a bold label that opens it, so the label and what follows are translated apart: joined, a translation can carry words over the label's end (`<b>Later, (4)</b> More ...`). The label is a `b` or
+    `strong` that opens the run, and plain text follows it. The cut is made when that text starts with an enclosed number, or when the label ends in `.`, `:`, `!`, `?` or an enclosed number and the text starts
+    with a capital letter. A bold first word alone is no sign: `<b>Ask</b> Dana first.` stays one sentence."""
     first = next((i for i, item in enumerate(run) if item[0] not in ("space", "atom")), None)
     if first is None or run[first][0] != "open" or run[first][3] not in _BOLD:
         return [run]
@@ -335,8 +336,11 @@ def _labelled(text: str, run: list[tuple[str, int, int, str]]) -> list[list[tupl
         if not depth:
             break
     after = next((item for item in run[end + 1:] if item[0] not in ("space", "atom")), None)
+    inner = [item for item in run[first + 1:end] if item[0] == "text"]
     head = collapse(text[after[1]:after[2]])[:1] if after and after[0] == "text" else ""
-    if head and (head.isupper() or unicodedata.category(head) == "No"):
+    last = collapse(text[inner[-1][1]:inner[-1][2]])[-1:] if inner else ""
+    numbered = lambda c: bool(c) and unicodedata.category(c) == "No"
+    if numbered(head) or (head.isupper() and (numbered(last) or last in tuple(".:!?"))):
         return [run[:end + 1], run[end + 1:]]
     return [run]
 

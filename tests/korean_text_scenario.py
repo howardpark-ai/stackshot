@@ -1342,7 +1342,10 @@ def part_page_korean():
     translator(Moves()).canvas(72)
     got = tr.canvas_page(72, sha, LABELS)
     check("label: nothing moves between a bold label that opens a block and the text after it", got == want, got)
-    check("label: a bold first word of one sentence stays joined with it", [u.source for u in ct.units("<p><b>Never</b> delete it.</p>")] == [f"{mark('+1')}Never{mark('-1')} delete it."], ct.units("<p><b>Never</b> delete it.</p>"))
+    for head, tail in (("Never", "delete it."), ("Ask", "Dana first."), ("Open", "Settings and press Save."), ("Then", "I run it."), ("Do not", "Delete the folder."), ("However,", "Slack keeps it.")):
+        page = f"<p><b>{head}</b> {tail}</p>"
+        check(f"label: a bold opening of one sentence stays joined with it ({head} / {tail})", [u.source for u in ct.units(page)] == [f"{mark('+1')}{head}{mark('-1')} {tail}"], ct.units(page))
+    check("label: a bold label that ends in punctuation is cut from the sentence after it", [u.source for u in ct.units("<p><b>Note:</b> Slack keeps it.</p>")] == ["Note:", "Slack keeps it."], ct.units("<p><b>Note:</b> Slack keeps it.</p>"))
 
     # ---------------------------------------------------------------- 6  translation off
     shutil.rmtree(T / "state/translations")
