@@ -165,6 +165,7 @@ MODE = {"barn": "ok", "lag": "slow", "bad": "error", "nope": "refuse", "quiet": 
 HITS = {n: [] for n in STAND}      # per stand-in: one (member the identity names or None, whether the bearer is this board's own token) for each request
 LANGS = {n: [] for n in STAND}      # per stand-in: the `lang` query of each request (None when it carried none)
 CLOSEDQ = {n: [] for n in STAND}      # per stand-in: the `closed` query of each request ("0": no Closed page row is asked for)
+CARDSQ = {n: [] for n in STAND}      # per stand-in: the `cards` query of each request ("0": no row of the four home lists is asked for)
 
 
 def stand_in(name):
@@ -173,6 +174,7 @@ def stand_in(name):
         HITS[name].append((who, request.headers.get("authorization") == "Bearer " + TOKENS[name]))
         LANGS[name].append(request.query_params.get("lang"))
         CLOSEDQ[name].append(request.query_params.get("closed"))
+        CARDSQ[name].append(request.query_params.get("cards"))
         if not who or request.headers.get("authorization") != "Bearer " + TOKENS[name]:
             return PlainTextResponse("refused", status_code=403)
         mode = MODE[name]
@@ -337,19 +339,21 @@ try:
 
         # `/` shows the four home lists only: it draws no row of the Closed page (dee is on this board alone, so no stand-in draws beside it)
         from stackshot.web.ui import render as _R
-        closed_drawn, _real = [], {n: getattr(_R.Board, n) for n in ("done_row", "landed_line")}
+        closed_drawn, _real = [], {n: getattr(_R.Board, n) for n in ("done_row", "landed_line", "home_row")}
         for _n, _f in _real.items():
             setattr(_R.Board, _n, lambda self, *a, _f=_f, _n=_n, **k: (closed_drawn.append(_n), _f(self, *a, **k))[1])
         try:
             _ab.clear(); _rows.clear()
             home_page = req("/", DEE)
-            at_home = len(closed_drawn)
+            at_home = closed_drawn.count("done_row") + closed_drawn.count("landed_line")
+            seen = len(closed_drawn)
             review = req("/closed", DEE)      # straight after `/`, inside the kept read's time: it must not be served the rows `/` left out
         finally:
             for _n, _f in _real.items(): setattr(_R.Board, _n, _f)
             _ab.clear(); _rows.clear()
         check("`/` draws no row of the Closed page (its Last 14 days and New lists)", home_page.status_code == 200 and at_home == 0, (home_page.status_code, at_home))
-        check("... and /closed straight after it draws both", {"done_row", "landed_line"} <= set(closed_drawn[at_home:]) and "main shipped" in review.text, sorted(set(closed_drawn[at_home:])))
+        check("... and /closed straight after it draws both", {"done_row", "landed_line"} <= set(closed_drawn[seen:]) and "main shipped" in review.text, sorted(set(closed_drawn[seen:])))
+        check("... and draws no card of the four home lists, which it shows as counts only", "home_row" in closed_drawn[:seen] and "home_row" not in closed_drawn[seen:], (closed_drawn[:seen].count("home_row"), closed_drawn[seen:].count("home_row")))
         check("the fixture has a decision, a step, an agent's item and a waiting one for ada", MAIN["your-move"] == 3 and MAIN["agents"] >= 1 and MAIN["waiting"] >= 1 and MAIN["release"] == 0, MAIN)
         class _SlowCap(logging.Handler):
             def __init__(self): super().__init__(); self.lines = []
@@ -501,9 +505,13 @@ try:
             old = req("/closed?board=barn&page=2", ADA)
             check("... another board of an older release (its answer has no `closed_page`, whatever page was asked) draws its first rows and no pager, never a link to a page it would not draw", old.status_code == 200 and 'class="lpager"' not in old.text and "barn shipped" in old.text, old.status_code)
             check("... the Closed page asks another board for its Closed page rows", CLOSEDQ["barn"][-1] is None, CLOSEDQ["barn"][-3:])
+            check("... and for no card of its four home lists", CARDSQ["barn"][-1] == "0", CARDSQ["barn"][-3:])
             bare = c.get(P + "?closed=0", headers=sign("ada")).json()
             check("... `/frontdoor/home-rows?closed=0` draws no row of the Closed page and keeps every count and the four home lists",
                   bare["lists"]["closed"] == [] and bare["lists"]["landed"] == [] and _rows.valid(bare) and bare["counts"] == two["counts"] and len(c.get(P, headers=sign("ada")).json()["lists"]["closed"]) == 50, bare["counts"])
+            flat, full = c.get(P + "?cards=0", headers=sign("ada")).json(), c.get(P, headers=sign("ada")).json()
+            check("... `?cards=0` draws no card of the four home lists and keeps every count and the Closed page rows",
+                  all(flat["lists"][n] == [] for n in _rows.LISTS) and _rows.valid(flat) and flat["counts"] == full["counts"] and flat["lists"]["closed"] == full["lists"]["closed"] and any(full["lists"][n] for n in _rows.LISTS), flat["counts"])
             import contextlib, gc, io
             from stackshot.core import config as _cfg
             from stackshot.core import timing as _timing
@@ -541,7 +549,7 @@ try:
             check("... with the queued-behind rule on, the line times the queue map and, inside it, the front-agent check and the session names", len(line) == 1 and all(f" {k}=" in line[0] for k in ("behind", "front", "names")), said.getvalue())
             _ab.clear()
             req("/", ADA)
-            check("... the home page, which shows no Closed page row, asks another board for none", CLOSEDQ["barn"][-1] == "0", CLOSEDQ["barn"][-3:])
+            check("... the home page, which shows no Closed page row, asks another board for none", CLOSEDQ["barn"][-1] == "0" and CARDSQ["barn"][-1] is None, (CLOSEDQ["barn"][-3:], CARDSQ["barn"][-3:]))
             # what the Clear form's 303 keeps of the page it came from
             from_ = lambda ref: c.post("/landed/clear", data={"keys": ""}, headers={"Origin": BOARD, **({"Referer": ref} if ref else {})}, follow_redirects=False).headers.get("location")
             c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE[ADA])
