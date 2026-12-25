@@ -146,8 +146,8 @@ check("the item page shows the whole title, never a clipped one: the heading and
       all(f'<h1><span class="hid">a{i}</span> {html.escape(t[len("[home] "):])}</h1>' in page(f"a{i}") and f"<title>a{i} · {html.escape(t[len('[home] '):])}</title>" in page(f"a{i}") for i, t in ((90, WHOLE80), (91, LEGACY_CUT))), [re.findall(r"<h1>.*?</h1>", page("a90") + page("a91"))])
 wt = lambda h: html.unescape(re.sub(r"<[^>]+>", " ", (re.search(r'<section class="iwait">.*?</section>', h, re.S) or [""])[0]))
 p1, p2, p3, p4, p5, p6, p7 = (page(f"a{i}", answer=BOX) for i in (1, 2, 3, 4, 5, 6, 7))
-check("the title is the id and the subject (the prefix dropped), the goal under it; no goal, no goal line", '<h1><span class="hid">a1</span> ask item</h1><p class="igoal">Ship the thing</p>' in p1 and "<title>a1 · ask item</title>" in p1
-      and '<h1><span class="hid">a2</span> agent item</h1>' in p2 and 'class="igoal"' not in p2, re.findall(r"<h1>.*?</h1>(?:<p class=.igoal.>.*?</p>)?", p1 + p2))
+check("the title is the id and the subject (the prefix dropped), the goal under it; no goal, no goal line", '<h1><span class="hid">a1</span> ask item</h1></div><p class="igoal">Ship the thing</p>' in p1 and "<title>a1 · ask item</title>" in p1
+      and '<h1><span class="hid">a2</span> agent item</h1>' in p2 and 'class="igoal"' not in p2, re.findall(r"<h1>.*?</h1>(?:</div><p class=.igoal.>.*?</p>)?", p1 + p2))
 check("alive with the owner as mover: Your move · since <age>; the post-handback mover is the sidebar's Then row, not on the line", re.fullmatch(r"Your move · since 3h ago", istate(p1)) is not None, istate(p1))
 check("alive with a session as mover, handed over and not yet taken: no mover on the line (the sidebar's Mover row names it)", re.match(r"On agent · since .* · handed over, not yet taken", istate(p2)) is not None and "mover" not in istate(p2), istate(p2))
 p60, p61, p62, p63 = (page(f"a{i}", answer=BOX) for i in (60, 61, 62, 63))

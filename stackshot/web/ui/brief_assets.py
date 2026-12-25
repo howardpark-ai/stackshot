@@ -75,9 +75,12 @@ body.brief-resizing iframe{pointer-events:none}
 .bfail a.b{text-decoration:none}
 .bchanged{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 16px;border-bottom:1px solid var(--warn);background:var(--card);font-size:13px}
 .bitem{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;position:relative}
-.bitem>.bhelp{position:absolute;top:2px;right:4px;z-index:3}.bitem>.bhelp .xp-pop{left:auto;right:0}
-.bhead{flex:none;padding:4px 40px 10px 16px;border-bottom:1px solid var(--line);background:var(--card)}
-.bhead .ir-proj{margin-top:6px}
+.bcorner{position:absolute;top:4px;right:4px;z-index:3;display:flex;align-items:center;gap:2px}.bcorner .xp-pop{left:auto;right:0}
+.bhead{flex:none;position:relative;padding:4px 16px 10px;border-bottom:1px solid var(--line);background:var(--card)}
+/* the corner's buttons share the project line's row, so the title under it keeps the head's whole width */
+.bhead .ir-proj{display:flex;flex-wrap:wrap;align-items:center;column-gap:4px;min-height:28px;margin:0;padding-right:24px}
+.bhead>.ir-top:first-child{padding-right:24px}.bhead:has(.iorig) .ir-proj,.bhead:has(.iorig)>.ir-top:first-child{padding-right:52px}
+@media(pointer:coarse){.bhead .ir-proj{min-height:44px}.bhead .ir-proj,.bhead>.ir-top:first-child{padding-right:40px}.bhead:has(.iorig) .ir-proj,.bhead:has(.iorig)>.ir-top:first-child{padding-right:84px}}
 .bhead .ir-top{margin:0;font-family:inherit;font-size:15px;line-height:22px;font-weight:inherit}
 .bhead .ir-link:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 @media(pointer:coarse){.bhead .ir-link{padding:15px 0}li.irow.hrow a.ir-link{padding:11px 0}}
@@ -164,7 +167,7 @@ html.sheet,html.sheet body{overflow:hidden}}
 main.briefpage{overflow-wrap:anywhere}
 #brief-page>.bitem{margin-top:12px;border:1px solid var(--line);border-radius:12px}
 #brief-page>.bchanged{box-sizing:border-box}
-#brief-page .bhead{border-radius:12px 12px 0 0}
+#brief-page .bhead{border-radius:12px 12px 0 0;position:sticky;top:var(--bhd,var(--hdr,0px));z-index:4}
 #brief-page .bbody{flex:none;overflow:visible}
 #brief-page .bfoot,#brief-page .bbody>form.ianswer:not([data-cards]){border-radius:0 0 12px 12px}
 body:has(main.briefpage) .fab,body:has(main.briefpage) #totop{display:none}

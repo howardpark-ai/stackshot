@@ -25,7 +25,7 @@ from stackshot.web import home as _home
 from stackshot.web.i18n import t as _t
 from stackshot.web.ui import answer_frame as _frame, brief_assets as _assets, explain as _xp, render as _r
 from stackshot.web.ui import canvas as _ui_canvas, fragment as _fragment, item_words as _words, kit as _ui, panel_timeline as _tl
-from stackshot.web.ui.render_chrome import _back_to_panel, _pinned_item
+from stackshot.web.ui.render_chrome import _back_to_panel
 
 esc = _r.esc
 
@@ -261,7 +261,7 @@ def _article(board: Any, gid: str, answer: dict[str, Any] | None, heading: str) 
     def drawn_head(age: str) -> str:      # the home row's own top (ui/kit.py top): project and state tag, then `#id title` as the item's link, wrapping, and the age at the right; the link is the one way to the detail view
         line = " ".join(x for x in (board.project_line(r), _ui.tag(p["kind"])) if x)
         return ('<header class="bhead">' + _ui.top(href=_r.item_href(r), rid=_r.rid(r), title=title, age_html=age, new_tab=False, project_html=line, heading=heading, title_id="brief-title") + '</header>')
-    head = drawn_head(board.stamp(since, "ir-age") if since else "")
+    age = board.stamp(since, "ir-age") if since else ""
     asks = bool(p["step"] or p["ask"] or " data-cards " in p["box"])
     mine, after, background = _sorted_brief(_bt.kept(r), p["closed"], asks)
     canvas, earlier = _decision_block(r["gid"])
@@ -290,7 +290,15 @@ def _article(board: Any, gid: str, answer: dict[str, Any] | None, heading: str) 
              f' data-keep="{" ".join(_frame._QUIET)}"'      # the notices that mean nothing was written, so the box stays as it is
              f' data-recorded="{recorded}"')      # the notices that mean something was written, so the draft ends
     help_ = f'<span class="bhelp">{_xp.explain(f"brief-help-{key}", _t("brief.help"), _t("brief.help_name"))}</span>'      # the "?" at the panel's top right corner: what the panel reads like, and where the rest is
-    return f'<article class="bitem"{attrs}>{help_}{head}<div class="bbody">{_words.control(r)}{sent}{drawn}</div></article>', title
+    # the corner is inside the head, so it stays with a head that sticks; it is no part of the data-fp's head
+    head = drawn_head(age).removesuffix("</header>") + f'<span class="bcorner">{_words.control(r)}{help_}</span></header>'
+    return f'<article class="bitem"{attrs}>{head}<div class="bbody">{sent}{drawn}</div></article>', title
+
+
+# Where the brief page's card head sticks: under the header where the header sticks, else at the top. Measured here because a shell that draws this page as a fragment drops the header-height
+# script (ui/fragment.py), so `--hdr` is not set there. The elements are found from the script's own place, never by an id looked up in a shell's document.
+_STICK_JS = ("<script>(function(){var m=document.currentScript&&document.currentScript.parentNode,h=m&&m.querySelector('header.top'),p=m&&m.querySelector('#brief-page');if(!h||!p||!window.ResizeObserver)return;"
+             "new ResizeObserver(function(){p.style.setProperty('--bhd',(getComputedStyle(h).position==='sticky'?h.offsetHeight:0)+'px')}).observe(h)})();</script>")
 
 
 # The chip the person had (`ssScope`, written by `/` and `/closed`, web/routes/my_boards.py) put on this page's links home and marked in its chip row. Read only: an item's page never sets the filter.
@@ -335,7 +343,7 @@ def page(board: Any, gid: str, answer: dict[str, Any] | None, chips: str = "", c
             f'<title>{esc(_r.rid(r))} · {esc(title)}</title><link rel="icon" href="{_r.icon_href("favicon.svg")}" type="image/svg+xml">'
             + (f'<link rel="stylesheet" href="{esc(font)}">' if font else "")
             + _r._THEME_HEAD + _r._FOLD_HEAD + _r._APP_HEAD + f'<style>{board._css()}</style></head>'
-            + _r._PANEL_BODY + '<div id="layout"><main class="briefpage" id="top">' + header + _pinned_item(r["gid"], title)
-            + f'<div id="brief-page">{_back_to_panel(_gh.href_id(r["gid"]))}{drawn}</div></main>' + board.panel_tail() + _r._FAB_PAIR + _r._THEME_JS + _r._RELOAD_JS + _r._TOTOP_JS + _r._COPY_JS + _r._BFCACHE_JS
+            + _r._PANEL_BODY + '<div id="layout"><main class="briefpage" id="top">' + header
+            + f'<div id="brief-page">{_back_to_panel(_gh.href_id(r["gid"]))}{drawn}</div>{_STICK_JS}</main>' + board.panel_tail() + _r._FAB_PAIR + _r._THEME_JS + _r._RELOAD_JS + _r._TOTOP_JS + _r._COPY_JS + _r._BFCACHE_JS
             + _r._CARDS_JS + f'<script>{_r._ABOX_JS}</script>' + _r._SENDKEY_JS + f'<script>{_assets.JS}</script>{keep}'
             + (f'<script>{_COUNTS_JS}</script>' if counts_later else "") + '</body></html>')

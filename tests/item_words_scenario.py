@@ -280,9 +280,9 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
 
     # the switch
     for label, shown, none in zip(("page", "panel"), draw(1, original=("a1",)), bare[1]):
-        button = re.search(r'<p class="iorig">.*?</p>', shown, re.S)
-        check(f"original, {label}: a button back to the translation", bool(button) and SHOW_TRANSLATION in button.group(0) and 'data-to="translation"' in button.group(0), shown[:300])
-        cut = lambda s: re.sub(r' data-fp="[^"]*"', "", re.sub(r'<p class="iorig">.*?</p>', "", s, flags=re.S))
+        button = re.search(r'<button type="button" class="b ico iorig".*?</button>', shown, re.S)
+        check(f"original, {label}: a button back to the translation", bool(button) and f'title="{SHOW_TRANSLATION}"' in button.group(0) and 'aria-pressed="true"' in button.group(0) and 'data-to="translation"' in button.group(0), shown[:300])
+        cut = lambda s: re.sub(r' data-fp="[^"]*"', "", re.sub(r'<button type="button" class="b ico iorig".*?</button>', "", s, flags=re.S))
         check(f"original, {label}: the whole item as written", cut(shown) == cut(none), words(shown)[:900])
     check("another item's switch leaves this one translated", ko(SUBJECT) in words(draw(1, original=("a2",))[1]))
 
