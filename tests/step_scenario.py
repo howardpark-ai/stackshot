@@ -741,7 +741,7 @@ check("12 text: create's and update's description say the Oliver next line gets 
 check("12 text: F2 and F7 are in the tool text: someone else running it is no cue, a bare command has a flag, path or quoted argument",
       all("is not a cue" in snap[k]["description"] and "say go and I will run" in snap[k]["description"] for k in ("create", "update"))
       and "A bare command with a flag, path or quoted argument" in snap["update"]["description"], None)
-check("10 text: …the description's own line sends a command to a `Oliver:` line of next, not to the step", "goes in a next line that starts `the owner:`, whole in backticks, never in the description or in the step" in snap["create"]["description"] and "see step below" in snap["update"]["description"], None)
+check("10 text: …the description's own line sends a command to a `Oliver:` line of next, not to the step", "goes in a next line that starts `the owner:`, in backticks or a ``` block, never in the description or in the step" in snap["create"]["description"] and "see step below" in snap["update"]["description"], None)
 check("10 text: …and the your-step line of the states", "step=<one line, no command, of the single thing only" in snap["update"]["description"], None)
 
 # ================================================================ 15. [steps] owner_shell = "sala-shell": a command is bash as typed in sala's Shell, or ssh for another machine

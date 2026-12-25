@@ -598,6 +598,22 @@ def run_cue(text: Any, roster: "set[str] | None" = None) -> int | None:
     return min(found) if found else None
 
 
+_BESIDE_RX = re.compile(r"(?<![\w-])(?:please|run|type|paste|enter|execute|copy|this|these|the|a|an|command|commands|line|then|and|in|on|at|terminal|shell|session|following|below|here|now)(?![\w-])", re.I)
+_TYPE_AT_RX = re.compile(r"(?<![\w-])type\s+at\s+[\w.-]+\s*:", re.I)
+
+
+def only_command(body: str) -> bool:
+    """Is the text of a next line nothing but a command: a fenced block or a backticked span that is no paste value, and beside it no words but the ones that only say to run it ("run", "in a terminal:", a place
+    phrase, the instance's run words)? Such a line says neither what to do nor what a good result looks like. A text with no code in it, or with a URL or path alone, is not one."""
+    code = any(FENCE_RX.match(ln) for ln in lines_of(body)) or any(span_kind(m.group(1), body[:m.start()]) != "value" for m in SPAN_RX.finditer(body))
+    if not code:
+        return False
+    rest = "\n".join(_place_rx().sub(" ", _lead_blank(ln)) for ln in blank_code(body).split("\n"))
+    for rx in (_TYPE_AT_RX, _run_commands_rx(), _after_command_rx() if _cfg.kw_alt("step_commands", "after_command", r"[ \t]*") else None, _BESIDE_RX):
+        rest = rx.sub(" ", rest) if rx else rest
+    return not re.search(r"[^\W\d_]", rest)
+
+
 def _trim_command(toks: list[str]) -> tuple[list[str], int]:
     """(the tokens of the command, the index of its first argument-shaped token or -1): from its first word to the last flag, path or quoted argument (and a flag's value), cut at a sentence stop."""
     last, first, q = 0, -1, ""

@@ -31,6 +31,7 @@ from stackshot.anchors import anchors as _anc
 from stackshot.core import call_log as _calls
 from stackshot.core import config as _cfg
 from stackshot.core import instance as _inst
+from stackshot.core import members as _members
 from stackshot.core.store import _item_files, _next_id
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
@@ -46,6 +47,7 @@ from stackshot.model import nextlines as _nl
 from stackshot.model import next_rules as _nr
 from stackshot.model import owner_steps as _owner_steps
 from stackshot.model import steps as _steps
+from stackshot.service import shell_links as _shell_links
 from stackshot.service import canvas_arg as _canvas_arg
 from stackshot.service import row_text as _row_text
 from stackshot.model import timeline as _timeline
@@ -187,6 +189,7 @@ def _language_mix_note(item: dict[str, Any], session: bool, gid: str) -> str:
         return ""
 
 
+@_shell_links.on_write
 @_faults.collected
 def create_item(
     subject: str,
@@ -268,6 +271,9 @@ def create_item(
     elif goal_judged and (f_ := _fg.goal_fault(description)):
         fc.add(f_, text=True)
     next = _steps.store_openers(next)      # the name that opens a line is the session's permanent id when the registry resolves it to one session; a person and every name it cannot place stay as written
+    if next.strip() and _writes.session_next() and not by:      # judged as given, before the server splits or adds a line
+        for f_ in _fg.bare_command_faults(next, set(), "a create", standing=f"{_members.first().name}: {ask}" if ask.strip() and ask.strip().lower() not in h.ask_none else ""):
+            fc.add(f_, text=True)
     if next.strip() and _writes.session_next():
         next = _fg.fix_long_owner_lines(next, set())       # a line of his that runs long with several actions: one line per action (the reply says so)
     for f_ in _fg.next_faults(next, has_ask=bool(ask.strip()) and ask.strip().lower() not in h.ask_none, session=_writes.session_next()):

@@ -61,6 +61,7 @@ from stackshot.model.bullet_text import RX_MD_LINK, RX_NAKED_URL, _clip_line, go
 from stackshot.model.ids import _norm_id, name_read as _name_read
 from stackshot.model.needs import _NEEDS_KINDS, _canon_needs, _needs_kinds, _needs_list, _needs_of, _observers_of, _needs_sessions, _needs_store, _waits_decision
 from stackshot.projects import pages as _pages
+from stackshot.service import shell_links as _shell_links
 from stackshot.service import canvas_arg as _canvas_arg
 from stackshot.service import anchor_offers as _anchor_offers
 from stackshot.service import size_notice as _size_notice
@@ -165,6 +166,7 @@ def _only_drops_sessions(was: dict[str, Any], after: dict[str, Any], after_open:
 
 
 @_faults.collected
+@_shell_links.on_write
 def update_unlocked(
     item_id: str,
     subject: str = "",
@@ -261,6 +263,7 @@ def update_unlocked(
     if next_drop:
         next = ""
     next = _steps.store_openers(next)      # the name that opens a line the sender writes is the session's permanent id when the registry resolves it to one session (a rename then leaves the line as it is); other lines, other writers' lines and every name it cannot place stay as written
+    next_given = next      # …as the writer gave it, before the server adds or splits a line
     next_touch = bool(next.strip()) or clear_next or next_drop   # this call writes next: lines added or replaced, the sender's removed, or all of them wiped
     server_next = not (next.strip() or next_drop)      # the call sends no next: a next this write sets is one the server builds, from the open steps by their number (below, once the marks are read)
     if due.strip().lower() in ("none", "clear", "-"):   # works from any cached tool schema, where clear_due may not exist yet
@@ -752,6 +755,12 @@ def update_unlocked(
         if added != next:
             next, next_drop, next_touch = added, False, True
             _stall.note(meta, time.time(), f"step: split by the server into a summary and {len(step_lines)} lines of next")
+    if (next_given.strip() or reword_ix or his_added) and _writes.session_next() and not reformat and not closing and not sender.strip().startswith("a script on "):      # the writer's own words, never a line the server made
+        gone = {_steps.key(steps_old[i]["text"]) for i in (*done_ix, *drop_ix, *reword_ix)}
+        standing_words = [] if clear_next else [e for e in _nl.split(str((item_was.get("metadata") or {}).get("next") or "")) if _steps.key(e) not in gone]      # his lines that stay open…
+        standing_words += [f"{_members.first().name}: {t}" for t in (step, ask) if t.strip() and t.strip().lower() not in h.ask_none]      # …and the words the server makes a step of his from
+        for f_ in _fg.bare_command_faults("\n".join([next_given, *reword_ix.values(), *his_added]), open_keys, f"an update of {_gh.shown(gid)}", _model.item_name(meta), "\n".join(standing_words)):
+            fc.add(f_, text=True)
     if next.strip() and _writes.session_next() and not closing:      # a line of his that runs long with several actions: one line per action (the reply says so)
         next = _fg.fix_long_owner_lines(next, open_keys | reworded_keys, _model.item_name(meta))
     if next:

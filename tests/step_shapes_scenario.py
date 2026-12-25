@@ -698,11 +698,11 @@ keeps from an ask is refused, naming the ask; done and dropped keep their rules 
     item(45, next="home-agent: build it\nOliver: " + LONG)
     r, fx = send(lambda: upd(45, next="home-agent: build it\nOliver: " + LONG))
     check("3 a long line of his that is an open step already is left as it stands (its key is known): one line, no fix", mt(45)["next"].splitlines() == ["home-agent: build it", "Oliver: " + LONG] and not fx, (r, fx, mt(45)["next"]))
-    BIGCMD = "Oliver: `echo one. echo two; echo three. echo four; echo five. echo six; echo seven. echo eight; echo nine. echo ten; echo eleven. echo twelve; echo more`"
+    BIGCMD = "Oliver: print the counters, `echo one. echo two; echo three. echo four; echo five. echo six; echo seven. echo eight; echo nine. echo ten; echo eleven. echo twelve; echo more`"
     item(46)
     r, fx = send(lambda: upd(46, next=f"home-agent: build it\n{BIGCMD}"))
     check("3 a long line that is one whole command in backticks is left as it is, whatever sentence marks are inside", mt(46)["next"].splitlines() == ["home-agent: build it", BIGCMD] and not fx, (r, fx, mt(46)["next"]))
-    CMDLINE = "Oliver: `for p in a b; do echo $p; done`"
+    CMDLINE = "Oliver: list the two names, `for p in a b; do echo $p; done`"
     r, fx = send(lambda: upd(9, next=f"home-agent: build it\n{CMDLINE}"))
     check("3 a line that is one whole command in backticks is left as it is", f"{CMDLINE}" in mt(9)["next"].splitlines() and not fx, (r, fx))
     r = _wt_create.stackshot_create(subject="[home] do the thing", description=DESC, project="projects/alpha", needs="home-agent", next="home-agent: build it\n" + LONGLINE, sender="home-agent")
@@ -1298,7 +1298,7 @@ function holds and why the order does not change what it does. A function whose 
         "stackshot/tools/page_agent_report.py:workers": (1, "a set of names"),
         "stackshot/service/gates.py:_open_step_keys": (1, "the keys of the open steps of the old and the new list are compared as stored: the slots of a list never reorder, so a different list means a step was done, dropped or added"),
         # a step taken by the number a caller gave: the number is the stored slot, which is what it names
-        "stackshot/service/update.py:update_unlocked": (16, "each place indexes the stored list by a number the call gave (done, dropped, reword, a resolved reference) or by a key, or collects keys and marks as a set"),
+        "stackshot/service/update.py:update_unlocked": (17, "each place indexes the stored list by a number the call gave (done, dropped, reword, a resolved reference) or by a key, or collects keys and marks as a set"),
         "stackshot/service/update_notes.py:_server_step_reworded": (2, "the step of a `reword` reference, resolved by its number"),
         "stackshot/service/proofs.py:step_proof_set": (2, "the steps of a step_proof reference, resolved by number or first line"),
         "stackshot/audit/audit_checks.py:check_step_handover": (1, "the number proof_gaps gave, which is the slot the message prints"),
