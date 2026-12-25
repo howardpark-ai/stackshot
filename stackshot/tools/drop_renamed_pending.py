@@ -11,10 +11,11 @@ a new name is dropped, or renamed when the new name is registered nowhere); this
                                                                        ~/.local/share/stackshot-runs/pending-run), made from exactly the entries the record
                                                                        drops and written before the record is. The board and projects.json follow within a few minutes.
     tools/drop_renamed_pending.py --undo FILE                          puts every entry the undo file lists back; one a project holds again meanwhile is left as it is.
+                                                                       Nothing is put back when another board lists one of the names since (the one-board check).
 
 Only the pending entry of exactly the names given is touched (compared case-folded), in whichever project holds it; the project's page, its `agents:` map, other pending agents and
 every other field of the record stay as they are. Running it twice is a no-op. Reads the instance named by STACKSHOT_CONFIG (the default config otherwise).
-Exit 0 · 1 for a damaged record or an undo file that does not read · 2 for wrong arguments."""
+Exit 0 · 1 for a damaged record, an undo file that does not read or an undo another board's agent refuses · 2 for wrong arguments."""
 from __future__ import annotations
 import os as _os, sys as _sys
 if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py): the checkout must be importable
@@ -92,9 +93,10 @@ def main(argv: list[str]) -> int:
         except (OSError, ValueError, KeyError, TypeError) as e:
             print(f"undo file {a.undo}: not readable ({e})", file=sys.stderr)
             return 1
+        from stackshot.projects.project_verbs import VerbError
         try:
             n = projects.restore_pending(entries)
-        except ValueError as e:
+        except (ValueError, VerbError) as e:
             print(f"project record: {e}", file=sys.stderr)
             return 1
         print(f"put back {n} of {len(entries)} pending entr{'y' if len(entries) == 1 else 'ies'} ({len(entries) - n} already held again)")
