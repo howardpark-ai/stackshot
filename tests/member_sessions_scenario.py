@@ -610,7 +610,25 @@ def register(machine, name, sender):
     return _projects._project_agent(machine, {"project": "projects/alpha", "name": name, "role": "extra", "front": False, "mandate": "does the extra fixture work", "sender": sender})
 
 
+def agent_row(name):
+    """The record entry of the agent `name`, as the file holds it (None: no project lists it)."""
+    rec = json.loads((T / "store/project-record.json").read_text())
+    return next((e["agents"][name] for e in rec["projects"].values() if name in (e.get("agents") or {})), None)
+
+
+def belongs(name, member):
+    """The agent `name`'s record entry names `member`, as when that member's machine listed it ("": it names none)."""
+    f = T / "store/project-record.json"
+    rec = json.loads(f.read_text())
+    for e in rec["projects"].values():
+        if a := (e.get("agents") or {}).get(name):
+            a.pop("member", None)
+            a.update({"member": member} if member else {})
+    f.write_text(json.dumps(rec))
+
+
 EXTRA = "home-sparrow-extra"      # a session under a name the project could list, and none of the board's
+belongs("home-sparrow-main", SAM)      # the member's own front agent, here and where another board's agent is tried below
 view = (T / "fleet/a/sessions.json").read_text()
 (T / "fleet/a/sessions.json").write_text(json.dumps({**json.loads(view), uid(905): {"name": EXTRA, "machine": "a", "url": "", "seen": SEEN}}))
 status, out = register("sambox", "home-sparrow-fresh", OWN["home-sparrow-main"])
@@ -622,6 +640,7 @@ check("member's machine: a running session's name that is not the board's is not
 status, out = register("plainbox", EXTRA, OWN["home-sparrow-main"])
 check("a token with no member lists that name as before", status == 200, (status, out))
 (T / "fleet/a/sessions.json").write_text(view)
+belongs("home-sparrow-main", "")
 
 # ---------------------------------------------------------------- the brief
 ok, text, _sent = tool(MEMBER, "brief")
@@ -842,6 +861,7 @@ class _TwoBoards:
 
 one_board = _roster_read.load_roster
 _roster_read.load_roster = lambda: _TwoBoards(one_board())
+belongs("home-sparrow-main", SAM)
 try:
     status, out = register("sambox", "home-sparrow-side", OWN["home-sparrow-main"])
     check("member's machine: another board's agent is not listed here while it runs nowhere", status == 409, (status, out))
@@ -851,6 +871,7 @@ try:
     check("a token with no member registers it as before", status == 200, (status, out))
 finally:
     _roster_read.load_roster = one_board
+    belongs("home-sparrow-main", "")
 
 # lines are removed by the machine they are for
 theirs, mine = _inbox.put(PRIVATE, FOR_THEM, "hub"), _inbox.put("sam-laptop", "a line for sam", "hub")
@@ -1171,6 +1192,96 @@ status, out = code("sambox", "terminal-prompt", action="open", session="sam-lapt
 check("member's machine: it changes the question of its own prompt", status == 200 and out.get("repeat") is True and "go on now?" in json.dumps(open_rows("terminal_prompt", "sam-laptop")), (status, out))
 status, out = code("plainbox", "terminal-prompt", action="clear", session="sam-laptop", sender="nightly-script")
 check("a token with no member closes a member's machine's prompt, as before", status == 200 and len(out.get("cleared") or []) == 1, (status, out))
+
+# ---------------------------------------------------------------- an agent's name stays with the member it belongs to
+from stackshot.projects import project_verbs as _verbs
+
+
+def drained(claim, name):
+    return post("sambox", "drain", uuid=claim, name=name)[1].get("deliveries", [])
+
+
+def takes_nothing(label, name, claim, line_to):
+    """Every way a member's machine reports the session (`claim`, `name`): none hands it what waits for `line_to`."""
+    got, waits = lines_for(line_to, lambda: drained(claim, name))
+    check(f"member's machine: a drain {label} takes nothing", not got and waits, got)
+    status, out = code("sambox", "register", uuid=claim, name=name)
+    got, waits = lines_for(line_to, lambda: drained(claim, name))
+    check(f"member's machine: registering {label} is refused and takes nothing", status == 403 and not got and waits, (status, out, got))
+    got, waits = lines_for(line_to, lambda: polled("sambox", [{"uuid": claim, "name": name}]))
+    check(f"member's machine: a poll {label} takes nothing", not got and waits, got)
+
+
+IDLE, STILL = "home-sparrow-idle", "home-sparrow-still"      # agents of the board that run nowhere, listed by no member's machine
+for name in (IDLE, STILL):
+    status, out = register("plainbox", name, OWN["home-sparrow-main"])
+    check(f"a token with no member lists {name}, and the entry names no member", status == 200 and agent_row(name) is not None and "member" not in agent_row(name), (status, out, agent_row(name)))
+for n, (label, name) in enumerate((("under an idle agent's name", IDLE), ("under that name in capitals", IDLE.upper()))):
+    takes_nothing(label, name, uid(1200 + n), IDLE)
+    ok, text, sent = direct("machine:sambox", BUILDER, sender=name)
+    check(f"member's machine: sends nothing {label}", not ok and not sent, (text, sent))
+belongs("home-sparrow-main", SAM)
+status, out = register("sambox", IDLE, OWN["home-sparrow-main"])
+check("member's machine: it does not list an agent that is not theirs, the same listing or not", status == 409 and "member" not in agent_row(IDLE), (status, out, agent_row(IDLE)))
+belongs("home-sparrow-main", "")
+
+# an idle agent the registry holds and no heartbeat: its transcript id is no more theirs than its name
+registry = (T / "sala/a/session-registry.json").read_text()
+listed = json.loads(registry)
+listed["sessions"][uid(1210)] = row(STILL, uid(1210))
+(T / "sala/a/session-registry.json").write_text(json.dumps(listed))
+sr.reset()
+takes_nothing("with an idle agent's transcript id", "sam-free", uid(1210), STILL)
+takes_nothing("with that id and no name", "", uid(1210), STILL)
+(T / "sala/a/session-registry.json").write_text(registry)
+sr.reset()
+
+# a member's own new project and its first agent, before their machine has reported that agent
+status, out = code("sambox", "project", name="home-wren", scope="work", sender=MINE)
+check("member's machine: makes a project under its own session", status == 200, (status, out))
+WREN = (out.get("project") or {}).get("id", "")
+status, out = code("sambox", "project-agent", project=WREN, name="home-wren-main", role="main", front=True, mandate="talks to Sam", sender=MINE)
+check("member's machine: lists the first agent of that project", status == 200, (status, out))
+check("member's machine: the entry names the member", (agent_row("home-wren-main") or {}).get("member") == SAM, agent_row("home-wren-main"))
+got, waits = lines_for("home-wren-main", lambda: drained(uid(1220), "home-wren-main"))
+check("member's machine: a session of its own under that agent's name takes its lines", len(got) == 1, got)
+status, out = code("sambox", "register", uuid=uid(1220), name="home-wren-lead")
+check("member's machine: a rename of that session is followed, and the entry still names the member", status == 200 and agent_row("home-wren-main") is None
+      and (agent_row("home-wren-lead") or {}).get("member") == SAM, (status, out, agent_row("home-wren-main"), agent_row("home-wren-lead")))
+ok, text, _sent = outcome(lambda: _verbs.agent_move(WREN, "home-wren-lead", "projects/alpha", by="cli"))
+check("a move to another project keeps whose the agent is", ok and (agent_row("home-wren-lead") or {}).get("member") == SAM, (text, agent_row("home-wren-lead")))
+
+# a name a member's session held before an agent took it: renaming the session moves no one else's entry
+for n, path in enumerate(("register", "poll")):
+    early, moved_to, claim = f"home-sparrow-later{n}", f"sam-moved{n}", uid(1230 + n)
+    status, out = code("sambox", "register", uuid=claim, name=early)
+    check(f"member's machine: a name no record holds is registered ({path})", status == 200, (status, out))
+    status, out = register("plainbox", early, OWN["home-sparrow-main"])
+    got, waits = lines_for(early, lambda: drained(claim, early))
+    check(f"member's machine: once an agent of that name is listed, the session takes nothing under it ({path})", status == 200 and not got and waits, (status, out, got))
+    if path == "register":
+        code("sambox", "register", uuid=claim, name=moved_to)
+    else:
+        polled("sambox", [{"uuid": claim, "name": moved_to}])
+    check(f"member's machine: its rename by {path} leaves that agent's entry as it is", agent_row(early) is not None and agent_row(moved_to) is None, (agent_row(early), agent_row(moved_to)))
+
+# a record that cannot be read says whose no name is
+record = (T / "store/project-record.json").read_text()
+(T / "store/project-record.json").write_text("{torn")
+got, waits = lines_for("sam-laptop", lambda: drained(MINE, "sam-laptop"))
+check("the record unread: a member's machine takes nothing", not got and waits, got)
+(T / "store/project-record.json").write_text(record)
+
+# on a personal board the one member is its owner, and an agent that names no member is theirs
+_cfg.CFG.instance = {"members": [{"name": "Pat Example", "emails": [OWNER]}]}
+kept, board = _cfg.CFG["members"], _cfg.CFG.get("board")
+_cfg.CFG["members"] = [m for m in kept if m["name"] == SAM]
+_cfg.CFG["board"] = {**(board or {}), "kind": "personal"}
+try:
+    got, waits = lines_for(IDLE, lambda: drained(uid(1240), IDLE))
+    check("a personal board's member, held as no admin of the instance: their idle agent's lines reach their machine", _scope.restricted("machine:sambox") and len(got) == 1, got)
+finally:
+    _cfg.CFG["members"], _cfg.CFG["board"], _cfg.CFG.instance = kept, board, None
 
 print(f"member_sessions: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
