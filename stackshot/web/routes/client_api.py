@@ -237,9 +237,11 @@ def _not_their_keys(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, 
     return 403, {"error": "keys = sessions of your own or of this board"}
 
 
-# each replaces one snapshot of the whole fleet, or settles the built items of whoever holds them
-_FLEET_WIDE = ("agent-state", "machines", "released", "sweep-released")
-_SOURCE_VERBS = ("anchor-add", "question", "item-open", "item-sync", "project")      # the writes whose fields the server reads repositories and pages from
+# the fleet's own scripts call these: each replaces a snapshot of the whole fleet, or acts on an item or a page whoever holds it, so no member's machine calls one
+_FLEET_WIDE = ("agent-state", "machines", "released", "sweep-released", "sweep-step-proof", "page-debt", "backfill-contact", "decision-canvas", "stale-wait-close",
+               "cap-words", "item-sync", "canvas-import")
+_OWN_HOST = ("job-failed", "job-ok")      # a job's own machine calls these: `host` with the unit names the item, so a held caller's is its token's (the name before the first dot)
+_SOURCE_VERBS = ("anchor-add", "question", "item-open", "project")      # the writes whose fields the server reads repositories and pages from
 _NOT_SOURCES = ("sender", "text", "options", "action", "marker", "request_id")      # fields of those that name no source, or are prose the server reads none out of
 _PROMPT_LABEL = "sala-stuck"      # the one label a held caller's terminal prompt is written under
 # the fixed labels the fleet tool's scripts write under, per write: no session's or member's name, taken from a held caller on that write alone
@@ -281,6 +283,8 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
             return 403, {"error": "uuid and name = a session of your own"}
     if what == "event" and str(body.get("machine") or machine) != machine:
         return 403, {"error": "machine = the machine of this token"}
+    if what in _OWN_HOST and str(body.get("host") or "").strip().split(".")[0].lower() != machine.split(".")[0].lower():
+        return 403, {"error": "host = the machine of this token"}
     if what == "seen" and str(body.get("uuid") or "").lower() not in _clients.sessions_on(machine):
         return 200, {"ok": False}      # as for a session the server does not know
     if what in _SOURCE_VERBS:

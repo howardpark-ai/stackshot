@@ -724,7 +724,7 @@ try:
     status, out = code("sambox", "handover", sender=SAM, **SCRIPTS["handover"])
     check("member's machine: nothing is handed to a session that is not the board's", status == 403, (status, out))
     before = stored()
-    status, out = code("sambox", "item-sync", sender="sam-laptop", **{**SCRIPTS["item-sync"], "marker": "fixture:m-then", "then": NOTES})
+    status, out = code("sambox", "item-open", sender="sam-laptop", **{**SCRIPTS["item-open"], "marker": "fixture:m-then", "mover": NOTES, "step": f"{NOTES}: run it"})
     check("member's machine: a script's item names no session outside the board", status >= 400 and stored() == before and "only this board's own sessions" in json.dumps(out), (status, out))
     status, out = code("sambox", "repoint", **{"from": "sam-laptop", "to": NOTES, "apply": True})
     check("member's machine: open items go to no session outside the board", status == 403, (status, out))
@@ -1362,6 +1362,65 @@ try:
     check("a personal board's member, held as no admin of the instance: their idle agent's lines reach their machine", _scope.restricted("machine:sambox") and len(got) == 1, got)
 finally:
     _cfg.CFG["members"], _cfg.CFG["board"], _cfg.CFG.instance = kept, board, None
+
+
+# ---------------------------------------------------------------- the fleet's scripts' writes are not a member's machine's, and its job alerts are its own host's
+def everything():
+    return {str(f): f.read_text() for f in (T / "store").glob("?/*.json")}
+
+
+def refused(label, verb, needle, **body):
+    before = everything()
+    status, out = code("sambox", verb, **body)
+    check(f"member's machine: {label} is refused and writes nothing", status == 403 and needle in str(out.get("error") if isinstance(out, dict) else out) and everything() == before, (status, str(out)[:300]))
+
+
+FLEET = "whole fleet's"
+NOW = time.time()
+_cfg.CFG.setdefault("stale_waits", {})["mode"] = "close"
+_cfg.CFG.setdefault("job_alert", {})["grace_minutes"] = 0      # a failure opens its item at once
+item(1500, mover=BUILDER, hold=True)
+item(1501, mover=BUILDER, hold=True)
+verdict = {"item": "a1500", "reason": "the fixture work is done", "quote": "the fixture line", "first_at": NOW - 13 * 3600, "second_at": NOW, "sender": "stale-waits"}
+synced = {"action": "open", "marker": "fixture:fleet-sync", "project": "alpha", "subject": "[home] the fixture condition is handled", "description": "- Goal: the fixture thing is done", "step": "Look at it", "mover": "Pat Example", "then": NOTES, "sender": "nightly-script"}
+status, out = code("plainbox", "item-sync", **synced)
+check("a token with no member opens a script's item", status == 200, (status, out))
+
+refused("sweep-step-proof", "sweep-step-proof", FLEET)
+refused("a dry sweep-step-proof", "sweep-step-proof", FLEET, dry_run=True)
+refused("backfill-contact with apply", "backfill-contact", FLEET, apply=True)
+refused("backfill-contact's dry run, which lists every item", "backfill-contact", FLEET)
+refused("page-debt", "page-debt", FLEET, run="2027-01-04-090000")
+refused("decision-canvas with apply", "decision-canvas", FLEET, apply=True)
+refused("stale-wait-close under an own sender", "stale-wait-close", FLEET, **{**verdict, "sender": "sam-laptop"})
+refused("cap-words", "cap-words", FLEET, item="a1501", basis="2027-01-20: the fixture release", sender="sam-laptop")
+refused("canvas-import", "canvas-import", FLEET, number=1500, version=1, data={})
+refused("rewriting a script's item", "item-sync", FLEET, action="refresh", marker="fixture:fleet-sync", description="- Goal: something else", sender="sam-laptop")
+refused("closing a script's item", "item-sync", FLEET, action="close", marker="fixture:fleet-sync", reason="the condition is gone", sender="sam-laptop")
+
+for box in ("plainbox", "patbox"):
+    for verb, body in (("sweep-step-proof", {"dry_run": True}), ("backfill-contact", {}), ("page-debt", {"run": "2027-01-04-090000"}), ("decision-canvas", {})):
+        status, out = code(box, verb, **body)
+        check(f"{box}: {verb} answers as before", status == 200, (status, str(out)[:300]))
+status, out = code("patbox", "stale-wait-close", **verdict)
+check("an admin's token closes a defunct wait, as before", status == 200 and out.get("closed"), (status, out))
+status, out = code("plainbox", "item-sync", action="close", marker="fixture:fleet-sync", reason="the condition is gone", sender="nightly-script")
+check("a token with no member closes its script's item, as before", status == 200, (status, out))
+
+FAILED = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 120))
+RECOVERED = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 60))
+status, out = code("plainbox", "job-failed", unit="fixture.service", host="plainbox", time=FAILED, project="alpha")
+check("a token with no member files a job alert", status == 200 and out.get("action") == "opened", (status, out))
+ELSEWHERE = "host = the machine of this token"
+refused("a job-ok for another host", "job-ok", ELSEWHERE, unit="fixture.service", host="plainbox", time=RECOVERED)
+refused("a job-failed for another host", "job-failed", ELSEWHERE, unit="fixture.service", host="plainbox", time=RECOVERED, project="alpha")
+refused("a job-failed naming no host", "job-failed", ELSEWHERE, unit="fixture.service", time=RECOVERED, project="alpha")
+status, out = code("sambox", "job-failed", unit="own.service", host="SamBox.lan", time=FAILED, project="alpha")
+check("member's machine: it files a job alert of its own host, however the host name is written", status == 200 and out.get("action") == "opened", (status, out))
+status, out = code("sambox", "job-ok", unit="own.service", host="SamBox.lan", time=RECOVERED)
+check("member's machine: and closes it", status == 200 and bool(out.get("closed")), (status, out))
+status, out = code("patbox", "job-ok", unit="fixture.service", host="plainbox", time=RECOVERED)
+check("an admin's token closes another host's job alert, as before", status == 200 and bool(out.get("closed")), (status, out))
 
 print(f"member_sessions: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
