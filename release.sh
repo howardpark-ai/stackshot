@@ -2523,9 +2523,6 @@ review_gate() {   # $1 = the PR, $2 = its head commit. 0 when it may be released
 gh_head() {   # $1 = the PR: its head commit as GitHub says it now; empty when that cannot be read
     gh pr view "$1" --repo "$REPO" --json headRefOid 2>/dev/null 4>&- 6>&- 7>&- 8>&- 9>&- | python3 -c 'import json,sys; print(json.load(sys.stdin).get("headRefOid") or "")' 2>/dev/null
 }
-gh_head() {   # $1 = the PR: its head commit as GitHub says it now; empty when that cannot be read
-    gh pr view "$1" --repo "$REPO" --json headRefOid 2>/dev/null 4>&- 6>&- 7>&- 8>&- 9>&- | python3 -c 'import json,sys; print(json.load(sys.stdin).get("headRefOid") or "")' 2>/dev/null
-}
 locale_gap_check() {   # $1 = the PR, $2 = its head commit. 0 when the host's language files (the folder [ui] locale_dir names; they are not in the repository) give every key of the catalog this PR brings, or none is set, or the head has no such check (an older
                        # tree); 1 on a gap (the keys are printed); anything the check could not read or run (the head cannot be fetched, the folder is unreadable, the tool is missing) is a WARNING only, as in deploy.sh's locale_gate. It runs on the head's own
                        # tree (git archive of its stackshot/, the checkout is not touched). A gap there is judged again on the head merged into current main (git merge-tree), so a key main has retired is not required of an older head; a conflict

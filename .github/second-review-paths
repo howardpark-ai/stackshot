@@ -13,18 +13,14 @@ stackshot/projects/brains.py
 stackshot/projects/move_pages.py
 tools/frontdoor_*.py
 
-# web access: who gets an answer, a board, a search result or an invite
-stackshot/web/app.py
-stackshot/web/middleware.py
-stackshot/web/door_guard.py
-stackshot/web/all_boards.py
-stackshot/web/search_json.py
-stackshot/web/routes/door_home.py
-stackshot/web/tools/invite.py
+# web access: who gets an answer, a board, a search result or an invite. Every .py file of stackshot/web except the ui/ folder, which only draws what a route has already let through:
+# the sign-in and access code is spread over the folder, so a new file is listed without an edit here. The three lines together say "a name that does not start with ui/".
+stackshot/web/[!u]*.py
+stackshot/web/u[!i]*.py
+stackshot/web/ui[!/]*.py
 
 # database sign-in and the member registry
 stackshot/registry/
-stackshot/web/auth/
 stackshot/core/members.py
 stackshot/core/invites.py
 stackshot/core/registry_snapshot.py
@@ -61,7 +57,7 @@ tests/personal_boards_scenario.py
 tests/members_only_scenario.py
 tests/frontdoor_*.py
 tests/_frontdoor_brains.py
-tests/all_boards*.py
+tests/all_boards*_scenario.py
 tests/search_json_scenario.py
 tests/invites*_scenario.py
 tests/release_scenario.py
