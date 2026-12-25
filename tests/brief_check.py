@@ -1553,6 +1553,22 @@ def timeline(br, errors):
     git("add", "-A"); git("commit", "-q", "-m", "timeline fixtures gone"); board_home._board_home_drop()
 
 
+# where the switch to an item's original sits: in the card's head, left of its "?", on no word of the title
+SPOT = """(root) => { const h = document.querySelector(root + ' .bhead'), b = h && h.querySelector('[data-orig]'), q = h && h.querySelector('.xp-b'); if (!b || !q) return {head: false};
+  const hr = h.getBoundingClientRect(), br = b.getBoundingClientRect(), qr = q.getBoundingClientRect(), words = document.createTreeWalker(h.querySelector('.ir-title'), NodeFilter.SHOW_TEXT); let n, over = false;
+  while ((n = words.nextNode())) { const r = document.createRange(); r.selectNodeContents(n);
+    for (const t of r.getClientRects()) if (t.left < br.right && t.right > br.left && t.top < br.bottom - 1 && t.bottom > br.top + 1) over = true; }
+  return {head: true, top: br.top - hr.top, gap: qr.left - br.right, edge: hr.right - qr.right, over: over, w: br.width, h: br.height,
+          name: b.getAttribute('aria-label'), tip: b.getAttribute('title'), pressed: b.getAttribute('aria-pressed')}; }"""
+
+
+def spot(pg, tag, root, phone_, name, tip, pressed):
+    a = pg.evaluate(SPOT, root)
+    check(f"{tag}: the switch is an icon at the head's top right beside the \"?\", on no word of the title",
+          a["head"] and 0 <= a["top"] <= 12 and 0 <= a["gap"] <= 8 and 0 <= a["edge"] <= 12 and not a["over"] and (not phone_ or min(a["w"], a["h"]) >= 44), a)
+    check(f"{tag}: its name stays, its tooltip says what a press does, its pressed state says whether it is on", a["head"] and (a["name"], a["tip"], a["pressed"]) == (name, tip, pressed), a)
+
+
 def korean(br, errors):
     """Item text in Korean (ui/item_words.py), with a fake translator that puts two Hangul syllables before every line: the panel and the item page at PC and phone width, in Korean and in English; the button
     switches the whole item to the original and back; an answer picked on its Korean card records the stored option."""
@@ -1584,14 +1600,19 @@ def korean(br, errors):
                     check(f"{tag}: the panel is as written, with no button", KO not in pg.inner_text("#brief") and buttons("#brief") == 0, title(pg, head))
                 else:
                     check(f"{tag}: the panel is in Korean, with one button", KO in title(pg, head) and buttons("#brief") == 1, title(pg, head))
+                    spot(pg, f"{tag} panel", "#brief", phone_, labels["item.show_original"], labels["item.show_original"], "false")
                     with pg.expect_navigation(): pg.click("#brief [data-orig]")
                     loaded(pg, n); shot(pg, f"item-text-{lang}-panel-original-{name}")
+                    spot(pg, f"{tag} panel, original", "#brief", phone_, labels["item.show_original"], labels["item.show_translation"], "true")
                     check(f"{tag}: the button shows the whole item as written, the panel still open", KO not in pg.inner_text("#brief .bbody") and subject in title(pg, head) and KO not in title(pg, head), pg.inner_text("#brief"))
                     with pg.expect_navigation(): pg.click("#brief [data-orig]")
                     loaded(pg, n)
                     check(f"{tag}: and the translation again", KO in title(pg, head), title(pg, head))
                 fit = pg.evaluate("() => { const b = document.querySelector('#brief .bbody'); return [b.scrollWidth, b.clientWidth] }")
                 check(f"{tag}: nothing scrolls sideways in the panel", fit[0] <= fit[1], fit)
+                if lang == "ko":
+                    pg.goto(BOARD + f"/items/a{n}/brief"); pg.wait_for_selector("#brief-page .bhead"); shot(pg, f"item-text-{lang}-brief-page-{name}")
+                    spot(pg, f"{tag} brief page", "#brief-page", phone_, labels["item.show_original"], labels["item.show_original"], "false")
                 pg.goto(BOARD + f"/items/a{n}"); pg.wait_for_selector("main.itempage h1"); shot(pg, f"item-text-{lang}-page-{name}")
                 check(f"{tag}: the item page's title", (KO in title(pg, "main.itempage h1")) == (lang == "ko"), title(pg, "main.itempage h1"))
                 if lang == "ko":
