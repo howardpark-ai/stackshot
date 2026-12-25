@@ -24,13 +24,11 @@ Imports the domain only (fleet, router, anchors, projects), each lazily: push.py
 from __future__ import annotations
 
 import hashlib
-import io
 import json
 import os
 import re
 import sys
 import time
-from contextlib import redirect_stdout
 from pathlib import Path
 from typing import Any, Callable
 
@@ -240,7 +238,7 @@ def _undelivered(name: str, project: str, why: str) -> "Result":
 def handle(name: str, text: str, sender: str = "", *, age: float = 0.0, apply: bool = True, deliver: Callable[[str, str, str], Any] | None = None,
            view: tuple[Any, dict[str, Any]] | None = None, via: str = "push", t: Any = None, log_to: Path | None = None) -> Result | None:
     """The treatment of one line for `name`. None = as before (the name may be a live session, the view says nothing, the sender is the router, or anything failed): the caller queues it.
-    `apply` False decides and writes nothing (the sweep's dry run). `deliver(name, text, sender)`: how a line reaches a live session (push.deliver); without it a return to a session sender is only logged."""
+    `apply` False decides and writes nothing (the sweep's dry run). `deliver(name, text, sender)`: how a line reaches a live session (push.deliver_quietly: the caller's standard output carries only its own one line); without it a return to a session sender is only logged."""
     try:
         if str(sender or "").startswith(_ROUTER_SENDER):
             return None
@@ -276,8 +274,7 @@ def handle(name: str, text: str, sender: str = "", *, age: float = 0.0, apply: b
             back = _sender_session(who, v)
             if back and back != name and apply and deliver is not None:
                 try:
-                    with redirect_stdout(io.StringIO()):
-                        deliver(back, _told(name, why, text), "stackshot")
+                    deliver(back, _told(name, why, text), "stackshot")
                     res = Result("returned", why, line=f"queued (retired: {name}, {why}; no project takes its messages, so it was returned to {back}) → {name}")
                 except Exception:  # noqa: BLE001
                     res = Result("logged", why, line=f"queued (retired: {name}, {why}; no project takes its messages, and it could not be returned to {back}: logged) → {name}")
@@ -412,7 +409,7 @@ def main(argv: list[str]) -> int:
     if apply:
         os.environ["ANCHOR_PUSH_SOURCE"] = "msg"          # a return to a session goes through the message queue's own delivery
         from stackshot.fleet import push as _push
-        deliver = _push.deliver
+        deliver = _push.deliver_quietly
     print(report(sweep(q, apply=apply, deliver=deliver), apply))
     return 0
 

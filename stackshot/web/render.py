@@ -5,7 +5,7 @@ import os as _os, sys as _sys
 if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py): the checkout must be importable
     _here = _os.path.dirname(_os.path.abspath(__file__))
     _sys.path[:] = [_os.path.dirname(_os.path.dirname(_here))] + [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
-import contextlib
+import builtins
 import functools
 import io
 import json, os, sys, glob, datetime, re, subprocess, hashlib, html as H
@@ -1664,82 +1664,82 @@ class Board:
         rc_line = (f"Pane recycle pending for {', '.join(f'[{rid_full(r)}](#{anchor(r)})' for r in _rc)} ({_cfg.fleet_tool() or 'the fleet tool'} runs it)") if _rc else ""
         pv_line = (f"Provision needed for {', '.join(h + ('' if on else ' (offline)') for h, on in self.provision)}") if self.provision else ""   
         _b = io.StringIO()
-        with contextlib.redirect_stdout(_b):
-            print(f"# {TITLE}"); print()
-            _v = self.versions
-            _cc = next((x for x in _v if isinstance(x.get("machines"), dict)), {})   # the per-machine package (the CLI): its version lives on each machine
-            _cols = [PUB] + sorted(x for x in FLEET if x != PUB)
-            def _mver(L):
-                v = (_cc.get("machines") or {}).get(L)
-                if not v: return L
-                ms = str((_cc.get("machine_state") or {}).get(L, "")); off = ms.startswith("offline")
-                return f"{L} {v}" + (" ↑" if cli_behind(v, _cc.get("latest")) else "") + (" (offline)" if off else "")
-            _T = self.phase_counts()
-            print(f"_{_T['open']} open · {_T['your_move']} your move · {_T['agents']} on agents · {_T['waiting']} waiting · machines: {' · '.join(_mver(L) for L in _cols + ['c'])} · rendered by stackshot_"); print()
-            _pk = {x.get("name"): x for x in _v}
-            def _cell(name, L):
-                v = _pk.get(name) or {}
-                if isinstance(v.get("machines"), dict):
-                    inst = (v.get("machines") or {}).get(L)
-                    if not inst: return "—"
-                    off = str((v.get("machine_state") or {}).get(L, "")).startswith("offline")
-                    return inst + (" (offline)" if off else f" → **{v.get('latest')}**" if cli_behind(inst, v.get("latest")) else "")
-                if L != PUB or not v: return "—"
-                return v.get("installed", "") + (f" → **{v.get('latest')} update available**" if v.get("state") == "update" else " (latest)" if v.get("state") == "latest" else "")
-            if self.undelivered:    # notices nobody got
-                print("## Undelivered notices"); print()
-                print(f"- Undelivered notices: {', '.join(f'[{rid_full(r)}](#{anchor(r)})' for r in self.undelivered)}")
-                print()
-            if self.basis_waits and self.basis_due():     # once a week: the waits the 7-day cap lets stand on a real-world date, for a person to read the dates
-                print("## Waits on a real-world date (weekly)"); print()
-                print("These waits run past the cap on a date outside the board, which the session that parked each one gave. Check that the date still holds.")
-                print()
-                for r in self.basis_waits:
-                    wb = r["metadata"].get("wait_basis") or {}
-                    print(f"- [{rid_full(r)}](#{anchor(r)}) · {self.titled(r)} — wake {self.when(wake_of(r))} · {_wt.basis_of(r['metadata'])} · set by {wb.get('by') or 'unknown'}")
-                print()
-            print("## Machines"); print(); print("| package | " + " | ".join(_cols) + " |"); print("|---|" + "---|" * len(_cols))
-            for name in PKG_ORDER: print(f"| {name} | " + " | ".join(_cell(name, L) for L in _cols) + " |")
+        print = functools.partial(builtins.print, file=_b)    # never swap sys.stdout: pages are drawn in several threads
+        print(f"# {TITLE}"); print()
+        _v = self.versions
+        _cc = next((x for x in _v if isinstance(x.get("machines"), dict)), {})   # the per-machine package (the CLI): its version lives on each machine
+        _cols = [PUB] + sorted(x for x in FLEET if x != PUB)
+        def _mver(L):
+            v = (_cc.get("machines") or {}).get(L)
+            if not v: return L
+            ms = str((_cc.get("machine_state") or {}).get(L, "")); off = ms.startswith("offline")
+            return f"{L} {v}" + (" ↑" if cli_behind(v, _cc.get("latest")) else "") + (" (offline)" if off else "")
+        _T = self.phase_counts()
+        print(f"_{_T['open']} open · {_T['your_move']} your move · {_T['agents']} on agents · {_T['waiting']} waiting · machines: {' · '.join(_mver(L) for L in _cols + ['c'])} · rendered by stackshot_"); print()
+        _pk = {x.get("name"): x for x in _v}
+        def _cell(name, L):
+            v = _pk.get(name) or {}
+            if isinstance(v.get("machines"), dict):
+                inst = (v.get("machines") or {}).get(L)
+                if not inst: return "—"
+                off = str((v.get("machine_state") or {}).get(L, "")).startswith("offline")
+                return inst + (" (offline)" if off else f" → **{v.get('latest')}**" if cli_behind(inst, v.get("latest")) else "")
+            if L != PUB or not v: return "—"
+            return v.get("installed", "") + (f" → **{v.get('latest')} update available**" if v.get("state") == "update" else " (latest)" if v.get("state") == "latest" else "")
+        if self.undelivered:    # notices nobody got
+            print("## Undelivered notices"); print()
+            print(f"- Undelivered notices: {', '.join(f'[{rid_full(r)}](#{anchor(r)})' for r in self.undelivered)}")
             print()
-            if rc_line: print(rc_line); print()
-            _rcv = self.hub_status.get("receivers") or {}
-            if _rcv:
-                print("## Anchor hub"); print(); print("| receiver | state |"); print("|---|---|")   # no check stamp here: it moves every minute and made every timer publish a commit
-                for k, v in _rcv.items(): print(f"| {k} | {'healthy' if v.get('ok') else 'DOWN: ' + str(v.get('error') or '')} |")
-                print()
-            _newh = new_holds(self.held, now)    # the morning briefing's data: the holds set in the last 24 hours and why; left out when none
-            if _newh:
-                print("## Newly parked (last 24 hours)"); print()
-                for r in _newh: print(f"- [{rid_full(r)}](#{anchor(r)}) · {self.mover_word()} `{self.lab(r)}` · {self.new_hold_words(r)}")
-                print()
-            print("Shared by every Claude session on every machine. Items are human-level: deliverables, decisions, blockers, handoffs. Ask any session to add, complete or reprioritise; every write publishes at once.")
-            print(); print("## Task board"); print()
-            for sc in SCOPES + sorted({proj_scope(k) for k in by_proj} - set(SCOPES)):      # a scope the order does not list still has its table: the head counts every open item
-                ks = [k for k in sorted(by_proj, key=lambda k: (k == "", proj_title(k).lower())) if proj_scope(k) == sc]
-                if not ks: continue
-                print(f"### {sc}"); print()
-                print("| project | agents | watch | open | your move | on agents | waiting |"); print("|---|---|---|---|---|---|---|")
-                for k in ks:
-                    rs = by_proj[k]; u = proj_mirror(k); t = proj_title(k)
-                    pl = f"[{t}]({u})" if u else (t if k else "_no project_")
-                    ref = lambda l, u: f"`{l}` · [open](<{u}>)" if u else f"`{l}`"
-                    _w = self.watch(k); ach = WATCH[_w[0]][0] if _w else ""      # the watch column as a word: ok · waiting · broken · —
-                    for i, (l, lu, short, is_agent, lrs, flag, _tip) in enumerate(lines(k, rs)):      # the keeper's line carries the project, its anchors and the total
-                        sess = ("" if short or not is_agent else "+ ") + ref(short or l, lu) + (f" ({flag})" if flag else "")
-                        head = f"| {pl} | {sess} | {ach or '—'} | {len(rs)} |" if i == 0 else f"|  | {sess} |  |  |"
-                        cell = lambda w: m_ids([r for r in lrs if lk.get(r["gid"]) == w and not is_parked(r)], held=[r for r in lrs if lk.get(r["gid"]) == w and is_parked(r)])
-                        print(f"{head} {cell(_home.YOUR_MOVE)} | {cell(_home.AGENTS)} | {cell(_home.WAITING)} |")
-                print()
-            m_section("Your move", [r for r, _m in lists[_home.YOUR_MOVE]], "_nothing waits on you_", lead=pv_line)
-            m_section("Waiting", [r for r, _m in lists[_home.WAITING]], "_nothing is waiting_")
-            m_section("On agents", [r for r, _m in lists[_home.AGENTS]], "_no agent has an open item_")
-            print(); print("## Completed (last 14 days)"); print()
-            if done:
-                for r in done:
-                    oc, why, by = outcome_of(r)   # how it ended
-                    print(f"- <a id=\"{anchor(r)}\"></a>**{rid_full(r)}** {self.titled(r)}" + (f" · **{outcome_word(oc)}**" + (f" by {shown_full(by)}" if by else "") + (f": {why}" if why else "") if oc else "")
-                          + (f" · {m_sref(r)}" if lab(r) else "") + f" · {_datewords.numeric_day(r['_updated'], self.now)} {r['_updated']:%H:%M} {_cfg.tz_abbr(r['_updated'])}")
-            else: print("_none_")
+        if self.basis_waits and self.basis_due():     # once a week: the waits the 7-day cap lets stand on a real-world date, for a person to read the dates
+            print("## Waits on a real-world date (weekly)"); print()
+            print("These waits run past the cap on a date outside the board, which the session that parked each one gave. Check that the date still holds.")
+            print()
+            for r in self.basis_waits:
+                wb = r["metadata"].get("wait_basis") or {}
+                print(f"- [{rid_full(r)}](#{anchor(r)}) · {self.titled(r)} — wake {self.when(wake_of(r))} · {_wt.basis_of(r['metadata'])} · set by {wb.get('by') or 'unknown'}")
+            print()
+        print("## Machines"); print(); print("| package | " + " | ".join(_cols) + " |"); print("|---|" + "---|" * len(_cols))
+        for name in PKG_ORDER: print(f"| {name} | " + " | ".join(_cell(name, L) for L in _cols) + " |")
+        print()
+        if rc_line: print(rc_line); print()
+        _rcv = self.hub_status.get("receivers") or {}
+        if _rcv:
+            print("## Anchor hub"); print(); print("| receiver | state |"); print("|---|---|")   # no check stamp here: it moves every minute and made every timer publish a commit
+            for k, v in _rcv.items(): print(f"| {k} | {'healthy' if v.get('ok') else 'DOWN: ' + str(v.get('error') or '')} |")
+            print()
+        _newh = new_holds(self.held, now)    # the morning briefing's data: the holds set in the last 24 hours and why; left out when none
+        if _newh:
+            print("## Newly parked (last 24 hours)"); print()
+            for r in _newh: print(f"- [{rid_full(r)}](#{anchor(r)}) · {self.mover_word()} `{self.lab(r)}` · {self.new_hold_words(r)}")
+            print()
+        print("Shared by every Claude session on every machine. Items are human-level: deliverables, decisions, blockers, handoffs. Ask any session to add, complete or reprioritise; every write publishes at once.")
+        print(); print("## Task board"); print()
+        for sc in SCOPES + sorted({proj_scope(k) for k in by_proj} - set(SCOPES)):      # a scope the order does not list still has its table: the head counts every open item
+            ks = [k for k in sorted(by_proj, key=lambda k: (k == "", proj_title(k).lower())) if proj_scope(k) == sc]
+            if not ks: continue
+            print(f"### {sc}"); print()
+            print("| project | agents | watch | open | your move | on agents | waiting |"); print("|---|---|---|---|---|---|---|")
+            for k in ks:
+                rs = by_proj[k]; u = proj_mirror(k); t = proj_title(k)
+                pl = f"[{t}]({u})" if u else (t if k else "_no project_")
+                ref = lambda l, u: f"`{l}` · [open](<{u}>)" if u else f"`{l}`"
+                _w = self.watch(k); ach = WATCH[_w[0]][0] if _w else ""      # the watch column as a word: ok · waiting · broken · —
+                for i, (l, lu, short, is_agent, lrs, flag, _tip) in enumerate(lines(k, rs)):      # the keeper's line carries the project, its anchors and the total
+                    sess = ("" if short or not is_agent else "+ ") + ref(short or l, lu) + (f" ({flag})" if flag else "")
+                    head = f"| {pl} | {sess} | {ach or '—'} | {len(rs)} |" if i == 0 else f"|  | {sess} |  |  |"
+                    cell = lambda w: m_ids([r for r in lrs if lk.get(r["gid"]) == w and not is_parked(r)], held=[r for r in lrs if lk.get(r["gid"]) == w and is_parked(r)])
+                    print(f"{head} {cell(_home.YOUR_MOVE)} | {cell(_home.AGENTS)} | {cell(_home.WAITING)} |")
+            print()
+        m_section("Your move", [r for r, _m in lists[_home.YOUR_MOVE]], "_nothing waits on you_", lead=pv_line)
+        m_section("Waiting", [r for r, _m in lists[_home.WAITING]], "_nothing is waiting_")
+        m_section("On agents", [r for r, _m in lists[_home.AGENTS]], "_no agent has an open item_")
+        print(); print("## Completed (last 14 days)"); print()
+        if done:
+            for r in done:
+                oc, why, by = outcome_of(r)   # how it ended
+                print(f"- <a id=\"{anchor(r)}\"></a>**{rid_full(r)}** {self.titled(r)}" + (f" · **{outcome_word(oc)}**" + (f" by {shown_full(by)}" if by else "") + (f": {why}" if why else "") if oc else "")
+                      + (f" · {m_sref(r)}" if lab(r) else "") + f" · {_datewords.numeric_day(r['_updated'], self.now)} {r['_updated']:%H:%M} {_cfg.tz_abbr(r['_updated'])}")
+        else: print("_none_")
         return _b.getvalue()
 
 
