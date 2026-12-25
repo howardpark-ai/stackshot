@@ -141,6 +141,7 @@ check("…another thread's print during the delivery reaches standard output, an
 # ---- 4. no module under stackshot/ swaps sys.stdout
 RUNS_ALONE = {
     "stackshot/tools/standby_copy.py": "a one-shot command line tool that writes a tar stream on standard output, so it sends stray prints to stderr; no server imports its main()",
+    "stackshot/core/personal_job.py": "no_addresses() takes addresses out of all that the one-shot `stackshot personal-boards` command writes to its journal; only cli.py imports the module, and no server calls it",
 }
 
 
