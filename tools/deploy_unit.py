@@ -2,7 +2,7 @@
 """tools/deploy_unit.py: the fixed deploy step, run by units/stackshot-deploy.service from the server's own checkout (docs/deploy-unit.md).
 
     python3 tools/deploy_unit.py                                  the unit: no arguments. Reads the deploy request from GitHub, deploys it, writes the records.
-    python3 tools/deploy_unit.py write <target> <rollback|-> <0|1>  release.sh: write the request ref. Prints the request id.
+    python3 tools/deploy_unit.py write <target> <rollback|->  release.sh: write the request ref. Prints the request id.
     python3 tools/deploy_unit.py result <id>                      release.sh: what the unit did with that request. Prints its output, exits with its status.
 
 The request is a commit (empty tree, no parent) at the ref REF on origin. Its message is exactly
@@ -11,14 +11,14 @@ The request is a commit (empty tree, no parent) at the ref REF on origin. Its me
 
     target <full commit id>        the commit to deploy
     rollback <full commit id | ->  where to go back to when that deploy fails; equal to target, the checkout elsewhere: go back to it now
-    passed <0 | 1>                 1: main's run passed on target, so a healthy deploy of it is recorded as the last good commit
     nonce <32 hex>
 
-Whoever can push the ref can write a request, so the unit trusts it for nothing but a choice among commits that are already on origin/main: anything else is refused and recorded.
-Standard library only."""
+Whoever can push the ref can write a request, so the unit trusts it for nothing but a choice: the target and the rollback must be on origin/main's own line (its first parents, not a commit inside a merged branch), and the unit
+asks GitHub itself whether main's run passed on the target. Anything else, an answer it cannot get included, is refused and recorded. Standard library only."""
 from __future__ import annotations
 
 import fcntl
+import http.client
 import json
 import os
 import re
@@ -27,17 +27,24 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 ME = "tools/deploy_unit.py"      # a commit without it would leave the unit nothing to run, so it is never deployed or rolled back to
 REF = "refs/stackshot/deploy-request"
 NEVER_ROLLBACK = ("648e390298321c8edc2b5a1bf762be32ed80288c",)   # release.sh's NEVER_ROLLBACK: commits known to hang a board
+API = "https://api.github.com"   # read with no token: the repository is public
+API_STANDIN = "STACKSHOT_DEPLOY_API"   # the suite's stand-in; only a loopback address is taken
+WORKFLOW = "tests.yml"
+MAIN_STEP = "run every suite, measured"   # the step of main's run that holds the tests (release.sh reads the same one)
+CHECKER = "tools/board_health.py"
 LOCK_WAIT = 900
 MESSAGE_MAX = 400
 KEEP_RESULTS = 20
 ID = r"(?:[0-9a-f]{40}|[0-9a-f]{64})"
-MESSAGE = re.compile(rf"stackshot deploy request 1\n\ntarget ({ID})\nrollback ({ID}|-)\npassed ([01])\nnonce [0-9a-f]{{32}}\n")
+MESSAGE = re.compile(rf"stackshot deploy request 1\n\ntarget ({ID})\nrollback ({ID}|-)\nnonce [0-9a-f]{{32}}\n")
 BOARD = re.compile(r"^(ok|FAIL) (stackshot-board-[A-Za-z0-9_.@-]+\.service)(?::.*)?$", re.M)
 
 
@@ -62,10 +69,10 @@ def head() -> str:
 
 # ---------------------------------------------------------------- the release's side
 
-def write(target: str, rollback: str, passed: str) -> str:
-    message = f"stackshot deploy request 1\n\ntarget {target}\nrollback {rollback}\npassed {passed}\nnonce {secrets.token_hex(16)}\n"
+def write(target: str, rollback: str) -> str:
+    message = f"stackshot deploy request 1\n\ntarget {target}\nrollback {rollback}\nnonce {secrets.token_hex(16)}\n"
     if not MESSAGE.fullmatch(message):
-        raise OSError("not a full commit id, rollback or passed flag")
+        raise OSError("not a full commit id or rollback")
     tree = git("mktree", stdin="").stdout.strip()
     commit = git("commit-tree", tree, "-F", "-", stdin=message).stdout.strip()
     git("push", "--quiet", "origin", f"+{commit}:{REF}")
@@ -104,17 +111,18 @@ def fetch_request() -> str:
     return listed[0]
 
 
-def on_main(sha: str, name: str) -> None:
+def on_main(sha: str, name: str, line: set[str]) -> None:
+    """`line` is origin/main's first parents: a commit inside a merged branch is an ancestor of main that no run of main ever tested."""
     if git("cat-file", "-t", sha, check=False).stdout.strip() != "commit":
         raise Refused(f"the {name} {sha[:12]} is not a commit on origin/main")
-    if not is_ancestor(sha, "refs/remotes/origin/main"):
-        raise Refused(f"the {name} {sha[:12]} is not on origin/main")
+    if sha not in line:
+        raise Refused(f"the {name} {sha[:12]} is not on origin/main's own line")
     if git("cat-file", "-e", f"{sha}:{ME}", check=False).returncode:
         raise Refused(f"the {name} {sha[:12]} has no {ME}: the unit would have nothing to run after it")
 
 
-def read_request(rid: str) -> tuple[str, str, bool]:
-    """(target, rollback or "-", passed) of the request at `rid`, checked; Refused otherwise."""
+def read_request(rid: str) -> tuple[str, str]:
+    """(target, rollback or "-") of the request at `rid`, checked; Refused otherwise."""
     if git("cat-file", "-t", rid, check=False).stdout.strip() != "commit":
         raise Refused("the request is not a commit")
     raw = git("cat-file", "commit", rid).stdout
@@ -122,21 +130,65 @@ def read_request(rid: str) -> tuple[str, str, bool]:
     found = MESSAGE.fullmatch(message) if len(message) <= MESSAGE_MAX else None
     if not found or any(line.startswith("parent ") for line in fields.splitlines()):
         raise Refused("the request is malformed")
-    target, rollback, passed = found.groups()
-    on_main(target, "target")
+    target, rollback = found.groups()
+    line = set(git("rev-list", "--first-parent", "refs/remotes/origin/main").stdout.split())
+    on_main(target, "target", line)
     if rollback != "-":
-        on_main(rollback, "rollback")
+        on_main(rollback, "rollback", line)
         if not is_ancestor(rollback, target):
             raise Refused(f"the rollback {rollback[:12]} is not an older commit than the target")
-    return target, rollback, passed == "1"
+    return target, rollback
 
 
-def boards(wait: int, *units: str) -> tuple[str, set[str], set[str]]:
+def github(path: str) -> dict:
+    base = os.environ.get(API_STANDIN, "")
+    base = base if base.startswith("http://127.0.0.1:") else API
+    request = urllib.request.Request(base + path, headers={"Accept": "application/vnd.github+json", "User-Agent": "stackshot-deploy-unit"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as answer:
+            return json.load(answer)
+    except urllib.error.HTTPError as e:
+        if e.code in (403, 429) and e.headers.get("x-ratelimit-remaining") == "0":
+            left = max(0, int(e.headers.get("x-ratelimit-reset") or 0) - int(time.time()))
+            raise Refused(f"main's run cannot be read: this address has used up GitHub's hourly reads without a token (resets in {left // 60 + 1} min)")
+        raise Refused(f"main's run cannot be read: GitHub answered {e.code}")
+    except (OSError, ValueError, http.client.HTTPException) as e:
+        raise Refused(f"main's run cannot be read: {type(e).__name__}: {e}")
+
+
+def main_passed(sha: str) -> None:
+    """Refused unless GitHub shows a push run of main on `sha` itself whose tests step passed. Two reads for each run looked at."""
+    url = git("remote", "get-url", "origin").stdout.strip()
+    repo = re.search(r"([^/:]+)/([^/]+?)(?:\.git)?/?$", url)
+    if not repo:
+        raise Refused("main's run cannot be read: the origin URL names no repository")
+    repo = "/".join(repo.groups())
+    try:
+        for run in github(f"/repos/{repo}/actions/workflows/{WORKFLOW}/runs?branch=main&event=push&head_sha={sha}&per_page=5")["workflow_runs"]:
+            if run["head_sha"] != sha or run["status"] != "completed":
+                continue
+            jobs = github(f"/repos/{repo}/actions/runs/{int(run['id'])}/jobs?per_page=100")["jobs"]
+            found = {step.get("conclusion") for job in jobs for step in job.get("steps") or [] if step.get("name") == MAIN_STEP}
+            # GitHub fills in step results some time after a run reports success (release.sh's "steps" gap): the run's own success then stands
+            if found == {"success"} or (run["conclusion"] == "success" and found <= {None, ""}):
+                return
+    except (KeyError, TypeError, AttributeError):
+        raise Refused("main's run cannot be read: GitHub's answer is not a list of runs and jobs")
+    raise Refused(f"main's run has not passed on {sha[:12]}")
+
+
+def checker() -> str:
+    """the board check's source as the checkout holds it now, "" when it has none."""
+    p = HERE / CHECKER
+    return p.read_text() if p.is_file() else ""
+
+
+def boards(source: str, wait: int, *units: str) -> tuple[str, set[str], set[str]]:
     """(why the check could not run or "", the boards listed, the boards that do not answer)."""
-    if not (HERE / "tools/board_health.py").is_file():
+    if not source:
         return "", set(), set()
     try:
-        r = subprocess.run([sys.executable, "-I", "tools/board_health.py", "--retry-seconds", str(wait), *units], cwd=HERE, capture_output=True, text=True, timeout=wait + 60)
+        r = subprocess.run([sys.executable, "-I", "-", "--retry-seconds", str(wait), *units], cwd=HERE, input=source, capture_output=True, text=True, timeout=wait + 60)
     except subprocess.TimeoutExpired:
         return "the board check did not end", set(), set()
     seen = {u for _, u in BOARD.findall(r.stdout)}
@@ -179,17 +231,20 @@ def record_good(state: Path, sha: str) -> str:
     return ""
 
 
-def deploy(target: str, rollback: str, passed: bool, state: Path) -> tuple[int, str]:
+def deploy(target: str, rollback: str, state: Path) -> tuple[int, str]:
     before = head()
     back_now = rollback == target and before != target      # deploy.sh refuses one that is not older than the checkout: never a forward deploy
     if back_now and target in NEVER_ROLLBACK:
         raise Refused(f"{target[:12]} is known to hang a board, never a rollback target")
-    unknown, seen, down = boards(15)
+    main_passed(target)
+    asks = checker()      # read before anything moves
+    unknown, seen, down = boards(asks, 15)
     rc, said = deploy_sh(target, state, rollback=back_now, down="unknown" if unknown else " ".join(sorted(down)))
     unvouched = unknown
     if rc == 0:
         restarted = re.findall(r"^  restarted (stackshot-board-\S+\.service)$", said, re.M)
-        why, _, bad = boards(90, *sorted(seen | set(restarted)))
+        # after a forward deploy, the new commit's check; after going back, still the one read above, never the older commit's
+        why, _, bad = boards(asks if back_now else checker(), 90, *sorted(seen | set(restarted)))
         fresh = set() if unknown else bad - down
         unvouched = unknown or why or (f"not answering: {' '.join(sorted(bad))}" if bad else "")
         if fresh:
@@ -203,7 +258,7 @@ def deploy(target: str, rollback: str, passed: bool, state: Path) -> tuple[int, 
         return rc, said
     if unvouched:
         return 0, f"{said}\nboards not vouched: {unvouched}"      # release.sh reads this line: no last-good record, no green report
-    if passed and not back_now:
+    if not back_now:
         not_written = record_good(state, target)
         if not_written:
             said = f"{said}\nWARNING: {not_written}"
@@ -242,9 +297,9 @@ def run() -> int:
             return 0
         entry = {"from": head()}
         try:
-            target, rollback, passed = read_request(rid)
-            entry.update(target=target, rollback=rollback, passed=passed)
-            rc, said = deploy(target, rollback, passed, state)
+            target, rollback = read_request(rid)
+            entry.update(target=target, rollback=rollback)
+            rc, said = deploy(target, rollback, state)
         except Refused as e:
             rc, said = 1, f"deploy refused: {e}"
         print(said, flush=True)     # the unit's journal holds what the result file does
@@ -271,7 +326,7 @@ def main(argv: list[str]) -> int:
     try:
         if not argv:
             return run()
-        if argv[0] == "write" and len(argv) == 4:
+        if argv[0] == "write" and len(argv) == 3:
             print(write(*argv[1:]))
             return 0
         if argv[0] == "result" and len(argv) == 2:
@@ -279,7 +334,7 @@ def main(argv: list[str]) -> int:
     except (OSError, subprocess.CalledProcessError) as e:
         print(f"deploy unit: {e}", file=sys.stderr)
         return 1
-    print("usage: deploy_unit.py [write <target> <rollback|-> <0|1> | result <id>]", file=sys.stderr)
+    print("usage: deploy_unit.py [write <target> <rollback|-> | result <id>]", file=sys.stderr)
     return 2
 
 

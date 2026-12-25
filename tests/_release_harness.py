@@ -431,6 +431,7 @@ case "$*" in
   "-c core.hooksPath=/dev/null worktree add "*) eval "mkdir -p \"\${$(( $# - 1 ))}\"" ;;   # the index build's checkout (release.sh warm_run): a folder, so the command can run in it
   "reset --keep "*) [ -z "${RT_RESET_FAIL:-}" ] || { echo "fatal: could not reset, aborting." >&2; exit 128; }; [ -z "${RT_MOVE_FAIL:-}" ] || { echo "fatal: Not possible to fast-forward, aborting." >&2; exit 128; } ;;   # RT_RESET_FAIL: only the rollback's move fails
   "merge --ff-only "*) [ -z "${RT_MOVE_FAIL:-}" ] || { echo "fatal: Not possible to fast-forward, aborting." >&2; exit 128; } ;;
+  "cat-file -e "*":tools/deploy_unit.py") for c in ${RT_UNIT_LACKS:-}; do case "$3" in "$c":*) exit 1 ;; esac; done ;;   # RT_UNIT_LACKS: commits older than the deploy unit's script
   "cat-file -e "*) if [ -n "${RT_REMOTE:-}" ] && [ -n "${RT_REMOTE_LACKS:-}" ]; then case "$*" in *"$RT_REMOTE_LACKS"*) [ -f "$RT_DIR/remote-fetched" ] || exit 1 ;; esac; fi   # RT_REMOTE_LACKS: a commit the other box's checkout has only after a fetch there
     [ -z "${RT_NOHEAD:-}" ] || case "$*" in *"$RT_NOHEAD"*) exit 1 ;; esac ;;
   "merge-base --is-ancestor "*)   # A is an ancestor of B in a linear history, oldest first: RT_HISTORY (comma-separated); B = HEAD is the live checkout, RT_LIVE (unset: A is in it)

@@ -1,6 +1,7 @@
 """Scenario test for the deploy unit (tools/deploy_unit.py, units/stackshot-deploy.service.in, docs/deploy-unit.md): real git, a local bare repository standing for GitHub, a server checkout and a release checkout of it,
-and stand-ins for deploy.sh, tools/board_health.py and stackshot/core/config.py. No systemd, no network, no live server. The scratch folder is removed when the suite ends."""
+a loopback server standing for GitHub's REST API, and stand-ins for deploy.sh, tools/board_health.py and stackshot/core/config.py. No systemd, no network beyond loopback, no live server. The scratch folder is removed when the suite ends."""
 import fcntl
+import http.server
 import json
 import os
 import pathlib
@@ -8,7 +9,11 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
+import threading
+import time
+import urllib.parse
+
+import _scratch
 
 STACK = pathlib.Path(__file__).resolve().parent.parent
 UNIT = STACK / "tools/deploy_unit.py"
@@ -53,6 +58,38 @@ def git(cwd, *args, **kw):
     return r.stdout.strip()
 
 
+class Api(http.server.BaseHTTPRequestHandler):
+    """main's push runs as GitHub lists them. Every commit's run passed unless `runs` says otherwise: sha -> None (no run), or (status, run conclusion, tests step's conclusion). `answer` = (code, headers, body) replaces every reply."""
+    runs, ids, asked, answer = {}, {}, [], None
+
+    def do_GET(self):
+        url = urllib.parse.urlsplit(self.path)
+        Api.asked.append(url.path + ("?" + url.query if url.query else ""))
+        if Api.answer:
+            return self.reply(*Api.answer)
+        if url.path.endswith("/actions/workflows/tests.yml/runs"):
+            q = urllib.parse.parse_qs(url.query)
+            sha = q["head_sha"][0]
+            run = Api.runs.get(sha, ("completed", "success", "success"))
+            found = [] if run is None or q["branch"] != ["main"] or q["event"] != ["push"] else [{"id": len(Api.ids) + 1, "head_sha": sha, "status": run[0], "conclusion": run[1]}]
+            for r in found:
+                Api.ids[r["id"]] = run
+            return self.reply(200, {}, json.dumps({"workflow_runs": found}))
+        run = Api.ids[int(url.path.split("/actions/runs/")[1].split("/")[0])]
+        self.reply(200, {}, json.dumps({"jobs": [{"steps": [{"name": "run every suite, measured", "conclusion": run[2]}]}]}))
+
+    def reply(self, code, headers, body):
+        self.send_response(code)
+        for k, v in headers.items():
+            self.send_header(k, v)
+        self.send_header("Content-Length", str(len(body.encode())))
+        self.end_headers()
+        self.wfile.write(body.encode())
+
+    def log_message(self, *args):
+        pass
+
+
 class World:
     """origin (bare), release (where requests are written and commits made) and server (where the unit runs), with main at `good`."""
 
@@ -80,8 +117,8 @@ class World:
             git(self.release, "push", "--quiet", "origin", "HEAD:main")
         return git(self.release, "rev-parse", "HEAD")
 
-    def write(self, target, rollback="-", passed="1"):
-        r = sh(self.release, sys.executable, "tools/deploy_unit.py", "write", target, rollback, passed)
+    def write(self, target, rollback="-"):
+        r = sh(self.release, sys.executable, "tools/deploy_unit.py", "write", target, rollback)
         assert r.returncode == 0, r.stderr
         return r.stdout.strip()
 
@@ -116,6 +153,64 @@ class World:
         return p.read_text().splitlines() if p.exists() else []
 
 
+def judged(world):
+    """main's history and main's runs, as the unit judges them."""
+    w = world("branch")
+    base = w.head()
+    git(w.release, "checkout", "--quiet", "-b", "feature")
+    bad = w.commit("bad", push=False)
+    git(w.release, "revert", "--no-edit", "HEAD")
+    git(w.release, "checkout", "--quiet", "main")
+    git(w.release, "merge", "--quiet", "--no-ff", "-m", "merge feature", "feature")
+    git(w.release, "push", "--quiet", "origin", "HEAD:main")
+    merged = git(w.release, "rev-parse", "HEAD")
+    check("…(the reverted commit is an ancestor of main)", sh(w.release, "git", "merge-base", "--is-ancestor", bad, "origin/main").returncode == 0)
+    for name, args in (("a target", (bad, base)), ("a rollback", (merged, bad)), ("going back at once", (bad, bad))):
+        rid = w.write(*args)
+        r = w.run()
+        check(f"refused: {name} inside a merged branch, never tested by a run of main", r.returncode == 1 and "is not on origin/main's own line" in r.stdout and w.head() == base and w.deploys() == [] and w.records()[-1]["request"] == rid, (r.stdout, w.deploys()))
+    w.write(merged, base)
+    r = w.run()
+    check("…the merge commit itself deploys", r.returncode == 0 and w.head() == merged, (r.stdout, r.stderr))
+
+    w = world("runs")
+    base = w.head()
+    new = w.commit("new")
+    ours = f"/actions/workflows/tests.yml/runs?branch=main&event=push&head_sha={new}&per_page=5"
+    for name, run, words in (("its run failed", ("completed", "failure", "failure"), "has not passed"), ("its run is still going", ("in_progress", None, None), "has not passed"), ("it has no run", None, "has not passed"),
+                             ("the run succeeded with the tests step skipped", ("completed", "success", "skipped"), "has not passed"), ("the run failed and shows no tests step", ("completed", "failure", None), "has not passed")):
+        Api.runs[new] = run
+        for how, args in (("", (new, base)), (", going to it at once", (new, new))):
+            w.write(*args)
+            r = w.run()
+            check(f"refused: {name}{how}", r.returncode == 1 and words in r.stdout and w.head() == base and w.deploys() == [] and w.state("last-good") == "", (r.stdout, w.deploys()))
+    spent = (403, {"x-ratelimit-remaining": "0", "x-ratelimit-reset": str(int(time.time()) + 600)}, "{}")
+    for name, answer, words in (("the hourly reads are used up", spent, "hourly reads without a token (resets in "), ("GitHub answers 500", (500, {}, "{}"), "GitHub answered 500"),
+                                ("an answer that is not JSON", (200, {}, "<html>"), "cannot be read"), ("an answer with no run list", (200, {}, "{}"), "is not a list of runs and jobs")):
+        Api.answer = answer
+        w.write(new, base)
+        r = w.run()
+        check(f"refused: {name}", r.returncode == 1 and words in r.stdout and w.head() == base and w.deploys() == [], (r.stdout, r.stderr, w.deploys()))
+    Api.answer = None
+    for name, run in (("a later step failed, the tests step passed", ("completed", "failure", "success")), ("a green run with its step results not filled in", ("completed", "success", None))):
+        git(w.server, "reset", "--quiet", "--hard", base)
+        Api.runs[new], Api.asked[:] = run, []
+        w.write(new, base)
+        r = w.run()
+        check(f"deployed: {name}; two reads, of this commit's run", r.returncode == 0 and w.head() == new and len(Api.asked) == 2 and Api.asked[0].endswith(ours) and Api.asked[1].split("?")[0].endswith("/jobs"), (r.stdout, Api.asked))
+
+    w = world("checker")
+    old = w.commit("old")
+    (w.release / "tools/board_health.py").write_text("open('../old-checker-ran', 'w')\n" + HEALTH)
+    older_checker = w.commit("older-checker")
+    (w.release / "tools/board_health.py").write_text(HEALTH)
+    new = w.commit("new")
+    git(w.server, "pull", "--quiet", "--ff-only")
+    w.write(older_checker, older_checker)
+    r = w.run()
+    check("going back to an older commit: the boards are asked with the check read before the move, not the older commit's", r.returncode == 0 and w.head() == older_checker and not (w.d / "old-checker-ran").exists(), (r.stdout, r.stderr, old != new))
+
+
 def scenarios(root):
     def world(name):
         (root / name).mkdir()
@@ -129,17 +224,18 @@ def scenarios(root):
     r = w.run()
     check("a request for a commit on main: the server fetches it, deploys the target, records last-good", r.returncode == 0 and w.head() == new and w.state("last-good").strip() == new and w.deploys() == [f"to={new} rollback= down="], (r.returncode, r.stdout, r.stderr, w.deploys()))
     rec = w.records()
-    check("…the record names the request, the move and the status", len(rec) == 1 and (rec[0]["request"], rec[0]["from"], rec[0]["to"], rec[0]["status"], rec[0]["passed"]) == (rid, w.good, new, 0, True), rec)
+    check("…the record names the request, the move and the status", len(rec) == 1 and (rec[0]["request"], rec[0]["from"], rec[0]["to"], rec[0]["status"]) == (rid, w.good, new, 0), rec)
     got = w.result(rid)
     check("…`result <id>` prints deploy.sh's output and ends with its status", got.returncode == 0 and "  restarted stackshot.service" in got.stdout, (got.returncode, got.stdout))
     r = w.run()
     check("the same request again is not run", r.returncode == 0 and "was run already" in r.stdout and len(w.deploys()) == 1 and len(w.records()) == 1, (r.stdout, w.deploys()))
     check("`result` of a request never run, and of a path: refused", w.result("0" * 40).returncode == 1 and w.result("../last-good").returncode == 2)
     newer = w.commit("newer")
-    w.write(newer, new, "0")
+    w.write(newer, new)
     r = w.run()
-    check("passed 0: deployed, last-good stays", r.returncode == 0 and w.head() == newer and w.state("last-good").strip() == new, (r.stdout, w.state("last-good")))
-    rid = w.write(new, new, "0")
+    check("the next deploy moves last-good on", r.returncode == 0 and w.head() == newer and w.state("last-good").strip() == newer, (r.stdout, w.state("last-good")))
+    (w.d / "state/last-good").write_text(new + "\n")
+    rid = w.write(new, new)
     r = w.run()
     check("target = rollback, older than the checkout: deploy.sh's rollback", r.returncode == 0 and w.head() == new and w.deploys()[-1] == f"to={new} rollback=1 down=" and w.state("last-good").strip() == new, (r.stdout, w.deploys()))
 
@@ -160,11 +256,11 @@ def scenarios(root):
 
     refused("a target that is not on origin/main (it is on origin, on another branch)", w.write(side), "on origin/main")
     git(w.server, "fetch", "--quiet", "origin", "side")
-    refused("the same when the server already holds that commit", w.write(side), "is not on origin/main")
-    refused("a rollback that is not on origin/main", w.write(new, side), "rollback " + side[:12] + " is not on origin/main")
+    refused("the same when the server already holds that commit", w.write(side), "is not on origin/main's own line")
+    refused("a rollback that is not on origin/main", w.write(new, side), "rollback " + side[:12] + " is not on origin/main's own line")
     refused("a target origin does not have at all", w.write("1" * 40), "is not a commit on origin/main")
     refused("a rollback newer than the target", w.write(new, newer), "is not an older commit than the target")
-    ok = f"stackshot deploy request 1\n\ntarget {new}\nrollback -\npassed 1\nnonce {'0' * 32}\n"
+    ok = f"stackshot deploy request 1\n\ntarget {new}\nrollback -\nnonce {'0' * 32}\n"
     for name, message in (("free text", "deploy main please\n"), ("a short commit id", ok.replace(new, new[:12])), ("a ref name for a commit id", ok.replace(new, "origin/main")), ("a shell word in a field", ok.replace(new, f"{new};id")),
                           ("an extra line", ok + "target " + new + "\n"), ("an unknown version", ok.replace("request 1", "request 2")), ("a huge message", ok + "x" * 100000 + "\n")):
         refused(f"malformed: {name}", w.forge(message), "the request is malformed")
@@ -195,6 +291,8 @@ def scenarios(root):
     check("a board down before the deploy does not fail it; deploy.sh hears of it, the result says so and no last-good is written", r.returncode == 0 and w.head() == fine and "boards not vouched: not answering: stackshot-board-x.service" in r.stdout
           and w.deploys()[-1] == f"to={fine} rollback= down=stackshot-board-x.service" and w.state("last-good") == "", (r.stdout, w.deploys()))
 
+    judged(world)
+
     w = world("locked")
     (w.d / "state").mkdir()
     (w.d / "state/last-good").write_text("not a commit\n")
@@ -211,14 +309,18 @@ check("install.sh does not install it", "stackshot-deploy" not in (STACK / "inst
 never = re.search(r'^NEVER_ROLLBACK="([0-9a-f]{40}) ', (STACK / "release.sh").read_text(), re.M)
 check("the commits never rolled back to are release.sh's", never and never.group(1) in UNIT.read_text() and f'("{never.group(1)}",)' in UNIT.read_text(), never)
 
-root = pathlib.Path(tempfile.mkdtemp(prefix="deploy-unit-"))
-held = os.open(root, os.O_RDONLY)
+flat = (STACK / "tools/deploy_unit.py").read_text()
+step = re.search(r'^MAIN_STEP = "([^"]+)"', flat, re.M).group(1)
+check("the run and the step read are the ones main has and release.sh reads", f"- name: {step}\n" in (STACK / ".github/workflows/tests.yml").read_text() and f'MAIN_STEP="{step}"' in (STACK / "release.sh").read_text(), step)
+
+api = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Api)
+threading.Thread(target=api.serve_forever, daemon=True).start()
+ENV["STACKSHOT_DEPLOY_API"] = f"http://127.0.0.1:{api.server_address[1]}"
 try:
-    fcntl.flock(held, fcntl.LOCK_SH)
-    scenarios(root)
+    scenarios(pathlib.Path(_scratch.mkdtemp(prefix="deploy-unit-")))
 finally:
-    os.close(held)
-    shutil.rmtree(root, ignore_errors=True)
+    api.shutdown()
+    api.server_close()
 
 print(f"\n{len(FAILED)} failed")
 sys.exit(1 if FAILED else 0)

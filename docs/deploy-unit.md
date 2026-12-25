@@ -16,24 +16,38 @@ A commit with an empty tree and no parent, whose message is exactly:
 
     target <full commit id>
     rollback <full commit id, or ->
-    passed <0 or 1>
     nonce <32 hex digits>
 
-`target` is the commit to deploy. `rollback` is where the unit goes back to when that deploy fails; when it equals `target` and the checkout is at another commit, the unit goes back to it at once, with `deploy.sh`'s rollback, which refuses a commit that is not older. `passed 1` says main's run passed on `target`.
+`target` is the commit to deploy. `rollback` is where the unit goes back to when that deploy fails; when it equals `target` and the checkout is at another commit, the unit goes back to it at once, with `deploy.sh`'s rollback, which refuses a commit that is not older.
 
-The unit fetches the ref and main itself. It refuses, and records as refused, a request that is not such a commit, a commit that is not on `origin/main`, a rollback newer than the target, a commit without `tools/deploy_unit.py`, and a rollback to a commit known to hang a board. A request it has already recorded is not run again.
+The unit fetches the ref and main itself. It refuses, and records as refused:
 
-What it takes on trust: whoever can push the ref can ask for any commit on `origin/main` that has the script, an older one too, and can claim `passed 1`. The unit does not ask GitHub about main's run.
+- a request that is not such a commit;
+- a target or rollback that is not on `origin/main`'s own line (`git rev-list --first-parent`). A commit inside a merged branch is an ancestor of main that no run of main tested;
+- a rollback newer than the target, a commit without `tools/deploy_unit.py`, and a rollback to a commit known to hang a board;
+- a target on which main's run has not passed, or cannot be read.
+
+A request it has already recorded is not run again.
+
+## Main's run
+
+The unit asks GitHub itself, with no token (the repository is public): the push runs of `tests.yml` on `main` for exactly the target commit, then the jobs of a completed one. It passes when the step `run every suite, measured` succeeded, or when the run succeeded and GitHub has not filled in that step yet. This also holds for going back to an older commit.
+
+GitHub allows 60 such reads an hour for one public address, shared with everything else behind it that reads without a token. A deploy uses two (more when a commit has several runs). When they are used up, or GitHub does not answer, the unit refuses and says when the limit resets; nothing moves. Going back is refused then too. To go back without the unit, turn `deploy_request` off.
+
+What it still takes on trust: whoever can push the ref can ask for any commit on main's own line that has the script and passed, an older one too. The rollback's own run is not asked: it is used only after a failed deploy of the target.
 
 ## What the unit does and writes
 
-It holds `deploy.lock`, asks the boards, runs `deploy.sh` with `DEPLOY_TO`, asks the boards again, and after a failed deploy that moved the checkout goes back to `rollback`. In its own state folder (`python3 stackshot/core/config.py state releases`) it writes:
+It holds `deploy.lock`, asks GitHub about the target, asks the boards, runs `deploy.sh` with `DEPLOY_TO`, asks the boards again (after going back, with the board check it read before the checkout moved, not the older commit's), and after a failed deploy that moved the checkout goes back to `rollback`. In its own state folder (`python3 stackshot/core/config.py state releases`) it writes:
 
 - `deploy-record.jsonl`: one line per request.
 - `deploy-result/<request id>`: the output and status of the last 20 requests.
-- `last-good`: the target of a healthy deploy with `passed 1` and every board answering. It only moves forward.
+- `last-good`: the target of a healthy forward deploy with every board answering. It only moves forward.
 
-With `deploy_request` on, `release.sh` does not copy its own record to the server, asks no board itself, and deploys only after main's run passed.
+With `deploy_request` on, `release.sh` does not copy its own record to the server, asks no board itself, and deploys only after main's run passed. When the unit goes back further than `release.sh`'s own checkout is, `release.sh` moves that checkout back with it.
+
+`deploy_request` is read only for a repository that has `tools/deploy_unit.py`. A rollback cannot go to a commit older than that script: `release.sh` then asks for a deploy with no rollback and says so, and going back further is done by hand with `deploy_request` off.
 
 ## Commands a release runs on the server over ssh
 
