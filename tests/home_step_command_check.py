@@ -1,0 +1,101 @@
+"""Home step-with-a-command check (a browser; run by .github/workflows/browser.yml, not in the suite loop). Starts the server in-process on 127.0.0.1 with a temporary config and fixture data (no
+live store, no network), signs a browser in with the board's cookie, and loads the home page and the item page in Chromium at 1280 and 390 px.
+
+The fixture is a your-step item whose own line of next is a command alone, beside the server's line that says what to do. Both pages must show what to do, then the command under it: the
+words are drawn on screen, above the command box, once.
+
+    tests/run-suite home_step_command_check     -> exit 0 / 1
+    (the browser, once per machine: uvx playwright@1.63.0 install chromium)
+    STEP_COMMAND_SHOTS=<folder> saves a screenshot of each rendering there"""
+import json, logging, os, pathlib, re, socket, subprocess, sys, threading, time
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+sys.path.insert(0, SCR)
+import _scratch, _instance
+tmp = _scratch.mkdtemp(prefix="stepcmd-"); T = pathlib.Path(tmp)
+SHOTS = os.environ.get("STEP_COMMAND_SHOTS", "")
+EMAIL = "oliver@example.org"
+with socket.socket() as s:
+    s.bind(("127.0.0.1", 0)); PORT = s.getsockname()[1]
+BASE = f"http://127.0.0.1:{PORT}"
+
+toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
+toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
+for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
+    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+toml = _instance.set_person(toml)
+for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BASE}"'),
+                 (r'(?m)^base_url = "[^"]*"', f'base_url = "{BASE}"'),
+                 (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{EMAIL}"]'), (r'(?m)^ui_open = true', 'ui_open = false')):
+    toml, n = re.subn(pat, rep, toml); assert n == 1, pat
+(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+for d in ("store/a", "fleet/a", "state/site", "state/anchor-hub", "brain/projects", "secrets"): (T / d).mkdir(parents=True)
+OWNER = "00000000-0000-4000-8000-000000000001"
+now = time.time()
+(T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
+(T / "fleet/a/sessions.json").write_text(json.dumps({OWNER: {"name": "home-here", "machine": "a", "seen": now}}))
+(T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project",
+                                                                                "session": "home-here", "status": "active", "board": [], "board_open": 0}}}))
+SAY = "Sign in to the code host again on box-a"
+COMMAND = "gh auth login -h github.com -w -p ssh --skip-ssh-key"
+MINE, SERVER = f"Oliver: `{COMMAND}`", f"Oliver: {SAY}"
+(T / "store/a/1.json").write_text(json.dumps({"id": "1", "subject": "[home] a new sign-in", "description": "- A thing.", "status": "open", "updated": now - 3600, "state_updated": now - 3600,
+    "confirmed": now - 3600, "metadata": {"owner": OWNER, "project": "projects/alpha", "state": "your-step", "step": SAY, "owner_step": SERVER, "next": f"{MINE}\n{SERVER}"}}))
+(T / "store/next-id").write_text("20"); (T / "store/anchors.json").write_text("{}")
+(T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
+def git(*a): subprocess.run(["git", "-C", str(T / "store"), *a], check=True, capture_output=True)
+git("init", "-q"); git("config", "user.email", "t@example.org"); git("config", "user.name", "t"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
+
+sys.path.insert(0, STACK); logging.disable(logging.INFO)
+import uvicorn; from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route
+from stackshot.web import publish as _web_publish
+from stackshot.web import page_debts as _web_page_debts
+from stackshot.web.auth import signin as _signin
+from stackshot.service import telling
+_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_web_page_debts._owing_note = lambda debtor: ""
+telling.tell_woken = lambda *a, **k: None
+
+fails, ran = [], []
+def check(name, cond, got=None):
+    ran.append(name); print(("ok   " if cond else "FAIL ") + name + ("" if cond or got is None else f": {got}"))
+    if not cond: fails.append(name)
+
+srv = uvicorn.Server(uvicorn.Config(server.mcp.http_app(), host="127.0.0.1", port=PORT, log_level="warning", lifespan="on"))
+th = threading.Thread(target=srv.run, daemon=True); th.start()
+for _ in range(200):
+    if srv.started: break
+    time.sleep(0.05)
+if not srv.started: print("the test server did not start"); sys.exit(1)
+
+COOKIE = {"name": _signin._UI_COOKIE, "value": _signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600})), "url": BASE}
+# what the step block draws, as a person sees it: its words and the box, and where each stands
+DRAWN = """(sel) => { const b = document.querySelector(sel); if (!b) return null;
+  const list = b.querySelector('.istepnext') || b, li = list.querySelector('li'), box = list.querySelector('.cmd');
+  return {text: list.innerText, items: list.querySelectorAll('li').length, boxes: list.querySelectorAll('.cmd').length,
+          words: li ? li.getBoundingClientRect().top : null, box: box && box.checkVisibility() ? box.getBoundingClientRect().top : null}; }"""
+try:
+    from playwright.sync_api import sync_playwright
+    if SHOTS: os.makedirs(SHOTS, exist_ok=True)
+    with sync_playwright() as p:
+        try: br = p.chromium.launch()
+        except Exception as e:
+            print(f"no browser: {str(e).splitlines()[0][:200]}\n  install it once: uvx playwright@1.63.0 install chromium"); os._exit(1)
+        for width in (1280, 390):
+            ctx = br.new_context(viewport={"width": width, "height": 844}, color_scheme="dark"); ctx.add_cookies([COOKIE]); pg = ctx.new_page(); pg.set_default_timeout(15000)
+            for name, path, sel in (("home", "/", "li#task-a-1 .hnext"), ("item", "/items/a1", ".istepbody")):
+                pg.goto(BASE + path); pg.wait_for_selector(sel)
+                got = pg.evaluate(DRAWN, sel)
+                if SHOTS: pg.screenshot(path=os.path.join(SHOTS, f"{name}-{width}.png"), full_page=True)
+                tag = f"{name} at {width} px"
+                check(f"{tag}: the step says what to do", bool(got) and got["text"].count(SAY) == 1, got)
+                check(f"{tag}: ... first, with the command box under the words", bool(got) and got["box"] is not None and 0 <= got["text"].find(SAY) < got["text"].find("gh auth login") and got["words"] < got["box"], got)
+                check(f"{tag}: ... as one step with one box", bool(got) and got["items"] == 1 and got["boxes"] == 1, got)
+            ctx.close()
+        br.close()
+finally:
+    srv.should_exit = True; th.join(timeout=10)
+print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+sys.exit(1 if fails else 0)

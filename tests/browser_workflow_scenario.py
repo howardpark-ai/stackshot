@@ -33,7 +33,7 @@ OLD = {   # the `paths:` of each deleted workflow, less its own file (and of `ac
     "canvas": {"stackshot/**", "tests/embedded_links_check.py", "tests/canvas_check.py", "tests/decision_block_check.py"} | COMMON,
     "explain": {"stackshot/web/**", "shared/**", "tests/explain_check.py"} | COMMON,
     "font_slices": {"stackshot/web/**", "fonts/**", "tests/font_slices_check.py"} | COMMON,
-    "home_look": {"stackshot/web/**", "stackshot/core/**", "shared/**", "tests/home_look_check.py", "tests/dark_default_check.py", "tests/hcard_height_check.py"} | COMMON,
+    "home_look": {"stackshot/web/**", "stackshot/core/**", "shared/**", "tests/home_look_check.py", "tests/dark_default_check.py", "tests/hcard_height_check.py", "tests/home_step_command_check.py"} | COMMON,
     "link_chips": {"stackshot/web/**", "stackshot/model/ref_links.py", "shared/**", "stackshot.example.toml.d/**", "tests/link_chips_check.py"} | COMMON,
     "main_user": {"stackshot/web/**", "stackshot/core/**", "stackshot/service/**", "shared/**", "tests/main_user_check.py"} | COMMON,
     "pending_buttons": {"stackshot/web/**", "stackshot/service/**", "shared/**", "tests/pending_buttons_check.py"} | COMMON,
@@ -89,7 +89,7 @@ check("brief-queue runs on merge_group only, and runs brief_check and nothing el
 for j in ("home-look", "light-checks"):
     check(f"{j} never runs on merge_group, and runs only when the plan asks for one of its checks",
           "needs.plan.outputs" in str(jobs[j]["if"]) and jobs[j]["needs"] == "plan" and "github.event_name != 'merge_group'" in str(jobs[j]["if"]) and jobs["plan"]["if"].replace(" ", "") == "${{github.event_name!='merge_group'}}", (jobs[j].get("if"), jobs["plan"].get("if")))
-home_want = ["home_look_check", "dark_default_check", "hcard_height_check"]
+home_want = ["home_look_check", "dark_default_check", "hcard_height_check", "home_step_command_check"]
 check("home-look runs its checks by tests/run-suite, each as its own step", sorted(re.findall(r"tests/run-suite (\w+)", str(jobs["home-look"]))) == sorted(home_want), re.findall(r"tests/run-suite (\w+)", str(jobs["home-look"])))
 LIGHT = {   # each check of light-checks -> the plan output that asks for it
     "all_boards_check": "all_boards", "down_board_check": "all_boards", "item_address_check": "all_boards", "header_search_check": "all_boards", "answer_frame_check": "answer_frame", "brief_check": "brief",
@@ -101,7 +101,7 @@ home_steps = [s for s in jobs["home-look"]["steps"] if "tests/run-suite" in str(
 lane_steps = [s for s in jobs["light-checks"]["steps"] if "tools/browser_lanes.py" in str(s.get("run", ""))]
 check("light-checks runs the lanes in one step, after a setup that succeeded, with the plan's outputs",
       len(lane_steps) == 1 and lane_steps[0]["run"] == "python3 tools/browser_lanes.py" and "!cancelled()" in lane_steps[0]["if"] and lane_steps[0]["env"] == {"PLAN": "${{ toJSON(needs.plan.outputs) }}"}, lane_steps)
-check("a check step of home-look runs after an earlier one failed (not cancelled), so one failure hides no other", all("!cancelled()" in str(s.get("if", "")) for s in home_steps) and len(home_steps) == 3, [s.get("if") for s in home_steps])
+check("a check step of home-look runs after an earlier one failed (not cancelled), so one failure hides no other", all("!cancelled()" in str(s.get("if", "")) for s in home_steps) and len(home_steps) == 4, [s.get("if") for s in home_steps])
 check("each check keeps its old time budget: 15 minutes a check, 20 for main_user",
       all(s["timeout-minutes"] == 15 for s in home_steps) and all(c[2] == (20 if c[0] == "main_user_check" else 15) for c in bl.CHECKS), ([s.get("timeout-minutes") for s in home_steps], [(c[0], c[2]) for c in bl.CHECKS]))
 check("each job's own timeout holds its checks' budgets", jobs["home-look"]["timeout-minutes"] >= 45 and jobs["light-checks"]["timeout-minutes"] >= 110 and jobs["brief-queue"]["timeout-minutes"] >= 15, {j: jobs[j].get("timeout-minutes") for j in jobs})
