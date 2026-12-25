@@ -36,6 +36,7 @@ CHECKS = (
     ("release_stage_check", "release_stage", 15, ("RELEASE_STAGE_SHOTS", "release-stage")),   # the stage on a Queued for release row
     ("runners_hold_check", "account_pages", 15, None),                                  # the runners page while GitHub reads are held
     ("invite_expiry_check", "invite_expiry", 15, ("INVITE_EXPIRY_SHOTS", "invite-expiry")),   # the sign-in refusal of an expired invitation
+    ("memo_box_attach_check", "memo_box_attach", 15, None),                             # the files of a note in a note box
 )
 
 

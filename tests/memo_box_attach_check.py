@@ -1,9 +1,11 @@
-"""Memo-box attachments check (a manual check, CONTRIBUTING.md; not in the suite loop: CI's runner has no browser). Starts the server in-process on 127.0.0.1 with a temporary
+"""Memo-box attachments check (a browser; run by .github/workflows/browser.yml (the light-checks job), not in the suite loop). Starts the server in-process on 127.0.0.1 with a temporary
 config and fixture data (no live store, no network), signs a browser in with the board's cookie, and loads the home page in Chromium:
 
   - a row's note box carries the attach button, and the form keeps its own two send buttons (the module draws none);
   - a small text file chosen in the box uploads and shows as a chip, and the note arrow is enabled with the note box empty (files alone are a note);
-  - sending records the file on the item, and the file downloads as an attachment.
+  - sending records the file on the item, and the file downloads as an attachment;
+  - at 390 px, three files leave the attach button and the text box as wide as before, on the home's decision row and step row, the item page and the side panel; the chips sit under the box, one can be
+    removed, and the decision row's send records the two left.
 
     tests/run-suite memo_box_attach_check     → exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)"""
@@ -41,6 +43,8 @@ def item(i, **meta):
                                                      "status": "open", "updated": now - 3600, "state_updated": now - 3600, "confirmed": now - 3600,
                                                      "metadata": {"owner": OWNER, "project": "projects/alpha", "next": "the next step", **meta}}))
 item(2, state="your-step", step="Call the office and say done")
+item(3, needs=["decision"], ask="Decide: whether to ship · Recommend: ship · Stakes: none · By: no date")
+item(4, needs=["decision"], ask="Decide: whether to ship · Recommend: ship · Stakes: none · By: no date")
 (T / "store/next-id").write_text("20"); (T / "store/anchors.json").write_text("{}")
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
 import subprocess
@@ -97,6 +101,31 @@ try:
         pg.click(F + " button[value=note]"); pg.wait_for_timeout(2500)
         kept = [q for q in T.rglob("*") if q.is_file() and ".git" not in q.parts and q.read_bytes() == b"hello attachment"]
         check("the file is kept by the server", len(kept) == 1, [str(q) for q in kept])
+        ctx.close()
+
+        # a phone, with three files in the box. The server keeps 8 uploads of an item waiting for a send, removed chips included, so the decision row (3, sent) has an item of its own, apart from the page and panel (4)
+        WIDTHS = "f=>({attach:f.querySelector('.attach-btn').getBoundingClientRect().width,text:f.querySelector('textarea').getBoundingClientRect().width})"
+        THREE = [{"name": f"phone-{n}.txt", "mimeType": "text/plain", "buffer": f"phone file {n}".encode()} for n in (1, 2, 3)]
+        def three(pg, place, form):
+            pg.wait_for_selector(form + " .attach-btn", timeout=8000); pg.wait_for_timeout(300)
+            before = pg.eval_on_selector(form, WIDTHS)
+            pg.set_input_files(form + " #file-input", THREE)
+            pg.wait_for_function("s=>document.querySelectorAll(s).length===3", arg=form + " .attach-chips .chip:not(.uploading):not(.failed)", timeout=8000); pg.wait_for_timeout(300)
+            after = pg.eval_on_selector(form, WIDTHS)
+            check(f"{place}, 390 px: three files leave the attach button and the text box as wide as before", before["attach"] > 0 and before["text"] > 0 and after == before, (before, after))
+            top, bottom = pg.eval_on_selector(form, "f=>[f.querySelector('.attach-chips').getBoundingClientRect().top,f.querySelector('.abox').getBoundingClientRect().bottom]")
+            check(f"{place}, 390 px: the chips sit under the box", top >= bottom, (top, bottom))
+            pg.click(form + " .attach-chips button[aria-label='Remove phone-2.txt']"); pg.wait_for_timeout(200)
+            check(f"{place}, 390 px: a removed chip goes", pg.locator(form + " .attach-chips .chip").count() == 2, pg.locator(form + " .attach-chips .chip").count())
+        ctx = br.new_context(viewport={"width": 390, "height": 844}); ctx.add_cookies([COOKIE]); pg = ctx.new_page()
+        pg.goto(BASE + "/items/a4"); three(pg, "item page", "main form.ianswer")
+        pg.goto(BASE + "/"); pg.click("li#task-a-4 a.ir-link"); three(pg, "side panel", "#brief #brief-main form.ianswer")
+        pg.goto(BASE + "/"); pg.wait_for_selector(F + ":not([hidden])", timeout=8000); three(pg, "home step row", F)
+        D = "li#task-a-3 form.hanswer"
+        pg.goto(BASE + "/"); pg.wait_for_selector(D + ":not([hidden])", timeout=8000); three(pg, "home decision row", D)
+        pg.click(D + " button[value=answer]"); pg.wait_for_timeout(2500)
+        sent = [f["name"] for a in rd(3)["metadata"].get("answers", []) for f in a.get("files", [])]
+        check("home decision row, 390 px: the send records the two files left", sent == ["phone-1.txt", "phone-3.txt"], sent)
         ctx.close(); br.close()
 finally:
     srv.should_exit = True; th.join(timeout=10)
