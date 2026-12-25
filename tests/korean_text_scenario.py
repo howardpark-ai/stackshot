@@ -1346,6 +1346,24 @@ def part_page_korean():
         page = f"<p><b>{head}</b> {tail}</p>"
         check(f"label: a bold opening of one sentence stays joined with it ({head} / {tail})", [u.source for u in ct.units(page)] == [f"{mark('+1')}{head}{mark('-1')} {tail}"], ct.units(page))
     check("label: a bold label that ends in punctuation is cut from the sentence after it", [u.source for u in ct.units("<p><b>Note:</b> Slack keeps it.</p>")] == ["Note:", "Slack keeps it."], ct.units("<p><b>Note:</b> Slack keeps it.</p>"))
+    # an option letter or a chip in its own span before the label: the label still opens the block
+    OPTION = f'<div><span class="k">C</span><b>Merge screens only</b>{ONE} only.</div>'
+    sha73 = canvas(73, "x", [OPTION.encode()])
+    fake73 = Moves()
+    translator(fake73).canvas(73)
+    got = tr.canvas_page(73, sha73, OPTION)
+    check("label: nothing moves over a label that follows an option letter, and the letter stays as written", got == f'<div><span class="k">C</span><b>{KO} Merge screens only</b>{KO} {ONE} only.</div>', got)
+    K = '<span class="k">{}</span>'.format
+    for name, page, sources in (
+            ("letter, chip and label", f"{K('A')}<span class='m'>Recommended</span><b>Screens now</b>{ONE} starts now.", ["A", "Recommended", "Screens now", f"{ONE} starts now."]),
+            ("number and punctuated label", f"{K('2')} <b>Note:</b> Slack keeps it.", ["2", "Note:", "Slack keeps it."]),
+            ("letter and a title joined with its text", f"{K('B')}<b>Both later</b>Neither starts.", ["B", f"{mark('+1')}Both later{mark('-1')}Neither starts."]),
+            ("loose text before the bold", "Please <b>Note:</b> Slack keeps it.", [f"Please {mark('+1')}Note:{mark('-1')} Slack keeps it."]),
+            ("a span of more than one word before the bold", f"<span>Please do</span> <b>Note:</b> Slack keeps it.", [f"{mark('+1')}Please do{mark('-1')} {mark('+2')}Note:{mark('-2')} Slack keeps it."]),
+            ("a number before a sentence that runs on", f"{K('3')} <b>new</b> files.", [f"{mark('+1')}3{mark('-1')} {mark('+2')}new{mark('-2')} files."]),
+            ("a chip before a bold first word", f"<span>Also</span> <b>ask</b> Dana first.", [f"{mark('+1')}Also{mark('-1')} {mark('+2')}ask{mark('-2')} Dana first."])):
+        seen = [u.source for u in ct.units(f"<div>{page}</div>")]
+        check(f"label: after a marker ({name})", seen == sources, seen)
 
     # ---------------------------------------------------------------- 6  translation off
     shutil.rmtree(T / "state/translations")
