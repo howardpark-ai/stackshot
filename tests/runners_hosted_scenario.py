@@ -35,7 +35,7 @@ from stackshot.web.ui import runners as R2, hosted as H2, explain as XP
 from stackshot.web.runners import RunnersError
 from stackshot.web import i18n as _i18n
 
-T0 = float(int(time.time())); CLOCK = [T0]
+T0 = dt.datetime(2026, 6, 15, 8, 0, tzinfo=dt.timezone.utc).timestamp(); CLOCK = [T0]   # noon in Asia/Dubai: the page adds the date to "as of HH:MM" once the clock has crossed midnight
 R._now = lambda: CLOCK[0]; R2._now = R._now; H2._now = R._now
 def iso(t): return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 R._cfg.CFG.setdefault("runners", {})["switch"] = False       # no CI switch in this setup: no ssh, no files
