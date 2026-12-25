@@ -225,6 +225,15 @@ ROLES_FILE = "roles-own.json"   # projects/project_registry.py ROLES_OWN: not im
 ROLES_MAX_AGE = 3600            # seconds: a board's file not rewritten for longer is a retired board's, and adds nothing (its server rewrites it at least every ROLES_EVERY)
 
 
+def _runs_no_agent(config: str) -> bool:
+    """Whether a board's config says `[board] agents = false` (`board-create --no-agent`): such a board publishes no per-agent file, so none is read and none is missed. A config that cannot be read says nothing."""
+    try:
+        t = _cfg.read(Path(config)).get("board") if config else None
+    except (OSError, ValueError):
+        return False
+    return isinstance(t, dict) and t.get("agents") is False
+
+
 def main_state_board() -> Board | None:
     """The board `[board_create] main_state` names (the state folder of a board this one has no folder for, read by path for its `roles-own.json` only), named by that folder's parent, or None when the key
     is unset, the folder is this process's own state folder, or it does not exist."""
@@ -309,7 +318,7 @@ def other_roles_by_board(now: float | None = None, unreadable: list[tuple[str, s
     merges them and forgets it). Boards in the order of `other_roles` (the `[board_create] main_state` one named by its state folder's parent, last); a board whose file adds nothing has no key. Nothing reads this in S1
     but the roster's publisher and report; `other_roles` itself is untouched. A board is named as the roster names it (`roster_name_of`: its address, the main board's for the `main_state` one). Never raises.
     Each board whose agents could not be read (a broken board folder; a `main_state` folder that is not there; a file that is missing, over `ROLES_MAX_AGE` old, malformed or lists sessions of which none has a
-    `role`) is added to `unreadable` as (board name, why) when that list is given. An empty `sessions` is what a board with no agents publishes, so it is not."""
+    `role`) is added to `unreadable` as (board name, why) when that list is given. An empty `sessions` is what a board with no agents publishes, so it is not. A board marked `[board] agents = false` is not read."""
     out: dict[str, dict[str, dict]] = {}
     unread = [] if unreadable is None else unreadable
     try:
@@ -327,6 +336,8 @@ def other_roles_by_board(now: float | None = None, unreadable: list[tuple[str, s
             unread.append((Path(os.path.realpath(folder)).parent.name or "state", "[board_create] main_state names no folder"))
     for b in [x for x in boards if not x.main] + ([extra] if extra else []):
         if b.state is None:
+            continue
+        if _runs_no_agent(b.config):
             continue
         try:
             f = b.state / ROLES_FILE
@@ -353,7 +364,7 @@ ROSTER_FILE = "roster.json"     # projects/project_registry.py ROSTER: not impor
 def other_rosters(now: float | None = None) -> tuple[dict[str, dict], bool]:
     """({agent name: its entry}, whole) from the `roster.json` each other board's server keeps in its state folder, the boards and their order as in `other_roles`, the earlier one first where two hold a name.
     Only a board's own agents are taken (an entry whose `board` is the file's), and only those on a project. `whole` is False when some other board's roster could not be read (a broken board folder, a
-    `main_state` folder that is not there, a file that is missing, over `ROLES_MAX_AGE` old or malformed): an agent found in none of them may be that board's. Never raises."""
+    `main_state` folder that is not there, a file that is missing, over `ROLES_MAX_AGE` old or malformed): an agent found in none of them may be that board's. A board marked `[board] agents = false` is not read. Never raises."""
     out: dict[str, dict] = {}
     try:
         boards, skipped = listing()
@@ -364,7 +375,7 @@ def other_rosters(now: float | None = None) -> tuple[dict[str, dict], bool]:
     whole = not skipped and not (extra is None and isinstance(raw, str) and raw.strip() and not Path(os.path.expanduser(raw.strip())).is_dir())
     now = time.time() if now is None else now
     for b in [x for x in boards if not x.main] + ([extra] if extra else []):
-        if b.state is None:
+        if b.state is None or _runs_no_agent(b.config):
             continue
         try:
             f = b.state / ROSTER_FILE

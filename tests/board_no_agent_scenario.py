@@ -262,6 +262,21 @@ def run():
         if fails:
             print("--- server log ---\n" + (T / "server.log").read_text()[-3000:], flush=True)
 
+    # the reads of each other board's per-agent files (the audit's name check among them), with the server stopped so nothing rewrites them
+    for board in (home, team.home):
+        for name in ("roles-own.json", "roster.json"):
+            (board / "state" / name).unlink(missing_ok=True)
+    ask = ("from stackshot.core import boards; u = []; boards.other_roles_by_board(unreadable=u); r = []\n"
+           "for b in ('roles', 'roster'): r.append(sorted(n for n, _ in u if n in ('pat', 'team')) if b == 'roles' else boards.other_rosters()[1])\n"
+           "print(r)")
+    check("per-agent files: a no-agent board's missing roles file is not reported, an agent board's is", read(MAIN, ask) == "[['team'], False]", read(MAIN, ask))
+    (team.home / "state/roster.json").write_text(json.dumps({"board": "team", "agents": {}}), encoding="utf-8")
+    check("per-agent files: a no-agent board's missing roster does not leave the rosters partial", read(MAIN, ask) == "[['team'], True]", read(MAIN, ask))
+    text = (home / "stackshot.toml").read_text()
+    (home / "stackshot.toml").write_text(re.sub(r"(?m)^agents = false", "agents = true", text), encoding="utf-8")
+    check("per-agent files: without the marker both are reported", read(MAIN, ask) == "[['pat', 'team'], False]", read(MAIN, ask))
+    (home / "stackshot.toml").write_text(text, encoding="utf-8")
+
 
 try:
     run()
