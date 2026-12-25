@@ -9,7 +9,8 @@ Part `door`: two real board servers (`main` and `barn`), each a child process on
   * what the answer tells the app to do works: a write with the member's name as sender is taken;
   * the front door's instructions tell a member to call `start`, and do not tell an agent.
 
-Part `alone`: a board of one member with no front door and sign-in off: the member's answer; an agent's and a stranger's identity are refused.
+Part `alone`: a board of one member with no front door and sign-in off: the member's answer; a rules file that cannot be taken is said so and logged, and only a missing one reads as none;
+an agent's and a stranger's identity are refused.
 
     tests/run-suite start        -> exit 0 / 1"""
 import json, os, pathlib, re, subprocess, sys
@@ -166,7 +167,7 @@ def part_door():
                 a = await answer(c)
                 w = a["waiting_on_you"]
                 check("the list is capped and says how many there are", w["total"] == 17 and len(w["items"]) == 15 and all(i["title"].startswith("BARN-BOB") for i in w["items"]), w)
-                check("a rules file that links out of the folder reads as none", a["your_rules"] is None and "OWNER-RULEBOOK-MARKER" not in json.dumps(a), a.get("your_rules"))
+                check("a rules file that links out of the folder is not read, and the answer says so", a["your_rules"] is None and "could not be read" in a["your_rules_note"] and "OWNER-RULEBOOK-MARKER" not in json.dumps(a), a)
 
             composed = await ins.Instructions(door.door).compose(ident.agent("main", "sparrow", "1700000000123"))
             check("an agent's instructions do not carry the start line", "You are on: board main." in composed and ins.START_LINE not in composed, composed[:600])
@@ -208,6 +209,34 @@ def part_alone():
 
     a = json.loads(start.stackshot_start())
     check("sign-in off on a board of one is its member", a["you"] == "Sol" and a["your_rules"] == "SOL-RULE-MARKER" and [i["title"] for i in a["waiting_on_you"]["items"]] == ["Sign the form"], a)
+    said = []
+    catch = logging.Handler(); catch.emit = lambda r: said.append(r.getMessage())
+    logging.getLogger("stackshot.start").addHandler(catch)
+    rules = T / "member-rules/Sol.md"
+
+    def unread(what):
+        said.clear()
+        b = json.loads(start.stackshot_start())
+        whole = json.dumps(b)
+        check(f"{what}: the member is told the saved rules could not be read, with no path or error text", b["your_rules"] is None and "could not be read" in b["your_rules_note"]
+              and str(T) not in whole and not re.search(r"Errno|codec|Sol\.md", whole), b)
+        check(f"{what}: it is logged", len(said) == 1 and str(rules) in said[0], said)
+
+    rules.write_bytes(b"caf\xe9 only\n")
+    unread("a rules file that is not UTF-8")
+    rules.unlink(); rules.mkdir()
+    unread("a folder where the rules file goes")
+    rules.rmdir(); rules.symlink_to(T / "member-rules/gone.md")
+    unread("a link to nothing")
+    rules.unlink()
+    if os.geteuid():      # root reads a file whatever its mode
+        rules.write_text("SOL-RULE-MARKER\n"); rules.chmod(0)
+        unread("a rules file with no read permission")
+        rules.unlink()
+    said.clear()
+    b = json.loads(start.stackshot_start())
+    check("a member with no file is told no rules are saved, and nothing is logged", b["your_rules"] is None and "No rules of their own are saved" in b["your_rules_note"] and not said, (b, said))
+
     got = refusal(oauth.AGENT_LABEL + "sparrow")
     check("an agent's key is refused and told to use rules", got is not None and "rules" in got and "SOL-" not in got, got)
     got = refusal("stranger@example.test")

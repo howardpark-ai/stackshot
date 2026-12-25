@@ -7,6 +7,7 @@ is not part of the answer."""
 from __future__ import annotations
 
 import json
+import logging
 
 from fastmcp.exceptions import ToolError
 
@@ -22,6 +23,7 @@ from stackshot.web.tools.text import load_text, _READS
 from stackshot.web.ui.render import Board
 from stackshot.web.ui.render_state import due_of, open_ask
 
+log = logging.getLogger("stackshot.start")
 _T = load_text("start")
 
 ITEMS_MAX = 15          # the waiting items handed over; `total` says how many there are
@@ -30,7 +32,8 @@ LINE_MAX = 200          # a title, an ask or a step
 RULES_MAX = 8000        # the member's rules file
 RULES_DIR = "member-rules"
 # The sentences of the answer, asked for at load; `{you}` in them is filled per call.
-_ROLE, _RULES_NOTE, _NO_RULES, _DATA_NOTE, _AGENT_REFUSED, _NO_MEMBER = (_T.piece(n) for n in ("ROLE", "RULES_NOTE", "NO_RULES", "DATA_NOTE", "AGENT_REFUSED", "NO_MEMBER"))
+_ROLE, _RULES_NOTE, _NO_RULES, _UNREAD_RULES, _DATA_NOTE, _AGENT_REFUSED, _NO_MEMBER = (
+    _T.piece(n) for n in ("ROLE", "RULES_NOTE", "NO_RULES", "UNREAD_RULES", "DATA_NOTE", "AGENT_REFUSED", "NO_MEMBER"))
 _HOW = tuple(_T.piece(n) for n in ("SENDER", "ASK_FIRST", "NO_DELETE", "DECISION", "LOOK_FIRST", "VENDOR", "BOARD_RULES"))
 
 
@@ -51,19 +54,29 @@ def _caller() -> _members.Person:
     return person
 
 
-def _own_rules(name: str) -> str:
-    """The text of `member-rules/<name>.md`, cut at RULES_MAX; "" when there is none. A name that is no plain file name, and a file that resolves outside the folder, read as none."""
+def _own_rules(name: str) -> str | None:
+    """The text of `member-rules/<name>.md`, cut at RULES_MAX; "" when the member has no file; None, with the reason logged, when something is there and cannot be taken: unreadable,
+    not UTF-8, not a file, or resolving outside the folder. A name that is no plain file name has no file."""
     if name.startswith(".") or any(c in name for c in "/\\\0"):
         return ""
     try:
-        folder = (_cfg.path("paths", "repo") / RULES_DIR).resolve()
-        path = (folder / f"{name}.md").resolve()
-        if path.parent != folder or not path.is_file():
-            return ""
-        with open(path, encoding="utf-8") as f:
-            text = f.read(RULES_MAX + 1)
-    except (OSError, UnicodeDecodeError, KeyError):
+        folder = _cfg.path("paths", "repo") / RULES_DIR
+    except KeyError:
         return ""
+    path = folder / f"{name}.md"
+    try:
+        try:
+            path.lstat()
+        except (FileNotFoundError, NotADirectoryError):
+            return ""
+        real = path.resolve(strict=True)
+        if real.parent != folder.resolve() or not real.is_file():
+            raise OSError("it is not a file inside the rules folder")
+        with open(real, encoding="utf-8") as f:
+            text = f.read(RULES_MAX + 1)
+    except (OSError, UnicodeDecodeError, RuntimeError) as e:      # RuntimeError: a link loop
+        log.warning("member rules %s could not be read: %s", path, e)
+        return None
     return text.strip() if len(text) <= RULES_MAX else text[:RULES_MAX] + f"\n[cut at {RULES_MAX} characters]"
 
 
@@ -110,7 +123,7 @@ def stackshot_start() -> str:
         "board": _gh.board_name(_inst.BOARD_URL),
         "role": say(_ROLE),
         "how_to_use": [say(t) for t in _HOW],
-        "your_rules_note": say(_RULES_NOTE if rules else _NO_RULES),
+        "your_rules_note": say(_UNREAD_RULES if rules is None else _RULES_NOTE if rules else _NO_RULES),
         "your_rules": rules or None,
         "data_note": say(_DATA_NOTE),
         "waiting_on_you": _waiting(you),
