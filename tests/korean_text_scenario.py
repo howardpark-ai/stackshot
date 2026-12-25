@@ -1260,13 +1260,28 @@ def part_page_korean():
         def __call__(self, system, user, max_tokens):
             self.calls.append(user)
             rows = [(int(m.group(1)), m.group(2)) for m in (LINE.match(x) for x in user.splitlines()) if m]
-            return tr.Reply("\n".join(f"{n}| {KO} {mark('+1') + KO if 'stubborn' in t else t}" for n, t in rows), 100, 100, "end_turn")
+            return tr.Reply("\n".join(f"{n}| {KO} {mark('+1') + KO if 'stubborn' in t and mark('+1') in t else t}" for n, t in rows), 100, 100, "end_turn")
 
     MANY = "".join(f"<p>Paragraph {i} has <b>bold words</b> in it.</p>" for i in range(20)) + "<p>The stubborn <b>marked words</b> stay.</p>"
     canvas(70, "x", [MANY.encode()])
     fake = Drops(); translator(fake).canvas(70)
     check("sentence: a mark dropped in one line stores the other lines and asks that one again alone", len(fake.calls) == 2 and "stubborn" in fake.calls[1] and "Paragraph" not in fake.calls[1], [c[:80] for c in fake.calls])
     check("sentence: and the other twenty sentences are kept", sum(1 for u in ct.units(MANY) if tr.key(u.source) in cache_of("canvas-70").get("strings", {})) == 20, cache_of("canvas-70").get("tries"))
+
+    # a sentence out of tries is translated node by node, and the page is then finished
+    sha = canvas(71, "x", [MANY.encode()])
+    fake = Drops()
+    for _ in range(tr.MAX_TRIES):
+        translator(fake).canvas(71)
+    ko = tr.canvas_page(71, sha, MANY) or ""
+    check("sentence: after its tries the sentence whose mark is dropped is sent node by node", all(w in fake.calls[-1] for w in ("The stubborn", "marked words", "stay.")) and "Paragraph" not in fake.calls[-1], fake.calls[-2:])
+    check("sentence: and the page is finished, that sentence node by node and the others whole", f"<b>{KO} marked words</b>" in ko and f"{KO} The stubborn <b>" in ko and ko.count(f"<b>{KO}") == 1 and ko.count("<b>") == 21, ko[-200:])
+    with tr._cache("canvas-71") as c:
+        for p in c["parked"].values():
+            p["retry_at"] = 0.0      # the next round would be due
+    before = len(fake.calls)
+    translator(fake).canvas(71)
+    check("sentence: and it is not asked for again", len(fake.calls) == before == tr.MAX_TRIES + 2, (before, len(fake.calls)))
 
     # ---------------------------------------------------------------- 6  translation off
     shutil.rmtree(T / "state/translations")
