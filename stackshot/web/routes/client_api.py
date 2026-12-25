@@ -22,7 +22,7 @@ from typing import Any
 
 from fastmcp.exceptions import ToolError
 from starlette.requests import ClientDisconnect, Request
-from starlette.responses import JSONResponse, PlainTextResponse
+from starlette.responses import JSONResponse, PlainTextResponse, Response
 
 from stackshot.core import access_log as _access
 from stackshot.core import behind_door_settings as _door
@@ -62,6 +62,7 @@ from stackshot.service import job_gap as _job_gap
 from stackshot.service import jobs as _jobs_svc
 from stackshot.service import machines_list as _machines_svc
 from stackshot.service import member_scope as _scope
+from stackshot.service import outside_reads as _outside
 from stackshot.service import member_sources as _member_sources
 from stackshot.service import messaging as _messaging
 from stackshot.service.client_reads import NO_SUCH_READ as _NO_SUCH_READ
@@ -314,6 +315,8 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
 
 def _client_verb(machine: str, what: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     """The write `what` names, for a caller `_client_post` let through."""
+    if what in ("keys-approve", "client-mint", "delivery-points"):      # access given over the API, and the delivery export's second question (service/outside_reads.py)
+        return _outside.write(what, machine, body)
     written = _QUESTION_LABEL if what in ("question", "question-close") and _holds_machine(machine) else ""      # the name a question shows in place of a held caller's label
     if what == "recycled":      # the fleet tool's end-of-recycle hook: the waits-for-recycle field comes off what the recycle covered
         sk = body.get("skipped") or []
@@ -853,6 +856,10 @@ async def client_api(request: Request):
 
 
 async def _client_api_read(request: Request, machine: str, what: str):
+    if what in _outside.READS:      # what jobs outside the server used to read from its folders (service/outside_reads.py)
+        from starlette.concurrency import run_in_threadpool
+        status, ctype, body = await run_in_threadpool(_outside.read, what, str(request.query_params.get("key") or ""), machine)
+        return Response(body, status_code=status, media_type=ctype, headers={"Cache-Control": "no-store"})
     if what == "search":   # a script's search of the board's items by words (client.py get search <words>; web/client_search.py)
         from starlette.concurrency import run_in_threadpool
         status, out = await run_in_threadpool(_client_search.payload, dict(request.query_params))

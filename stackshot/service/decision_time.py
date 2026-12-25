@@ -60,8 +60,8 @@ def _merged_repos(item: dict[str, Any]) -> list[str]:
     return sorted({_cfg.canon_repo(str(x).rpartition("#")[0].lower()) for x in (seen if isinstance(seen, list) else []) if "/" in str(x).rpartition("#")[0]})
 
 
-def measure(versions: list[tuple[float, dict[str, Any]]], now: float, own: str = "") -> dict[str, Any]:
-    """One item's figures from its History: `versions` as `last_activity_pass.git_versions` gives them, oldest first, the last one completed."""
+def measure(versions: list[tuple[float, dict[str, Any]]], now: float, own: str = "", at: list[float] | None = None) -> dict[str, Any]:
+    """One item's figures from its History: `versions` as `last_activity_pass.git_versions` gives them, oldest first, the last one completed. With `at`, the row also has `points`: (minutes, parked minutes) up to each of those times in place of the end."""
     stamps: list[float] = []
     for commit_time, v in versions:
         t = min(_lap.vtime(v) or commit_time, now)
@@ -109,13 +109,14 @@ def measure(versions: list[tuple[float, dict[str, Any]]], now: float, own: str =
         flags.append("closed_from_member_move")
     if live is not None and live < start:
         flags.append("live_before_start")
-    return {"start": start, "end": end, "completed": completed, "end_source": "completion" if live is None else "live",
+    points = {} if at is None else {"points": [[minutes(t, s), s["parked"] / 60] for t in at for s in [stretches(t)]]}
+    return {**points, "start": start, "end": end, "completed": completed, "end_source": "completion" if live is None else "live",
             "minutes": minutes(end, spent), "on_member_minutes": spent["on_member"] / 60,
             "repos": {repo: minutes(at, stretches(at)) for repo, at in live_repos.items()}, "merged_repos": _merged_repos(last),
             "parked_minutes": spent["parked"] / 60, "outside_minutes": spent["outside"] / 60, "has_pr": has_pr, "flags": flags}
 
 
-def collect(store: Path, now: float, days: float, own: str = "") -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+def collect(store: Path, now: float, days: float, own: str = "", points: dict[str, list[float]] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
     """The rows of the items of `store` completed with outcome done in the last `days` days, oldest completion first, and the items left out because their History is not usable, each with why and `at`, its last write (0 when the file cannot be read)."""
     store = Path(store)
     log, why = _lap.store_log(store)
@@ -144,7 +145,7 @@ def collect(store: Path, now: float, days: float, own: str = "") -> tuple[list[d
             if why:
                 unread.append({"item": _gh.shown(gid), "why": why, "at": _lap.vtime(cur)})
                 continue
-            row = measure(versions, now, own)
+            row = measure(versions, now, own, None if points is None else points.get(gid, []))
             if row["completed"] < since:
                 continue
             if "moved_in" in row["flags"] and "no_open_history" in row["flags"]:

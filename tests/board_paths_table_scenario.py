@@ -118,6 +118,7 @@ def p_green_anchors():
 
 
 PROBES = {      # row id -> function returning the names of the other boards the path covers
+    "client-boards-read": p_listing,
     "audit-tick": lambda: {n for n, _c, _t in all_boards.run(dry=True)} - {"main"},
     "health-tick": lambda: {n for n, _c, _t in health_boards.run(dry=True)} - {"main"},
     "stale-waits-tick": lambda: {n for n, _c, _t in stale_boards.run(dry=True)} - {"main"},
@@ -150,6 +151,7 @@ PROBES = {      # row id -> function returning the names of the other boards the
 }
 STATIC = {      # row id -> [(file, text it must hold)]: the call the probe stands for in a function that does much more than list the boards
     "decision-time": [("tools/decision_time_report.py", "boards.listing()")],
+    "client-boards-read": [("stackshot/service/outside_reads.py", "_boards.listing()")],
     "minute-runner": [("install.sh", "boards.board_units()")],
     "client-released": [("stackshot/fleet/client.py", "listing(client_only=True)")],
     "green-tick-anchors": [("stackshot/anchors/anchors.py", "_boards.listing()")],

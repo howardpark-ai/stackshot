@@ -1,0 +1,203 @@
+"""Scenario test for the client API's reads and writes of what jobs used to take from the server's folders (service/outside_reads.py) — fixture data, no live store, no network.
+
+Covers: each read answers what the file holds; message and routing rows carry no text; the event feed's positions; the item lock probe while the lock is held; keys-approve, client-mint and delivery-points
+through fleet/client.py's own command line against a served app; the refusals (no token, a wrong token, a member's token, an unmarked token on the two access writes, a board whose first member does not run
+the instance, a taken name, the server's own name, a read-only standby) and the access log lines.
+
+    tests/run-suite outside_reads        -> exit 0 / 1"""
+import os, sys
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+sys.path.insert(0, SCR)
+import contextlib, fcntl, io, json, logging, pathlib, re, socket, stat, subprocess, threading, time
+import _scratch, _instance
+sys.path.insert(0, STACK)
+
+tmp = _scratch.mkdtemp(prefix="outsidereads-"); T = pathlib.Path(tmp)
+toml = _instance.apply(_instance.base_toml(), owner=True)
+for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
+    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root"]', toml); assert n == 1
+(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+(T / "RULES.md").write_text("# rules\n", encoding="utf-8")
+os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet", HOME=tmp)
+for name in ("STACKSHOT_URL", "STACKSHOT_CLIENT_PASS", "STACKSHOT_READ_ONLY"): os.environ.pop(name, None)
+for d in ("store/a", "fleet/a", "brain/projects", "state/routing", "state/site", "state/anchor-hub", "state/clients/fleet/a", "secrets"): (T / d).mkdir(parents=True)
+(T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
+now0 = time.time()
+(T / "store/next-id").write_text("900"); (T / "store/projects.json").write_text(json.dumps({"pages": {}}))
+ITEM = {"id": "1", "subject": "the thing is shipped", "status": "completed", "created": now0 - 7200, "updated": now0 - 600,
+        "metadata": {"outcome": "done", "project": "projects/x", "merged_seen": ["acme/app#5"], "live_seen": [], "released_told": ["merged acme/app#6"],
+                     "timeline": [{"by": "stackshot", "at": now0 - 900, "text": "PR acme/app#5 live 10:00 (release r1)"}]}}
+(T / "store/a/1.json").write_text(json.dumps(ITEM))
+(T / "store/anchors.json").write_text(json.dumps({"projects/x": [{"url": "https://github.com/acme/app/pull/7", "items": ["a1"]}]}))
+for cmd in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-qm", "x"]):
+    subprocess.run(["git", "-C", f"{tmp}/store", *cmd], check=True, env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
+EVENTS = b'{"ts": "2026-12-01T00:00:00Z", "n": 1}\n{"ts": "2026-12-02T00:00:00Z", "n": 2}\n'
+(T / "state/events.jsonl").write_bytes(EVENTS)
+(T / "state/messages.jsonl").write_text("".join(json.dumps(r) + "\n" for r in (
+    {"t": "2026-12-01T09:00:00+09:00", "from": "a-main", "to": "b-main", "outcome": "delivered", "text": "SECRETBODY one"},
+    {"t": "2026-12-03T09:00:00+09:00", "from": "b-main", "to": "a-main", "outcome": "held", "text": "SECRETBODY two"})) + "not json\n")
+(T / "state/routing/projects__x.jsonl").write_text(json.dumps({"ts": "2026-12-01T09:00:00+09:00", "kind": "comment", "to": "a-main", "ruling": "push", "text": "SECRETBODY three"}) + "\n")
+(T / "state/site/versions.json").write_text(json.dumps({"packages": [{"name": "p", "latest": "1"}]}))
+(T / "state/anchor-hub/status.json").write_text("{broken")
+(T / "state/clients/fleet/a/machine.json").write_text(json.dumps({"fleet": "testbox"}))
+(T / "state/clients/advertised-commit").write_text("abc123\n")
+(T / "state/clients/state.json").write_text(json.dumps({"machines": {"box-far": {"fleet": "testbox", "puller": "2026-12-01T09:00:00+09:00", "facts": {}}}, "sessions": {}}))
+
+fails: list = []; ran: list = []
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:600]}" if got is not None else ""))
+logging.disable(logging.INFO)
+
+from starlette.testclient import TestClient
+from stackshot.core import access_log as _access
+from stackshot.core import members as _members
+from stackshot.core import readonly as _ro
+from stackshot.fleet import caller_keys as _keys
+from stackshot.fleet import client
+from stackshot.service import outside_reads as _outside
+from stackshot.web import server
+
+LOG: list = []
+_event, _refusal = _access.event, _access.refusal
+_access.event = lambda name, outcome="ok", **kw: (LOG.append((name, outcome, kw)), _event(name, outcome, **kw))[1]
+_access.refusal = lambda name, outcome="refused", **kw: (LOG.append((name, outcome, kw)), _refusal(name, outcome, **kw))[1]
+ADMIN = _members.first().name
+token = lambda *a, **kw: pathlib.Path(client.mint(*a, **kw)).read_text().strip()
+PLAIN, OPS = token("box-far"), token("box-ops", member=ADMIN, operations=True)
+MARKED = token("box-marked", member=ADMIN)
+
+# a pending caller key, as `POST /keys/enroll` keeps it
+import base64
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+pub = base64.urlsafe_b64encode(Ed25519PrivateKey.generate().public_key().public_bytes_raw()).rstrip(b"=").decode()
+FP = _keys.fingerprint(pub)
+pathlib.Path(_keys._pending_path()).write_text(json.dumps({FP: {"public_key": pub, "sender": "alpha-main", "label": "a test key", "enrolled": "2026-12-01T09:00:00+09:00", "enrolled_at": now0}}))
+
+app = server.mcp.http_app()
+with TestClient(app) as web:
+    H = lambda t: {"Authorization": "Bearer " + t}
+    def get(what, key="", tok=PLAIN):
+        return web.get(f"/client/{what}", params={"key": key} if key else {}, headers=H(tok) if tok else {})
+    def post(what, body, tok=OPS):
+        return web.post(f"/client/{what}", json=body, headers=H(tok) if tok else {})
+
+    # ---- refusals
+    for what in _outside.READS:
+        check(f"{what}: no token is 401", get(what, tok="").status_code == 401)
+        check(f"{what}: a wrong token is 401", get(what, tok="x" * 43).status_code == 401)
+    from stackshot.service import member_scope as _scope
+    _restricted = _scope.restricted
+    _scope.restricted = lambda who: who == _scope.MACHINE + "box-marked" or _restricted(who)
+    for what in _outside.READS:
+        r = get(what, tok=MARKED)
+        check(f"{what}: a held member's token is 403", r.status_code == 403, (r.status_code, r.text[:100]))
+    for what, body in (("keys-approve", {"prefix": FP[:12]}), ("client-mint", {"name": "box-new"}), ("delivery-points", {"points": {}})):
+        r = post(what, body, MARKED)
+        check(f"{what}: a held member's token is 403", r.status_code == 403, (r.status_code, r.text[:100]))
+    _scope.restricted = _restricted
+    for what, body in (("keys-approve", {"prefix": FP[:12]}), ("client-mint", {"name": "box-new"})):
+        for label, tok in (("an unmarked token", PLAIN), ("a member token without the operations mark", MARKED)):
+            r = post(what, body, tok)
+            check(f"{what}: {label} is 403", r.status_code == 403, (r.status_code, r.text))
+        check(f"{what}: no token is 401", post(what, body, "").status_code == 401)
+    _real_board = _outside._admins_board
+    _outside._admins_board = lambda: False      # a board whose first member does not run the instance
+    for what, body in (("keys-approve", {"prefix": FP[:12]}), ("client-mint", {"name": "box-new"})):
+        check(f"{what}: refused on another person's board", post(what, body).status_code == 403)
+    for what in ("brains", "boards"):
+        check(f"{what}: refused on another person's board", get(what).status_code == 403)
+    _outside._admins_board = _real_board
+    check("nothing was approved or minted by a refused call", FP in json.loads(pathlib.Path(_keys._pending_path()).read_text()) and "box-new" not in client._clients())
+    check("a refusal is on the access log", any(n == "client_access_refused" and kw.get("reason") == "not_admin_token" for n, _o, kw in LOG), LOG[:3])
+
+    # ---- reads
+    r = get("keys-list")
+    check("keys-list: the command line's lines and the agent keys", r.status_code == 200 and r.json() == {"keys": _keys.listing(), "agents": []} and "pending" in r.text, r.text)
+    head = get("events")
+    ino = os.stat(T / "state/events.jsonl").st_ino
+    check("events: with no position only the header, at the end", head.content == f"{ino} {len(EVENTS)} {len(EVENTS)}\n".encode(), head.content)
+    cut = EVENTS.index(b"\n") + 1
+    check("events: from the saved offset", get("events", f"{ino}:{cut}").content == f"{ino} {len(EVENTS)} {cut}\n".encode() + EVENTS[cut:])
+    check("events: another inode is read from the start", get("events", f"{ino + 1}:{cut}").content == f"{ino} {len(EVENTS)} 0\n".encode() + EVENTS)
+    check("events: a bad position is 400", get("events", "x").status_code == 400)
+    m = get("message-log").json()["rows"]
+    check("message-log: every row's four fields and no text", [sorted(x) for x in m] == [["from", "outcome", "t", "to"]] * 2 and "SECRETBODY" not in get("message-log").text, m)
+    check("message-log: since", [x["to"] for x in get("message-log", "2026-12-02T00:00:00+09:00").json()["rows"]] == ["a-main"])
+    r = get("routing-log")
+    check("routing-log: the named fields and no text", r.json()["rows"] == [{"ts": "2026-12-01T09:00:00+09:00", "kind": "comment", "to": "a-main", "ruling": "push"}], r.text)
+    d = get("delivery", "14").json()
+    row = (d.get("rows") or [{}])[0]
+    check("delivery: the row, its live line, ties", row.get("live_lines") == [["acme/app", 5, ITEM["metadata"]["timeline"][0]["at"]]]
+          and row.get("ties") == {"live_seen": [], "merged": ["acme/app#5", "acme/app#6"], "anchor": ["acme/app#7"]} and row.get("end_source") == "live", d)
+    check("delivery: days out of range is 400", get("delivery", "0").status_code == 400 and get("delivery", "x").status_code == 400)
+    item = row.get("item", "")
+    r = post("delivery-points", {"days": 14, "points": {item: [row.get("end", 0)], f"{item} acme/app": [row.get("start", 0)], "gone#1": [1]}}, PLAIN)
+    check("delivery-points: up to the end is the row's own figure, up to the start is 0, an item not in the export is left out",
+          r.status_code == 200 and r.json()["points"] == {item: [[row["minutes"], row["parked_minutes"]]], f"{item} acme/app": [[0.0, 0.0]]}, r.text)
+    check("delivery-points: a bad body is 400", post("delivery-points", {"points": [1]}, PLAIN).status_code == 400)
+    check("item-ids", get("item-ids").json() == {"items": [item]}, get("item-ids").text)
+    p = get("panel-status").json()
+    check("panel-status: the source files as they are", p["versions"] == {"packages": [{"name": "p", "latest": "1"}]} and "_unreadable" in p["status"] and p["commit"] == "abc123"
+          and p["machines"] == {"a": {"fleet": "testbox"}} and p["checkins"] == {"box-far": {"fleet": "testbox", "puller": "2026-12-01T09:00:00+09:00"}}, p)
+    check("item-lock: no lock file is not held", get("item-lock").json() == {"held": False})
+    lock = os.open(T / "state/item.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        check("item-lock: held while a writer holds it", get("item-lock").json() == {"held": True})
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        check("item-lock: free after, and the probe took nothing", get("item-lock").json() == {"held": False} and fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB) is None)
+    finally:
+        os.close(lock)
+    r = get("boards")
+    check("boards: this board by name", r.status_code == 200 and len(r.json()["boards"]) >= 1, r.text)
+    r = get("brains")
+    check("brains: with no registry set up, 503 and not an empty list", r.status_code == 503, (r.status_code, r.text))
+
+    # ---- writes, through the client's own command line
+    def cli(*argv, tok=OPS, stdin=""):
+        def send(req, timeout=0):
+            r = web.request(req.get_method(), req.full_url.split("://", 1)[1].split("/", 1)[1].join(("/", "")), content=req.data, headers=dict(req.header_items()))
+            if r.status_code >= 400:
+                raise client.urllib.error.HTTPError(req.full_url, r.status_code, "", {}, io.BytesIO(r.content))
+            return contextlib.nullcontext(type("R", (), {"status": r.status_code, "read": lambda self: r.content})())
+        real, real_auth, real_in = client.urllib.request.urlopen, client._auth, sys.stdin
+        client.urllib.request.urlopen, client._auth, sys.stdin = send, lambda machine=False: ("", tok, ""), io.StringIO(stdin)
+        out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", write_through=True)
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                code = client.main(["client.py", *argv])
+        finally:
+            client.urllib.request.urlopen, client._auth, sys.stdin = real, real_auth, real_in
+        return code, out.buffer.getvalue()
+
+    code, out = cli("get", "events", f"{ino}:{cut}", tok=PLAIN)
+    check("client get events: the bytes as they came", code == 0 and out == f"{ino} {len(EVENTS)} {cut}\n".encode() + EVENTS[cut:], out)
+    _ro._reload_for_test(True)
+    try:
+        code, out = cli("post", "keys-approve", FP[:12])
+        check("a read-only standby approves nothing", code == 1 and b"[503]" in out, out)
+    finally:
+        _ro._reload_for_test(False)
+    code, out = cli("post", "keys-approve", FP[:12])
+    check("keys-approve: the pending key is approved", code == 0 and json.loads(out)["approved"] == _keys.short(FP) and _keys.lookup_approved(FP) is not None, out)
+    check("keys-approve: logged with who", any(n == "client_key_approved" and kw.get("account") == ADMIN and kw.get("actor") == "machine:box-ops" for n, _o, kw in LOG), LOG)
+    check("keys-approve: none pending is 404", cli("post", "keys-approve", FP[:12])[0] == 1)
+    dest = T / "out" / "box-new.token"
+    code, out = cli("post", "client-mint", "box-new", "--out", str(dest))
+    minted = dest.read_text().strip() if dest.exists() else ""
+    check("client-mint: the token is in a 0600 file and never printed", code == 0 and minted and minted.encode() not in out and stat.S_IMODE(dest.stat().st_mode) == 0o600, out)
+    check("client-mint: it signs in, with no member or mark", get("item-ids", tok=minted).status_code == 200 and sorted(client._clients()["box-new"]) == ["created", "sha256"])
+    check("client-mint: logged with who", any(n == "client_token_minted" and kw.get("detail") == {"name": "box-new"} and kw.get("account") == ADMIN for n, _o, kw in LOG), LOG)
+    before = client._clients()
+    check("client-mint: a taken name is 409", post("client-mint", {"name": "box-new"}).status_code == 409)
+    check("client-mint: the server's own name is 409", post("client-mint", {"name": socket.gethostname()}).status_code == 409)
+    check("client-mint: a bad name is 400", post("client-mint", {"name": "../x"}).status_code == 400)
+    check("client-mint: a refused mint changes nothing", client._clients() == before)
+    code, out = cli("post", "delivery-points", stdin=json.dumps({"points": {item: [row["end"]]}}), tok=PLAIN)
+    check("client post delivery-points", code == 0 and json.loads(out)["points"][item][0][0] == row["minutes"], out)
+
+print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+sys.exit(1 if fails else 0)

@@ -807,3 +807,30 @@ sala vouches that a front agent's relay of the owner's typed words is in a human
 - **What it covers.** A `said` sent as plain text by that same agent, whose quote lies in the vouched text (whitespace aside), is stored checked as an Acked-by with `relay` = the agent and `msg` = `vouch:<id>` (spent once stored, as a message is: the id names the message, a hash of the agent, the message's `ts` when it has one, and its text with whitespace squeezed, so vouching the same message again gives the same id, renews its 15 minutes and keeps one entry). A quote under 8 characters that are not spaces is refused with a text that says so; the item page shows such an entry as checked, naming the agent whose relay sala vouched. The same limits as the transcript path hold: recency, the words being his, a front agent only, and only on the write of the item whose wait or park they lift. A `said` of any other session, or whose quote no live vouch covers, is checked against the transcript as before.
 
 Code: `stackshot/service/said_vouch.py`, `stackshot/core/vouches.py`; tests: `tests/said_lines_scenario.py`.
+
+## What a job read from the server's folders
+
+These serve, over the client API, what a script used to take from the server's state, store or secrets folders (`service/outside_reads.py`; `tests/outside_reads_scenario.py`). Each takes the board's own machine token, so a job asks each board it reports on (`client.py get <read> [key] --board <name>`). A token that names a member who does not run the instance is refused with 403 and a line in the access log; a pass of a caller key opens none of them. The file reads stay as they were.
+
+| read (`client.py get …`) | `key` | answers | instead of reading |
+| --- | --- | --- | --- |
+| `keys-list` | | `{keys: the lines of "client.py keys list", agents: [{agent, board, created, machine}]}` | `keys list` and `agent_keys.py list` run on the server |
+| `events [ino:offset]` | the saved position | bytes: a first line `<inode> <size> <start>`, then at most 8 MiB from `start` (0 when the inode differs or the file is shorter); no key: the first line alone | `events.jsonl` |
+| `message-log [since]` | ISO time | `{rows: [{t, from, to, outcome}]}`, no text | `messages.jsonl` |
+| `routing-log [since]` | ISO time | `{rows: [{ts, kind, to, ruling, reminder, batch}]}`, no text | `routing/*.jsonl` |
+| `delivery [days]` | 14 by default | `{rows, left_out, key_read}`: the rows of `tools/decision_time_report.py` for this board, each with `live_lines`, `ties` and `bx` | the store, `anchors.json` and the item-name key |
+| `brains` | | the list `stackshot brains list --json` prints | the registry, from the server's config |
+| `boards` | | `{boards, unreadable}` by name | the boards folder |
+| `item-ids` | | `{items: [shown ids]}` | the store's file names |
+| `panel-status` | | `{versions, status, commit, machines, checkins: {<key>: {fleet, puller}}}`; a file that does not read is `{_unreadable}` | `site/versions.json`, `anchor-hub/status.json`, `clients/` |
+| `item-lock` | | `{held}` | `flock -n -s item.lock` |
+
+`brains` and `boards` are the whole instance's: only the board of an instance admin (its first member runs the instance) answers them.
+
+Writes:
+
+- `client.py post keys-approve <fingerprint>` approves one pending caller key of this board, naming no member.
+- `client.py post client-mint <name> --out <file>` mints a plain machine token (no member, no mark) under a name that holds none, and writes it to `<file>` (0600) without printing it. It never rotates a token, and never the server's own.
+- `client.py post delivery-points` (JSON on stdin: `{days, points: {"<item>[ <repo>]": [epoch]}}`) answers, for each key, `[minutes, parked minutes]` up to each of those times.
+
+The first two are refused unless the token was minted `--operations` for a member who runs the instance and is the board's first member, so that a board of another person cannot be given access this way. That token is made once per board, on the server (`client.py mint <name> --member <admin> --operations`). Each approval and mint is a line of the access log (`client_key_approved`, `client_token_minted`); a read-only standby refuses both.
