@@ -338,6 +338,7 @@ the order of an agents map surviving a rewrite of the file.
                      ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
         toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
+    toml += f'\n[board_create]\nboards_dir = "{tmp}/boards"\n'          # no second board until the one-board checks make one
     (T / "stackshot.toml").write_text(toml, encoding="utf-8")
     (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
     os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
@@ -664,6 +665,30 @@ the order of an agents map surviving a rewrite of the file.
     check("client API: no registry file gives 503 as before", code == 503 and "no registry" in body, (code, body))
     REGF.write_bytes(reg_good)
     check("…a repaired file reads again", pr.entries() != {} and prj.registry()["projects/alpha"]["name_line"] == "home-sparrow")
+
+    # ---- 9. the migration's --undo puts no agent another board lists back on a project here
+    other = T / "boards/dev"
+    for d in ("store", "state"): (other / d).mkdir(parents=True)
+    (other / "stackshot.toml").write_text(toml.split("\n[board_create]")[0].replace(f'store = "{tmp}/store"', f'store = "{other}/store"').replace(f'state = "{tmp}/state"', f'state = "{other}/state"'), encoding="utf-8")
+    def there(*names): (other / "store/project-record.json").write_text(json.dumps({"projects": {"x": {"page": "projects/dev", "name": "dev", "status": "active", "agents": {n: {"mandate_line": "builds"} for n in names}}}}), encoding="utf-8")
+    def one_pass(run):
+        there(); REC.write_bytes(before)
+        rc, out, err = tool("--apply", "--run-dir", str(T / run))
+        assert rc == 0, (out, err)
+        return str(sorted((T / run).glob("*/undo.json"))[-1])
+    def refused_undo(label, undo, name):
+        kept = REC.read_bytes(); there(name.upper())
+        rc, out, err = tool("--undo", undo)
+        check(f"9: {label}: --undo is refused: exit 1, the agent and the board named, nothing written", rc == 1 and f"{name} is already listed on projects/dev of the board dev" in err and REC.read_bytes() == kept, (rc, out, err))
+        there()
+        rc, out, err = tool("--undo", undo)
+        check(f"9: {label}: …and it passes once that board no longer lists it", rc == 0 and name in {n for m in recfile()["pending_agents"].values() for n in m}, (rc, out, err))
+    refused_undo("the whole file, a row cleared from an archived project", one_pass("runs9a"), "home-zeta-old")
+    u = one_pass("runs9b"); _pv.agent_retire(A, "home-sparrow-x")
+    refused_undo("the record changed since, a folded agent retired here", u, "home-sparrow-x")
+    u = one_pass("runs9c"); prj.set_mark(A, on_purpose=True, by="home-sparrow-main"); there("home-sparrow-x")
+    rc, out, err = tool("--undo", u)
+    check("9: an agent this board still lists comes back as pending with no refusal (the undo adds no listing)", rc == 0 and "home-sparrow-x" in recfile()["pending_agents"][A], (rc, out, err))
 
     print(("ok" if not fails else "FAILED") + f": project registry scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
 

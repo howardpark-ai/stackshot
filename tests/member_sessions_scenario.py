@@ -664,6 +664,8 @@ def code(machine, verb, /, **body):
         return _client_api._client_post(machine, verb, body)
     except Exception as e:      # noqa: BLE001
         return 999, repr(e)
+    finally:
+        settle()      # a wake notice saves its item from its own thread: not after the next whole() snapshot
 
 
 def stored():

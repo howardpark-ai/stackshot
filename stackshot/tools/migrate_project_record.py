@@ -231,7 +231,9 @@ def apply(run_dir: Path, keep_pending: bool, bases: list[Path], dirs: list[str],
 
 
 def undo(path: Path) -> tuple[int, list[str]]:
+    """Take a pass back. Raises VerbError, with nothing written, when that would put back an agent another board lists (the one-board check)."""
     from stackshot.projects import project_registry as pr
+    from stackshot.projects.project_restore import _check_back
     from stackshot.projects import projects as prj
     try:
         meta = json.loads(path.read_text(encoding="utf-8"))
@@ -247,6 +249,7 @@ def undo(path: Path) -> tuple[int, list[str]]:
             if now_text == before:
                 return 0, ["the record is the saved file already; nothing to do"]
             if want and _sha(now_text) == want:
+                _check_back(json.loads(now_text), json.loads(before))
                 prj.write_atomic(rec, before)
                 return 0, [f"restored the record file as it was before the pass ({saved})"]
         elif now_text is None:
@@ -255,6 +258,7 @@ def undo(path: Path) -> tuple[int, list[str]]:
             rec.unlink()
             return 0, ["the record file did not exist before the pass: removed"]
         d = prj._read()
+        was = prj._agents_doc(d)
         made = {str(x) for x in meta.get("entries") or []}
         sec = d["extra"].get(pr.SECTION) or {}
         gone = sorted(x for x in sec if x in made)                  # only the entries this pass made: one a later verb made stays
@@ -271,6 +275,7 @@ def undo(path: Path) -> tuple[int, list[str]]:
             m = d["pending_agents"].setdefault(str(c["project"]), {})
             if not any(str(x).casefold() == str(c["name"]).casefold() for x in m):
                 m[str(c["name"])] = dict(c["entry"]); back += 1
+        _check_back(was, prj._agents_doc(d))
         prj._write(d)
     return 0, [f"the record changed after the pass: removed the {len(gone)} entries this pass made ({len(sec)} others, made since, stay) and put back {back} pending agents; everything else in the file is as it is now"]
 
@@ -299,6 +304,7 @@ def main(argv: list[str]) -> int:
         if val:
             _cfg.CFG.setdefault("paths", {})[key] = str(Path(val).expanduser())
     from stackshot.projects import projects as prj
+    from stackshot.projects.project_verbs import VerbError
     try:
         if a.undo:
             code, lines = undo(Path(a.undo))
@@ -328,7 +334,7 @@ def main(argv: list[str]) -> int:
         print("\n".join(report(p, reg, rep, d["ids"])))
         print(f"dry run: {len(p['add'])} entries would be written, {len(p['update'])} updated, {len(p['folded'])} pending agents folded into their projects and {len(p['pending'])} cleared; nothing written (add --apply)", file=sys.stderr)
         return 1 if p["no_id"] else 0
-    except ValueError as e:
+    except (ValueError, VerbError) as e:
         print(f"project record: {e}", file=sys.stderr)
         return 1
 

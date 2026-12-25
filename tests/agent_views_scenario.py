@@ -144,6 +144,8 @@ Same two real boards as roles_all_boards (this board and a second one in its boa
   5  roles file    the other board's roles-own.json missing, not JSON, or with `sessions` not an object says nothing of a rename, so the project record's listing stands: refused (409)
   6  record file   the other board's project record missing or not JSON lists nobody (a board that cannot be read lists nobody): the agent is added
  6b  home board   on another board's process, the home instance beside the boards folder counts: its agent is refused (409); a move off it and its own user agent pass
+ 6c  pending there a pending row of another board's project is a listing (409), one of an archived project is not
+ 6d  pending here  another board cannot add a name pending here, so folding the row in leaves the agent on one board
  10  agent names   the audit's `agent name off its board's convention` line: an agent of an active project of this board whose name is not `<board name>-<suffix>` is one line for the builder; the names `[board] name_exempt` lists, an archived project's agent, the personal board's user agent and a board with no name of its own are not flagged
 
     tests/run-suite agent_views        -> exit 0 / 1"""
@@ -306,6 +308,41 @@ print(json.dumps(out))
     got = on_dev()
     check("6b: the home board's user agent (a personal board) is exempt: added on the other board", got["home-front"][0] is None and got["HOME-ONLY-ENG"][0] == 409, got)
     home_toml.unlink(); dev_toml.write_text(dev_was, encoding="utf-8"); RECORD.write_text(kept, encoding="utf-8"); put_dev({})
+
+    # ---- 6c. a pending row of another board is a listing there: it is folded into that project's agents at its first verb
+    P = "prj_0000pend"
+    def waits(name, status=""):
+        ent = {P: {"page": "projects/dev", "name": "dev", "status": status, "agents": {}}} if status else {}
+        DREC.write_text(json.dumps({"ids": {P: "projects/dev"}, "projects": ent, "pending_agents": {P: {name: {"front": False, "role": "", "mandate_line": "builds"}}}}))
+    for label, status in (("a project with no entry yet", ""), ("an active project", "active")):
+        waits("wait-eng", status); before = RECORD.read_bytes()
+        st, msg = err(lambda: pv.agent_add("home-mine", "WAIT-ENG", False, "builds"))
+        check(f"6c: a name pending on {label} of the other board is refused with 409, nothing written", st == 409 and "board dev" in msg and "projects/dev" in msg and RECORD.read_bytes() == before, (st, msg))
+    waits("wait-eng", "archived")
+    check("6c: a pending row of an archived project is folded nowhere: the agent is added", pv.agent_add("home-mine", "wait-eng", False, "builds")["changed"] is True)
+    pv.agent_retire("home-mine", "wait-eng"); put_dev({})
+
+    # ---- 6d. a name pending here: the other board cannot add it, so the fold at this project's first verb leaves it on one board
+    from stackshot.projects import projects as prj
+    (main / "brain/projects/waitfold.md").write_text("---\ntype: project\ntitle: Wait fold\ndisplay-name: home-waitfold\nstatus: active\n---\n\n# x\n", encoding="utf-8")
+    p.cmd_registry(quiet=True)
+    wait_pid = prj.ensure_ids(["projects/waitfold"])["projects/waitfold"]
+    prj.add_pending(wait_pid, "home-fold-eng", {"front": False, "role": "", "mandate_line": "builds"})
+    home_toml.write_text((main / "stackshot.toml").read_text(encoding="utf-8") + "\n[frontdoor]\n", encoding="utf-8")
+    dev_toml.write_text(dev_was + f'\n[board_create]\nboards_dir = "{T / "boards"}"\n', encoding="utf-8")
+    DREC.write_text("{}")
+    code = child.split("for name in")[0] + '''
+try: pv.agent_add("dev-mine", "home-fold-eng", False, "builds"); print(json.dumps(None))
+except pv.VerbError as e: print(json.dumps(e.status))
+'''
+    r = __import__("subprocess").run([sys.executable, "-c", code, STACK, str(DREC)], capture_output=True, text=True, timeout=120, env={**os.environ, "STACKSHOT_CONFIG": str(dev_toml)})
+    assert r.returncode == 0, r.stderr[-2000:]
+    check("6d: the other board's process is refused a name pending on the home board", json.loads(r.stdout.strip().splitlines()[-1]) == 409, r.stdout)
+    home_toml.unlink(); dev_toml.write_text(dev_was, encoding="utf-8")
+    pv.agent_mandate("projects/waitfold", "home-fold-eng", "builds more")          # the first verb: the pending row is folded into the entry
+    on = boards.agent_boards([boards.main_board(), *[b for b in boards.listing()[0] if not b.main]]).get("home-fold-eng", [])
+    check("6d: …and after the fold the agent is listed on one board", [x[0] for x in on] == ["main"], on)
+    put_dev({})
 
     # ---- 7. a rename or an adopt is a registration too: the new name is held to the same rule; a personal board's user agent is exempt
     RK = main / "store/project-record.json"
