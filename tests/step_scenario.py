@@ -627,6 +627,13 @@ b90 = re.search(r'<div class="iask istep"><b>Your step</b><div class="istepbody"
 b90 = b90.group(1) if b90 else ""
 check("13 page: and the Your step block shows his line in full with a Copy button, and not the summary beside it",
       b90.startswith('<div class="istepnext"><ol class="stepol">') and b90.count("<li>") == 1 and b90.count('class="cmd"') == 1 and "ssh -t box-a" in b90 and "run the commands in your Next lines" not in b90, b90[:600])
+item(190, needs=["team-back"], next="team-back: build it")
+upd(190, step="Sign in to the code host again on box-a", next="Oliver: `gh auth login -h github.com -w`\nteam-back: check it")
+p190 = page(190, answer=BOX)
+b190 = re.search(r'<div class="iask istep"><b>Your step</b><div class="istepbody">(.*?)</div></div><form class="ianswer"', p190, re.S)
+b190 = b190.group(1) if b190 else ""
+check("13 page: a line of his that is a command alone shows the step's summary first, then the command, as one numbered step",
+      b190.count("<li>") == 1 and b190.count('class="cmd"') == 1 and 0 <= b190.find("Sign in to the code host again on box-a") < b190.find("gh auth login") and b190.count("Sign in to the code host") == 1, b190[:600])
 item(91, desc=DESC, **HOW, step="Run `ssh -t box-a 'ls'` and say done")
 upd(91, priority="p2")
 refused_nw("13 legacy: a step stored with a command and no place keeps the older judgement on a write that leaves the step alone (a command needs a place)", 91,

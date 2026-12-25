@@ -388,7 +388,7 @@ left out when it is one of the commands the steps already show. Next keeps every
     item(18, step="Check the key", owner_step="Oliver: Check the key", next="Oliver: Check the key\nOliver: Paste the key into the shell\nOliver: PASTE THE KEY INTO THE SHELL\noliver: paste the key into the shell\nhome-agent: check")      # three of his own lines that differ only in case, none the server's line
     for i, w in ((21, "email\uB85C \uBCF4\uB0B4\uAE30"), (22, "Email\uC744 \uC5F4\uACE0 \uBD99\uC5EC\uB123\uAE30"), (23, "e-mail\uC5D0 \uBD99\uC5EC\uB123\uAE30")):
         item(i, step="Send the note", draft=MSG, next=f"Oliver: {w}\nhome-agent: check")
-    item(24, step="Run the command, then post the note", draft=MSG, next="Oliver:\n```\nuv run x y\n```\nhome-agent: check")      # his only step is a fenced block alone: no line of text to hold the message
+    item(24, step="Run the command, then post the note", draft=MSG, next="Oliver:\n```\nuv run x y\n```\nhome-agent: check")      # his only line is a fenced block alone: the step's summary is its words, and the message sits under them
     item(25, step="Run the command", draft="uv run x y", next="Oliver:\n```\nuv run x y\n```\nhome-agent: check")        # the draft is that command: drawn once
     # 7: a step that opens a list: the lead-in one line with its items as indented `- ` lines under it, then a closing line, as the server splits `Do these: 1) a 2) b 3) c. Then say done`
     SUB_CMD = "uv run tool.py --check"
@@ -526,9 +526,9 @@ left out when it is one of the commands the steps already show. Next keeps every
 
     # ---- 8. the message is never lost when his steps hold no line of text
     b24 = block(page(24)); h24 = row(24)
-    check("8 page: a step that is a fenced block alone, with a draft: the command box and the message after it, escaped, once",
+    check("8 page: a line that is a fenced block alone, with a draft: the summary, then the command box and the message after it, escaped, once",
           b24.count('class="cmd"') == 1 and b24.count(ec(" ".join(["uv", "run", "x", "y"]))) == 1 and '<b class="dlab">Message to paste</b>' in b24 and b24.count("Hi Sam") == 1 and "&lt;b&gt;Please&lt;/b&gt;" in b24
-          and "<b>Please</b>" not in b24 and b24.index("uv run x y") < b24.index("Hi Sam") and "<li>" not in b24, b24)
+          and "<b>Please</b>" not in b24 and b24.count("<li>") == 1 and b24.index("Run the command, then post the note") < b24.index("uv run x y") < b24.index("Hi Sam"), b24)
     check("8 home: the same shape on the row: the message is there, collapsed under its label, escaped, after the command box",
           bool(h24) and "Message to paste" in h24 and h24.count("Hi Sam") == 1 and "&lt;b&gt;Please&lt;/b&gt;" in h24 and "<b>Please</b>" not in h24 and h24.index("uv run x y") < h24.index("Hi Sam"), h24[:1500])
     b25 = block(page(25))
