@@ -4,9 +4,12 @@ A caller that holds an Ed25519 key of its own sends the public half to the serve
 approves it (by his answer on the board item the server raises for it, or with `stackshot client keys approve <fingerprint>` on the server box); the key then stands in `keys.json`
 beside `clients.json`, and the caller may trade a signed claim for a short pass (`POST /keys/pass`, service/caller_pass.py). Revoking deletes the entry.
 
+A key that a member's own machine holds is approved with `keys approve <fingerprint> --member <member>`: its entry records the member, and the server holds its passes to what a machine token of
+that member may do (service/member_scope.py). The board item's Approve records no member.
+
 Two files in the secrets directory, both written whole to a temporary file and swapped in with `os.replace` (0600), under one lock file (`keys.lock`, 0600, an exclusive `flock`) so the server and the
 command line never write over each other:
-  keys.json          {<fingerprint>: {"public_key", "label", "sender", "enrolled", "approved", "item", "item_id", "source"}}   the approved keys
+  keys.json          {<fingerprint>: {"public_key", "label", "sender", "enrolled", "approved", "item", "item_id", "source", "member"?}}   the approved keys
   keys-pending.json  {<fingerprint>: {"public_key", "label", "sender", "enrolled", "item", "item_id", "source"}}               the keys waiting for the owner (at most MAX_PENDING, each kept PENDING_TTL)
 
 The fingerprint is the SHA-256 of the key's 32 raw bytes in hex (64 characters, stored whole); it is shown as its first 16 (`short`). `public_key` is those 32 bytes in base64url without padding (43
@@ -132,6 +135,15 @@ def sender_text(v: Any) -> str:
 def sender_covers(entry_sender: str, sender: str) -> bool:
     """Does a key enrolled under `entry_sender` speak as `sender`: the same label, or that label, a `-` and more."""
     return bool(entry_sender) and bool(sender) and (sender == entry_sender or sender.startswith(entry_sender + "-"))
+
+
+PASS_MACHINE = "pass:"      # a pass stands in for a machine's name as "pass:<fingerprint>" (service/caller_pass.py); a machine name never holds a colon (client.py mint)
+
+
+def member_grant(member: str) -> str:
+    """What `keys approve` and `keys list` say of a key that records a member."""
+    return (f"recorded as a key of {member}'s machine: unless {member} is an admin of the instance, it is held to what a machine token of theirs may do "
+            "(no answering as you, no sign-in question, and none of the form's rename, retire, move, For you or color writes)")
 
 
 def grants(sender: str) -> list[str]:
@@ -327,17 +339,25 @@ def _match(d: dict[str, Any], prefix: str) -> str | None:
     return hit[0] if len(hit) == 1 else None
 
 
-def approve(prefix: str, now: float | None = None) -> tuple[str, dict[str, Any] | None]:
-    """Move a pending key to the approved list -> (its fingerprint, the entry), or ("", None) when no one pending key starts with `prefix`."""
+def approve(prefix: str, now: float | None = None, member: str = "") -> tuple[str, dict[str, Any] | None]:
+    """Move a pending key to the approved list -> (its fingerprint, the entry), or ("", None) when no one pending key starts with `prefix`. `member`: whose machine holds the key, kept on
+    the entry. With a member, a key that is approved already (on the board item, or on an earlier call) records it too. A member on record is never dropped by approving again."""
     now = time.time() if now is None else now
     with _locked():
         pend = _purged(_read(_pending_path(), True), now)
+        ok = _read(_approved_path(), True)
         fp = _match(pend, prefix)
         if not fp:
-            return "", None
+            fp = _match(ok, prefix) if member else None
+            if not fp:
+                return "", None
+            ok[fp]["member"] = member
+            _write(_approved_path(), ok)
+            return fp, ok[fp]
         e = {k: v for k, v in pend[fp].items() if k != "enrolled_at"}
         e["approved"] = _stamp(now)
-        ok = _read(_approved_path(), True)
+        if was := member or str((ok.get(fp) or {}).get("member") or ""):
+            e["member"] = was
         ok[fp] = e
         _write(_approved_path(), ok)        # approved first: a crash between the two writes leaves the key approved and still pending, never lost
         del pend[fp]
@@ -365,6 +385,8 @@ def listing(now: float | None = None) -> list[str]:
     for state, d in (("approved", _read(_approved_path(), True)), ("pending", _purged(_read(_pending_path(), True), now))):
         for fp, e in sorted(d.items(), key=lambda kv: str(kv[1].get("enrolled") or "")):
             out.append(f"{state:<9} {short(fp)}  {e.get('sender', '')}  {e.get('label', '')}  since {str(e.get('enrolled') or '')[:16]}" + (f"  {e['item']}" if e.get("item") else ""))
+            if e.get("member"):
+                out.append(f"          {member_grant(str(e['member']))}")
             if state == "pending":                  # still to be approved: say what approving gives
                 out += [f"          if approved, it can {g}" for g in grants(str(e.get("sender", "")))]
     return out

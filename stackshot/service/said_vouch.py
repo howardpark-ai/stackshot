@@ -12,7 +12,7 @@ sala says so over its own key's pass (service/caller_pass.py), with no signature
 A 400 or 403 also carries `code`, a fixed word for the check that failed; the route writes it as the request log line's `reason`.
 
 The check a vouch feeds is `entry` below, called by gates.gate_said for a `said` sent as plain text: the writer is the vouched agent itself, the quote lies in the text of a live vouch of that agent (core/vouches.py), and the
-entry is stored checked with `relay` = the agent and `msg` = the vouch's id (a vouch's id names the message, so the same message vouched again is the same id, and its words are spent once stored, as a message is). A plain connector or machine token vouches for nothing; so does a pass of any other key.
+entry is stored checked with `relay` = the agent and `msg` = the vouch's id (a vouch's id names the message, so the same message vouched again is the same id, and its words are spent once stored, as a message is). A plain connector or machine token vouches for nothing; so does a pass of any other key, or of a member's key (`keys approve --member`).
 
 A service module: it reads the key store, the project pages' roles and the clock; it writes nothing but the vouches (core/vouches.py)."""
 from __future__ import annotations
@@ -31,11 +31,12 @@ NOT_SALA = ("refused: only sala's own key may vouch: the call must carry a pass 
 
 
 def sala_key(machine: str) -> bool:
-    """Does the call carry the pass of the approved key sala enrolled: a pass whose key is approved now (a revoke is in force at once) and whose label is `sala` or starts with `sala-`. The one check every verb that is sala's alone makes."""
+    """Does the call carry the pass of the approved key sala enrolled: a pass whose key is approved now (a revoke is in force at once), whose label is `sala` or starts with `sala-` and that is no member's
+    (caller_pass.held). The one check every verb that is sala's alone makes."""
     from stackshot.service import caller_pass as _caller_pass      # here, not at the top: caller_pass reaches the write path, which reads this module's `entry` through gates
     entry = _keys.lookup_approved(machine[len(_caller_pass.MACHINE_PREFIX):]) if _caller_pass.is_pass(machine) else None
     label = str((entry or {}).get("sender") or "")
-    return bool(entry) and (label == KEY_LABEL or label.startswith(KEY_LABEL + "-"))
+    return bool(entry) and (label == KEY_LABEL or label.startswith(KEY_LABEL + "-")) and not _caller_pass.held(machine)
 
 
 def _sala_pass(machine: str, sender: str) -> bool:

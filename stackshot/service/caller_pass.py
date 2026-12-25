@@ -18,6 +18,8 @@ The routes (web/routes/client_api.py) hand their body to `enroll` and `claim_pas
                     or used claim) is limited per source address and under a high ceiling over all sources.
   pass_machine(tok) a request's bearer token -> "pass:<fingerprint>" when it is a live pass of an approved key, else "". That string stands where a machine's name stands: `form_pass_ok`
                     takes it as the New session form's caller when the call's `sender` is the key's (`sender_covers`); a machine token is never a pass and a pass never a machine.
+                    A key approved with `--member` whose member is no admin is `held`: its passes are judged as a machine token of that member (service/member_scope.py), so they are not
+                    the form's caller and not sala's; while that member does not have this board its passes are nobody's, as their token is.
   settle()          the keys and their board items agree: a pending key whose item the owner answered Approve is approved, Reject is deleted; an item whose key is approved (here, or on the command
                     line) or gone is closed. A key's own item is found by the id kept on its entry (no scan of the store): the pending keys' at each enroll, a key's own at its first verified claim. The one
                     scan of the whole store (for the items of keys that are gone) runs at an enroll at most once a minute. So no hook or timer is needed, and no request makes the server read the store.
@@ -46,6 +48,8 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
+from stackshot.core import access_log as _access
+from stackshot.core import behind_door_settings as _door
 from stackshot.core import members as _members
 from stackshot.core.store import _item_files
 from stackshot.fleet import caller_keys as _keys
@@ -59,11 +63,12 @@ from stackshot.service import answer_handover as _ah
 from stackshot.service import create as _create_svc
 from stackshot.service import front_turn as _front_turn
 from stackshot.service import item_read as _item_read
+from stackshot.service import member_scope as _scope
 from stackshot.service import store as _svcstore
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
 
-MACHINE_PREFIX = "pass:"           # a pass stands in for a machine's name as "pass:<fingerprint>"; a machine name never holds a colon (client.py mint)
+MACHINE_PREFIX = _keys.PASS_MACHINE      # a pass stands in for a machine's name as "pass:<fingerprint>"; a machine name never holds a colon (client.py mint)
 PASS_PREFIX = "ssp_"               # what a pass token starts with, so a bearer is told from a machine token at a glance
 PASS_TTL = 600                     # a pass lasts 10 minutes
 CLAIM_LIFE_MAX = 60                # a claim's exp - iat, in seconds
@@ -560,17 +565,32 @@ def pass_machine(authorization: str) -> str:
     if not p or p["exp"] < _now():
         return ""
     entry = _keys.lookup_approved(p["fp"])
-    return MACHINE_PREFIX + p["fp"] if entry and entry.get("sender") == p["sender"] else ""
+    if not entry or entry.get("sender") != p["sender"]:
+        return ""
+    if (member := str(entry.get("member") or "")) and not _scope.has_board(member):      # as their machine token there (client_api._client_machine)
+        _access.refusal("client_token_refused", "refused", reason="member_not_on_board", account=member, actor=_scope.MACHINE + MACHINE_PREFIX + p["fp"][:16], board=_door.settings().board)
+        return ""
+    return MACHINE_PREFIX + p["fp"]
 
 
 def is_pass(machine: str) -> bool:
     return machine.startswith(MACHINE_PREFIX)
 
 
-def form_pass_ok(machine: str, sender: str) -> bool:
-    """Is a call made with a pass the New session form's: the key is approved and the call's `sender` is the key's label or one that starts with it and a `-`."""
+def held(machine: str) -> bool:
+    """Is a call made with the pass of a member's key: one approved with `--member` whose member is no admin of the instance, held to what a machine token of theirs may do."""
+    return is_pass(machine) and _scope.restricted(_scope.MACHINE + machine)
+
+
+def label_covers(machine: str, sender: str) -> bool:
+    """Is a call made with a pass whose approved key covers `sender`: the key's label or one that starts with it and a `-`."""
     entry = _keys.lookup_approved(machine[len(MACHINE_PREFIX):]) if is_pass(machine) else None
     return bool(entry) and _keys.sender_covers(str(entry.get("sender") or ""), sender)
+
+
+def form_pass_ok(machine: str, sender: str) -> bool:
+    """Is a call made with a pass the New session form's: the key is approved, the call's `sender` is the key's label or one that starts with it and a `-`, and the key is no member's."""
+    return label_covers(machine, sender) and not held(machine)
 
 
 def forget_passes(fp: str = "") -> None:

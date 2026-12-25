@@ -4,10 +4,11 @@ The fleet's session list, the transcripts on the server box and the push to a se
 through this board only the board's own sessions: the agents its roster places on it, written as a name, an alias, a transcript id or a permanent id. A message goes to
 no other (service/messaging.py), a quote is looked up in no other's transcript (service/gates.py), no other is listed (web/tools/sessions.py) and the board does not say
 it holds one (web/routes/door_owns.py). What their machine reads from the server (`GET /client/<read>`, service/client_reads.py) carries this board's own sessions, agents and projects alone. Such a caller also sends only under their own name (`may_send_as`), and an item they write names no other board's session (`foreign`, service/gates.py). A cloud session id (cse_) is in no roster, so it is never one of them.
-What such a caller's machine token may write through the client API is judged in web/routes/client_api.py (`_held_refusal`), by the functions here.
+What such a caller's machine token may write through the client API is judged in web/routes/client_api.py (`_held_refusal`), by the functions here. The pass of a key approved with
+`--member` (service/caller_pass.py) is judged as a machine token of that member, under the name `machine:pass:<fingerprint>`.
 
 `restricted(who)` says whether `who` is held to this, and it is the one answer to that: service/member_sources.py asks it too. `who` is the signed-in identity as `oauth._who` answers it, or `machine:<name>`
-for a call a machine token made. Held: a member who is no admin of the instance, an agent signed in by its key and listed as such a member's (`[[members]] agents`), a machine token that records such a member,
+for a call a machine token made. Held: a member who is no admin of the instance, an agent signed in by its key and listed as such a member's (`[[members]] agents`), a machine token or a key pass that records such a member,
 and a machine token whose record cannot be read. Not held: the instance's admin and the agents listed as theirs, an agent no member lists, a machine token that records no member or an admin, the server's own
 sends and a board with auth off.
 
@@ -17,11 +18,12 @@ from __future__ import annotations
 import contextvars
 import json
 import sys
-from typing import Any
+from typing import Any, Callable
 
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.core.store import _item_files
+from stackshot.fleet import caller_keys as _keys
 from stackshot.fleet import clients as _clients
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.model import needs as _nd
@@ -68,7 +70,10 @@ def has_board(member: str) -> bool:
 
 
 def _token_member(machine: str) -> str | None:
-    """The member the clients file records for the token `machine`: "" for none, None when the file is there and cannot be read."""
+    """The member the clients file records for the token `machine`: "" for none, None when the file is there and cannot be read. For a key's pass (`pass:<fingerprint>`), the member
+    on the key's entry (`keys approve --member`)."""
+    if machine.startswith(_keys.PASS_MACHINE):
+        return str((_keys.lookup_approved(machine.removeprefix(_keys.PASS_MACHINE)) or {}).get("member") or "")
     try:
         return str((json.loads(_jobs._CLIENTS.read_text(encoding="utf-8")).get(machine) or {}).get("member") or "")
     except FileNotFoundError:
@@ -199,8 +204,10 @@ def _records_of(low: set[str], entries: dict[str, Any]) -> list[dict[str, Any]]:
     return [a for agents in maps for n, a in agents.items() if n.casefold() in low]
 
 
-def _on_open_item(ref: str) -> bool:
-    """Whether an open item holds the session written `ref`: its mover or `then`, in its `needs`, `observers` or `tell_him`, as its contact, or at the head of a `next` line."""
+def held_names() -> tuple[frozenset[str], frozenset[str]]:
+    """The sessions the open items hold: each item's mover and `then`, its `needs`, `observers` and `tell_him`, its contact and the head of each `next` line -> (the writings, case
+    folded; the ids the registry gives them). One read of every item file, so a caller that asks about many names reads it once (`may_report`'s `held`)."""
+    refs: set[str] = set()
     for _gid, path in _item_files():
         try:
             item = json.loads(path.read_text(encoding="utf-8"))
@@ -211,23 +218,42 @@ def _on_open_item(ref: str) -> bool:
         meta = item.get("metadata") or {}
         held = [meta.get("mover"), meta.get("then"), meta.get("contact"), *_nd._needs_of(meta), *_nd._observers_of(meta), *_nd._tell_him_of(meta),
                 *(_st.opener(line) for line, _writer in _nl.resolve(meta, str(meta.get("owner") or "")))]
-        if any(_same(str(x), ref) for x in held if x):
-            return True
-    return False
+        refs.update(str(x) for x in held if x)
+    return frozenset(x.casefold() for x in refs), frozenset(sid for x in refs if (sid := _sr.resolve(x)))
 
 
-def _takes_held(sid: str, name: str, rows: dict[str, Any], p: _members.Person | None) -> bool:
+Held = Callable[[], tuple[frozenset[str], frozenset[str]]]      # `held_names`, or one reading of it
+
+
+def _on_open_item(ref: str, held: Held) -> bool:
+    """Whether an open item holds the session written `ref` (`held_names`; the same session under another writing counts, as `_same` judges)."""
+    names, ids = held()
+    return ref.casefold() in names or bool((sid := _sr.resolve(ref)) and sid in ids)
+
+
+def _takes_held(sid: str, name: str, rows: dict[str, Any], p: _members.Person | None, held: Held = held_names) -> bool:
     """Whether recording (`sid`, `name`) would give a member's machine a transcript id or a name that an open item already holds and that nothing else says is the member's: not the
     machine's records, not the registry, not the record of agents (`_anothers` has refused every agent there that is not theirs)."""
-    if sid not in rows and not _sr.resolve(sid) and _on_open_item(sid):
+    if sid and sid not in rows and not _sr.resolve(sid) and _on_open_item(sid, held):
         return True
     if not name or any(str(v.get("name") or "").casefold() == name.casefold() for v in rows.values()):
         return False
-    if (held := _sr.resolve(name)) and held == _sr.resolve(sid):
+    if (known := _sr.resolve(name)) and known == _sr.resolve(sid):
         return False
     if (p is not None and any(_same(name, a) for a in p.agents)) or _records_of({name.casefold()}, _pr.entries()):
         return False
-    return _on_open_item(name)
+    return _on_open_item(name, held)
+
+
+def lists_held(who: str, name: str) -> bool:
+    """Whether listing `name` as an agent would give the held caller `who` a name an open item holds and that is not theirs already: not one their machine's records give, not the
+    registry's name for a session the machine reports, not one the record of agents has (`anothers_agent` has refused every agent there that is not theirs). An agent's name is kept
+    against every report (`may_report`), so listing one first would take it."""
+    machine = who.removeprefix(MACHINE)
+    rows = _clients.sessions_on(machine)
+    if (known := _sr.resolve(name)) and any(_sr.resolve(sid) == known for sid in rows):
+        return False
+    return _takes_held("", name, rows, _token_person(machine))
 
 
 def _anothers(name: str, sid: str, p: _members.Person | None) -> bool:
@@ -317,10 +343,10 @@ def may_claim(who: str, sid: str) -> bool:
     return sid in rows or not _anothers_id(sid, rows, _token_person(machine))
 
 
-def may_report(who: str, sid: str, name: str) -> bool:
+def may_report(who: str, sid: str, name: str, held: Held = held_names) -> bool:
     """Whether the server may record what the machine token `who` says of a session: its id (`may_claim`) and its name. A held one records none under another's name, one
     that would move what is stored under it: a name another machine's record or heartbeat row has, one `_anothers` judges, or a name or id that an open item holds already
-    (`_takes_held`). An agent listed as the member's keeps its name."""
+    (`_takes_held`). An agent listed as the member's keeps its name. `held`: one reading of `held_names` for a caller that asks about many sessions."""
     if not may_claim(who, sid):
         return False
     if not restricted(who):
@@ -332,7 +358,7 @@ def may_report(who: str, sid: str, name: str) -> bool:
         taken = {str(v.get("name") or "").casefold() for k, v in elsewhere if k not in rows and k != sid}
         if name.casefold() in taken or _anothers(name, sid, p):
             return False
-    return not _takes_held(sid, name, rows, p)
+    return not _takes_held(sid, name, rows, p, held)
 
 
 def as_reported(who: str, rec: dict[str, Any], held: bool | None = None) -> dict[str, Any]:
@@ -400,6 +426,60 @@ def may_prompt(who: str, session: str) -> bool:
     machine = who.removeprefix(MACHINE)
     p = _token_person(machine)
     return any(_same(session, n) for n in [*(p.agents if p else ()), *_reported(machine, p)])
+
+
+def _former(machine: str, p: _members.Person | None) -> list[str]:
+    """The names the sessions of a member's machine went by before their last rename (the record's `previous_name`): one that no session outside the machine goes by now, and that
+    `_theirs` would take from the machine."""
+    rows = _clients.sessions_on(machine)
+    elsewhere = {str(v.get("name") or "").casefold() for k, v in (*_clients.load()["sessions"].items(), *_sr._sessions_index().items()) if k not in rows}
+    return [was for sid, row in rows.items() if (was := str(row.get("previous_name") or "")) and was.casefold() not in elsewhere and _theirs(sid, was, rows, p)]
+
+
+def may_end_wait(who: str, session: str) -> bool:
+    """Whether a report from the machine token `who` may end a wait on an item `session` holds: a session it may prompt (`may_prompt`), or the name one of its sessions had before a
+    rename (`_former`), which the items written before the rename still carry."""
+    if may_prompt(who, session):
+        return True
+    machine = who.removeprefix(MACHINE)
+    return any(_same(session, n) for n in _former(machine, _token_person(machine)))
+
+
+def _machines_of(p: _members.Person) -> list[str]:
+    """The machine tokens that record the member `p`; none when the clients file cannot be read."""
+    try:
+        doc = json.loads(_jobs._CLIENTS.read_text(encoding="utf-8"))
+        return [m for m, v in doc.items() if (named := str((v or {}).get("member") or "")) and person(named) == p]
+    except FileNotFoundError:
+        return []
+    except Exception as e:  # noqa: BLE001
+        print(f"member scope: clients file unread: {e.__class__.__name__}", file=sys.stderr, flush=True)
+        return []
+
+
+def _sessions_of(who: str) -> list[str]:
+    """The names and ids of the own sessions of the held caller `who`, a signed-in member or an agent by its key: the agent itself, the agents listed as the member's (`[[members]]
+    agents`, and the record's `member`), and what each of their machines reports, under its name now or before its last rename."""
+    mine = [who.removeprefix(AGENT)] if who.startswith(AGENT) else []
+    p = person(who)
+    if p is None:
+        return mine
+    mine += p.agents
+    maps = [*(e.get("agents") or {} for e in _pr.entries().values()), *_prj._pending_all().values()]
+    mine += [n for agents in maps for n, a in agents.items() if (m := str(a.get("member") or "")) and _members.person_of(m) == p and not _anothers_agent(n, p)]
+    for machine in _machines_of(p):
+        mine += [*_reported(machine, p), *_former(machine, p)]
+    return mine
+
+
+def may_rule(who: str, recipient: str) -> bool:
+    """Whether `who` may rule a notice delivered to `recipient` (one session's name, or several with commas): a caller who is not held may rule any; a held one a notice whose every
+    recipient is a session of their own (`_sessions_of`). A ruling can release the items that wait on the notice's anchor, so no other member's notice is theirs to rule."""
+    if not restricted(who):
+        return True
+    to = [t.strip() for t in recipient.split(",") if t.strip()]
+    mine = _sessions_of(who)
+    return bool(to) and all(any(_same(t, n) for n in mine) for t in to)
 
 
 def own_name_of(who: str) -> str:
