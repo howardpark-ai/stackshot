@@ -295,7 +295,7 @@ def may_send_as(who: str, sender: str) -> bool:
 
 
 def may_prompt(who: str, session: str) -> bool:
-    """Whether `who` may raise or clear the terminal prompt of `session`. A held machine token's is a session its machine reports or an agent listed as theirs: not a name of
+    """Whether `who` may raise or clear the terminal prompt of `session`, repoint what it holds or mark a recycle on an item it holds. A held machine token's is a session its machine reports or an agent listed as theirs: not a name of
     the member's own, and no cloud session id the server does not hold, both of which `may_send_as` takes."""
     if not restricted(who):
         return True

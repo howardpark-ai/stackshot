@@ -231,7 +231,8 @@ def _not_their_keys(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, 
     return 403, {"error": "keys = sessions of your own or of this board"}
 
 
-_FLEET_WIDE = ("agent-state", "machines")      # each replaces one snapshot of the whole fleet
+# each replaces one snapshot of the whole fleet, or settles the built items of whoever holds them
+_FLEET_WIDE = ("agent-state", "machines", "released", "sweep-released")
 _SOURCE_VERBS = ("anchor-add", "question", "item-open", "item-sync", "project")      # the writes whose fields the server reads repositories and pages from
 _NOT_SOURCES = ("sender", "text", "options", "action", "marker", "request_id")      # fields of those that name no source, or are prose the server reads none out of
 _PROMPT_LABEL = "sala-stuck"      # the one label a held caller's terminal prompt is written under
@@ -251,7 +252,7 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
     tool's messages are (service/messaging.py)."""
     if not _holds_machine(machine):
         return None
-    if what in _FLEET_WIDE:
+    if what in _FLEET_WIDE or (what == "orphan-handover" and body.get("apply") is True):      # the apply moves items whoever held them; its dry run writes nothing
         return 403, {"error": f"{what} is the whole fleet's to write"}
     sender, to, pane = (str(body.get(k) or "").strip() for k in ("sender", "to", "session"))
     if what == "catch":      # here `sender` is who started the turn that was caught; the writer is `pane`
@@ -262,6 +263,8 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
         return 403, {"error": "sender = your own name, an agent listed as yours or a session this machine reports"}
     if what in ("handover", "repoint") and to and not _scope.own(to):
         return 403, {"error": "to = a session of this board"}
+    if what == "repoint" and (frm := str(body.get("from") or "").strip()) and not _scope.may_prompt(who, frm):
+        return 403, {"error": "from = a session of your own"}
     if what == "catch" and pane and (not _scope.may_send_as(who, pane) or pane.startswith("cse_")):      # a catch's pane is a terminal's, never a cloud id
         return 403, {"error": "pane = a session of your own"}
     if what == "terminal-prompt" and pane and not _scope.may_prompt(who, pane):
