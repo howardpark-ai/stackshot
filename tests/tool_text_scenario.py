@@ -71,7 +71,7 @@ def part_gates():
     check("a second live reading is the same text (the snapshot does not depend on the run)", tt.render(tt.live_snapshot()) == tt.render(live))
     names = {t.name for t in __import__("asyncio").run(server.mcp.list_tools())}
     check("every registered tool is in the snapshot, and nothing else", set(live["tools"]) == names and {"get", "brief", "create", "update", "message", "complete"} <= names, (sorted(live["tools"]), sorted(names)))
-    check("every description is one normalised line and starts as served (the rules lead for all but rules)", all(" ".join(t["description"].split()) == t["description"] and t["description"] for t in live["tools"].values()) and all(t["description"].startswith("If your session did not load") for n, t in live["tools"].items() if n != "rules"))
+    check("every description is one normalised line and starts as served (the rules lead for all but rules and start)", all(" ".join(t["description"].split()) == t["description"] and t["description"] for t in live["tools"].values()) and all(t["description"].startswith("If your session did not load") for n, t in live["tools"].items() if n not in ("rules", "start")))
     cr = live["tools"]["create"]["parameters"]
     check("a parameter carries its type, whether it is required, its description and its default: create's subject is required, sender and mover are not", cr["subject"] == {"type": "string", "required": True, "description": "The item's title, as a task, one short whole line of at most 80 characters (longer, or ending in \"...\" or \"\u2026\", is refused: reword it short, never clip it); setting it on an update renames the item."} and cr["sender"]["required"] is False and cr["sender"]["default"] == "" and "mover" in cr and cr["options"]["type"] == "array<object> | string | null", cr.get("subject"))
     check("the connector's instructions and its rules resource are in the snapshot", live["instructions"].startswith("stackshot") and "stackshot://rules" in live["resources"], live["resources"])
@@ -487,7 +487,7 @@ one
 
     # ================================================================= 6. the real files
     TEXT_DIR = pathlib.Path(STACK, "stackshot", "web", "tools", "text")
-    mods = ["anchors", "autonomy", "brief", "canvas", "complete", "create", "files", "get", "invite", "message", "route", "rules", "sessions", "update"]
+    mods = ["anchors", "autonomy", "brief", "canvas", "complete", "create", "files", "get", "invite", "message", "route", "rules", "sessions", "start", "update"]
     check("there is a text file for each tool module and the shared one, and nothing else in the folder", sorted(p.name for p in TEXT_DIR.iterdir()) == sorted([f"{m}.md" for m in mods] + ["shared.md"]), sorted(p.name for p in TEXT_DIR.iterdir()))
     import tool_text as tt
     tt.live_snapshot()          # builds the server on a throwaway config, so every module has asked for its text
