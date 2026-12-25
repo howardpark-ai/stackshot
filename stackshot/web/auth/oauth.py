@@ -101,9 +101,20 @@ def _auth():
                                    claims={"email": identity, "via": "portal"})
             return await super().verify_token(token)
 
+        async def exchange_authorization_code(self, client, authorization_code):
+            """The grant a code buys, dated when the code was issued and not when it is exchanged: the time a removal is measured against (`load_access_token`). A grant that
+            cannot be dated so is not given out."""
+            code = await self._code_store.get(key=authorization_code.code)
+            got = await super().exchange_authorization_code(client, authorization_code)
+            key = (await self._jti_mapping_store.get(key=self.jwt_issuer.verify_token(got.access_token)["jti"])).upstream_token_id
+            held, ttl = await self._upstream_token_store.ttl(key=key)
+            held.created_at = code.created_at
+            await self._upstream_token_store.put(key=key, value=held, ttl=ttl)
+            return got
+
         async def load_access_token(self, token: str):
             """A token this server issued, checked as FastMCP checks it, and then against the removal of its address: a sign-in made before that is over (core/invites.py `signed_out`),
-            so its stored grant is deleted, which also ends its refresh token, and the client signs in afresh. A grant's time is that of its code exchange; a refresh keeps it."""
+            so its stored grant is deleted, which also ends its refresh token, and the client signs in afresh. A grant's time is that of its authorization code; a refresh keeps it."""
             got = await super().load_access_token(token)
             if got is None:
                 return None
