@@ -266,14 +266,20 @@ class ItemMixin:
                         and {k_: ({kk: vv for kk, vv in x.items() if kk not in ("phase", "waits_on", "project_id", "last_activity", "last_pr_event")} if k_ == "metadata" and isinstance(x, dict) else x) for k_, x in prev.items() if k_ not in ("confirmed", "activity")} == {k_: ({kk: vv for kk, vv in x.items() if kk not in ("phase", "waits_on", "project_id", "last_activity", "last_pr_event")} if k_ == "metadata" and isinstance(x, dict) else x) for k_, x in v.items() if k_ not in ("confirmed", "activity")}):      # `activity` is a clock too (activity.py): seeding it is no change to the item, and neither are the stored phase and the kind of its wait that every save of an open item writes (metadata.phase, metadata.waits_on), nor the last-activity records the hub's event pass stamps (metadata.last_activity, metadata.last_pr_event)
                     ev.append(("confirm", _t("item.log.confirmed")))   # the confirm tool: confirmed changed alone
                 pa_ = answers_of(prev)
-                for a in answers_of(v)[len(pa_):]:      # phase 3: the owner's comment written on GitHub, at the comment's own time
+                for a in answers_of(v)[len(pa_):]:      # a person's comment, at its own time: Comments lists it (GitHub's cut short beside its link, the board box's whole)
+                    if a.get("kind") != "comment" and a.get("via") != "github":
+                        continue
+                    try: at = float(a.get("ts") or 0) or None
+                    except (TypeError, ValueError): at = None
                     if a.get("via") == "github":
                         u, t = str(a.get("url") or ""), re.sub(r"\s+", " ", str(a.get("text") or "")).strip()
                         t = t if len(t) <= 160 else t[:159].rstrip() + "…"
                         where = f'<a href="{e(u)}" target="_blank" rel="noopener">{_t("item.log.on_github")}</a>' if u else _t("item.log.on_github")
-                        try: at = float(a.get("ts") or 0) or None
-                        except (TypeError, ValueError): at = None
-                        ev.append(("comment", _t("item.log.gh_comment", owner=e(_members.recorded_by(a)), where=where, text=e(t)), at, _members.recorded_by(a)))
+                        said = _t("item.log.gh_comment", owner=e(_members.recorded_by(a)), where=where, text=e(t))
+                    else:
+                        said = (_t("item.log.answer_via", owner=e(_members.recorded_by(a)), via=e(a.get("via") or _t("item.log.via_board")))
+                                + e(str(a.get("text") or "")) + self.files_html(r["gid"], a.get("files")))
+                    ev.append(("comment", said, at, _members.recorded_by(a)))
             who = shown_ref(" ".join(str(v.get("written_by") or "").split()))          # the revision's author (model.py: every save records it); older revisions carry none
             chg = [x for x in ev if x[0] != "comment"]
             if not merge:                                                    # one entry per change, as before (item_events)
