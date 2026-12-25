@@ -24,7 +24,7 @@ FILTERS = {
     "font_slices": ("stackshot/web/**", "fonts/**", "tests/font_slices_check.py") + COMMON,      # which slices of the code font an item page downloads at 390 px, and which face draws it
     "home_look": ("stackshot/web/**", "stackshot/core/**", "shared/**", "tests/home_look_check.py", "tests/dark_default_check.py", "tests/hcard_height_check.py", "tests/home_step_command_check.py") + COMMON,
     "memo_box_attach": ("stackshot/web/**", "shared/**", "tests/memo_box_attach_check.py") + COMMON,      # the files of a note in a note box, at 1000 and 390 px
-    "member_pages": ("stackshot/web/**", "tests/member_pages_check.py") + COMMON,      # home, Closed and a refusal as a member of another board than the server's own, at 390 and 1280 px
+    "member_pages": ("stackshot/web/**", "shared/sala-menu.json", "tests/member_pages_check.py") + COMMON,      # home, Closed, a refusal and the left menu as a member of another board than the server's own, at 390 and 1280 px
     "invite_expiry": ("stackshot/web/**", "stackshot/core/**", "tests/invite_expiry_check.py") + COMMON,      # what a person reads at the web sign-in when their invitation has run out, at 390 and 1280 px
     "link_chips": ("stackshot/web/**", "stackshot/model/ref_links.py", "shared/**", "stackshot.example.toml.d/**", "tests/link_chips_check.py") + COMMON,      # the reference-link chips of a decision on the home row, the item page and the side panel, at 390 and 1280 px, light and dark
     "main_user": ("stackshot/web/**", "stackshot/core/**", "stackshot/service/**", "shared/**", "tests/main_user_check.py") + COMMON,

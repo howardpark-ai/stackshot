@@ -1076,5 +1076,21 @@
   "personal.made": "the board {name} is made for {member} ({home}). Nothing is started and nothing was sent. Next, by hand: add the front door entry above to the front door's config, install and start the board's units, and tell the member.",
   "personal.failed": "board-personal: member {member}: {why}",
   "personal.dry": "\ndry run: nothing was written. Run again with --yes to make what the plans mark new.",
-  "personal.summary": "\nboard-personal: {count} board(s) made."
+  "personal.summary": "\nboard-personal: {count} board(s) made.",
+  "menu.name": "Menu",
+  "menu.show": "Show the menu",
+  "menu.search": "Search",
+  "menu.chat": "Chat",
+  "menu.group.board": "Board",
+  "menu.open": "Open items",
+  "menu.done": "Closed",
+  "menu.projects": "Projects",
+  "menu.canvas": "Canvas (in preparation)",
+  "menu.group.sessions": "Sessions",
+  "menu.overview": "Overview",
+  "menu.jobs": "Scheduled jobs",
+  "menu.machines": "Machines",
+  "menu.usage": "Usage",
+  "menu.shell": "Shell",
+  "menu.soon": "{name} is not set up yet. It comes with your own machine."
 }

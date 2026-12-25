@@ -46,7 +46,7 @@ RESERVED = CHAT_ROOT_PAGES | frozenset({
     # the board's pages and API
     "items", "canvas", "drive", "mockup", "client", "files", "search", "search.json", "closed", "projects", "runners", "audits", "audit", "for-you", "landed", "prefs",
     "routing", "frontdoor", "static", "fonts", "favicon.svg", "manifest.webmanifest", "apple-touch-icon.png", "answer-tokens", "colors", "index.html",
-    "keys", "probe", "render-stamp", "runners.json", "fragment-routes.json", "open", "open-counts.json", "infra", "hook",
+    "keys", "probe", "render-stamp", "runners.json", "fragment-routes.json", "open", "open-counts.json", "infra", "hook", "not-set-up",
     # the edge's and the sign-in's own paths
     ".well-known", "well-known", "authorize", "token", "register", "consent", "auth", "join", "mcp", "healthz", "ui", "login", "verify",
     # kept: the my-boards list, the API prefix and the words a later page will want

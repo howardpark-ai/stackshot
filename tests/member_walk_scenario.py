@@ -215,11 +215,13 @@ def walk_all(boards):
     table["log out"] = f"{'works' if out_r.status_code == 200 else 'broken'} ({out_r.status_code} {final})"
     check("log out answers a page", out_r.status_code == 200 and "text/html" in out_r.headers.get("content-type", ""), (out_r.status_code, out_r.text[:200]))
 
-    # ---- sala is not theirs: this server draws no left menu, so there is no Chat or Shell row; nothing they were sent links either, and typing one serves no screen of it
+    # ---- sala is not theirs: the left menu's Chat and Shell rows open the not-set-up page; nothing they were sent links a sala screen, and typing one serves no screen of it
     sala_link = re.compile(r"""(?:href|src|action)=["'](?:https?://[^"'/]+)?/(?:chat|sessions|s|overview|machines|usage|new|side|find|jobs|lane|board)(?=["'/?#])""")
     linked = sorted({(who, a) for who, a, text in seen_bodies if sala_link.search(text)})
     check("no page sent to them links Chat, Shell or a sala screen", not linked, linked[:12])
-    table["left menu rows (Chat, Shell and the rest)"] = "none drawn: this server has no left menu for anyone"
+    menu_rows = {a: page_of("/not-set-up/" + a)[0].status_code for a in ("chat", "shell") if f'href="/not-set-up/{a}"' in home.text}
+    check("the left menu's Chat and Shell rows are drawn and open a page", menu_rows == {"chat": 200, "shell": 200}, menu_rows)
+    table["left menu rows (Chat, Shell and the rest)"] = f"not-set-up pages ({menu_rows})"
     for name, address in (("chat, address typed", "/chat"), ("shell, address typed", "/sessions/terminal")):
         r, final, _hops = page_of(address)
         table[name] = f"{'refused' if r.status_code >= 400 else 'OPEN'} ({r.status_code} {final}: {r.text[:60]!r})"

@@ -49,6 +49,7 @@ from stackshot.web.routes import search_json as _routes_search_json
 from stackshot.web import page_notes as _page_notes
 from stackshot.web import page_assets as _page_assets
 from stackshot.web.routes import join as _routes_join
+from stackshot.web.routes import member_menu as _routes_member_menu
 from stackshot.web.routes import github_hook as _routes_github_hook
 from stackshot.web.routes import my_boards as _routes_my_boards
 from stackshot.web.routes import sessions_proxy as _routes_sessions_proxy
@@ -195,6 +196,11 @@ def _panel_ordered(request, resp):
     return resp
 
 
+def _member_menu(request, resp):
+    """A page's HTML answer with the left menu in front of its frame, for a signed-in member who has no sala account (routes/member_menu.py `put`); any other answer and person as it is."""
+    return _routes_member_menu.put(request, resp, _request_lang(request))
+
+
 def _board_menu(request, resp):
     """A page's HTML answer with the signed-in person's name in its account slots (my_boards.with_account); any other answer, and a page that cannot be changed, as it is."""
     try:
@@ -273,7 +279,7 @@ def _custom_route_ro(path, methods, **kw):
                 finally:
                     _i18n.reset_current(tok)
                 with _timing.phase("post"):      # the rewrites of the drawn answer, gzip included
-                    resp = _gzipped(request, _page_assets.externalize(request, _app_root.finish(_ui_renewed(request, _android_links(request, _board_menu(request, _panel_ordered(request, _fragment(request, _search_box(request, resp)))))), request, grant, cookie)))
+                    resp = _gzipped(request, _page_assets.externalize(request, _app_root.finish(_ui_renewed(request, _android_links(request, _board_menu(request, _member_menu(request, _panel_ordered(request, _fragment(request, _search_box(request, resp))))))), request, grant, cookie)))
                 if request.method == "POST" and path.startswith(_UI_WRITES) and not path.startswith(_UI_WRITES_KEEP_HOME) and not path.endswith("/send-report"):      # a write from a page of the board: the home is drawn again on its next read
                     _board_home_drop()
                 return resp
@@ -287,7 +293,7 @@ def _custom_route_ro(path, methods, **kw):
                     resp = await fn(request)
             finally:
                 _i18n.reset_current(tok)
-            return _gzipped(request, _page_assets.externalize(request, _ui_renewed(request, _ro_with_banner(_android_links(request, _board_menu(request, _panel_ordered(request, _fragment(request, resp))))))))
+            return _gzipped(request, _page_assets.externalize(request, _ui_renewed(request, _ro_with_banner(_android_links(request, _board_menu(request, _member_menu(request, _panel_ordered(request, _fragment(request, resp)))))))))
         deco(guarded)
         return fn
     return wrap
@@ -617,6 +623,7 @@ def build(
     _routes_ui_api.register(mcp, contact_label=contact_label, runner_status=runner_status, phase_sweep_status=phase_sweep_status)
     _routes_github_hook.register(mcp)      # `POST /hook/github`: GitHub's webhook for the CI runners page, 404 until [runners] webhook_secret_file is set (web/routes/github_hook.py)
     _routes_join.register(mcp)      # `GET /join`, the setup page an invite's link names, only on a board that can invite (web/routes/join.py); before the catch-all
+    _routes_member_menu.register(mcp)      # `GET /not-set-up/<row>`: the page a sala screen's row of the left menu opens for a member without sala (web/routes/member_menu.py); before the catch-all
     _routes_my_boards.register(mcp)      # `GET /boards`, the signed-in person's boards; a 404 on a board that reads no front door's members file (web/routes/my_boards.py); before the catch-all
     _routes_sessions_proxy.register(mcp)      # `/sessions/...`: the sessions manager's pages for the board's owner, passed through to its private listener when [sessions_proxy] names one (web/routes/sessions_proxy.py); before the catch-all
     _routes_app_signin_start.register(mcp)      # `GET /app-signin/start`: the app's browser sign-in, behind the board's own login for its owner (web/routes/app_signin_start.py); before the family's pass-through

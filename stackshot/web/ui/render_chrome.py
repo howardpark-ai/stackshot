@@ -181,10 +181,11 @@ def _scoped(css: str, prefix: str) -> str:
 # closed panel open. A pin or unpin made with the button on a wide screen is saved (POST /prefs/panel-open) and so holds on the next page, reload and device.
 _PANEL_BODY = '<body class="panel-pin">'
 _PANEL_BODY_CLOSED = '<body>'   # the closed form of _PANEL_BODY
+LAYOUT = '<div id="layout">'      # where the frame starts in a drawn page: the left menu of a member without sala is put right before it (routes/member_menu.py)
 def _frame_open(main: str = 'id="top"', pinned: bool = True) -> str:
     """What every page's body starts with: <body>, the grid that docks the summary panel and the page's <main> (`main` its attributes; `pinned=False` for a page with no panel to
-    pin). The one place a page's body opens, so what every page carries around its content (a menu at the left, say) is added here. Board.panel_tail closes it."""
-    return f'{_PANEL_BODY if pinned else _PANEL_BODY_CLOSED}<div id="layout"><main {main}>'
+    pin). The one place a page's body opens, so what every page carries around its content (the left menu at LAYOUT) is added here. Board.panel_tail closes it."""
+    return f'{_PANEL_BODY if pinned else _PANEL_BODY_CLOSED}{LAYOUT}<main {main}>'
 def apply_panel_open(page: str, is_open: bool, lang: str | None = None) -> str:
     """The page (drawn with the panel open) with the panel closed when `is_open` is false: the body without panel-pin and the button offering to show the panel, so the first paint is closed on a wide
     screen (a narrow one shows a closed drawer either way). A page with no side panel comes back as it was; only the first body tag and the first panel button are touched."""
