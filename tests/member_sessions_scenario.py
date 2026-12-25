@@ -1687,5 +1687,74 @@ rc, said = keys_approve(typo[:16], "--member", "Robin Elsewhere")
 check("keys approve --member takes a member of another board of the instance", rc == 0 and _keys.approved()[typo].get("member") == "Robin Elsewhere", (rc, said))
 shutil.rmtree(other)
 
+# ---------------------------------------------------------------- a revoked member's key enrolls again as that member's
+from stackshot.service import caller_pass as _caller_pass
+from stackshot.service import create as _create_svc
+
+
+def fresh_pub():
+    return base64.urlsafe_b64encode(Ed25519PrivateKey.generate().public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)).decode().rstrip("=")
+
+
+AGAIN = fresh_pub()
+_state, fp, _entry = _keys.enroll(AGAIN, "a member's laptop", "sala-web")
+keys_approve(fp[:16], "--member", SAM)
+_keys.revoke(fp[:16])
+state, _fp, entry = _keys.enroll(AGAIN, "the same laptop, later", "sala-web")
+check("a revoked member's key enrolls again as that member's", state == "pending" and entry.get("member") == SAM, (state, entry))
+check("... and `keys list` says whose it is", any(SAM in line for line in _keys.listing()), _keys.listing())
+_desc = []
+_made = _create_svc.create_item
+_create_svc.create_item = lambda **kw: _desc.append(kw["description"]) or (_ for _ in ()).throw(ValueError("fixture: not filed"))
+_was = _cfg.CFG.get("caller_keys")
+_cfg.CFG["caller_keys"] = {**(_was or {}), "item_project": "projects/alpha"}
+try:
+    _caller_pass._raise_item(_fp, entry)
+finally:
+    _create_svc.create_item, _cfg.CFG["caller_keys"] = _made, _was or {}
+check("... and the item that asks about it says approving records them", bool(_desc) and f"It was {SAM}'s" in _desc[0] and "trusted for nothing" in _desc[0].casefold(), _desc)
+_keys.approve(fp)      # what Approve on the board item does
+check("... and approved from its item it is held as that member's", (_keys.approved().get(fp) or {}).get("member") == SAM and _scope.restricted("machine:pass:" + fp), _keys.approved().get(fp))
+
+# ---------------------------------------------------------------- a member's ruling releases only their own items
+from stackshot.router import routing as _routing
+from stackshot.service import telling as _telling, wakes as _wakes
+
+GATE = "https://github.com/example-org/example-repo/pull/77"
+KEEPER = _telling.page_keeper("projects/alpha")
+check("the fixture project has a keeper, so a ruling is what releases", bool(KEEPER), KEEPER)
+
+
+def parked(i, mover, **wait):
+    item(i, mover=mover, next=f"{mover}: do the thing", hold=True, **wait)
+
+
+def waiting_on_gate(i, mover):
+    parked(i, mover, wait_kind="anchor", wait_anchor=GATE, wait_event="merged", until="2027-12-01")
+
+
+parked(1700, "sam-helper"); parked(1701, SAM); parked(1702, BUILDER)
+waiting_on_gate(1703, "sam-helper"); waiting_on_gate(1704, BUILDER)
+(T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": GATE, "items": ["a1700", "a1701", "a1702"], "added": 1, "by": "t"}]}))
+
+
+def freed():
+    return {i for i in (1700, 1701, 1702, 1703, 1704) if not meta(i).get("hold")}
+
+
+def notice(to):
+    return _routing.record("projects/alpha", kind="anchor", to=to, url=GATE, anchor=GATE, text="merged the fixture change")
+
+
+ok, text, _sent = tool(MEMBER, "route", notice=notice("sam-helper"), ruling="merged", sender=SAM)
+settle()
+check("a member's ruling releases their own held items and their own watched wait", ok and {1700, 1701, 1703} <= freed(), (text, sorted(freed())))
+check("a member's ruling releases no other held item and ends no other wait", not {1702, 1704} & freed(), (text, sorted(freed())))
+_wakes.anchor_pass(); settle()
+check("... and the minute pass, which replays the ruling, ends none either", not {1702, 1704} & freed(), sorted(freed()))
+ok, text, _sent = tool(OWNER, "route", notice=notice(KEEPER), ruling="merged", sender=KEEPER)
+settle()
+check("an admin's ruling releases every item on the anchor, as before", ok and {1702, 1704} <= freed(), (text, sorted(freed())))
+
 print(f"member_sessions: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
