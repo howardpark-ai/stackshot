@@ -1501,5 +1501,191 @@ check("member's machine: a name only a closed item holds is registered", status 
 status, out = code("plainbox", "register", uuid=uid(1633), name="gone-mover")
 check("a token with no member registers a name an open item holds, as before", status == 200, (status, out))
 
+# ---------------------------------------------------------------- a held name is not taken by listing it as an agent first
+def made(name, sender=MINE):
+    """A project the member's machine makes under `sender` -> its id."""
+    status, out = code("sambox", "project", name=name, scope="work", sender=sender)
+    check(f"member's machine: makes the project {name}", status == 200, (status, out))
+    return (out.get("project") or {}).get("id", "")
+
+
+def first_agent(machine, project, name, sender=MINE):
+    return code(machine, "project-agent", project=project, name=name, role="main", front=True, mandate="talks to Sam", sender=sender)
+
+
+item(1650, mover="home-robin-main", next="home-robin-main: do the thing")
+ROBIN = made("home-robin")
+status, out = first_agent("sambox", ROBIN, "home-robin-main")
+check("member's machine: a name an open item holds is not listed as an agent of its own new project", status == 409 and agent_row("home-robin-main") is None, (status, out, agent_row("home-robin-main")))
+status, out = code("sambox", "register", uuid=uid(1650), name="home-robin-main")
+check("member's machine: and it is not registered after that", status == 403, (status, out))
+LARK = made("home-lark")
+status, out = code("sambox", "register", uuid=uid(1651), name="home-lark-main")
+item(1651, mover="home-lark-main", next="home-lark-main: do the thing")
+status, out = first_agent("sambox", LARK, "home-lark-main")
+check("member's machine: a held name its own session record gives it is listed", status == 200 and (agent_row("home-lark-main") or {}).get("member") == SAM, (status, out))
+status, out = first_agent("sambox", LARK, "home-lark-main")
+check("member's machine: listing its own listed agent again changes nothing", status == 200, (status, out))
+item(1652, mover="home-sparrow-wanted", next="home-sparrow-wanted: do the thing")
+status, out = register("plainbox", "home-sparrow-wanted", OWN["home-sparrow-main"])
+check("a token with no member lists a name an open item holds, as before", status == 200, (status, out))
+
+# ---------------------------------------------------------------- no creator of an item makes a held name the member's: it is a string their machine can report
+CREATOR = "cse_" + "3d" * 12
+for n, (creator, gull) in enumerate(((CREATOR, "home-gull"), ("sala-stuck", "home-skua"), (uid(1699), "home-shag"))):
+    project = made(gull)
+    item(1680 + n, owner=creator, mover=f"{gull}-main", next=f"{gull}-main: do the thing")
+    kept = {"uuid": creator} if creator == uid(1699) else {"uuid": uid(1690 + n), "name": creator}
+    status, out = code("sambox", "register", **kept)
+    status, out = first_agent("sambox", project, f"{gull}-main")
+    check(f"member's machine: a session reported as an item's creator ({creator[:10]}) does not get the name that item holds", status == 409 and agent_row(f"{gull}-main") is None, (status, out))
+
+# ---------------------------------------------------------------- their own item's planned name too: taken off it, listed, named again
+FINCH = made("home-linnet")
+item(1653, owner="sam-helper", mover="home-linnet-main", next="home-linnet-main: do the thing")
+status, out = first_agent("sambox", FINCH, "home-linnet-main")
+check("member's machine: a name their own item holds is not listed, and the refusal says the way", status == 409 and "take the name off" in str(out) and agent_row("home-linnet-main") is None, (status, out))
+ok, text, _sent = tool(MEMBER, "update", item_id="a1653", sender="sam-helper", mover=BUILDER, dropped=[1], next=[f"{BUILDER}: do the thing"])
+check("member: takes the name off their item", ok and "home-linnet-main" not in json.dumps({k: v for k, v in meta(1653).items() if k in ("mover", "then", "needs", "observers", "tell_him", "contact", "next")}), (ok, text, meta(1653)))
+status, out = first_agent("sambox", FINCH, "home-linnet-main")
+check("member's machine: then lists the agent", status == 200 and (agent_row("home-linnet-main") or {}).get("member") == SAM, (status, out))
+status, out = code("sambox", "register", uuid=uid(1653), name="home-linnet-main")
+check("member's machine: runs the agent it listed", status == 200, (status, out))
+polled("sambox", [{"uuid": uid(1653), "name": "home-linnet-main"}])
+ok, text, _sent = tool(MEMBER, "update", item_id="a1653", sender="sam-helper", next=[f"{BUILDER}: do the thing", "home-linnet-main: do the other thing"])
+check("member: and names it in a step of the item again", ok and "home-linnet-main: do the other thing" in str(meta(1653).get("next")), (ok, text, meta(1653)))
+
+# ---------------------------------------------------------------- a renamed session still ends the waits stored under the name it had
+status, out = code("sambox", "register", uuid=uid(1660), name="sam-desk")
+check("member's machine: registers the session that is renamed below", status == 200, (status, out))
+waits_on(1660, "sam-desk", "job_ok fixture-y")
+waits_on(1661, "sam-desk", "recycle")
+status, out = code("sambox", "register", uuid=uid(1660), name="sam-desk-two")
+check("member's machine: renames it", status == 200 and named(uid(1660)) == "sam-desk-two", (status, out))
+status, out = code("sambox", "job-ok", unit="fixture-y", host="sambox", time=RECOVERED)
+check("member's machine: its job-ok ends the wait held under the name it had", status == 200 and not waiting(1660), (status, out, states(1660)))
+status, out = code("sambox", "event", kind="recycle")
+check("member's machine: and its recycle report the recycle wait", status == 200 and not waiting(1661), (status, out, states(1661)))
+status, out = code("sambox", "register", uuid=uid(1663), name="sam-bench")
+waits_on(1662, "sam-bench", "recycle")
+status, out = code("sambox", "register", uuid=uid(1663), name="sam-bench-two")
+status, out = code("plainbox", "register", uuid=uid(1664), name="sam-bench")
+status, out = code("sambox", "event", kind="recycle")
+check("member's machine: a former name another machine's session goes by now ends none of its waits", status == 200 and waiting(1662), (status, out, states(1662)))
+
+# ---------------------------------------------------------------- a poll of refused names reads the items once
+reads = []
+_listing = _scope._item_files
+_scope._item_files = lambda: (reads.append(1), _listing())[1]
+try:
+    wanted = ["gone-then", "gone-needs", "gone-observers", "gone-tell", "gone-next"] * 2
+    got = _client_api._may_report("sambox", [{"uuid": uid(1670 + n), "name": name} for n, name in enumerate(wanted)])
+finally:
+    _scope._item_files = _listing
+check("member's machine: ten refused names in one poll are all refused", got == [], got)
+check("member's machine: and the items are read once for them", len(reads) == 1, len(reads))
+
+# ---------------------------------------------------------------- a key pass approved for a member is held as their token is
+import contextlib
+import _form_pass
+from stackshot.fleet import caller_keys as _keys
+from stackshot.fleet import client as _client
+
+
+def keys_approve(*args):
+    """`client.py keys approve <args>` -> (its exit code, what it printed)."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        return _client.main(["client", "keys", "approve", *args]), out.getvalue()
+
+
+def key_of(label, member):
+    """A live pass of a key labelled `label` that was approved before, then approved for `member`."""
+    _tok, machine = _form_pass.issue(label)
+    fp = machine.removeprefix("pass:")
+    rc, said = keys_approve(fp[:16], "--member", member)
+    check(f"keys approve --member records the member on an approved {label} key", rc == 0 and _keys.approved()[fp].get("member") == member, (rc, said))
+    return machine
+
+
+def pass_call(label, machine, verb, **body):
+    before = (everything(), (T / "store/project-record.json").read_text())
+    status, out = code(machine, verb, **body)
+    check(f"member's key: {label} is refused and writes nothing", status == 403 and (everything(), (T / "store/project-record.json").read_text()) == before, (status, str(out)[:300]))
+
+
+SAMFORM = key_of("sala-web", SAM)
+pass_call("a new agent on the board's project under the form's label", SAMFORM, "project-agent", project="projects/alpha", name="home-sparrow-passed", role="extra", front=False,
+          mandate="does the extra fixture work", sender="sala-web")
+pass_call("renaming the board's agent", SAMFORM, "project-agent-rename", project="projects/alpha", old="home-sparrow-main", new="home-sparrow-chief", sender="sala-web")
+pass_call("retiring the board's agent", SAMFORM, "project-agent-retire", project="projects/alpha", name="home-sparrow-notes", sender="sala-web")
+pass_call("moving the board's agent", SAMFORM, "project-agent-move", project="projects/alpha", name="home-sparrow-builder", to_project=WREN, sender="sala-web")
+pass_call("asking who may sign in", SAMFORM, "may-sign-in", address=OWNER, door="relay", sender="sala-web")
+pass_call("asking who may sign in under the member's name", SAMFORM, "may-sign-in", address=OWNER, door="relay", sender=SAM)
+status, out = _client_api._client_foryou_seen(SAMFORM, {"id": "all", "sender": "sala-web"})
+check("member's key: marking the For you list seen is refused", status == 403, (status, out))
+SAMSALA = key_of("sala", SAM)
+for sender in ("sala", SAM):
+    pass_call(f"answering as the owner (sender {sender})", SAMSALA, "answer", key="1", choice="approve", ref="x", sender=sender)
+    pass_call(f"vouching for typed words (sender {sender})", SAMSALA, "said-vouch", agent="home-sparrow-main", text=PHRASE, sender=sender)
+PLOVER = made("home-plover", sender="sam-helper")
+status, out = first_agent(key_of("sam-helper", SAM), PLOVER, "home-plover-main", sender="sam-helper")
+check("member's key labelled as the member's own agent: lists the first agent of its own project, as their token does", status == 200 and (agent_row("home-plover-main") or {}).get("member") == SAM, (status, out))
+import base64
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+pub = base64.urlsafe_b64encode(Ed25519PrivateKey.generate().public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)).decode().rstrip("=")
+_state, fp, _entry = _keys.enroll(pub, "a member's form", "sala-web")
+rc, said = keys_approve(fp[:16], "--member", SAM)
+check("keys approve --member approves a waiting key for the member", rc == 0 and (_keys.approved().get(fp) or {}).get("member") == SAM and fp not in _keys.pending(), (rc, said))
+_tok, PATFORM = _form_pass.issue("sala-web")
+keys_approve(PATFORM.removeprefix("pass:")[:16], "--member", "Pat Example")
+status, out = _client_api._client_foryou_seen(PATFORM, {"id": "all", "sender": "sala-web"})
+check("an admin's key is not held, as before", status == 200, (status, out))
+
+# ---------------------------------------------------------------- a member's key reads no saved colors, as their token reads none
+from starlette.requests import Request
+from stackshot.web.routes import ui_api as _ui_api
+
+
+def colors(label, member):
+    """(status) of listing the saved colors with the pass of a key labelled `label` approved for `member`."""
+    tok, machine = _form_pass.issue(label)
+    keys_approve(machine.removeprefix("pass:")[:16], "--member", member)
+    scope = {"type": "http", "method": "GET", "path": "/client/colors/combos", "query_string": b"", "client": ("127.0.0.1", 1), "state": {},
+             "headers": [(b"authorization", f"Bearer {tok}".encode())]}
+    return asyncio.run(_ui_api._colors_machine(Request(scope), "list")).status_code
+
+
+check("member's key: listing the saved colors is refused", colors("sala-web", SAM) == 403)
+check("an admin's key lists the saved colors, as before", colors("sala-web", "Pat Example") == 200)
+
+# ---------------------------------------------------------------- a sign-in address typed in capitals is that member's
+SHOUT = key_of("sam-helper", MEMBER.upper())
+check("member's key approved by an address in capitals: resolves to the member", getattr(_scope._token_person(SHOUT), "name", "") == SAM and _scope.restricted("machine:" + SHOUT))
+SWIFT = made("home-swift", sender="sam-helper")
+status, out = first_agent(SHOUT, SWIFT, "home-swift-main", sender="sam-helper")
+check("... and lists the first agent of its own project", status == 200 and (agent_row("home-swift-main") or {}).get("member") == SAM, (status, out))
+
+# ---------------------------------------------------------------- keys approve --member takes only a member some board knows
+_tok, TYPO = _form_pass.issue("sala-web")
+typo = TYPO.removeprefix("pass:")
+rc, said = keys_approve(typo[:16], "--member", "Sma Example")
+check("keys approve --member refuses a name no board knows, and records nothing", rc == 1 and "Sma Example" in said and "member" not in _keys.approved()[typo], (rc, said))
+pub = base64.urlsafe_b64encode(Ed25519PrivateKey.generate().public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)).decode().rstrip("=")
+_state, fp, _entry = _keys.enroll(pub, "a mistyped form", "sala-web")
+rc, said = keys_approve(fp[:16], "--member", "Sma Example")
+check("... and a waiting key stays waiting", rc == 1 and fp in _keys.pending() and fp not in _keys.approved(), (rc, said))
+rc, said = keys_approve(typo[:16], "--member", MEMBER)
+check("keys approve --member takes a member's sign-in address", rc == 0 and _keys.approved()[typo].get("member") == MEMBER, (rc, said))
+from stackshot.core import boards as _boards_core
+other = _boards_core.boards_dir() / "other"
+assert str(other).startswith(str(T)), other      # the isolated HOME's, never the box's own boards
+(other / "store").mkdir(parents=True)
+(other / "stackshot.toml").write_text(f'[paths]\nstore = "{other}/store"\nstate = "{other}/state"\n\n[[members]]\nname = "Robin Elsewhere"\n', encoding="utf-8")
+rc, said = keys_approve(typo[:16], "--member", "Robin Elsewhere")
+check("keys approve --member takes a member of another board of the instance", rc == 0 and _keys.approved()[typo].get("member") == "Robin Elsewhere", (rc, said))
+shutil.rmtree(other)
+
 print(f"member_sessions: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

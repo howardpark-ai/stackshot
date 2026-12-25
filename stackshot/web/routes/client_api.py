@@ -10,6 +10,7 @@ A caller may hold a key of its own instead of a machine token (service/caller_pa
 (`_client_get` serves the read calls, `_recycle_wanted_tokens` the tokens a poll hands out) and are looked up when a call is made, never when the routes are added."""
 from __future__ import annotations
 
+import functools
 import json
 import math
 import re
@@ -251,8 +252,9 @@ _OWN_LABEL = ("message", "question", "question-close")      # the writes that ju
 
 
 def _holds_machine(machine: str) -> bool:
-    """Whether this write's caller is held to what is its own. A pass (the web server's key, the fleet tool's) is no member's machine token, so a clients file that cannot be read holds none."""
-    return not _caller_pass.is_pass(machine) and _scope.restricted(_scope.MACHINE + machine)
+    """Whether this write's caller is held to what is its own: a member's machine token, or the pass of a key approved as a member's. A pass of a key with no member (the web server's, the
+    fleet tool's) reads no clients file, so a file that cannot be read holds none."""
+    return _scope.restricted(_scope.MACHINE + machine)
 
 
 def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]] | None:
@@ -300,7 +302,7 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
 def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     """One write of the client API → (status, JSON). `machine` is the token's, never the body's. The token is the caller of the whole write (member_scope.CALLER), as
     the signed-in identity is of a tool call, so the write gates judge what it names."""
-    if _caller_pass.is_pass(machine):
+    if _caller_pass.is_pass(machine) and not _caller_pass.held(machine):
         return _client_verb(machine, what, body)
     who = _scope.MACHINE + machine
     held_as = _scope.CALLER.set(who)
@@ -612,7 +614,8 @@ def _may_report(machine: str, sessions: list[dict[str, Any]]) -> list[dict[str, 
     who = _scope.MACHINE + machine
     held = _scope.restricted(who)
     if held:
-        sessions = [x for x in sessions if _scope.may_report(who, str(x.get("uuid") or x.get("sessionId") or "").strip().lower(), str(x.get("name") or "").strip())]
+        items = functools.cache(_scope.held_names)      # the open items are read once a poll, and only when a session needs them
+        sessions = [x for x in sessions if _scope.may_report(who, str(x.get("uuid") or x.get("sessionId") or "").strip().lower(), str(x.get("name") or "").strip(), items)]
     return [_scope.as_reported(who, x, held) for x in sessions]
 
 

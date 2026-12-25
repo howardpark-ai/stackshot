@@ -1487,7 +1487,7 @@ def cmd_client_install(a: argparse.Namespace) -> int:
 
 MINT_PY = """import json, os, shlex, sys
 from stackshot.fleet import client
-name, rotate, named, member = sys.argv[1].strip(), sys.argv[2] == "1", sys.argv[3], sys.argv[4]    # named: the STACKSHOT_CONFIG prefix of a printed command
+name, rotate, named, member, operations = sys.argv[1].strip(), sys.argv[2] == "1", sys.argv[3], sys.argv[4], sys.argv[5] == "1"    # named: the STACKSHOT_CONFIG prefix of a printed command
 path = os.path.join(client.TOKENS, name + ".token")
 had = name in client._clients() or os.path.isfile(path)
 if client._clients().get(name, {}).get("jobs_only"):    # this command takes no --jobs-only: name the one that does
@@ -1495,10 +1495,13 @@ if client._clients().get(name, {}).get("jobs_only"):    # this command takes no 
              f"(give --member and --operations again, a re-mint keeps neither), or `{named}stackshot client revoke {name}` first")
 if had and not rotate:
     print(json.dumps({"refused": path})); sys.exit(0)
-whose = client._clients().get(name, {}).get("member", "")
+entry = client._clients().get(name, {})
+whose, marked = entry.get("member", ""), bool(entry.get("operations"))
 if whose and not member:    # a new token keeps no member unless it is named
-    sys.exit(f"{name}'s token records the member {whose}: run it again with --rotate --member {shlex.quote(whose)}")
-try: print(json.dumps({"path": client.mint(name, member), "rotated": had}))
+    sys.exit(f"{name}'s token records the member {whose}: run it again with --rotate --member {shlex.quote(whose)}" + (" --operations" if marked else ""))
+if marked and not operations:    # nor the operations mark unless it is asked for
+    sys.exit(f"{name}'s token has the operations mark: run it again with --rotate --member {shlex.quote(member)} --operations (to drop the mark, `{named}stackshot client revoke {shlex.quote(name)}` first)")
+try: print(json.dumps({"path": client.mint(name, member, operations), "rotated": had}))
 except ValueError as e: print(e, file=sys.stderr); sys.exit(1)
 """
 
@@ -1510,7 +1513,7 @@ def cmd_client_mint(a: argparse.Namespace) -> int:
     if a.member is not None and not a.member.strip():
         print("--member names whose machine it is: give the member's name, or leave the option out", file=sys.stderr)
         return 1
-    r = subprocess.run([sys.executable, "-c", MINT_PY, a.name, "1" if a.rotate else "0", named, (a.member or "").strip()], capture_output=True, text=True, env=env, cwd=str(HERE))
+    r = subprocess.run([sys.executable, "-c", MINT_PY, a.name, "1" if a.rotate else "0", named, (a.member or "").strip(), "1" if a.operations else "0"], capture_output=True, text=True, env=env, cwd=str(HERE))
     if r.returncode != 0:
         sys.stderr.write(r.stderr); return 1
     d = json.loads(r.stdout)
@@ -1783,6 +1786,7 @@ def setup_main(argv: list[str]) -> int:
     cm.add_argument("--rotate", action="store_true", help="replace the token NAME already has (the old file stops working)")
     cm.add_argument("--member", help="whose machine it is: a member of the board who is no admin reaches only their own sessions through it "
                                      "(leave out for the instance's own machines)")
+    cm.add_argument("--operations", action="store_true", help="with --member: an admin's token is used as the admin's on jobs. A rotate of a token that has the mark takes this again")
     cm.set_defaults(fn=cmd_client_mint)
 
     a = p.parse_args(argv)

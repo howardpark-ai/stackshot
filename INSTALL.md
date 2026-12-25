@@ -185,7 +185,9 @@ that holds it; `client mint laptop --rotate` replaces it, and the old file stops
 
 For a member's own machine, say whose it is with `--member <member>`: a member who is no admin is then held to their own
 sessions and agents through it ([docs/board-kinds.md](docs/board-kinds.md)). A token with no member is the instance's own
-machine. Replacing a token that records a member takes `--member` again.
+machine. Replacing a token that records a member takes `--member` again. `--operations` (with `--member`) marks an admin's token as
+the one that writes jobs as the admin ([docs/client-contract.md](docs/client-contract.md)); replacing a marked token takes `--operations` again, and
+`client revoke` first is how the mark is dropped.
 
 On the machine (Linux with systemd; Windows per `docs/windows.md`; on macOS, untested, `client install`
 stores the token and adds the hooks but only prints how to run the puller):
