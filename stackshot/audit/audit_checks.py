@@ -36,6 +36,7 @@ from stackshot.model import ask_read as _ar  # noqa: E402
 from stackshot.model import title_label as _tl  # noqa: E402
 from stackshot.model import title_short as _ts  # noqa: E402
 from stackshot.audit import audit as _audit  # noqa: E402
+from stackshot.audit import brain_marks as _brains  # noqa: E402
 from stackshot.model import bullet_text as _bt  # noqa: E402
 from stackshot.waits import dated_wait as _dw  # noqa: E402
 from stackshot.core import config as _cfg  # noqa: E402
@@ -98,6 +99,7 @@ FIX = {
     "reads-as-wait": "set the wait itself (a park with its reason, an after item, an event wait), or write next as the action to take now",
     "no-operator": "name the session that runs the fleet in [fleet] operator_session (its name or session id), and point [client] session_links at the fleet tool's store so sessions can be told apart",
     "mover-load": "hand the oldest idle items to the engineer with the shortest queue (mover=), or write the items the session is on",
+    "brain-mark": "mark that brain's [[frontdoor.backends]] entry personal = true, list one member for it, restart the front door; make what cannot be read readable",
 }
 
 # Which findings need the person. A finding of the categories below is about how an item is written, filed or waited on (its ask, its next, its state, its wait): no decision and no step of his is in it, so on an item
@@ -110,7 +112,7 @@ FIX = {
 #   step-time-passed   the time of his step is over with no write: the front agent asks him and writes the item; no need of him in the finding
 #   its own `to`    stuck-elsewhere (the session whose step it is), event-missing (the builder): not the person's findings, unchanged; mover-no-session (the project's front agent, which sets the mover; it needs nothing of him either)
 NO_PERSON_NEED = frozenset({"ask-missing", "ask-options", "ask-edited", "next rules", "board checks", "reads-as-wait", "why-not-now", "wait-end", "next-done", "wrong-needs", "unneeded-escalation",
-                            "older-than-page", "obsolete-wait", "goal-unclear", "step-handover", "proof-wait", "wait-loop", "mover-no-session", "title-cut", "pr-ended", "check-unread", "step-time-passed", "mover-load", "no-operator"})
+                            "older-than-page", "obsolete-wait", "goal-unclear", "step-handover", "proof-wait", "wait-loop", "mover-no-session", "title-cut", "pr-ended", "check-unread", "step-time-passed", "mover-load", "no-operator", "brain-mark"})
 
 
 def needs_person(category: Any) -> bool:
@@ -985,17 +987,35 @@ def operator_findings(items: dict[str, dict[str, Any]], env: Any) -> list[dict[s
     problems = operator_problems()
     if not problems:
         return []
+    if (found := _filed_on(items)) is None:
+        return []
+    gid, project, mover = found
+    detail = "; ".join(problems) + ". This board's fallback for work whose session is gone is therefore weaker than it should be"
+    return [{"id": _nr.shown(gid), "project": project, "owner": mover, "mover": mover, "category": "no-operator", "detail": detail, "fix": FIX["no-operator"], "source": "code",
+             **({"to": t} if (t := _load_to(env, project, mover)) else {})}]
+
+
+def _filed_on(items: dict[str, dict[str, Any]]) -> tuple[str, str, str] | None:
+    """(id, project, mover) of the item a finding about the board itself is filed on: its oldest open item that a session moves, None when it has none."""
     for gid in sorted(items, key=_num):
         if items[gid].get("status") != "open":
             continue
         _it, meta, _after, mover = _item_view(items, gid)
-        if _nobody(mover) or _his(mover):
-            continue
-        project = str(meta.get("project") or "")
-        detail = "; ".join(problems) + ". This board's fallback for work whose session is gone is therefore weaker than it should be"
-        return [{"id": _nr.shown(gid), "project": project, "owner": mover, "mover": mover, "category": "no-operator", "detail": detail, "fix": FIX["no-operator"], "source": "code",
-                 **({"to": t} if (t := _load_to(env, project, mover)) else {})}]
-    return []
+        if not (_nobody(mover) or _his(mover)):
+            return gid, str(meta.get("project") or ""), mover
+    return None
+
+
+def brain_mark_findings(items: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """One finding for each thing `brain_marks.problems` names (a personal board's brain not held to its one member, or a source that cannot be read), to the builder ([audit] builder). It is
+    filed as `operator_findings` files its own. It only says so: nothing is changed."""
+    from stackshot.tools import next_report as _nr  # noqa: PLC0415
+    problems = _brains.problems()
+    if not problems or (found := _filed_on(items)) is None:
+        return []
+    gid, project, mover = found
+    return [{"id": _nr.shown(gid), "project": project, "owner": mover, "mover": mover, "category": "brain-mark", "detail": f"{subject}: {why}", "fix": FIX["brain-mark"],
+             "source": "code", "to": _cfg.audit_builder()} for subject, why in problems]
 
 
 # ---------- the proof-waits rule: an item held for a real event closes once the fix is tested and live ----------

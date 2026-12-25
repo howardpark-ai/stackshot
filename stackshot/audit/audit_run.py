@@ -111,7 +111,7 @@ from stackshot.audit.audit_checks import (CHECKS_CODE, FIX, _clip, _f, _hours, _
 RUBRIC = HERE / "audit_rubric.txt"
 SENDER = _cfg.AUDIT_SENDER
 UNMOVED_MIN_HOURS = 6.0       # the previous run counts as "before this one" when it started this long ago; with scheduled runs some hours apart the run before is always the previous one
-ONCE = ("event-missing", "check-unread", "mover-load", "no-operator")    # a finding of these categories is sent once and never repeated or escalated (the builder's message about an event no type reports; the mover's about a done check the server cannot read, once per stretch of it; a session's load, sent again only once it has written and gone quiet again)
+ONCE = ("event-missing", "check-unread", "mover-load", "no-operator", "brain-mark")    # a finding of these categories is sent once and never repeated or escalated (the builder's message about an event no type reports; the mover's about a done check the server cannot read, once per stretch of it; a session's load, sent again only once it has written and gone quiet again)
 REMIND_TRIES = 3             # a ten-minute pass sends an unanswered finding this many times (first send and reminders), then once to the builder as unmoved, then (a finding that went to a builder) once to the project's -main agent (split_sent)
 TIGHTEN_SHARE = 0.20          # a run that flags more than this share of the open items trips a tightening review
 TIGHTEN_MIN = 2               # the fewest findings of a day that make a session or a category the one with the most
@@ -782,7 +782,7 @@ def chase_to(env: Env, project: str, mover: str, first_to: str = "") -> tuple[st
 def finding_key(f: dict[str, Any]) -> tuple[str, str, str]:
     """What makes two findings the same finding: the item, the check and, for the reports whose category holds several checks (`next rules`: the rule, `board checks`: the kind, `wait-loop`: the ring), which one."""
     cat = str(f.get("category") or "")
-    sub = str(f.get("detail") or "").split(":", 1)[0].strip() if cat in ("next rules", "board checks", "wait-loop") else ""      # a wait loop's detail opens `loop <fingerprint>:`, so a changed ring is another finding
+    sub = str(f.get("detail") or "").split(":", 1)[0].strip() if cat in ("next rules", "board checks", "wait-loop", "brain-mark") else ""      # a wait loop's detail opens `loop <fingerprint>:`, so a changed ring is another finding
     return _gh.as_shown(f.get("id")), cat, sub      # the item as shown now: a finding stored before the board had its name is the same finding
 
 
@@ -820,7 +820,7 @@ def once_only(f: dict[str, Any]) -> bool:
     return f.get("category") in ONCE or quiet_bound(f)
 
 
-LONG_DETAIL = {"mover-load": 700, "no-operator": 500}      # a message line's evidence is clipped to 260 characters; a load finding lists the items idle longest and the engineer to hand them to, and keeps them whole
+LONG_DETAIL = {"mover-load": 700, "no-operator": 500, "brain-mark": 500}      # a message line's evidence is clipped to 260 characters; a load finding lists the items idle longest and the engineer to hand them to, and keeps them whole
 _TRY = ("", "", "second try", "third try", "fourth try", "fifth try")
 
 
@@ -2232,6 +2232,7 @@ def dates_pass(*, now: float | None = None, items: dict[str, dict[str, Any]] | N
     findings, passes = _ac.dates_findings(items, anchors, now, env)
     findings += _ac.mover_load_findings(items, now, env)      # a session's load: one finding for the session, read beside the dates and sent by the same rules
     if board_checks:
+        findings += _ac.brain_mark_findings(items)      # a personal board's brain that is not held to its one member
         findings += _ac.operator_findings(items, env)      # the board's fallback taker: one finding for the board when no operator is set, it is unknown, or no session registry reads
     n_open = sum(1 for it in items.values() if it.get("status") == "open")
     by_shown = _gh.index_by_forms(items, _nr.shown)
@@ -2249,7 +2250,7 @@ def dates_pass(*, now: float | None = None, items: dict[str, dict[str, Any]] | N
     sending_from = max(sending_from, now)
     for f in reached_fs:
         f["sent"], f["sending_from"], f["run_started"] = end, sending_from, now
-        if entered is not None and by_shown.get(f["id"]) and f.get("category") not in ("mover-load", "no-operator"):      # a session's load is no item's ask: the ladder holds items
+        if entered is not None and by_shown.get(f["id"]) and f.get("category") not in ("mover-load", "no-operator", "brain-mark"):      # a session's load is no item's ask: the ladder holds items
             try:
                 entered(by_shown[f["id"]], f.get("mover") or "", now, f.get("detail") or "")
             except Exception as e:  # noqa: BLE001  — the message went; the item is simply not on the ladder
