@@ -10,7 +10,7 @@ the decision cards, the note box with its Confirm button and Send arrow, the Don
      boards shown) and, inside it, one foldable sub-section per board that has rows in that state (ui/groups.py `fold_block`, the h3 a scope group uses: the board's name and its count in that state, key `home.<state>.<board>`), the
      rows of the board's own list in the list's own order. A board with nothing in a state has no sub-section there. A page of one board draws the rows under the state heading with no board sub-section;
   3. a board that did not answer and has no earlier read is a grey section after the states, with its name and a short reason, no count and no rows.
-A board that cannot be reached is named in a notice at the top of the list; one with an earlier read keeps its counts and rows. While a board has no data, a sum that would read 0 is drawn as UNKNOWN.
+A board that cannot be reached, or is slow to answer, is named in a notice at the top of the list (`notice`); one with an earlier read keeps its counts and rows. While a board has no data, a sum that would read 0 is drawn as UNKNOWN.
 
 Every text goes through the string table and is escaped as it is put in; every explanation is a "?" control, never a title or an inline sentence."""
 from __future__ import annotations
@@ -196,13 +196,20 @@ def totals(reads: list[_ab.Read]) -> dict[str, int | str]:
     return {k: v if k == "new" else _count(v, reads) for k, v in _ab.totals(reads).items()}
 
 
-def notice(reads: list[_ab.Read]) -> str:
-    """The boards that cannot be reached, in the page's connection-notice style: those shown from an earlier read, then those with no data."""
+def notice(reads: list[_ab.Read], when: Callable[[float], str]) -> str:
+    """The boards not read just now, in the page's connection-notice style: those that cannot be reached (shown from an earlier read, then those with no data), then those only slow to answer, each shown one with the time it sent its rows (`when` words it)."""
+    def line(text: str) -> str:
+        return f'<div class="conn down bdown" role="status"><span class="c-down">{_e(text)}</span></div>'
+
     out = ""
     for key, kept in (("boards.down_kept", True), ("boards.down_unknown", False)):
-        names = [r.name for r in reads if r.state in _ab.UNREACHABLE and (r.data is not None) == kept]
+        names = [r.name for r in reads if r.state in _ab.UNREACHABLE and r.state != _ab.SLOW and (r.data is not None) == kept]
         if names:
-            out += f'<div class="conn down bdown" role="status"><span class="c-down">{_e(_t(key, boards=", ".join(names)))}</span></div>'
+            out += line(_t(key, boards=", ".join(names)))
+    out += "".join(line(_t("boards.slow_kept", board=r.name, at=when(r.at))) for r in reads if r.state == _ab.SLOW and r.data is not None)
+    names = [r.name for r in reads if r.state == _ab.SLOW and r.data is None]
+    if names:
+        out += line(_t("boards.slow_unknown", boards=", ".join(names)))
     return out
 
 
@@ -243,7 +250,7 @@ def _clear_all(rd: _ab.Read, rows: list[str], own: bool) -> str:
             f'<button type="submit" class="b">{_e(_t("closed.clear_all"))}</button></form>')
 
 
-def closed_body(reads: list[_ab.Read], own_of: Callable[[str], bool], closed_of: Callable[[str], str], heading: str = "") -> str:
+def closed_body(reads: list[_ab.Read], own_of: Callable[[str], bool], closed_of: Callable[[str], str], when: Callable[[float], str], heading: str = "") -> str:
     """The review page's main content for the boards of a combination (`/closed?board=a,b`): the sections of one board's own Closed page, New (its count, a Clear form per close, Clear all, Undo from the page's script) and
     Last 14 days (the Completed list), the heading of each the board page's own (ui/render_chrome.py `new_head`, `completed_head`), and inside each one foldable sub-section per board that holds rows there (fold_block, key
     `closed.new.<board>`, `closed.completed.<board>`), as the state sections of `body` nest boards. The rows are the board's own (home_rows.py `landed` and `closed` lists), placed as `place` places a home row; each
@@ -284,11 +291,11 @@ def closed_body(reads: list[_ab.Read], own_of: Callable[[str], bool], closed_of:
     new_sec = f'<section id="new" class="lnew">{_r.new_head(_count(n_new, reads))}' + ("".join(new_blocks) or none("lnote", "closed.new_none")) + "</section>"
     done_sec = f'<section id="completed" class="lcompleted">{_r.completed_head(_count(n_done, reads))}' + ("".join(done_blocks) or none("empty", "page.none")) + "</section>"
     off = "".join(off_section(rd, link(rd, "boards.closed.open")) for rd in reads if rd.data is None)
-    return f'<h1 class="sr">{_e(heading or _t("boards.closed.title"))}</h1><div id="boards">' + notice(reads) + new_sec + done_sec + off + "</div>"
+    return f'<h1 class="sr">{_e(heading or _t("boards.closed.title"))}</h1><div id="boards">' + notice(reads, when) + new_sec + done_sec + off + "</div>"
 
 
-def body(reads: list[_ab.Read], own_of: Callable[[str], bool], heading: str = "") -> str:
+def body(reads: list[_ab.Read], own_of: Callable[[str], bool], when: Callable[[float], str], heading: str = "") -> str:
     """The page's main content under the header, for the `reads` (all_boards.read_all) of the page's scope, every board of the person's or the one or few it names: the four state sections, then the boards that did not
     answer. `own_of(name)` whether this server serves the board, `heading` the page's one h1 (the list's title unless the page is scoped)."""
     states = "".join(state_section(w, reads, lambda n: not own_of(n)) for w in _rows.LISTS)
-    return (f'<h1 class="sr">{_e(heading or _t("boards.title"))}</h1><div id="boards">' + notice(reads) + states + "".join(off_section(r) for r in reads if r.data is None) + "</div>" + JS)
+    return (f'<h1 class="sr">{_e(heading or _t("boards.title"))}</h1><div id="boards">' + notice(reads, when) + states + "".join(off_section(r) for r in reads if r.data is None) + "</div>" + JS)

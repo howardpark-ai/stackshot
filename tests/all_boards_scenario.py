@@ -1325,7 +1325,7 @@ try:
             got = req("/closed", ADA, headers={**NAV, **kw})
             return got, time.monotonic() - t0
 
-        said = "Cannot reach: barn. The numbers and list below are the last ones received."
+        said = "Slow to answer: barn. Showing what it sent at "
         _ab.clear(); _rows.clear()
         first, _took = closed_timed()
         def closed_lines():
@@ -1341,7 +1341,13 @@ try:
         MODE["barn"], _ab.SOFT_SECONDS = "late", 0.5
         try:
             r, took = closed_timed()
-            check("a slow board is not waited for: the page draws its last rows and says they are the last ones received", r.status_code == 200 and took < 2.5 and said in r.text and said not in first.text and cards(r.text) == cards(first.text), (took, said in r.text, cards(r.text), cards(first.text)))
+            check("a slow board is not waited for: the page draws its last rows and says it is slow and when it sent them", r.status_code == 200 and took < 2.5 and said in r.text and said not in first.text and cards(r.text) == cards(first.text), (took, said in r.text, cards(r.text), cards(first.text)))
+            time.sleep(3.5)
+            _ab.drop()
+            r, took = closed_timed(**{"sec-fetch-mode": "cors"})
+            check("... and the page's own live fetch waits for the board, so it swaps the fresh rows in", took >= 2.5 and said not in r.text, (took, said in r.text))
+            _ab.drop()
+            closed_timed()
             time.sleep(3.5)
             r, took = closed_timed()
             check("... and the read it stopped waiting for is the next page's", took < 2.5 and said not in r.text, (took, said in r.text))
@@ -1352,6 +1358,9 @@ try:
             check("... as does a page with no read of the board yet", took >= 2.5 and said not in r.text, (took, said in r.text))
         finally:
             MODE["barn"], _ab.SOFT_SECONDS = "ok", 60.0
+        from stackshot.web import all_boards_view as _view
+        says = _view.notice([_ab.Read("a", "attic", _ab.SLOW, {}, 0.0), _ab.Read("b", "barn", _ab.SLOW), _ab.Read("c", "cellar", _ab.CLOSED)], lambda at: "noon")
+        check("a board that is only slow is never said to be unreachable", "Slow to answer: attic. Showing what it sent at noon." in says and "Slow to answer: barn. Numbers are unknown until it answers." in says and re.findall(r"Cannot reach: ([a-z]+)", says) == ["cellar"], says)
 finally:
     for s in stands:
         s.stop()

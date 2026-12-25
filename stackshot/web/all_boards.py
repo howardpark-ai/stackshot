@@ -51,13 +51,14 @@ class Read:
     name: str
     state: str
     data: dict[str, Any] | None = None
+    at: float | None = None      # when the board sent a kept `data` (epoch seconds)
 
     @property
     def ok(self) -> bool:
         return self.state == OK and self.data is not None
 
 
-_last: dict[tuple[str, str, int, str, tuple[bool, bool]], dict[str, Any]] = {}      # (address, board, page, language, the rows as in _cache): the data of the last good read
+_last: dict[tuple[str, str, int, str, tuple[bool, bool]], tuple[float, dict[str, Any]]] = {}      # (address, board, page, language, the rows as in _cache): when the last good read came, and its data
 _gen = 0      # moved by drop()
 
 
@@ -74,8 +75,8 @@ def clear() -> None:
     _last.clear()
 
 
-def _kept_data(key: tuple[str, str, int, str, tuple[bool, bool]]) -> dict[str, Any] | None:
-    """The last good read's data for `key` (a key of `_last`); a read with every row serves a page that needs fewer, never the reverse."""
+def _kept_data(key: tuple[str, str, int, str, tuple[bool, bool]]) -> tuple[float, dict[str, Any]] | None:
+    """The last good read (its time and data) for `key` (a key of `_last`); a read with every row serves a page that needs fewer, never the reverse."""
     return _last.get(key) or _last.get((*key[:4], (True, True)))
 
 
@@ -84,11 +85,12 @@ def _with_last(address: str, got: Read, page: int, lang: str, rows: tuple[bool, 
     key = (address, got.id, page, lang, rows)
     if got.ok:
         _last.pop(key, None)      # re-inserted last, so the oldest is the first to go
-        _last[key] = got.data
+        _last[key] = (time.time(), got.data)
         while len(_last) > CACHE_MAX:
             _last.pop(next(iter(_last)))
     elif got.state in UNREACHABLE:
-        return Read(got.id, got.name, got.state, _kept_data(key))
+        at, data = _kept_data(key) or (None, None)
+        return Read(got.id, got.name, got.state, data, at)
     else:
         for k in [k for k in _last if k[:2] == key[:2]]:
             del _last[k]
@@ -159,7 +161,7 @@ async def read_all(address: str, only: frozenset[str] | None = None, page: int =
         key = (member, bid, page, lang, rows)
         have = None if fresh else _cache.get(key)
         if have and now - have[0] < CACHE_SECONDS:
-            return Read(bid, name, have[1].state, have[1].data)
+            return Read(bid, name, have[1].state, have[1].data, have[1].at)
         gen = _gen
 
         async def asked() -> Read:
@@ -180,7 +182,7 @@ async def read_all(address: str, only: frozenset[str] | None = None, page: int =
             return task.result()
         _late.add(task)
         task.add_done_callback(_late.discard)
-        return Read(bid, name, SLOW, kept)
+        return Read(bid, name, SLOW, kept[1], kept[0])
 
     return list(await asyncio.gather(*(one(b, n) for b, n in boards)))
 

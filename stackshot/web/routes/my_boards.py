@@ -174,7 +174,7 @@ def _page(boards: tuple[tuple[str, str], ...], member: bool, reads: list | None,
         cards = board.home_counts(totals=_view.totals(reads), closed_href=closed_href(list(scope) or [n for n, _t in boards], [n for n, _t in boards]),
                                   home_href=home_href(list(scope) or [n for n, _t in boards], [n for n, _t in boards]) if closed else "")
         chips = _view.chips([n for n, _t in boards], lambda n: _scope_href(n, view), scope, _view.totals_tip(reads), view)
-        body = board.sent_notes_html() + (_view.closed_body(reads, _own, closed_of_in([n for n, _t in boards])) if closed else _view.body(reads, _own, heading))
+        body = board.sent_notes_html() + (_view.closed_body(reads, _own, closed_of_in([n for n, _t in boards]), board.when) if closed else _view.body(reads, _own, board.when, heading))
         tail = _keep_scope(scope) + R.row_scripts(f"<script>{R._brief.JS}</script>") + (f"<script>{R._LANDED_JS}</script>" if closed else "")      # an item's title opens the side panel here, on any board's row (ui/brief_assets.py); the Closed page's own script: Clear, Clear all and Undo in place, each post to the board its form names
         panel = R._brief.panel_html(next((r.name for r in reads if _own(r.name)), ""))      # the name this server's own rows' links carry (a page of other boards only has none: every row is placed and names its board)
         conn = _live.banner(board.when(board.now))
@@ -333,7 +333,7 @@ async def closed_review(request: Request) -> Response:
         return _stream(request, closed=True)
     at = request.query_params.get("page", "")      # one board's Last 14 days rows are paged (`?page=2` for a person of one board, `?board=a&page=2`), home_rows.CLOSED_ROWS to a page); a combination shows each board's first
     _rows.keep_board()
-    reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, int(at) if len(shown) == 1 and at.isdecimal() and len(at) < 9 else 1, fresh=_fresh(request), cards=False, soft=True)
+    reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, int(at) if len(shown) == 1 and at.isdecimal() and len(at) < 9 else 1, fresh=_fresh(request), cards=False, soft=_signin._ui_is_navigation(request))      # the page's own live fetch waits for every board, so it swaps a late one in
     drawn = await _timing.in_thread(page, boards, member=bool(_signin._ui_email(request)), reads=reads, scope=scope, closed=True)
     _requestlog.note(request, times=_timing.phases())      # the draw's time on the request log's line, so a slow one can be read back
     return HTMLResponse(drawn, headers={**_HEADERS, "Referrer-Policy": "same-origin"})      # same-origin: the Clear forms' 303 returns to this page and its query (`closed_back`)
