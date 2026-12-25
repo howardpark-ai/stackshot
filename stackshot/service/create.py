@@ -191,11 +191,14 @@ def _language_mix_note(item: dict[str, Any], session: bool, gid: str) -> str:
 
 
 def _own_step(mover: str, needs_l: list[str], next_: str, agent: str, ask: str, none: Any) -> str:
-    """On a board with no agents, the member whose own step a create is when it names no mover, needs or next: nothing else can move it. "" for any other call."""
-    given = (str(v).strip().lower() for v in (mover, next_, agent, ask))
-    if _cfg.get("board", "agents") is not False or needs_l or any(v and v not in none for v in given) or len(_members.members()) != 1:
+    """On a board with no agents, the member whose own step a create is when it names no needs or next and no mover but the member: nothing else can move it. "" for any other call."""
+    if _cfg.get("board", "agents") is not False or needs_l or len(_members.members()) != 1:
         return ""
-    return _members.first().name
+    name = _members.first().name
+    given = [str(v).strip().lower() for v in (mover, next_, agent, ask)]
+    if given[0] == name.lower():
+        given[0] = ""
+    return "" if any(v and v not in none for v in given) else name
 
 
 @_shell_links.on_write
@@ -385,7 +388,7 @@ def create_item(
         if v:
             meta[k] = v
     if own_step:      # made by the server after the checks of a session's lines: its words are the subject, judged above
-        next = f"{own_step}: {_tl.bare(subject)}"
+        next = f"{own_step}: {' '.join(_tl.bare(subject).split())}"      # one line: a second would be a step the checks never read
     n_next = fc.count
     if next:
         fc.call(h.next_put, meta, next, owner, owner)     # the writer of a create's lines is its creator (a script's filing included: its label is no session)

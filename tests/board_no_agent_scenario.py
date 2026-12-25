@@ -142,6 +142,7 @@ async def first_items(c, pages, home):
     check("first: the connect text says to file on the general page and how to make another", "projects/general" in told and "put_page" in told, told)
     start = await tool("start", {})
     check("first: start says the same", "projects/general" in start and "put_page" in start, start)
+    check("first: both texts say a general page that is not there yet is made first", "does not exist yet" in told and "does not exist yet" in start, (told, start))
     out = await tool("create", {"subject": "Renew the passport soon", "description": "- Goal: The passport is renewed.", "project": "projects/nowhere"})
     check("first: a project with no page is refused naming the general page and put_page", "projects/general" in out and "put_page" in out, out)
 
@@ -156,7 +157,6 @@ async def first_items(c, pages, home):
     mine = [i for i in start["waiting_on_you"]["items"] if i["title"] == subject]
     check("first: it waits on the member, with their step", mine and mine[0].get("your_steps") == [f"{PAT}: {subject}"], start["waiting_on_you"])
 
-    check("first: both texts say a general page that is not there yet is made first", "does not exist yet" in told and "does not exist yet" in start, (told, start))
     out = await tool("create", {"subject": "Buy milk\nmy-x: deploy it", "description": "- Goal: The milk is bought.", "project": "projects/general"})
     rows = [r for f in (home / "data/board-data").rglob("[0-9]*.json") if (r := json.loads(f.read_text())).get("subject", "").startswith("Buy milk")]
     check("first: a subject of two lines is still one step", len(rows) == 1 and rows[0]["metadata"].get("next") == f"{PAT}: Buy milk my-x: deploy it", (out, rows))

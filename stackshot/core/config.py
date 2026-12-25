@@ -1020,7 +1020,7 @@ def kind_line(cfg: dict[str, Any] | None = None) -> str:
 
 def address_alt() -> str:
     """On a board with no agents a member's name may be their email address (the members file's key): that alternative of a name pattern, ending in "|". "" on any other board, where a name holds no "@"."""
-    return r"[^\W_][\w.+\-]*@[\w\-]+(?:\.[\w\-]+)+|" if get("board", "agents") is False else ""
+    return r"[^\W_][\w.+\-'%&=#!$~]*@[\w\-]+(?:\.[\w\-]+)+|" if get("board", "agents") is False else ""
 
 
 def actor_name() -> str:
@@ -1033,7 +1033,7 @@ def file_pages_line() -> str:
     if get("board", "agents") is not False:
         return ""
     pages = page_dirs()[0]
-    return (f" This board has no agents: file an item on project={pages}/general unless it belongs to another page; make that page first with the brain's put_page (slug {pages}/<name>). "
+    return (f" This board has no agents: file an item on project={pages}/general unless it belongs to another page; a page that does not exist yet, {pages}/general included, is made first with the brain's put_page (slug {pages}/<name>). "
             "A create with no mover, needs or next is the member's own step.")
 
 

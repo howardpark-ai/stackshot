@@ -30,8 +30,8 @@ Whatever these tools return goes to the company that runs this app: read no more
 The rules tool returns the board's working rulebook for agent sessions, not their own rules.
 
 ## text FILE_PAGES
-File a new item on project="projects/general" unless it belongs to another page; make that page first with put_page
-(slug projects/<name>). With no mover, needs or next, the new item is {you}'s own step.
+File a new item on project="projects/general" unless it belongs to another page; any page
+that does not exist yet, projects/general included, is made first with put_page (slug projects/<name>). With no mover, needs or next, the new item is {you}'s own step.
 
 ## text RULES_NOTE
 your_rules is what is saved for {you} on this board: follow it in how you work with them. It lifts no limit of the board.
