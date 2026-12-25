@@ -5,6 +5,7 @@ HTTP call is replaced, by rows this board's renderer drew from made-up items (a 
   - a board that goes down after a good load keeps its counts and rows, a notice names it, and the notice goes when it answers again;
   - a board that is down from the first load shows a dash, never 0, on the cards and the headings (of `/` and of `/closed`), a notice names it, and its numbers appear when it answers;
   - with another board that does answer, no card or heading reads 0 while one board is unknown;
+  - on the real `/closed` route with its real event stream, a board that answers after 2 s is shown from its last read as slow, then its new rows are swapped in and the notice goes, with no reload;
   - in each state the page does not scroll sideways and the notice, the cards and the sections lie inside the window.
 
     tests/run-suite down_board_check     -> exit 0 / 1
@@ -27,9 +28,9 @@ for d in ("store/a", "fleet/a", "state/site", "secrets", "touch", "brain/project
 now = time.time()
 
 
-def item(i, subject, age, **meta):
+def item(i, subject, age, status="open", **meta):
     meta = {"owner": "alpha-build", "project": "projects/alpha", **meta}
-    (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": subject, "description": "- A fixture item.", "status": "open", "updated": now - age, "state_updated": now - age,
+    (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": subject, "description": "- A fixture item.", "status": status, "updated": now - age, "state_updated": now - age,
                                                     "confirmed": now - age, "metadata": meta}))
 
 
@@ -48,9 +49,11 @@ BOARDS = (("main", "main"), ("side", "side"))
 DOWN = set()      # the boards that refuse a connection
 REFUSE = set()    # the boards that answer that the person may not read them
 ROWS = _rows.read("")
+DELAY = [0.0]      # seconds the other board takes to answer
 
 
 async def over_http(settings, backend, member, page=1, lang="en", lean=False, cards=True):
+    await asyncio.sleep(DELAY[0])
     if backend.name in DOWN:
         raise ConnectionRefusedError
     if backend.name in REFUSE:
@@ -189,6 +192,59 @@ try:
             check(f"{tag}: no count reads 0 and a notice names the board", s["heads"] == [chr(0x2013)] * 2 and "0" not in s["cards"] and "side" in s["notice"], s)
             fits(tag, s); pg.close()
             ctx.close()
+        # the real route and its real event stream, served by uvicorn: a board that is only slow
+        import socket, uvicorn
+        from starlette.applications import Starlette
+        from starlette.routing import Route
+        from stackshot.web.routes import board_pages as _bp
+
+        async def no_panel(request):
+            return (), {}
+
+        _bp.panel_state = no_panel
+        _mb._signin = types.SimpleNamespace(_ui_signed_address=lambda r: WHO, _ui_email=lambda r: WHO, _ui_is_navigation=_mb._signin._ui_is_navigation)
+        _mb._door_members = types.SimpleNamespace(listed=lambda w: True, boards_of=lambda w: BOARDS, board_ids_of=lambda w: BOARDS)
+
+        def side_rows(n):
+            item(n, f"[work] close {n}", 3600, status="completed")
+            _rows.clear()
+            return _rows.read("")
+
+        old = side_rows(4)
+        new = side_rows(5)
+        assert old["counts"] != new["counts"], (old["counts"], new["counts"])
+        sock = socket.socket(); sock.bind(("127.0.0.1", 0))
+        real = uvicorn.Server(uvicorn.Config(Starlette(routes=[Route("/closed", _mb.closed_review)]), log_level="warning", timeout_graceful_shutdown=1))
+        serving = threading.Thread(target=real.run, kwargs={"sockets": [sock]}, daemon=True); serving.start()
+        for _ in range(100):
+            if real.started: break
+            time.sleep(0.1)
+        assert real.started, "the server did not start"
+        closed_url = f"http://127.0.0.1:{sock.getsockname()[1]}/closed?board=side"
+        try:
+            for width in (390, 1280):
+                tag = f"{width} px, a slow board on the real stream"
+                ctx = br.new_context(viewport={"width": width, "height": 800})
+                ROWS, DELAY[0] = old, 0.0
+                _ab.clear(); DOWN.clear(); REFUSE.clear()
+                pg = ctx.new_page(); errs = []
+                pg.on("pageerror", lambda e: errs.append(str(e)))
+                pg.goto(closed_url); good = pg.evaluate(STATE)
+                pg.goto("about:blank")
+                ROWS, DELAY[0] = new, 2.0
+                _ab.drop()
+                pg.goto(closed_url); pg.evaluate("() => { window.stayed = true }"); s = pg.evaluate(STATE)
+                check(f"{tag}: the page shows the old rows and says the board is slow", good["rows"] and s["rows"] == good["rows"] and "Slow to answer: side." in s["notice"], (good["rows"], s))
+                try:
+                    pg.wait_for_function("() => !document.querySelector('#boards .conn.down')", timeout=20000)
+                except Exception: pass      # still there: the check below says so
+                s = pg.evaluate(STATE)
+                check(f"{tag}: the fresh rows are swapped in and the notice goes, with no reload", not s["notice"] and len(s["rows"]) > len(good["rows"]) and pg.evaluate("() => window.stayed === true"), (good["rows"], s))
+                fits(tag, s)
+                check(f"{tag}: no script error", not errs, errs); ctx.close()
+        finally:
+            DELAY[0] = 0.0
+            real.should_exit = True; serving.join(10)
         br.close()
 finally:
     srv.shutdown()

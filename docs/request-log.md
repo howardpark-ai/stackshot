@@ -24,6 +24,7 @@ The server writes one JSON line for every HTTP request it answers, plus a line w
 | `bytes` | The response size in bytes. |
 | `caller` | The machine a client token belongs to (a name the server holds), or the `sender` of an accepted call to a tool the server has, when it is a lower-case label of letters, digits and hyphens (up to 61 characters), the shape of a session's own name; otherwise `anon`. A call the tool layer refused, a made-up tool name and any other `sender` text are `anon`. |
 | `reason` | For a refused `POST /client/said-vouch`, a fixed word naming the check that failed: `body` (not a JSON object), `sender`, `not_sala` (a 403), `agent`, `text`, `ts`, `not_front` (no project page lists the agent as a front agent). Never anything that was sent. Absent otherwise. |
+| `times` | For a Closed page drawn for a person's boards: where its time went, phase names to whole milliseconds (the phases of the `Server-Timing` header, below, taken when the page was drawn). Absent otherwise. |
 | `err` | For an exception: its type and where it was raised, `<type> at <module>:<function>:<line>`, and nothing it says. For a 5xx the app answered with no exception: `status <n>`. |
 
 A start line is `{"kind":"start","pid":...,"head":"<short commit>","mode":"unit"}` (`mode` is where the minute runner runs, `[runner] process` as the server reads it: `unit` at the default, or `inline`); a clean stop is `{"kind":"stop","pid":...}`.

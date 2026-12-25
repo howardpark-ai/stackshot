@@ -180,6 +180,8 @@ def stand_in(name):
         mode = MODE[name]
         if mode == "slow":
             await asyncio.sleep(30)
+        if mode == "late":
+            await asyncio.sleep(3)
         if mode == "error":
             return PlainTextResponse("boom", status_code=500)
         if mode == "refuse":
@@ -215,6 +217,7 @@ COOKIE = {e: _signin._ui_sign(json.dumps({"email": e, "exp": time.time() + 3600}
 app = server.mcp.http_app()
 _ab.TIMEOUT_SECONDS = 60.0      # every board's own limit is generous: a cold read or a connect on a loaded runner never outlasts it, so no board reads as not answering for want of speed
 _ab.CACHE_SECONDS = 3600.0      # a cached read stays for the whole run (checks that want a fresh read call _ab.clear()): five seconds of cache is a speed a loaded runner can pass between two requests
+_ab.SOFT_SECONDS = 60.0      # the same for the Closed page's shorter wait: only the checks of it set it low
 _one_real = _ab._one
 LAG_LIMIT = 3.0      # the slow board's own limit; its stand-in sleeps 30 s
 
@@ -1315,6 +1318,118 @@ try:
         check("... and `all` adds every board up, more than one board's", cards(req("/?part=counts", ADA).text)[1] > cards(req("/?part=counts&board=main", ADA).text)[1], cards(req("/?part=counts", ADA).text))
         r = req("/?part=counts&board=hidden", ADA)
         check("the cards of a board that is not theirs are not given", r.status_code == 404 and "hcard" not in r.text, (r.status_code, r.text[:80]))
+
+        # ============================================================ the Closed page does not wait for a slow board it holds a read of
+        def closed_timed(**kw):
+            t0 = time.monotonic()
+            got = req("/closed", ADA, headers={**NAV, **kw})
+            return got, time.monotonic() - t0
+
+        said = "Slow to answer: barn. Showing what it sent at "
+        _ab.clear(); _rows.clear()
+        first, _took = closed_timed()
+        def closed_lines():
+            return [x for f in (T / "state" / "requests").glob("requests-*.jsonl") for x in map(json.loads, f.read_text(encoding="utf-8").splitlines()) if x.get("route") == "/closed" and x.get("status") == 200]
+        for _ in range(100):
+            if closed_lines() and "times" in closed_lines()[-1]:
+                break
+            time.sleep(0.05)
+        times = (closed_lines() or [{}])[-1].get("times") or {}
+        check("the Closed page's line in the request log says where its draw's time went, names and whole milliseconds", {"boards", "draw"} <= set(times) and all(type(v) is int for v in times.values()), times)
+
+        _ab.drop()
+        MODE["barn"], _ab.SOFT_SECONDS = "late", 0.5
+        try:
+            r, took = closed_timed()
+            check("a slow board is not waited for: the page draws its last rows and says it is slow and when it sent them", r.status_code == 200 and took < 2.5 and said in r.text and said not in first.text and cards(r.text) == cards(first.text), (took, said in r.text, cards(r.text), cards(first.text)))
+            time.sleep(3.5)
+            _ab.drop()
+            r, took = closed_timed(**{"sec-fetch-mode": "cors"})
+            check("... and the page's own live fetch waits for the board, so it swaps the fresh rows in", took >= 2.5 and said not in r.text, (took, said in r.text))
+            _ab.drop()
+            closed_timed()
+            time.sleep(3.5)
+            r, took = closed_timed()
+            check("... and the read it stopped waiting for is the next page's", took < 2.5 and said not in r.text, (took, said in r.text))
+            r, took = closed_timed(**{"X-Stackshot-Fresh": "1"})
+            check("... a page that just sent an answer waits for the board", took >= 2.5 and said not in r.text, (took, said in r.text))
+            _ab.clear(); _rows.clear()
+            r, took = closed_timed()
+            check("... as does a page with no read of the board yet", took >= 2.5 and said not in r.text, (took, said in r.text))
+        finally:
+            MODE["barn"], _ab.SOFT_SECONDS = "ok", 60.0
+        from stackshot.web import all_boards_view as _view
+        says = _view.notice([_ab.Read("a", "attic", _ab.SLOW, {}, 0.0), _ab.Read("b", "barn", _ab.SLOW), _ab.Read("c", "cellar", _ab.CLOSED)], lambda at: "noon")
+        check("a board that is only slow is never said to be unreachable", "Slow to answer: attic. Showing what it sent at noon." in says and "Slow to answer: barn. Numbers are unknown until it answers." in says and re.findall(r"Cannot reach: ([a-z]+)", says) == ["cellar"], says)
+        # ============================================================ reads that end out of order, a read in flight, and whose rows are kept
+        async def in_flight():
+            gates, real_http, real_soft = [], _ab._over_http, _ab.SOFT_SECONDS
+
+            async def held(settings, backend, member, page=1, lang="en", lean=False, cards=True):
+                gate = asyncio.get_running_loop().create_future(); gates.append((member, gate))
+                state, mark = await gate
+                return _ab.Read(backend.name, "", state, None if mark is None else {"mark": mark})
+
+            async def begun(n):
+                while len(gates) < n:
+                    await asyncio.sleep(0.005)
+
+            def ask(address=ADA, **kw):
+                return asyncio.ensure_future(_ab.read_all(address, frozenset({"barn"}), **kw))
+
+            async def answered(n, state, mark=None):
+                gates[n][1].set_result((state, mark))
+                for _ in range(20):
+                    await asyncio.sleep(0.005)
+
+            def seen(reads):
+                return (reads[0].state, (reads[0].data or {}).get("mark"))
+
+            async def now(state=_ab.CLOSED):      # what a board that cannot be reached now leaves on the page
+                _ab.drop(); n = len(gates); t = ask(); await begun(n + 1); await answered(n, state)
+                return seen(await t)
+
+            _ab._over_http, _ab.SOFT_SECONDS = held, 0.05
+            try:
+                _ab.clear()
+                older = ask(fresh=True); await begun(1); newer = ask(fresh=True); await begun(2)
+                await answered(1, _ab.OK, "new"); await answered(0, _ab.OK, "old")
+                await older; await newer
+                cached = seen(await ask())
+                check("a read that began earlier and ends later replaces neither the cached read nor the last good one", cached == (_ab.OK, "new") and len(gates) == 2 and await now() == (_ab.CLOSED, "new"), (cached, len(gates)))
+
+                _ab.drop(); n = len(gates)
+                a, b = ask(soft=True), ask(soft=True)
+                got = [seen(await a), seen(await b)]
+                c = ask(); await asyncio.sleep(0.05)
+                check("callers asking while a board is being read share that read", len(gates) == n + 1 and got == [(_ab.SLOW, "new")] * 2, (len(gates) - n, got))
+                await answered(n, _ab.REFUSED)
+                await c
+                after = await now()
+                check("a 403 that comes after the page stopped waiting drops the kept rows", after == (_ab.CLOSED, None), after)
+
+                _ab.clear(); n = len(gates)
+                older = ask(fresh=True); await begun(n + 1); newer = ask(fresh=True); await begun(n + 2)
+                await answered(n + 1, _ab.REFUSED); await answered(n, _ab.OK, "old")
+                await older; await newer
+                after = await now()
+                check("... and a read begun before the refusal brings nothing back", after == (_ab.CLOSED, None), after)
+
+                _ab.drop(); n = len(gates); t = ask(); await begun(n + 1); await answered(n, _ab.OK, "ada"); await t
+                _ab.drop(); n = len(gates)
+                mine, theirs = ask(soft=True), ask(BEA)
+                await begun(n + 2)
+                check("another member's read is never shared", gates[n][0] != gates[n + 1][0], [m for m, _g in gates[n:]])
+                check("... the member who holds a read sees it", seen(await mine) == (_ab.SLOW, "ada"), None)
+                await answered(n, _ab.CLOSED); await answered(n + 1, _ab.CLOSED)
+                got = seen(await theirs)
+                check("kept rows never cross members", got == (_ab.CLOSED, None), got)
+            finally:
+                _ab._over_http, _ab.SOFT_SECONDS = real_http, real_soft
+                _ab.clear()
+
+        MEMBERS.write_text(json.dumps({**json.loads(MEMBERS.read_text()), "bea": {"boards": ["main", "barn"], "emails": [BEA]}}), encoding="utf-8")
+        asyncio.run(in_flight())
 finally:
     for s in stands:
         s.stop()
