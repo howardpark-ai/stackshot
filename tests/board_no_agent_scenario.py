@@ -8,6 +8,7 @@ Covers:
   * through the front door: an item is refused while its project page does not exist, then the member writes the page (the brain's put_page) and creates the item on it;
   * `board check --live` passes with the board's minute unit installed, and says what is not applicable; without the marker the same board fails on the agent pieces, and with no
     minute unit or no pages folder it still fails;
+  * install.sh is given the board's minute unit, and no note is queued for a template agent name;
   * another board's menu does not offer the new board's brain.
 
     tests/run-suite board_no_agent      -> exit 0 / 1"""
@@ -194,6 +195,16 @@ def run():
     check("create: an agent board is made as before", tcfg["board"]["agents"] is True and tcfg["paths"]["brain"] == str(team.home / "data/pages") and "--content-root" not in init_calls()[-1],
           (tcfg["board"], init_calls()[-1]))
     check("create: --no-agent does not rewrite a board made without it", "agents = false" in raised(bc.make_plan, settings(), bc.Request("team", ("kim@example.com",), port + 2, kind="personal", no_agent=True), FAKE))
+
+    # what the other parts read of the new board, each in a process of its own config
+    def read(config, code):
+        return subprocess.run([sys.executable, "-c", code], cwd=STACK, env={**os.environ, "STACKSHOT_CONFIG": str(config), "PYTHONPATH": STACK}, capture_output=True, text=True, timeout=60).stdout.strip()
+
+    units = read(MAIN, "from stackshot.core import boards; print([r[:3] for r in boards.board_units()[0] if r[0] == 'pat'])")
+    check("units: install.sh is given the minute unit the check asks for", units == str([("pat", "minute", "stackshot-minute-pat.service")]), units)
+    told = "from stackshot.core import config; print(repr(config.audit_builder()))"
+    got = (read(home / "stackshot.toml", told), read(team.home / "stackshot.toml", told))
+    check("notes: a no-agent board has nobody to queue a runner note for, an agent board is as before", got == ("''", "'my-engineer'"), got)
 
     # the board runs: the front door's entries in the main config, the minute unit `./install.sh units` writes, the server itself
     MAIN.write_text(MAIN.read_text().replace("\n[board_create]\n", f"\n{plan.edge}\n[board_create]\n"), encoding="utf-8")

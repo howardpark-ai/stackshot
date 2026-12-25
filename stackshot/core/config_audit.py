@@ -243,7 +243,10 @@ def audit_orphan_handover() -> str:
 
 def audit_builder() -> str:
     """The session a tripped threshold, and an unmoved finding or the unmoved digest of a project with no builder of its own, is sent to: [audit] builder when the settings still name one, else the board's builder (the record's
-    `board` section, `project.py board-set builder NAME`). A front-only project (anchors.front_only) is the exception: its -main agent takes those (audit_run.Env.chase_of), and this session only when that agent cannot be named. Default "my-engineer"."""
+    `board` section, `project.py board-set builder NAME`). A front-only project (anchors.front_only) is the exception: its -main agent takes those (audit_run.Env.chase_of), and this session only when that agent cannot be named. Default "my-engineer".
+    "" on a board with no agent ([board] agents = false): there is nobody to tell, and a line queued for the default name would wait for ever."""
+    if _get("board", "agents") is False:
+        return ""
     from stackshot.core import config as _c      # at the call: a test sets config.AUDIT_BUILDER, and the default is read off the config module
     return str(_get("audit", "builder") or "").strip() or _board("builder") or _c.AUDIT_BUILDER
 
