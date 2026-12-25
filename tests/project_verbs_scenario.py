@@ -574,6 +574,14 @@ def part_project_verbs():
     rc, out, err = tool("stackshot/tools/project.py", "create", "home-clis", "--scope", "home", "--page", SUB)
     check("cli: create on a sub-page key exits non-zero and says why, nothing written", rc != 0 and "sub-page" in (out + err) and not any(e.get("name") == "home-clis" for e in ents().values()), (rc, out[:300], err[:300]))
 
+    rb = recsha()
+    rc, out, err = tool("stackshot/tools/project.py", "rename", "home-clip", "home-clip2")
+    check("cli: rename without --apply is a preview: it says dry run and leaves the record unchanged", rc == 0 and out.startswith("dry run: rename ") and recsha() == rb, (rc, out[:300], err[:300]))
+    rc, out, err = tool("stackshot/tools/project.py", "--dry-run", "rename", "home-clip", "home-clip2", "--apply")
+    check("cli: rename with --apply and --dry-run is a usage error, nothing written", rc == 2 and "contradict" in err and recsha() == rb, (rc, out[:300], err[:300]))
+    rc, out, err = tool("stackshot/tools/project.py", "rename", "home-clip", "home-clip2", "--apply")
+    check("cli: rename --apply renames", rc == 0 and any(e.get("name") == "home-clip2" for e in ents().values()), (rc, out[:300], err[:300]))
+
     pv.archive(D, by="home-sparrow", io=IO)
     rc, out, err = tool("stackshot/tools/project.py", "reopen", D)
     check("cli: reopen prints the note on the anchors its archiving ended (how many and where the restore calls are), not only the one-line result", rc == 0 and "changed" in out and "2 anchors" in out and "projects/delta" in out and "https://example.invalid/d1" in out, (rc, out[:500], err[:300]))
