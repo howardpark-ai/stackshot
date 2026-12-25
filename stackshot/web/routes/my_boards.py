@@ -48,7 +48,7 @@ from stackshot.web.routes.my_boards_links import (      # noqa: F401  the moved 
     account_name, _SLOT, with_account, _scope_href, closed_of, closed_href,
     home_href, closed_of_in, own_name, own_closed, own_view, page_at,
     _SENT, render_read, bare_item, item_at, own_item, shell_item, unprefixed_item, item_page_at, item_redirect, canvas_at, canvas_redirect,
-    full_redirect, named_boards, resolve_board, needs_board, sent_at, own_home, is_own_scope, elsewhere,
+    full_redirect, named_boards, resolve_board, needs_board, sent_at, own_home, is_own_scope, elsewhere, before_move,
     log_board_page, rootward,
 )
 from stackshot.core import timing as _timing

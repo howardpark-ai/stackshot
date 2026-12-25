@@ -913,6 +913,17 @@ token_file = "{tmp}/secrets/main-token"
                 nav = c.get(f"{v}?board=main", follow_redirects=False, headers={"accept": "text/html", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document"})
                 nav_old = c.get(f"/main{v}", follow_redirects=False, headers={"accept": "text/html", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document"})
                 check(f"... in a browser the same page as /main{v}'s, which says the board was not found and holds nothing of this board", nav.status_code == 404 == nav_old.status_code and nav.text == nav_old.text and "Alpha" not in nav.text, (nav.status_code, nav_old.status_code))
+            from stackshot.github import ghsync as _gh
+            # an older form of an item's address is moved only for someone who may see the board: a redirect's Location would name it
+            issue = f"/items/{_gh.letter()}3003"      # an issue-numbered item's id form, whose page address is its number
+            for old in (issue, issue + "/brief", "/items/a1/", "/items/a1.html"):
+                r = as_bea(old)
+                check(f"a signed-in person who is not on this board is refused at {old} with no redirect", r.status_code == 404 and "location" not in r.headers, (r.status_code, r.headers.get("location")))
+                c.cookies.clear()
+                r = c.get(old, follow_redirects=False)
+                check(f"signed out, {old} goes to the sign-in, which comes back to the address as asked", r.status_code == 302 and r.headers.get("location", "").startswith("/ui/login?next=") and "main" not in r.headers.get("location", ""), (r.status_code, r.headers.get("location")))
+            r = req(issue)
+            check("a member's older item address still moves to the item's address", r.status_code == 301 and r.headers.get("location") == "/main/items/3003", (r.status_code, r.headers.get("location")))
             feed = req("/open-counts.json")
             check("a member's count feed names this server's board, and /projects?board=<that name> is its Projects page", feed.status_code == 200 and feed.json().get("board") == "main" and req(f"/projects?board={feed.json().get('board')}").status_code == 200, (feed.status_code, feed.text[:200]))
             out = as_bea("/open-counts.json")
