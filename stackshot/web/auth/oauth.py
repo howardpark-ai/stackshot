@@ -101,6 +101,37 @@ def _auth():
                                    claims={"email": identity, "via": "portal"})
             return await super().verify_token(token)
 
+        async def exchange_authorization_code(self, client, authorization_code):
+            """The grant a code buys, dated when the code was issued and not when it is exchanged: the time a removal is measured against (`load_access_token`). A grant that
+            cannot be dated so is not given out."""
+            code = await self._code_store.get(key=authorization_code.code)
+            got = await super().exchange_authorization_code(client, authorization_code)
+            key = (await self._jti_mapping_store.get(key=self.jwt_issuer.verify_token(got.access_token)["jti"])).upstream_token_id
+            held, ttl = await self._upstream_token_store.ttl(key=key)
+            held.created_at = code.created_at
+            await self._upstream_token_store.put(key=key, value=held, ttl=ttl)
+            return got
+
+        async def load_access_token(self, token: str):
+            """A token this server issued, checked as FastMCP checks it, and then against the removal of its address: a sign-in made before that is over (core/invites.py `signed_out`),
+            so its stored grant is deleted, which also ends its refresh token, and the client signs in afresh. A grant's time is that of its authorization code; a refresh keeps it."""
+            got = await super().load_access_token(token)
+            if got is None:
+                return None
+            made = key = None
+            try:
+                key = (await self._jti_mapping_store.get(key=self.jwt_issuer.verify_token(token)["jti"])).upstream_token_id
+                made = (await self._upstream_token_store.get(key=key)).created_at
+            except Exception as e:  # noqa: BLE001  — no time to read (a library that changed): refused below only for an address that has been removed
+                print(f"board sign-in: a grant's time cannot be read: {e.__class__.__name__}", file=sys.stderr, flush=True)
+            email = str((got.claims or {}).get("email") or "").strip().lower()
+            if not _invites.signed_out(email, made):
+                return got
+            _access.refusal("invite_refused", "refused", actor=email, account=email, board=_door_settings.settings().board, reason="signed_out")
+            if key:
+                await self._upstream_token_store.delete(key=key)
+            return None
+
         async def _show_consent_page(self, request):
             """The Allow page is for a third-party client (claude.ai, a connector, anything that registered itself): it is the page that tells the person which client is asking.
             The board's own sign-in is this server asking itself, so it goes straight on to Google, and only for the one client the board registered for itself (_UI_CLIENT)

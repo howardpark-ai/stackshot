@@ -1054,13 +1054,14 @@ def _door_refuse(field: str, name: str) -> None:
         raise VerbError(400, why)
 
 
-def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: str = "", role: str = "", by: str = "", io: Any = None, now: str | None = None, dry: bool = False, mirror_now: bool = True, pages: dict | None = None, moving_from: str = "", default_builder: bool = False, scoped: bool = False) -> dict:
+def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: str = "", role: str = "", by: str = "", io: Any = None, now: str | None = None, dry: bool = False, mirror_now: bool = True, pages: dict | None = None, moving_from: str = "", default_builder: bool = False, scoped: bool = False, member: str = "") -> dict:
     """List an agent on the project's agents map with its mandate line (`front` False = a background agent), at the end of the map. `surface` is where a front agent talks with him: "" or "sala" (the default, never stored) or "slack"
     (an agent that answers his Slack app messages, stored as `surface` on its entry); another value, a slack agent that is a background agent, the project's first agent (its keeper), or one named -main is refused (400). Written in the record: there
     is no state in which the page owes a line. A name already listed with the same front flag and mandate changes nothing; with another, it is a 409; so is a name another board's project lists (409, naming the board: retire it there first or pick another name). A pending entry of the same name is dropped.
     `moving_from` (agent_move's own call, and `project.py agent-add --moving-from`): the stackshot.toml of the one board the agent is being moved off; that board's listing of the name is no clash for this call (it is gone once the move ends). Every other board still is.
     `role` is the agent's stored role: a front agent always gets `front` (a `role` given for it must be front); a background agent gets `lead` or `builder` when given one, else none (the roster then reports `role-missing` until `agent_role` sets
     it); a second holder of `lead` or of `builder` is a 409. `default_builder` (`post project-agent`): a new background agent given no role takes `builder` when the project has none.
+    `member`: the board member the agent belongs to (stored as `member`; `post project-agent` from that member's machine, service/member_scope.py); an entry that names none is the board owner's.
     `scoped`: the agent works its own item(s) only (stored as `scoped: true`; a mandate line that ends "(scoped to one item)" says the same, anchors.scoped_entry), so it takes no default role. → {project, key, changed, entry, mirror, name, front, mandate}."""
     name = str(name or "").strip()
     mandate = " ".join(str(mandate or "").split())
@@ -1110,7 +1111,7 @@ def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: st
         mark = first and not retired
         before = copy.deepcopy(ctx.ents) if mark else {}
         f0 = _keeper_fields(ctx, e, before) if mark else {}
-        ag[name] = {**({"role": stored} if stored else {}), "mandate_line": mandate, **({"surface": surface} if off else {}), **({"scoped": True} if scoped else {}), **({"by": by} if by else {}), "at": ctx.now, **({_kp.KEY: True} if mark else {})}
+        ag[name] = {**({"role": stored} if stored else {}), "mandate_line": mandate, **({"surface": surface} if off else {}), **({"scoped": True} if scoped else {}), **({"by": by} if by else {}), **({"member": member} if member else {}), "at": ctx.now, **({_kp.KEY: True} if mark else {})}
         e["agents"] = ag
         _former_agent(e, name, False)
         pend = ctx.d["pending_agents"].get(pid) or {}
@@ -1455,7 +1456,7 @@ def _move_lock() -> Any:
 
 def agent_move(project: str, name: str, to_project: str, *, to_config: str = "", by: str = "", io: Any = None, now: str | None = None, dry: bool = False, pages: dict | None = None,
                runner: Callable[[str, list[str]], tuple[int, str, str]] | None = None, on_copy: bool = False) -> dict:
-    """Move an agent's entry from `project` of this board to `to_project` of the board whose stackshot.toml is `to_config` ("" or this board's own: another project of this board): the same name, front flag, mandate line, role and surface,
+    """Move an agent's entry from `project` of this board to `to_project` of the board whose stackshot.toml is `to_config` ("" or this board's own: another project of this board): the same name, front flag, mandate line, role, surface and member,
     and no entry left on the source. The name is what the chat link, the history and the move lists key on, so none of them changes; only the board the roster answers for it does.
     The target is written first (agent_add, as the target board's own tool runs it, with this board's listing of the name no clash: `moving_from`), then the entry is taken off the source (agent_retire: the keeper mark and the sub-page marks
     follow as a retire moves them; the archive rule is NOT applied: a source left with no agent says so in `lines`). A step on another board runs as that board's `tools/project.py` child (`runner`, default project_cli: a process holds one board's
@@ -1496,7 +1497,7 @@ def agent_move(project: str, name: str, to_project: str, *, to_config: str = "",
             raise VerbError(409, f"{have} is named by the board's own {', '.join(named)}: take the field off first ({offs}), a board field stays with its board")
         cur = ag[have]
         return {"pid": pid, "key": pr.page_key(e) or pid, "name": have, "front": pr.agent_is_front(cur), "mandate": str(cur.get("mandate_line", "")), "role": str(cur.get("role") or ""),
-                "surface": pr.surface_of(cur), "scoped": cur.get("scoped") is True, "left": len(ag) - 1}
+                "surface": pr.surface_of(cur), "scoped": cur.get("scoped") is True, "member": str(cur.get("member") or ""), "left": len(ag) - 1}
 
     pages = pages if pages is not None else preread(project, io)
     src = txn(read, dry=True, pages=pages)[0]
@@ -1507,12 +1508,12 @@ def agent_move(project: str, name: str, to_project: str, *, to_config: str = "",
         """agent-add (verb "add") or agent-retire (verb "retire") on the target board → its answer."""
         if local:
             if verb == "add":
-                return agent_add(to_project, src["name"], front, mandate, surface="" if surface == pr.DEFAULT_SURFACE else surface, role=role, scoped=src["scoped"], by=by, io=io, now=now, dry=dry_run)
+                return agent_add(to_project, src["name"], front, mandate, surface="" if surface == pr.DEFAULT_SURFACE else surface, role=role, scoped=src["scoped"], member=src["member"], by=by, io=io, now=now, dry=dry_run)
             return agent_retire(to_project, src["name"], by=by, io=io, now=now, dry=dry_run)
         args = ["--by", by or "cli"] + (["--dry-run"] if dry_run else [])
         if verb == "add":
             args += ["agent-add", to_project, src["name"], "--front" if front else "--back", f"--mandate={mandate}", "--moving-from", own_cfg]
-            args += ([f"--surface={surface}"] if surface != pr.DEFAULT_SURFACE else []) + ([f"--role={role}"] if role else []) + (["--scoped"] if src["scoped"] else [])
+            args += ([f"--surface={surface}"] if surface != pr.DEFAULT_SURFACE else []) + ([f"--role={role}"] if role else []) + (["--scoped"] if src["scoped"] else []) + ([f"--member={src['member']}"] if src["member"] else [])
         else:
             args += ["agent-retire", to_project, src["name"], "--no-archive"]
         try:

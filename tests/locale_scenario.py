@@ -592,10 +592,12 @@ with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD)) as c:
     post({"lang": "en"})
 
 # ---- 6. apply_lang on its own
-page = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>x</title></head><body><button aria-label="Reload" title="Reload page">r</button></body></html>'
+bare = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>x</title></head><body><button aria-label="Reload" title="Reload page">r</button></body></html>'
+page = bare.replace("<title>", r2._SST_HEAD + "<title>")
 write_ko(test_locale()); reset_warned()
 out = r2.apply_lang(page, "ko")
 check("apply_lang: <html lang>, the script table ahead of the page's own scripts and the fixed buttons", '<html lang="ko">' in out and '<meta charset="utf-8"><script id="ssi">window.SSI=' in out and f'aria-label="{MARK("Reload")}"' in out)
+check("apply_lang: a page without the script that reads the words gets none (it may allow no script of ours)", 'id="ssi"' not in r2.apply_lang(bare, "ko") and '<html lang="ko">' in r2.apply_lang(bare, "ko"))
 check("apply_lang: English comes back as it was, and a page already done is not done twice", r2.apply_lang(page, "en") == page and r2.apply_lang(out, "ko") == out)
 check("apply_lang: the script table holds the keys the scripts ask for, in the language", json.loads(re.search(r"window.SSI=(\{.*?\});</script>", out, re.S).group(1))["js.copied"] == MARK("Copied"))
 check("the English table in every page head is the catalog's own (a script never carries a copy of a word)", r2._SST_HEAD.count("window.SSD=") == 1 and json.dumps(i18n.js_table("en")).replace("</", "<\\/") in r2._SST_HEAD)

@@ -23,6 +23,8 @@ from fastmcp.exceptions import ToolError
 from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, PlainTextResponse
 
+from stackshot.core import access_log as _access
+from stackshot.core import behind_door_settings as _door
 from stackshot.core import config as _cfg
 from stackshot.core import lines as _lines
 from stackshot.core import members as _members
@@ -94,7 +96,8 @@ _CLIENTS = _cfg.secrets("clients.json")     # {machine: {"sha256": <hex of its t
 
 
 def _client_machine(authorization: str, request: Any = None) -> str:
-    """The machine a client token belongs to, "" when it belongs to none. The server keeps the token's SHA-256, never the token. With the request, the machine is also the caller of its line in the request log. A jobs-only token (`mint --jobs-only`) belongs to a machine only on `job`, `jobs` and `decision-time`: on every other route, and with no request, it is nobody's."""
+    """The machine a client token belongs to, "" when it belongs to none. The server keeps the token's SHA-256, never the token. With the request, the machine is also the caller of its line in the request log. A jobs-only token (`mint --jobs-only`) belongs to a machine only on `job`, `jobs` and `decision-time`: on every other route, and with no request, it is nobody's.
+    A token that names a member (`mint --member`) is nobody's too while that member does not have this board (member_scope.has_board; a member registry that cannot be read refuses every such token), with a line in the access log."""
     import hashlib
     import hmac
     tok = authorization[7:].strip() if authorization[:7].lower() == "bearer " else ""
@@ -107,11 +110,14 @@ def _client_machine(authorization: str, request: Any = None) -> str:
         return ""
     if not isinstance(d, dict):     # valid JSON that is no object (`[]`, `"x"`, `null`, `1`) holds no client: the same refusal as a missing file
         return ""
-    hit, jobs_only = "", False
+    hit, jobs_only, member = "", False, ""
     for name, v in d.items():       # no early exit: the same work whichever entry matches
         if isinstance(v, dict) and hmac.compare_digest(str(v.get("sha256") or ""), h):
-            hit, jobs_only = str(name), bool(v.get("jobs_only"))
+            hit, jobs_only, member = str(name), bool(v.get("jobs_only")), str(v.get("member") or "")
     if jobs_only and (request is None or request.path_params.get("what") not in ("job", "jobs", "decision-time")):
+        return ""
+    if member and not _scope.has_board(member):
+        _access.refusal("client_token_refused", "refused", reason="member_not_on_board", account=member, actor=_scope.MACHINE + hit, board=_door.settings().board)
         return ""
     if hit and request is not None:
         _requestlog.note(request, caller=hit)

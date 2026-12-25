@@ -10,9 +10,11 @@ date, and after it the sign-in is refused with a line that says to ask the board
 for a registered address returns the same link and mail and, while the person has not signed in, starts a new 7 days.
 With no address it lists those waiting invitations with their expiry dates and changes nothing. remove=true takes the
 registration back: unless another entry still lets the address in, from the next request on the person gets no list,
-read or call of this board through a connector, sign-ins already issued included, and the Google account that had joined
-is refused if the address is registered again (the reply to that registration says so). Removing the new registration and inviting again lets that account in only while the new person has not signed in; after that, the admin deletes the entry from the members file and invites again. A machine token or an enrolled key
-is revoked separately.
+read or call of this board through a connector, sign-ins already issued included. Taken off its last board, the web
+sessions and connector sign-ins made for that address until then end for good: invited again, it is an ordinary member
+that signs in anew, and the first Google account that signs in then is the one it keeps. A person still on another board
+stays signed in there, and signs in anew once this board is given back. A machine token that names the person is
+revoked with it; one that names no member, and an enrolled key, are revoked separately.
 
 ## param address
 The person's Google sign-in address, one address, such as name@example.com. Empty lists the invitations nobody has signed in with yet.

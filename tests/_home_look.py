@@ -2,7 +2,7 @@
 
 Nothing here is a stub of the page. The server is the real app (`stackshot.web.server`, wrapped by the board's own address check, `BoardAddress`), started from a temporary config and store, with the front door's members
 file behind it: two boards, `alpha` (this server's own, served at /harbor/ and shown as `harbor`) and `beta` (another server's: the stand-in below answers its home-rows read, the page draws its section from that). Two people:
-`ada` is on both boards, `dee` on `alpha` alone. Korean is on for both, from a small locale folder of this file's own (ko.json with a value for each key the page draws, js.* words aside: Korean strings live outside this repository). The browser is signed in
+`ada` is on both boards, `dee` on `alpha` alone. Korean is on for both, from a small locale folder of this file's own (ko.json with a value for each key the page draws, the js.* words said after an action aside: Korean strings live outside this repository). The browser is signed in
 with the board's own cookie. Only the other board's pages and its answer-tokens route (an edge route, not this server's) are left to the caller to stand in.
 
     env = start(); env.base, env.cookie(who), env.kor (the Korean values), env.stop(); `english()` is the set of English texts the Korean values replace
@@ -31,7 +31,7 @@ KOR = {
     "age.dur_hour": "{n}\uc2dc\uac04",                            # {n}h
     "age.dur_day": "{n}\uc77c",                                   # {n}d
     "home.confirmed": "\ud655\uc778 {time}",                       # Confirmed {time} (the Last activity row, when a confirm is newer than the last progress)
-    # the rest of the keys the home page asks of the catalog (the scenario in tests/home_rows_scenario.py lists them from a real draw), so a Korean screenshot holds no English. Not the js.* words (a script says them after an action)
+    # the rest of the keys the home page asks of the catalog (the scenario in tests/home_rows_scenario.py lists them from a real draw), so a Korean screenshot holds no English. Of the js.* words only the one a row shows with no action (no Send to be had)
     "age.day": "{n}\uc77c \uc804",   # {n}d ago
     "age.hour": "{n}\uc2dc\uac04 \uc804",   # {n}h ago
     "age.label.agent": "\ub9c8\uc9c0\ub9c9 \ud65c\ub3d9 {age} \uc804",   # last activity {age} ago
@@ -53,6 +53,8 @@ KOR = {
     "age.span_min": "{m}\ubd84",   # {m}m
     "age.span_now": "1\ubd84 \ubbf8\ub9cc",   # <1m
     "boards.tip_total": "\uac01 \uce74\ub4dc\ub294 \ub0b4\uac00 \uc18d\ud55c \ubcf4\ub4dc\ub4e4\uc774 \uc13c \uc218\ub97c \ud569\uce5c \uac12\uc774\uc5d0\uc694. \ub204\ub974\uba74 \ubaa8\ub4e0 \ubcf4\ub4dc\uc5d0\uc11c \uadf8 \ubaa9\ub85d\uc744 \uc5f4\uc5b4\uc694. \uc77d\uc9c0 \ubabb\ud55c \ubcf4\ub4dc\ub294 \ud569\uacc4\uc5d0 \ub4e4\uc5b4\uac00\uc9c0 \uc54a\uc544\uc694.",   # Each card adds up what the boards you are on count for it, and open...
+    "brief.back_list": "\ubaa9\ub85d\uc73c\ub85c",               # Back to list
+    "js.send.no_token": "\uc9c0\uae08\uc740 \uc5ec\uae30\uc5d0\uc11c \ubcf4\ub0bc \uc218 \uc5c6\uc5b4\uc694. \ud398\uc774\uc9c0\ub97c \uc0c8\ub85c \uace0\uccd0 \uc8fc\uc138\uc694.",   # Can't send from here now. Reload the page.
     "brief.close": "\ub2eb\uae30",   # Close
     "brief.full": "\uc804\uccb4 \ud654\uba74",   # Full screen
     "brief.next": "\ub2e4\uc74c \ud56d\ubaa9",   # Next item

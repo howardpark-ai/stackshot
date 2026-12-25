@@ -111,7 +111,7 @@ Covers:
     check("the value is in no access-log line (journal or file) and not in the state file", bool(value) and not any(value in l or sig in l for l in tap.lines) and value not in access_file_text() and sig not in (T / "state/render-cookies.json").read_text(), tap.lines)
     check("an issue line names the id and the expiry date", any("render_cookie_issue" in l and rid in l and exp_day in l for l in tap.lines), tap.lines)
     payload = json.loads(_signin._ui_unsign(value) or "{}")
-    check("the signed payload: the owner's address, 30 days, the read-only marker and the id", payload == {"email": EMAIL, "exp": int(T0) + 30 * DAY, "ro": 1, "rid": rid}, payload)
+    check("the signed payload: the owner's address, the time made, 30 days, the read-only marker and the id", payload == {"email": EMAIL, "iat": T0, "exp": int(T0) + 30 * DAY, "ro": 1, "rid": rid}, payload)
     st = json.loads((T / "state/render-cookies.json").read_text())["cookies"]
     check("the state file holds the id and the times, 0600", [(r["id"], r["issued"], r["exp"], r["revoked"]) for r in st] == [(rid, int(T0), int(T0) + 30 * DAY, None)] and stat.S_IMODE((T / "state/render-cookies.json").stat().st_mode) == 0o600, st)
 

@@ -7,7 +7,9 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.router import router as _router
+from stackshot.router import router_live as _router_live
 from stackshot.router import routing as _routing
+from stackshot.service import member_scope as _scope
 from stackshot.service.store import _load
 from stackshot.web.auth import oauth as _oauth
 from stackshot.web.page_debts import _session_id
@@ -53,8 +55,17 @@ def _route(notice: str, ruling: str, to: str = "", reason: str = "", sender: str
             + _route_released(rel))
 
 
+def _check_target(notice: str, to: str) -> None:
+    """ToolError when `to` is neither one of this board's own sessions nor an agent that serves the notice's project. An unknown notice is left to `_route` to refuse."""
+    hit = _routing.find(notice)
+    if hit is None or _scope.own(to) or to.casefold() in {a.casefold() for a in _router_live.agents_serving(hit[0])}:
+        return
+    raise ToolError(f"Refused: {to} is no agent of this board — to=<the session name of an agent of {hit[0]}>")
+
+
 def stackshot_route(notice: str, ruling: str, to: str = "", reason: str = "", sender: str = "") -> str:
-    _oauth._who()
+    if _scope.restricted(_oauth._who()) and to.strip():      # an admin's ruling takes any target
+        _check_target(notice, to.strip())
     return _route(notice, ruling, to, reason, sender)
 
 

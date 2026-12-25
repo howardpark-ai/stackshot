@@ -365,10 +365,10 @@ class _Account:
 
     def __init__(self, conn: HTTPConnection, who: str) -> None:
         self.who = who
-        email, sub = _signin._ui_cookie_account(conn)
+        email, sub, issued = _signin._ui_cookie_account(conn)
         # by the rule `proven_address` let it in by: the board's sign-in when it holds, else the app's cookie (an old board cookie of the same address may sit beside it)
         self.cookie = None if _signin._ui_signed_address(conn) == who or not _sala.enabled() else _sala.cookie_of(conn)
-        self.sub = sub if self.cookie is None and email == who else ""
+        self.sub, self.issued = (sub, issued) if self.cookie is None and email == who else ("", None)
 
     async def stands(self) -> bool | None:
         """False when the account has no access any more, None when that cannot be told now."""
@@ -380,7 +380,7 @@ class _Account:
                 return False
         failed = _door_members.failed_reads
         if self.cookie is None:
-            holds = _invites.session_standing(self.who, self.sub)
+            holds = _invites.session_standing(self.who, self.sub, self.issued)
             if not holds:
                 return holds
         if is_owner(self.who):

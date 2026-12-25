@@ -19,9 +19,12 @@ import json
 import sys
 from typing import Any
 
+from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.fleet import clients as _clients
 from stackshot.fleet import sessions_registry as _sr
+from stackshot.projects import project_registry as _pr
+from stackshot.projects import projects as _prj
 from stackshot.projects import roster_read as _roster_read
 from stackshot.service import jobs as _jobs
 
@@ -46,6 +49,18 @@ def _runs_instance(p: _members.Person) -> bool:
     if any(_members.is_instance_admin_email(e) for e in p.emails):
         return True
     return not p.emails and p.name.casefold() in _admin_names()
+
+
+def plain(name: Any) -> str:
+    """`name` as two writings of one member's name are compared: single spaces, no case."""
+    return " ".join(str(name or "").split()).casefold()
+
+
+def has_board(member: str) -> bool:
+    """Whether the member a machine token names has this board now: one of its members by name, alias or sign-in address, or an admin who runs the instance. A member registry that cannot
+    be read names nobody, so no member has the board then."""
+    want = plain(member)
+    return any(p.declared and want in {plain(t) for t in (p.name, *p.aliases, *p.emails)} for p in (*_members.members(), *_members.instance_admins()))
 
 
 def _token_member(machine: str) -> str | None:
@@ -153,15 +168,39 @@ def _same(ref: str, name: str) -> bool:
     return ref.casefold() == name.casefold() or bool((sid := _sr.resolve(ref)) and sid == _sr.resolve(name))
 
 
+def _anothers_agent(name: str, p: _members.Person | None) -> bool:
+    """Whether `name`, in any case, is an agent of this board that is not the member `p`'s: one the record lists or holds pending, or the roster places here. A record entry names the member it
+    belongs to (`member`, written when their machine listed it); an agent that names none is the board owner's, who is a member here only on a personal board. One listed as `p`'s (`[[members]] agents`)
+    is theirs. A record or a roster that cannot be read makes every name someone else's."""
+    if p is not None and any(_same(name, a) for a in p.agents):
+        return False
+    try:
+        if not (entries := _pr.entries()) and _pr.record_error():      # entries() answers {} for a record it cannot read
+            return True
+        roster = _roster_read.load_roster()
+        low = {s.casefold() for s in _spellings(name, roster)}
+        maps = [*(e.get("agents") or {} for e in entries.values()), *_prj._pending_all().values()]
+        listed = [a for agents in maps for n, a in agents.items() if n.casefold() in low]
+        if not listed and not any(e.board == roster.board and low & {x.casefold() for x in (n, *e.aliases)} for n, e in roster.entries.items()):
+            return False
+        owner = p is not None and _cfg.board_kind() == "personal" and p == _members.first()
+        return p is None or any(_members.person_of(m) != p if (m := str(a.get("member") or "")) else not owner for a in listed or [{}])
+    except Exception as e:  # noqa: BLE001
+        print(f"member scope: agents unread: {e.__class__.__name__}", file=sys.stderr, flush=True)
+        return True
+
+
 def _anothers(name: str, sid: str, p: _members.Person | None) -> bool:
     """Whether the session name `name`, reported for the id `sid`, is someone else's than the member `p`'s: another member's name, label or listed agent, a session the registry
-    holds under another id, a transcript id other than `sid` itself (a waiting line is matched by it, and a session known from a heartbeat alone has nothing else to tell it by), or an
-    agent another board's roster places. Case tells no name apart. A roster that cannot be read makes every name someone else's."""
+    holds under another id, a transcript id other than `sid` itself (a waiting line is matched by it, and a session known from a heartbeat alone has nothing else to tell it by), an
+    agent of this board that is not theirs (`_anothers_agent`), or an agent another board's roster places. Case tells no name apart. A roster that cannot be read makes every name someone else's."""
     if (low := name.strip().lower()) != sid.strip().lower() and _clients.UUID.match(low):
         return True
     if any(q is not None and q != p for q in (_members.person_of(name), _members.agent_member(name))):
         return True
     if name.strip().casefold().startswith(_members.MEMBER_LABEL.casefold()):      # a member's own label is taken by name in may_send_as
+        return True
+    if _anothers_agent(name, p):
         return True
     try:
         roster = _roster_read.load_roster()
@@ -174,13 +213,15 @@ def _anothers(name: str, sid: str, p: _members.Person | None) -> bool:
 
 def _anothers_id(sid: str, rows: dict[str, Any], p: _members.Person | None) -> bool:
     """Whether the transcript id `sid`, reported by a member's machine whose records are `rows`, is someone else's: a session the registry holds that is none of this board's (one
-    listed as the member's is taken by that list), or an id this machine holds no record of while another does, its claim lapsed or not, or lists it in its heartbeat. While a
+    listed as the member's is taken by that list) or that goes by the name of an agent that is not theirs (`_anothers_agent`), or an id this machine holds no record of while another does, its claim lapsed or not, or lists it in its heartbeat. While a
     session file cannot be read, every id is: what would say whose it is may be in that file."""
     index = _sr._sessions_index()
     if index.unreadable or _sr.unreadable():
         return True
     held = _sr.resolve(sid)
     if held and not own(sid) and not (p and any(_sr.resolve(a) == held for a in p.agents)):
+        return True
+    if held and any(_anothers_agent(n, p) for n in _sr.names_of(held)):
         return True
     return sid not in rows and (sid in _clients.load()["sessions"] or sid in index)
 
@@ -204,6 +245,17 @@ def _reported(machine: str, p: _members.Person | None) -> list[str]:
 def _token_person(machine: str) -> _members.Person | None:
     member = _token_member(machine)
     return person(member) if member else None
+
+
+def anothers_agent(who: str, name: str) -> bool:
+    """Whether `name` is an agent of this board that the held machine token `who` may not list (`_anothers_agent`)."""
+    return _anothers_agent(name, _token_person(who.removeprefix(MACHINE)))
+
+
+def agent_member_of(who: str) -> str:
+    """The member an agent that the machine token `who` lists belongs to; "" for a caller who is not held."""
+    p = _token_person(who.removeprefix(MACHINE)) if restricted(who) else None
+    return p.name if p else ""
 
 
 def may_take(who: str, sid: str, name: str) -> bool:
@@ -243,13 +295,17 @@ def may_report(who: str, sid: str, name: str) -> bool:
 
 def as_reported(who: str, rec: dict[str, Any], held: bool | None = None) -> dict[str, Any]:
     """`rec`, a session the machine token `who` reports, as the server writes it down. A held one's is marked `member`, which makes its word give way to a later report that is no member's
-    (`clients._yield_to`), and loses a cloud session id (`bridge`) that another machine's report named first. A report cannot set the mark itself. `held`: `restricted(who)` where the
+    (`clients._yield_to`), is marked `unfollowed` when the name on record is another's agent (no rename of it is followed), and loses a cloud session id (`bridge`) that another machine's report named first. A report cannot set the mark itself. `held`: `restricted(who)` where the
     caller has read it already."""
-    rec = {k: v for k, v in rec.items() if k != "member"}
+    rec = {k: v for k, v in rec.items() if k not in ("member", "unfollowed")}
     if not (restricted(who) if held is None else held):
         return rec
     rec["member"] = True
-    rows = _clients.sessions_on(who.removeprefix(MACHINE))
+    machine = who.removeprefix(MACHINE)
+    rows = _clients.sessions_on(machine)
+    was = str((rows.get(str(rec.get("uuid") or rec.get("sessionId") or "").strip().lower()) or {}).get("name") or "")
+    if was and _anothers_agent(was, _token_person(machine)):      # the name on record is an agent's that is not theirs: a rename moves nothing stored under it
+        rec["unfollowed"] = True
     if any(u not in rows for u in _clients.bridged(str(rec.get("bridge") or ""))):
         rec.pop("bridge", None)
     return rec
