@@ -37,7 +37,7 @@ CHECKS = (
     ("runners_hold_check", "account_pages", 15, None),                                  # the runners page while GitHub reads are held
     ("invite_expiry_check", "invite_expiry", 15, ("INVITE_EXPIRY_SHOTS", "invite-expiry")),   # the sign-in refusal of an expired invitation
     ("memo_box_attach_check", "memo_box_attach", 15, None),                             # the files of a note in a note box
-    ("member_pages_check", "member_pages", 15, ("MEMBER_PAGES_SHOTS", "member-pages")),       # home, Closed and a refusal as a member of another board
+    ("member_pages_check", "member_pages", 15, ("MEMBER_PAGES_SHOTS", "member-pages")),       # home, Closed, a refusal and the left menu as a member of another board
 )
 
 

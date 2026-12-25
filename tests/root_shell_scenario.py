@@ -346,11 +346,11 @@ title = "Extra room"
         def tab_of(text):
             return re.search(r"<title>(.*?)</title>", text).group(1)
 
-        def logout_checks(label, text, words):
+        def logout_checks(label, text, words, owner):
             head = header_of(text)
             icons = re.findall(r'<button type="button" class="b ico[^"]*" id="([^"]*)"', head)
-            check(f"{label}: the icon group holds the panel button and no theme or Log out button, and the page carries no Log out dialog, form or script (the sala app's account popup signs out)",
-                  icons == ["panel-open"] and 'id="logout-open"' not in text and 'id="logout-dialog"' not in text and "/ui/logout" not in text and "__lgd" not in text and 'id="theme"' not in text, (icons, head.count("/ui/logout")))
+            check(f"{label}: the icon group holds the panel button (and, for a member who is not the owner, the left menu's) and no theme or Log out button, and the page carries no Log out dialog, form or script (the sala app's account popup signs out)",
+                  icons == (["panel-open"] if owner else ["mm-show", "panel-open"]) and'id="logout-open"' not in text and 'id="logout-dialog"' not in text and "/ui/logout" not in text and "__lgd" not in text and 'id="theme"' not in text, (icons, head.count("/ui/logout")))
             check(f"{label}: the Log out word is not in the header", words["boards.signout"] not in head, head[:200])
 
         EN_WORDS = {k: _i18n.t(k) for k in KO}
@@ -358,7 +358,7 @@ title = "Extra room"
             r = req("GET", path, who)
             head = header_of(r.text)
             m = TITLE_RE.search(head)
-            logout_checks(f"{path} ({name})", r.text, EN_WORDS)
+            logout_checks(f"{path} ({name})", r.text, EN_WORDS, owner=who == ADA)
             check(f"{path} ({name}): the title is `stackshot: <the name>` as plain text in a link to /: no details, summary, menu or button wraps it, no accent class, no board row, no check mark",
                   m is not None and m.group(1) == name and "<summary" not in head and "<details" not in head and 'role="menu"' not in head and 'class="bsw' not in head and "&#10003;" not in head
                   and 'class="bmi cur"' not in r.text and 'class="bmenu"' not in head, (m.groups() if m else None, head[:500]))
@@ -387,7 +387,7 @@ title = "Extra room"
             for who, want in ((BEA, "Bea &lt;B&gt; Q"), (ZED, KO["boards.account"]), (ADA, "ada")):
                 r = req("GET", "/", who)
                 head = header_of(r.text)
-                logout_checks(f"Korean, {want}", r.text, KO)
+                logout_checks(f"Korean, {want}", r.text, KO, owner=who == ADA)
                 check(f"Korean, {want}: the title and the tab carry the name (or the Korean neutral word), no address", r.status_code == 200 and TITLE_RE.search(head) is not None and TITLE_RE.search(head).group(1) == want
                       and tab_of(r.text) == "stackshot: " + want and not ADDR.findall(head) and not ADDR.findall(tab_of(r.text)), (tab_of(r.text), head[:300]))
         finally:

@@ -1,0 +1,266 @@
+"""Scenario test: the left menu of a member who has no sala account, and the not-set-up page of sala's screens. The servers are tests/_member_boards.py: the one at `/` (board `main`, run by ada, who
+has sala) and the boards `shop` and `barn` behind the same address; zed is on `shop`, pia on both, neither on `main`.
+
+  - the menu's rows are the pinned record of sala's menu (shared/sala-menu.json), written by tools/sync_sala_menu.py and named in the catalog as sala names them;
+  - a member without sala has the menu on every page they open, each row goes to a page that answers, and each sala screen's row opens a two-line page;
+  - the owner, a frame's load, a fragment, a refusal and a signed-out browser get no menu;
+  - sala's screens and the shell still refuse that member, and no request of theirs reaches the sessions manager.
+
+    tests/run-suite member_menu        -> exit 0 / 1"""
+import html, json, os, pathlib, re, socket, subprocess, sys, threading, time
+from urllib.parse import urlsplit
+
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+sys.path.insert(0, SCR); sys.path.insert(0, STACK)
+import _member_boards, _scratch
+from _member_boards import BOARD, HIDDEN, PAGE
+
+fails = []
+VIEWS = {"search", "open", "done", "projects"}
+SCREENS = {"chat", "overview", "jobs", "machines", "usage", "shell"}
+GREYED = {"canvas"}
+
+
+def check(name, cond, got=None):
+    print(("ok    " if cond else "FAIL  ") + name + ("" if cond or got is None else f"  :: {str(got)[:900]}"), flush=True)
+    if not cond:
+        fails.append(name)
+
+
+def menu_of(text):
+    """({row id: its address, "" for a greyed one}, the id marked as the current page), None for a page with no menu."""
+    m = re.search(r'<nav id="mm" popover[^>]*>(.*?)</nav>', text, re.S)
+    if not m:
+        return None
+    links = re.findall(r'<a class="mm-r" id="mm-(\w+)" href="([^"]*)"( aria-current="page")?>', m.group(1))
+    rows = {rid: html.unescape(href) for rid, href, _cur in links}
+    rows.update({rid: "" for rid in re.findall(r'<span class="mm-r mm-off" id="mm-(\w+)" role="link" aria-disabled="true">', m.group(1))})
+    return rows, "".join(rid for rid, _href, cur in links if cur)
+
+
+# ---------------------------------------------------------------- the record and the tool that writes it
+RAIL = """
+  const IC = {
+    search: '<circle cx="11" cy="11" r="7"/>',
+    chat: '<path d="M4 4h16v12H4z"/>',
+    overview: '<rect x="4" y="4" width="6" height="6"/>',
+    open: '<path d="M4 6h16"/>',
+    shell: '<path d="M4 6l4 4-4 4"/>',
+  };
+  const screens = groupNav("v3-screens", "v3.menu.sessions");
+  const SCREENS = [["chat", "ui.hdr.chat", ""], ["overview", "common.overview", "#overview"]];
+  top.append(L.chat);
+  const shellRow = el("button", { type: "button", id: "v3-go-shell", class: "v3-nav", label: "common.shell" }, icon(IC.shell));
+  const BOARD = [["open", "v3.board.open", ADDR.open, true]];
+  const boardNav = groupNav("v3-board-group", "v3.menu.board");
+  const searchIc = el("button", { type: "button", id: "v3-nav-search", class: "v3-nav", label: "common.search" }, icon(IC.search));
+"""
+WORDS = {"common.search": "Search", "ui.hdr.chat": "Chat", "common.overview": "Overview", "common.shell": "Shell", "v3.board.open": "Open items", "v3.menu.board": "Board", "v3.menu.sessions": "Sessions"}
+
+
+def the_record():
+    from tools import sync_sala_menu as sync
+    from stackshot.web import i18n
+    from stackshot.web.ui import member_menu
+    check("the record agrees with its own sha256", sync.verify(pathlib.Path(STACK)) == [], sync.verify(pathlib.Path(STACK)))
+    ids = [r["id"] for r in member_menu.rows()]
+    check("the record holds the rows of sala's menu in its order, without the admin-only ones",
+          ids == ["search", "chat", "open", "done", "projects", "canvas", "overview", "jobs", "machines", "usage", "shell"], ids)
+    check("a row is stackshot's own page or one of sala's screens", {r["id"] for r in member_menu.rows() if r["kind"] == "screen"} == SCREENS, member_menu.rows())
+    said = {f"menu.{r['id']}": r["label"] for r in member_menu.rows()}
+    said.update({f"menu.group.{g['id']}": g["heading"] for g in member_menu.GROUPS if g["heading"]})
+    differ = {k: (i18n.EN.get(k), v) for k, v in said.items() if i18n.EN.get(k) != v}
+    check("the catalog names every row and heading as the record does", not differ, differ)
+
+    tmp = pathlib.Path(_scratch.mkdtemp(prefix="member-menu-sync-"))
+    sala, root = tmp / "sala", tmp / "root"
+    (root / "shared").mkdir(parents=True)
+    static = sala / "web/src/sala_web/static"; static.mkdir(parents=True)
+
+    def write(rail):
+        (sala / sync.RAIL).write_text(rail, encoding="utf-8")
+        (sala / sync.LABELS).write_text("window.EN = {\n" + "".join(f"  {json.dumps(k)}: {json.dumps(v)},\n" for k, v in WORDS.items()) + "};\n", encoding="utf-8")
+
+    def commit():
+        git = lambda *a: subprocess.run(["git", "-C", str(sala), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
+        git("add", "-A"); git("commit", "-q", "-m", "sala")
+
+    subprocess.run(["git", "init", "-q", "-b", "main", str(sala)], check=True, capture_output=True)
+    write(RAIL); commit()
+    run = lambda *more: sync.main(["--sala", str(sala), "--root", str(root), *more])
+    check("the tool: a record that is not there differs from sala", run() == 1)
+    check("the tool: --apply writes it", run("--apply") == 0 and sync.verify(root) == [], sync.verify(root))
+    got = {g["id"]: [(r["id"], r["kind"], r["label"]) for r in g["rows"]] for g in sync.load(root)["groups"]}
+    check("the tool: the groups and rows are the rail's", got == {"top": [("search", "view", "Search"), ("chat", "screen", "Chat")], "board": [("open", "view", "Open items")],
+                                                                  "sessions": [("overview", "screen", "Overview"), ("shell", "screen", "Shell")]}, got)
+    check("the tool: the written record matches sala", run() == 0)
+    rec = root / sync.RECORD
+    rec.write_text(rec.read_text(encoding="utf-8").replace('"Chat"', '"Talk"'), encoding="utf-8")
+    check("a record edited by hand is found", bool(sync.verify(root)) and run() == 1, sync.verify(root))
+    write(RAIL.replace("top.append(L.chat);", ""))
+    check("the tool: a changed sala tree is not applied", run("--apply") == 2)
+    check("the tool: a menu it cannot read is an error, never a shorter menu", run("--apply", "--allow-dirty") == 2)
+
+
+# ---------------------------------------------------------------- the pages
+class Manager:
+    """A listener where the sessions manager would be: it counts the connections made to it and closes each."""
+
+    def __enter__(self):
+        self.calls = 0
+        self._stop = threading.Event()
+        self._sock = socket.socket()
+        self._sock.bind(("127.0.0.1", 0)); self._sock.listen(); self._sock.settimeout(0.1)
+        self.port = self._sock.getsockname()[1]
+        self._thread = threading.Thread(target=self._serve, daemon=True); self._thread.start()
+        return self
+
+    def _serve(self):
+        while not self._stop.is_set():
+            try:
+                c, _addr = self._sock.accept()
+            except OSError:
+                continue
+            self.calls += 1
+            c.close()
+
+    def __exit__(self, *exc):
+        self._stop.set(); self._thread.join(timeout=5); self._sock.close()
+
+
+def pages(boards):
+    send, get = boards.send, boards.get
+    rows_wanted = VIEWS | SCREENS | GREYED
+
+    def shows_menu(address, who="zed", here=""):
+        r, final, _hops = get(address, who)
+        got = menu_of(r.text)
+        check(f"{who} {address}: the page has the menu, every row in it", r.status_code == 200 and got is not None and set(got[0]) == rows_wanted and r.text.count('id="mm"') == 1,
+              (r.status_code, final, got and sorted(got[0])))
+        if got is None:
+            return {}, r
+        rows, current = got
+        check(f"{who} {address}: the button that opens it is in the page's header, once", r.text.count('<header class="top"><button type="button" class="b ico" id="mm-show" popovertarget="mm"') == 1 and r.text.count('id="mm-show"') == 1)
+        check(f"{who} {address}: a sala screen's row goes to its not-set-up page, Canvas is greyed",
+              all(urlsplit(rows.get(i, "")).path.endswith(f"/not-set-up/{i}") for i in SCREENS) and all(rows.get(i) == "" for i in GREYED), rows)
+        check(f"{who} {address}: the current row is {here or 'none'}", current == here, current)
+        return rows, r
+
+    def follows(rows, on, who="zed"):
+        for rid, href in rows.items():
+            if not href:
+                continue
+            r, final, _hops = get(href, who)
+            got = menu_of(r.text)
+            check(f"{who} {on}: the {rid} row ({href}) opens a page with the menu", r.status_code == 200 and got is not None and '<header class="top' in r.text, (r.status_code, final, r.text[:200]))
+
+    at = {"/": "", "/shop/": "", "/open?board=shop": "open", "/closed": "done", "/closed?board=shop": "done", "/projects?board=shop": "projects", "/shop/search?q=SHOPWORD": "search",
+          "/shop/items/a2": "", "/shop/items/a2/brief": "", "/shop/projects/shopproj": ""}
+    for address, here in at.items():
+        rows, r = shows_menu(address, here=here)
+        follows(rows, address)
+        check(f"zed {address}: nothing of the board they are not on", not any(w in r.text for w in HIDDEN), [w for w in HIDDEN if w in r.text])
+    rows, _r = shows_menu("/")
+    check("zed, on one board: the board's rows name it", all(rows.get(i, "").endswith("?board=shop") for i in VIEWS), rows)
+    two, _r = shows_menu("/", who="pia")
+    check("pia, on two boards with none named: Search, Open items and Projects go to `/`, Closed to every board's", [two.get(i) for i in ("search", "open", "projects", "done")] == ["/", "/", "/", "/closed"], two)
+    follows(two, "/", who="pia")
+    named, _r = shows_menu("/projects?board=barn", who="pia", here="projects")
+    check("pia, on a board's page: the rows name that board", all(named.get(i, "").endswith("?board=barn") for i in VIEWS), named)
+
+    print("--- the not-set-up pages", flush=True)
+    from stackshot.web.ui import member_menu
+    labels = {r["id"]: r["label"] for r in member_menu.rows()}
+    for rid in sorted(SCREENS):
+        for address in (f"/not-set-up/{rid}", f"/shop/not-set-up/{rid}"):
+            rows, r = shows_menu(address, here=rid)
+            main = r.text.split("<main", 1)[-1].split("</main>", 1)[0]
+            words = " ".join(re.sub(r"<[^>]+>", " ", main.split("</header>", 1)[-1]).split())
+            want = f"{labels[rid]} {labels[rid]} is not set up yet. It comes with your own machine."
+            check(f"zed {address}: the row's name and the one sentence, nothing else", html.unescape(words) == want, words)
+            drawn = [html.unescape(a) for a in re.findall(r'(?:href|src|action)="([^"]*)"', r.text)]
+            through = [a for a in drawn if "/not-set-up/" not in a and re.match(r"(?:/[\w-]+)?/(?:sessions|chat|overview|machines|usage|jobs|board|s|lane|new|side|find|harness)(?:[/?#]|$)", urlsplit(a).path or "")]
+            check(f"zed {address}: no link to a sala screen, no frame", not through and "<iframe" not in r.text, through)
+            check(f"zed {address}: not kept by the browser", "no-store" in r.headers.get("cache-control", ""), r.headers.get("cache-control"))
+    for address, who in (("/not-set-up/chat", "ada"), ("/shop/not-set-up/shell", "ada"), ("/not-set-up/runners", "zed"), ("/not-set-up/audits", "zed"), ("/not-set-up/open", "zed"),
+                         ("/not-set-up/canvas", "zed"), ("/not-set-up/nothing", "zed"), ("/barn/not-set-up/chat", "zed")):
+        r = send("GET", address, who, PAGE)
+        check(f"{who} {address}: refused, with no menu", r.status_code in (403, 404) and menu_of(r.text) is None and "is not set up" not in r.text, (r.status_code, r.text[:200]))
+    out = send("GET", "/not-set-up/chat", None, PAGE)
+    check("signed out: the sign-in, not the page", out.status_code == 302 and out.headers.get("location", "").startswith("/ui/login"), (out.status_code, out.headers.get("location")))
+
+    print("--- who and what gets no menu", flush=True)
+    for address in ("/", "/closed", "/open?board=main", "/projects?board=main", "/shop/items/a2"):
+        r = get(address, "ada")[0]
+        check(f"ada {address}: the owner's page has no menu of ours", r.status_code == 200 and 'id="mm' not in r.text and "#mm{" not in r.text, (r.status_code, r.text[:200]))
+    r = send("GET", "/closed", "zed", {"accept": "text/html", "sec-fetch-dest": "iframe", "sec-fetch-mode": "navigate"})
+    check("a frame's load: no menu", r.status_code == 200 and menu_of(r.text) is None, r.status_code)
+    r = send("GET", "/closed", "zed", {"accept": "*/*", "sec-fetch-dest": "empty", "sec-fetch-mode": "cors", "x-sala-shell": "1"})
+    check("a fragment: no menu", r.status_code == 200 and menu_of(r.text) is None, r.status_code)
+    r = send("GET", "/closed?board=main", "zed", PAGE)
+    check("a refused page: no menu", r.status_code == 404 and menu_of(r.text) is None, r.status_code)
+    on_no_board(boards)
+
+
+def on_no_board(boards):
+    """gus is listed with a brain and no board: a signed-in person, but no member of a board."""
+    from stackshot.web.auth import signin as _signin
+    address, was = "gus@example.invalid", boards.members.read_text(encoding="utf-8")
+    boards.cookie["gus"] = "stackshot_ui=" + _signin._ui_sign(json.dumps({"email": address, "exp": time.time() + 3600}))
+    try:
+        boards.members.write_text(json.dumps({**json.loads(was), "gus": {"boards": ["mind-brain"], "emails": [address]}}), encoding="utf-8")
+        r = boards.get("/", "gus")[0]
+        check("gus, on no board: the page is served, with no menu", r.status_code == 200 and 'id="mm' not in r.text, (r.status_code, r.text[:200]))
+        r = boards.send("GET", "/not-set-up/chat", "gus", PAGE)
+        check("gus, on no board: the not-set-up page is refused", r.status_code in (403, 404) and "is not set up" not in r.text, (r.status_code, r.text[:200]))
+    finally:
+        boards.members.write_text(was, encoding="utf-8")
+
+
+def sala_stays_the_owners(boards):
+    from stackshot.core import config as _cfg
+    from starlette.websockets import WebSocketDisconnect
+    keyf = boards.root / "main/secrets/proxy.key"
+    keyf.write_text("k" * 40, encoding="utf-8"); keyf.chmod(0o600)
+    had = _cfg.CFG.get("sessions_proxy")
+    with Manager() as manager:
+        _cfg.CFG["sessions_proxy"] = {"url": f"https://127.0.0.1:{manager.port}", "host": "manager.example.invalid", "key_file": str(keyf), "chat_at_root": True, "timeout_seconds": 5}
+        try:
+            addresses = ("/chat", "/s/x", "/overview", "/machines", "/usage", "/jobs", "/jobs/x", "/new", "/side", "/find", "/harness", "/board", "/lane/1", "/sessions", "/sessions/", "/sessions/chat",
+                         "/sessions/terminal", "/sessions/tty/", "/sessions/api/list", "/runners", "/audits", "/shop/audits", "/shop/sessions/terminal", "/shop/chat")
+            for address in addresses:
+                r, final, _hops = boards.get(address, "zed")
+                check(f"zed {address}: still refused ({r.status_code} at {final})", r.status_code in (403, 404) or (r.status_code == 200 and urlsplit(final).path == "/"), (r.status_code, final, r.text[:120]))
+            r = boards.send("POST", "/sessions/api/send", "zed", {"origin": BOARD, "sec-fetch-site": "same-origin", "content-type": "application/json"}, content=b"{}")
+            check("zed, a write to the manager: refused", r.status_code in (403, 404), r.status_code)
+            closed = None
+            try:
+                with boards._root.websocket_connect("/sessions/tty/ws", headers={"cookie": boards.cookie["zed"], "origin": BOARD}, subprotocols=["tty"]) as ws:
+                    ws.receive_text()
+            except WebSocketDisconnect as e:
+                closed = e.code
+            check("zed, the terminal's socket: refused", closed == 1008, closed)
+            check("no request of zed's reached the sessions manager", manager.calls == 0, manager.calls)
+            rows = menu_of(boards.get("/", "zed")[0].text)
+            check("zed's menu is the same with the manager configured, and names no address of it",
+                  rows is not None and all(urlsplit(h).path.endswith(f"/not-set-up/{i}") for i, h in rows[0].items() if i in SCREENS), rows)
+            boards.send("GET", "/sessions/api/list", "ada", {"accept": "application/json", "sec-fetch-mode": "cors"})
+            check("the owner's request does reach it (the count is a real one)", manager.calls >= 1, manager.calls)
+        finally:
+            if had is None:
+                _cfg.CFG.pop("sessions_proxy", None)
+            else:
+                _cfg.CFG["sessions_proxy"] = had
+
+
+def main():
+    with _member_boards.Boards("member-menu-") as boards:
+        the_record()
+        pages(boards)
+        sala_stays_the_owners(boards)
+    print(f"\n{len(fails)} failed", flush=True)
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

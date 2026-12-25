@@ -40,7 +40,7 @@ OLD = {   # the `paths:` of each deleted workflow, less its own file (and of `ac
     "release_stage": {"stackshot/web/**", "stackshot/core/**", "stackshot/audit/busy_hold.py", "shared/**", "tests/release_stage_check.py"} | COMMON,   # added later, like account_pages
     "invite_expiry": {"stackshot/web/**", "stackshot/core/**", "tests/invite_expiry_check.py"} | COMMON,   # added later too
     "memo_box_attach": {"stackshot/web/**", "shared/**", "tests/memo_box_attach_check.py"} | COMMON,   # added later
-    "member_pages": {"stackshot/web/**", "tests/member_pages_check.py"} | COMMON,   # added later
+    "member_pages": {"stackshot/web/**", "shared/sala-menu.json", "tests/member_pages_check.py"} | COMMON,   # added later; the menu it walks is drawn from that record
 }
 check("the plan has the nine old workflows' checks, the six added later, and no other", set(bp.FILTERS) == set(OLD), sorted(bp.FILTERS))
 check("each check's filter is its old workflow's paths, entry for entry", all(set(bp.FILTERS[n]) == OLD[n] for n in OLD), {n: sorted(set(bp.FILTERS[n]) ^ OLD[n]) for n in OLD if set(bp.FILTERS[n]) != OLD[n]})

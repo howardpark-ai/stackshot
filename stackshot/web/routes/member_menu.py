@@ -1,0 +1,124 @@
+"""member_menu.py (web/routes): who gets stackshot's own left menu, where its rows go, and the not-set-up page of sala's screens.
+
+The menu is for a signed-in member of a board (this one or another) who has no sala account. The sala app's pages are the instance owner's alone (members.is_instance_admin_email, the rule of
+routes/sessions_proxy.py), so that is who has one: the owner keeps sala's menu and gets nothing from here. The rows are sala's (ui/member_menu.py). A row stackshot has a page for goes to it; a row
+that is one of sala's screens goes to `/not-set-up/<row>`, a page of two lines. Nothing here reads a board's items, and nothing here links, proxies or passes on a sala screen or the shell."""
+from __future__ import annotations
+
+import html
+import sys
+from urllib.parse import quote
+
+from starlette.requests import Request
+from starlette.responses import HTMLResponse, Response
+
+from stackshot.core import behind_door_members as _door_members
+from stackshot.core import members as _members
+from stackshot.core import timing as _timing
+from stackshot.web import i18n as _i18n
+from stackshot.web import ui as _ui
+from stackshot.web.auth import render_cookie as _render
+from stackshot.web.auth import signin as _signin
+from stackshot.web.routes import my_boards as _mb
+from stackshot.web.routes import my_boards_links as _links
+from stackshot.web.ui import member_menu as _menu
+from stackshot.web.ui import render_chrome as _chrome
+
+PATH = "/not-set-up/"
+_NO_STORE = {"Cache-Control": "no-store"}
+# The rows stackshot has a page for: the row's id -> (the page, whether the `/` shell draws it for one board only, so with none to name it goes to `/`, every board)
+_VIEWS = {"search": ("/search", True), "open": ("/open", True), "done": ("/closed", False), "projects": ("/projects", True)}
+_HEADER = '<header class="top">'      # where a page's header starts (render_panel.py `page_header`)
+_SIGN_IN_PAGES = ("/ui/", "/app-signin/", "/app-update/")      # the sign-in's own pages carry no menu (the signed-out page still sends the cookie it deletes)
+
+
+def member(request: Request) -> str:
+    """The signed-in person the menu is for, "" for anyone else: nobody signed in, the instance's owner, a person on no board (a brain is no board), a render cookie (it reads one board's pages,
+    it is no person's visit)."""
+    if _signin._ui_open() or _signin._auth_mode() == "off" or request.scope.get(_render.MARK):
+        return ""
+    who = _signin._ui_person(request)
+    if not who or _members.is_instance_admin_email(who):
+        return ""
+    return who if _signin._ui_email(request) or _door_members.boards_of(who) else ""
+
+
+def _board(request: Request, who: str) -> str:
+    """The board the rows of a one-board page name: the one the request named, else the person's only one; "" when neither, never one picked among several."""
+    theirs = [name for name, _label in (_door_members.boards_of(who) or ())]
+    own = _links.resolve_board(request)
+    named = {own} if own else _links.named_boards(request)
+    if len(named) == 1 and named <= set(theirs):
+        return next(iter(named))
+    return theirs[0] if len(theirs) == 1 else ""
+
+
+def _href(row: dict, board: str) -> str:
+    """Where a row goes, "" for one with no page (it is drawn greyed)."""
+    if row["kind"] == "screen":
+        return _chrome._at(PATH + row["id"])
+    if row["id"] not in _VIEWS:
+        return ""
+    path, one_board = _VIEWS[row["id"]]
+    if not _links.enabled():
+        return _ui.under(path)
+    if board:
+        return path + "?board=" + quote(board, safe="")
+    return _links.ROOT if one_board else path
+
+
+def _here(request: Request) -> str:
+    """The id of the row the request's page is, "" for a page that is no row's."""
+    head, _, last = request.url.path.rstrip("/").rpartition("/")
+    if head.endswith(PATH.rstrip("/")):
+        return last
+    return next((rid for rid, (path, _one) in _VIEWS.items() if path == "/" + last), "")
+
+
+def put(request: Request, resp, lang: str):
+    """`resp` with the menu in front of the page's frame and its button in the page's header, for a whole page a browser opens for a member without sala; any other answer as it is (a fragment, a frame's load, a script's
+    fetch, a refusal). A page that cannot be changed is served as it was, never refused for it."""
+    try:
+        if (request.method != "GET" or not isinstance(resp, HTMLResponse) or resp.status_code != 200 or getattr(resp, "_ss_fragment", False)
+                or not str(resp.media_type or "").startswith("text/html") or request.url.path.startswith(_SIGN_IN_PAGES)
+                or not _signin._ui_opened_as_page(request) or not (who := member(request))):
+            return resp
+        page = bytes(resp.body).decode("utf-8")
+        if _chrome.LAYOUT not in page or _HEADER not in page:
+            return resp
+        board = _board(request, who)
+        with _i18n.use(lang):
+            button, menu = _menu.draw(lambda row: _href(row, board), _here(request))
+        resp.body = page.replace(_chrome.LAYOUT, menu + _chrome.LAYOUT, 1).replace(_HEADER, _HEADER + button, 1).encode("utf-8")
+        resp.headers["content-length"] = str(len(resp.body))
+    except Exception as e:  # noqa: BLE001
+        print(f"member menu not put in: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    return resp
+
+
+async def not_set_up(request: Request) -> Response:
+    """`GET /not-set-up/<row>`: the row's name and that it is not set up yet and comes with the person's own machine. For a member without sala only; the owner, an unknown row and, under a
+    board's address, a person who is no member of that board get the one refusal, and a signed-out browser goes to the sign-in."""
+    own = request.scope.get("board_own_address")
+    if own or not _signin._ui_person(request):
+        if (guard := _signin._ui_guard(request)) is not None:
+            return guard
+    row = next((r for r in _menu.rows() if r["kind"] == "screen" and r["id"] == request.path_params["row"]), None)
+    if row is None or not member(request):
+        return _mb.refused(request, missing=True, headers=_NO_STORE)
+    mine = bool(_signin._ui_email(request))
+
+    def page() -> str:
+        from stackshot.web.ui import render as R
+        name = _menu.label(row)
+        head, _board_drawn = _mb._head(html.escape(name))
+        frame = (R._frame_open(pinned=False)
+                 + f'<header class="top"><div class="hbar"><p class="site"><a href="{R._landing()}"><img class="logo" src="{R.icon_href("favicon.svg")}" alt="" aria-hidden="true">stackshot</a></p></div></header>')
+        if not mine:      # no member of this server's board: its address is in no address of the page
+            head, frame = _links.rootward(head), _links.rootward(frame)
+        return head + frame + f'<h1>{html.escape(name)}</h1><p>{html.escape(_i18n.t("menu.soon", name=name))}</p></main></div>' + R._THEME_JS + "</body></html>"
+    return HTMLResponse(await _timing.in_thread(page), headers=_NO_STORE)
+
+
+def register(mcp) -> None:
+    mcp.custom_route("/not-set-up/{row}", methods=["GET"])(not_set_up)      # a literal path: tests/read_only_scenario.py reads each route's declared methods from this line

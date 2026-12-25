@@ -209,6 +209,22 @@ KOR = {
     "boards.closed.title": "\uc644\ub8cc",   # Closed
     "boards.closed.open": "\uc774 \ubcf4\ub4dc\uc758 \uc644\ub8cc \ud398\uc774\uc9c0\ub97c \uc5f4\uc5b4 \ud655\uc778\ud558\uace0 \ube44\uc6c1\ub2c8\ub2e4",   # Open this board's Closed page to review and clear
     "boards.closed.older": "\ub354 \uc774\uc804\uc5d0 \uc644\ub8cc\ub41c \ud56d\ubaa9\uc740 \uc774 \ubcf4\ub4dc\uc758 \uc644\ub8cc \ud398\uc774\uc9c0\uc5d0\uc11c \ubcfc \uc218 \uc788\uc2b5\ub2c8\ub2e4",   # Older closes are on this board's Closed page
+    "menu.name": "\uba54\ub274",   # Menu
+    "menu.show": "\uba54\ub274 \uc5f4\uae30",   # Show the menu
+    "menu.search": "\uac80\uc0c9",   # Search
+    "menu.chat": "\ucc44\ud305",   # Chat
+    "menu.group.board": "\ubcf4\ub4dc",   # Board
+    "menu.open": "\uc5f4\ub9b0 \ud56d\ubaa9",   # Open items
+    "menu.done": "\uc644\ub8cc",   # Closed
+    "menu.projects": "\ud504\ub85c\uc81d\ud2b8",   # Projects
+    "menu.canvas": "\uce94\ubc84\uc2a4 (\uc900\ube44 \uc911)",   # Canvas (in preparation)
+    "menu.group.sessions": "\uc138\uc158",   # Sessions
+    "menu.overview": "\uac1c\uc694",   # Overview
+    "menu.jobs": "\uc608\uc57d \uc791\uc5c5",   # Scheduled jobs
+    "menu.machines": "\uba38\uc2e0",   # Machines
+    "menu.usage": "\uc0ac\uc6a9\ub7c9",   # Usage
+    "menu.shell": "\uc178",   # Shell
+    "menu.soon": "{name} \ud654\uba74\uc740 \uc544\uc9c1 \uc124\uc815\ub418\uc9c0 \uc54a\uc558\uc5b4\uc694. \ubcf8\uc778 \uba38\uc2e0\uacfc \ud568\uaed8 \uc81c\uacf5\ub3fc\uc694.",   # {name} is not set up yet. It comes with your own machine.
     "page.none": "\uc5c6\uc74c",   # none
     "item.no_outcome": "\uacb0\uacfc \uae30\ub85d \uc5c6\uc74c",   # no outcome recorded
     "state.dropped": "\ucde8\uc18c",   # Dropped
