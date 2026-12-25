@@ -152,7 +152,8 @@ for f in ("tools/review_gate.py", ".github/second-review-paths", "release.sh", "
           "tests/review_gate_scenario.py", "tests/all_boards_scenario.py",
           "stackshot/web/auth/oauth.py", "stackshot/web/app.py", "stackshot/web/middleware.py", "stackshot/web/door_guard.py", "stackshot/web/all_boards.py", "stackshot/web/search_json.py", "stackshot/web/routes/door_home.py",
           "stackshot/web/tools/invite.py", "stackshot/web/routes/door_verify.py", "stackshot/web/routes/search_json.py", "stackshot/web/routes/my_boards.py", "stackshot/web/routes/door_owns.py",
-          "stackshot/web/app_root_session.py", "stackshot/web/sala_owner.py", "stackshot/web/routes/sessions_proxy.py"):
+          "stackshot/web/app_root_session.py", "stackshot/web/sala_owner.py", "stackshot/web/routes/sessions_proxy.py",
+          "stackshot/web/ui/render_panel.py", "stackshot/web/ui/render_chrome.py"):
     check(f"the list covers {f}", review_gate.listed(f, entries), entries)
 # a web file that does not exist yet is listed too, whatever it is named and wherever it sits, so the next access check needs no edit of the list
 for f in ("new.py", "upload.py", "ui_session.py", "auth/new.py", "routes/new.py", "tools/new.py", "newfolder/new.py"):
