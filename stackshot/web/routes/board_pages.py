@@ -203,7 +203,7 @@ async def _page_at(request: Request, name: str):
         at = _gh.href_id(gid)             # where the page lives: the id, an issue-numbered one at its number (/items/g<n> redirects to /items/<n>),
                                           # a temporary one at board-tmp-<machine>-<n> (/items/l<n> redirects there)
         if m.group(2) or at != raw:
-            return RedirectResponse(_my_boards.item_page_at(request, at), status_code=301)
+            return _my_boards.before_move(request) or RedirectResponse(_my_boards.item_page_at(request, at), status_code=301)
         return await _item_page(request, gid)
     items = _gh.item_page("").lstrip("/")
     if request.scope.get("board_own_address") and name.startswith(items) and name.endswith("/brief"):      # `<board>/items/<key>/brief` with no path prefix (my_boards_links.unprefixed_item): no route of its own takes it
@@ -213,7 +213,7 @@ async def _page_at(request: Request, name: str):
     key = _details_key(name)
     if key:                               # /<page key>: the project's details page; /<key>.html and /<key>/ → 301 to /<key>
         if name != key:
-            return RedirectResponse(_my_boards.page_at(request, key), status_code=301)
+            return _my_boards.before_move(request) or RedirectResponse(_my_boards.page_at(request, key), status_code=301)
         return await _details_page(request, key)
     return None
 
