@@ -231,12 +231,12 @@ async def _colors_browser(request: Request, op: str):
 
 async def _colors_machine(request: Request, op: str):
     """The fleet tool's web server, by the machine token (Authorization: Bearer, as every /client route): 401 without a valid one (the plain text of the other /client routes),
-    403 for a machine token that is not a key's pass. A write also needs `sender` to be "sala-web" and a label the key's label covers (form_pass_ok, as the For you writes)."""
+    403 for a machine token that is not a key's pass, and for the pass of a member's key. A write also needs `sender` to be "sala-web" and a label the key's label covers (form_pass_ok, as the For you writes)."""
     from starlette.concurrency import run_in_threadpool
     machine = _client_machine(request.headers.get("authorization", ""), request) or _caller_pass.pass_machine(request.headers.get("authorization", ""))      # a pass is the other way in (service/caller_pass.py)
     if not machine:
         return PlainTextResponse("unauthorized: a machine token is required (Authorization: Bearer …)", status_code=401)
-    if not _caller_pass.is_pass(machine):
+    if not _caller_pass.is_pass(machine) or _caller_pass.held(machine):      # a member's key reads no more than their machine token does
         return _colors_err(403, _COLORS_NOT_MACHINE)
     _requestlog.note(request, caller="key " + machine[len(_caller_pass.MACHINE_PREFIX):][:16])      # as the other /client routes do: the request log names the key, not anon
     body: dict[str, Any] = {}

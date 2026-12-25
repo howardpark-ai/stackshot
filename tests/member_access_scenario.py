@@ -205,7 +205,16 @@ def main():
 
         # ---------------------------------------------------------------- a ruling on a notice
         put(HAND)
-        notice = lambda: routing.record("projects/alpha", kind="anchor", to="", label="a notice", text="something arrived")
+
+        def bob_registers(name):
+            r = web.post("/client/register", headers=bearer(bobs), json={"uuid": "00000000-0000-4000-8000-000000000201", "name": name})
+            check(f"bob's machine registers his session as {name}", r.status_code == 200, r.text[:300])
+
+        bob_registers("bob-desk")
+
+        def notice(to="bob-desk", anchor=""):
+            return routing.record("projects/alpha", kind="anchor", to=to, label="a notice", text="something arrived", anchor=anchor)
+
         ruled = lambda nid: (routing.find(nid)[1].get("ruling"), routing.find(nid)[1].get("ruled_to"))
         for ruling in ("passed", "archived", "dropped"):
             nid = notice()
@@ -226,6 +235,35 @@ def main():
         check("an admin's ruling takes any target, as before", isinstance(r, str) and ruled(nid) == ("passed", "no-such-agent"), r)
         e = call("token-bob", "route", {"notice": "zzzzzz", "ruling": "passed", "to": "no-such-agent"})
         check("an unknown notice is still said to be unknown", isinstance(e, ToolError) and "no notice" in str(e), e)
+
+        # ---------------------------------------------------------------- a ruling releases what waits on the notice's anchor, so a member rules their own notices alone
+        item = json.loads((T / "store/a/1.json").read_text(encoding="utf-8"))
+        (T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": "https://github.com/example/repo/pull/5", "items": ["a5"]}]}), encoding="utf-8")
+
+        def park():
+            held_item = {**item, "id": "5", "status": "open", "metadata": {**item["metadata"], "project": "projects/alpha", "mover": "sparrow", "next": "sparrow: wait for the merge", "hold": True, "state_updated": 1}}
+            (T / "store/a/5.json").write_text(json.dumps(held_item), encoding="utf-8")
+
+        def parked():
+            return json.loads((T / "store/a/5.json").read_text(encoding="utf-8"))["metadata"].get("hold") is True
+
+        for to, label in (("sparrow", "delivered to another's session"), ("", "with no recipient")):
+            for ruling in ("passed", "merged", "dropped"):
+                park()
+                nid = notice(to=to, anchor="github:example/repo#5")
+                e = call("token-bob", "route", {"notice": nid, "ruling": ruling, **({"to": "finch"} if ruling == "passed" else {})})
+                check(f"a member's ruling ({ruling}) on a notice {label} is refused", isinstance(e, ToolError) and "session of yours" in str(e) and ruled(nid) == (None, None), (e, ruled(nid)))
+                check(f"... and the held item stays held ({ruling}, {label})", parked())
+        park()
+        nid = notice(to="sparrow", anchor="github:example/repo#5")
+        r = call("token-alice", "route", {"notice": nid, "ruling": "passed", "to": "bob-desk"})
+        check("an admin's ruling on that notice releases the held item, as before", isinstance(r, str) and not parked(), r)
+        r = call("token-bob", "route", {"notice": nid, "ruling": "dropped"})
+        check("a member rules on a notice that was passed to their session", isinstance(r, str) and ruled(nid)[0] == "dropped", r)
+        bob_registers("bob-desk-two")
+        nid = notice()
+        r = call("token-bob", "route", {"notice": nid, "ruling": "dropped"})
+        check("a member rules on a notice delivered under the name their session had before", isinstance(r, str) and ruled(nid)[0] == "dropped", r)
     finally:
         web.close()
         stop(srv, th, sock)

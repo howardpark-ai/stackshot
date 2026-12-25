@@ -63,9 +63,24 @@ def _check_target(notice: str, to: str) -> None:
     raise ToolError(f"Refused: {to} is no agent of this board — to=<the session name of an agent of {hit[0]}>")
 
 
+def _check_ruler(who: str, notice: str) -> None:
+    """ToolError when the held caller `who` rules a notice that was not delivered to a session of their own: neither where it was first sent nor where a ruling passed it. An unknown
+    notice is left to `_route` to refuse."""
+    hit = _routing.find(notice)
+    if hit is None:
+        return
+    n = hit[1]
+    delivered = [str(n.get("to") or ""), str(n.get("ruled_to") or "") if n.get("ruling") == "passed" else ""]
+    if not any(_scope.may_rule(who, to) for to in delivered if to):
+        raise ToolError("Refused: you rule only a notice delivered to a session of yours — this one was not; its own recipient or an admin of the instance rules it")
+
+
 def stackshot_route(notice: str, ruling: str, to: str = "", reason: str = "", sender: str = "") -> str:
-    if _scope.restricted(_oauth._who()) and to.strip():      # an admin's ruling takes any target
-        _check_target(notice, to.strip())
+    who = _oauth._who()
+    if _scope.restricted(who):      # an admin rules any notice, to any target
+        _check_ruler(who, notice)
+        if to.strip():
+            _check_target(notice, to.strip())
     return _route(notice, ruling, to, reason, sender)
 
 

@@ -9,7 +9,7 @@ runs on every box.
                                 records whose token it is and --operations that an admin's token is used as the admin's on jobs: without them
                                 the token writes no job (`post job`). --jobs-only makes a token the server
                                 accepts for `post job`, `get jobs` and `get decision-time` and nothing else (a second token, under its own name, beside the machine's). A re-mint keeps neither
-                                --member nor --operations, and a jobs-only name is re-minted only with --jobs-only (`revoke`, then `mint`, to change that).
+                                --member nor --operations (`stackshot client mint` refuses a rotate that would drop either), and a jobs-only name is re-minted only with --jobs-only (`revoke`, then `mint`, to change that).
                                 Nor does --jobs-only replace an ordinary token: `revoke` it first, or pick another name. A name does not start with `-`.
   client.py revoke <machine>    forget that machine's token, and its record in the server's client state (as `forget` does)
   client.py forget <machine>    delete that machine's record from the server's client state (<state>/clients/state.json) and nothing else:
@@ -17,10 +17,11 @@ runs on every box.
                                 record's key (the hostname the box registered under). Safe to repeat: no record is not an error.
   client.py list                which machines hold a token (names and dates, nothing secret), a jobs-only one marked `jobs-only`
                                 -h or --help after mint, revoke or forget prints that verb's usage and writes nothing (`revoke -- <machine>` takes a name that starts with `-`).
-  client.py keys list|approve <fingerprint>|revoke <fingerprint>
+  client.py keys list|approve <fingerprint> [--member <member>]|revoke <fingerprint>
                                 on the server box: the public keys callers registered for themselves (`POST /keys/enroll`, docs/client-contract.md,
                                 *A caller's own key*). list: each key's state (pending | approved), its first 16 fingerprint characters, sender,
-                                label and the board item raised for it. approve: a pending key becomes trusted, under its sender label and every label that starts with it and a `-`. Any approved key can then read every
+                                label and the board item raised for it. approve: a pending key becomes trusted, under its sender label and every label that starts with it and a `-`. --member records that a member's machine holds the key (a name no board of the instance knows is refused; on an approved
+                                key too): unless that member is an admin, its passes are then held to what a machine token of theirs may do. A key with no member can then read every
                                 item and canvas page, see the saved colors, add, rename, move or remove agents, and mark For you rows as seen. A `sala` or `sala-...` key can also answer
                                 your questions as you (Approve included) and record words as typed by you. `sala` and `sala-web` can also change the saved colors, and `sala-web`
                                 can ask who may sign in. `list` and `approve` name what that key can do.
@@ -2533,6 +2534,20 @@ def _usage() -> str:
     return (__doc__ or "").replace("@FIRST@", f", {_members.first_name()}" if alone else "").replace("@MEMBER@", _members.first_name() if alone else "the item's member").replace("@WHERE@", where)
 
 
+def _names_a_member(name: str) -> bool:
+    """Whether `name` is the name, an alias or a sign-in address of a member of a board of this instance, or of an instance admin (compared as service/member_scope.has_board does)."""
+    from pathlib import Path
+    from stackshot.core import boards as _boards_core
+    def plain(text: str) -> str:
+        return " ".join(text.split()).casefold()
+    people = [*_members.members(), *_members.instance_admins()]
+    for b in _boards_core.listing()[0]:
+        if not b.config: continue
+        try: people += _members.build(_cfg.load(Path(b.config)))
+        except Exception as e: print(f"members of board {b.name} not read: {e.__class__.__name__}", file=sys.stderr)
+    return any(p.declared and plain(name) in {plain(t) for t in (p.name, *p.aliases, *p.emails)} for p in people)
+
+
 def main(argv: list[str]) -> int:
     argv, refused = _select_board(argv)
     if refused is not None: return refused
@@ -2720,15 +2735,21 @@ def main(argv: list[str]) -> int:
             if verb == "list" and len(argv) == 3:
                 rows = _keys.listing()
                 print("\n".join(rows) if rows else "no key is enrolled"); return 0
-            if verb == "approve" and len(argv) == 4:
-                fp, e = _keys.approve(argv[3])
-                print("\n".join([f"approved {_keys.short(fp)}  {e['sender']}  {e['label']}", *(f"  it can now {g}" for g in _keys.grants(str(e['sender'])))]) if fp else "no one pending key starts with that (at least 8 hex characters; `keys list` shows them)"); return 0 if fp else 1
+            if verb == "approve" and (len(argv) == 4 or (len(argv) == 6 and argv[4] == "--member" and argv[5].strip())):
+                member = argv[5].strip() if len(argv) == 6 else ""
+                if member and not _names_a_member(member):      # its passes would all be refused
+                    print(f"no board here has a member {member!r}: give a member's name, alias or sign-in address. Nothing was changed"); return 1
+                fp, e = _keys.approve(argv[3], member=member)
+                if not fp:
+                    print("no one pending key starts with that (at least 8 hex characters; `keys list` shows them)"); return 1
+                what = [f"  {_keys.member_grant(e['member'])}"] if e.get("member") else [f"  it can now {g}" for g in _keys.grants(str(e['sender']))]
+                print("\n".join([f"approved {_keys.short(fp)}  {e['sender']}  {e['label']}", *what])); return 0
             if verb == "revoke" and len(argv) == 4:
                 fp, kind = _keys.revoke(argv[3])
                 print(f"revoked {_keys.short(fp)} ({kind})" if fp else "no one key starts with that (at least 8 hex characters; `keys list` shows them)"); return 0 if fp else 1
         except _keys.KeysFileError as e:
             print(str(e), file=sys.stderr); return 1
-        print("usage: client.py keys list | approve <fingerprint> | revoke <fingerprint>", file=sys.stderr); return 1
+        print("usage: client.py keys list | approve <fingerprint> [--member <member>] | revoke <fingerprint>", file=sys.stderr); return 1
     if cmd == "revoke" and len(argv) > 2:
         print("revoked" if revoke(argv[2]) else "no token for that machine"); return 0
     if cmd == "forget" and len(argv) > 2:
