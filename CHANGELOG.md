@@ -6,6 +6,92 @@ Each entry is written by a scheduled release job, in a pull request of its own t
 
 There is no "Unreleased" section: a change is listed once the version that carries it is tagged, so the file lags the tag by about a day.
 
+## v0.1.21 - 2026-12-25
+
+### Features
+
+- feat(jobs): print the job records as JSON and read a system unit's User= (#1666)
+- feat(agent-keys): dated key rules that log for three days, then refuse (#1673)
+- feat(tools): every board tool declares MCP annotations (#1681)
+- feat(client): answer whether an email address may sign in (#1691)
+- feat(agent-keys): log a changed session bridge and a cse_ sender taken through it (#1693)
+- feat(recheck): tell the keeper of a line a close, merge or rename made wrong (#1702)
+- feat(runners): cover the last 24 hours in the cards at the top of the page (#1708)
+- feat(invite): unused invites expire after 7 days (#1722)
+
+### Fixes
+
+- fix(needs): take a wrong name off needs when the write changes nothing else (#1644)
+- fix(answer-frame): word the item in the frame's language (#1649)
+- fix(guards): "at once" is no wait word; say what a reviewed PR reads as (#1651)
+- fix(client): a flag is no machine name, and jobs-only replaces no sign-in (#1653)
+- fix(anchor-hub): copy a board's own pull request events into its event log (#1655)
+- fix(hub): count a pull request body's item id only on its own board (#1656)
+- fix(ui): name the screen of a send after a fragment's scripts run again (#1657)
+- fix(web): a repeated Send press keeps its message and leaves Send ready (#1658)
+- fix(agent-keys): a personal board's user agent passes on every board (#1659)
+- fix(web): keep the panel's sent notice when the live refresh wants a reload (#1661)
+- fix(anchors): end the shared-board anchor refusal with the way through (#1662)
+- fix(hub): a bare item id is read only on the board it belongs to (#1663)
+- fix(report): the weekly report reads the decision-to-live figure (#1664)
+- fix(ids): read a stored old-form id only where the form is the board's own (#1665)
+- fix(frontdoor): offer a tool that any of the caller's boards has (#1667)
+- fix(web): open the board view's item page on its counts, with no title row (#1668)
+- fix(web): open the canvas from another board's home row (#1669)
+- fix(web): drop the title row from the framed full view (#1672)
+- fix(signin): a member of a shared board only can open that board in a browser (#1674)
+- fix(board-ui): a plain click opens any board's item in the side panel (#1675)
+- fix(members): keep a member's session lookups to the board's own sessions (#1676)
+- fix(identity): record and deliver a member's write under the signed-in member (#1677)
+- fix(boards): keep a member's writes to the sources the board has (#1678)
+- fix(board-create): make a new board's brain with embedding on (#1680)
+- fix(park): a step parked with a note comes back when the wait ends (#1682)
+- fix(agent-keys): take a key agent's own session id as sender, and an unquoted date (#1683)
+- fix(web): render each link once (#1684)
+- fix(client): a tap from sala works on a board of several members, for the admin's own question (#1685)
+- fix(web): drop shared rows on every write and time signed-in pages only (#1686)
+- fix(fragment): look up ids inside the fragment (#1687)
+- fix(splitter): wait out a restart on every route and never re-send a taken request (#1688)
+- fix(sessions): close open connections when their account is removed (#1690)
+- fix(audit): keep board name findings and record a failed name check (#1694)
+- fix(board): a page left in the shell no longer acts on the next one (#1695)
+- fix(items): name a title that asks an answered question (#1696)
+- fix(jobs): accept a board's web name in a job record (#1697)
+- fix(web): keep receiver checks off a removed member's landing stream (#1698)
+- fix(page-debt): charge a sub-page's debt to its own keeper mark (#1699)
+- fix(members): one rule for who is held to their own boards (#1700)
+- fix(green-pr): say on the item when a pull request leaves the merge queue unmerged (#1701)
+- fix(web): a signed-in person who is no member is not the board's admin (#1703)
+- fix(keys): tell the approver everything a caller key can do (#1706)
+- fix(board): a left page can no longer overwrite drafts written since (#1707)
+- fix(fragment): show the brief without a frame and drop the site title in a shell (#1709)
+- fix(client): give a member's machine this board's rows only (#1711)
+- fix(member-scope): hold a member's writes and machine calls to their own board (#1712)
+- fix(member-scope): hold a member's remaining writes to their own boards (#1714)
+- fix(fragment): the audits fragment keeps its side cards and drives Audit now (#1715)
+- fix(member-scope): match a held caller's names without case (#1718)
+- fix(create): accept only plain-text request ids (#1719)
+- fix(web): the render cookie reads Audits, project pages and fragment routes (#1720)
+- fix(create): keep the wait reason sent with a bare until (#1721)
+
+### Other
+
+- perf(web): build a page's repeated lookups once, not once a row (#1648)
+- docs(changelog): v0.1.20 (#1654)
+- perf(web): ask other boards for no Closed page rows on the home page (#1660)
+- perf(web): time page requests by phase (#1670)
+- docs(ci): state the queue runners' free-runner bar in the routing comments (#1671)
+- perf(web): draw the same home rows once when reads overlap (#1679)
+- test(question): write the step's item file whole under the item lock (#1689)
+- perf(web): time the parts of another board's home-rows read (#1692)
+- test(agent-key): keep the sign-in scenario's project list from being republished mid-run (#1704)
+- perf(home): work session roles out once per queue build (#1705)
+- test(client): stub the publish client_api imports so no timer rewrites the fixture (#1710)
+- perf(home): time the parts of the lists phase on the slow line (#1713)
+- perf(model): ask for a default mover only when an item stores none (#1716)
+- test(all-boards): make the one-Board-less checks independent of timing (#1717)
+- perf(web): work a page draw's per-row lookups out once (#1723)
+
 ## v0.1.20 - 2026-12-24
 
 ### Features
