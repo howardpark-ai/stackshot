@@ -720,7 +720,9 @@ class ItemMixin:
             def one(c):
                 try: at = self.when(float(c.get("at") or 0))
                 except (TypeError, ValueError): at = ""
-                return f'<li><span class="dim">{e(at)}</span> · <b>{self.mentions(e(_actors.label(shown_ref(str(c.get("by") or "")))), r["gid"])}</b>: {self.mentions(e(str(c.get("note") or "")), r["gid"])}</li>'
+                who = _actors.label(shown_ref(str(c.get("by") or "")))      # "" for a session: its note stands alone
+                by = f'<b>{self.mentions(e(who), r["gid"])}</b>: ' if who else ""
+                return f'<li><span class="dim">{e(at)}</span> · {by}{self.mentions(e(str(c.get("note") or "")), r["gid"])}</li>'
             more = " " + _xp.explain("wait-chases", _t("wait.chase_help", n=_wat.CHASES_MAX, owner=_model.wait_owner(mod)), _t("wait.chases")) if w.kind in _wat.CHASE_KINDS else ""
             rows.append((_t("wait.chases"), f'{len(ch)}{more}<ul class="ichases">{"".join(one(c) for c in ch)}</ul>'))
         elif w.kind in _wat.CHASE_KINDS: rows.append((_t("wait.chases"), f'<span class="dim">{_t("wait.none_yet")}</span>'))
