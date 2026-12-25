@@ -264,7 +264,23 @@ class HomeMixin:
             at = next((i for i, h in enumerate(mine) if i not in used and ((fk and _steps.loose_key(h[0]).casefold() == fk) or (fc and fc <= cm(h)))), None)
             if at is None: out.append(f); continue
             out += [mine[i] for i in range(at + 1) if i not in used]; used |= set(range(at + 1))
-        return out + [h for i, h in enumerate(mine) if i not in used]
+        return self.words_first(r, out + [h for i, h in enumerate(mine) if i not in used])
+    def words_first(self, r, entries):
+        """`entries` (your_steps) with what to do said before the first command. When the first entry holds commands alone (`<name>: ` and a backticked command, or a fenced block), the step's one-line
+        summary becomes its words and the commands go under them: his_open_steps leaves the server's summary line out, so nothing else would say what the command is for. A later line of his that reads
+        the same moves up with it. `entries` as they are when the first says something of its own, or when the step field is no one-line summary."""
+        first, rest = entries[0] if entries else ("", [])
+        words, cmds = _sc.split_spans(first) if first else ("", [])
+        raw = str((r["metadata"] or {}).get("step") or "").strip()
+        if not entries or words or _sc.structured(raw) or _sc.commands_of(raw): return entries
+        say = re.sub(r"\s*\(\+\d+ more\)\s*$", "", _steps.strip_owner(" ".join(raw.split())))
+        if not say: return entries
+        under = [ln for c in cmds for ln in ("```", c, "```")] + list(rest)
+        others = []
+        for f, ls in entries[1:]:
+            if _steps.loose_key(f).casefold() == _steps.loose_key(say).casefold(): under += ls
+            else: others.append((f, ls))
+        return [(say, under), *others]
     def settled_split_steps(self, r):
         """The whole click path of a split step whose lines are all settled, as (first line, lines under it) entries in the split's order: the summary ends `(+N more)`, the keys of the lines the server made from it
         (metadata.step_lines) are all done or dropped steps of the checklist, and none is open, so the summary would be the only thing of his left to draw and its marker points at nothing. Those lines read as one numbered
