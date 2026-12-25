@@ -1267,7 +1267,12 @@ def part_rules_owner():
     cases = (("a display_name", {"pat@one.example": {"boards": ["main"], "emails": ["pat@one.example"], "display_name": "Pat Quill"}}, "pat@one.example", "Pat Quill"),
              ("a member key that is a name", {"pat": {"boards": ["main"], "emails": ["pat@one.example"]}}, "pat@one.example", "pat"),
              ("a member keyed by address", {"sam.lee@example.com": {"boards": ["main"], "emails": ["sam.lee@example.com"]}}, "sam.lee@example.com", "sam-lee"),
-             ("an address no member holds yet", {}, "new.one@example.com", "new-one"))
+             ("an address no member holds yet", {}, "new.one@example.com", "new-one"),
+             ("a key with line breaks", {"pat\n## Extra\n- line": {"boards": ["main"], "emails": ["pat@one.example"]}}, "pat@one.example", "pat ## Extra - line"),
+             ("a display_name with control characters", {"pat": {"boards": ["main"], "emails": ["pat@one.example"], "display_name": "Pat\x1b\x00Quill"}}, "pat@one.example", "Pat Quill"),
+             ("a one-letter address", {}, "a@example.com", "the owner"),
+             ("a punctuation-only address", {}, "_+_@example.com", "the owner"),
+             ("a non-Latin address key", {"\uae40@example.com": {"boards": ["main"], "emails": ["kim@example.com"]}}, "kim@example.com", "the owner"))
     for label, extra, address, want in cases:
         shutil.rmtree(BOARDS, ignore_errors=True)
         MEMBERS.write_text(json.dumps({"zed": {"boards": ["main"], "emails": ["zed@example.com"]}, **extra}), encoding="utf-8"); MEMBERS.chmod(0o640)
@@ -1275,6 +1280,17 @@ def part_rules_owner():
         rules = (BOARDS / "lab/data/RULES.md").read_text()
         check(f"rules: {label}: the board is the own user's", f"The board is {want}'s coordination board." in rules and f"a decision {want} must make" in rules, (other, rules[:400]))
         check(f"rules: {label}: no address is written", "@" not in rules, rules[:400])
+    # a members file that cannot be used does not stop the board being made: the command says so at the member step and the board stays
+    for label, broken in (("missing", None), ("invalid", "{")):
+        shutil.rmtree(BOARDS, ignore_errors=True); MEMBERS.unlink(missing_ok=True)
+        if broken:
+            MEMBERS.write_text(broken, encoding="utf-8"); MEMBERS.chmod(0o640)
+        try:
+            code, out = run_cli("ext", "alice@example.com", "--port", "8071", "--brain-url", "http://127.0.0.1:3002/mcp", "--yes", server=Fake())
+        except Exception as e:      # noqa: BLE001
+            code, out = None, f"{type(e).__name__}: {e}"
+        check(f"rules: {label} members file: a clean refusal that keeps the board", code == 1 and "the board is made, run the command again" in out and (BOARDS / "ext/data/RULES.md").exists(), (code, out))
+    reset_members()
 
 
 try:
