@@ -1198,7 +1198,7 @@ deploy_request() {
     else   # where the unit goes back to when the deploy fails: the last-good commit when the live history has it, else the live commit (deploy_fail_rollback's rule)
         back="$(git rev-parse HEAD)"
         ! { read_good && git merge-base --is-ancestor "$good" "$back"; } || back="$good"
-        git merge-base --is-ancestor "$back" "$sha" 2>/dev/null || back=-
+        { [ "$back" != "$sha" ] && git merge-base --is-ancestor "$back" "$sha" 2>/dev/null; } || back=-   # back = target would ask to go back now
         [ "${mg_passed:-}" != "$sha" ] || passed=1
     fi
     id="$(python3 tools/deploy_unit.py write "$sha" "$back" "$passed")" || { echo "deploy refused: the deploy request could not be written"; return 1; }

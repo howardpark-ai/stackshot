@@ -10,7 +10,7 @@ The request is a commit (empty tree, no parent) at the ref REF on origin. Its me
     stackshot deploy request 1
 
     target <full commit id>        the commit to deploy
-    rollback <full commit id | ->  where to go back to when that deploy fails; equal to target and older than the checkout: go back to it now
+    rollback <full commit id | ->  where to go back to when that deploy fails; equal to target, the checkout elsewhere: go back to it now
     passed <0 | 1>                 1: main's run passed on target, so a healthy deploy of it is recorded as the last good commit
     nonce <32 hex>
 
@@ -181,7 +181,7 @@ def record_good(state: Path, sha: str) -> str:
 
 def deploy(target: str, rollback: str, passed: bool, state: Path) -> tuple[int, str]:
     before = head()
-    back_now = rollback == target and before != target and is_ancestor(target, before)
+    back_now = rollback == target and before != target      # deploy.sh refuses one that is not older than the checkout: never a forward deploy
     if back_now and target in NEVER_ROLLBACK:
         raise Refused(f"{target[:12]} is known to hang a board, never a rollback target")
     unknown, seen, down = boards(15)

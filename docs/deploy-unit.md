@@ -19,7 +19,7 @@ A commit with an empty tree and no parent, whose message is exactly:
     passed <0 or 1>
     nonce <32 hex digits>
 
-`target` is the commit to deploy. `rollback` is where the unit goes back to when that deploy fails; when it equals `target` and is older than the checkout, the unit goes back to it at once. `passed 1` says main's run passed on `target`.
+`target` is the commit to deploy. `rollback` is where the unit goes back to when that deploy fails; when it equals `target` and the checkout is at another commit, the unit goes back to it at once, with `deploy.sh`'s rollback, which refuses a commit that is not older. `passed 1` says main's run passed on `target`.
 
 The unit fetches the ref and main itself. It refuses, and records as refused, a request that is not such a commit, a commit that is not on `origin/main`, a rollback newer than the target, a commit without `tools/deploy_unit.py`, and a rollback to a commit known to hang a board. A request it has already recorded is not run again.
 
