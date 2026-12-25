@@ -99,14 +99,22 @@ def bare_home(path: str, query: str) -> str | None:
     return "/closed" + ("?" + query if query else "") if path == "/landed" else "/"
 
 
+def as_asked(path: str, query: str) -> bool:
+    """True for an old root data address (`_DATA`) on a server that offers the `/` shell, with no board in its query. Its move puts the board's name in the address, so only someone let in is moved:
+    a person not signed in is sent to the sign-in for the address as asked, which comes back to it (`moved` leaves it)."""
+    from stackshot.web.routes import my_boards as _mb
+    return bool(_DATA & set(path.split("/"))) and not names_boards(query) and _mb.enabled()
+
+
 def moved(prefix: str, address: str) -> str | None:
     """The address under `prefix` for an old root address (path, with its query and fragment as written), or None when it is no old page address or the switch is off."""
     if not prefix or not enabled():
         return None
     path = address.split("?", 1)[0].split("#", 1)[0]
-    if not is_page(path) or shell_page(path, address.partition("?")[2].split("#", 1)[0]) or refused(path, address.partition("?")[2].split("#", 1)[0]):
+    query = address.partition("?")[2].split("#", 1)[0]
+    if not is_page(path) or shell_page(path, query) or refused(path, query) or as_asked(path, query):
         return None
-    if (home := bare_home(path, address.partition("?")[2].split("#", 1)[0])) is not None:
+    if (home := bare_home(path, query)) is not None:
         return home
     return prefix + "/" + address[len("/index.html"):] if path == "/index.html" else prefix + address      # the old home goes straight to the clean address `<prefix>/`
 

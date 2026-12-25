@@ -922,6 +922,17 @@ token_file = "{tmp}/secrets/main-token"
                 c.cookies.clear()
                 r = c.get(old, follow_redirects=False)
                 check(f"signed out, {old} goes to the sign-in, which comes back to the address as asked", r.status_code == 302 and r.headers.get("location", "").startswith("/ui/login?next=") and "main" not in r.headers.get("location", ""), (r.status_code, r.headers.get("location")))
+            # an item's answer frame and attachments keep their move under the board's address for a member; nobody else is told it
+            from urllib.parse import quote
+            for old in (issue + "/answer-frame", issue + "/files/f1/x.txt?dl=1", "/canvas/9/raw"):
+                r = as_bea(old)
+                check(f"a signed-in person who is not on this board is told no board name at {old}", r.status_code in (401, 403, 404) and "main" not in r.headers.get("location", ""), (r.status_code, r.headers.get("location")))
+                c.cookies.clear()
+                r = c.get(old, follow_redirects=False)
+                check(f"signed out, {old} goes to the sign-in, which comes back to the address as asked", r.status_code == 302 and r.headers.get("location") == "/ui/login?next=" + quote(old, safe=""), (r.status_code, r.headers.get("location")))
+                check(f"... and the sign-in keeps {old} as it is, so its flow cookie holds no board name", _signin._safe_next(old) == old, _signin._safe_next(old))
+                r = req(old)
+                check(f"a member's {old} still moves under the board's address", r.status_code == 302 and r.headers.get("location") == "/main" + old, (r.status_code, r.headers.get("location")))
             r = req(issue)
             check("a member's older item address still moves to the item's address", r.status_code == 301 and r.headers.get("location") == "/main/items/3003", (r.status_code, r.headers.get("location")))
             feed = req("/open-counts.json")
