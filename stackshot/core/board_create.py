@@ -357,6 +357,7 @@ class Settings:
     gbrain_program: str = "gbrain"   # the gbrain program: the one that makes the token and the one the brain's unit runs (a name or a path)
     voyage_env_file: str = ""        # a private env file holding the operator's VOYAGE_API_KEY, copied into a new brain's brain.env; "" = that line is left empty
     backends: tuple[Any, ...] = ()   # the front door's [[frontdoor.backends]] (frontdoor_config.Backend): the ids and addresses a new board's address must not take
+    google_env_file: str = ""         # an env file with the operator's Google sign-in client, copied into the board's oauth.env; "" = placeholders to fill by hand
 
 
 def _tbl(d: Any, *keys: str) -> dict[str, Any]:
@@ -377,7 +378,7 @@ def settings_of(cfg: dict[str, Any]) -> Settings:
     from stackshot.core import frontdoor_config as _fc      # at the call: that module reads core/config, which reads this one's neighbours
     return Settings(boards_dir=str(t.get("boards_dir") or DEFAULT_BOARDS_DIR), members_file=members, server=server,
                     gbrain_program=str(t.get("gbrain_program") or "gbrain"),
-                    voyage_env_file=str(t.get("voyage_env_file") or ""), backends=_fc.parse(cfg)[0].backends)
+                    voyage_env_file=str(t.get("voyage_env_file") or ""), backends=_fc.parse(cfg)[0].backends, google_env_file=str(t.get("google_env_file") or ""))
 
 
 def _voyage_key(s: Settings) -> str:
@@ -389,6 +390,18 @@ def _voyage_key(s: Settings) -> str:
         return files.read_env_value(s.voyage_env_file, "VOYAGE_API_KEY", "voyage_env_file")
     except files.FileError as e:
         raise CreateError(str(e)) from None
+
+
+def _google_client(s: Settings) -> tuple[str, str]:
+    """The Google sign-in client from `[board_create] google_env_file`, ("", "") when that is unset. CreateError names the file when it gives no client."""
+    if not s.google_env_file:
+        return "", ""
+    from stackshot.core import frontdoor_files as files
+    try:
+        cid, secret = (files.read_env_value(s.google_env_file, "STACKSHOT_GOOGLE_CLIENT_" + k, "google_env_file") for k in ("ID", "SECRET"))
+    except files.FileError as e:
+        raise CreateError(str(e)) from None
+    return cid, secret
 
 
 def check_kind(kind: str, members: tuple[str, ...]) -> str:
@@ -443,6 +456,8 @@ class Request:
     brain_port: int = 0           # the port of the board's own gbrain; 0 = the board's port plus one
     kind: str = "shared"          # [board] kind written to the new board's config: "shared" (the default) or "personal" (one member: check_kind)
     brain_url: str = ""           # the MCP address of a brain that already runs (check_brain_url): the board is attached to it and no brain is made; "" = make one
+    spend_cap: float = 0             # the daily spend cap written in the board's [brain_db]; 0 = the key is left unset
+    by_job: bool = False             # made by `stackshot personal-boards`: the folder holds PENDING until that job has finished the board (core/personal_job.py)
 
     @property
     def brain(self) -> int:
@@ -484,6 +499,7 @@ class Plan:
         return all(ln.state in (PRESENT, STUB, SKIPPED) for ln in self.lines)
 
 
+PENDING = "personal-job.pending"         # in a board's folder: `stackshot personal-boards` made it and has not finished it
 VERIFY_KEY = "frontdoor-verify.key"      # the board's verify secret, in its secrets folder; the board's `[behind_frontdoor] verify_secret_file` names it (cli.board_files)
 
 
@@ -953,6 +969,7 @@ def apply(plan: Plan, s: Settings, req: Request, server: BrainServer | None, ren
         raise CreateError(f"the gbrain program {s.gbrain_program!r} is not found, so nothing is made: set [{TABLE}] gbrain_program")
     voyage_key = "" if existing or p["brain_env"].exists() else _voyage_key(s)      # read before the first thing is made
     voyage_from = os.path.expanduser(s.voyage_env_file)
+    client_id, client_secret = _google_client(s)
     fresh = plan.home_is_new
     login = plan.login
     had_login, had_db = (False, False) if existing else server.state(login, login)
@@ -960,6 +977,8 @@ def apply(plan: Plan, s: Settings, req: Request, server: BrainServer | None, ren
         _private_dir(plan.home)
         _private_dir(p["secrets"])
         _write_new(p["id"], plan.board_id + "\n")
+        if req.by_job:
+            _write_new(plan.home / PENDING, "")
         import secrets as _secrets
         if not existing:
             _write_new(p["password"], _secrets.token_hex(16) + "\n")
@@ -975,7 +994,10 @@ def apply(plan: Plan, s: Settings, req: Request, server: BrainServer | None, ren
         _write_new(p["unit"], unit_text(plan.name, p["config"], checkout), 0o644)
         mtoken, write_env, write_door, _note = machine_token(p)     # the note is in the plan's machine token line
         if write_env:
-            _write_new(p["oauth_env"], OAUTH_ENV.format(name=plan.name, token=mtoken), 0o600)
+            text = OAUTH_ENV.format(name=plan.name, token=mtoken)
+            if client_id:
+                text = text.replace("=REPLACE-WITH-GOOGLE-CLIENT-ID", "=" + _env_value(client_id)).replace("=REPLACE-WITH-GOOGLE-CLIENT-SECRET", "=" + _env_value(client_secret))
+            _write_new(p["oauth_env"], text, 0o600)
         if write_door:
             _write_new(p["door_token"], mtoken + "\n", 0o600)
         _write_new(p["verify"], _secrets.token_hex(32) + "\n")

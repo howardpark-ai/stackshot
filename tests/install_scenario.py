@@ -526,6 +526,27 @@ check("units on a read-only standby: the pair disabled, stopped and removed, sai
 rc, out, calls = units(conf("memo-u.toml"), env={**MH, "STACKSHOT_READ_ONLY": "1"})
 check("units on a standby with none installed: skipped, no call", rc == 0 and "stackshot-memo-files-clean.service: skipped (STACKSHOT_READ_ONLY=1)" in out and not any("stackshot-memo-files-clean" in c for c in calls), (calls, out[-500:]))
 
+# ---- the personal boards' job: only with [board_create] personal_job = true, never on a read-only standby
+PJOBU = ["stackshot-personal-boards.service", "stackshot-personal-boards.timer"]
+def pconf(name, on):
+    path = conf(name); text = pathlib.Path(path).read_text()
+    if on:
+        assert not re.search(r"(?m)^\[board_create\]", text)
+        pathlib.Path(path).write_text(text + "\n[board_create]\npersonal_job = true\n")
+    return path
+PH = {**UENV, "HOME": str(T / "uhome-pboards")}; pdir = T / "uhome-pboards/.config/systemd/user"
+rc, out, calls = units(pconf("pb-off.toml", False), env=PH)
+check("units: with no [board_create] personal_job, the personal boards' pair is not installed", rc == 0 and not any((pdir / n).exists() for n in PJOBU) and not any("personal-boards" in c for c in calls), (calls, out[-500:]))
+rc, out, calls = units(pconf("pb-on.toml", True), env=PH)
+check("units, personal_job = true: the pair installed, the timer enabled and started, the service never started",
+      rc == 0 and all((pdir / n).is_file() for n in PJOBU) and "--user enable --now --quiet stackshot-personal-boards.timer" in calls
+      and not any("stackshot-personal-boards.service" in c for c in calls), (calls, out[-500:]))
+rc, out, calls = units(pconf("pb-off.toml", False), env=PH)
+check("units, the job switched off again: the timer disabled, both files removed",
+      rc == 0 and "--user disable --now --quiet stackshot-personal-boards.timer" in calls and not any((pdir / n).exists() for n in PJOBU), (calls, out[-500:]))
+rc, out, calls = units(pconf("pb-on.toml", True), env={**PH, "STACKSHOT_READ_ONLY": "1"})
+check("units on a read-only standby: the pair is not installed, whatever the config says", rc == 0 and not any((pdir / n).exists() for n in PJOBU), (calls, out[-500:]))
+
 # ---- the minute runner's unit: only with [runner] process = "unit", never on a standby; nothing else about the unit set moves
 MIN = "stackshot-minute.service"
 def mhome(n, **extra): return {**UENV, "HOME": str(T / f"uhome-m{n}"), **extra}      # a home of its own per case: the units installed there are the case's

@@ -1,0 +1,12 @@
+# stackshot-personal-boards.timer — a look for a due personal board every ten minutes.
+# Install: ./install.sh units, with [board_create] personal_job = true in the config
+[Unit]
+Description=stackshot — make each due personal board and its brain
+
+[Timer]
+OnCalendar=*:0/10
+AccuracySec=1min
+Unit=stackshot-personal-boards.service
+
+[Install]
+WantedBy=timers.target
