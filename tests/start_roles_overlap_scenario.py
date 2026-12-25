@@ -9,7 +9,7 @@ Fixture data, no network, no real sala, no server socket. `_roles_sync_safe` is 
   4  failure     a roles step that raises does not end the start (the real `_roles_sync_safe` catches its own errors; the thread reports one it did not and goes on)
   5  order       the project-id stamp still runs before the roles step, and the roles step starts before the migrations
   6  late        the close marks and nested steps passes do not run in the start; they run, in that order, in a thread once the server's lifespan reports its startup complete
-                 (and the hand-off repair still runs in the start, before the wake pass), and a pass that raises does not stop the other
+                 (and the hand-off repair still runs in the start, before the wake pass), and a pass that raises does not stop the other; the first draw is called there too
 
     tests/run-suite start_roles_overlap        → exit 0 / 1"""
 import json, os, pathlib, re, sys, threading, time
@@ -52,6 +52,10 @@ def fake_roles(**_kw):       # the start passes the early sala read as rows_of=
 
 class Stop(Exception): pass
 
+drawn_first = []
+def first_draw_stub():       # the start's other callback once the server answers (first_draw_scenario.py is its suite)
+    drawn_first.append(1)
+
 def make_pass(name, result=False):
     def f(*a, **k):
         events.append((name, now(), state["roles"])); time.sleep(PASS); return result
@@ -63,6 +67,7 @@ def patch_start():
     def put(obj, attr, val):
         saved[(obj, attr)] = getattr(obj, attr); setattr(obj, attr, val)
     put(server, "_roles_sync_safe", fake_roles)
+    put(server._board_pages, "first_draw", first_draw_stub)
     put(server._wc, "record", lambda *_a, **_k: "")
     put(server._prj, "stamp_registry", make_pass("stamp"))
     put(server._stallsvc, "stall_pause_reload", lambda: None); put(server._stallsvc, "stall_pause_check", lambda: None)
@@ -113,7 +118,7 @@ stopped, took = run_start()
 names = [e[0] for e in events]
 check("6: the start itself runs neither the close marks nor the nested steps pass", "_close_marks_pass" not in names and "_nested_steps_pass" not in names, names)
 check("6: the hand-off repair still runs in the start, before the wake pass", "handoff_repair_pass" in names and names.index("handoff_repair_pass") < names.index("wake_pass"), names)
-check("6: one callback waits for the server to answer", len(server._stopping.AFTER_START) == 1, server._stopping.AFTER_START)
+check("6: two callbacks wait for the server to answer: the late passes and the first draw", len(server._stopping.AFTER_START) == 2 and server._stopping.AFTER_START[-1] is first_draw_stub, server._stopping.AFTER_START)
 late = []
 def late_pass(name, boom=False):
     def f(*a, **k):
@@ -132,7 +137,7 @@ def serve(startup_complete=True):
 saved = patch_start()
 server._migrations._close_marks_pass = late_pass("close marks", boom=True); server._migrations._nested_steps_pass = late_pass("nested steps")
 try:
-    server._stopping.AFTER_START.clear()
+    server._stopping.AFTER_START.clear(); drawn_first.clear()
     try: server._start_background()
     except Stop: pass
     serve(False); time.sleep(0.3)
@@ -146,7 +151,7 @@ try:
           late == [("close marks", "late-passes"), ("nested steps", "late-passes")], late)
     serve()
     time.sleep(0.3)
-    check("6: the callback runs once", len(late) == 2, late)
+    check("6: the callbacks run once", len(late) == 2 and drawn_first == [1], (late, drawn_first))
 finally:
     unpatch(saved)
 

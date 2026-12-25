@@ -70,6 +70,19 @@ check("the cold call's candidates", cold == [CORE], cold)
 back = sorted((reg["projects/delta"].get("back_agents") or {}))
 check("a scoped agent stays a background agent of the project: its own item names it", back == [BYLINE, BYFLAG, CORE], back)
 
+# the registry build reads the scoped names once for all its rows (anchors.scoped_held), with the same answer
+class Counting(dict):
+    reads = 0
+    def values(self): Counting.reads += 1; return super().values()
+held = Counting(reg); plain = _anc.scoped_agents(dict(reg))
+with _anc.scoped_held(held):
+    got = [_anc.scoped_agents(held) for _ in range(5)]
+    other = _anc.scoped_agents({"": reg["projects/echo"]})
+check("held, the rows are read once and every ask answers as before", Counting.reads == 1 and all(g == plain for g in got), (Counting.reads, got, plain))
+check("another registry is still read for itself", other == {SOLO}, other)
+_anc.scoped_agents(held)
+check("after the block the rows are read again", Counting.reads == 2, Counting.reads)
+
 # listing: a scoped agent never takes the builder role by default, and the record keeps the mark
 for name, line, extra in (("home-echo-bbb", LINE, {}), ("home-echo-ccc", "builds it", {"scoped": True})):
     res = _verbs.agent_add("projects/echo", name, False, line, by="t", default_builder=True, mirror_now=False, pages={}, **extra)

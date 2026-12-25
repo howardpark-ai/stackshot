@@ -331,6 +331,29 @@ def _board_home_kick() -> None:
             _BOARD_HOME_LOCK.release()
 
 
+def _first_draw() -> None:
+    """One draw of the root home and of /open. What a new process has not done yet, later draws keep: the modules a draw imports, the item files read and parsed, the registry built, the patterns compiled.
+    The home goes through the held copy, so a `/` asked meanwhile waits for this draw instead of drawing beside it; the /open page is thrown away. A failure is one line and nothing else: it does not
+    start the back-off, so the first reader draws as if there had been no first draw."""
+    began = time.monotonic()
+    try:
+        from stackshot.web.ui import render as r2
+        if _board_home() is None:
+            _board_home_slot(_i18n.current())["failed"] = 0.0
+            print("first draw: home not drawn", file=sys.stderr, flush=True)
+            return
+        r2.Board(str(_store.STORE)).open_html("")
+    except Exception as e:  # noqa: BLE001  (a warm-up only)
+        print(f"first draw: failed: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return
+    print(f"first draw: home and /open drawn after serving, {time.monotonic() - began:.1f} s", file=sys.stderr, flush=True)
+
+
+def first_draw() -> None:
+    """Start the first draw in a thread of its own and return at once: the server's start registers it in web/stopping.py AFTER_START, so it runs once the server answers."""
+    threading.Thread(target=_first_draw, name="first-draw", daemon=True).start()
+
+
 def _board_home_stamp() -> int | None:
     """When the root home the server holds was drawn (epoch seconds): the stamp the page carries, else the time of the draw; None while nothing has been drawn. It only reads: it never draws and
     never waits for a draw, and a drop does not change it (the copy held is the one the stamp tells). Never 0."""
