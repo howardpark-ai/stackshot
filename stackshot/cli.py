@@ -549,9 +549,12 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
     """(the new board's config text, its RULES.md): the example patched for this board, then the tables of a board behind the front door."""
     inst = owner_cfg.get("instance") or {}
     tzname = str(inst.get("timezone") or "UTC")
-    from stackshot.core import members as _members
     from stackshot.core import board_create as _bc
-    owner = _members.build(owner_cfg)[0].name               # the front door's own first member: the board's rulebook speaks of them
+    from stackshot.core import frontdoor_files as _files
+    from stackshot.core import personal_job as _job
+    admin = plan.admin or req.members[0]                    # the board's own user: the rulebook speaks of them, and [invites] admins lists them
+    record = _files.read_member_records(members_file).get(admin)      # None for an address no member holds yet
+    owner = (record.display_name if record else "") or _job.shown(admin)      # shown: a key that is an address is never written as a name
     base = (req.base_url or f"http://127.0.0.1:{req.port}").rstrip("/")
     home, data = plan.home, plan.home / "data"
     t = EXAMPLE.read_text(encoding="utf-8")
@@ -598,7 +601,7 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
     brains = sorted({b.name for b in _fc.parse(owner_cfg)[0].brains()} | {_bc.brain_backend_name(plan.name)})      # this board has no backend list: it learns which names in the members file are brains from here
     behind.append(f"brains = {toml_list(brains)}                    # the front door's brain backends: never a board of the menu, the list or the all-boards view")
     t += ("\n# --- written by `stackshot board-create` ---\n[behind_frontdoor]\n" + "\n".join(behind) + "\n"
-          f"\n[invites]\nadmins = {toml_list([plan.admin or req.members[0]])}\n"
+          f"\n[invites]\nadmins = {toml_list([admin])}\n"
           + ("" if req.brain_url else
              "\n[brain_db]                                        # this board's brain database (the server's own settings are [board_create.brain_server] in the front door's config)\n"
              f"url = {toml_str(plan.address)}\npassword_file = {toml_str(str(plan.home / 'secrets' / 'brain-db.password'))}\n"
