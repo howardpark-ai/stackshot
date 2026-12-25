@@ -1740,13 +1740,13 @@ def commentimage(br, errors):
     (T / "store/a/950.json").unlink(); git("add", "-A"); git("commit", "-q", "-m", "a950 gone"); board_home._board_home_drop()
 
 
-# the pixels between an item page's answer box and what stands above it: the last option card, or the box's heading; for a step form (only hidden things above the box in it) the box's place in the form
+# the pixels between an item page's answer box and what stands above it: the last option card, or the box's heading; for a step form (only hidden things above the box in it) the box's place inside the form's padding
 # and against the Done chip beside it. In the brief's footer, which pads itself, the box's place in the footer.
 BOX_GAP = """() => { const f = document.querySelector('main.itempage form.ianswer'), b = f && f.querySelector('.abox'); if (!b) return null; const top = b.getBoundingClientRect().top;
     let a = b.previousElementSibling; while (a && (getComputedStyle(a).position === 'absolute' || !a.getClientRects().length)) a = a.previousElementSibling;
     const c = f.querySelector('.astepdone');
-    return {above: a ? (a.className || a.tagName.toLowerCase()) : null, gap: a ? top - a.getBoundingClientRect().bottom : top - f.getBoundingClientRect().top,
-            chip: c ? c.getBoundingClientRect().top + parseFloat(getComputedStyle(c).marginTop) - top : null} }"""
+    return {above: a ? (a.className || a.tagName.toLowerCase()) : null, gap: a ? top - a.getBoundingClientRect().bottom : top - f.getBoundingClientRect().top - parseFloat(getComputedStyle(f).borderTopWidth) - parseFloat(getComputedStyle(f).paddingTop),
+            chip: c ? c.getBoundingClientRect().top - top : null} }"""
 
 
 def boxgap(br, errors):
