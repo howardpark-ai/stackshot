@@ -3,12 +3,12 @@
 Covers: the socket's folder is made 0700 and the socket 0600, so another account reaches neither; a folder open to others, a file that is no socket, a live socket and a path that would
 need quoting are refused, a stale socket is replaced; a real server on a socket answers there and not on its port, the client on this machine, the sign-in service's HTTP client, the
 front door's health check and MCP transport and the health and freshness checks all reach it, and a second server is refused; the proxy headers of the splitter are honored; with the key
-empty the server answers on the port as before; with sign-in on, /ui/login and /ui/callback call the server over its socket and a stand-in that took the freed port receives nothing;
+empty the server answers on the port as before; a client sends nothing over a socket whose folders another account writes or owns, and follows no redirect; with sign-in on, /ui/login and /ui/callback call the server over its socket and a stand-in that took the freed port receives nothing;
 deploy.sh's health wait, the reboot hook and the board check's route probe ask the socket; install.sh renders the anchor-hub unit and the splitter's Caddyfile for the socket and as before without it; a new board gets a socket
 beside the owner's, and none when the owner has none.
 
     tests/run-suite server_socket        → exit 0 / 1"""
-import asyncio, os, pathlib, re, shutil, socket, stat, subprocess, sys, threading, time, tomllib, types, urllib.parse
+import asyncio, os, pathlib, re, shutil, socket, stat, subprocess, sys, threading, time, tomllib, types, urllib.parse, urllib.request
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 sys.path.insert(0, STACK)
@@ -263,6 +263,72 @@ entry = tomllib.loads(edge)["frontdoor"]["backends"][0]
 check("its front door entry names the same socket", entry["socket"] == want and f"reverse_proxy unix/{want}" in edge and ls.of(entry["url"], {"server": {}, "frontdoor": tomllib.loads(edge)["frontdoor"]}) == want, entry)
 board, edge = made("")
 check("an owner with no socket makes a board on its port and writes no socket line", board["server"]["socket"] == "" and "socket" not in edge and "reverse_proxy 127.0.0.1:18040" in edge, board["server"])
+
+# ---------------------------------------------------------------- what a client will not do over a socket
+class Listener:
+    """A stand-in server on a socket: it keeps each request it is sent and gives the answers in turn, the last one again."""
+    def __init__(self, path, *answers): self.path, self.answers, self.got = path, list(answers), []
+    def __enter__(self):
+        self.s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); self.s.bind(self.path); self.s.listen(8); self.s.settimeout(0.2); self.stop = False
+        self.t = threading.Thread(target=self.serve, daemon=True); self.t.start(); return self
+    def serve(self):
+        while not self.stop:
+            try: c, _ = self.s.accept()
+            except OSError: continue
+            with c:
+                c.settimeout(2)
+                try:
+                    data = c.recv(65536)
+                    if not data: continue
+                    self.got.append(data)
+                    c.sendall(self.answers.pop(0) if len(self.answers) > 1 else self.answers[0])
+                except OSError: pass
+    def __exit__(self, *exc):
+        self.stop = True; self.t.join(5); self.s.close(); os.unlink(self.path)
+
+def answer(status, body=b"{}", more=b""):
+    return b"HTTP/1.1 %s\r\n%sContent-Type: application/json\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%s" % (status, more, len(body), body)
+
+top = RUN / "trust"; held = top / "held"; held.mkdir(parents=True); top.chmod(0o700); held.chmod(0o700)
+kept = str(held / "c.sock")
+AUTH = {"Authorization": "Bearer not-a-token"}
+
+def by_urllib(path):
+    try:
+        with ls.urlopen(urllib.request.Request(URL + "/x", headers=AUTH), 5, path=path) as r: return r.status
+    except OSError: return 0
+
+def by_httpx(path):
+    async def ask_():
+        import httpx2
+        cfg_ = {"server": {"port": PORT, "socket": path}}
+        async with httpx2.AsyncClient(trust_env=False, mounts=ls.mounts([URL], cfg_), headers=AUTH) as c:
+            return (await c.get(URL + "/x")).status_code
+    try: return asyncio.run(ask_())
+    except Exception: return 0
+
+with Listener(kept, answer(b"200 OK")) as srv:
+    check("a socket in folders only this account writes is used", by_urllib(kept) == 200 and by_httpx(kept) == 200, len(srv.got))
+    for what, folder, mode in (("the socket's folder is writable by another account", held, 0o770), ("a folder above it is", top, 0o707), ("the socket's folder is sticky and open, as /tmp is", held, 0o1777)):
+        folder.chmod(mode); srv.got.clear()
+        try: check(f"a client sends nothing when {what}", by_urllib(kept) == 0 and by_httpx(kept) == 0 and srv.got == [], srv.got[:1])
+        finally: folder.chmod(0o700)
+    real_uid = os.geteuid
+    os.geteuid = lambda: real_uid() + 1          # to the client, the folders are now another account's
+    srv.got.clear()
+    try: check("a client sends nothing when the folders belong to neither it nor root", by_urllib(kept) == 0 and by_httpx(kept) == 0 and srv.got == [], srv.got[:1])
+    finally: os.geteuid = real_uid
+
+from stackshot.tools import board_check as bchk, unit_freshness as uf
+moved = answer(b"302 Found", more=b"Location: " + URL.encode() + b"/elsewhere\r\n")
+good = answer(b"200 OK", b'{"machine": "x", "running_commit": "abcd"}')
+with Listener(kept, moved, good) as srv:
+    why = bchk.probe_route(URL, "not-a-token", socket_path=kept)
+    check("over the socket the route probe takes a 3xx for a failure and carries the token nowhere", why.startswith("answered 302") and len(srv.got) == 1, (why, srv.got))
+with Listener(kept, moved, good) as srv:
+    try: got = uf.real_fetch(uf.Unit("u", 1.0, PORT, kept))
+    except OSError as e: got = getattr(e, "code", e)
+    check("over the socket the freshness check takes a 3xx for a failure", got == 302 and len(srv.got) == 1, (got, len(srv.got)))
 
 print(f"server_socket: {len(ran) - len(fails)}/{len(ran)} passed" + (f"; FAILED: {fails}" if fails else ""))
 sys.exit(1 if fails else 0)

@@ -73,6 +73,24 @@ def of(url: str, cfg: dict[str, Any] | None = None) -> str:
     return ""
 
 
+def distrust(path: str) -> str:
+    """Why a client sends nothing over the socket at `path`, "" when it may: another account that can write to its folder, or to a folder above it, can put a socket of its own there.
+    Every folder on the way, as written and with its links followed, belongs to this account or root and is closed to writing by group and others. Above the socket's own folder a sticky
+    folder such as /tmp passes, since no other account can replace an entry there."""
+    mine = (os.geteuid(), 0)
+    try:
+        for way in (os.path.dirname(os.path.abspath(path)), os.path.dirname(os.path.realpath(path))):
+            for i, folder in enumerate((Path(way), *Path(way).parents)):
+                link, st = os.lstat(folder), os.stat(folder)
+                if link.st_uid not in mine or st.st_uid not in mine:
+                    return f"{folder} belongs to another account"
+                if st.st_mode & 0o022 and (i == 0 or not st.st_mode & stat.S_ISVTX):
+                    return f"{folder} is writable by other accounts"
+    except OSError as e:
+        return f"the folders of {path} cannot be checked ({e.strerror})"
+    return ""
+
+
 class Connection(http.client.HTTPConnection):
     """An HTTP connection over the Unix socket `path`; `host` and `port` only fill the Host header."""
 
@@ -81,6 +99,8 @@ class Connection(http.client.HTTPConnection):
         self.path = path
 
     def connect(self) -> None:
+        if why := distrust(self.path):
+            raise OSError(f"nothing is sent over the socket {self.path}: {why}")
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         if isinstance(self.timeout, (int, float)):
             self.sock.settimeout(self.timeout)
@@ -96,21 +116,37 @@ class _Handler(urllib.request.HTTPHandler):
         return self.do_open(lambda host, **kw: Connection(self.path, host, **kw), req)
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
 def urlopen(req: urllib.request.Request | str, timeout: float, cfg: dict[str, Any] | None = None, path: str = ""):
-    """`urllib.request.urlopen`, over `path` or the socket `of` names for the address, else TCP."""
+    """`urllib.request.urlopen`, over `path` or the socket `of` names for the address, else TCP. Over a socket a 3xx is an HTTPError: nothing follows it, so no token is carried on."""
     path = path or of(req if isinstance(req, str) else req.full_url, cfg)
     if not path:
         return urllib.request.urlopen(req, timeout=timeout)
-    return urllib.request.build_opener(urllib.request.ProxyHandler({}), _Handler(path)).open(req, timeout=timeout)
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect, _Handler(path)).open(req, timeout=timeout)
 
 
-def mounts(urls: list[str], cfg: dict[str, Any] | None = None, **transport: Any) -> dict[str, Any]:
+def transport(path: str, **options: Any) -> Any:
+    """The httpx2 transport over the socket at `path`, which sends no request while `distrust` names a reason."""
+    import httpx2       # installed with the `server` extra, as every caller of this needs it
+
+    class Checked(httpx2.AsyncHTTPTransport):
+        async def handle_async_request(self, request):
+            if why := distrust(path):
+                raise httpx2.ConnectError(f"nothing is sent over the socket {path}: {why}", request=request)
+            return await super().handle_async_request(request)
+    return Checked(uds=path, **options)
+
+
+def mounts(urls: list[str], cfg: dict[str, Any] | None = None, **options: Any) -> dict[str, Any]:
     """The `mounts=` of an httpx2.AsyncClient that asks `urls`: a socket transport for each address that has one."""
     out: dict[str, Any] = {}
     for url in urls:
         if path := of(url, cfg):
-            import httpx2       # installed with the `server` extra, as every caller of this needs it
-            out[f"http://{urlsplit(url).netloc}"] = httpx2.AsyncHTTPTransport(uds=path, **transport)
+            out[f"http://{urlsplit(url).netloc}"] = transport(path, **options)
     return out
 
 

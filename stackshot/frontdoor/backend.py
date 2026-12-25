@@ -74,7 +74,7 @@ def _factory(url: str) -> Any:
 
     def make(headers: Any = None, timeout: Any = None, auth: Any = None, follow_redirects: bool = True, **kw: Any) -> Any:
         import httpx2
-        return httpx2.AsyncClient(transport=httpx2.AsyncHTTPTransport(uds=path), headers=headers, timeout=timeout or httpx2.Timeout(30.0, read=300.0),
+        return httpx2.AsyncClient(transport=_local.transport(path), headers=headers, timeout=timeout or httpx2.Timeout(30.0, read=300.0),
                                   auth=auth, follow_redirects=follow_redirects, **kw)
     return make
 

@@ -329,11 +329,12 @@ board_check() {   # each restarted board's /healthz, like the main one's; return
             continue
         fi
         bs="$(board_sock "$u" 2>/dev/null)" || bs=""
+        on="port $bp"; [ -z "$bs" ] || on="socket $bs"
         bdeadline=$((SECONDS + BOARD_WAIT))
         while ! health_ok "$bp" "$bs"; do
             if [ $SECONDS -ge $bdeadline ]; then
-                if board_was_down "$u"; then echo "  WARNING: $u: /healthz did not answer on port $bp, $(down_words 'as before this deploy'): systemctl --user status $u"
-                else echo "  $u: /healthz did not answer on port $bp within ${BOARD_WAIT} s after the restart: systemctl --user status $u" >&2; bad=1; fi
+                if board_was_down "$u"; then echo "  WARNING: $u: /healthz did not answer on $on, $(down_words 'as before this deploy'): systemctl --user status $u"
+                else echo "  $u: /healthz did not answer on $on within ${BOARD_WAIT} s after the restart: systemctl --user status $u" >&2; bad=1; fi
                 continue 2
             fi
             sleep 2
