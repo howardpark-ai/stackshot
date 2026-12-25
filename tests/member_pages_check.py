@@ -47,7 +47,7 @@ def handler(boards, who):
     def handle(route):
         req = route.request
         u = urlsplit(req.url)
-        if f"{u.scheme}://{u.netloc}" != BOARD:
+        if f"{u.scheme}://{u.netloc}" != BOARD or "live=1" in u.query.split("&"):      # the live stream never ends, and the request is answered here, on the browser's own thread
             return route.abort()
         headers = {k: v for k, v in req.headers.items() if k.lower() not in ("host", "cookie", "content-length", "accept-encoding")}
         r = boards.send(req.method, u.path + ("?" + u.query if u.query else ""), who, headers, content=req.post_data_buffer)
