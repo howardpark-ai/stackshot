@@ -2,6 +2,7 @@
 kind = "shared"                                     # "personal" (one owner) or "shared" (several members). Only a personal board reads its owner's own accounts (mailbox, Drive, Slack direct messages,
                                                     # GitHub notifications): on a shared board the anchors tool refuses those anchors, the anchor hub drops their routes and [anchor_hub] sent_mail_watch stays off.
                                                     # No key, or any other word, counts as "shared". Write "personal" only for a board that has exactly one member. Shown in the tool text and the sessions and brief answers
+agents = true                                       # false (a TOML boolean; `board-create --no-agent`): a personal board whose member runs no agent. `stackshot board check` then asks for no agent machine's pieces (docs/front-door.md, Checking a board)
 aliases = []                                        # other names of this board, read where its own name is: `m1#7` is item 7 as `main#7` is, `/m1/items/7` is a permanent redirect to `/main/items/7`,
                                                     # and a front door call's `board = "m1"` names the board. Needs the board to have a name (a name in its web address); each is 2 to 32 lower-case letters, digits
                                                     # and hyphens, starting with a letter, not a reserved word, not the name or id of another board or backend, not listed twice. An entry that fails is no alias,

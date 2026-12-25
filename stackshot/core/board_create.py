@@ -262,7 +262,7 @@ EMBEDDING_MODEL, EMBEDDING_DIMENSIONS = "voyage:voyage-4", 1024      # what a ne
 
 
 class TokenMinter(Protocol):
-    def mint(self, name: str, url: str, gbrain_home: Path, env: dict[str, str] | None = None) -> str:
+    def mint(self, name: str, url: str, gbrain_home: Path, env: dict[str, str] | None = None, content_root: Path | None = None) -> str:
         """Set the brain database at `url` up (the admin login's address, its password in it) and make a bearer token of read and write scope only on it; return the token.
         `env` is what a socket server's address needs besides it (`BrainServer.admin_env`). May raise CreateError; the message holds no secret."""
 
@@ -292,7 +292,11 @@ class GbrainMinter:
         text = re.sub(r"(postgres(?:ql)?://[^/@\s:]*:)[^/@\s]*@", lambda m: m.group(1) + MASK + "@", text)
         return TOKEN.sub(MASK, text)
 
-    def mint(self, name: str, url: str, gbrain_home: Path, env: dict[str, str] | None = None) -> str:
+    def mint(self, name: str, url: str, gbrain_home: Path, env: dict[str, str] | None = None, content_root: Path | None = None) -> str:
+        """`content_root`: the folder `gbrain init` gives the brain for its page files (new or empty), made a git repository; None leaves gbrain's own default under `gbrain_home`."""
+        init, migrate = self.STEPS
+        if content_root:
+            init = (*init, "--content-root", str(content_root), "--git")
         extra = dict(env or {})
         env = {**os.environ, "GBRAIN_DATABASE_URL": url, "GBRAIN_HOME": str(gbrain_home)}
         for k in ("DATABASE_URL", "PGHOST", "PGPORT", "PGUSER", "PGUSERNAME", "PGPASSWORD"):    # the driver reads these: none of the caller's own may steer the admin's connection
@@ -304,7 +308,7 @@ class GbrainMinter:
         pg_password = extra.get("PGPASSWORD", "")
         out = ""
         try:
-            for args in (*self.STEPS, ("auth", "create", f"stackshot-{name}", "--scopes", "read,write")):
+            for args in (init, migrate, ("auth", "create", f"stackshot-{name}", "--scopes", "read,write")):
                 try:
                     r = subprocess.run([self.program, *args], capture_output=True, text=True, env=env, timeout=300, stdin=subprocess.DEVNULL, cwd=str(gbrain_home))
                 except FileNotFoundError:
@@ -460,6 +464,7 @@ class Request:
     brain_url: str = ""           # the MCP address of a brain that already runs (check_brain_url): the board is attached to it and no brain is made; "" = make one
     spend_cap: float = 0             # the daily spend cap written in the board's [brain_db]; 0 = the key is left unset
     by_job: bool = False             # made by `stackshot personal-boards`: the folder holds PENDING until that job has finished the board (core/personal_job.py)
+    no_agent: bool = False           # `--no-agent`: a personal board whose member runs no agent: [board] agents = false, and its brain writes its pages into the board's own folder
 
     @property
     def brain(self) -> int:
@@ -509,7 +514,7 @@ def paths_of(home: Path, name: str) -> dict[str, Path]:
     return {"id": home / "board.id", "config": home / "stackshot.toml", "password": home / "secrets" / "brain-db.password", "data": home / "data",
             "unit": home / f"stackshot-board-{name}.service", "secrets": home / "secrets",
             "brain_unit": home / f"stackshot-brain-{name}.service", "spend_unit": home / f"stackshot-spend-{name}.service", "spend_log": home / "brain-spend.log", "brain_env": home / "secrets" / "brain.env", "token": home / "secrets" / "brain.token",
-            "oauth_env": home / "secrets" / "oauth.env", "door_token": home / "secrets" / "frontdoor.token", "gbrain_home": home / "gbrain",
+            "oauth_env": home / "secrets" / "oauth.env", "door_token": home / "secrets" / "frontdoor.token", "gbrain_home": home / "gbrain", "pages": home / "pages",
             "verify": home / "secrets" / VERIFY_KEY, "roster": home / "state" / "roster.json"}
 
 
@@ -655,6 +660,8 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
         raise CreateError(f"not a TCP port: {req.brain}")
     elif req.brain == req.port:
         raise CreateError(f"the brain's port {req.brain} is the board's own port: pass another --brain-port")
+    if req.no_agent and req.kind != "personal":
+        raise CreateError("--no-agent is for a personal board: pass --kind personal")
     sock = local_socket.beside(s.socket, name)
     if sock and (why := local_socket.problem(sock)):
         raise CreateError(f"the new board's socket {sock} {why}: give [server] socket a shorter folder, or the board a shorter name")
@@ -683,6 +690,8 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
     lines.append(Line("board id", f"{board_id}  (file {p['id']})", PRESENT if not id_new else NEW))
     if p["config"].exists():
         text = p["config"].read_text(encoding="utf-8")
+        if req.no_agent and not re.search(r"(?m)^agents = false\b", text):
+            raise CreateError(f"the board {name!r} exists without [board] agents = false ({p['config']}): this command does not change a board; leave --no-agent out, or write that line under its [board]")
         if f"port = {req.port}\n" not in text and f"port = {req.port}\r\n" not in text:
             raise CreateError(f"the board {name!r} exists with another port ({p['config']}): this command does not change a board; pass its own port")
         if existing != ("\n[brain_db]" not in text):
@@ -730,7 +739,8 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
         else:
             tok_state, tok_where = NEW, ""
         lines.append(Line("brain schema", f"`gbrain init` and `gbrain apply-migrations` run by the database server's admin login ({s.server.admin_user or 'admin'}: the vector extension, row-level-security and event-trigger steps need a superuser), "
-                                          f"then every object it made is handed to {login}, so the brain runs as that login alone (no superuser, no BYPASSRLS)", tok_state))
+                                          f"then every object it made is handed to {login}, so the brain runs as that login alone (no superuser, no BYPASSRLS)"
+                                          + (f"; the brain writes its pages into {p['pages']} (`gbrain init --content-root`, a git folder), which is the board's [paths] brain" if req.no_agent else ""), tok_state))
         lines.append(Line("brain token", f"{p['token']}  (a bearer token of read and write scope only, no admin, 0600; its value is never printed){tok_where}", tok_state))
 
         reached, address, db_state = True, "", NEW
@@ -1019,7 +1029,7 @@ def apply(plan: Plan, s: Settings, req: Request, server: BrainServer | None, ren
             assert minter is not None
             server.prepare(login)
             say("  brain extension vector: made by the admin login")
-            token = minter.mint(plan.name, server.admin_address(login), p["gbrain_home"], server.admin_env())
+            token = minter.mint(plan.name, server.admin_address(login), p["gbrain_home"], server.admin_env(), **({"content_root": p["pages"]} if req.no_agent else {}))
             server.hand_over(login, login)
             say(f"  brain schema: made by the admin login and handed to {login}")
             _write_new(p["token"], token + "\n", 0o600)

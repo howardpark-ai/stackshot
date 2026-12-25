@@ -395,6 +395,8 @@ def _anchor_wait_gate(old: dict[str, Any], meta: dict[str, Any], gid: str = "", 
         return
     if _anc.anchor_id(_anc.split_fragment(url)[0]) and not _anc.signins_serve_board():      # listed or not, the anchors service reads nothing for this board
         raise ToolError(f"Refused: wait_anchor {url} is never read for this board: {_anc.NOT_SERVED}. {_consent.SHARED_WAY_THROUGH}")
+    if _anc.anchor_id(_anc.split_fragment(url)[0]) and not _anc.hub_reads_board():
+        raise ToolError(f"Refused: wait_anchor {url} would never end this wait: this board runs no agent and no anchor-hub reads it. Set wait_kind to time with a date to look again.")
     if any(_watching.same_anchor(u, url) for u in listed):
         return
     if not _anc.anchor_id(_anc.split_fragment(url)[0]):

@@ -569,6 +569,7 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
     base = (req.base_url or f"http://127.0.0.1:{req.port}").rstrip("/")
     sock = local_socket.beside(local_socket.own(owner_cfg), plan.name)
     home, data = plan.home, plan.home / "data"
+    pages = home / "pages" if req.no_agent and not req.brain_url else data / "pages"      # a no-agent board's own brain writes there itself (GbrainMinter content_root)
     t = EXAMPLE.read_text(encoding="utf-8")
     for sec, key, val in (
         ("instance", "title", toml_str(f"stackshot: {plan.name}")),
@@ -579,7 +580,7 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
         ("paths", "markdown", toml_str(str(data / "board.md"))),
         ("paths", "rules", toml_str(str(data / "RULES.md"))),
         ("paths", "autonomy", toml_str(str(data / "autonomy.toml"))),
-        ("paths", "brain", toml_str(str(data / "pages"))),
+        ("paths", "brain", toml_str(str(pages))),
         ("paths", "fleet_names", toml_str(str(data / "session-names.tsv"))),
         ("paths", "state", toml_str(str(home / "state"))),
         ("paths", "secrets", toml_str(str(home / "secrets"))),
@@ -589,6 +590,7 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
         ("gbrain", "mirror_url", toml_str("")),
         ("server", "port", str(req.port)),
         ("board", "kind", toml_str(req.kind)),
+        ("board", "agents", "false" if req.no_agent else "true"),
         ("github", "issues_letter", toml_str("s")),          # no GitHub mirror: the board writes its items <board name>#N (stored s/<n>.json), not s<n>
     ):
         t = patch(t, sec, key, val)
@@ -623,7 +625,7 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
              + (f"spend_cap_usd_per_day = {req.spend_cap:g}\n" if req.spend_cap else
                 "# spend_cap_usd_per_day =                          # unset = the brain's model steps are refused; set it (10 = ten dollars a day, KST day) to turn the cap on\n")))
     tomllib.loads(t)                                         # never write a file the code cannot read
-    rules = RULES_MD.format(title=f"stackshot: {plan.name}", owner=owner, tz=tzname, pages=str(data / "pages"), prefixes="`[todo] `", max_lines=8, line_max=120)
+    rules = RULES_MD.format(title=f"stackshot: {plan.name}", owner=owner, tz=tzname, pages=str(pages), prefixes="`[todo] `", max_lines=8, line_max=120)
     return t, rules
 
 
@@ -660,7 +662,7 @@ def cmd_board_create(a: argparse.Namespace) -> int:
         if addr not in members:
             members.append(addr)
     try:
-        req = bc.Request(bc.check_name(a.name), tuple(members), a.port, a.base_url or "", a.brain_port or 0, bc.check_kind(a.kind, tuple(members)), a.brain_url or "")
+        req = bc.Request(bc.check_name(a.name), tuple(members), a.port, a.base_url or "", a.brain_port or 0, bc.check_kind(a.kind, tuple(members)), a.brain_url or "", no_agent=a.no_agent)
         server = bc.PsqlServer(s.server) if s.server.usable() else None
         minter = bc.GbrainMinter(s.gbrain_program) if shutil.which(s.gbrain_program) else None
         plan = bc.make_plan(s, req, server, minter=minter)
@@ -681,15 +683,19 @@ def cmd_board_create(a: argparse.Namespace) -> int:
     except bc.CreateError as e:
         say(f"board-create: {e}")
         return 1 if a.yes else 2
+    units = ""
+    if req.no_agent:
+        units = (" Run `./install.sh units` in the checkout: it installs the board's minute unit, without which a parked item never wakes."
+                 + (f" Put a git copy of that brain's pages at {plan.home / 'data' / 'pages'} (the board's [paths] brain), kept current: an item is refused until its project page is there." if req.brain_url else ""))
     if req.brain_url:
         say(f"\nthe board {req.name!r} is made, attached to the existing brain at {plan.brain_url}. Nothing is started and nothing was sent. Next, by hand: put a token of that brain "
             f"(read and write scope, minted with gbrain's token command on the brain's host) in {plan.home / 'secrets' / 'brain.token'} (0600), add the front door entry above to the front door's config, "
-            f"install and start {plan.home / ('stackshot-board-' + req.name + '.service')}, and tell each member (the invite mail is the admin's own step).")
+            f"install and start {plan.home / ('stackshot-board-' + req.name + '.service')}, and tell each member (the invite mail is the admin's own step).{units}")
         say(SIGNIN_NOTE)
         return 0
     say(f"\nthe board {req.name!r} is made. Nothing is started and nothing was sent. Next, by hand: add the front door entry above to the front door's config, "
         f"install and start {plan.home / ('stackshot-board-' + req.name + '.service')} and {plan.home / ('stackshot-brain-' + req.name + '.service')}, "
-        f"and tell each member (the invite mail is the admin's own step).")
+        f"and tell each member (the invite mail is the admin's own step).{units}")
     say(SIGNIN_NOTE)
     return 0
 
@@ -1744,6 +1750,7 @@ def setup_main(argv: list[str]) -> int:
     b.add_argument("--brain-url", metavar="URL", help="attach the board to a brain that already runs, at this http or https address of its MCP endpoint (for example http://127.0.0.1:3002/mcp), instead of making one: no brain database, login, "
                    "process, spend watcher or [brain_db] is made; put a token of that brain in secrets/brain.token yourself. Not together with --brain-port")
     b.add_argument("--kind", choices=("shared", "personal"), default="shared", help="[board] kind of the new board: shared (the default: several members; it never reads a person's own accounts) or personal (one person, one address; the agents that act for them may read their own mailbox, Drive and the like)")
+    b.add_argument("--no-agent", action="store_true", help="for --kind personal: the member runs no agent (their own AI app connects through the front door; no machine, puller or session). Writes [board] agents = false, so `board check` asks for no agent machine's pieces, and makes the board's own brain write its pages into the board's pages folder")
     b.add_argument("--base-url", help="the board's public base URL (default http://127.0.0.1:<port>)")
     b.add_argument("--yes", action="store_true", help="make what the plan marks new (without it the command only prints the plan)")
     b.set_defaults(fn=cmd_board_create)
@@ -1801,6 +1808,8 @@ def setup_main(argv: list[str]) -> int:
                                     "brain read of its pages (a FAIL when they are not registered in the main instance's config), and `systemctl --user is-enabled` of its minute unit; without it each is printed "
                                     "`SKIP (needs a live board)`. A probe that cannot run here is a SKIP line, counted as `not run`, never as complete. Exit 0 when nothing is missing (a skipped probe never fails it), "
                                     "1 when anything is missing, 2 when the board is not found. "
+                                    "A board whose config says [board] agents = false (board-create --no-agent) is not asked for what only an agent machine supplies (fleet_names, [audit], [anchor_hub] and its unit, machine token, inbox, "
+                                    "and with --live the /client/* route, heartbeat and main instance's brain read), and a NOTE line says so. "
                                     "It writes nothing and changes no config (docs/front-door.md, Checking a board).")
     ck.add_argument("board", help="the board's name, or the path of its stackshot.toml")
     ck.add_argument("--live", action="store_true", help="also probe the running board (run it where the board and the front door run)")

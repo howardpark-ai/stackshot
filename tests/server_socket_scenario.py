@@ -252,7 +252,7 @@ from stackshot.core import board_create as bc, frontdoor_config as fc
 def made(owner_sock):
     owner = tomllib.loads((config("owner.toml", owner_sock)).read_text(encoding="utf-8"))
     plan = types.SimpleNamespace(name="second", home=T / "boards" / "second", admin="", address="")
-    req = types.SimpleNamespace(base_url="", port=18040, kind="shared", brain_url="http://127.0.0.1:18041/mcp", members=["pat@example.org"], brain=18041, spend_cap=None)
+    req = types.SimpleNamespace(base_url="", port=18040, kind="shared", brain_url="http://127.0.0.1:18041/mcp", members=["pat@example.org"], brain=18041, spend_cap=None, no_agent=False)
     sock = ls.beside(bc.settings_of(owner).socket, "second")
     return tomllib.loads(cli.board_files(plan, req, owner, str(T / "members.json"))[0]), bc.edge_text("second", 18040, plan.home, 18041, socket_path=sock)
 

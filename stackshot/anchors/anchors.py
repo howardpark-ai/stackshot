@@ -214,6 +214,21 @@ def reads_own_account(aid: str) -> bool:
 NOT_SERVED = "the anchors service signs in as this instance's first member, who is not among this board's members"      # why a board's anchors are refused and not read
 
 
+def hub_reads_board() -> bool:
+    """Can a notice on an anchor ever reach this board? A board with agents: yes, `board check` asks it for an anchor-hub. A board marked `[board] agents = false` is asked for none, so only when its own
+    [anchor_hub] or the instance's is enabled. What cannot be read counts as no."""
+    if _cfg.get("board", "agents") is not False or _cfg.get("anchor_hub", "enabled") is True:
+        return True
+    try:
+        operator = getattr(_cfg.CFG, "instance", None)      # as signins_serve_board reads it
+        if operator is None:
+            path = _cfg._other_instance_file(_cfg.PATH)
+            operator = _cfg.read(path) if path else {}
+        return (operator.get("anchor_hub") or {}).get("enabled") is True
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def signins_serve_board() -> bool:
     """May the anchors service's sign-ins be used for the board this process runs? They are one person's, the instance's first member: yes for the instance's own board, and for another board only
     when that person is among its members (core/members.py shares_member). The anchors service holds the same rule when it reads (anchorhub/core.py). What cannot be read counts as no."""
