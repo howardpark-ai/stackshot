@@ -732,6 +732,9 @@ def cmd_board_personal(a: argparse.Namespace) -> int:
         say(t("personal.none", accounts=mine.accounts))
         return 0
     say(t("personal.head", count=len(due), accounts=mine.accounts))
+    if brain_url and len(due) > 1 and not a.record:
+        say(t("personal.refuse.read", why=f"--brain-url would give {len(due)} personal boards one brain, so each member could read what the others write: leave it out"))
+        return 2
     if a.record:
         return _record_personal(s, pairs, due, a.yes)
     base = Path(os.path.expanduser(s.boards_dir))
@@ -1583,7 +1586,7 @@ def setup_main(argv: list[str]) -> int:
                                     "its name the member's name as a slug, its port the next free one above [board_create] personal_port_base, which must be set). With --yes make what the plans mark new. A second run changes nothing. "
                                     "It sends no mail or message, writes neither the front door's config nor another board's config (the line to add is printed) and starts nothing. "
                                     "[board_create] personal_accounts = registered counts every registered address, even before its first sign-in. Without --brain-url each board gets a brain of its own, as board-create makes it.")
-    bp.add_argument("--brain-url", metavar="URL", help="attach every board to a brain that already runs, at this http or https address of its MCP endpoint (as board-create --brain-url)")
+    bp.add_argument("--brain-url", metavar="URL", help="attach the board to a brain that already runs, at this http or https address of its MCP endpoint (as board-create --brain-url); refused when more than one member is due a board, since they would share one brain")
     bp.add_argument("--yes", action="store_true", help="make what the plans mark new (without it the command only prints them)")
     bp.add_argument("--record", action="store_true", help="only record each board in the registry database, hosted nowhere and on no list; board-create makes it later under the same name")
     bp.set_defaults(fn=cmd_board_personal)

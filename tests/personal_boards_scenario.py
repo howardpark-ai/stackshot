@@ -257,6 +257,10 @@ def part_made_by_hand():
     code, out = run("--yes", "--brain-url", "http://127.0.0.1:3002/mcp", server=fake)
     cfg = tomllib.loads((BOARDS / "ann/stackshot.toml").read_text()) if (BOARDS / "ann/stackshot.toml").exists() else {}
     check("cli: --brain-url attaches the board to that brain: no login, no database, no brain of its own", code == 0 and not fake.roles and "brain_db" not in cfg and not (BOARDS / "ann/stackshot-brain-ann.service").exists(), (code, out))
+    check("cli: the printed brain entry of a personal board is marked personal", "personal = true" in out, out)
+    fresh({"ops": OPS, ANN: person(ANN, "sub-ann"), BOB: person(BOB, "sub-bob")})
+    code, out = run("--yes", "--brain-url", "http://127.0.0.1:3002/mcp", server=Fake())
+    check("cli: --brain-url with two members due is refused and makes nothing: they would share one brain", code == 2 and "one brain" in out and not BOARDS.exists(), (code, out))
 
 
 def part_rollback():

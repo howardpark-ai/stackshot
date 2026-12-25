@@ -499,12 +499,13 @@ def brain_backend_name(name: str) -> str:
     return f"{name}-brain"
 
 
-def edge_text(name: str, port: int, home: Path, brain_port: int, brain_url: str = "") -> str:
+def edge_text(name: str, port: int, home: Path, brain_port: int, brain_url: str = "", personal: bool = False) -> str:
+    """The front door entries of the new board and its brain. A personal board's brain is written `personal = true`: the door then serves it to the one member listed for it and to nobody else."""
     brain_url, brain_health = check_brain_url(brain_url) if brain_url else (f"http://127.0.0.1:{brain_port}/mcp", f"http://127.0.0.1:{brain_port}/health")
     return (f'[[frontdoor.backends]]\nname = "{name}"\nkind = "board"\nurl = "http://127.0.0.1:{port}/mcp"\nhealth_url = "http://127.0.0.1:{port}/healthz"\n'
             f'token_file = "{home / "secrets" / "frontdoor.token"}"\n\n'
             f'[[frontdoor.backends]]\nname = "{brain_backend_name(name)}"\nkind = "brain"\nboard = "{name}"\nurl = "{brain_url}"\n'
-            f'health_url = "{brain_health}"\ntoken_file = "{home / "secrets" / "brain.token"}"\n\n'
+            f'health_url = "{brain_health}"\ntoken_file = "{home / "secrets" / "brain.token"}"\n' + ("personal = true\n" if personal else "") + "\n"
             f'# The board answers at /{name}/... once its config names it (its name is its web address: nothing else is set) and the edge sends that path to it. '
             f'In the site block, after the check for /mcp (the splitter\'s Caddyfile gets it generated: a re-render, `install.sh units`, and a restart of the splitter apply it; by hand for any other edge):\n'
             f'#   handle /{name}/* {{\n#       reverse_proxy 127.0.0.1:{port}\n#   }}\n')
@@ -535,6 +536,38 @@ def _members_state(path: str, members: tuple[str, ...], name: str) -> tuple[tupl
         said.append(f"{a}: joins existing member {who}" + ("" if lack else " (already on the board)"))
     admin = files.member_of_address(records, members[0]) or members[0]
     return tuple(fresh), tuple(joins.items()), admin, "", tuple(said)
+
+
+def _brain_address(url: str) -> tuple[str, str, int, str]:
+    """What two spellings of one brain's address share: the host's case, a loopback name (localhost, 127.0.0.1, ::1), a default port left out and a trailing slash make no difference."""
+    from urllib.parse import urlsplit
+    from stackshot.core import frontdoor_config as fc
+    u = urlsplit(url)
+    host = (u.hostname or "").lower()
+    return u.scheme.lower(), "127.0.0.1" if host in fc._LOOPBACK else host, u.port or (443 if u.scheme.lower() == "https" else 80), u.path.rstrip("/")
+
+
+def _check_brain_shared(s: Settings, name: str, kind: str, brain_url: str) -> None:
+    """CreateError when `--brain-url` would give one brain to a person's own board and another: a personal board takes no brain the front door already serves, and no board takes a personal one."""
+    if not brain_url:
+        return
+    personal = kind == "personal"
+    mine, wanted = brain_backend_name(name), _brain_address(brain_url)
+    served = sorted(b.name for b in s.backends if b.kind == "brain" and (b.personal or personal) and not (personal and b.name == mine) and _brain_address(b.url) == wanted)
+    if served:
+        why = "a personal board takes a brain of its own" if personal else "that is one person's own brain, which serves no other board"
+        raise CreateError(f"--brain-url {brain_url} is the brain the front door already serves as {', '.join(served)}: {why}")
+
+
+def _check_private(s: Settings, name: str, member: str, members_problem: str) -> None:
+    """CreateError when the personal board `name` of `member` would not be one person's: another member already has it or its brain in the members file. A members file that cannot be
+    read is the plan's `members` line, which stops the run."""
+    from stackshot.core import frontdoor_files as files
+    mine = brain_backend_name(name)
+    if not members_problem:
+        others = sorted(m for m, r in files.read_member_records(s.members_file).items() if m != member and (name in r.boards or mine in r.boards))
+        if others:
+            raise CreateError(f"a personal board has exactly one member, and {s.members_file} already lists {name!r} or {mine!r} for: {', '.join(others)}")
 
 
 def choose_address(s: Settings, req: Request) -> str:
@@ -697,6 +730,9 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
         lines.append(Line("brain database", f"login and database {login}, comment {name!r}, connection rights taken from all others; {address}", db_state))
 
     new_members, joins, admin, problem, said = _members_state(s.members_file, req.members, name)
+    if req.kind == "personal":
+        _check_private(s, name, admin, problem)
+    _check_brain_shared(s, name, req.kind, brain_url)
     where = f"{s.members_file or '(none)'}  (+ its .lock file), each on {name!r} and {brain_backend_name(name)!r}: " + "; ".join(said or req.members)
     lines.append(Line("members", where + (f"  [{problem}]" if problem else ""), UNKNOWN if problem else (NEW if new_members or joins else PRESENT)))
     web_address = choose_address(s, req)
@@ -707,7 +743,7 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
         lines.append(Line("spend cap", "none: the board's config has no [brain_db]", SKIPPED))
     else:
         lines.append(Line("spend cap", "an unset key in the board's [brain_db]: set spend_cap_usd_per_day to turn the cap on; with no value the brain's model steps are refused", STUB))
-    return Plan(name, board_id, home, login, tuple(lines), edge_text(name, req.port, home, req.brain, brain_url), address, not home.exists(), reached, new_members, web_address, joins, admin,
+    return Plan(name, board_id, home, login, tuple(lines), edge_text(name, req.port, home, req.brain, brain_url, req.kind == "personal"), address, not home.exists(), reached, new_members, web_address, joins, admin,
                 brain_url)
 
 

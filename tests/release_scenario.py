@@ -1895,4 +1895,13 @@ check("[deploy] running_notice = false: the deploy goes over ssh and the record 
 long = [f"{n} ({k})" for n, k in POLLS if k > MAX_POLLS]
 check(f"no scenario polls more than {MAX_POLLS} times (one that waits main's run out to the 3 h cap: pass RELEASE_CAP_MAIN, as most do)", not long, long)
 
+# ---- the second review (tools/review_gate.py, here the harness's stand-in; review_gate_scenario runs the real one): asked about the head, before the PR goes into the merge queue; a refusal merges nothing
+s = fast("second-review-pass", merge="ok")
+gated = (s["dir"] / "gate.log").read_text().split() if (s["dir"] / "gate.log").exists() else []
+check("second review: asked once, about this PR, its head and this repository, and a pass is enqueued", s["rc"] == 0 and len(gated) == 3 and gated[0] == "23" and len(gated[1]) == 40 and gated[2] == "example-owner/stackshot"
+      and len(enqueues(s)) == 1 and gated[1] in enqueues(s)[0], (s["rc"], gated, enqueues(s), s["log"][-600:]))
+s = fast("second-review-refused", merge="ok", gate_refuse="23")
+check("second review: a refusal merges and deploys nothing", s["rc"] != 0 and not merges(s) and not s["deployed"], (s["rc"], merges(s), s["log"][-900:]))
+check("second review: the log says the step and why", "FAILED at second review: PR #23 is not released: it changes a sensitive path and no verify comment" in s["log"], s["log"][-900:])
+
 finish()
