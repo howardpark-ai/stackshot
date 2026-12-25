@@ -1274,7 +1274,7 @@ def part_page_korean():
     for _ in range(tr.MAX_TRIES):
         translator(fake).canvas(71)
     ko = tr.canvas_page(71, sha, MANY) or ""
-    check("sentence: after its tries the sentence whose mark is dropped is sent node by node", all(w in fake.calls[-1] for w in ("The stubborn", "marked words", "stay.")) and "Paragraph" not in fake.calls[-1], fake.calls[-2:])
+    check("sentence: after its tries the sentence whose mark is dropped is sent node by node", all(w in fake.calls[-1] for w in ("The stubborn", "marked words", "stay.")) and "Paragraph" not in fake.calls[-1] and mark("+1") not in fake.calls[-1], fake.calls[-2:])
     check("sentence: and the page is finished, that sentence node by node and the others whole", f"<b>{KO} marked words</b>" in ko and f"{KO} The stubborn <b>" in ko and ko.count(f"<b>{KO}") == 1 and ko.count("<b>") == 21, ko[-200:])
     with tr._cache("canvas-71") as c:
         for p in c["parked"].values():

@@ -794,7 +794,27 @@ class Translator:
         have = cached(gid)
         if canvas_mark(entry["sha256"]) in have:        # a page finished node by node is not sent again as sentences: that waits for its next revision
             found = [n for n in found if not all(kept(have, p) is not None or not canvas_wants(p) for p in parts[n])]
-        todo = [n for n in found if kept(have, n) is None]
+        def gave_up(n: str) -> bool:
+            """Is `n` a joined sentence that is out of tries? It is not asked again: its text nodes are, one by one."""
+            state = _read(cache_dir() / f"{gid}.json")
+            return _cnodes.has_tags(n) and (key(n) in state["parked"] or state["tries"].get(key(n), 0) >= MAX_TRIES)
+
+        done = self._lines(gid, [n for n in found if kept(have, n) is None and not gave_up(n)]) and done
+        have = cached(gid)
+        dropped = {n for n in found if kept(have, n) is None and gave_up(n)}
+        nodes = dict.fromkeys(p for n in found if n in dropped for p in parts[n] if canvas_wants(p))
+        done = self._lines(gid, [p for p in nodes if kept(have, p) is None]) and done
+        have = cached(gid)
+        mark = canvas_mark(entry["sha256"])
+        whole = all(all(kept(have, p) is not None or not canvas_wants(p) for p in parts[n]) if n in dropped else kept(have, n) is not None for n in found)
+        if whole and mark not in have:
+            with _cache(gid) as c:
+                c["strings"][mark] = "1"
+        return done
+
+    def _lines(self, gid: str, todo: list[str]) -> bool:
+        """Send canvas lines, `CANVAS_BATCH` characters of them to a call; a batch that is not wholly kept has its other lines asked one by one. True when nothing is left to try."""
+        done = True
         batches: list[list[str]] = [[]]
         for n in todo:
             if batches[-1] and sum(map(len, batches[-1])) + len(n) > CANVAS_BATCH:
@@ -817,11 +837,6 @@ class Translator:
             if len(batch) > 1 and not all(kept(cached(gid), n) for n in batch):
                 ok = self._nodes_alone(gid, batch)          # not all of the batch was kept: its answer is not what settles the page
             done = ok and done
-        have = cached(gid)
-        mark = canvas_mark(entry["sha256"])
-        if all(kept(have, n) for n in found) and mark not in have:
-            with _cache(gid) as c:
-                c["strings"][mark] = "1"
         return done
 
     def _nodes_alone(self, gid: str, batch: list[str]) -> bool:
