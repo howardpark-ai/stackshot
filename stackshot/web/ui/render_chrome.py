@@ -84,6 +84,13 @@ def _back_to_panel(key: str) -> str:
     return f'<div class="bback"><a class="b" href="{esc(href)}">{esc(_t(label))}</a></div>'
 
 
+# Where a page's title sticks (the brief page's card head, the item page's title row): under the header where the header sticks, else at the top. Measured here because a shell that draws the
+# page as a fragment drops the header-height script (ui/fragment.py), so `--hdr` is not set there. A shell runs this from <head>, so the elements are looked up in the fragment's wrapper (SSI_in),
+# never in the whole document of a shell.
+_STICK_JS = ("<script>(function(){var m=window.SSI_in?window.SSI_in():document,h=m.querySelector('header.top'),p=m.querySelector('#brief-page,.ihead');if(!h||!p||!window.ResizeObserver)return;"
+             "new ResizeObserver(function(){p.style.setProperty('--bhd',(getComputedStyle(h).position==='sticky'?h.offsetHeight:0)+'px')}).observe(h)})();</script>")
+
+
 def _view(path: str) -> str:
     """The address of a view the side panel, the count cards and a project's name link to (`/audits`, `/runners`, `/projects`, `/<page key>`): `<path>?board=<this board>` in the `/` shell where it is offered (routes/my_boards.py own_view), else under(path)."""
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one

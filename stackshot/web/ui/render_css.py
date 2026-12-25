@@ -30,7 +30,7 @@ _BTN_CSS = """
 .b.ico{width:32px;height:32px;min-width:0;padding:0}
 .b.ico.iorig{flex:none;width:28px;height:28px;min-height:0;border:0;color:var(--mut)}.b.ico.iorig[aria-pressed=true]{color:var(--acc);background:color-mix(in srgb,var(--acc) 16%,transparent)}
 @media(pointer:coarse){.b.ico.iorig{width:44px;height:44px}}
-.ihead{position:sticky;top:var(--hdr,0px);z-index:8;display:flex;align-items:flex-start;gap:8px;background:var(--bg);margin-top:-6px;padding:6px 0 8px}.ihead>h1{flex:1 1 auto;min-width:0}main.itempage .ihead>h1{margin:0}
+.ihead{position:sticky;top:var(--bhd,var(--hdr,0px));z-index:8;display:flex;align-items:flex-start;gap:8px;background:var(--bg);margin-top:-6px;padding:6px 0 8px}.ihead>h1{flex:1 1 auto;min-width:0}main.itempage .ihead>h1{margin:0}
 .b.busy,.b[aria-busy=true],form[aria-busy] .b{background:color-mix(in srgb,var(--fg) 6%,var(--bg));opacity:1;cursor:progress}
 .b.main{background:var(--acc);border-color:var(--acc);color:var(--on-acc);font-weight:600}.b.main:disabled{opacity:.5}
 form.hanswer button[name=act]:disabled,form.ianswer button[name=act]:disabled{pointer-events:none}

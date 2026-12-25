@@ -524,14 +524,15 @@ try:
                     shot(pg, f"item-title-{key}-{width}-{scheme}-scrolled")
                     check(f"{label}: the page does not scroll sideways ({a['sw']}, {a['cw']})", a["sw"] <= a["cw"] + 1, a)
                     ctx.close()
-        # The brief page mounted in a shell, which drops the script that measures the header: the card head still sticks under a sticky header, not behind it.
-        ctx = br.new_context(viewport={"width": 1280, "height": 600}); pg = ctx.new_page()
-        pg.goto(ORIGIN + "/host", wait_until="load"); pg.evaluate(MOUNT, "brief"); pg.evaluate("() => window.SSI_init(document.getElementById('host'))")
-        pg.evaluate(TALL, "#brief-page .bbody"); pg.wait_for_timeout(150); pg.evaluate("() => window.scrollTo(0, 2500)"); pg.wait_for_timeout(150)
-        b = pg.evaluate(HEAD, "#brief-page .bhead")
-        check(f"item title, brief in a shell: scrolled, the title is in view under the header ({b['top']}, under {b['floor']})", b["head"] and abs(b["top"] - b["floor"]) <= 2 and not b["over"], b)
-        shot(pg, "item-title-brief-shell-scrolled")
-        ctx.close()
+        # Both pages mounted in a shell, which drops the script that measures the header: the title still sticks under a sticky header, not behind it.
+        for key, sel, box in (("item", ".ihead", "#host main"), ("brief", "#brief-page .bhead", "#brief-page .bbody")):
+            ctx = br.new_context(viewport={"width": 1280, "height": 600}); pg = ctx.new_page()
+            pg.goto(ORIGIN + "/host", wait_until="load"); pg.evaluate(MOUNT, key); pg.evaluate("() => window.SSI_init(document.getElementById('host'))")
+            pg.evaluate(TALL, box); pg.wait_for_timeout(150); pg.evaluate("() => window.scrollTo(0, 2500)"); pg.wait_for_timeout(150)
+            b = pg.evaluate(HEAD, sel)
+            check(f"item title, {key} in a shell: scrolled, the title is in view under the header ({b['top']}, under {b['floor']})", b["head"] and abs(b["top"] - b["floor"]) <= 2 and not b["over"], b)
+            shot(pg, f"item-title-{key}-shell-scrolled")
+            ctx.close()
         # A phone and a touch screen, the home mounted inside the shell's own elements: the sheet's modal state must not reach them (an ancestor made inert takes every touch, the sheet's own included).
         ctx = br.new_context(viewport={"width": 390, "height": 800}, has_touch=True, is_mobile=True)
         pg = ctx.new_page(); errs, asked = [], []

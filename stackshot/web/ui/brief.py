@@ -25,7 +25,7 @@ from stackshot.web import home as _home
 from stackshot.web.i18n import t as _t
 from stackshot.web.ui import answer_frame as _frame, brief_assets as _assets, explain as _xp, render as _r
 from stackshot.web.ui import canvas as _ui_canvas, fragment as _fragment, item_words as _words, kit as _ui, panel_timeline as _tl
-from stackshot.web.ui.render_chrome import _back_to_panel
+from stackshot.web.ui.render_chrome import _STICK_JS, _back_to_panel
 
 esc = _r.esc
 
@@ -293,12 +293,6 @@ def _article(board: Any, gid: str, answer: dict[str, Any] | None, heading: str) 
     # the corner is inside the head, so it stays with a head that sticks; it is no part of the data-fp's head
     head = drawn_head(age).removesuffix("</header>") + f'<span class="bcorner">{_words.control(r)}{help_}</span></header>'
     return f'<article class="bitem"{attrs}>{head}<div class="bbody">{sent}{drawn}</div></article>', title
-
-
-# Where the brief page's card head sticks: under the header where the header sticks, else at the top. Measured here because a shell that draws this page as a fragment drops the header-height
-# script (ui/fragment.py), so `--hdr` is not set there. The elements are found from the script's own place, never by an id looked up in a shell's document.
-_STICK_JS = ("<script>(function(){var m=document.currentScript&&document.currentScript.parentNode,h=m&&m.querySelector('header.top'),p=m&&m.querySelector('#brief-page');if(!h||!p||!window.ResizeObserver)return;"
-             "new ResizeObserver(function(){p.style.setProperty('--bhd',(getComputedStyle(h).position==='sticky'?h.offsetHeight:0)+'px')}).observe(h)})();</script>")
 
 
 # The chip the person had (`ssScope`, written by `/` and `/closed`, web/routes/my_boards.py) put on this page's links home and marked in its chip row. Read only: an item's page never sets the filter.
