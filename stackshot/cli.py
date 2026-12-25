@@ -553,16 +553,17 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
     from stackshot.core import members as _members
     from stackshot.core import board_create as _bc
     from stackshot.core import frontdoor_files as _files
-    from stackshot.core import personal_job as _job
     admin = plan.admin or req.members[0]                    # the board's own user: the rulebook speaks of them, and [invites] admins lists them
     try:
         record = _files.read_member_records(members_file).get(admin)      # None for an address no member holds yet
     except _files.FileError:
         record = None                                       # the board is still made: apply's member step says what is wrong with the file
-    shown = _job.shown(admin)                               # a key that is an address is never written as a name
-    if "@" in admin and shown == _addresses.FALLBACK:       # its local part makes no name
-        shown = ""
-    name = _members.plain_line((record.display_name if record else "") or shown)      # no line break or control character reaches the rulebook
+    label = admin
+    if "@" in admin:                                        # a key that is an address is never written as a name
+        label = _addresses.slug_of(admin)
+        if label == _addresses.FALLBACK:                    # its local part makes no name
+            label = ""
+    name = _members.plain_line((record.display_name if record else "") or label)      # no line break or control character reaches the rulebook
     owner = name or _members.PLACEHOLDER
     base = (req.base_url or f"http://127.0.0.1:{req.port}").rstrip("/")
     home, data = plan.home, plan.home / "data"
