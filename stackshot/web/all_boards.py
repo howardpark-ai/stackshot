@@ -14,11 +14,12 @@ The board this server serves is read in-process. Every other board is read as th
 board and the member's signed identity, built by the one function that builds a front door call's headers (`frontdoor.backend.Backends.http_headers`). The board checks both and the membership, so a read for
 the person shows nothing of a board whose file does not list them, whatever this server holds. All boards are read at once; a failure of one is its state and never the others'. An answer, a failure
 included, is kept CACHE_SECONDS per (member, board) so a page load does not ask again at once; an answer recorded here drops every kept read (`drop`), and a page that has sent one, to this or another board, asks past them (`fresh`). A board that cannot be reached (slow, closed, error) comes back with the `data` of its last good read for this person,
-page and language, when this process holds one; a refusal (refused, away) drops it. A page view that asks for it (`soft`: the Closed page) waits SOFT_SECONDS only for another board whose last good read it holds: past that it draws the board as slow from that read and lets the read finish for the next one. A board with no last good read is waited for as above. Nothing printed or logged holds a header, a token, a url or a secret: a failure is logged by the board's id and
+page and language, when this process holds one; a refusal (refused, away) drops it. A page view that asks for it (`soft`: the Closed page) waits SOFT_SECONDS only for another board whose last good read it holds: past that it draws the board as slow from that read and lets the read finish for the next one. Callers asking for one read of another board while it is under way share it (never across members, languages or pages, nor across a `drop`; `fresh` starts its own), and what is kept is that of the read begun latest, not of the one ending last. A board with no last good read is waited for as above. Nothing printed or logged holds a header, a token, a url or a secret: a failure is logged by the board's id and
 the exception's class."""
 from __future__ import annotations
 
 import asyncio
+import itertools
 import logging
 import time
 import urllib.parse
@@ -35,14 +36,13 @@ from stackshot.core import timing as _timing
 log = logging.getLogger("stackshot.all_boards")
 TIMEOUT_SECONDS = 3.0
 SOFT_SECONDS = 0.5      # a `soft` page's wait for another board it holds a last good read of
-_late: set = set()      # reads a page stopped waiting for, held so they run to their end
 CACHE_SECONDS = 5.0
 CACHE_MAX = 256
 PATH = "/frontdoor/home-rows"      # routes/door_home.py PATH (not imported: that module needs the server)
 OK, SLOW, CLOSED, REFUSED, AWAY, ERROR = "ok", "slow", "closed", "refused", "away", "error"
 UNREACHABLE = (SLOW, CLOSED, ERROR)
 
-_cache: dict[tuple[str, str, int, str, tuple[bool, bool]], tuple[float, "Read"]] = {}      # (member, board, page, language, (with the Closed page's rows, with the home lists' rows)): the rows hold the words of the draw, so a read in one language is never served to a viewer of another
+_cache: dict[tuple[str, str, int, str, tuple[bool, bool]], tuple[float, "Read", int]] = {}      # (member, board, page, language, (with the Closed page's rows, with the home lists' rows)): the rows hold the words of the draw, so a read in one language is never served to a viewer of another
 
 
 @dataclass(frozen=True)
@@ -58,7 +58,10 @@ class Read:
         return self.state == OK and self.data is not None
 
 
-_last: dict[tuple[str, str, int, str, tuple[bool, bool]], tuple[float, dict[str, Any]]] = {}      # (address, board, page, language, the rows as in _cache): when the last good read came, and its data
+_last: dict[tuple[str, str, int, str, tuple[bool, bool]], tuple[int, float, dict[str, Any]]] = {}      # (address, board, page, language, the rows as in _cache): of the newest good read, its start number, when it came, and its data
+_refused: dict[tuple[str, str], int] = {}      # (address, board): the start number of the newest read the board refused; a read started before it keeps nothing
+_starts = itertools.count(1)      # the order the reads began in: a slow read may end after one started later, and must not replace it
+_inflight: dict[tuple, "asyncio.Task[Read]"] = {}      # (event loop, address, _cache's key, _gen): the read of another board under way, shared by all who ask for it; also holds it to its end
 _gen = 0      # moved by drop()
 
 
@@ -73,25 +76,31 @@ def drop() -> None:
 def clear() -> None:
     drop()
     _last.clear()
+    _refused.clear()
 
 
-def _kept_data(key: tuple[str, str, int, str, tuple[bool, bool]]) -> tuple[float, dict[str, Any]] | None:
-    """The last good read (its time and data) for `key` (a key of `_last`); a read with every row serves a page that needs fewer, never the reverse."""
+def _kept_data(key: tuple[str, str, int, str, tuple[bool, bool]]) -> tuple[int, float, dict[str, Any]] | None:
+    """The last good read (its start number, time and data) for `key` (a key of `_last`); a read with every row serves a page that needs fewer, never the reverse."""
     return _last.get(key) or _last.get((*key[:4], (True, True)))
 
 
-def _with_last(address: str, got: Read, page: int, lang: str, rows: tuple[bool, bool] = (True, True)) -> Read:
-    """`got` as the page draws it: a good read is remembered, an unreachable board carries the remembered data, a board that will not be read loses it."""
+def _with_last(address: str, got: Read, page: int, lang: str, rows: tuple[bool, bool], start: int) -> Read:
+    """`got`, of the read that began as number `start`, as the page draws it: a good read is remembered unless a later-begun one already is, an unreachable board carries the remembered data, a board that will not be read loses it."""
     key = (address, got.id, page, lang, rows)
     if got.ok:
+        if start < _refused.get(key[:2], 0) or (key in _last and start < _last[key][0]):
+            return got
         _last.pop(key, None)      # re-inserted last, so the oldest is the first to go
-        _last[key] = (time.time(), got.data)
+        _last[key] = (start, time.time(), got.data)
         while len(_last) > CACHE_MAX:
             _last.pop(next(iter(_last)))
     elif got.state in UNREACHABLE:
-        at, data = _kept_data(key) or (None, None)
+        _start, at, data = _kept_data(key) or (0, None, None)
         return Read(got.id, got.name, got.state, data, at)
     else:
+        _refused[key[:2]] = max(start, _refused.get(key[:2], 0))
+        while len(_refused) > CACHE_MAX:
+            _refused.pop(next(iter(_refused)))
         for k in [k for k in _last if k[:2] == key[:2]]:
             del _last[k]
     return got
@@ -165,24 +174,34 @@ async def read_all(address: str, only: frozenset[str] | None = None, page: int =
         gen = _gen
 
         async def asked() -> Read:
-            got = _with_last(address, await _one(bid, name, address, member, own, page, lang, not closed_rows, cards), page, lang, rows)
-            if gen != _gen:
+            start = next(_starts)
+            got = _with_last(address, await _one(bid, name, address, member, own, page, lang, not closed_rows, cards), page, lang, rows, start)
+            if gen != _gen or (key in _cache and start < _cache[key][2]):
                 return got
-            _cache[key] = (time.monotonic(), got)
+            _cache[key] = (time.monotonic(), got, start)
             while len(_cache) > CACHE_MAX:
                 _cache.pop(min(_cache, key=lambda k: _cache[k][0]))
             return got
 
-        kept = _kept_data((address, bid, page, lang, rows)) if soft and not fresh and bid != own else None
-        if kept is None:
+        if bid == own:
             return await asked()
-        task = asyncio.ensure_future(asked())
-        done, _ = await asyncio.wait({task}, timeout=SOFT_SECONDS)
-        if done:
-            return task.result()
-        _late.add(task)
-        task.add_done_callback(_late.discard)
-        return Read(bid, name, SLOW, kept[1], kept[0])
+        flight = (asyncio.get_running_loop(), address, key, gen)
+        task = None if fresh else _inflight.get(flight)
+        if task is None:
+            task = _inflight[flight] = asyncio.ensure_future(asked())
+
+            def landed(done: "asyncio.Task[Read]", flight: tuple = flight) -> None:
+                if _inflight.get(flight) is done:
+                    del _inflight[flight]
+
+            task.add_done_callback(landed)
+        kept = _kept_data((address, bid, page, lang, rows)) if soft and not fresh else None
+        if kept is not None:
+            done, _ = await asyncio.wait({task}, timeout=SOFT_SECONDS)
+            if not done:
+                return Read(bid, name, SLOW, kept[2], kept[1])
+        got = await asyncio.shield(task)      # a caller that goes away leaves the read to the others
+        return Read(bid, name, got.state, got.data, got.at)
 
     return list(await asyncio.gather(*(one(b, n) for b, n in boards)))
 
