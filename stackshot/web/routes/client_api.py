@@ -308,7 +308,10 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
     who = _scope.MACHINE + machine
     held_as = _scope.CALLER.set(who)
     try:
-        return _held_refusal(who, machine, what, body) or _client_verb(machine, what, body)
+        refused = _held_refusal(who, machine, what, body)
+        if refused and what in _outside.ACCESS:
+            _outside.log_refused(machine, what, refused[0], "held_member")
+        return refused or _client_verb(machine, what, body)
     finally:
         _scope.CALLER.reset(held_as)
 

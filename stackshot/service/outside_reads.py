@@ -5,7 +5,9 @@
   POST /client/{what}   `WRITES`: approve a caller key, mint a plain machine token, and the delivery export asked at further times
 
 Who is served: a machine token that is not held to what is its own (service/member_scope.py `restricted`), of this board only (a token is per board). The two instance-wide reads (boards, brains) are
-served only by a board whose first member runs the instance. The two that hand out access also want the token to be an `--operations` one naming that first member.
+served only to a token that names an admin of the instance. The two that hand out access (keys-approve, client-mint) also want that token to be an `--operations` one, and the board to be that admin's own:
+a personal board with no other member. A shared board, or one with a second member, hands out nothing over the API, whatever order its members are in. Every refused call of those two has its own line
+on the access log.
 
 Never text of a message or a notice, never a key or a hash. Imports point down only: never web/."""
 from __future__ import annotations
@@ -40,53 +42,65 @@ from stackshot.github import ghsync as _gh
 from stackshot.model import pr_ref as _pr_ref
 from stackshot.model.ids import _norm_id
 from stackshot.registry import brains as _brains
-from stackshot.service import agent_key_store as _agent_keys
+from stackshot.service import agent_keys as _agent_keys
 from stackshot.service import decision_time as _decision_time
 from stackshot.service import member_scope as _scope
 from stackshot.service import messaging as _messaging
 from stackshot.service import pr_link as _pr_link
+from stackshot.service import released as _released
 
 READS = ("keys-list", "events", "message-log", "routing-log", "delivery", "brains", "boards", "item-ids", "panel-status", "item-lock")
 WRITES = ("keys-approve", "client-mint", "delivery-points")
 EVENTS_MAX = 8 * 1024 * 1024        # the most bytes of the event feed one call answers
 _DAYS_MAX = 400
 _INSTANCE_WIDE = ("boards", "brains")
+ACCESS = ("keys-approve", "client-mint")      # the writes that hand out access
 _MINTING = threading.Lock()         # clients.json is read, checked and rewritten as one step
 _LIVE = re.compile(r"PR (?:(\S+?)#|#)?(\d+) live \d\d:\d\d \(")
 _PULL = re.compile(r"https://github\.com/([^/]+/[^/]+)/pull/(\d+)")
 
 
 class _No(Exception):
-    def __init__(self, status: int, why: str) -> None:
+    def __init__(self, status: int, why: str, reason: str = "", detail: dict[str, Any] | None = None) -> None:
         super().__init__(why)
         self.status = status
+        self.reason = reason            # what the access log calls this refusal of an access write
+        self.detail = detail or {}      # names only, never a token or a key
 
 
 def _refuse(machine: str, what: str, reason: str, why: str) -> _No:
-    """A refused call, on the access log (rate limited)."""
+    """A refused read, on the access log (rate limited)."""
     _access.refusal("client_access_refused", reason=reason, actor=_scope.MACHINE + machine, board=_door.settings().board, tool=what)
-    return _No(403, why)
+    return _No(403, why, reason)
 
 
-def _admins_board() -> bool:
-    """Whether this board is its instance admin's own: its first member runs the instance."""
-    return _scope._runs_instance(_members.first())
+def log_refused(machine: str, what: str, status: int, reason: str, detail: dict[str, Any] | None = None) -> None:
+    """One access log line for one refused call of an access write (`ACCESS`): never rate limited."""
+    _access.event("client_access_refused", "refused", actor=_scope.MACHINE + machine, board=_door.settings().board, reason=reason, tool=what, detail={**(detail or {}), "status": status})
+
+
+def _instance_admin(machine: str) -> _members.Person | None:
+    """The member the token of `machine` names, when that member is on this board and is an admin of the instance."""
+    record = _client._clients().get(machine)
+    member = str(record.get("member") or "") if isinstance(record, dict) else ""
+    person = _scope.person(member) if member else None
+    return person if person is not None and _scope._runs_instance(person) else None
 
 
 def _may_read(machine: str, what: str) -> None:
     if _scope.restricted(_scope.MACHINE + machine):
         raise _refuse(machine, what, "held_member", f"{what} shows the whole board's: not for a member's machine token")
-    if what in _INSTANCE_WIDE and not _admins_board():
-        raise _refuse(machine, what, "not_instance_board", f"{what} is the whole instance's: ask the board of an instance admin")
+    if what in _INSTANCE_WIDE and _instance_admin(machine) is None:
+        raise _refuse(machine, what, "not_instance_admin", f"{what} is the whole instance's: it wants the token of an instance admin (client.py mint <name> --member <admin>, on the server)")
 
 
-def _admin_member(machine: str, what: str) -> str:
-    """The member an access-giving call is made for: the token is an `--operations` one naming an instance admin who is this board's first member."""
-    record = _client._clients().get(machine)
-    member = str(record.get("member") or "") if isinstance(record, dict) else ""
-    person = _scope.person(member) if member and record.get("operations") is True else None
-    if person is None or person.name != _members.first().name or not _admins_board():
-        raise _refuse(machine, what, "not_admin_token", f"{what} wants the operations token of the admin whose board this is (client.py mint <name> --member <admin> --operations, on the server)")
+def _admin_member(machine: str) -> str:
+    """The member an access write is made for: the token is an `--operations` one naming an instance admin, and this is that admin's own board (personal, with no other member)."""
+    person = _instance_admin(machine)
+    if person is None or _client._clients()[machine].get("operations") is not True:
+        raise _No(403, "this wants the operations token of an instance admin (client.py mint <name> --member <admin> --operations, on the server)", "not_admin_token")
+    if _cfg.board_kind() != "personal" or [p.name for p in _members.members()] != [person.name]:
+        raise _No(403, "access is handed out over the API only on the admin's own personal board, with no other member: do this one on the server", "not_own_board")
     return person.name
 
 
@@ -127,6 +141,13 @@ def _since(key: str) -> float:
         raise _No(400, "key = an ISO time") from None
 
 
+def _stamp(value: Any) -> float:
+    """A row's time as epoch seconds: the router writes a number, the message log an ISO text."""
+    if isinstance(value, (int, float)):
+        return float(value)
+    return dt.datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+
+
 def _rows(path: Path, stamp: str, fields: tuple[str, ...], since: float) -> list[dict[str, Any]]:
     """The `fields` of each JSON line of `path` whose `stamp` is at or after `since`. A line that does not read, or a file that is not there, gives nothing."""
     out: list[dict[str, Any]] = []
@@ -138,7 +159,7 @@ def _rows(path: Path, stamp: str, fields: tuple[str, ...], since: float) -> list
         for line in f:
             try:
                 row = json.loads(line)
-                if since and dt.datetime.fromisoformat(str(row[stamp]).replace("Z", "+00:00")).timestamp() < since:
+                if since and _stamp(row[stamp]) < since:
                     continue
                 out.append({k: row[k] for k in fields if k in row})
             except (ValueError, KeyError, TypeError):
@@ -172,7 +193,7 @@ def _store() -> Path:
 def _delivery(key: str) -> dict[str, Any]:
     """The finished items' figures (service/decision_time.py) of the last `key` days, each with its live lines, what ties it to pull requests and its public-safe name."""
     store = _store()
-    rows, left = _decision_time.collect(store, time.time(), _days(key))
+    rows, left = _decision_time.collect(store, time.time(), _days(key), _released.own_repo())      # a bare "PR #n" live line is this checkout's, as in tools/decision_time_report.py
     anchored: dict[str, set[str]] = {}
     for entries in json.loads((store / "anchors.json").read_text(encoding="utf-8")).values():
         for e in entries:
@@ -264,11 +285,11 @@ def read(what: str, key: str, machine: str) -> tuple[int, str, bytes | str]:
 # ---- the writes
 
 def _keys_approve(machine: str, body: dict[str, Any]) -> dict[str, Any]:
-    member = _admin_member(machine, "keys-approve")
+    member = _admin_member(machine)
     prefix = str(body.get("prefix") or "").strip()
     fp, entry = _caller_keys.approve(prefix)
     if not fp:
-        raise _No(404, "no one pending key starts with that (at least 8 hex characters; keys-list shows them)")
+        raise _No(404, "no one pending key starts with that (at least 8 hex characters; keys-list shows them)", "no_pending_key")
     _access.event("client_key_approved", actor=_scope.MACHINE + machine, account=member, board=_door.settings().board,
                   detail={"key": _caller_keys.short(fp), "sender": str(entry.get("sender", ""))})
     return {"approved": _caller_keys.short(fp), "sender": entry.get("sender", ""), "label": entry.get("label", ""), "grants": list(_caller_keys.grants(str(entry.get("sender", ""))))}
@@ -276,23 +297,23 @@ def _keys_approve(machine: str, body: dict[str, Any]) -> dict[str, Any]:
 
 def _client_mint(machine: str, body: dict[str, Any]) -> dict[str, Any]:
     """A plain machine token under a name that holds none: no member, no mark, never a replacement. The token is in this answer alone."""
-    member = _admin_member(machine, "client-mint")
+    member = _admin_member(machine)
     name = str(body.get("name") or "").strip()
     with _MINTING:
         try:
             held = json.loads(Path(_client.CLIENTS).read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            raise _No(503, "the clients file does not read: nothing was minted") from None
+            raise _No(503, "the clients file does not read: nothing was minted", "clients_unreadable") from None
         if not isinstance(held, dict):
-            raise _No(503, "the clients file does not read: nothing was minted")
+            raise _No(503, "the clients file does not read: nothing was minted", "clients_unreadable")
         if name in held:
-            raise _No(409, f"{name} already holds a token: rotate it on the server, or pick another name")
+            raise _No(409, f"{name} already holds a token: rotate it on the server, or pick another name", "name_taken", {"name": name})
         if name == socket.gethostname():
-            raise _No(409, "that is the server's own name: its token is not replaced over the API")
+            raise _No(409, "that is the server's own name: its token is not replaced over the API", "server_name", {"name": name})
         try:
             path = _client.mint(name)
         except ValueError as e:
-            raise _No(400, str(e)) from None
+            raise _No(400, str(e), "bad_name") from None
         with open(path, encoding="utf-8") as f:
             token = f.read().strip()
     _access.event("client_token_minted", actor=_scope.MACHINE + machine, account=member, board=_door.settings().board, detail={"name": name})
@@ -323,11 +344,15 @@ _TAKE = {"keys-approve": _keys_approve, "client-mint": _client_mint, "delivery-p
 
 def write(what: str, machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     """One of `WRITES` for the token of `machine` -> (status, JSON)."""
-    if _ro.is_read_only() and what != "delivery-points":
-        return 503, {"error": _ro.REFUSAL}
     try:
+        if _ro.is_read_only() and what != "delivery-points":
+            raise _No(503, _ro.REFUSAL, "read_only")
         return 200, _TAKE[what](machine, body)
     except _No as e:
+        if what in ACCESS:
+            log_refused(machine, what, e.status, e.reason, e.detail)
         return e.status, {"error": str(e)}
     except (_caller_keys.KeysFileError, OSError) as e:
+        if what in ACCESS:
+            log_refused(machine, what, 503, "error", {"error": e.__class__.__name__})
         return 503, {"error": f"{what} could not be done: {e.__class__.__name__}"}

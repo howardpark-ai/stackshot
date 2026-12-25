@@ -95,6 +95,14 @@ ROSTER_TTL = 60.0          # seconds a built roster is reused: the check runs on
 _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,60}")      # the shape of a session name (web/requestlog.py): a log line keeps it
 _CSE = re.compile(r"cse_[0-9A-Za-z]{20,60}")      # the shape of a cloud session id: a log line keeps it too, so a refused one can be traced
 
+StoreError = _store.StoreError
+
+
+def listing() -> list[dict[str, Any]]:
+    """The keys the store holds, without a key or a hash, for the client API's key list (service/outside_reads.py): the store is read through this module only."""
+    return _store.listing()
+
+
 def mode() -> str:
     """`[agent_keys] mode`: "off" for a missing key, a value that is no word of MODES, or a table that is no table."""
     v = _cfg.get("agent_keys", "mode", default=OFF)
