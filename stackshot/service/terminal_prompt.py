@@ -11,7 +11,8 @@ from __future__ import annotations
 import re
 import sys
 import threading
-from typing import Any
+import time
+from typing import Any, Callable
 
 from fastmcp.exceptions import ToolError
 
@@ -24,6 +25,7 @@ from stackshot.model import bullet_text as _bt
 from stackshot.model import owner_steps as _hs
 from stackshot.model import states as _states
 from stackshot.model import steps as _steps
+from stackshot.waits import stall as _stall
 from stackshot.model.field_gates import _description_limits, _next_line_max, fit_subject
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
@@ -56,6 +58,37 @@ def _terminal_same(a: str, b: str) -> bool:
     """Do two references name one session? As permanent ids when the registry resolves both, else as strings or as the names the fleet gives them."""
     t = _sr.same(a, b)
     return (a == b or _sr._session_label(a) == _sr._session_label(b)) if t is None else t
+
+
+def _script_recovered(gid: str, own: Callable[[str], bool], history: str, by: str, news: bool) -> bool:
+    """A script saw its own condition gone. With no open step but the route's own (`own(line)`), False: the caller closes the item. With any other open step (a session's, or a person's), a close would tick work
+    nobody did (a script's close is not held by gate_close_steps, which judges a session's), so the same count is made here (steps.others_open, no writer excused, the person's steps held too): only the route's own
+    steps are marked done, the item stays open, moved by whoever owns the first step left (an owner the board takes as no mover, an outside party or a session that is gone, leaves the mover as it was), and History says `history` (when a step was marked now, or `news`). → True: left open."""
+    meta = _svcstore._load(gid).get("metadata") or {}
+    steps = _steps.view(meta, keeper=str(meta.get("owner") or ""))
+    open_ix = _steps.open_order(steps)
+    mine = [i for i in open_ix if own(_steps.strip_opener(_steps.first_line(steps[i]["text"])))]
+    rest = [i for i in open_ix if i not in mine]
+    if not rest:
+        return False
+    if mine:
+        opener = _steps.opener(steps[rest[0]]["text"])
+        person, done = _members.person_of(opener), [i + 1 for i in mine]
+        try:
+            _update_svc._update(gid, done=done, mover=person.name if person else opener, sender=by)
+        except ToolError:      # the step's owner cannot be the mover: the write names none
+            _update_svc._update(gid, done=done, sender=by)
+    if mine or news:
+        with _writes.ITEM_LOCK:
+            item = _svcstore._load(gid)
+            _stall.note(item.setdefault("metadata", {}), time.time(), history)
+            _writes.save(gid, item, note="a script's condition is gone: other steps are open")
+    return True
+
+
+def _is_line(text: str, line: str) -> bool:
+    """Is `text` the line the server wrote, `line`, as it stands or cut short by the next-line limit (_fit's ellipsis)?"""
+    return text == line or (text.endswith(" \u2026") and line.startswith(text[:-2]))
 
 
 def _terminal_bullets(*lines: str) -> str:

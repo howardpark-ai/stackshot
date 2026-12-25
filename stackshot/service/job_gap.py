@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 import threading
-from typing import Any
+from typing import Any, Callable
 
 from fastmcp.exceptions import ToolError
 
@@ -101,7 +101,7 @@ def _jobgap_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any
     agent (its -main first); a project with no builder is moved by that -main agent (by its lead or the back session where that is the board's front agent behind the board's `back` field: front_turn.mover_for), and the item says so (`fallback` in the answer). The subject is "<the task>", as "Add X-Model-Lane= to <timer>" or "Put <timer> in git" (no tag in front) cut to [subject]
     max_length, p2, the description says what the gap is and how to fix it, next "<mover>: <the fix>", marked metadata.job_gap = "<timer>: <code>". The builder is told once, at the create
     (the needs notice: the item names it in needs), no front agent is woken; the row owes the page nothing (a script's notification). A repeat open of an open (timer, code) changes nothing and
-    answers the existing item. clear: closes the open item (outcome done, reason within [close] reason_max, bullets); with none open it does nothing and answers 200 (`cleared` empty).
+    answers the existing item. clear: closes the open item (outcome done, reason within [close] reason_max, bullets); with any open step besides the server's fix step only that one is marked done and the item stays open; with none open it does nothing and answers 200 (`cleared` empty).
     -> (status, {item, timer, code, project, mover, owner, repeat, fallback} | {timer, code, cleared: [ids], note})."""
     action = str(body.get("action") or "").strip()
     timer, code, repo, sender = (str(body.get(k) or "").strip() for k in ("timer", "code", "repo", "sender"))
@@ -154,14 +154,27 @@ def _jobgap_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any
         return 400, {"error": str(e)}
 
 
+def _jobgap_own(timer: str, code: str) -> Callable[[str], bool]:
+    """Is a line (after its opener) the fix step the server made for this gap? The repo is not kept on the item, so it reads as any repo name; a line cut short keeps its start."""
+    fix = _JOBGAP_FIX.get(code, _JOBGAP_FIX_OTHER)
+    head, _, tail = fix.partition("{repo}")
+    head, tail = head.format(unit=timer), tail.format(unit=timer)
+    line = re.compile(re.escape(head) + _JOBGAP_REPO.pattern + re.escape(tail))
+    return lambda t: bool(line.fullmatch(t)) or (t.endswith(" \u2026") and t.startswith(head))
+
+
 def _jobgap_clear(found: list[str], timer: str, code: str, sender: str, machine: str, by: str) -> dict[str, Any]:
     """Close every open item of the gap (one, unless an earlier failure left more) -> {timer, code, cleared: [ids as shown], note}; none open closes nothing."""
     done = []
+    held = []
     for gid in found:
+        if _terminal._script_recovered(gid, _jobgap_own(timer, code), f"{code} is fixed on {timer}; the item stays open for its other open steps", by, False):
+            held.append(_gh.shown(gid))
+            continue
         desc = _terminal._terminal_bullets(f"{timer}: the gap ({code}) is fixed", f"Closed by {sender} (a script on {machine}): the job-gap watcher no longer finds it")
         _update_svc._update(gid, outcome_text=desc, status="completed", outcome="done", reason=_fit(f"{code} is fixed on {timer}: sala's job-gap watcher no longer finds it", _close_reason_max()), sender=by)
         done.append(_gh.shown(gid))
-    return {"timer": timer, "code": code, "cleared": done, "note": "" if done else f"no open item for {timer}: {code}; nothing was closed"}
+    return {"timer": timer, "code": code, "cleared": done, "note": "" if done else f"{', '.join(held)} stays open for its other open steps" if held else f"no open item for {timer}: {code}; nothing was closed"}
 
 
 def _jobgap_open(found: list[str], rec: dict[str, Any], repo: str, timer: str, code: str, detail: str, sender: str, machine: str, by: str, mark: str) -> tuple[int, dict[str, Any]]:
