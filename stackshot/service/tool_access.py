@@ -19,6 +19,7 @@ TOOL_CLASS: dict[str, str] = {
     "sessions": READ,
     "rules": READ,
     "autonomy": READ,
+    "start": READ,
     "create": WRITE,
     "update": WRITE,
     "complete": WRITE,

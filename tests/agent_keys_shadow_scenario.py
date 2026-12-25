@@ -83,7 +83,7 @@ check("the table names no tool that is not registered", set(_acc.TOOL_CLASS) <= 
 check("every class is read, write or by-args", set(_acc.TOOL_CLASS.values()) <= {_acc.READ, _acc.WRITE, _acc.BY_ARGS})
 check("a by-args tool has its test", {t for t, c in _acc.TOOL_CLASS.items() if c == _acc.BY_ARGS} == set(_acc._WRITES_BY_ARGS))
 check("the five item and message writes are writes", all(_acc.is_write(t, {}) for t in ("create", "update", "complete", "confirm", "message")))
-check("get, brief and sessions are reads", not any(_acc.is_write(t, {"sender": "x"}) for t in ("get", "brief", "sessions", "get_file", "rules", "autonomy")))
+check("get, brief and sessions are reads", not any(_acc.is_write(t, {"sender": "x"}) for t in ("get", "brief", "sessions", "get_file", "rules", "autonomy", "start")))
 check("canvas read, history and list are reads; add, update and undo are writes",
       [_acc.is_write("canvas", {"action": a}) for a in ("read", "history", "list", "add", "update", "undo")] == [False, False, False, True, True, True])
 check("anchors with add or remove is a write, without is a read", _acc.is_write("anchors", {"add": ["x"]}) and _acc.is_write("anchors", {"remove": ["x"]}) and not _acc.is_write("anchors", {"project": "p"}))

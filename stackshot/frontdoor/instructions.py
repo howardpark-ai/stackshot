@@ -4,6 +4,8 @@ A proxy server forwards a backend's instructions only when its own are unset, an
 
     <the preface of the config>
 
+    <for a person on a board: call the `start` tool first>
+
     You are on: <the caller's backends>. <one line on the board argument, when the caller is on a board>
 
     --- instructions of board a (verbatim) ---
@@ -20,10 +22,14 @@ from __future__ import annotations
 import asyncio
 import time
 
+from stackshot.core import frontdoor_identity as ident
 from stackshot.frontdoor.backend import log
 from stackshot.frontdoor.provider import Door
 
 CACHE_SECONDS = 300.0
+# Ahead of the boards' own texts: a chat app may read only the start of the instructions, and a board's text is written for agent sessions.
+START_LINE = ("Start of a chat: if you are the chat app a person talks to, call the `start` tool before anything else, when your tool list has it, "
+              "once for each board you are on (`board` names it). An agent session with its own role does not.")
 
 
 class Instructions:
@@ -60,6 +66,8 @@ class Instructions:
         parts = [d.settings.preface]
         if mine:
             boards = d.boards_of(user)
+            if boards and not ident.agent_of(user):
+                parts.append(START_LINE)
             line = "You are on: " + ", ".join(f"{d.backends.by_name[n].kind} {d.name_of(n)}" for n in mine) + "."
             if boards:
                 line += " Every board tool takes an optional `board` argument naming the board the call is for, by its name; leave it out when you are on only one board, or when the call names its board itself (an item id written `<board>#N`, a bare id in one board's form, or a `to` that only one of your boards has)."

@@ -148,7 +148,7 @@ _NEXT_WORDS = _T.piece("NEXT_WORDS")      # the words every tool text carries fo
 
 
 def _lead(desc: str) -> str:
-    """Every tool's description opens with the one directive a session behind the portal (cloud, Cowork), which never receives the server's `instructions=`, would otherwise miss: call rules first."""
+    """The description of every tool but rules and start opens with the one directive a session behind the portal (cloud, Cowork), which never receives the server's `instructions=`, would otherwise miss: call rules first."""
     return _T.piece("LEAD") + desc
 
 

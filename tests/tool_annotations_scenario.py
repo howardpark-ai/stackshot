@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.join(STACK, "tools")); sys.path.insert(0, STACK); sys
 import _scratch
 import tool_text as tt
 
-READ_ONLY = {"autonomy", "brief", "get", "get_file", "rules", "sessions"}
+READ_ONLY = {"autonomy", "brief", "get", "get_file", "rules", "sessions", "start"}
 DESTRUCTIVE = {"anchors", "bump_versions", "canvas", "complete", "confirm", "invite", "message", "route", "update"}
 fails = []; ran = []
 def check(name, cond, got=None):
