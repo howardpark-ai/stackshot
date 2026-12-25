@@ -35,7 +35,7 @@ def put(conn, board: str, kind: str, fields: dict[str, Any], keep: bool = False)
 
 def rows(conn) -> list[dict[str, Any]]:
     owners: dict[str, list[str]] = {}
-    for board, name in conn.execute("SELECT l.board, m.name FROM member_boards l JOIN members m ON m.id = l.member_id WHERE l.role = 'owner' ORDER BY m.ord").fetchall():
+    for board, name in conn.execute("SELECT l.board, m.name FROM member_boards l JOIN members m ON m.id = l.member_id WHERE l.role = %s ORDER BY m.ord", ("owner",)).fetchall():
         owners.setdefault(board, []).append(name)
     out = []
     for row in conn.execute(f"SELECT board, {', '.join(FIELDS)} FROM brains ORDER BY board").fetchall():
