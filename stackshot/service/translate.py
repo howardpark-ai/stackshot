@@ -52,7 +52,7 @@ POLL_S = 3.0                # how often the thread looks for changed item files
 WAIT_S = 60.0               # the pause after a failed string, and while no call can be made (no cap, cap reached, service or library missing)
 SLACK_S = 2.0               # a file's mtime may be a little behind the clock
 CANVAS_CHARS = 100_000      # a canvas page with more text in it than this is not translated
-CANVAS_BATCH = 6_000        # the text of one call for a canvas page: its text nodes, one to a line
+CANVAS_BATCH = 6_000        # the text of one call for a canvas page: its units (page_nodes.units), one to a line
 
 SYSTEM = f"""You translate the text of work items on a task board from English to Korean, for a Korean reader who knows software work.
 
@@ -71,6 +71,10 @@ Rules:
 - Answer with the translation only: no notes, no reasoning, no commentary about register or wording.
 
 Words used here: "live" means released and in real use, not real-time. "item" is a work item on the board. "session" and "agent" are an AI worker. "board" is the task board. "ship" and "land" mean release or merge. "hand-off" is passing work to another worker. "canvas" and "mockup" are both \uCE94\uBC84\uC2A4 (a page a session drew for a decision), never left in English and never written as a loan word of any other spelling. "PR" stays PR."""
+
+CANVAS_TAGS = f"""
+
+Some lines of this message are sentences of a page that hold marks such as {chr(0x27E6)}+1{chr(0x27E7)}, {chr(0x27E6)}-1{chr(0x27E7)} and {chr(0x27E6)}=2{chr(0x27E7)}. Translate each such line as one whole sentence. A pair {chr(0x27E6)}+1{chr(0x27E7)} and {chr(0x27E6)}-1{chr(0x27E7)} stands around words that carry a link, a tooltip or a style: copy both into the same line, {chr(0x27E6)}+1{chr(0x27E7)} right before the Korean words that mean the words between them and {chr(0x27E6)}-1{chr(0x27E7)} right after them, and move the pair where the Korean sentence needs it. A pair inside another pair stays inside it. A mark like {chr(0x27E6)}=2{chr(0x27E7)} stands for something left as written, such as code or an image: copy it once, where the sentence needs it."""
 
 _ASK_SEP = " " + chr(0xB7) + " "                                  # what parts the ask line (the web's ASK_RE), and the label each part opens with
 _ASK_LABEL = re.compile(r"^\s*(?:Decide|Recommend|Stakes|By):\s*")
@@ -98,7 +102,7 @@ _PROTECT = re.compile("|".join((
     r"\[\[[^\[\]\n]+\]\]",                                               # [[a page link]], of any length: it holds no bracket, so a search for its end stops at the next one
     r"(?<=\])\((?:[^()\n]|\([^()\n]*\))*\)",                             # the (target) of a markdown link
     rf"[A-Za-z0-9_.~+/-]{{{_RUN + 1},}}",                                # a longer run is no prose: kept whole, and this must stand before every pattern that reads a run
-    r"[A-Za-z][A-Za-z0-9+.-]*://[^\s<>\"']*[^\s<>\"'.,;:!?)\]]",          # a URL
+    rf"[A-Za-z][A-Za-z0-9+.-]*://[^\s<>\"'{_OPEN}]*[^\s<>\"'.,;:!?)\]{_OPEN}{_CLOSE}]",      # a URL (a canvas token right after it is not part of it)
     r"[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+",               # an address
     r"(?:[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?)?#\d+",                    # tracker#12, owner/repo#12, #12
     r"(?<![A-Za-z0-9_])PRs? ?\d+" + _END,                                # PR 83
@@ -470,6 +474,8 @@ class Prepared:
             out += "\n\nRequired Korean spellings of people's names in this message (write exactly this for every occurrence of the name):\n" + "\n".join(f"- {n} -> {ko}" for n, ko in found.items())
         for who in dict.fromkeys(_PERSON_BOARD.findall(self.request())):
             out += f"\n\nIn this message \"{who}'s board answer\" is {who}'s own answer on the item, never a board named {who}."
+        if any(_cnodes.has_tags(text) for _, text, _ in self.sent):
+            out += CANVAS_TAGS
         if self.fixes:
             out += "\n\nYour previous answer for this message was rejected because of how it wrote a name. Write each name below as the source has it, in Latin letters (a Korean particle after it is fine), or, where a Korean spelling is given, either that exact spelling or the Latin form. Never any other spelling or transliteration:\n"
             out += "\n".join(f"- {n}" + (f" -> {ko}" if ko else "") for n, ko in self.fixes.items())
@@ -516,7 +522,7 @@ class Prepared:
                 raise Rejected("a placeholder is missing, repeated or made up")
             if "```" in _MARK.sub("", out) and "```" not in _MARK.sub("", text):
                 raise Rejected("a code fence was added")
-            if Counter(re.findall(r"\d", _MARK.sub("", text))) - Counter(re.findall(r"\d", _MARK.sub("", out))):
+            if Counter(re.findall(r"\d", _cnodes.without_tags(_MARK.sub("", text)))) - Counter(re.findall(r"\d", _cnodes.without_tags(_MARK.sub("", out)))):      # a sentence's tag marks are checked by `faithful`, line by line
                 raise Rejected("a digit is lost")
             if commentary(text, out):
                 raise Rejected("the model's own words came with the translation")
@@ -764,8 +770,8 @@ class Translator:
         return True
 
     def canvas(self, number: int) -> bool:
-        """Translate what is missing of canvas `number`: its title, and the text nodes of its current page (service/page_nodes.py), a few lines of them to a call. They are kept by the text of each node, so a revision
-        sends only the words it changed. When every node has its Korean, the page's own sha256 is marked as done under the key `page:<sha256>`, which is what a reader's page asks before it serves the Korean copy.
+        """Translate what is missing of canvas `number`: its title, and the units of its current page (service/page_nodes.py: text nodes, a sentence cut by inline tags as one), a few lines of them to a call. They are kept by the text of each unit, so a revision
+        sends only the words it changed. When every unit has its Korean, the page's own sha256 is marked as done under the key `page:<sha256>`, which is what a reader's page asks before it serves the Korean copy.
         True when nothing is left to try, as `item`."""
         gid = canvas_gid(number)
         self.waits.pop(gid, None)
@@ -781,11 +787,34 @@ class Translator:
         done = True
         if canvas_wants(rec["title"]):
             done = self._source(gid, rec["title"], [])
-        found = [n for n in _cnodes.nodes(text) if canvas_wants(n)]
-        if sum(map(len, found)) > CANVAS_CHARS:
+        parts = {u.source: u.parts for u in _cnodes.units(text) if canvas_wants(u.source)}
+        found = list(parts)
+        if sum(len(n) for n in _cnodes.nodes(text) if canvas_wants(n)) > CANVAS_CHARS:      # the page's words: the marks of a joined sentence do not count
             return done
         have = cached(gid)
-        todo = [n for n in found if kept(have, n) is None]
+        if canvas_mark(entry["sha256"]) in have:        # a page finished node by node is not sent again as sentences: that waits for its next revision
+            found = [n for n in found if not all(kept(have, p) is not None or not canvas_wants(p) for p in parts[n])]
+        def gave_up(n: str) -> bool:
+            """Is `n` a joined sentence that is out of tries? It is not asked again: its text nodes are, one by one."""
+            state = _read(cache_dir() / f"{gid}.json")
+            return _cnodes.has_tags(n) and (key(n) in state["parked"] or state["tries"].get(key(n), 0) >= MAX_TRIES)
+
+        done = self._lines(gid, [n for n in found if kept(have, n) is None and not gave_up(n)]) and done
+        have = cached(gid)
+        dropped = {n for n in found if kept(have, n) is None and gave_up(n)}
+        nodes = dict.fromkeys(p for n in found if n in dropped for p in parts[n] if canvas_wants(p))
+        done = self._lines(gid, [p for p in nodes if kept(have, p) is None]) and done
+        have = cached(gid)
+        mark = canvas_mark(entry["sha256"])
+        whole = all(all(kept(have, p) is not None or not canvas_wants(p) for p in parts[n]) if n in dropped else kept(have, n) is not None for n in found)
+        if whole and mark not in have:
+            with _cache(gid) as c:
+                c["strings"][mark] = "1"
+        return done
+
+    def _lines(self, gid: str, todo: list[str]) -> bool:
+        """Send canvas lines, `CANVAS_BATCH` characters of them to a call; a batch that is not wholly kept has its other lines asked one by one. True when nothing is left to try."""
+        done = True
         batches: list[list[str]] = [[]]
         for n in todo:
             if batches[-1] and sum(map(len, batches[-1])) + len(n) > CANVAS_BATCH:
@@ -799,21 +828,19 @@ class Translator:
                 lines = answer.split("\n")
                 if len(lines) != len(batch):
                     raise Rejected("a line is missing, or one was made up")
-                for n, line in zip(batch, lines):
+                good = [(n, line) for n, line in zip(batch, lines) if _cnodes.faithful(n, line)]
+                if not good:
+                    raise Rejected("a tag's mark is missing or out of place")
+                for n, line in good:        # a line that lost a mark is left out, and asked again alone
                     c["strings"][key(n)] = line
             ok = self._source(gid, "\n".join(batch), [], put)
             if len(batch) > 1 and not all(kept(cached(gid), n) for n in batch):
-                ok = self._nodes_alone(gid, batch)          # the batch was not kept: its answer is not what settles the page
+                ok = self._nodes_alone(gid, batch)          # not all of the batch was kept: its answer is not what settles the page
             done = ok and done
-        have = cached(gid)
-        mark = canvas_mark(entry["sha256"])
-        if all(kept(have, n) for n in found) and mark not in have:
-            with _cache(gid) as c:
-                c["strings"][mark] = "1"
         return done
 
     def _nodes_alone(self, gid: str, batch: list[str]) -> bool:
-        """The nodes of a batch whose answer was not kept (a line missing, one empty, a mark lost: a long batch fails in one of them almost every time), asked one to a call, so that a page is whole after the
+        """The lines of a batch that were not kept (a line missing, one empty, a mark lost: a long batch fails in one of them almost every time), asked one to a call, so that a page is whole after the
         first round and one bad line costs one line. True when every one of them is stored or out of tries."""
         done = True
         for n in batch:
@@ -823,6 +850,8 @@ class Translator:
             def one(c: dict[str, Any], answer: str, n: str = n) -> None:
                 if "\n" in answer.strip() or not answer.strip():
                     raise Rejected("a line came back empty or in pieces")
+                if not _cnodes.faithful(n, answer.strip()):
+                    raise Rejected("a tag's mark is missing or out of place")
                 c["strings"][key(n)] = answer.strip()
             done = self._source(gid, n, [], one) and done
         return done

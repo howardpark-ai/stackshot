@@ -837,6 +837,7 @@ def part_page_korean():
   4  `GET /client/canvases/<n>`: locale=ko gives the Korean title and page, en and absent the English ones, another locale is refused
   5  `GET /client/items/<key>`: options, work, answers and timeline come in the locale asked, English where none is stored
   6  translation off: nothing is sent or written, and every read answers English with no error
+  7  a sentence cut by inline tags is sent whole, and the Korean page carries each tag around the words the translation gives it
 
     tests/run-suite korean_text  -> exit 0 / 1"""
     import hashlib, json, os, pathlib, random, re, shutil, sys, time
@@ -1001,7 +1002,7 @@ def part_page_korean():
     check("translator: a page is one call for its text nodes and one for its title", done is True and len(fake.calls) == 2, len(fake.calls))
     check("translator: no pre, code, script or style text is sent", not any(x in sent for x in ("Do not translate", "make check", "color:red")), sent)
     c = cache_of("canvas-7")
-    check("translator: every node and the title are stored under their own hash, the page is marked done", all(tr.key(s) in c["strings"] for s in ("Quarterly report", "The team shipped the new board this week.", "before you merge.", "Quarterly report for the team")) and f"page:{sha1}" in c["strings"], c)
+    check("translator: every node and the title are stored under their own hash, the page is marked done", all(tr.key(s) in c["strings"] for s in ("Quarterly report", "The team shipped the new board this week.", f"Run {chr(0x27E6)}=1{chr(0x27E7)} before you merge.", "Quarterly report for the team")) and f"page:{sha1}" in c["strings"], c)
     check("translator: a second pass sends nothing", translator(fake).canvas(7) is True and len(fake.calls) == 2, len(fake.calls))
     P2 = P1.replace(b"this week", b"on Monday morning")
     sha2 = canvas(7, "Quarterly report for the team", [P1, P2])
@@ -1036,7 +1037,7 @@ def part_page_korean():
         '<p translate="no">Ship note kept as written</p><p TRANSLATE=No>Upper case kept too</p><span translate=no>Unquoted kept</span>',
         '<div translate="no"><div>Inner box</div><script>var s = "</div>";</script>Tail after inner</div>',
         "<pre>Fenced block text</pre>")), ko_page)
-    check("deliverable: the other text is translated", KO in ko_page and ko_page.count(KO) == 3, ko_page)
+    check("deliverable: the other text is translated", KO in ko_page and ko_page.count(KO) == 4, ko_page)
     check("deliverable: a page with no mark gives the same nodes", ct.nodes("<div><p>Plain</p></div>") == ["Plain"] and ct.nodes('<p translate="yes">Yes</p><p data-deliverable-lang="">Empty</p>') == ["Yes", "Empty"], ct.nodes('<p translate="yes">Yes</p><p data-deliverable-lang="">Empty</p>'))
     check("deliverable: an element that never closes keeps the rest of the page", ct.nodes('<p>Before</p><div translate="no"><p>Open to the end') == ["Before"], ct.nodes('<p>Before</p><div translate="no"><p>Open to the end'))
 
@@ -1162,6 +1163,125 @@ def part_page_korean():
     check("item: an item with no Korean stored is English whole", ci.payload("a5", "ko") == ci.payload("a5", "en"), ci.payload("a5", "ko"))
     (T / "state/canvas/7/canvas.json").write_text((T / "state/canvas/7/canvas.json").read_text().replace('"item": "a1"', '"item": "a5"'))
     check("item: the canvases' titles are Korean too", ci.payload("a5", "ko")[1]["canvases"][0]["title"] == KO + " Quarterly report for the team" and ci.payload("a5", "en")[1]["canvases"][0]["title"] == "Quarterly report for the team", ci.payload("a5", "ko")[1]["canvases"])
+
+    # ---------------------------------------------------------------- 7  a sentence with inline tags
+    def mark(s):
+        return chr(0x27E6) + s + chr(0x27E7)
+
+
+    class Reorder(Fake):
+        """A model that moves the second tag's words in front of the first's, as another language's word order does."""
+        def __init__(self, answer):
+            super().__init__()
+            self.answer, self.systems = answer, []
+
+        def __call__(self, system, user, max_tokens):
+            self.systems.append(system)
+            if "AI app" not in user:
+                return super().__call__(system, user, max_tokens)
+            self.calls.append(user)
+            return tr.Reply(f"1| {self.answer}", 100, 100, "end_turn")
+
+
+    LINE7 = '<p>Their own AI app connected as <span data-tip="the name it shows">cos front</span> reads <a href="https://example.com/guide">the setup guide</a> first.</p>'
+    P7 = f"<html><body>{LINE7}</body></html>"
+    sha60 = canvas(60, "x", [P7.encode()])
+    good = f"{KO} {mark('+2')}{KO} B{mark('-2')} {KO} {mark('+1')}{KO} A{mark('-1')} {KO}."
+    turn(True)
+    fake7 = Reorder(good)
+    translator(fake7).canvas(60)
+    whole = f"Their own AI app connected as {mark('+1')}cos front{mark('-1')} reads {mark('+2')}the setup guide{mark('-2')} first."
+    check("sentence: a sentence holding a span and a link is sent as one line", fake7.calls == [f"1| {whole}"], fake7.calls)
+    check("sentence: the call says what the tag marks are", bool(fake7.systems) and "carry a link, a tooltip" in fake7.systems[0], fake7.systems[:1])
+    got7 = tr.canvas_page(60, sha60, P7)
+    want7 = f'<html><body><p>{KO} <a href="https://example.com/guide">{KO} B</a> {KO} <span data-tip="the name it shows">{KO} A</span> {KO}.</p></body></html>'
+    check("sentence: the Korean page holds each tag, attributes and all, around the words the translation gives it", got7 == want7, got7)
+
+    # an answer that loses a mark or crosses two is not kept
+    for n, broken in ((61, f"{KO} {mark('+1')}{KO}{mark('-1')} {KO}."), (62, f"{KO} {mark('+1')}{mark('+2')}{KO}{mark('-1')}{KO}{mark('-2')}.")):
+        sha = canvas(n, "x", [P7.encode()])
+        translator(Reorder(broken)).canvas(n)
+        check(f"sentence: a broken answer ({'a tag lost' if n == 61 else 'tags crossed'}) is not stored, the page stays English", tr.canvas_page(n, sha, P7) is None, cache_of(f"canvas-{n}"))
+
+    # a page finished node by node, before sentences were sent whole: served as it was, and nothing is sent for it again
+    sha63 = canvas(63, "x", [P7.encode()])
+    (T / "state/translations/ko/canvas-63.json").write_text(json.dumps({"strings": {**{tr.key(s): f"{KO} {s}" for s in ("Their own AI app connected as", "cos front", "reads", "the setup guide", "first.")}, f"page:{sha63}": "1"}, "tries": {}}))
+    fake63 = Fake()
+    translator(fake63).canvas(63)
+    old63 = tr.canvas_page(63, sha63, P7)
+    check("sentence: an older node-by-node copy is served as before and not sent again", not fake63.calls and old63 is not None and f'>{KO} cos front</span>' in old63 and f"<p>{KO} Their own AI app connected as <span" in old63, (fake63.calls, old63))
+
+    check("sentence: tags that only sit side by side stay apart", [u.source for u in ct.units('<nav><a>Home page</a> | <a>Read the docs</a></nav><div><span>Ready</span> <span>Blocked</span></div>')] == ["Home page", "|", "Read the docs", "Ready", "Blocked"])
+    one = ct.units('<p>Open <a href="x">https://example.com/a</a> and <em>then</em> run <code>make x</code> today.</p>')
+    check("sentence: inline code is one mark, and a URL does not swallow the mark after it", len(one) == 1 and one[0].source == f"Open {mark('+1')}https://example.com/a{mark('-1')} and {mark('+2')}then{mark('-2')} run {mark('=3')} today." and tr.prepare(one[0].source).restore("1| " + tr.prepare(one[0].source).sent[0][1]) == one[0].source and mark("-1") not in "".join(tr.prepare(one[0].source).sent[0][2].values()), (one, tr.prepare(one[0].source).sent if one else None))
+    check("sentence: a block tag or br still ends a sentence, a misnested tag joins nothing", [u.source for u in ct.units("<p>First line<br><b>Second</b> line</p><p>One <span>two</p> three</span> four")] == ["First line", f"{mark('+1')}Second{mark('-1')} line", "One", "two", "three", "four"])
+    for label, unit, count in (("nested spans", "<span>a ", 3000), ("unclosed and stray inline tags", "</b><i>x ", 5000)):
+        page = "<p>" + unit * count + "</p>"
+        t0 = time.monotonic(); ct.localize(page, lambda s: None); seen = time.monotonic() - t0
+        check(f"sentence: {count} {label} take under 3 seconds (took {seen:.2f}s)", seen < 3.0, seen)
+
+    # what a script, style or textarea holds is no tag to the sentence scan
+    AFTER = "<h1 class='t'>Release notes heading</h1><p>The first paragraph here.</p><p>The second paragraph here.</p>"
+    WANT = ["Release notes heading", "The first paragraph here.", "The second paragraph here."]
+    for n, label, page in ((64, "a < and a quote in a script", "<script>for (let i = 0; i<n; i++) { // it's one row\n }</script>" + AFTER),
+                           (65, "a comment opener in a script string", "<script>s.replace('<!--','')</script>" + AFTER + "<!-- a real comment -->"),
+                           (66, "a < and a quote in a style", "<style>a::after{content:\"<b '\"}</style>" + AFTER),
+                           (67, "a < and a quote in a textarea", "<textarea>if i<n it's</textarea>" + AFTER),
+                           (68, "a script inside a drawing", "<svg><script>a<b '</script></svg>" + AFTER)):
+        sha = canvas(n, "x", [page.encode()])
+        fake = Fake(); translator(fake).canvas(n)
+        sent = "\n".join(fake.calls)
+        check(f"sentence: with {label}, the words after it are sent and the page is in Korean", all(w in sent for w in WANT) and (tr.canvas_page(n, sha, page) or "").count(KO) == 3, fake.calls)
+    page = "<script>t=i<a ? 1 : 2</script> hello </a> world"
+    got = ct.localize(page, lambda s: "XX")
+    check("sentence: no answer lands inside a script", got == "<script>t=i<a ? 1 : 2</script> XX </a> XX" and [u.source for u in ct.units(page)] == ["hello", "world"], (got, ct.units(page)))
+    rnd = random.Random(11)
+    soup = ["<p>", "</p>", "<b>", "</b>", "<a href='x'>", "</a>", "<code>", "</code>", "<svg>", "</svg>", "<span translate=no>", "</span>", "<script>", "</script>", "<style>", "</style>", "<textarea>", "</textarea>", "<pre>", "</pre>", "<!--", "-->", "<", "'", '"', "i<n", " words ", "more ", "<br>", "<img>"]
+    lost = []
+    for page in ("".join(rnd.choice(soup) for _ in range(rnd.randint(1, 14))) for _ in range(30000)):
+        if set(ct.nodes(page)) - {p for u in ct.units(page) for p in u.parts}:
+            lost.append(page)
+    check(f"sentence: every text node of 30000 random pages is in a unit ({len(lost)} pages lose one)", not lost, lost[:3])
+
+    # the cap counts words, not the marks between them
+    BIG = "".join(f"<p>Note {i} <b>bold{i}</b> <i>ital{i}</i> <s>gone{i}</s> <u>line{i}</u></p>" for i in range(2000))
+    words = sum(len(x) for x in ct.nodes(BIG) if tr.canvas_wants(x)); joined = sum(len(u.source) for u in ct.units(BIG))
+    canvas(69, "x", [BIG.encode()])
+    fake = Fake(); translator(fake).canvas(69)
+    check(f"sentence: a page under the cap by its words ({words}) is sent though its marks take it over ({joined})", words < tr.CANVAS_CHARS < joined and len(fake.calls) > 1, (words, joined, len(fake.calls)))
+
+    for label, unit, count in (("svg", "<svg>", 20000), ("code", "<code>", 10000), ("translate=no span", "<span translate=no>", 5000)):
+        page = "<p>Start words</p>" + unit * count
+        t0 = time.monotonic(); got = ct.localize(page, lambda s: s.upper()); seen = time.monotonic() - t0
+        check(f"sentence: {count} unclosed {label} tags take under 3 seconds (took {seen:.2f}s)", seen < 3.0 and got.startswith("<p>START WORDS</p>"), seen)
+
+    # one sentence whose mark the model always drops costs its own calls, not the batch's
+    class Drops(Fake):
+        def __call__(self, system, user, max_tokens):
+            self.calls.append(user)
+            rows = [(int(m.group(1)), m.group(2)) for m in (LINE.match(x) for x in user.splitlines()) if m]
+            return tr.Reply("\n".join(f"{n}| {KO} {mark('+1') + KO if 'stubborn' in t and mark('+1') in t else t}" for n, t in rows), 100, 100, "end_turn")
+
+    MANY = "".join(f"<p>Paragraph {i} has <b>bold words</b> in it.</p>" for i in range(20)) + "<p>The stubborn <b>marked words</b> stay.</p>"
+    canvas(70, "x", [MANY.encode()])
+    fake = Drops(); translator(fake).canvas(70)
+    check("sentence: a mark dropped in one line stores the other lines and asks that one again alone", len(fake.calls) == 2 and "stubborn" in fake.calls[1] and "Paragraph" not in fake.calls[1], [c[:80] for c in fake.calls])
+    check("sentence: and the other twenty sentences are kept", sum(1 for u in ct.units(MANY) if tr.key(u.source) in cache_of("canvas-70").get("strings", {})) == 20, cache_of("canvas-70").get("tries"))
+
+    # a sentence out of tries is translated node by node, and the page is then finished
+    sha = canvas(71, "x", [MANY.encode()])
+    fake = Drops()
+    for _ in range(tr.MAX_TRIES):
+        translator(fake).canvas(71)
+    ko = tr.canvas_page(71, sha, MANY) or ""
+    check("sentence: after its tries the sentence whose mark is dropped is sent node by node", all(w in fake.calls[-1] for w in ("The stubborn", "marked words", "stay.")) and "Paragraph" not in fake.calls[-1] and mark("+1") not in fake.calls[-1], fake.calls[-2:])
+    check("sentence: and the page is finished, that sentence node by node and the others whole", f"<b>{KO} marked words</b>" in ko and f"{KO} The stubborn <b>" in ko and ko.count(f"<b>{KO}") == 1 and ko.count("<b>") == 21, ko[-200:])
+    with tr._cache("canvas-71") as c:
+        for p in c["parked"].values():
+            p["retry_at"] = 0.0      # the next round would be due
+    before = len(fake.calls)
+    translator(fake).canvas(71)
+    check("sentence: and it is not asked for again", len(fake.calls) == before == tr.MAX_TRIES + 2, (before, len(fake.calls)))
 
     # ---------------------------------------------------------------- 6  translation off
     shutil.rmtree(T / "state/translations")
