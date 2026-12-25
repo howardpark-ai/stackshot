@@ -221,8 +221,8 @@ class Sessions(dict):
 
 _board.sess = Sessions(_board.sess)
 rows = [r for r in list.__iter__(_board.rows) if r["status"] != "completed"][:10]
-names = [_board.known_movers(r, _board.mod_of(r)) for r in rows]
-check("the fleet's session names are listed once for every row", Sessions.listed == 1 and all("late-joiner" in n for n in names), Sessions.listed)
+names = [(_board.known_movers(r, _board.mod_of(r)), _board.fleet_movers()) for r in rows]
+check("the fleet's session names are listed once for every row", Sessions.listed == 1 and all("late-joiner" in f for _own, f in names), Sessions.listed)
 
 # a row asks for its item's page and project: the page registry and the project record are looked at a bounded number of times in a draw, however many rows it has
 from stackshot.model import item_project as _iproj

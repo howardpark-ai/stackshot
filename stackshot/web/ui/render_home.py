@@ -559,18 +559,21 @@ class HomeMixin:
         if w.kind == "time" and w.basis and isinstance(wb, dict) and not _actors.is_agent(str(wb.get("by") or "")) and _members.is_member(str(wb.get("by") or "")): bits.append(_t("home.set_by", who=esc(shown_ref(str(wb.get("by") or "")))))      # a session that set the date is named to nobody: no clause
         return " · ".join(bits)
     def known_movers(self, r, mod):
-        """The names a next line may open with and have the row drop them: the item's mover, owner and the one who picks it up when its wait ends, as stored (a name or a session id) and as the board names them
-        (mover_name, the owner's display name), and the names of the fleet's sessions the board holds (the sala links use them)."""
+        """The row's own names a next line may open with and have the row drop them: the item's mover, owner and the one who picks it up when its wait ends, as stored (a name or a session id) and as the board names them
+        (mover_name, the owner's display name), and the item's session. The fleet's session names count too, and are `fleet_movers`, one set for every row."""
         w = mod.wait
         who = tuple(str(x) if x else "" for x in (mod.mover, r.get("owner"), r.get("owner_name"), (w.mover if w else ""), mod.then))
         own = str((self._sess_obj(r) or {}).get("name") or "")
         def build():
             names = [self.mover_name(x) for x in who if x]
-            kept = getattr(self, "_fleet_rows", None)
-            if kept is None or kept[0] is not self.sess:      # the same list for every row of the draw
-                kept = self._fleet_rows = (self.sess, [x.get("name") for x in self.sess.values() if isinstance(x, dict)])
-            return tuple(dict.fromkeys(str(x) for x in list(who) + names + [own] + kept[1] if x))
-        return _passmemo.drawn(("render_home.known_movers", self, who, own), build)      # rows that name the same movers share the list
+            return tuple(dict.fromkeys(str(x) for x in list(who) + names + [own] if x))
+        return _passmemo.drawn(("render_home.known_movers", self, who, own), build)      # rows that name the same movers share the tuple
+    def fleet_movers(self):
+        """The names of the fleet's sessions the board holds (the sala links use them), as home.is_mover_name compares them."""
+        kept = getattr(self, "_fleet_movers", None)
+        if kept is None or kept[0] is not self.sess:
+            kept = self._fleet_movers = (self.sess, frozenset(_model.clean(str(x["name"])).casefold() for x in self.sess.values() if isinstance(x, dict) and x.get("name")))
+        return kept[1]
     def act_parts(self, r, labelled=False):
         """The last activity of an open item (its metadata.last_activity record, model/last_activity.py) as an On agent row and the item page draw it: (age_html, line_html), None when the item has no record or is parked (on hold, or after
         another item: nothing is expected of it, so no idle flag). The age is the time since the activity ("46m", "1h 44m", "2d 3h"), drawn on the title line in place of the age since the row's state began; the line is the pill (active
@@ -655,7 +658,7 @@ class HomeMixin:
         own_draft = not mine or mine == _model.item_person(m).name
         dr = self.home_draft_html(r) if (which == _home.YOUR_MOVE and not stp and own_draft) else ""      # a step's draft is drawn inside its step, under the step's text (home_step); an ask's, or a row with no step form, right under the detail
         whose = mine or (_model.norm_who(mod.mover) if theirs else "")
-        _name, step = _home.first_next(self.next_of(m, whose) if whose else m.get("next"), self.known_movers(r, mod))
+        _name, step = _home.first_next(self.next_of(m, whose) if whose else m.get("next"), self.known_movers(r, mod), self.fleet_movers)
         nxt = (self.step_html(step, gid) if which == _home.YOUR_MOVE else self.md_line(step, gid)) if step else f'<span class="dim">{esc(_t("home.no_next"))}</span>'
         actions = ""
         if theirs:

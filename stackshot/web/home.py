@@ -80,17 +80,17 @@ def wait_phrase(mod: "_model.Model", prefix: str, shown: Callable[[str], str] = 
     return f"{prefix} {words}" if words else ""
 
 
-def is_mover_name(name: str, known: tuple = ()) -> bool:
+def is_mover_name(name: str, known: tuple = (), fleet: "Callable[[], frozenset[str]] | None" = None) -> bool:
     """Is the text before a next line's colon a mover (so the row drops it) and not part of the step ("Check the result: it works", "follow-up: call her", "Step 1: ...")? The owner,
-    or a name the caller knows: the item's mover, owner and post-wake mover as stored and as the board names them, and the fleet's session names. No shape rule: a hyphenated
-    word is not a session."""
+    or a name the caller knows: the item's mover, owner and post-wake mover as stored and as the board names them, and the fleet's session names (`fleet`: them, cleaned and casefolded, asked only when nothing
+    nearer answers: a set of thousands, so no row builds its own). No shape rule: a hyphenated word is not a session."""
     n = _model.clean(name)
     if not n:
         return False
-    return _members.is_member(n) or n.casefold() in {_model.clean(k).casefold() for k in known if k}
+    return _members.is_member(n) or n.casefold() in {_model.clean(k).casefold() for k in known if k} or (fleet is not None and n.casefold() in fleet())
 
 
-def first_next(text: Any, known: tuple = ()) -> tuple[str, str]:
+def first_next(text: Any, known: tuple = (), fleet: "Callable[[], frozenset[str]] | None" = None) -> tuple[str, str]:
     """(the mover named before the colon, the step) of the first `next` line: the line without its list marker and its bold marks, and with a fenced block and a parenthesised server
     note left out. The `<name>: ` opener is stripped only when it names the owner or a known mover (is_mover_name); any other prefix stays in the step and the name is "". ("", "") when the item has no
     next line."""
@@ -100,7 +100,7 @@ def first_next(text: Any, known: tuple = ()) -> tuple[str, str]:
     line, name = lines[0]
     if name and _actors.is_agent(name):      # a session's name never opens the step a member reads
         return "", _mg._line_content(line)
-    if name and is_mover_name(name, known):
+    if name and is_mover_name(name, known, fleet):
         return name, _mg._line_content(line)
     return "", _mg._MARK_RX.sub("", line.strip().replace("**", "")).strip()
 

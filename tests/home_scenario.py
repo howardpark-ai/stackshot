@@ -571,8 +571,16 @@ check("home.first_next: only a mover's prefix is stripped — Oliver, a hyphenat
 # a next line that opens with the mover's display name is stripped when the stored mover is a session id, and the post-wake mover's and the fleet's names too; a hyphenated word that names nobody stays
 _r10 = next(r for r in b.rows if r["gid"] == "a10")
 _kn = b.known_movers(_r10, model.Model(model.ALIVE, mover=SESS["back"]))
-check("home.known_movers: the stored id and the name the board gives it, the owner's display name and the fleet's session names",
-      SESS["back"] in _kn and NAME["back"] in _kn and all(NAME[k] in _kn for k in ("front", "build", "other")) and "Oliver" not in _kn[:0], _kn)
+check("home.known_movers: the stored id and the name the board gives it, the owner's display name; the fleet's names are not copied into each row's",
+      SESS["back"] in _kn and NAME["back"] in _kn and not any(NAME[k] in _kn for k in ("front", "build", "other")), _kn)
+_fm = b.fleet_movers()
+check("home.fleet_movers: the fleet's session names, gathered once for a draw and not once a row",
+      all(NAME[k].casefold() in _fm for k in ("front", "back", "build", "other")) and b.fleet_movers() is _fm, _fm)
+_asked = []
+def _fleet(): _asked.append(1); return _fm
+_near = home.first_next("Priya: ping her", ("Priya",), _fleet)
+check("home.first_next: the fleet's names are asked only for a name nothing nearer answers",
+      _near == ("Priya", "ping her") and not _asked and home.first_next("Zed: ping him", (), _fleet) == ("", "Zed: ping him") and len(_asked) == 1, (_near, _asked))
 _rr = {**_r10, "metadata": {**_r10["metadata"], "next": "team-back: write the code", "mover": SESS["back"]}}
 _rt = _html.unescape(re.sub(r"<[^>]+>", "", b.home_row(_rr, model.Model(model.ALIVE, mover=SESS["back"]), home.AGENTS)))
 _rr2 = {**_rr, "metadata": {**_rr["metadata"], "next": "follow-up: write the code"}}
