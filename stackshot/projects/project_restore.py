@@ -336,20 +336,26 @@ def fingerprint(d: dict) -> str:
     return hashlib.sha256(json.dumps(doc, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
 
 
+def _archived(e: Any) -> bool:
+    return isinstance(e, dict) and str(e.get("status") or "").strip().lower() == "archived"
+
+
 def _listed(doc: Any) -> dict:
     """{folded name: name} of the agents a record document lists on its projects (an archived project lists none, as `boards.agent_boards` reads it). A part that is not the expected shape lists none."""
     ents = doc.get(pr.SECTION) if isinstance(doc, dict) else None
     out: dict = {}
     for e in ents.values() if isinstance(ents, dict) else []:
-        if isinstance(e, dict) and str(e.get("status") or "").strip().lower() != "archived" and isinstance(e.get("agents"), dict):
+        if isinstance(e, dict) and not _archived(e) and isinstance(e.get("agents"), dict):
             out.update({str(n).casefold(): n for n in e["agents"]})
     return out
 
 
 def _waiting(doc: Any) -> dict:
-    """{folded name: name} of the pending agents of a record document. A pending row is folded into its project's agents later with no check of its own (project_verbs.fold_pending), so it is checked here."""
+    """{folded name: name} of the pending agents of a record document. A pending row is folded into its project's agents later with no check of its own (project_verbs.fold_pending), so it is checked here. An archived project's rows are listed nowhere, as `boards.agent_boards` reads them."""
     pend = doc.get("pending_agents") if isinstance(doc, dict) else None
-    return {str(n).casefold(): n for m in (pend.values() if isinstance(pend, dict) else []) if isinstance(m, dict) for n in m}
+    ents = doc.get(pr.SECTION) if isinstance(doc, dict) else None
+    ents = ents if isinstance(ents, dict) else {}
+    return {str(n).casefold(): n for i, m in (pend.items() if isinstance(pend, dict) else []) if isinstance(m, dict) and not _archived(ents.get(i)) for n in m}
 
 
 def _clash(name: str) -> str:

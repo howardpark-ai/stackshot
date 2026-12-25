@@ -1006,7 +1006,7 @@ def settle_renamed_pending(renames: dict, listed, now: float, min_age: float = 6
     """The pending agents whose name is the old name of a renamed session (`renames`: old name -> new name, compared case-folded), settled in one pass under the record's lock.
     An entry registered less than `min_age` seconds ago (its `at`) is skipped: a session may be registered here before sala lists it, and the next pass takes it. Otherwise,
     when the new name is registered somewhere (`listed`: the case-folded names the pages list, or any project's pending map holds; or another board has it, the one-board
-    check), the old entry is dropped; when it is registered nowhere, the entry is renamed to the new name in its own project, every other field kept. → [(project id, old name, entry, "dropped" | "renamed" | "kept", new name)]
+    check), the old entry is dropped; when it is registered nowhere, the entry is renamed to the new name in its own project, every other field kept. → [(project id, old name, entry, "dropped" | "renamed" | "kept", new name, why it was dropped or "")]
     for every entry that matched, kept ones included (too young). Nothing is written when none was dropped or renamed."""
     ren = {str(k).casefold(): str(v) for k, v in (renames or {}).items()}
     out: list = []
@@ -1021,10 +1021,11 @@ def settle_renamed_pending(renames: dict, listed, now: float, min_age: float = 6
                 e = dict(m[n])
                 try: age = now - datetime.datetime.fromisoformat(str(e.get("at")).replace("Z", "+00:00")).timestamp()
                 except ValueError: age = float("inf")       # no readable time: old enough
-                if age < min_age: out.append((pid, n, e, "kept", new)); continue
+                if age < min_age: out.append((pid, n, e, "kept", new, "")); continue
                 del m[n]; changed = True
-                if new.casefold() in known or _clash(new): out.append((pid, n, e, "dropped", new))
-                else: m[new] = e; known.add(new.casefold()); out.append((pid, n, e, "renamed", new))
+                why = f"{new} is registered on this board already" if new.casefold() in known else _clash(new)
+                if why: out.append((pid, n, e, "dropped", new, why))
+                else: m[new] = e; known.add(new.casefold()); out.append((pid, n, e, "renamed", new, ""))
         if changed: _write(d)
     return out
 

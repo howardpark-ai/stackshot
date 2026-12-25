@@ -923,7 +923,7 @@ def archive(project: str, *, by: str = "", how: str = "made", why: str = "", io:
 
 
 def reopen(project: str, *, by: str = "", io: Any = None, now: str | None = None, dry: bool = False, pages: dict | None = None) -> dict:
-    """The reverse of archive: status active, `retired` removed, the page's `status:` follows. Said of an active project it changes nothing. An agent the project lists that another board's project lists too refuses it (409, naming the board): an agent belongs to exactly one board."""
+    """The reverse of archive: status active, `retired` removed, the page's `status:` follows. Said of an active project it changes nothing. An agent the project lists, or holds as a pending agent, that another board's project lists too refuses it (409, naming the board): an agent belongs to exactly one board."""
     def work(ctx: Ctx) -> dict:
         ctx.refuse_sub_key(project)
         pid = ctx.pid_of(project)
@@ -932,10 +932,11 @@ def reopen(project: str, *, by: str = "", io: Any = None, now: str | None = None
         e = ctx.entry(pid)
         if e.get("status") != "archived":
             return {"pid": pid}
-        for n in ctx.agents(pid):                                      # the project's agents are listed on this board again: one that another board lists refuses here, as agent_add does
+        listed = ctx.agents(pid)
+        for n in [*listed, *(ctx.d["pending_agents"].get(pid) or {})]:  # the project's agents and pending ones are listed on this board again: one that another board lists refuses here, as agent_add does
             clash = _board_clash(n)
             if clash:
-                raise VerbError(409, clash)
+                raise VerbError(409, clash if n in listed else f"{clash}; or, where {n} is a leftover pending entry here, drop it (`agent-retire` on this project)")
         e["status"] = "active"; e.pop("retired", None)
         return {"pid": pid}
 
