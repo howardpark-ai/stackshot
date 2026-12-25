@@ -35,6 +35,7 @@ from stackshot.web import all_boards_view as _view
 from stackshot.web import home_rows as _rows
 from stackshot.web import landing_live as _live
 from stackshot.web import live as _push
+from stackshot.web import requestlog as _requestlog
 from stackshot.web import legacy_redirect as _legacy
 from stackshot.web import ui as _ui
 from stackshot.web.ui import brief_assets as _brief, explain as _xp
@@ -332,8 +333,9 @@ async def closed_review(request: Request) -> Response:
         return _stream(request, closed=True)
     at = request.query_params.get("page", "")      # one board's Last 14 days rows are paged (`?page=2` for a person of one board, `?board=a&page=2`), home_rows.CLOSED_ROWS to a page); a combination shows each board's first
     _rows.keep_board()
-    reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, int(at) if len(shown) == 1 and at.isdecimal() and len(at) < 9 else 1, fresh=_fresh(request), cards=False)
+    reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, int(at) if len(shown) == 1 and at.isdecimal() and len(at) < 9 else 1, fresh=_fresh(request), cards=False, soft=True)
     drawn = await _timing.in_thread(page, boards, member=bool(_signin._ui_email(request)), reads=reads, scope=scope, closed=True)
+    _requestlog.note(request, times=_timing.phases())      # the draw's time on the request log's line, so a slow one can be read back
     return HTMLResponse(drawn, headers={**_HEADERS, "Referrer-Policy": "same-origin"})      # same-origin: the Clear forms' 303 returns to this page and its query (`closed_back`)
 
 

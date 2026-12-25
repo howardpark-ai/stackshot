@@ -58,6 +58,15 @@ def add(name: str, ms: float, longest: bool = False) -> None:
             rec[name] = max(rec.get(name, 0.0), ms) if longest else rec.get(name, 0.0) + ms
 
 
+def phases() -> dict[str, int]:
+    """The request's phases so far in whole milliseconds, without the counts of COUNTS; {} with no request held."""
+    rec = _held.get()
+    if rec is None:
+        return {}
+    with _lock:
+        return {k: round(v) for k, v in rec.items() if k not in COUNTS}
+
+
 def count(name: str, n: int) -> None:
     """Put the number `n` on the request's slow line as `name` (one of COUNTS)."""
     rec = _held.get()

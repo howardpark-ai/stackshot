@@ -180,6 +180,8 @@ def stand_in(name):
         mode = MODE[name]
         if mode == "slow":
             await asyncio.sleep(30)
+        if mode == "late":
+            await asyncio.sleep(3)
         if mode == "error":
             return PlainTextResponse("boom", status_code=500)
         if mode == "refuse":
@@ -215,6 +217,7 @@ COOKIE = {e: _signin._ui_sign(json.dumps({"email": e, "exp": time.time() + 3600}
 app = server.mcp.http_app()
 _ab.TIMEOUT_SECONDS = 60.0      # every board's own limit is generous: a cold read or a connect on a loaded runner never outlasts it, so no board reads as not answering for want of speed
 _ab.CACHE_SECONDS = 3600.0      # a cached read stays for the whole run (checks that want a fresh read call _ab.clear()): five seconds of cache is a speed a loaded runner can pass between two requests
+_ab.SOFT_SECONDS = 60.0      # the same for the Closed page's shorter wait: only the checks of it set it low
 _one_real = _ab._one
 LAG_LIMIT = 3.0      # the slow board's own limit; its stand-in sleeps 30 s
 
@@ -1315,6 +1318,40 @@ try:
         check("... and `all` adds every board up, more than one board's", cards(req("/?part=counts", ADA).text)[1] > cards(req("/?part=counts&board=main", ADA).text)[1], cards(req("/?part=counts", ADA).text))
         r = req("/?part=counts&board=hidden", ADA)
         check("the cards of a board that is not theirs are not given", r.status_code == 404 and "hcard" not in r.text, (r.status_code, r.text[:80]))
+
+        # ============================================================ the Closed page does not wait for a slow board it holds a read of
+        def closed_timed(**kw):
+            t0 = time.monotonic()
+            got = req("/closed", ADA, headers={**NAV, **kw})
+            return got, time.monotonic() - t0
+
+        said = "Cannot reach: barn. The numbers and list below are the last ones received."
+        _ab.clear(); _rows.clear()
+        first, _took = closed_timed()
+        def closed_lines():
+            return [x for f in (T / "state" / "requests").glob("requests-*.jsonl") for x in map(json.loads, f.read_text(encoding="utf-8").splitlines()) if x.get("route") == "/closed" and x.get("status") == 200]
+        for _ in range(100):
+            if closed_lines() and "times" in closed_lines()[-1]:
+                break
+            time.sleep(0.05)
+        times = (closed_lines() or [{}])[-1].get("times") or {}
+        check("the Closed page's line in the request log says where its draw's time went, names and whole milliseconds", {"boards", "draw"} <= set(times) and all(type(v) is int for v in times.values()), times)
+
+        _ab.drop()
+        MODE["barn"], _ab.SOFT_SECONDS = "late", 0.5
+        try:
+            r, took = closed_timed()
+            check("a slow board is not waited for: the page draws its last rows and says they are the last ones received", r.status_code == 200 and took < 2.5 and said in r.text and said not in first.text and cards(r.text) == cards(first.text), (took, said in r.text, cards(r.text), cards(first.text)))
+            time.sleep(3.5)
+            r, took = closed_timed()
+            check("... and the read it stopped waiting for is the next page's", took < 2.5 and said not in r.text, (took, said in r.text))
+            r, took = closed_timed(**{"X-Stackshot-Fresh": "1"})
+            check("... a page that just sent an answer waits for the board", took >= 2.5 and said not in r.text, (took, said in r.text))
+            _ab.clear(); _rows.clear()
+            r, took = closed_timed()
+            check("... as does a page with no read of the board yet", took >= 2.5 and said not in r.text, (took, said in r.text))
+        finally:
+            MODE["barn"], _ab.SOFT_SECONDS = "ok", 60.0
 finally:
     for s in stands:
         s.stop()
