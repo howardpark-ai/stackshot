@@ -174,10 +174,11 @@ def project_label(key: object, entry: dict) -> str:
     return name.strip() if isinstance(name, str) and name.strip() else str(key)
 
 
-def agent_boards(boards: list[Board], unreadable: list[tuple[str, str]] | None = None) -> dict[str, list[tuple[str, str]]]:
+def agent_boards(boards: list[Board], unreadable: list[tuple[str, str]] | None = None, pending: bool = False) -> dict[str, list[tuple[str, str]]]:
     """{agent name: [(board name, project label), ...]} (the label is `project_label`) for each agent on the `agents` map of a project of the record of any of `boards`, in the order of `boards`.
     An agent belongs to exactly one board, so a name with more than one distinct board is the case a reader reports. A board with no store or no record file holds no agents; a record that cannot be
-    read (not JSON, not an object, a read error) is left out and added to `unreadable` as (board name, why) when that list is given. A project with no `agents` key is fine, and a project whose `status` is `archived` (any case) is skipped."""
+    read (not JSON, not an object, a read error) is left out and added to `unreadable` as (board name, why) when that list is given. A project with no `agents` key is fine, and a project whose `status` is `archived` (any case) is skipped.
+    `pending`: the record's pending agents (registered, their page line still owed) count too, except those of an archived entry: a pending row is folded into its project's agents later."""
     out: dict[str, list[tuple[str, str]]] = {}
     for b in boards:
         if b.store is None:
@@ -200,6 +201,15 @@ def agent_boards(boards: list[Board], unreadable: list[tuple[str, str]] | None =
             for name in agents if isinstance(agents, dict) else []:
                 if isinstance(name, str) and name:
                     out.setdefault(name, []).append((b.name, project_label(key, entry)))
+        waiting, ids = (doc.get("pending_agents"), doc.get("ids")) if pending else (None, None)
+        for pid, rows in waiting.items() if isinstance(waiting, dict) else []:
+            entry = sec.get(pid)
+            if not isinstance(rows, dict) or (isinstance(entry, dict) and str(entry.get("status", "")).strip().lower() == "archived"):
+                continue
+            label = project_label(pid, entry if isinstance(entry, dict) else {"page": ids.get(pid) if isinstance(ids, dict) else None})
+            for name in rows:
+                if name:
+                    out.setdefault(name, []).append((b.name, label))
     return out
 
 
@@ -536,7 +546,7 @@ def store_of_config(config: str) -> Path | None:
 
 
 def other_board_of(name: str, skip_stores: tuple[Path, ...] = ()) -> tuple[str, str] | None:
-    """(board name, project label) of the project of another board that lists the agent `name` (matched without case), or None. One board per agent: a verb that lists an agent calls this and refuses on a hit.
+    """(board name, project label) of the project of another board that lists the agent `name` (matched without case), as an agent or a pending one, or None. One board per agent: a verb that lists an agent calls this and refuses on a hit.
     The main board (this process's) is not looked at; the home instance is where this process is another board's (`home_beside`). Neither is a board whose store is one of `skip_stores` (the board an agent is being moved off: it still lists the agent until the move's last step). An archived project and an agent retired from its map are not listed (see `agent_boards`), and a name that board's roles-own.json keeps only as the old name of
     a renamed session (`renamed_to`) is none either. Never raises: a board that cannot be read lists nobody."""
     try:
@@ -550,7 +560,7 @@ def other_board_of(name: str, skip_stores: tuple[Path, ...] = ()) -> tuple[str, 
     for b in others:
         if b.store is not None and os.path.realpath(b.store) in skip:
             continue
-        for agent, where in agent_boards([b]).items():
+        for agent, where in agent_boards([b], pending=True).items():
             if agent.casefold() != want:
                 continue
             try:

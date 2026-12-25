@@ -48,7 +48,7 @@ import os as _os, sys as _sys
 if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py): the checkout must be importable
     _here = _os.path.dirname(_os.path.abspath(__file__))
     _sys.path[:] = [_os.path.dirname(_os.path.dirname(_here))] + [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
-import datetime, errno, fcntl, json, os, re, secrets, shutil, sys, tempfile, threading
+import copy, datetime, errno, fcntl, json, os, re, secrets, shutil, sys, tempfile, threading
 from pathlib import Path
 
 from stackshot.core import config as _cfg
@@ -1005,12 +1005,13 @@ def drop_pending_named(names, before_write=None) -> list:
 def settle_renamed_pending(renames: dict, listed, now: float, min_age: float = 600.0) -> list:
     """The pending agents whose name is the old name of a renamed session (`renames`: old name -> new name, compared case-folded), settled in one pass under the record's lock.
     An entry registered less than `min_age` seconds ago (its `at`) is skipped: a session may be registered here before sala lists it, and the next pass takes it. Otherwise,
-    when the new name is registered somewhere (`listed`: the case-folded names the pages list, or any project's pending map holds), the old entry is dropped; when it is
-    registered nowhere, the entry is renamed to the new name in its own project, every other field kept. → [(project id, old name, entry, "dropped" | "renamed" | "kept", new name)]
+    when the new name is registered somewhere (`listed`: the case-folded names the pages list, or any project's pending map holds; or another board has it, the one-board
+    check), the old entry is dropped; when it is registered nowhere, the entry is renamed to the new name in its own project, every other field kept. → [(project id, old name, entry, "dropped" | "renamed" | "kept", new name)]
     for every entry that matched, kept ones included (too young). Nothing is written when none was dropped or renamed."""
     ren = {str(k).casefold(): str(v) for k, v in (renames or {}).items()}
     out: list = []
     if not ren: return out
+    from stackshot.projects.project_restore import _clash
     with _Locked():
         d = _read(); known = {str(x).casefold() for x in listed} | {str(n).casefold() for m in d["pending_agents"].values() for n in m}; changed = False
         for pid, m in sorted(d["pending_agents"].items()):
@@ -1022,10 +1023,15 @@ def settle_renamed_pending(renames: dict, listed, now: float, min_age: float = 6
                 except ValueError: age = float("inf")       # no readable time: old enough
                 if age < min_age: out.append((pid, n, e, "kept", new)); continue
                 del m[n]; changed = True
-                if new.casefold() in known: out.append((pid, n, e, "dropped", new))
+                if new.casefold() in known or _clash(new): out.append((pid, n, e, "dropped", new))
                 else: m[new] = e; known.add(new.casefold()); out.append((pid, n, e, "renamed", new))
         if changed: _write(d)
     return out
+
+
+def _agents_doc(d: dict) -> dict:
+    """The parts of the record `d` (as _read gives it) that say who is an agent, copied: what project_restore._check_back compares."""
+    return copy.deepcopy({"projects": d["extra"].get("projects", {}), "pending_agents": d["pending_agents"]})
 
 
 def restore_pending(entries) -> int:
@@ -1034,11 +1040,15 @@ def restore_pending(entries) -> int:
     n = 0
     with _Locked():
         d = _read()
+        was = _agents_doc(d)
         for pid, name, entry in entries:
             m = d["pending_agents"].setdefault(pid, {})
             if any(str(x).casefold() == str(name).casefold() for x in m): continue
             m[name] = dict(entry); n += 1
-        if n: _write(d)
+        if n:
+            from stackshot.projects.project_restore import _check_back
+            _check_back(was, _agents_doc(d))      # the one-board check: nothing is written when another board lists a name put back
+            _write(d)
     return n
 
 
