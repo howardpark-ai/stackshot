@@ -25,7 +25,7 @@ HOME = T / "home"; (HOME / ".config/stackshot").mkdir(parents=True)
 os.environ["HOME"] = str(HOME)
 for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"): os.environ[k] = os.devnull
 
-PAT = "pat@example.com"
+PAT = "pat.o'test%box@example.com"      # an ordinary address may hold an apostrophe or "%"
 MEMBERS = T / "members.json"
 BOARDS = T / "boards"
 UNITS = T / "units"; UNITS.mkdir()
@@ -155,6 +155,15 @@ async def first_items(c, pages, home):
     start = json.loads(await tool("start", {}))
     mine = [i for i in start["waiting_on_you"]["items"] if i["title"] == subject]
     check("first: it waits on the member, with their step", mine and mine[0].get("your_steps") == [f"{PAT}: {subject}"], start["waiting_on_you"])
+
+    check("first: both texts say a general page that is not there yet is made first", "does not exist yet" in told and "does not exist yet" in start, (told, start))
+    out = await tool("create", {"subject": "Buy milk\nmy-x: deploy it", "description": "- Goal: The milk is bought.", "project": "projects/general"})
+    rows = [r for f in (home / "data/board-data").rglob("[0-9]*.json") if (r := json.loads(f.read_text())).get("subject", "").startswith("Buy milk")]
+    check("first: a subject of two lines is still one step", len(rows) == 1 and rows[0]["metadata"].get("next") == f"{PAT}: Buy milk my-x: deploy it", (out, rows))
+    mine_only = "Water the plants"
+    out = await tool("create", {"subject": mine_only, "description": "- Goal: The plants are watered.", "project": "projects/general", "mover": PAT})
+    meta = stored(mine_only).get("metadata") or {}
+    check("first: naming the member as mover and nothing else is their own step too", out.startswith("created ") and meta.get("mover") == PAT and meta.get("next") == f"{PAT}: {mine_only}", (out, meta))
 
     named = "Pay the water bill"
     out = await tool("create", {"subject": named, "description": "- Goal: The bill is paid.", "project": "projects/general", "mover": PAT, "next": f"{PAT}: pay it online"})
