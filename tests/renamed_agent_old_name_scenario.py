@@ -17,6 +17,7 @@ a project's pending map holds it (an old pending entry whose new name is registe
   2b a pending entry whose new name is registered nowhere is renamed to it, every field kept, and then draws; an entry registered under ten minutes ago is skipped and the next sweep
      takes it; every drop and rename is logged with the entry's fields and the new name
   7  a hand rename (the page lists the old name only): the new name gets the old entry's role, project and live flag; no rename changes nothing; a chain is followed, bounded
+  8  one board: the tool's undo and the sweep's rename put no name another board lists on a project here
   6  the repair tool: dry run writes nothing, --apply writes the undo file first and drops exactly the names given, a second --apply is a no-op, --undo puts them back; the undo
      file lists exactly what the record dropped, an entry added after the tool's first read included
 
@@ -32,6 +33,7 @@ for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/
                  ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
+toml += f'\n[board_create]\nboards_dir = "{tmp}/boards"\n'          # no second board until the one-board checks make one
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
@@ -262,5 +264,32 @@ check("6: the undo file is made from what the record dropped: an entry that appe
 rc, out, err = run("--undo", str(undo2))
 check("6: …and --undo puts the late entry back too", rc == 0 and "home-dst-late" in pending("projects/dst") and "home-ren-gone1" in pending("projects/ren"), (rc, out))
 check("6: an undo file that does not read is exit 1", run("--undo", str(T / "no-such-file"))[0] == 1)
+
+# ---- 8. neither the tool's undo nor the sweep's rename puts a name another board lists on a project here
+other = T / "boards/dev"
+for d in ("store", "state"): (other / d).mkdir(parents=True)
+(other / "stackshot.toml").write_text(toml.split("\n[board_create]")[0].replace(f'store = "{tmp}/store"', f'store = "{other}/store"').replace(f'state = "{tmp}/state"', f'state = "{other}/state"'), encoding="utf-8")
+def there(*names): (other / "store/project-record.json").write_text(json.dumps({"projects": {"x": {"page": "projects/dev", "name": "dev", "status": "active", "agents": {n: {"mandate_line": "builds"} for n in names}}}}), encoding="utf-8")
+there()
+add("projects/ren", "home-back-eng"); add("projects/src", "home-back-two")
+rc, out, err = run("--name", "home-back-eng", "--name", "home-back-two", "--apply", "--run-dir", str(T / "runs8"))
+undo8 = sorted((T / "runs8").glob("*/undo.json"))[-1]; dropped = (T / "store/project-record.json").read_bytes()
+there("HOME-BACK-ENG")
+rc, out, err = run("--undo", str(undo8))
+check("8: --undo of a name another board lists since is refused: exit 1, the board and the way out said, nothing put back", rc == 1 and "home-back-eng is already listed on projects/dev of the board dev" in err and "agent-retire" in err
+      and (T / "store/project-record.json").read_bytes() == dropped, (rc, out, err, pending()))
+there("home-someone-else")
+rc, out, err = run("--undo", str(undo8))
+check("8: …and it puts both back once that board no longer lists it", rc == 0 and {"home-back-eng", "home-back-two"} <= pending(), (rc, out, err))
+there("home-back-eng")
+rc, out, err = run("--undo", str(undo8))
+check("8: an undo whose entries are all held already adds nothing, so it is never refused", rc == 0 and out.startswith("put back 0 of 2"), (rc, out, err))
+add("projects/ren", "home-was-eng"); there("HOME-NOW-ENG")
+done = prj.settle_renamed_pending({"home-was-eng": "home-now-eng"}, set(), time.time() + 3600)
+check("8: a rename to a name another board lists writes no row of that name: the name is registered there, so the old entry is dropped", [(x[1], x[3]) for x in done] == [("home-was-eng", "dropped")]
+      and not {"home-was-eng", "home-now-eng"} & pending(), (done, pending()))
+add("projects/ren", "home-was-two"); there()
+done = prj.settle_renamed_pending({"home-was-two": "home-now-two"}, set(), time.time() + 3600)
+check("8: …and a rename to a name no board lists still renames the row", [x[3] for x in done] == ["renamed"] and "home-now-two" in pending("projects/ren"), (done, pending()))
 
 print(("ok" if not fails else "FAILED") + f": renamed agent old name scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
