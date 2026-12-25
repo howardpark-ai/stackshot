@@ -17,7 +17,7 @@ from typing import Any, Iterator, Mapping
 from stackshot.core.keep_span import unkeep
 from stackshot.model import step_commands as _sc, steps as _steps
 from stackshot.service import translate as _translate
-from stackshot.web import i18n as _i18n
+from stackshot.web import home as _home, i18n as _i18n
 from stackshot.web.ui.render_text import esc
 
 COOKIE = "ss_orig"          # the ids of the items this browser reads in the original, joined by "|"
@@ -57,6 +57,11 @@ def _index(item: dict[str, Any]) -> Mapping[str, str]:
 
 
 @functools.lru_cache(maxsize=512)      # a list draws many items, and cutting their text into pieces is most of what a Korean draw adds
+def _drawn(line: str) -> str:
+    """`line` as a page draws it: its boxed spans out, the words left in their place in the line's own language."""
+    return _sc.split_spans(line, _home.box_words_for(line))[0]
+
+
 def _forms(translated: tuple[tuple[str, str], ...], stepped: frozenset[str]) -> Mapping[str, str]:
     whole: dict[str, str] = {}
     pieces: dict[str, str] = {}
@@ -78,8 +83,8 @@ def _forms(translated: tuple[tuple[str, str], ...], stepped: frozenset[str]) -> 
             add(_steps.key(x), _steps.key(y))
             if source in stepped:
                 add(_steps.strip_owner(bx), _steps.strip_owner(by))
-                add(_sc.split_spans(_steps.strip_owner(bx))[0], _sc.split_spans(_steps.strip_owner(by))[0])
-            add(_sc.split_spans(bx)[0], _sc.split_spans(by)[0])
+                add(_drawn(_steps.strip_owner(bx)), _drawn(_steps.strip_owner(by)))
+            add(_drawn(bx), _drawn(by))
     return {**pieces, **whole}
 
 

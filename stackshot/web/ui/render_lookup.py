@@ -5,11 +5,11 @@ import re
 from stackshot.anchors.anchors import KINDS as _KIND, hub_of as _hub_of
 from stackshot.model import actor_names as _actors
 from stackshot.web.ui import item_words as _words
-from stackshot.web.ui.render_text import _LINK_OR_CODE, _cmd_blocks, ago, anchor_key, badge, box_words as _box_words, esc, esc_dq, linkify, md_block, md_inline, when_words
+from stackshot.web.ui.render_text import _LINK_OR_CODE, _cmd_blocks, ago, anchor_key, badge, esc, esc_dq, linkify, md_block, md_inline, when_words
 from stackshot.core import config as _cfg, datewords as _datewords, members as _members, front_pick as _fp
 from stackshot.fleet import fleet as _fleet, sessions_registry as _sr
 from stackshot.github import ghsync as _gh
-from stackshot.web import i18n as _i18n
+from stackshot.web import home as _home, i18n as _i18n
 from stackshot.model import item_project as _iproj, model as _model, said as _said, step_commands as _sc, work as _work
 from stackshot.projects import projects as _prj
 from stackshot.router import routing as _routing
@@ -126,7 +126,8 @@ class LookupMixin:
         boxes = [(m, k) for m, k in boxes if k in ("command", "value")]
         if not boxes: return fmt(x, own)
         marks = {m.start(): (k, n) for n, (m, k) in enumerate(boxes, 1)}
-        line = _LINK_OR_CODE.sub(lambda m: _box_words(*marks[m.start()], len(boxes)) if m.start() in marks else m.group(0), x)
+        words = _home.box_words_for(x)
+        line = _LINK_OR_CODE.sub(lambda m: words(*marks[m.start()], len(boxes)) if m.start() in marks else m.group(0), x)
         what = "home.value" if all(k == "value" for _m, k in boxes) else "home.command"
         return fmt(line, own) + _cmd_blocks([m.group(3).strip() for m, _k in boxes], context=x, label=_t("home.copy_the", label=_t(what)))
     def due_badge(self, r):
