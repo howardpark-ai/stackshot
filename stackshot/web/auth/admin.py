@@ -1,7 +1,7 @@
 """admin.py (web/auth): the admin's routes: the data behind the side panel's Machines, Runners, Anchor hub and Audit sections, which only the board's admin may read or start.
 
 The admin is the person who runs the board (core/members.py `admins`: a member written `admin = true`, else the first member); not the owner of an item. The panel leaves those four sections
-out of every other person's page, and the routes that feed them answer 403 to anyone else, so hiding them is not the only wall. `guard` is `_ui_guard` first (signed out is the sign-in or the plain 401, as
+out of every other person's page, and the routes that feed them answer 403 to anyone else (a browser opening one of the two admin pages gets that refusal as a page with a way back), so hiding them is not the only wall. `guard` is `_ui_guard` first (signed out is the sign-in or the plain 401, as
 on every page) and then this check; it returns None when the request may go on. A request with no sign-in on a board whose sign-in is left to the edge is the one member of a one-member board (the
 admin) or, on a board of several, nobody the board can name (refused). Someone signed in who is no member of this board is never the admin."""
 from __future__ import annotations
@@ -34,6 +34,9 @@ def guard(request: Request):
         return g
     if is_admin(request):
         return None
+    from stackshot.web.routes import my_boards as _mb      # at the call: the route modules read the sign-in and this
+    if _mb.opens_a_page(request):      # a person opening the page: the refusal in the board's own look, with a way back
+        return _mb.refusal_page(("adminonly.title", "adminonly.text"), 403)
     return PlainTextResponse(REFUSED, status_code=403, headers={"Cache-Control": "no-store"})
 
 

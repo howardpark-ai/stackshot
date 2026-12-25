@@ -318,7 +318,8 @@ with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=F
     check("a member's browser at an invented name gets the same page", shape(req("GET", "/nosuch", ADA, headers=PAGE)) == shape(r) and shape(req("GET", "/nosuch/items/a1", ADA, headers=PAGE)) == shape(r))
     check("a script's fetch or a POST at an invented name keeps the plain 404", all((x.status_code, x.content) == CANON for x in (req("GET", "/nosuch", BEA, headers={**PAGE, "Sec-Fetch-Mode": "cors"}), req("GET", "/nosuch", BEA), req("POST", "/nosuch", BEA, headers=PAGE))))
     check("a path with a trick in it keeps the plain 404 for a browser too", (lambda x: (x.status_code, x.content) == CANON)(req("GET", "/nosuch%2fx", BEA, headers=PAGE)))
-    check("a member's browser at a missing path under the board's own name keeps the board's plain 404", (lambda x: (x.status_code, x.content) == CANON)(req("GET", under("/nothing-here"), ADA, headers=PAGE)))
+    check("a member's browser at a missing path under the board's own name gets a page with a way back, the same for every such path, naming no board", (lambda x, y: x.status_code == 404 and x.headers["content-type"].startswith("text/html")
+          and x.content == y.content and 'href="/"' in x.text and "nothing-here" not in x.text and "/bd" not in x.text)(req("GET", under("/nothing-here"), ADA, headers=PAGE), req("GET", under("/items/zzz"), ADA, headers=PAGE)))
     check("a script's request, not signed in, gets the plain 401 for any name alike", (lambda a, b_: a.status_code == b_.status_code == 401 and a.content == b_.content and a.headers == b_.headers)(
         req("GET", "/bd/items/a1", headers={"Sec-Fetch-Mode": "cors"}), req("GET", "/nosuch/items/a1", headers={"Sec-Fetch-Mode": "cors"})))
 

@@ -1202,7 +1202,7 @@ check("a section the sent notice follows: the home notice is inserted after the 
 # the answer boxes: one row as sala's composer is (paperclip at the left, the text in the middle, the Send arrow at the right, at the bottom edge), the text growing to a cap; the keys of the boxes
 AJ = r2._ABOX_JS; AC = r2._ABOX_CSS
 check("answer box: the item page's box and a home row's are one composer (one row: the textarea then the button row, no handle), and the pages carry the style and the script",
-      re.search(r'<div class="abox"><textarea id="[^"]+" name="text" rows="1".*?</textarea><div class="abtns(?:-send)?"><button type="submit" class="b main sendbtn" name="act" value="[a-z]+" aria-label="Send"[^>]*><svg [^>]*><path d="M12 20V4M6 10l6-6 6 6"/></svg></button></div></div>', ip13, re.S) is not None
+      re.search(r'<div class="abox"><textarea id="[^"]+" name="text" rows="1".*?</textarea><div class="abtns(?:-send)?">(?:<span class="xp" data-xp="answer-where-[^"]*" data-xp-click>.*?</span></span>)?<button type="submit" class="b main sendbtn" name="act" value="[a-z]+" aria-label="Send"[^>]*><svg [^>]*><path d="M12 20V4M6 10l6-6 6 6"/></svg></button></div></div>', ip13, re.S) is not None
       and 'class="rsz"' not in ip13 and 'agrow' not in ip13 and '<div class="abox"><textarea' in home and 'agrow' not in home
       and AJ in ip13 and AJ in home and ".rsz" not in css and "row-resize" not in css, ip13[ip13.find('class="abox"'):][:400])
 check("answer box: one row at the bottom edge: the box is a flex row aligned to the bottom, the textarea takes the middle (flex 1, 22 px lines with 4 px above and below, one line at rest), the module's host is flattened into the row, the paperclip first and Send last",

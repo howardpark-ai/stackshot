@@ -157,6 +157,14 @@ def _ui_email(request: Request) -> str:
     return str(_ui_session(request).get("email") or "")
 
 
+def _ui_person(request: Request) -> str:
+    """The signed-in person: a member of this board, or listed on another one; '' for anyone else. For what belongs to the person (their language, their panel settings, their name), never for what this board holds (`_ui_email`)."""
+    if who := _ui_email(request):
+        return who
+    who = _ui_signed_address(request)
+    return who if who and _door_members.listed(who) else ""
+
+
 def _ui_set_session(resp, email: str, sub: str = "", secs: int | None = None, fixed: bool = False, issued: float | None = None) -> None:
     """Put the board's session cookie on a response: signed, for [auth] ui_session_days from now (`secs` instead when given). `sub`: the Google account's id, kept for an invited address.
     `fixed`: the session is marked `fix`, and `_ui_renewed` never extends it (web/app_root_session.py, a session that lasts no longer than the sala app's own sign-in).
@@ -209,13 +217,19 @@ def _ui_renewed(request: Request, resp):
 
 def _ui_guard(request: Request):
     """None when the request may see the board, else the way to the sign-in: a redirect for a page the browser is opening, a plain 401 for a script's request (a page's script
-    that follows a redirect would run the sign-in again and again from a tab nobody is looking at). A person who is signed in and listed on a board, but no member of this one, gets
-    404: signing in again would only bring them back here."""
-    if _ui_open() or _auth_mode() == "off" or _ui_email(request):
+    that follows a redirect would run the sign-in again and again from a tab nobody is looking at). A person who is signed in and listed on a board, but no member of this one, is
+    never sent to sign in again (it would only bring them back here): a root view that is theirs goes to where their boards are, anything else of this board is refused (my_boards_links.not_this_board).
+    A root view of another board of the person's, a member of this one or not, goes to that board's own server (my_boards_links.elsewhere_view)."""
+    if _ui_open() or _auth_mode() == "off":
+        return None
+    from stackshot.web.routes import my_boards_links as _links      # at the call: the route module reads the sign-in, which is this one
+    if (there := _links.elsewhere_view(request)) is not None:
+        return there
+    if _ui_email(request):
         return None
     who = _ui_signed_address(request)
     if who and _door_members.listed(who):
-        return PlainTextResponse("not found", status_code=404, headers={"Cache-Control": "no-store"})
+        return _links.not_this_board(request, who)
     if not _ui_is_navigation(request):
         return PlainTextResponse("signed out: open the board in the browser to sign in again", status_code=401, headers={"Cache-Control": "no-store"})
     from urllib.parse import quote

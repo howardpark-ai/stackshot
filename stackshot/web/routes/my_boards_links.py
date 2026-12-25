@@ -10,8 +10,9 @@ import re
 from urllib.parse import quote, urlencode
 
 from starlette.requests import Request
-from starlette.responses import PlainTextResponse, RedirectResponse, Response
+from starlette.responses import RedirectResponse, Response
 
+from stackshot.core import access_log as _access
 from stackshot.core import behind_door_settings as _door
 from stackshot.core import behind_door_members as _door_members
 from stackshot.github import ghsync as _gh
@@ -131,13 +132,74 @@ def render_read(request: Request) -> bool:
 
 def needs_board(request: Request) -> Response | None:
     """The answer of a page that draws one board's view, for a request that did not name the board by its address, on a server that offers the shell; None where the page is drawn: no shell, or the request names this board (by its
-    address, which the page moves to the shell itself, or by `?board=`). A request that names no board is a 302 to `/`, every board, never to one of them; a name that is not this board's is the one 404 `root` gives."""
+    address, which the page moves to the shell itself, or by `?board=`). A request that names no board is a 302 to `/`, every board, never to one of them; a name that is not this board's is the one refusal `root` gives."""
     if not enabled() or request.scope.get("board_own_address"):
         return None
     named = named_boards(request)
     if not named:
         return RedirectResponse(ROOT, status_code=302, headers=_HEADERS)
-    return None if named == {own_name()} else PlainTextResponse("not found", status_code=404)
+    if named == {own_name()}:
+        return None
+    from stackshot.web.routes import my_boards as _mb      # at the call: the page module imports this one
+    return _mb.refused(request)
+
+
+_ELSEWHERE = ("/projects", "/open", "/search")      # the root views of one board (a project's page is one too): another board's is drawn by that board's own server
+
+
+def _one_board_view(path: str) -> bool:
+    from stackshot.web import legacy_redirect as _legacy
+    return path in _ELSEWHERE or _legacy.is_project_page(path)
+
+
+def log_board_page(who: str, outcome: str, reason: str) -> None:
+    """One access-log line an hour per person and reason: a page was opened or refused for `who`, a signed-in person who is no member of this server's board. The line names the member's key, never an address."""
+    key = _door_members.member_key_of(who)
+    key = "" if "@" in key else key
+    if _access.hourly(f"board_page:{who}:{reason}"):
+        _access.event("board_page", outcome, actor=key, account=key, board=_door.settings().board, reason=reason)
+
+
+def elsewhere_view(request: Request) -> Response | None:
+    """`GET /projects?board=<name>` (also `/open`, `/search` and a project's page) for a board of the person's that another server holds: the links that board's pages draw land here, on the server at the root, which holds
+    none of its rows. A 302 to the same view at that board's own address with `?at=board`, the mark `view_redirect` there reads as "draw it here", so it never comes back. None for every other request, a board that is not
+    the person's among them: that one gets this server's own answer."""
+    if not enabled() or request.method not in ("GET", "HEAD") or request.scope.get("board_own_address") or render_read(request):
+        return None
+    path, named = request.url.path, named_boards(request)
+    if len(named) != 1 or named == {own_name()} or not _one_board_view(path):
+        return None
+    name = next(iter(named))
+    who = _signin._ui_signed_address(request)
+    if not who or name not in {n for n, _t in (_door_members.boards_of(who) or ())}:
+        return None
+    if not _signin._ui_email(request):
+        log_board_page(who, "ok", "sent_to_board")
+    query = urlencode([("at", "board"), *((k, v) for k, v in request.query_params.multi_items() if k not in ("board", "at"))])
+    return RedirectResponse(f"/{quote(name, safe='')}{quote(path)}?{query}", status_code=302, headers=_HEADERS)
+
+
+def not_this_board(request: Request, who: str) -> Response:
+    """The answer of a page of this server's board for `who`, listed on other boards only. A root view that names no board goes to `/`, their own boards, as `needs_board` sends a member of this one; everything else is
+    refused (`my_boards.refused`), one answer whatever was asked."""
+    path = request.url.path
+    if (enabled() and request.method in ("GET", "HEAD") and not request.scope.get("board_own_address") and not named_boards(request)
+            and (path == "/index.html" or _one_board_view(path))):
+        return RedirectResponse(ROOT, status_code=302, headers=_HEADERS)
+    log_board_page(who, "refused", "not_a_member")
+    from stackshot.web.routes import my_boards as _mb      # at the call: the page module imports this one
+    return _mb.refused(request, headers={"Cache-Control": "no-store"})
+
+
+def rootward(code: str) -> str:
+    """`code` (a page's head, frame or scripts, never its content) with this server's board's address taken out of the addresses in it, for a page drawn for a person who is no member of this board: `'/<name>/...'` is
+    `'/...'`, the root, where the same routes answer for them, so the page names no board they are not on. As it is on a server with no `[web] path_prefix`."""
+    prefix = _ui.PREFIX
+    if not prefix:
+        return code
+    for q in ("'", '"'):
+        code = code.replace(f"{q}{prefix}/", f"{q}/").replace(f"{q}{prefix}{q}", q + q)
+    return code.replace(prefix.replace("/", "\\/") + "\\/", "\\/")
 
 
 def own_closed() -> str:
@@ -245,16 +307,17 @@ def own_home() -> str:
 
 
 def full_redirect(request: Request, key: str, tail: str = "") -> Response:
-    """To `/<board>/items/<key><tail>`, the query kept but `board`; another board's name is the one 404. A path, never absolute. With no `tail` it is also where `/items/<key>/brief`, the full view's older address, goes."""
+    """To `/<board>/items/<key><tail>`, the query kept but `board`; another board's name is the one refusal. A path, never absolute. With no `tail` it is also where `/items/<key>/brief`, the full view's older address, goes."""
     if named_boards(request) - {own_name()}:
-        return PlainTextResponse("not found", status_code=404)
+        from stackshot.web.routes import my_boards as _mb      # at the call: the page module imports this one
+        return _mb.refused(request)
     q = urlencode([(k, v) for k, v in request.query_params.multi_items() if k != "board"])
     return RedirectResponse(item_at(key) + tail + (f"?{q}" if q else ""), status_code=302, headers=_HEADERS)
 
 
 def item_redirect(request: Request, key: str) -> Response | None:
     """An item's one address on a server that offers the shell is `/<board>/items/<key>`. None there (the page is drawn) and on a server with no shell. `/items/<key>` with no board folder is a 302 to this server's
-    board's address, its query kept but `board`; a `board=` naming another board is the one 404. The `Location` is a path, never absolute: an app that rewrites item links for its own host must stay on that host."""
+    board's address, its query kept but `board`; a `board=` naming another board is the one refusal. The `Location` is a path, never absolute: an app that rewrites item links for its own host must stay on that host."""
     if not enabled() or request.scope.get("board_own_address"):
         return None
     return full_redirect(request, key)

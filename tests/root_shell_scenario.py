@@ -248,7 +248,7 @@ title = "Extra room"
         r = req("GET", "/", GUS)
         check("the list page of a person on no board has no header menu, so it keeps the Sign out link, once, under the list", r.text.count(out_link) == 1 and r.text.find(out_link) > r.text.find("<main") and menu_form not in r.text, r.text[-300:])
         nm = _mb.page((("main", "x"),), member=False)
-        check("the page without a header or menu (a person who is no member of this board) has the Sign out link and no menu", nm.count(out_link) == 1 and 'class="bsw"' not in nm and "<header" not in body_of(nm), body_of(nm)[:300])
+        check("the page of a person who is no member of this board has the header of every page, the Sign out link and no menu", nm.count(out_link) == 1 and 'class="bsw"' not in nm and '<header class="top">' in body_of(nm), body_of(nm)[:300])
         mem = _mb.page((("main", "x"),), member=True)
         check("the member's page with no chips (no list of reads) has no Log out dialog, no menu row and no bare link", mem.count(menu_form) == 0 and 'id="logout-dialog"' not in mem and 'class="bso"' not in mem and out_link not in mem)
         PAGE = {"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document", "Sec-Fetch-Site": "same-origin"}
@@ -263,7 +263,7 @@ title = "Extra room"
         r = req("GET", "/ui/logout", ADA, headers={**PAGE, "Sec-Fetch-Site": "cross-site"})
         check("/ui/logout from another site is still refused, and keeps the session", r.status_code == 403 and not r.headers.get_list("set-cookie"), r.status_code)
 
-        # ================================================================ the board's own header and panel are for this board's members
+        # ================================================================ every page has the one frame; what it holds of this board is for this board's members
         MARKERS = ('<header class="top">', 'class="site', 'class="hcards"', 'class="hcard', 'id="counts"', '<aside id="panel"', '<!--ps:', 'id="panel-colors"')
         mem = req("GET", "/", ADA).text
         site = re.search(r'<(?:p|h1) class="site"><a href="[^"]*">(?:<img[^>]*>)?(.*?)</a></(?:p|h1)>', reqo("GET", "/index.html", ADA).text)      # the board's own page names the instance; the landing page names its scope (`all`, which the chips say too)
@@ -273,12 +273,14 @@ title = "Extra room"
         check("the member's header carries the count cards, and no sum that leaves a board out reads 0", len(counts) >= 4 and "0" not in counts, counts)
         for who, why in ((FAY, "a member of two other boards"), (GUS, "a member of a brain only")):
             r = req("GET", "/", who)
-            own = [m for m in MARKERS if m not in ('class="hcards"', 'class="hcard', 'id="counts"')]      # the count cards and the chips are the person's own boards', not this board's header
-            check(f"{why}: 200, and no marker of this board's header or panel", r.status_code == 200 and not [m for m in own if m in r.text], [m for m in own if m in r.text])
+            frame = [m for m in ('<header class="top">', 'class="site', '<aside id="panel"', '<!--ps:', 'id="panel-colors"') if m not in r.text]
+            filled = [k for k, v in re.findall(r"(?s)<!--ps:(\w+)-->(.*?)<!--/ps:\1-->", r.text) if v]
+            check(f"{why}: 200, the header and the side panel of every page, with no section of this board's", r.status_code == 200 and not frame and not filled and "stackshotColors.api=''" in r.text, (frame, filled))
             check(f"{why}: no board title or search box in the page, and no switcher", site_title.lower() not in visible(r.text) and 'name="q"' not in r.text and 'class="bsw"' not in r.text, (site_title, 'name="q"' in r.text))
             check(f"{why}: the shared look is kept (head, theme, styles)", "color-scheme" in r.text and "--bg" in r.text and "header.top{" in r.text and '<main id="top">' in r.text)
+        check("a person on no board is shown no count card", 'id="counts"' not in req("GET", "/", GUS).text)
         fay = req("GET", "/", FAY).text
-        check("a member of other boards sees their own boards in the list, with no header", rows(fay) == [("/?board=barn", "barn"), ("/?board=extra", "extra")] and "<header" not in fay, rows(fay))
+        check("a member of other boards sees their own boards in the list", rows(fay) == [("/?board=barn", "barn"), ("/?board=extra", "extra")], rows(fay))
         check("a member of this board only (dee) sees the header and the panel", all(m in req("GET", "/", DEE).text for m in MARKERS))
 
         # ================================================================ an address the file does not list on any board is signed out
@@ -469,7 +471,8 @@ title = "Extra room"
         r = req("GET", "/", BEA)
         check("the list of a member of B says nothing of A: its one row is B's, and no word or header of it is A's", rows(r.text) == [("/?board=extra", "extra")] and not re.search(rf"\b{A_ADDRESS}\b", visible(r.text)) and not any(A_ADDRESS in str(v).lower() for v in r.headers.values()), dict(r.headers))
         write_members(BASE_MEMBERS)
-        check("a signed-in person on no board gets the same words whoever they are: not told which boards exist", visible(bodies[HAL]) == visible(bodies[GUS]) and "<li>" not in bodies[HAL] and "extra" not in visible(bodies[HAL]), visible(bodies[HAL])[:200])
+        words = {who: visible(re.sub(r'(?s)<p class="site[^"]*">.*?</p>', " ", bodies[who])) for who in (HAL, GUS)}      # the title names the person, and nothing else differs
+        check("a signed-in person on no board gets the same words whoever they are: not told which boards exist", words[HAL] == words[GUS] and "<li>" not in bodies[HAL] and "extra" not in visible(bodies[HAL]), (sorted(set(words[HAL].split()) ^ set(words[GUS].split())), "<li>" in bodies[HAL], "extra" in visible(bodies[HAL])))
 
         # ================================================================ `/<name>/` is a 302 to `/?board=<name>`, `/` the list (the mark BoardAddress puts on the request)
         from stackshot.web import app as _webapp

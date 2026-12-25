@@ -36,11 +36,11 @@ _contact_label, _runner_status, _phase_sweep_status = None, None, None      # th
 _PREFS_BODY_MAX = 4096
 
 
-async def _prefs_body(request: Request, what: str):
-    """The gates every save under /prefs/ shares, for a body of JSON: (the signed-in person's address, the decoded JSON, None), or (None, None, the refusal to answer with). Signed in to
-    the board (403 otherwise: with no address there is no person to keep it for, so a viewer let in without sign-in cannot save), from the board's own origin (403), a JSON content type
+async def _prefs_body(request: Request, what: str, member_only: bool = False):
+    """The gates every save under /prefs/ shares, for a body of JSON: (the signed-in person's address, the decoded JSON, None), or (None, None, the refusal to answer with). Signed in, as a member
+    of this board or a person listed on another one (`_ui_person`: the setting is the person's own; `member_only` keeps it to members, for a setting that only serves this board's items) (403 otherwise: with no address there is no person to keep it for, so a viewer let in without sign-in cannot save), from the board's own origin (403), a JSON content type
     (415), a body of at most 4 KB (413, judged from Content-Length before the body is read, or as a body with none arrives), valid JSON (400). `what` names the setting in the refusals."""
-    email = _signin._ui_email(request)
+    email = (_signin._ui_email if member_only else _signin._ui_person)(request)
     if not email:
         return None, None, PlainTextResponse(f"sign in to the board to keep the panel {what}", status_code=403)
     if not await _from_own_page(request):
@@ -62,6 +62,9 @@ async def _prefs_body(request: Request, what: str):
         d = json.loads(body.decode("utf-8"))
     except ValueError:
         return None, None, PlainTextResponse("the body is not JSON", status_code=400)
+    if not _signin._ui_email(request):
+        from stackshot.web.routes import my_boards as _mb
+        _mb.log_board_page(email, "ok", "own_settings")
     return email, d, None
 
 
@@ -108,7 +111,7 @@ async def frame_origins_save(request: Request):
     most 8 exactly-https origins (config.frame_origin); an empty list removes the person's setting. Anything else is 400 with the reason. Kept per person on the server (uiprefs.py) and read on every request:
     the answer frame lets only the viewer's own list frame it. The gates are the order save's (_prefs_body): signed in to the board
     (403 otherwise), from the board's own origin (403), a JSON body of at most 4 KB (413, 415, 400). A settings file that cannot be read or written is 503, and nothing is changed. Answers {"origins": [...]}."""
-    email, d, refused = await _prefs_body(request, "frame origins")
+    email, d, refused = await _prefs_body(request, "frame origins", member_only=True)
     if refused is not None:
         return refused
     if not isinstance(d, dict) or "origins" not in d:
@@ -322,15 +325,15 @@ async def landed_moved(request: Request):
 async def landed_page(request: Request):
     """The Closed page at /closed (the Landed page, renamed; /landed redirects to it): the closes agents made that he did not and has not cleared (New), grouped by project (Board.landed_html), and the Last 14 days section, a page of 25 at a time (?page=N). Behind the board's
     sign-in, rendered on request. Like a phone's notifications the entries stay until he clears them: opening the page clears nothing (a Clear button per line and Clear all at the top post to /landed/clear)."""
+    from stackshot.web.routes import my_boards as _mb
+    own = bool(request.scope.get("board_own_address"))
+    if _mb.enabled() and not own:      # the shell's Closed page shows the person's own boards, so membership of this board is not asked (closed_review does the sign-in): plain /closed is every one, /closed?board=a,b a subset
+        return await _mb.closed_review(request)
     g = _ui_guard(request)
     if g is not None:
         return g
-    from stackshot.web.routes import my_boards as _mb
-    own = bool(request.scope.get("board_own_address"))
-    if _mb.enabled() and not (own and _mb.render_read(request)):      # a render cookie reads the board's own Closed page at `/<board>/closed`, not its place in the shell (my_boards_links.render_read)
-        if own:      # `/<board>/closed`: the Closed page lives in the `/` shell, at `/closed?board=<board>` (that address has no such mark, so no loop)
-            return _mb.closed_redirect(request)
-        return await _mb.closed_review(request)      # the shell's Closed page: plain /closed is every board of the person's, /closed?board=a,b a subset (the Closed card of `/`), each board nested in its sections
+    if _mb.enabled() and not _mb.render_read(request):      # `/<board>/closed`: the Closed page lives in the `/` shell, at `/closed?board=<board>` (that address has no such mark, so no loop); a render cookie reads the board's own page here
+        return _mb.closed_redirect(request)
     rmod = _ui_mods()[0]
 
     kw = {"page": request.query_params.get("page")}        # the Closed page pages its Completed section (?page=N)

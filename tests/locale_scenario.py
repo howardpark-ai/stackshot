@@ -850,7 +850,7 @@ def _ipx_pat(v):
 IPX_DIRECT = {
               "link.mockup", "more.age_hour", "more.age_min", "wait.what.an_item", "wait.what.anchor_event", "wait.what.close_of", "wait.what.queued", "wait.what.news_from", "wait.what.outside_news",
               "item.step_howto", "item.due_overdue", "item.due_today", "item.when.poll", "item.when.quiet", "item.when.unreadable", "item.when.unreadable_tip", "item.work",
-              "link.mockup_chip", "link.mockup_tip", "link.session_in", "link.session_view", "wait.more", "wait.what.list", "wait.list.arrived", "wait.list.row_head", "wait.words_behind", "item.group", "wait.not_watched", "wait.not_watched_consent", "wait.not_watched_channel", "wait.not_watched_channel_consent", "item.show_original", "item.show_translation", "item.step.picked", "item.canvas", "item.canvas_past", "item.canvas_past_untitled"}      # (item.step.picked: only a translated item draws it, checked in the translate_whole_item suite) left off the Project row when it already names the scope (has_proj_page): every IPX fixture item is filed on a page, so no fixture page ever shows Group; item_group's own reading of the table is checked direct, below
+              "link.mockup_chip", "link.mockup_tip", "link.session_in", "link.session_view", "wait.more", "wait.what.list", "wait.list.arrived", "wait.list.row_head", "wait.words_behind", "item.group", "wait.not_watched", "wait.not_watched_consent", "wait.not_watched_channel", "wait.not_watched_channel_consent", "item.show_original", "item.show_translation", "item.step.picked", "item.canvas", "item.canvas_past", "item.canvas_past_untitled", "answer.where_reply"}      # (item.step.picked: only a translated item draws it, checked in the translate_whole_item suite) left off the Project row when it already names the scope (has_proj_page): every IPX fixture item is filed on a page, so no fixture page ever shows Group; item_group's own reading of the table is checked direct, below
 check("every name in the direct-call list is a key of the table's item-page areas (a stale name cannot hide in it)", IPX_DIRECT <= set(IPX_NEW), sorted(IPX_DIRECT - set(IPX_NEW)))
 # a board of several members heads the words behind a wake for nobody (the source beside them names whose they are): a heading no page of a one-member board draws
 _members_was = _cfg.CFG.get("members")
@@ -890,6 +890,8 @@ for _rec, _key in (({"title": "Bay layout"}, "item.canvas_past"), ({"title": ""}
     with _mock.patch("stackshot.service.canvas.read", return_value=_rec), _mock.patch("stackshot.web.ui.canvas.link", return_value="/c/12"):
         with i18n.use("ko"): _cv_ko = _rstate.canvas_line(_cv, record=True)
     check(f"an earlier question's canvas line comes from the table ({_key}), marked in the test locale", MARK(EN[_key].format(n=12, title="Bay layout")) in __import__("html").unescape(_cv_ko), _cv_ko)
+with i18n.use("ko"): _where = r2.Board(f"{tmp}/store").where_tip({"gid": "a201", "metadata": {}}, {}, True)
+check("the panel's ? for where a message goes says both sentences from the table, marked in the test locale", all(MARK(EN[k]) in html.unescape(_where) for k in ("answer.where", "answer.where_reply")), _where)
 seen = {k for k in IPX_NEW if _ipx_pat(EN[k]).search(IPX_KO_ALL) or _ipx_pat(EN[k]).search(IPX_KO_U)}
 check("every string of the item page's areas shows in the test locale on some fixture page, but the ones the direct calls below cover", set(IPX_NEW) - seen <= IPX_DIRECT, sorted(set(IPX_NEW) - seen - IPX_DIRECT))
 

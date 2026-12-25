@@ -124,7 +124,7 @@ def _rendered_line(stamp_html: str, tip: str | None = None) -> str:
     return f'<p class="rline">{rw(pre)}<span id="rendered" data-stale="{_stale_s()}" title="{esc(tip)}" data-xt-also>{stamp_html}</span>{rw(post)}</p>'
 # The summary panel's frame: the hover strip, the aside with its five blocks (Board.panel_blocks, keyed as the home page swaps them) and the scrim. The
 # home page draws it from its blocks (or their placeholders, for its shell fingerprint), every other page from Board.panel_tail; both put it after the page's <main>
-# inside <div id="layout">, the grid that docks it (the CSS, _PANEL_DOCK_PX).
+# inside the layout grid that docks it (_frame_open; the CSS, _PANEL_DOCK_PX).
 def _panel_frame(B: dict) -> str:
     return ('<div id="panel-edge" aria-hidden="true"></div>\n<aside id="panel" aria-label="' + esc(_t("panel.title")) + '">\n'
             '<div class="phead"><span class="ptitle">' + esc(_t("panel.title")) + '</span><button type="button" class="b ico pbtn" id="panel-close" aria-label="' + esc(_t("panel.close")) + '">&times;</button></div>\n'
@@ -181,6 +181,10 @@ def _scoped(css: str, prefix: str) -> str:
 # closed panel open. A pin or unpin made with the button on a wide screen is saved (POST /prefs/panel-open) and so holds on the next page, reload and device.
 _PANEL_BODY = '<body class="panel-pin">'
 _PANEL_BODY_CLOSED = '<body>'   # the closed form of _PANEL_BODY
+def _frame_open(main: str = 'id="top"', pinned: bool = True) -> str:
+    """What every page's body starts with: <body>, the grid that docks the summary panel and the page's <main> (`main` its attributes; `pinned=False` for a page with no panel to
+    pin). The one place a page's body opens, so what every page carries around its content (a menu at the left, say) is added here. Board.panel_tail closes it."""
+    return f'{_PANEL_BODY if pinned else _PANEL_BODY_CLOSED}<div id="layout"><main {main}>'
 def apply_panel_open(page: str, is_open: bool, lang: str | None = None) -> str:
     """The page (drawn with the panel open) with the panel closed when `is_open` is false: the body without panel-pin and the button offering to show the panel, so the first paint is closed on a wide
     screen (a narrow one shows a closed drawer either way). A page with no side panel comes back as it was; only the first body tag and the first panel button are touched."""

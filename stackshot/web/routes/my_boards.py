@@ -28,6 +28,7 @@ from starlette.responses import HTMLResponse, PlainTextResponse, RedirectRespons
 
 from stackshot.core import behind_door_settings as _door
 from stackshot.core import behind_door_members as _door_members
+from stackshot.core import config as _cfg
 from stackshot.core import members as _core_members
 from stackshot.web import i18n as _i18n
 from stackshot.web import all_boards as _all_boards
@@ -35,10 +36,11 @@ from stackshot.web import all_boards_view as _view
 from stackshot.web import home_rows as _rows
 from stackshot.web import landing_live as _live
 from stackshot.web import live as _push
+from stackshot.web import uiprefs as _uiprefs
 from stackshot.web import requestlog as _requestlog
 from stackshot.web import legacy_redirect as _legacy
 from stackshot.web import ui as _ui
-from stackshot.web.ui import brief_assets as _brief, explain as _xp
+from stackshot.web.ui import brief_assets as _brief, colortool as _ct, explain as _xp
 from stackshot.web.auth import signin as _signin
 from stackshot.web.routes.my_boards_links import (      # noqa: F401  the moved names, still read as `my_boards.<name>` by the renderers, the routes and the tests
     PATH, ROOT, LOGOUT, LOGIN, _HEADERS, enabled,
@@ -47,6 +49,7 @@ from stackshot.web.routes.my_boards_links import (      # noqa: F401  the moved 
     home_href, closed_of_in, own_name, own_closed, own_view, page_at,
     _SENT, render_read, bare_item, item_at, own_item, shell_item, unprefixed_item, item_page_at, item_redirect, canvas_at, canvas_redirect,
     full_redirect, named_boards, resolve_board, needs_board, sent_at, own_home, is_own_scope, elsewhere,
+    log_board_page, rootward,
 )
 from stackshot.core import timing as _timing
 
@@ -71,13 +74,13 @@ def canvas_view(request: Request, scope: tuple[str, ...]) -> Response:
     if elsewhere(scope) and not render_read(request):      # a board of the person's that another server holds: its store is there, so the page is drawn at that board's own address (`canvas_redirect` draws it there and does not come back)
         n, v = request.query_params.get("canvas") or "", request.query_params.get("v") or None
         if not re.fullmatch(_canvas.NUMBER, n) or (v is not None and _canvas.version_time(v) is None):
-            return not_found()
+            return not_found(request)
         return RedirectResponse(f"/{quote(scope[0], safe='')}/canvas/{n}" + (f"/versions/{v}" if v else "") + "?at=board", status_code=302, headers=_HEADERS)
     if scope != (resolve_board(request),):
-        return not_found()
+        return not_found(request)
     got = _routes_canvas.lookup(request.query_params.get("canvas") or "", request.query_params.get("v") or None)
     if got is None:
-        return not_found()
+        return not_found(request)
     return HTMLResponse(_ui_canvas.shell(got[0], got[1], in_shell=True), headers=_HEADERS)
 
 
@@ -88,7 +91,7 @@ def view_redirect(request: Request, path: str) -> Response | None:
     if not enabled():
         return None
     if request.scope.get("board_own_address"):
-        if render_read(request):      # a render cookie reads the board's own page, not its place in the shell (my_boards_links.render_read)
+        if request.query_params.get("at") == "board" or render_read(request):      # `at=board`: the root's server sent the person here for a board it does not hold (`elsewhere_view`), never sent back; a render cookie reads the board's own page (my_boards_links.render_read)
             return None
         return RedirectResponse(own_view(path), status_code=302, headers=_HEADERS)
     return needs_board(request)
@@ -149,9 +152,9 @@ def _keep_scope(scope: tuple[str, ...]) -> str:
 
 @_timing.timed("draw", cpu=True)
 def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list | None = None, scope: tuple[str, ...] = (), closed: bool = False) -> str:
-    """The list in the shared page shell (head, fonts, colors), drawn as the search and runners pages draw theirs. The board's own header (title, search) and its side panel are drawn only
-    for `member`, a person of THIS board (the home page's own check, `_signin._ui_email`); anyone else, a person of another board or of none, gets the shell with no text of this board. The header's count
-    cards add up every board of the page's scope (`all_boards.totals`) and the row of board links sits under the search box; a person with no header gets both at the top of the page.
+    """The list in the shared page shell (head, fonts, colors) and the one page frame every page has: header, content, side panel. What the frame holds of THIS board (its search box, its panel's sections, its address
+    in the scripts) is drawn only for `member`, a person of this board (the home page's own check, `_signin._ui_email`); anyone else, a person of another board or of none, gets the same frame with nothing of this
+    board in it: the account's title, no search box, a panel with no sections. The header's count cards add up every board of the page's scope (`all_boards.totals`) and the row of board links sits under them.
     `scope` names the boards the page shows (none: every board of the person's)."""
     with _core_members.held():
         return _page(boards, member, reads, scope, closed, functools.cache(_own))      # `_own` is asked for every row: one read of the board's address for each board's name
@@ -164,7 +167,7 @@ def _page(boards: tuple[tuple[str, str], ...], member: bool, reads: list | None,
     named = len(boards) > 1     # a person on several boards: the title names what the chips select (`all`, the one board, or the combination), once, and the ▾ menu holds the account alone (a person on one board keeps the instance's title and the board's tag)
     label = ", ".join(scope) if scope else _i18n.t("boards.all")
     head, board = _head(tab, brief=bool(reads and boards))      # the brief's width script goes with the rows it opens from (the all-boards view)
-    board.no_board = not is_own_scope(scope)      # a page that names not exactly this board draws no search over, and no Projects of, one board
+    board.no_board = not member or not is_own_scope(scope)      # a page that names not exactly this board (or is for someone who is no member of it) draws no search over, and no Projects of, one board
     top = ""
     tail = live = conn = panel = ""
     cards = chips = ""
@@ -174,20 +177,26 @@ def _page(boards: tuple[tuple[str, str], ...], member: bool, reads: list | None,
         cards = board.home_counts(totals=_view.totals(reads), closed_href=closed_href(list(scope) or [n for n, _t in boards], [n for n, _t in boards]),
                                   home_href=home_href(list(scope) or [n for n, _t in boards], [n for n, _t in boards]) if closed else "")
         chips = _view.chips([n for n, _t in boards], lambda n: _scope_href(n, view), scope, _view.totals_tip(reads), view)
-        body = board.sent_notes_html() + (_view.closed_body(reads, _own, closed_of_in([n for n, _t in boards]), board.when) if closed else _view.body(reads, _own, board.when, heading))
+        body = board.sent_notes_html(prefix=None if member else "") + (_view.closed_body(reads, _own, closed_of_in([n for n, _t in boards]), board.when) if closed else _view.body(reads, _own, board.when, heading))
         tail = _keep_scope(scope) + R.row_scripts(f"<script>{R._brief.JS}</script>") + (f"<script>{R._LANDED_JS}</script>" if closed else "")      # an item's title opens the side panel here, on any board's row (ui/brief_assets.py); the Closed page's own script: Clear, Clear all and Undo in place, each post to the board its form names
         panel = R._brief.panel_html(next((r.name for r in reads if _own(r.name)), ""))      # the name this server's own rows' links carry (a page of other boards only has none: every row is placed and names its board)
         conn = _live.banner(board.when(board.now))
     else:
         body = f"<h1>{title}</h1>" + ("<ul>" + "".join(_row(n, t) for n, t in boards) + "</ul>" if boards else "<p>" + html.escape(_i18n.t("boards.none")) + "</p>")
-    if not (member and enabled()):      # the header's ▾ menu has the Sign out item; a page with no header (a person of another board or none) or no menu (this server offers no sign-in) keeps the link here
+    if not (member and enabled()):      # the header's ▾ menu has the Sign out item; a person of another board or none, and a server that offers no sign-in, keep the link here
         body += f'<p><a href="{LOGOUT}">{html.escape(_i18n.t("boards.signout"))}</a></p>'
     if conn:      # the page that shows boards keeps itself current (web/landing_live.py)
         live = _live.fingerprint(cards, chips, body) + _live.script()
-    if not member:
-        return head + f'{R._PANEL_BODY_CLOSED}<div id="layout"><main id="top">{conn}{cards}{chips}{body}</main></div>' + panel + _xp.SCRIPT + R._THEME_JS + R._BFCACHE_JS + tail + live + '</body></html>'
-    return (head + f'{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header(counts=cards or None, chips=chips, chips_css=False, conn=conn, board_tag=label if named else "", board_named=named)}{body}</main>' + board.panel_tail() + panel
-            + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + tail + live + '</body></html>')
+    if member:
+        header = board.page_header(counts=cards or None, chips=chips, chips_css=False, conn=conn, board_tag=label if named else "", board_named=named)
+        frame_end = board.panel_tail()
+    else:      # `counts` given (never None, which reads this board's) and empty blocks: nothing of this board is read for someone who is no member of it
+        header = board.page_header(counts=cards, chips=chips, chips_css=False, conn=conn, account=True)
+        frame_end = board.panel_tail(blocks=dict.fromkeys(_uiprefs.PANEL_SECTIONS, ""))
+    after = frame_end + panel + ("" if member else _ct.NO_SAVED) + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + tail + live + '</body></html>'
+    if not member:      # the head and the scripts hold this board's address: taken out, the content left as it is
+        head, after = rootward(head), rootward(after)
+    return head + R._frame_open() + header + body + '</main>' + after
 
 
 def signed_out_page() -> str:
@@ -195,14 +204,14 @@ def signed_out_page() -> str:
     from stackshot.web.ui import render as R
     title = html.escape(_i18n.t("signout.title"))
     head, _board = _head(title)
-    return (head + f'{R._PANEL_BODY_CLOSED}<div id="layout"><main id="top"><h1>{title}</h1><p>{html.escape(_i18n.t("signout.text"))}</p>'
+    return (rootward(head) + R._frame_open(pinned=False) + f'<h1>{title}</h1><p>{html.escape(_i18n.t("signout.text"))}</p>'
             f'<p><a href="{LOGIN}">{html.escape(_i18n.t("signout.again"))}</a></p></main></div>' + R._THEME_JS + '</body></html>')
 
 
 def _head(title: str | None, brief: bool = False):
     """The shared page shell's head (fonts, colors, both themes) with `title` already escaped (None: the Board's own, `stackshot: <name>`), and the Board that draws the rest. `brief`: the item brief's
     width script too (ui/brief_assets.py HEAD), for a page that draws the brief's panel."""
-    from stackshot.core import config as _cfg, store as _store
+    from stackshot.core import store as _store
     from stackshot.web.ui import render as R
     board = _rows.kept_board() or R.Board(str(_store.STORE))      # `/` has just loaded the store for its own rows: the same Board draws the page around them
     if title is None:
@@ -215,9 +224,37 @@ def _head(title: str | None, brief: bool = False):
     return head, board
 
 
-def not_found() -> Response:
-    """The one answer for a board the person is not on and a board there is none of: BoardAddress's own 404 (web/app.py `_not_found`), made the same way, so `/?board=x` and `/x` tell nothing apart."""
-    return PlainTextResponse("not found", status_code=404)
+def opens_a_page(request: Request) -> bool:
+    """Whether the request is a browser opening a page: what a refusal answers with `refusal_page`, and anything else (a script, a write, a sub-resource) in plain text."""
+    return request.method in ("GET", "HEAD") and "text/html" in request.headers.get("accept", "") and _signin._ui_is_navigation(request)
+
+
+def refusal_page(words: tuple[str, str], status: int = 404) -> Response:
+    """A refusal in the board's own look, with a way back to `/`. `words`: the catalog keys of its title and its one sentence."""
+    from stackshot.web.ui import render as R
+    title, say, link = (html.escape(_i18n.t(k)) for k in (*words, "boards.unknown.link"))
+    font_css = str(_cfg.get("instance", "font_css") or "")
+    page = (f'<!doctype html><html lang="{html.escape(_i18n.current())}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
+            f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{title}</title>'
+            + (f'<link rel="stylesheet" href="{html.escape(font_css)}">' if font_css else "")
+            + f'<style>{R.Board._css(None)}</style></head>' + R._frame_open(pinned=False)
+            + f'<header class="top"><div class="hbar"><p class="site"><a href="/"><img class="logo" src="{R.icon_href("favicon.svg")}" alt="" aria-hidden="true">stackshot</a></p></div></header>'
+            + f'<h1>{title}</h1><p>{say}</p><p><a href="/">{link}</a></p></main></div></body></html>')
+    return HTMLResponse(page, status_code=status, headers=_HEADERS)
+
+
+def refused(request: Request, missing: bool = False, headers: dict[str, str] | None = None) -> Response:
+    """The one 404 of a page refused on purpose. A browser opening a page gets `refusal_page`; anything else the plain "not found" (`headers` on that one).
+    The page's words depend on the language alone, never on who asked or what was asked, so a board or an item that exists and one that does not are answered alike. `missing`: the words for a path under a board's own
+    address (a page or an item there is none of), which name no board."""
+    if not opens_a_page(request):
+        return PlainTextResponse("not found", status_code=404, headers=headers)
+    return refusal_page(("notfound.title", "notfound.text") if missing else ("boards.unknown.title", "boards.unknown"))
+
+
+def not_found(request: Request) -> Response:
+    """The one answer for a board the person is not on and a board there is none of: the one BoardAddress gives (web/app.py `_unknown_board`), so `/?board=x` and `/x` tell nothing apart."""
+    return refused(request)
 
 
 def asked(request: Request, boards: tuple[tuple[str, str], ...]) -> tuple[str, ...] | None:
@@ -248,18 +285,18 @@ async def root(request: Request) -> Response:
     boards = _door_members.boards_of(who) or ()
     member = bool(_signin._ui_email(request))
     if bare_item(request):      # `?item=<key>` with no board before it is malformed: the one 404, the item is never looked for on a default board
-        return not_found()
+        return not_found(request)
     if own:      # this board's page: this board only, asked in place and nothing else; the id is the one the file lists the person on, else the one answer of a board they are not on
         mine = dict(_door_members.board_ids_of(who) or ())
         bid = _door.settings().board
         if bid not in mine:
-            return not_found()
+            return not_found(request)
         return RedirectResponse(own_item(request) or _scope_href(mine[bid]), status_code=302, headers=_HEADERS)      # the board's bare address is the home filtered to it, not a second page
     if (to := shell_item(request, {n for n, _t in boards})):      # the older `/?item=<board>/<key>`: the item's one address, its full view
         return RedirectResponse(to, status_code=302, headers=_HEADERS)
     scope = asked(request, boards)
     if scope is None:
-        return not_found()
+        return not_found(request)
     if _push.wanted(request):
         return _stream(request, closed=False)
     if "canvas" in request.query_params and "sent" not in request.query_params:      # a canvas opened in the shell: its bar and its one frame, no list of boards
@@ -327,14 +364,17 @@ async def closed_review(request: Request) -> Response:
     scope = asked(request, boards)      # () is plain `/closed`: every board of the person's
     shown = scope if scope else tuple(n for n, _t in boards)
     if scope is None or not shown:
-        return not_found()
+        return not_found(request)
     ids = {n: i for i, n in (_door_members.board_ids_of(who) or ())}
     if _push.wanted(request):
         return _stream(request, closed=True)
     at = request.query_params.get("page", "")      # one board's Last 14 days rows are paged (`?page=2` for a person of one board, `?board=a&page=2`), home_rows.CLOSED_ROWS to a page); a combination shows each board's first
     _rows.keep_board()
     reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, int(at) if len(shown) == 1 and at.isdecimal() and len(at) < 9 else 1, fresh=_fresh(request), cards=False, soft=_signin._ui_is_navigation(request))      # the page's own live fetch waits for every board, so it swaps a late one in
-    drawn = await _timing.in_thread(page, boards, member=bool(_signin._ui_email(request)), reads=reads, scope=scope, closed=True)
+    member = bool(_signin._ui_email(request))
+    if not member:
+        log_board_page(who, "ok", "own_boards_closed")
+    drawn = await _timing.in_thread(page, boards, member=member, reads=reads, scope=scope, closed=True)
     _requestlog.note(request, times=_timing.phases())      # the draw's time on the request log's line, so a slow one can be read back
     return HTMLResponse(drawn, headers={**_HEADERS, "Referrer-Policy": "same-origin"})      # same-origin: the Clear forms' 303 returns to this page and its query (`closed_back`)
 
