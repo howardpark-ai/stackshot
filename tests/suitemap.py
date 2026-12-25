@@ -463,6 +463,7 @@ TRACE_MAX_AGE = 24   # hours
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.realpath(os.environ.get("SUITEMAP_ROOT") or os.path.dirname(HERE))
 INNER = {"scratch": ("rename", "server_wraps", "lead", "migration")}   # outer suite -> the suites it runs itself (rule above)
+ALWAYS = ("member_walk",)   # suites every change runs, whatever it reaches: member_walk walks the pages as a member of another board, which a change to access or to any page's links can break
 HARNESS = (".github/", "tests/run-suite", "pyproject.toml", "uv.lock", "tests/suitemap.py")
 # data files the selection reads by what they hold (see *The example config* above): file -> the tracked link the fixture suites read it through.
 # Another data file joins by a line here; a change to a link selects everything (the link is what the fixture readers' map entries name).
@@ -3884,6 +3885,8 @@ def selection(m, a, b, pathspec=(), skip_b=False):
     ns = git("diff", "--name-status", "-M", "--no-color", a, b, "--", *pathspec)
     if ns is None:
         return "all", [("-", "git diff failed")]
+    for s in sorted(set(ALWAYS) & now - always) if ns.strip() else ():      # no file changed: nothing to run
+        sel.add(s); why.append((s, "runs on every change (ALWAYS)"))
     shadow = names = None
     for row in ns.strip().split("\n"):
         if not row:

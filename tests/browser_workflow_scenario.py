@@ -40,8 +40,9 @@ OLD = {   # the `paths:` of each deleted workflow, less its own file (and of `ac
     "release_stage": {"stackshot/web/**", "stackshot/core/**", "stackshot/audit/busy_hold.py", "shared/**", "tests/release_stage_check.py"} | COMMON,   # added later, like account_pages
     "invite_expiry": {"stackshot/web/**", "stackshot/core/**", "tests/invite_expiry_check.py"} | COMMON,   # added later too
     "memo_box_attach": {"stackshot/web/**", "shared/**", "tests/memo_box_attach_check.py"} | COMMON,   # added later
+    "member_pages": {"stackshot/web/**", "tests/member_pages_check.py"} | COMMON,   # added later
 }
-check("the plan has the nine old workflows' checks, the five added later, and no other", set(bp.FILTERS) == set(OLD), sorted(bp.FILTERS))
+check("the plan has the nine old workflows' checks, the six added later, and no other", set(bp.FILTERS) == set(OLD), sorted(bp.FILTERS))
 check("each check's filter is its old workflow's paths, entry for entry", all(set(bp.FILTERS[n]) == OLD[n] for n in OLD), {n: sorted(set(bp.FILTERS[n]) ^ OLD[n]) for n in OLD if set(bp.FILTERS[n]) != OLD[n]})
 
 def planned(event, files=(), check_name=""):
@@ -94,7 +95,7 @@ check("home-look runs its checks by tests/run-suite, each as its own step", sort
 LIGHT = {   # each check of light-checks -> the plan output that asks for it
     "all_boards_check": "all_boards", "down_board_check": "all_boards", "item_address_check": "all_boards", "header_search_check": "all_boards", "answer_frame_check": "answer_frame", "brief_check": "brief",
     "canvas_check": "canvas", "embedded_links_check": "canvas", "decision_block_check": "canvas", "explain_check": "explain", "link_chips_check": "link_chips", "main_user_check": "main_user",
-    "pending_buttons_check": "pending_buttons", "account_pages_check": "account_pages", "runners_hold_check": "account_pages", "fragment_check": "fragment", "font_slices_check": "font_slices", "release_stage_check": "release_stage", "invite_expiry_check": "invite_expiry", "memo_box_attach_check": "memo_box_attach"}
+    "pending_buttons_check": "pending_buttons", "account_pages_check": "account_pages", "runners_hold_check": "account_pages", "fragment_check": "fragment", "font_slices_check": "font_slices", "release_stage_check": "release_stage", "invite_expiry_check": "invite_expiry", "memo_box_attach_check": "memo_box_attach", "member_pages_check": "member_pages"}
 check("light-checks' lanes hold its checks, each once, each asked for by its plan output", sorted(c[0] for c in bl.CHECKS) == sorted(LIGHT) and {c[0]: c[1] for c in bl.CHECKS} == LIGHT, [c[:2] for c in bl.CHECKS])
 check("every check named exists", all(os.path.isfile(os.path.join(SCR, c[0] + ".py")) for c in bl.CHECKS), [c[0] for c in bl.CHECKS])
 home_steps = [s for s in jobs["home-look"]["steps"] if "tests/run-suite" in str(s.get("run", ""))]
@@ -110,7 +111,7 @@ check("each job that draws screenshots uploads them even after a failure, and a 
 every = {c[1]: "true" for c in bl.CHECKS}
 shots = {k: v for _, _, extra in bl.planned(every, "/r") for k, v in extra.items()}
 check("each check that draws screenshots gets a folder of its own under the one light-checks uploads",
-      set(shots) == {"ALL_BOARDS_SHOTS", "ANSWER_FRAME_SHOTS", "BRIEF_SHOTS", "CANVAS_SHOTS", "EXPLAIN_SHOTS", "LINK_CHIPS_SHOTS", "MAIN_USER_SHOTS", "ACCOUNT_PAGES_SHOTS", "RELEASE_STAGE_SHOTS", "INVITE_EXPIRY_SHOTS", "FRAGMENT_SHOTS"}
+      set(shots) == {"ALL_BOARDS_SHOTS", "ANSWER_FRAME_SHOTS", "BRIEF_SHOTS", "CANVAS_SHOTS", "EXPLAIN_SHOTS", "LINK_CHIPS_SHOTS", "MAIN_USER_SHOTS", "ACCOUNT_PAGES_SHOTS", "RELEASE_STAGE_SHOTS", "INVITE_EXPIRY_SHOTS", "FRAGMENT_SHOTS", "MEMBER_PAGES_SHOTS"}
       and len(set(shots.values())) == len(shots) and all(v.startswith("/r/browser-shots/") for v in shots.values()) and uploads["light-checks"][0]["with"]["path"].endswith("/browser-shots"), shots)
 check("home-look's screenshots are the HOME_LOOK_SHOTS folder it uploads", "HOME_LOOK_SHOTS" in str(jobs["home-look"]) and "home-look-shots" in str(jobs["home-look"]))
 
