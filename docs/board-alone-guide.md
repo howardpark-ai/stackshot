@@ -237,7 +237,7 @@ The verbs that exist today:
 | Command | What it does |
 |---|---|
 | `create NAME --scope S [--page KEY\|LINK] [--make-page] [--title T]` | A new project. With no `--page` it has no page and none is made. |
-| `rename PROJECT NEW_NAME` | The name changes, the id stays, the old name is remembered. |
+| `rename PROJECT NEW_NAME [--apply]` | The name changes, the id stays, the old name is remembered. A dry run unless `--apply`. |
 | `move-page PROJECT NEW_KEY` | Moves the project's page to a new key and points the project at it. Needs `[pages] flavor = "gbrain"`: it refuses on a plain-pages install (the default), because the page-moving tools are gbrain's. |
 | `set-page PROJECT --page KEY [--replace]` | Points an existing project at a page key (the record only: no page is made or moved; run `mirror` after to write the page's lines). Refused when the project has another page unless `--replace`, and for an empty key, a link or a key outside the page folders. `--dry-run` writes nothing; an undo file is kept. |
 | `language PROJECT LANG` | Marks the language the project's items are written in (`en` or `ko`; an empty string takes it off). Its sub-pages follow it unless one sets its own. A session's save on an item of a project marked `ko` gets one reply line when the subject, description or next text it wrote is English (a note, never a refusal; lines the item held before are not read again), and the server's own wait question and its buttons are drawn in Korean on those items, whatever language the reader picked (from the `ko` string file; English when it has none). The stored words stay English. |

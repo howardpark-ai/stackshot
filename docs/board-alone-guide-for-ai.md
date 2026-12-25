@@ -455,7 +455,7 @@ A project is an entry in `project-record.json` (store folder), keyed by an id `p
 | Command | Effect | Result seen |
 |---|---|---|
 | `create NAME --scope S [--page KEY\|LINK] [--make-page] [--title T]` | New project; with no `--page` it has no page and none is made | Made `prj_...` with no page (a name alone); also run with `--page https://example.com/x` |
-| `rename PROJECT NEW_NAME` | Name changes, id stays | Not run |
+| `rename PROJECT NEW_NAME [--apply]` | Name changes, id stays (a dry run unless `--apply`) | Not run |
 | `move-page PROJECT NEW_KEY` | stackshot/projects/rename_page.py copy then stub, then the record | Refused on plain pages (T28); needs `[pages] flavor = "gbrain"`; `TODO(verify)` on a gbrain box |
 | `archive PROJECT [--why W]` / `reopen PROJECT` | status `archived` and back; the page's `status:` follows | `--dry-run archive` run; archive run on a project with a page: its `status:` line changed |
 | `agent-add PROJECT NAME (--front\|--back) [--surface sala\|slack] [--role lead\|builder] --mandate M` | Lists an agent in the project record; no page's `agents:` block is read or written | Run on a project with no page and on one with a page. On the page-less project it did NOT give a default mover: `create` with `project=prj_...` and no `mover` was refused ("names no mover"), and worked with `mover=<name>`. On the project with a page (agent listed in its `agents:` block, after the registry refreshed) `create` with no `mover` worked |

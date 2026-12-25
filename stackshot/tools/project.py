@@ -4,7 +4,7 @@
 
     tools/project.py create NAME --scope S [--page KEY|LINK] [--make-page] [--title T]    a new project; with no --page it has no page and none is made
     tools/project.py adopt PAGE [--name N] [--scope S]                                    a project from a page that never had one: reads the page once, writes the entry (how: adopted); the page is a pointer after
-    tools/project.py rename PROJECT NEW_NAME                                              the name changes, the id stays, the old name goes to former_names
+    tools/project.py rename PROJECT NEW_NAME [--apply]                                    the name changes, the id stays, the old name goes to former_names: a dry run unless --apply
     tools/project.py move-page PROJECT NEW_KEY [--phase plan|copy|stub ...] [--why W]    runs rename_page.py (copy, then stub), then the record: the pointer is the new key, the old key a former key; refused (403) for a page in a shared brain
     tools/project.py set-page PROJECT --page KEY [--replace]                              points an EXISTING project at a page key (its `page` pointer and id row, nothing else; no page is made, copied or moved, no line written: `mirror` does that after); refused (409) when it has another page unless --replace (the old key goes to former_keys), (400) for an empty key, a link or a key not under the page dirs; an id row for the key whose id has no project entry (an orphan) is dropped and the answer says so; keeps an undo file
     tools/project.py language PROJECT LANG                                                the language the project's items are written in (en | ko; "" takes it off); its sub-pages follow it unless one sets its own
@@ -89,7 +89,8 @@ def _parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("create"); c.add_argument("name"); c.add_argument("--scope", required=True); c.add_argument("--page", default=""); c.add_argument("--make-page", action="store_true"); c.add_argument("--title", default="")
     ad = sub.add_parser("adopt"); ad.add_argument("page"); ad.add_argument("--name", default=""); ad.add_argument("--scope", default="")
-    r = sub.add_parser("rename"); r.add_argument("project"); r.add_argument("new_name")
+    r = sub.add_parser("rename", description="change the project's name, the id stays (a dry run unless --apply)"); r.add_argument("project"); r.add_argument("new_name")
+    r.add_argument("--apply", action="store_true", help="write the change; without it the answer only says what would change")
     m = sub.add_parser("move-page"); m.add_argument("project"); m.add_argument("new_key"); m.add_argument("--phase", action="append", choices=["plan", "copy", "stub"]); m.add_argument("--why", default="")
     m.add_argument("--parent", default=""); m.add_argument("--no-agents-ok", action="store_true")
     sp = sub.add_parser("set-page", description="point an existing project at a page key (the record only; no page is made or moved). An id row for that key whose id has no project entry is dropped, and the answer says so (items stamped with it are repaired by the project-id pass); a row whose id has an entry is a 409"); sp.add_argument("project"); sp.add_argument("--page", required=True, help="the page key, <dir>/<slug>")
@@ -275,7 +276,8 @@ def run(a: argparse.Namespace) -> dict:
     if a.cmd == "adopt":
         return pv.adopt(a.page, name=a.name, scope=a.scope, **kw, **dry)
     if a.cmd == "rename":
-        return pv.rename(a.project, a.new_name, **kw, **dry)
+        a.dry_run = a.dry_run or not a.apply          # the result line and the exit code read it too
+        return pv.rename(a.project, a.new_name, dry=a.dry_run, **kw)
     if a.cmd == "language":
         return pv.language(a.project, a.lang, **kw, **dry)
     if a.cmd == "set-page":
@@ -349,7 +351,7 @@ def main(argv: list[str]) -> int:
         a = ap.parse_args(argv)
     except SystemExit as e:
         return 2 if e.code else 0
-    if a.cmd in ("keeper", "page-keeper") and a.apply and a.dry_run:
+    if a.cmd in ("rename", "keeper", "page-keeper") and a.apply and a.dry_run:
         print(f"project {a.cmd}: --apply and --dry-run contradict each other ({a.cmd} is a dry run unless --apply)", file=sys.stderr)
         return 2
     if a.cmd == "page-keeper" and not a.hand_back and not " ".join(str(a.agent or "").split()):
