@@ -98,10 +98,14 @@ def main():
         r = req("GET", "/auth/callback?" + urlencode({"code": who, "state": state}), cookies=jar)
         return local(r.headers["location"])
 
-    def web_sign_in(who):
+    def web_code(who):
+        """The web pages' sign-in up to Google's answer: finishing it returns the session cookie, "" when it gives none."""
         started = req("GET", "/ui/login?next=/", headers=NAV)
         back = through_google(local(started.headers["location"]), who)
-        return set_by(req("GET", back, cookies=set_by(started))).get("stackshot_ui", "")
+        return lambda: set_by(req("GET", back, cookies=set_by(started))).get("stackshot_ui", "")
+
+    def web_sign_in(who):
+        return web_code(who)()
 
     def web_status(session):
         return req("GET", "/", cookies={"stackshot_ui": session}, headers=NAV).status_code
@@ -109,15 +113,22 @@ def main():
     client_id = req("POST", "/register", json={"client_name": "A connector", "redirect_uris": [APP], "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"],
                                                "token_endpoint_auth_method": "none"}).json()["client_id"]
 
-    def connect(who):
-        """A connector's sign-in: {"access_token", "refresh_token", ...}."""
+    def connector_code(who):
+        """A connector's sign-in up to its authorization code: finishing it exchanges the code for {"access_token", "refresh_token", ...}."""
         verifier = secrets.token_urlsafe(48)
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
         back = through_google("/authorize?" + urlencode({"response_type": "code", "client_id": client_id, "redirect_uri": APP, "code_challenge": challenge, "code_challenge_method": "S256",
                                                          "state": "s1", "scope": SCOPES}), who)
-        r = req("POST", "/token", data={"grant_type": "authorization_code", "code": parse_qs(urlsplit(back).query)["code"][0], "redirect_uri": APP, "client_id": client_id, "code_verifier": verifier})
-        assert r.status_code == 200, (r.status_code, r.text[:300])
-        return r.json()
+        code = parse_qs(urlsplit(back).query)["code"][0]
+
+        def exchange():
+            r = req("POST", "/token", data={"grant_type": "authorization_code", "code": code, "redirect_uri": APP, "client_id": client_id, "code_verifier": verifier})
+            assert r.status_code == 200, (r.status_code, r.text[:300])
+            return r.json()
+        return exchange
+
+    def connect(who):
+        return connector_code(who)()
 
     def call(token, tool, args):
         async def run():
@@ -191,6 +202,17 @@ def main():
         ended("removed and invited once", *second)
         check("... the renewed session too", web_status(renewed) == 302, web_status(renewed))
         third = signs_in("one new invite is enough for the same account")
+
+        # ---------------------------------------------------------------- a sign-in is as old as Google's answer, not as its last step
+        web_begun, connector_begun = web_code("new"), connector_code("new")
+        invite(NEW, remove=True)
+        invite(NEW)
+        session, grant = web_begun(), connector_begun()
+        check("a web sign-in begun before the removal counts as made before it", not session or web_status(session) == 302, session and web_status(session))
+        check("... as does a connector's", not reads(grant) and status(grant["access_token"]) == 401, status(grant["access_token"]))
+        token = refreshed(grant)
+        check("... its refresh token with it", not token or status(token) == 401, token and status(token))
+        third = signs_in("a sign-in begun after the new invite")
 
         # ---------------------------------------------------------------- still on another board
         invites.join(NEW, ("barn",), str(members), "alice")
