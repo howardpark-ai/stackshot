@@ -1021,6 +1021,7 @@ def part_client():
             return list(dict.fromkeys(out))
         return [" | ".join(whats(st.test)) + " -> " + ", ".join(calls(st.body)) for st in tree.body if isinstance(st, ast.If) and whats(st.test)]
     _WHAT_TABLE = [
+        "keys-approve | client-mint | delivery-points -> _outside.write",
         "recycled -> _recycle_svc._recycled",
         "recycle-due -> _recycle_svc._recycle_due",
         "released -> _relsvc.released, _stale_wake_after_release",

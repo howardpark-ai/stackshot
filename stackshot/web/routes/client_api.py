@@ -22,7 +22,7 @@ from typing import Any
 
 from fastmcp.exceptions import ToolError
 from starlette.requests import ClientDisconnect, Request
-from starlette.responses import JSONResponse, PlainTextResponse
+from starlette.responses import JSONResponse, PlainTextResponse, Response
 
 from stackshot.core import access_log as _access
 from stackshot.core import behind_door_settings as _door
@@ -62,6 +62,7 @@ from stackshot.service import job_gap as _job_gap
 from stackshot.service import jobs as _jobs_svc
 from stackshot.service import machines_list as _machines_svc
 from stackshot.service import member_scope as _scope
+from stackshot.service import outside_reads as _outside
 from stackshot.service import member_sources as _member_sources
 from stackshot.service import messaging as _messaging
 from stackshot.service.client_reads import NO_SUCH_READ as _NO_SUCH_READ
@@ -307,13 +308,18 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
     who = _scope.MACHINE + machine
     held_as = _scope.CALLER.set(who)
     try:
-        return _held_refusal(who, machine, what, body) or _client_verb(machine, what, body)
+        refused = _held_refusal(who, machine, what, body)
+        if refused and what in _outside.ACCESS:
+            _outside.log_refused(machine, what, refused[0], "held_member")
+        return refused or _client_verb(machine, what, body)
     finally:
         _scope.CALLER.reset(held_as)
 
 
 def _client_verb(machine: str, what: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     """The write `what` names, for a caller `_client_post` let through."""
+    if what in ("keys-approve", "client-mint", "delivery-points"):      # access given over the API, and the delivery export's second question (service/outside_reads.py)
+        return _outside.write(what, machine, body)
     written = _QUESTION_LABEL if what in ("question", "question-close") and _holds_machine(machine) else ""      # the name a question shows in place of a held caller's label
     if what == "recycled":      # the fleet tool's end-of-recycle hook: the waits-for-recycle field comes off what the recycle covered
         sk = body.get("skipped") or []
@@ -674,6 +680,8 @@ async def client_write(request: Request):
     what = str(request.path_params.get("what", ""))
     machine, refused = _client_caller(request, what in _PASS_VERBS)
     if refused:
+        if what in _outside.ACCESS:
+            _outside.log_refused(_caller_pass.pass_machine(request.headers.get("authorization", ""))[:len(_caller_pass.MACHINE_PREFIX) + 16], what, 403, "pass")
         return JSONResponse({"error": _PASS_ONLY_FORM}, status_code=403, headers={"Cache-Control": "no-store"})
     if not machine:
         return PlainTextResponse("unauthorized: a machine token is required (Authorization: Bearer …)", status_code=401)
@@ -717,6 +725,8 @@ async def client_write(request: Request):
         if what == _sign_in_check.VERB:
             _requestlog.note(request, route="/client/" + what, reason="body")
             _sign_in_check.bad_body()
+        if what in _outside.ACCESS:
+            _outside.log_refused(machine, what, 400, "bad_body")
         return JSONResponse({"error": "the body is a JSON object"}, status_code=400)
     nocache = {"Cache-Control": "no-store"}
     if what == "poll":
@@ -853,6 +863,10 @@ async def client_api(request: Request):
 
 
 async def _client_api_read(request: Request, machine: str, what: str):
+    if what in _outside.READS:      # what jobs outside the server used to read from its folders (service/outside_reads.py)
+        from starlette.concurrency import run_in_threadpool
+        status, ctype, body = await run_in_threadpool(_outside.read, what, str(request.query_params.get("key") or ""), machine)
+        return Response(body, status_code=status, media_type=ctype, headers={"Cache-Control": "no-store"})
     if what == "search":   # a script's search of the board's items by words (client.py get search <words>; web/client_search.py)
         from starlette.concurrency import run_in_threadpool
         status, out = await run_in_threadpool(_client_search.payload, dict(request.query_params))

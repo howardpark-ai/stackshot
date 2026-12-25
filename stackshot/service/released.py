@@ -294,6 +294,11 @@ def _own_repo() -> str:
     return _OWN_REPO[0]
 
 
+def own_repo() -> str:
+    """`_own_repo` for another service: the repository a bare "PR #n" live line of this board is read as."""
+    return _own_repo()
+
+
 def _release_green_ok(sender: str, pr: str) -> bool:
     """Only release.sh's own green report goes log-only: the sender is exactly
     `release` and `pr` is a pull request of this repository, or of one [released.repos] lists (release.sh --repo releases
