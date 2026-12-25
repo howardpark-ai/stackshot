@@ -1012,7 +1012,7 @@ class Watcher:
         self.said = ""
 
     def _scan(self) -> None:
-        """Once after a start: what is due however old its file is. Strings waiting for a new round, from the cache files (a string out of tries before parking existed counts as due now), canvases with no Korean page and open items with an untranslated reference link label."""
+        """Once after a start: what is due however old its file is. Strings waiting for a new round, from the cache files (a string out of tries before parking existed counts as due now), canvases with a current page and open items with an untranslated reference link label."""
         with contextlib.suppress(OSError):
             for path in cache_dir().glob("*.json"):
                 have = _read(path)
@@ -1024,10 +1024,10 @@ class Watcher:
                 due += [0.0 for k, n in have["tries"].items() if k not in have["strings"] and k not in have["parked"] and isinstance(n, int) and n >= MAX_TRIES]
                 if due:
                     self.parked[path.stem] = min(due)
-        for gid, _, _ in _canvas_files():          # every canvas whose current page has no Korean yet, however old: the file scan below meets only the ones changed since the first run
+        for gid, _, _ in _canvas_files():          # every canvas with a current page, however old: the file scan below meets only the ones changed since the first run, and a release may cut a finished page into other pieces (`canvas` sends only what is missing)
             with contextlib.suppress(OSError, _canvas.Unreadable, UnicodeDecodeError, KeyError, TypeError):
                 rec = _canvas.read(int(gid.removeprefix("canvas-")))
-                if rec is not None and rec["current"] is not None and canvas_mark(rec["current"]["sha256"]) not in cached(gid):
+                if rec is not None and rec["current"] is not None:
                     self.parked.setdefault(gid, 0.0)
         with contextlib.suppress(OSError):
             for gid, path in _cstore._item_files():          # and every open item with a reference link label that has none, however old

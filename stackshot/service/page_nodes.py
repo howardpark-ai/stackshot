@@ -13,6 +13,7 @@ from __future__ import annotations
 import bisect
 import html as _html
 import re
+import unicodedata
 from typing import Callable, Iterator, NamedTuple
 
 _NAME = re.compile(r"</?([A-Za-z][^\s/>]*)")
@@ -28,6 +29,7 @@ _VOID = frozenset(("area", "base", "br", "col", "embed", "hr", "img", "input", "
 _INLINE = frozenset("a abbr acronym b bdi bdo big button cite data del dfn em font i ins label mark nobr q s small span strong sub sup time tt u var".split())      # a sentence runs on through these
 _OPAQUE = frozenset(("code", "kbd", "samp", "svg", "math"))      # inline, and kept as written: one token stands for the whole element
 _ATOM = frozenset(("img", "wbr"))      # inline and empty: a token too. `br` ends a sentence
+_BOLD = frozenset(("b", "strong"))      # what a label that opens a block is written in (`_labelled`)
 _TOKEN = re.compile(chr(0x27E6) + r"([+=-])(\d+)" + chr(0x27E7))      # +n opens the n-th tag of a unit, -n closes it, =n is something kept as written
 MAX_UNIT = 4_000      # a longer run is not joined: its text nodes are translated one by one
 _ATTR = re.compile(r"""([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]*)))?""")
@@ -287,7 +289,7 @@ def _runs(text: str) -> list[list[tuple[str, int, int, str]]]:
             runs[-1].append(("close" if closing else "open", a, b, name))
         else:
             runs.append([])
-    return [piece for run in runs for piece in _balanced(run)]
+    return [part for run in runs for piece in _balanced(run) for part in _labelled(text, piece)]
 
 
 def _balanced(run: list[tuple[str, int, int, str]]) -> list[list[tuple[str, int, int, str]]]:
@@ -319,6 +321,24 @@ def _balanced(run: list[tuple[str, int, int, str]]) -> list[list[tuple[str, int,
         else:
             out[-1].append(item)
     return out
+
+
+def _labelled(text: str, run: list[tuple[str, int, int, str]]) -> list[list[tuple[str, int, int, str]]]:
+    """`run` cut after a bold label that opens it, so the label and what follows are translated apart: joined, a translation can carry words over the label's end (`<b>Later, (4)</b> More ...`). A label is a `b` or
+    `strong` that opens the run and is followed by text that starts as a new sentence does, with a capital letter or an enclosed number; `<b>Never</b> delete it.` stays one sentence."""
+    first = next((i for i, item in enumerate(run) if item[0] not in ("space", "atom")), None)
+    if first is None or run[first][0] != "open" or run[first][3] not in _BOLD:
+        return [run]
+    depth, end = 0, first
+    for end in range(first, len(run)):
+        depth += {"open": 1, "close": -1}.get(run[end][0], 0)
+        if not depth:
+            break
+    after = next((item for item in run[end + 1:] if item[0] not in ("space", "atom")), None)
+    head = collapse(text[after[1]:after[2]])[:1] if after and after[0] == "text" else ""
+    if head and (head.isupper() or unicodedata.category(head) == "No"):
+        return [run[:end + 1], run[end + 1:]]
+    return [run]
 
 
 def units(text: str) -> list[Unit]:
