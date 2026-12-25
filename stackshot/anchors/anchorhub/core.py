@@ -29,6 +29,7 @@ STACKSHOT = str(_paths.ROOT)
 from stackshot.core import readonly as _ro   # STACKSHOT_READ_ONLY: the hub does nothing on a standby copy; anchor-hub.py never gets here then, these guards are the backstop
 from stackshot.core import config as _cfg   # stackshot.toml: the paths and identities of this instance
 from stackshot.core import boards as _boards   # the other boards on this machine's disk (anchors.json of each is read; a notice goes to the board that held the binding)
+from stackshot.core import members as _members   # who is on each board: the sign-ins here are one person's
 from stackshot.core import interp as _interp   # a missing interpreter (its uv environment deleted) never stops a delivery
 from stackshot.anchors import anchors as _anc  # the project-anchors store + bindings (shared with the stackshot server)
 from stackshot.anchors import merge_log as _merges  # the pull requests seen merging, for the server's merge pass (one line each, no read of its own)
@@ -333,6 +334,18 @@ def _personal_only(name: str, kind: str, routes: dict) -> dict:
     return {a: v for a, v in routes.items() if a not in drop}
 
 
+_NOT_SERVED_SAID: dict = {}      # board name → why its routes were last said not read
+def _served_only(b: "_boards.Board", routes: dict) -> dict:
+    """The hub's sign-ins are one person's, the first member of the config it runs with: it reads for another board only when that person is among its members (core/members.py shares_member). Every
+    other board gets no route, of any kind, and so does one whose members cannot be read. Said in the log with the board's name."""
+    try: why = "" if _members.shares_member(_cfg.read(Path(b.config))) else _anc.NOT_SERVED
+    except Exception as e: why = f"its members cannot be read ({type(e).__name__}: {str(e)[:120]})"
+    if not why: _NOT_SERVED_SAID.pop(b.name, None); return routes
+    if routes and _NOT_SERVED_SAID.get(b.name) != why:
+        log.warning("board %s: its anchors are not read: %s", b.name, why); _NOT_SERVED_SAID[b.name] = why
+    return {}
+
+
 def load_board_routes() -> dict[str, dict[str, list[dict]]]:
     """board name → anchor id → [route] for every board but this one that boards_dir lists (core/boards.py). A board that cannot be read is skipped with one log line and never stops the others. A board that is skipped
     (a toml that does not parse, a store gone) or whose folder is gone loses its routes; only a failed child read keeps the routes it had when it last could be read."""
@@ -353,7 +366,7 @@ def load_board_routes() -> dict[str, dict[str, list[dict]]]:
         except Exception as e:
             _skip(b.name, f"its routes cannot be read ({type(e).__name__}: {str(e)[:120]})")
             if cur: cur["at"] = now        # tried: asked again after BOARD_PULL, not at every rescan
-    return {k: _personal_only(k, _BOARDS[k].kind, v["routes"]) for k, v in _PULLED.items() if k in names}
+    return {k: _personal_only(k, _BOARDS[k].kind, _served_only(_BOARDS[k], v["routes"])) for k, v in _PULLED.items() if k in names}
 
 
 def load_bindings() -> dict[str, set[str]]:

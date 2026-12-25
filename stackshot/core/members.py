@@ -177,6 +177,13 @@ def first_name() -> str:
     return first().name
 
 
+def shares_member(cfg: dict[str, Any], operator_cfg: dict[str, Any] | None = None) -> bool:
+    """Is the first member of `operator_cfg` (of the running config when None) one of the members of the config `cfg`? Compared by sign-in address, in any letter case: False when either lists none."""
+    operator = first() if operator_cfg is None else build(operator_cfg)[0]
+    wanted = {e.strip().casefold() for e in operator.emails} - {""}
+    return any(wanted & {e.strip().casefold() for e in p.emails} for p in build(cfg))
+
+
 def admins() -> list[Person]:
     """The people who run the board: the members written with `admin = true` in `[[members]]`, else the first member alone (a board that names no admin is run by its first member, the person the
     board is for; a front door's list and the old keys name none, so the first of them). Not the owner of an item: that is the member whose move or item it is. Never empty."""

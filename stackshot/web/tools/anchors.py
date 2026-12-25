@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from typing import Annotated, Any
 
 from fastmcp.exceptions import ToolError
@@ -181,7 +182,10 @@ def _anchors(project: str, add: list[str] | None = None, items: list[str] | None
         base, _ = _anc.split_fragment(u)
         if not _anc.anchor_id(base):
             raise ToolError(f"Refused: {u!r} is not an anchor shape ({_ANCHOR_SHAPES})")
-    account = [u for u in add or [] if _anc.reads_own_account(_anc.anchor_id(_anc.split_fragment(u)[0]) or "")]
+    if add and not _anc.signins_serve_board():
+        print(f"anchors: add refused on {key}: {_anc.NOT_SERVED}", file=sys.stderr, flush=True)
+        raise ToolError(f"Refused: {_anc.NOT_SERVED}, so it reads no anchor for this board. Nothing was stored. {_consent.SHARED_WAY_THROUGH}")
+    account =[u for u in add or [] if _anc.reads_own_account(_anc.anchor_id(_anc.split_fragment(u)[0]) or "")]
     agent = _signed_agent(who) if account else ""
     line = {"project": key, "count": len(account)}
     # the person's own caller, else an agent of this personal board signed in by its key: it acts for that person as the board's agents on the machine token do

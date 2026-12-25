@@ -69,7 +69,7 @@ GROUPS: tuple[dict[str, Any], ...] = (
 # `wait-end` (a next line waits in words for something nothing tells the item has happened) and `event-missing` (the same rule found a wait that no event type reports) are the filing pass's waits, beside reads-as-wait.
 _FILING = {"stuck-elsewhere", "mover-no-session", "board checks", "reads-as-wait", "wait-end", "wait-loop", "event-missing", "step-handover", "ask-options", "ask-edited", "why-not-now", "wrong-needs", "obsolete-wait", "title-cut", "pr-ended", "check-unread", "step-time-passed"}
 _WORDING = {"ask-missing", "next rules", "next-done", "goal-unclear", "unneeded-escalation"}
-_BY_KIND = {**{k: "filing" for k in _FILING}, **{k: "wording" for k in _WORDING}, "proof-wait": "proof", "older-than-page": "pages", "mover-load": "silence", "no-operator": "silence"}
+_BY_KIND = {**{k: "filing" for k in _FILING}, **{k: "wording" for k in _WORDING}, "proof-wait": "proof", "older-than-page": "pages", "mover-load": "silence", "no-operator": "silence", "brain-mark": "silence"}
 NOTE_UNLOGGED = "\u2013 keeps no findings log"      # the status answer's note for a dash; the card draws a "?" for it, not these words
 NOTE_LOG_OFF = "\u2013 the findings log is off"
 SOURCES = {"run": "daily run", "silence": "silence", "filing": "filing", "dates": "dates", "wait-loops": "wait loops"}     # the findings log's `source` as the page says it

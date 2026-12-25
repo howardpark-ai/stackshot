@@ -211,6 +211,25 @@ def reads_own_account(aid: str) -> bool:
     return a.startswith(("gmail:", "drive:")) or re.match(r"slack:[DG]", a, re.I) is not None or (a.startswith("github:") and a.endswith("@notifications")) or (is_slack_channel(a) and channel_rule_live())
 
 
+NOT_SERVED = "the anchors service signs in as this instance's first member, who is not among this board's members"      # why a board's anchors are refused and not read
+
+
+def signins_serve_board() -> bool:
+    """May the anchors service's sign-ins be used for the board this process runs? They are one person's, the instance's first member: yes for the instance's own board, and for another board only
+    when that person is among its members (core/members.py shares_member). The anchors service holds the same rule when it reads (anchorhub/core.py). What cannot be read counts as no."""
+    try:
+        operator = getattr(_cfg.CFG, "instance", None)      # set on a board behind the instance's front door
+        if operator is None:
+            path = _cfg._other_instance_file(_cfg.PATH)
+            if path is None:
+                return True                                 # this is the instance's own board
+            operator = _cfg.read(path)
+        return _members.shares_member(_cfg.CFG, operator)
+    except Exception as e:  # noqa: BLE001  — fail closed
+        print(f"anchors: the members cannot be compared ({e.__class__.__name__}), so this board's anchors are refused", file=_sys.stderr, flush=True)
+        return False
+
+
 def anchor_id(url: str) -> str | None:
     """URL (or raw id) → slack:<channel> | drive:<id> | gmail:<threadIdHex> | gmail:q:<terms> | gmail:q@<mailboxes>:<terms> | notion:<pageId32>
     | github:<owner/repo>#<n> | github:<owner/repo>@releases | github:<owner/repo>@notifications (a repo root URL). Unknown shapes → None. A #mention=<text> fragment is
@@ -1624,11 +1643,16 @@ def add(store: dict, project: str, urls: list[str], scope: list[str] | None, by:
     adding it project-wide makes it project-wide). A URL that is already there is put on again, so its `added` time is now: the anchor sweep's quiet rule counts its 14 days from the later of the
     issue's last activity and `added`, and an anchor someone has just added again must not go on the next tick. Returns the project's list.
     The one place an anchor is stored, so the one place the board's kind is kept: an anchor that reads a person's own account (reads_own_account) is stored only with `account_ok` (the caller has
-    checked the signed caller is the personal board's owner, config.personal_owner_ok, or an agent of that board signed in by its key) and only on a personal board; any other is skipped with one line, never raised."""
+    checked the signed caller is the personal board's owner, config.personal_owner_ok, or an agent of that board signed in by its key) and only on a personal board; any other is skipped with one line, never raised.
+    No anchor is stored on a board the anchors service's sign-ins do not serve (signins_serve_board)."""
     lst = store.setdefault(project, [])
     now = time.time()
+    served = signins_serve_board()
     for u in urls:
         u = u.strip()
+        if not served:
+            print(f"anchors: not stored on {project}: {u[:60]!r}: {NOT_SERVED}", file=_sys.stderr, flush=True)
+            continue
         if reads_own_account(anchor_id(split_fragment(u)[0]) or "") and not (account_ok and _cfg.board_kind() == "personal"):
             print(f"anchors: not stored on {project}: {u[:60]!r} reads a person's own account and this board is not personal, or the caller is neither its owner nor one of its agents", file=_sys.stderr, flush=True)
             continue
@@ -1697,6 +1721,7 @@ def migrate() -> str:
     """Move every open item's metadata.anchors to its project, scoped to that item; strip the field from all items."""
     store = load()
     moved = stripped = 0
+    served = signins_serve_board()
     for f in glob.glob(str(STORE / "?" / "*.json")):
         if os.path.basename(f) in ("machine.json", "sessions.json"):
             continue
@@ -1712,8 +1737,8 @@ def migrate() -> str:
         if t.get("status") != "completed" and project:
             kept = []
             for u in md.get("anchors") or []:
-                if reads_own_account(anchor_id(split_fragment(str(u))[0]) or "") and _cfg.board_kind() != "personal":
-                    kept.append(u)       # an account read is not stored off a personal board: it stays on the item, not deleted
+                if not served or (reads_own_account(anchor_id(split_fragment(str(u))[0]) or "") and _cfg.board_kind() != "personal"):
+                    kept.append(u)       # what `add` would not store stays on the item, not deleted
                     continue
                 add(store, project, [str(u)], [gid], by="migration", account_ok=True)      # on a personal board the legacy anchor is the board's own person's
                 moved += 1

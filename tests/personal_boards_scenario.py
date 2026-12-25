@@ -206,7 +206,9 @@ def part_cli():
           and cfg.get("server", {}).get("port") == 9101 and cfg.get("invites", {}).get("admins") == [ANN] and sorted(p.name for p in BOARDS.iterdir()) == ["ann"], (code, out, cfg))
     check("cli: the member is on the new board and its brain, nobody else is, and the other entries are as they were", m[ANN]["boards"] == ["main", "ann", "ann-brain"] and m[BOB] == person(BOB, "")
           and m["ops"] == ops_before and "ann" not in json.dumps({k: v for k, v in m.items() if k != ANN}), m)
-    check("cli: what is left to the owner is said, and nothing was sent", "Nothing is started and nothing was sent" in out and "smtplib" not in sys.modules and "stackshot.fleet.gmail" not in sys.modules, out)
+    rules = (BOARDS / "ann/data/RULES.md").read_text(encoding="utf-8") if (BOARDS / "ann/data/RULES.md").exists() else ""
+    check("cli: the new board's rules name its own user, not the front door's first member", "The board is ann's coordination board." in rules, rules[:400])
+    check("cli: what is left to the owner is said,and nothing was sent", "Nothing is started and nothing was sent" in out and "smtplib" not in sys.modules and "stackshot.fleet.gmail" not in sys.modules, out)
     # a repeat
     snap, mem = tree(BOARDS), MEMBERS.read_bytes()
     calls = len(fake.calls)
