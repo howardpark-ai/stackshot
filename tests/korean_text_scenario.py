@@ -1060,6 +1060,41 @@ def part_page_korean():
     check("declared language: what counts as a declaration", [ct.declared_lang(x) for x in ('<html lang="en">', "<HTML LANG='ko-KR' class=x>", "<html lang=en>", "<html>", '<html lang="">', "<p lang=\"en\">x</p>", "<htmlx lang=en>", "", '<html data-lang="en">')] == ["en", "ko-kr", "en", "", "", "", "", "", ""], [ct.declared_lang(x) for x in ('<html lang="en">', "<html>")])
 
 
+    # one piece the model's answer is always rejected for does not keep the page in English: once it is parked it counts as settled
+    class Refusing(Fake):
+        """Answers every line but the ones that hold a word in `no`, which come back empty."""
+        def __init__(self, *no):
+            super().__init__()
+            self.no = set(no)
+
+        def __call__(self, system, user, max_tokens):
+            reply = super().__call__(system, user, max_tokens)
+            return tr.Reply("\n".join(x.split("|")[0] + "|" if any(w in x for w in self.no) else x for x in reply.text.split("\n")), 100, 100, "end_turn")
+
+
+    STUCK, SLOW = "This stubborn paragraph is never accepted", "This slow paragraph is accepted much later"
+    PAGE_STUCK = f"<html><body><p>The first paragraph is accepted at once</p><p>{STUCK}</p><p>{SLOW}</p></body></html>"
+    shaS = canvas(50, "A page with a stubborn paragraph", [PAGE_STUCK.encode()])
+    fakeS = Refusing("stubborn", "slow"); tS = translator(fakeS)
+    with tr._cache("canvas-50") as c:       # the stubborn piece is parked already, the slow one has not been tried
+        c["tries"][tr.key(STUCK)] = tr.MAX_TRIES
+        c["parked"][tr.key(STUCK)] = {"rounds": 1, "retry_at": time.time() + 3600}
+    tS.canvas(50)
+    check("parked piece: the page is not served while another piece is still pending", tr.canvas_page(50, shaS, PAGE_STUCK) is None, cache_of("canvas-50"))
+    for _ in range(tr.MAX_TRIES):
+        tS.canvas(50)
+    koS = tr.canvas_page(50, shaS, PAGE_STUCK)
+    check("parked piece: once every other piece is stored or parked, the Korean page is served with only the parked ones in English", koS is not None and KO + " The first paragraph" in koS and f"<p>{STUCK}</p><p>{SLOW}</p>" in koS, (koS, cache_of("canvas-50")))
+    check("parked piece: its retry stays scheduled after the page is served", "canvas-50" in tS.waits, tS.waits)
+    with tr._cache("canvas-50") as c:
+        for p in c["parked"].values():
+            p["retry_at"] = 0.0
+    fakeS.no = {"stubborn"}
+    tS.canvas(50)
+    koS = tr.canvas_page(50, shaS, PAGE_STUCK)
+    check("parked piece: a later try that succeeds fills it in", koS is not None and f"{KO} {SLOW}" in koS and f"<p>{STUCK}</p>" in koS, (koS, cache_of("canvas-50")))
+
+
     class Failing(Fake):
         def __call__(self, system, user, max_tokens):
             self.calls.append(user)
