@@ -9,7 +9,7 @@ import os, sys
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
 import contextlib, copy, fcntl, io, json, logging, pathlib, re, socket, stat, subprocess, threading, time
-import _scratch, _instance
+import _scratch, _instance, _form_pass
 sys.path.insert(0, STACK)
 
 tmp = _scratch.mkdtemp(prefix="outsidereads-"); T = pathlib.Path(tmp)
@@ -249,6 +249,17 @@ with TestClient(app) as web:
     check("client-mint: the 409 and 400 refusals are logged", [len(logged(tool="client-mint", reason=x)) for x in ("name_taken", "server_name", "bad_name")] == [1, 1, 1])
     written = "".join(p.read_text() for p in (T / "state/access").glob("*.jsonl"))
     check("the access log has no token", not any(t in written for t in (PLAIN, OPS, MARKED, minted, held)))
+    before = client._clients()
+    for label, name in (("a 300-character name", "n" * 300), ("the name .", "."), ("the name ..", "..")):
+        r = post("client-mint", {"name": name})
+        check(f"client-mint: {label} is 400 and writes nothing", r.status_code == 400 and client._clients() == before, (r.status_code, r.text[:200]))
+    pass_token, pass_name = _form_pass.issue("alpha-main")
+    for what in _outside.ACCESS:
+        r = web.post(f"/client/{what}", content=b"[1]", headers={**H(OPS), "Content-Type": "application/json"})
+        check(f"{what}: a body that is no object is 400 and logged", r.status_code == 400 and len(logged(tool=what, reason="bad_body", actor="machine:box-ops")) == 1, (r.status_code, r.text))
+        r = post(what, {}, pass_token)
+        check(f"{what}: a caller pass is 403 and logged", r.status_code == 403 and len(logged(tool=what, reason="pass", actor="machine:" + pass_name[:len("pass:") + 16])) == 1, (r.status_code, r.text))
+
     code, out = cli("post", "delivery-points", stdin=json.dumps({"points": {item: [row["end"]]}}), tok=PLAIN)
     check("client post delivery-points", code == 0 and json.loads(out)["points"][item][0][0] == row["minutes"], out)
 

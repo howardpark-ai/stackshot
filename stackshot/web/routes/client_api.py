@@ -680,6 +680,8 @@ async def client_write(request: Request):
     what = str(request.path_params.get("what", ""))
     machine, refused = _client_caller(request, what in _PASS_VERBS)
     if refused:
+        if what in _outside.ACCESS:
+            _outside.log_refused(_caller_pass.pass_machine(request.headers.get("authorization", ""))[:len(_caller_pass.MACHINE_PREFIX) + 16], what, 403, "pass")
         return JSONResponse({"error": _PASS_ONLY_FORM}, status_code=403, headers={"Cache-Control": "no-store"})
     if not machine:
         return PlainTextResponse("unauthorized: a machine token is required (Authorization: Bearer …)", status_code=401)
@@ -723,6 +725,8 @@ async def client_write(request: Request):
         if what == _sign_in_check.VERB:
             _requestlog.note(request, route="/client/" + what, reason="body")
             _sign_in_check.bad_body()
+        if what in _outside.ACCESS:
+            _outside.log_refused(machine, what, 400, "bad_body")
         return JSONResponse({"error": "the body is a JSON object"}, status_code=400)
     nocache = {"Cache-Control": "no-store"}
     if what == "poll":

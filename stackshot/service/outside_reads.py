@@ -53,6 +53,7 @@ READS = ("keys-list", "events", "message-log", "routing-log", "delivery", "brain
 WRITES = ("keys-approve", "client-mint", "delivery-points")
 EVENTS_MAX = 8 * 1024 * 1024        # the most bytes of the event feed one call answers
 _DAYS_MAX = 400
+_NAME_MAX = 100                     # bytes of a name minted here: its token file and temporary file take more, and a file name holds 255
 _INSTANCE_WIDE = ("boards", "brains")
 ACCESS = ("keys-approve", "client-mint")      # the writes that hand out access
 _MINTING = threading.Lock()         # clients.json is read, checked and rewritten as one step
@@ -299,6 +300,8 @@ def _client_mint(machine: str, body: dict[str, Any]) -> dict[str, Any]:
     """A plain machine token under a name that holds none: no member, no mark, never a replacement. The token is in this answer alone."""
     member = _admin_member(machine)
     name = str(body.get("name") or "").strip()
+    if name in (".", "..") or len(name.encode(errors="replace")) > _NAME_MAX:      # before anything is written: a name whose token file cannot be made would stay taken
+        raise _No(400, f"name = its fleet name, at most {_NAME_MAX} bytes, and not . or ..", "bad_name")
     with _MINTING:
         try:
             held = json.loads(Path(_client.CLIENTS).read_text(encoding="utf-8"))
