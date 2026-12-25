@@ -30,6 +30,7 @@ from stackshot.model import brief_text as _bt
 from stackshot.model import consent_step as _consent_step
 from stackshot.model import draft as _draft
 from stackshot.model import holders as _holders
+from stackshot.model import key_card as _key_card
 from stackshot.model import member_gates as _mgates
 from stackshot.model import model as _model
 from stackshot.model import note_read as _noteread
@@ -332,7 +333,7 @@ def _consent_answer(gid: str, item: dict[str, Any], meta: dict[str, Any], choice
 
 
 def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail: dict[str, Any] | None = None, by: str = "", ref: str = "", files: list[str] | None = None, drop: list[Any] | None = None) -> str:
-    """Record one answer from the board → what happened, the code the page's notice reads: decision | comment | done (sent), closednote | stalenote (a note he wrote on a closed item, or on a question that changed, is kept as a comment), closed | stale (no note: nothing written), or empty | emptynote | toolong | nostep | nomover | notyours | askwaits (nothing written; `emptynote` is a Send note on a blank box, `notyours` a card another member was asked to pick, `askwaits` the Done of a member with a part in the step while a question on the item holds it back). A step form has two buttons and an optional note box.
+    """Record one answer from the board → what happened, the code the page's notice reads: decision | comment | done (sent), closednote | stalenote (a note he wrote on a closed item, or on a question that changed, is kept as a comment), closed | stale (no note: nothing written), or empty | emptynote | toolong | nostep | nomover | notyours | askwaits | keyitem (nothing written; `keyitem` = anyone but the owner, on the item that asks about a caller's key; `emptynote` is a Send note on a blank box, `notyours` a card another member was asked to pick, `askwaits` the Done of a member with a part in the step while a question on the item holds it back). A step form has two buttons and an optional note box.
     Done (act=done) with nothing in the box is his word that the step is finished (`done`: the item goes to its then-mover, recorded as his answer "Done"). A Done pressed with words or files in the box (a Ctrl+Enter in it presses the first button) is not
     that word: it is stored and handled as a note (act=note, below), because a note never closes the step by itself. `via` is where the answer came from: "board" for his click, "mail" when the server settles
     his send step because a mail he sent fits it (service/sent_match.py; the answer then reads Done by a mail, and is no word of his for a wait or a date). A mail tick passes `mail` = {"step": the step it was asked about, "since": the item's state clock then, "note": the server's
@@ -361,6 +362,11 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
     stored: dict[str, Any] | None = None      # the answer's record once it is saved: the page's timeline line is queued from it after the locks (service/answer_timeline.py)
     with (_release_dropped(gid, drop) if own_release else contextlib.nullcontext()), _writes.ITEM_LOCK, _answers()._ANSWER_LOCK:      # the order every writer takes (an update holds the item lock and then acks here): the item first, the pending answers second; the release is the outermost, so it runs with both let go
         item = _svcstore._load(gid)
+        about_key = _key_card.asks_about(item)
+        if about_key and who != _members.first_name():      # whether to trust a caller's key is the owner's to say, and nobody else writes on that item (writes.key_item_guard)
+            return "keyitem"
+        if about_key and act == "answer" and not choice:
+            act = "comment"      # words with no button are his note there: the question stays put, since no session could put it back
         recs = _memo.records(gid, [str(i) for i in files]) if files else []      # the files of this note, checked under the item lock, where the files of the send before it have moved already: one send takes a pending id, a second naming it is refused (memo_files.Refused: nothing written, the other files stay waiting)
         if item.get("status") != "open":
             return _handover._keep_note(gid, item, text, "closednote", choice, "the item is closed", by=who, files=recs) if text else "closed"      # a note on a closed item is kept as his comment
@@ -449,6 +455,8 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
         if recs:
             rec["files"] = recs
         rec["via"] = via
+        if about_key:
+            rec["card"] = _key_card.seal(item)      # what the item showed when it was answered, read before the answer takes the question off: Approve counts only on the server's own words (caller_pass._settle_one)
         if via != "mail":
             _members.stamp(rec, who)     # whose answer it is (the board's sign-in), written when it is not the first person's: a record with no `by` reads as the first person's, and a server tick on a mail names no one
         if via == "mail":

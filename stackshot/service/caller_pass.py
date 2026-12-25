@@ -20,7 +20,8 @@ The routes (web/routes/client_api.py) hand their body to `enroll` and `claim_pas
                     takes it as the New session form's caller when the call's `sender` is the key's (`sender_covers`); a machine token is never a pass and a pass never a machine.
                     A key approved with `--member` whose member is no admin is `held`: its passes are judged as a machine token of that member (service/member_scope.py), so they are not
                     the form's caller and not sala's; while that member does not have this board its passes are nobody's, as their token is.
-  settle()          the keys and their board items agree: a pending key whose item the owner answered Approve is approved, Reject is deleted; an item whose key is approved (here, or on the command
+  settle()          the keys and their board items agree: a pending key whose item the owner answered Approve is approved when the item he answered showed what the server filed and nothing else (`_as_filed`;
+                    else the item is closed and the question is asked again on a new one), Reject is deleted; an item whose key is approved (here, or on the command
                     line) or gone is closed. A key's own item is found by the id kept on its entry (no scan of the store): the pending keys' at each enroll, a key's own at its first verified claim. The one
                     scan of the whole store (for the items of keys that are gone) runs at an enroll at most once a minute. So no hook or timer is needed, and no request makes the server read the store.
 
@@ -55,6 +56,7 @@ from stackshot.core.store import _item_files
 from stackshot.fleet import caller_keys as _keys
 from stackshot.github import ghsync as _gh
 from stackshot.model import bullet_text as _bt
+from stackshot.model import key_card as _key_card
 from stackshot.model import member_gates as _mgates
 from stackshot.model.field_gates import _description_limits, fit_subject
 from stackshot.projects import projects as _prj
@@ -198,7 +200,7 @@ def enroll(body: dict[str, Any], source: str = "") -> tuple[int, dict[str, Any]]
         return 429, {"error": f"{_keys.MAX_PENDING_PER_SOURCE} keys from this address already wait for the owner's answer; one must be approved or revoked (or expire, after {_keys.PENDING_TTL // 86400} days) first"}
     item = str((entry or {}).get("item") or "") if state == "pending" else ""      # an approved key's board item is not told: the answer to an enroll names no item of someone else's key
     if state == "pending" and not item:
-        item = _raise_item(fp, entry or {})
+        item = _raise_item(fp)
     return 200, {"state": state, "fingerprint": fp, "short": _keys.short(fp), "item": item}
 
 
@@ -254,22 +256,37 @@ def _ask_line(short: str, sender: str) -> str:
     return ask
 
 
-def _raise_item(fp: str, entry: dict[str, Any]) -> str:
+_EARLIER = "the key enrolled again; this item was filed for an earlier enroll"
+_CHANGED = "this item does not show just what the server wrote on it, so an answer to it approves nothing; the key still waits"
+
+
+def _as_filed(card: Any, entry: dict[str, Any]) -> bool:
+    """Is `card` (the seal of an item, model/key_card.py) the one the server kept when it filed the item of this pending key? Never for an entry that kept none (filed by a version before the seal, or not filed to the end)."""
+    return bool(entry.get("card")) and card == entry["card"]
+
+
+def _raise_item(fp: str, why: str = _EARLIER) -> str:
     """The one board item that asks the owner about a pending key -> its id as shown, "" when none is filed (no project set, none with a front agent listed, or the board refused it: the key stays pending
-    and `keys approve` still works). Filed as a script's decision item, as the question route files one (create_item, the create tool's own code)."""
+    and `keys approve` still works). Filed as a script's decision item, as the question route files one (create_item, the create tool's own code). An open item of the key stands only while it has no
+    answer and shows what the server filed for this enroll; any other is closed first, for the reason `why`."""
     project = str(_cfg.get("caller_keys", "item_project") or "").strip()
     if not project:
         return ""
     short = _keys.short(fp)
     try:
         with _RAISE_LOCK:                       # the look for an open item and the create are one step, so two enrolls of one key file one item
-            have = _open_items(fp)
-            for old_gid, old in have:           # an item the owner already answered is the answer to an earlier enroll of this key: it is closed, never reused for this one
-                if _decision_of(old) is not None:
-                    _close(old_gid, fp, "dropped", "the key enrolled again; this item answered the earlier enroll")
-            have = [(g, it) for g, it in have if _decision_of(it) is None]
-            if have:
-                gid = have[0][0]
+            entry = _keys.pending().get(fp)      # read here: another enroll of this key may have filed its item while this one waited for the lock
+            if not entry:
+                return ""
+            stands = ""
+            for old_gid, old in _open_items(fp):
+                if not stands and _decision_of(old) is None and _as_filed(_key_card.seal(old), entry):
+                    stands = old_gid
+                    continue
+                _keys.set_item(fp, "")          # first: when the new item can not be filed below, the key's next enroll files it
+                _close(old_gid, fp, "dropped", why)
+            if stands:
+                gid = stands
             else:
                 got = _front_and_rec(project)
                 if not got:
@@ -301,7 +318,7 @@ def _raise_item(fp: str, entry: dict[str, Any]) -> str:
                 finally:
                     _writes.QUESTION.on = False
             shown = _gh.shown(gid)
-        _keys.set_item(fp, shown, gid)
+            _keys.set_item(fp, shown, gid, _key_card.seal(_svcstore._load(gid)))
         return shown
     except (ToolError, OSError, ValueError, _keys.KeysFileError) as e:
         print(f"caller keys: no item for {short}: {e}", file=sys.stderr, flush=True)
@@ -354,10 +371,15 @@ def _settle_waiting() -> None:
         _settle_entry(fp, e)
 
 
+def _decision(it: dict[str, Any]) -> dict[str, Any] | None:
+    """The record of the owner's newest decision on an item: another member's decision approves and rejects nothing."""
+    ans = _ah._hooks().answers_of(it)
+    return next((x for x in reversed(ans or []) if x.get("kind") != "comment" and _mgates.owners(x)), None)
+
+
 def _decision_of(it: dict[str, Any], since: float = 0.0) -> tuple[str, float] | None:
     """The owner's newest decision on an item -> (the label he chose, when), None when he has decided nothing, or (with `since`) nothing since that time."""
-    ans = _ah._hooks().answers_of(it)
-    a = next((x for x in reversed(ans or []) if x.get("kind") != "comment" and _mgates.owners(x)), None)      # another member's decision approves and rejects nothing
+    a = _decision(it)
     if not a:
         return None
     try:
@@ -372,11 +394,11 @@ def _settle_one(fp: str, have: list[tuple[str, dict[str, Any]]]) -> None:
         done, reason = "", ""
         if _keys.lookup_approved(fp):
             done, reason = "done", "the key is approved"
-        elif fp in _keys.pending():
+        elif entry := _keys.pending().get(fp):
             # only an answer given after the key enrolled counts: one on an item of an earlier enroll of the same key is not an answer to this one
-            got = _decision_of(it, _keys.enrolled_at(_keys.pending()[fp]))
+            got = _decision_of(it, _keys.enrolled_at(entry))
             choice = got[0] if got else ""
-            if choice == APPROVE.lower():
+            if choice == APPROVE.lower() and _as_filed((_decision(it) or {}).get("card"), entry):
                 if not _keys.approve(fp)[0]:
                     print(f"caller keys: {_keys.short(fp)} was not approved: it is no longer waiting; the item stays open", file=sys.stderr, flush=True)
                     continue
@@ -386,6 +408,8 @@ def _settle_one(fp: str, have: list[tuple[str, dict[str, Any]]]) -> None:
                     print(f"caller keys: {_keys.short(fp)} was not dropped: it is no longer waiting; the item stays open", file=sys.stderr, flush=True)
                     continue
                 done, reason = "dropped", f"{_members.first_name()} rejected the key"
+            elif got or not entry.get("card"):      # an answer that settles nothing, or an item no answer could settle: asked again, on a new item in the server's words
+                _raise_item(fp, _CHANGED)
         else:
             done, reason = "dropped", "the key is gone (revoked or expired)"
         if done:
@@ -397,7 +421,8 @@ def _close(gid: str, fp: str, outcome: str, reason: str) -> None:
     desc = _bt.bullets(f"The caller key {_keys.short(fp)}: {reason}", max_lines, line_max)
     _writes.QUESTION.on = _writes.TERMINAL_ROW.on = True       # a script's row: no alarm-word judgement, no page owed, no session told
     try:
-        _update_svc._update(gid, outcome_text=desc, status="completed", outcome=outcome, reason=reason, sender=BY)
+        with _writes.key_write():
+            _update_svc._update(gid, outcome_text=desc, status="completed", outcome=outcome, reason=reason, sender=BY)
     finally:
         _writes.QUESTION.on = _writes.TERMINAL_ROW.on = False
 

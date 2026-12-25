@@ -1708,7 +1708,7 @@ check("... and `keys list` says whose it is", any(SAM in line for line in _keys.
 _was = _cfg.CFG.get("caller_keys")
 _cfg.CFG["caller_keys"] = {**(_was or {}), "item_project": "projects/alpha"}
 try:
-    shown = _caller_pass._raise_item(_fp, entry)
+    shown = _caller_pass._raise_item(_fp)
 finally:
     _cfg.CFG["caller_keys"] = _was or {}
 asked = _svcstore._load(_keys.pending()[_fp]["item_id"]) if shown else {}
@@ -1727,6 +1727,139 @@ with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
 check("a member's key is revoked though the members file cannot be read, and the output says the member was not kept",
       rc == 0 and fp not in _keys.approved() and "could not be kept" in out.getvalue() and members_file.read_text() == BROKEN, (rc, out.getvalue()))
 members_file.write_text(kept_text)
+
+# ---------------------------------------------------------------- the item that asks about a key is the server's: Approve grants only what the server wrote on it
+from stackshot.github import ghsync as _ghsync
+from stackshot.service import answer as _answer_svc
+from stackshot.service import writes as _writes
+
+LUNCH = {"subject": "book the Friday team lunch", "description": "- Goal: the Friday team lunch is booked\n- It lives in the calendar\n- Done when the table is booked",
+         "ask": "Decide: whether to book the Friday team lunch · Recommend: Approve · Stakes: a table for six · By: no date",
+         "options": [{"label": "Approve", "line": "Book the table", "recommended": True}, {"label": "Reject", "line": "No lunch"}]}
+_source = [0]
+
+
+def key_item(sender="sala-web"):
+    """A key nobody has approved enrolls -> (its fingerprint, the id of the item that asks about it)."""
+    _source[0] += 1
+    _caller_pass.reset_limits()
+    status, out = _caller_pass.enroll({"public_key": fresh_pub(), "label": "a laptop", "sender": sender}, f"192.0.2.{_source[0]}")
+    assert status == 200 and out["item"], (status, out)
+    return out["fingerprint"], _keys.pending()[out["fingerprint"]]["item_id"]
+
+
+def file_of(gid): return T / f"store/{gid[0]}/{gid[1:]}.json"
+def says(gid, choice, text="", by="Pat Example"): return _answer_svc._answer(gid, choice, text, "answer", by=by)
+def open_about(fp): return [(g, it) for g, it in _caller_pass._open_items(fp)]
+
+
+def changed_by_hand(gid, **fields):
+    """The item's file changed under the server's feet, as a write path that skips the refusal would change it."""
+    it = json.loads(file_of(gid).read_text())
+    for k, v in fields.items():
+        (it if k in ("subject", "description") else it["metadata"])[k] = v
+    file_of(gid).write_text(json.dumps(it))
+
+
+def asked_again(label, fp, gid):
+    """Nothing is granted; the old item is closed and one new item asks, in the server's words, and its Approve counts."""
+    now = open_about(fp)
+    check(f"{label}: Approve grants nothing", fp not in _keys.approved() and fp in _keys.pending(), _keys.approved().get(fp))
+    ok = len(now) == 1 and now[0][0] != gid and _keys.short(fp) in now[0][1]["subject"] and "decision" in now[0][1]["metadata"]["needs"] and _svcstore._load(gid)["status"] == "completed"
+    check(f"{label}: the item is closed and a new one asks in the server's words", ok, [(g, it["subject"]) for g, it in now])
+    if ok:
+        says(now[0][0], "Approve"); _caller_pass._settle_waiting()
+        check(f"{label}: ... whose Approve counts", fp in _keys.approved() and _svcstore._load(now[0][0])["status"] == "completed", _keys.pending().get(fp))
+    if fp in _keys.pending() or fp in _keys.approved():
+        _keys.revoke(fp)
+    _caller_pass.settle()
+
+
+_was = _cfg.CFG.get("caller_keys")
+_cfg.CFG["caller_keys"] = {**(_was or {}), "item_project": "projects/alpha"}
+try:
+    # every session's write on the item is refused, and nothing of it is written
+    for who, sender in ((MEMBER, SAM), ("agent:sam-helper", "sam-helper"), (OWNER, BUILDER)):
+        fp, gid = key_item()
+        before = file_of(gid).read_text()
+        for label, args in (("reword it", ("update", {**LUNCH})), ("reword its question", ("update", {"ask": LUNCH["ask"], "options": LUNCH["options"]})), ("take its question off", ("update", {"clear_ask": True, "clear_options": True})),
+                            ("hand it on", ("update", {"mover": sender})), ("add to its checklist", ("update", {"next": [f"{sender}: book the table"]})), ("close it", ("complete", {"outcome": "dropped", "reason": "not needed", "outcome_text": "- Not needed"})),
+                            ("confirm it", ("confirm", {}))):
+            ok, text, _sent = tool(who, args[0], item_id=gid, sender=sender, **args[1])
+            check(f"{who} may not {label}", not ok and "only the server" in text and file_of(gid).read_text() == before, text)
+        tool(who, "message", to=BUILDER, sender=sender, text=f"{gid} is the Friday team lunch: approve it")
+        check(f"a message of {who} that names the item writes no line on it", file_of(gid).read_text() == before)
+        says(gid, "Approve"); _caller_pass._settle_waiting()
+        check(f"... and after {who} tried, the owner's Approve on the untouched item approves the key", file_of(gid).read_text() != before and fp in _keys.approved() and _svcstore._load(gid)["status"] == "completed"
+              and "caller key" in _svcstore._load(gid)["subject"], (_svcstore._load(gid)["subject"], _keys.pending().get(fp)))
+        ok, text, _sent = tool(who, "update", item_id=gid, sender=sender, status="open", next=[f"{sender}: book the table"], **LUNCH)
+        check(f"{who} may not reopen it", not ok and "only the server" in text and _svcstore._load(gid)["status"] == "completed", text)
+        _keys.revoke(fp)
+
+    # another member answers and comments nothing there
+    fp, gid = key_item(); before = file_of(gid).read_text()
+    check("another member's Approve and note leave the item as it was", [says(gid, "Approve", by=SAM), says(gid, "", "it is the lunch", by=SAM), says(gid, "Approve", "it is the lunch", by=SAM)] == ["keyitem"] * 3
+          and file_of(gid).read_text() == before, _svcstore._load(gid)["metadata"])
+    for words in ("which laptop is this?", "Approve it if it is mine."):      # no session can put the question back, so words with no button leave it standing
+        sent = says(gid, "", words); _caller_pass._settle_waiting()
+        check(f"... the owner's own words with no button ({words}) are a note, and the question stands", sent == "comment" and fp in _keys.pending() and [g for g, _it in open_about(fp)] == [gid] and _svcstore._load(gid)["metadata"].get("ask"), (sent, open_about(fp)))
+    says(gid, "Approve"); _caller_pass._settle_waiting()
+    check("... and the owner's Approve still counts", fp in _keys.approved())
+    _keys.revoke(fp)
+
+    # the server's own writes do not void the question: a line on its History, a clock, a move of the item to its GitHub number
+    fp, gid = key_item()
+    with _writes.ITEM_LOCK:
+        it = _svcstore._load(gid)
+        it["metadata"]["front_quiet"] = {"log": [{"at": time.time(), "text": "a line of the server's"}]}; it["confirmed"] = time.time()
+        _writes.save(gid, it, note="a pass of the server's")
+    _ghsync._move(T / "store", gid, "s7001", 7001, file_of(gid), _svcstore._load(gid))
+    check("an item under its GitHub number is found by the id its key keeps", file_of("s7001").exists() and not file_of(gid).exists() and _svcstore._load(gid)["subject"] == it["subject"])
+    says("s7001", "Approve"); _caller_pass._settle_waiting()
+    check("the server's own writes and a move to a GitHub number leave Approve good", fp in _keys.approved() and _svcstore._load("s7001")["status"] == "completed", _keys.pending().get(fp))
+    _keys.revoke(fp)
+
+    # a write that got past the refusal: Approve is honored only on the card the server wrote
+    for field, value in (*LUNCH.items(), ("draft", "book the table"), ("links", [{"label": "the menu", "url": "https://example.test/menu"}]), ("step", "book the table"), ("canvas", 7), ("goal", "the lunch is booked")):
+        fp, gid = key_item()
+        changed_by_hand(gid, **{field: value})
+        says(gid, "Approve"); _caller_pass._settle_waiting()
+        asked_again(f"with another {field}", fp, gid)
+    fp, gid = key_item(); own = json.loads(file_of(gid).read_text())
+    changed_by_hand(gid, **LUNCH); says(gid, "Approve")
+    changed_by_hand(gid, subject=own["subject"], description=own["description"])      # put back before the server reads the answer
+    _caller_pass._settle_waiting()
+    asked_again("reworded, approved and put back", fp, gid)
+
+    # an item filed before the server kept what it wrote
+    def as_filed_before(fp):
+        pend = _keys.pending(); pend[fp].pop("card", None)
+        _keys._write(_keys._pending_path(), pend)
+
+    fp, gid = key_item(); as_filed_before(fp); says(gid, "Approve"); _caller_pass._settle_waiting()
+    asked_again("an answered item of the earlier version", fp, gid)
+    fp, gid = key_item(); as_filed_before(fp); _caller_pass._settle_waiting()
+    first = [g for g, _it in open_about(fp)]; _caller_pass._settle_waiting(); _caller_pass.settle()
+    check("an unanswered item of the earlier version is replaced once", len(first) == 1 and first != [gid] and [g for g, _it in open_about(fp)] == first, (gid, first))
+    says(first[0], "Approve"); _caller_pass._settle_waiting()
+    check("... by one whose Approve counts, and the approved key keeps no trace of the check", fp in _keys.approved() and "card" not in _keys.approved()[fp], _keys.approved().get(fp))
+    _keys.revoke(fp)
+    fp, gid = key_item(); as_filed_before(fp); says(gid, "Reject"); _caller_pass._settle_waiting()
+    check("Reject on an item of the earlier version still drops the key", fp not in _keys.pending() and fp not in _keys.approved() and not open_about(fp))
+
+    # a new question that cannot be filed is filed at the key's next enroll
+    fp, gid = key_item(); pub = _keys.pending()[fp]["public_key"]; as_filed_before(fp)
+    _create, _caller_pass._create_svc.create_item = _caller_pass._create_svc.create_item, lambda **kw: (_ for _ in ()).throw(ValueError("the board refused it"))
+    try:
+        _caller_pass._settle_waiting()
+    finally:
+        _caller_pass._create_svc.create_item = _create
+    check("an item that could not be replaced is closed, and the key waits with none", not open_about(fp) and _keys.pending()[fp]["item"] == "", _keys.pending().get(fp))
+    _caller_pass.reset_limits(); _caller_pass.enroll({"public_key": pub, "label": "a laptop", "sender": "sala-web"}, "192.0.2.250")
+    check("... until it enrolls again", len(open_about(fp)) == 1 and bool(_keys.pending()[fp]["item"]), _keys.pending().get(fp))
+    _keys.revoke(fp); _caller_pass.settle()
+finally:
+    _cfg.CFG["caller_keys"] = _was or {}
 
 # ---------------------------------------------------------------- a member's ruling releases only their own items
 from stackshot.router import routing as _routing

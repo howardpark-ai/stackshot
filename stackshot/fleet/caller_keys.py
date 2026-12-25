@@ -12,7 +12,7 @@ and the revoke says the member was not kept.
 Three files in the secrets directory, both written whole to a temporary file and swapped in with `os.replace` (0600), under one lock file (`keys.lock`, 0600, an exclusive `flock`) so the server and the
 command line never write over each other:
   keys.json          {<fingerprint>: {"public_key", "label", "sender", "enrolled", "approved", "item", "item_id", "source", "member"?}}   the approved keys
-  keys-pending.json  {<fingerprint>: {"public_key", "label", "sender", "enrolled", "item", "item_id", "source", "member"?}}    the keys waiting for the owner (at most MAX_PENDING, each kept PENDING_TTL)
+  keys-pending.json  {<fingerprint>: {"public_key", "label", "sender", "enrolled", "item", "item_id", "card", "source", "member"?}}    the keys waiting for the owner (at most MAX_PENDING, each kept PENDING_TTL); card = the seal of the item as filed (model/key_card.py)
   keys-members.json  {<fingerprint>: {"member"}}                                                                                 the member of each revoked key that recorded one
 
 The fingerprint is the SHA-256 of the key's 32 raw bytes in hex (64 characters, stored whole); it is shown as its first 16 (`short`). `public_key` is those 32 bytes in base64url without padding (43
@@ -330,13 +330,14 @@ def enroll(public_key: str, label: str, sender: str, now: float | None = None, s
         return "pending", fp, pend[fp]
 
 
-def set_item(fp: str, item: str, item_id: str = "") -> None:
-    """Record the board item raised for a pending key: as shown, and its id in the store."""
+def set_item(fp: str, item: str, item_id: str = "", card: str = "") -> None:
+    """Record the board item raised for a pending key: as shown, its id in the store, and the seal of what the server wrote on it (model/key_card.py). No arguments: the key has no item now."""
     with _locked():
         pend = _read(_pending_path(), True)
         if fp in pend:
             pend[fp]["item"] = item
             pend[fp]["item_id"] = item_id
+            pend[fp]["card"] = card
             _write(_pending_path(), pend)
 
 
@@ -364,7 +365,7 @@ def approve(prefix: str, now: float | None = None, member: str = "") -> tuple[st
             ok[fp]["member"] = member
             _write(_approved_path(), ok)
             return fp, ok[fp]
-        e = {k: v for k, v in pend[fp].items() if k != "enrolled_at"}
+        e = {k: v for k, v in pend[fp].items() if k not in ("enrolled_at", "card")}
         e["approved"] = _stamp(now)
         if was := member or str((ok.get(fp) or {}).get("member") or ""):
             e["member"] = was

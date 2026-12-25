@@ -244,6 +244,7 @@ item: until="<tomorrow or later, within {{CAP_DAYS}} days, YYYY-MM-DD>T04:00", w
 at 03:00"; wait on another item: after=["<name>#N"], until="<day, within {{CAP_DAYS}} days>"; description="- Goal: the export finishes in under a minute\n- Problem:
 the nightly run takes 9 minutes" (short `- ` bullets, never a paragraph; every line, `- ` included, at most {{DESC_LINE_MAX}} characters, at most
 {{DESC_MAX_LINES}} lines); close: the complete tool. status: open | completed (`needs` says whose move it is).
+Whether to trust a caller's key is {{OWNER}}'s call: the server alone writes the item that asks it, and an update of that item is refused, whoever sends it.
 {{CLOSE_FORM}}A new or reworded open step that opens with a front agent is refused on an item another session moves:
 open it with the mover's name, or send `For <agent>,` to its project page (a step it already holds stays). With no
 builder there, its front agents may take the item by mover= or a step behind an open step

@@ -627,6 +627,7 @@ def migrate_one(w: dict[str, Any]) -> dict[str, Any]:
     try:
         with _writes.ITEM_LOCK:
             item = _load(gid)
+            _writes.key_item_guard(gid, item)
             if abs(float(item.get("updated") or 0) - exp) > 1e-6:
                 return {"item": shown, "action": "moved", "why": "the item was written since it was planned: planned again, never overwritten"}
             if migrate_sig(gid, item) != sig:

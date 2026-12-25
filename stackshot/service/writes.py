@@ -28,6 +28,8 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from stackshot.anchors import anchors as _anc
+from fastmcp.exceptions import ToolError
+
 from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
 from stackshot.core import store as _cstore
@@ -39,6 +41,7 @@ from stackshot.model import canvas_field as _cfield
 from stackshot.model import activity as _activity
 from stackshot.model import draft as _draft
 from stackshot.model import item_project as _ip
+from stackshot.model import key_card as _key_card
 from stackshot.model import last_activity as _lastact
 from stackshot.model import migration as _mig
 from stackshot.model import model as _model
@@ -60,6 +63,7 @@ QUESTION = threading.local()     # set by the script question route around its c
 COLD_ASK = threading.local()     # set by the cold call's own write (service/handoff_cold.py, `cold_write`, in a try/finally) and by nothing else: the ask it writes links what it links, a script cannot make a decision page. No tool parameter reaches it
 CLOSE_TOOL = threading.local()   # around the complete tool's own call: its close is a session's, so it ticks only the sender's own open steps (read by the update with `close_tool()`)
 REFORMAT = threading.local()    # set by the re-bullet route around its update: a description written in bullets with the same content is a filing edit, no state change
+KEY_ITEM = threading.local()     # set by the key enrollment's own close (service/caller_pass.py, `key_write`, in a try/finally around that one write): an item that asks whether to trust a caller's key takes no other session's or script's write (`key_item_guard`)
 RELEASED_READS = threading.local()   # `.now`: what the request, write or pass running on this thread has read of the [released.repos] checkouts (released_live.reading sets it round that work and restores it)
 
 
@@ -113,6 +117,25 @@ def cold_write():
         yield
     finally:
         COLD_ASK.on = was
+
+
+@contextlib.contextmanager
+def key_write():
+    """Marks the key enrollment's own write to the item that asks about a key (KEY_ITEM); restored on exit."""
+    was = getattr(KEY_ITEM, "on", False)
+    KEY_ITEM.on = True
+    try:
+        yield
+    finally:
+        KEY_ITEM.on = was
+
+
+def key_item_guard(gid: str, item: dict[str, Any] | None) -> None:
+    """Refuse a write to an item that asks the owner whether to trust a caller's key (model/key_card.py), open or closed: Approve on it grants the key, so it says what the server wrote and stays on the
+    owner's move until they answer. Every path a session or a script writes an item by calls it before it changes anything, and `save` calls it for whatever carries a writer."""
+    if _key_card.asks_about(item) and not getattr(KEY_ITEM, "on", False):
+        raise ToolError(f"Refused: {_gh.shown(gid)} asks {_members.first_name()} whether to trust a caller's key, and only the server writes it: no session rewords, hands on, confirms, closes or reopens it. "
+                        f"{_members.first_name()} answers it with its buttons, and the server closes it. On the server box `stackshot client keys approve` or `keys revoke` settles the key too.")
 
 
 @contextlib.contextmanager
@@ -364,6 +387,8 @@ def save(gid: str, item: dict[str, Any], writer: str = "", note: str = "", autho
             _ip.read_through(before)              # read as `item` was: through the project's id, so a page that moved is no re-file of the item
         except Exception:  # noqa: BLE001
             before = None
+    if writer or (author and author[1] == "board" and author[0] != _members.first_name()):      # a session's or a script's write, or another member's answer; the server's own passes and the owner's answer go through
+        key_item_guard(gid, before)
     _settle_stored(gid, item, before, writer, author, ctx, written)
     _job_stage(item)
     quiet = ctx.settle == SETTLE_QUIET

@@ -724,7 +724,13 @@ or a key, label or sender that is not as above, or a weak key (not in its canoni
 503 a read-only standby copy, or a key file the server cannot read (it writes nothing over a file it cannot parse; the owner repairs or moves it). A new pending key raises one board item on the project `[caller_keys] item_project` names (ask: whether the key may call as its sender; options Approve and Reject, Reject
 recommended; its Stakes part and the description name everything approving gives that key, `stackshot/fleet/caller_keys.py` `grants`), filed under that project's front agent as a script's decision item, on a board of several members with the owner as its member; with no project set, or none that lists a front agent, no item is raised (`item` is `""`) and the command line below is the way.
 
-**Approving.** The owner's answer Approve on the item approves the key and Reject deletes it; either takes effect at the next enroll, or at the key's own next claim (the server looks at the item then, by the id kept on the key's entry, so no
+**Who may write the item.** The server alone writes an item about a key, and the owner alone answers it. Every write of a session, a script, an agent's key or another member is refused, on the open item and on a closed one: a reword, a hand-on, a confirm, a close, a
+reopen, a rewrite of the item ids in its text or a migration of it (`writes.key_item_guard`, held again in `writes.save`, which every item write goes through). Another member's answer or note on it writes nothing (`?sent=keyitem`), a message that would be written onto it as a History line is not,
+and the owner's words with no button are a note that leaves the question where it is.
+
+**Approving.** The owner's answer Approve on the item approves the key and Reject deletes it. Approve counts only for what the server wrote: the key's entry in `keys-pending.json` keeps a hash of everything the item asks with (`card`: the key, the subject, the description, the ask and its options, a draft, links, a
+step and the other texts its card draws, `stackshot/model/key_card.py`), the owner's answer keeps the hash of what the item showed when it was given, and the two must be equal. When they differ, or the entry has no hash (a key that was waiting before the server kept one), the key stays pending, the item
+is closed saying why, and the server asks again on a new item. What the server itself adds to an item (its clocks, its History, its number on GitHub, a translation) is not in the hash. A Reject is taken whatever the item shows. Either answer takes effect at the next enroll, or at the key's own next claim (the server looks at the item then, by the id kept on the key's entry, so no
 hook is needed and no request makes it scan the store), and the item is closed with the result. Neither the pending limit nor a rate limit stands in the owner's way: `keys approve`, `keys revoke` and a Reject on the item free a place at once. On the server box: `stackshot client keys list` (state, first 16 fingerprint characters, sender, label, item), `stackshot client keys approve <fingerprint>`, `stackshot client keys revoke
 <fingerprint>` (an approved or a pending key; its passes stop at once). A fingerprint is typed with at least its first 8 characters, as many as name one key. A key approved on the command line has its item closed at
 its first claim; the item of a key that is gone is closed by the next enroll that comes at least a minute after the last such look.
@@ -756,8 +762,8 @@ send it as `Authorization: Bearer <value>` in place of the machine token for tha
 caller. The client sends the value as it is, whether or not it starts with `ssp_`, and leaves every decision to the server. It never prints, logs or writes the value: an error text of the client has it taken out
 (`<pass>`), and a failure to build the request with it says only that detail is withheld while a pass (`STACKSHOT_CLIENT_PASS` or `STACKSHOT_CLIENT_PASS_<BOARD>`) is in use. A pass lasts 10 minutes, so the caller trades again and sets the variable again for a later call.
 
-  `tool-text`: client calls only, no MCP tool changes. Code: `stackshot/fleet/caller_keys.py` (the files), `stackshot/service/caller_pass.py` (enroll, claim, pass, the gate), the routes in
-  `stackshot/web/routes/client_api.py`; tests: `tests/client_scenario.py` (its caller_keys part).
+  `tool-text`: client calls; `update`, `complete` and `confirm` say that they refuse an item about a key. Code: `stackshot/fleet/caller_keys.py` (the files), `stackshot/service/caller_pass.py` (enroll, claim, pass, the gate), `stackshot/model/key_card.py` (the hash of an item about a key), the routes in
+  `stackshot/web/routes/client_api.py`; tests: `tests/client_scenario.py` (its caller_keys part), `tests/member_sessions_scenario.py` (a board of several members).
 
 ## May this address sign in?
 

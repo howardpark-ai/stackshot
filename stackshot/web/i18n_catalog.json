@@ -94,6 +94,7 @@
   "sent.notyours_home": "Nothing sent: this is asked of another member; open the item to leave a note.",
   "sent.askwaits": "Nothing sent: a question on this item is still open, so Done cannot be recorded yet. Press Done again once it is answered, or write a note below and send it now.",
   "sent.askwaits_home": "Nothing sent: a question on this item is still open, so Done cannot be recorded yet; open the item to leave a note.",
+  "sent.keyitem": "Nothing sent: only the person asked can answer or comment on a question about a key.",
   "sent.nomover": "Nobody is set to take this item next, so nothing was recorded. Write a comment instead.",
   "sent.nostep": "Nothing sent: the item has no step for you any more. Read it again below.",
   "sent.nostep_home": "Nothing sent: the item has no step for you any more; open the item to read it again.",
