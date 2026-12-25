@@ -353,6 +353,17 @@ check("client mint --rotate replaces it and says the old file is now invalid", r
       and "now invalid" in r.stderr and (SEC / "client-tokens/laptop.token").read_text() != tok1 and tok1.strip() not in r.stdout + r.stderr, r.stdout + r.stderr)
 r = ss("client", "mint", "bad/name")
 check("client mint refuses a name with a path in it", r.returncode != 0 and not (SEC / "client-tokens/bad").exists(), r.stdout + r.stderr)
+# a member's machine: the token records whose it is, and a new token for it does not drop that
+def rec(name): return json.loads((SEC / "clients.json").read_text()).get(name)
+r = ss("client", "mint", "desk", "--member", "tester")
+check("client mint --member records whose token it is", r.returncode == 0 and (rec("desk") or {}).get("member") == "tester", r.stdout + r.stderr)
+was = rec("desk")
+r = ss("client", "mint", "desk", "--rotate")
+check("client mint --rotate of a member's token without --member is refused, and changes nothing", r.returncode != 0 and "--member" in r.stderr and rec("desk") == was, r.stdout + r.stderr)
+r = ss("client", "mint", "desk", "--rotate", "--member", "tester")
+check("…and with --member it replaces the token, still the member's", r.returncode == 0 and (rec("desk") or {}).get("member") == "tester" and rec("desk") != was, r.stdout + r.stderr)
+r = ss("client", "mint", "desk2", "--member", " ")
+check("client mint with a blank --member is refused and mints nothing", r.returncode != 0 and rec("desk2") is None, r.stdout + r.stderr)
 # a jobs-only name: `client mint` takes no --jobs-only, so what it says is a command that works as printed
 kept = (SEC / "clients.json").read_text()
 (SEC / "clients.json").write_text(json.dumps({**json.loads(kept), "lap-jobs": {"sha256": "0" * 64, "jobs_only": True}}))
