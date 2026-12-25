@@ -1,6 +1,6 @@
 """Scenario test for the client API's reads and writes of what jobs used to take from the server's folders (service/outside_reads.py) — fixture data, no live store, no network.
 
-Covers: each read answers what the file holds; message and routing rows carry no text; the event feed's positions; the item lock probe while the lock is held; keys-approve, client-mint and delivery-points
+Covers: each read answers what the file holds; message and routing rows carry no text; the event feed's positions; the item lock probe while the lock is held; a person's autonomy levels; keys-approve, client-mint and delivery-points
 through fleet/client.py's own command line against a served app; the refusals (no token, a wrong token, a member's token, an unmarked token on the two access writes, a shared or several-member board in
 either member order, the instance-wide reads without an admin's token, a taken name, the server's own name, a read-only standby) and the access log line of each refused approve or mint.
 
@@ -53,6 +53,7 @@ logging.disable(logging.INFO)
 
 from starlette.testclient import TestClient
 from stackshot.core import access_log as _access
+from stackshot.core import autonomy as _autonomy
 from stackshot.core import config as _cfg
 from stackshot.router import routing as _routing
 from stackshot.service import released as _released
@@ -196,6 +197,21 @@ with TestClient(app) as web:
         check("item-lock: free after, and the probe took nothing", get("item-lock").json() == {"held": False} and fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB) is None)
     finally:
         os.close(lock)
+    NONE = {k: "hand-on" for k in _autonomy.KIND_NAMES}
+    profile = _autonomy.path()
+    assert profile.is_relative_to(T), profile      # HOME is the temp folder: never the real table
+    profile.parent.mkdir(parents=True, exist_ok=True)
+    r = get("autonomy")
+    check("autonomy: with no file the owner reads hand-on for every kind", r.status_code == 200 and r.json() == {"person": ADMIN, "levels": NONE}, r.text)
+    profile.write_text(f'version = 1\n[person."{ADMIN}"]\nrelease = "auto"\nspend = "no-such-level"\n', encoding="utf-8")
+    want = {"person": ADMIN, "levels": {**NONE, "release": "auto"}}
+    check("autonomy: no person named is the board's owner", get("autonomy").json() == want, get("autonomy").text)
+    check("autonomy: the owner by name, any case", get("autonomy", ADMIN.upper()).json() == want, get("autonomy", ADMIN.upper()).text)
+    check("autonomy: an unknown person reads hand-on", get("autonomy", "nobody").json() == {"person": "nobody", "levels": NONE}, get("autonomy", "nobody").text)
+    r = web.get("/client/autonomy", headers=H(_form_pass.issue("alpha-main")[0]))
+    check("autonomy: a caller pass opens nothing", r.status_code in (401, 403) and "levels" not in r.text, (r.status_code, r.text[:100]))
+    r = post("autonomy", {"release": "auto"}, OPS)
+    check("autonomy: there is no write", r.status_code >= 400 and get("autonomy").json() == want, (r.status_code, r.text[:100]))
     r = get("boards", tok=MARKED)
     check("boards: this board by name", r.status_code == 200 and len(r.json()["boards"]) >= 1, r.text)
     r = get("brains", tok=MARKED)
@@ -259,6 +275,11 @@ with TestClient(app) as web:
         check(f"{what}: a body that is no object is 400 and logged", r.status_code == 400 and len(logged(tool=what, reason="bad_body", actor="machine:box-ops")) == 1, (r.status_code, r.text))
         r = post(what, {}, pass_token)
         check(f"{what}: a caller pass is 403 and logged", r.status_code == 403 and len(logged(tool=what, reason="pass", actor="machine:" + pass_name[:len("pass:") + 16])) == 1, (r.status_code, r.text))
+
+    code, out = cli("get", "autonomy", tok=PLAIN)
+    check("client get autonomy: the owner's levels", code == 0 and json.loads(out) == want, out)
+    code, out = cli("get", "autonomy", "nobody", tok=PLAIN)
+    check("client get autonomy <person>", code == 0 and json.loads(out)["person"] == "nobody", out)
 
     code, out = cli("post", "delivery-points", stdin=json.dumps({"points": {item: [row["end"]]}}), tok=PLAIN)
     check("client post delivery-points", code == 0 and json.loads(out)["points"][item][0][0] == row["minutes"], out)

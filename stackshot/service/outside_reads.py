@@ -1,7 +1,7 @@
 """outside_reads.py: what sessions and jobs outside the server used to take straight from the server's folders, served by the client API.
 
   GET /client/{what}    `READS`: the key list, the event feed, message and routing rows without text, the delivery export, the brain records, the board list, the item ids, the source files of the
-                        panel check and whether the item lock is held
+                        panel check, whether the item lock is held and a person's autonomy levels
   POST /client/{what}   `WRITES`: approve a caller key, mint a plain machine token, and the delivery export asked at further times
 
 Who is served: a machine token that is not held to what is its own (service/member_scope.py `restricted`), of this board only (a token is per board). The two instance-wide reads (boards, brains) are
@@ -27,6 +27,7 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import event_log as _event_log
 from stackshot.core import access_log as _access
+from stackshot.core import autonomy as _autonomy
 from stackshot.core import behind_door_settings as _door
 from stackshot.core import boards as _boards
 from stackshot.core import brain_records as _brain_records
@@ -49,7 +50,7 @@ from stackshot.service import messaging as _messaging
 from stackshot.service import pr_link as _pr_link
 from stackshot.service import released as _released
 
-READS = ("keys-list", "events", "message-log", "routing-log", "delivery", "brains", "boards", "item-ids", "panel-status", "item-lock")
+READS = ("keys-list", "events", "message-log", "routing-log", "delivery", "brains", "boards", "item-ids", "panel-status", "item-lock", "autonomy")
 WRITES = ("keys-approve", "client-mint", "delivery-points")
 EVENTS_MAX = 8 * 1024 * 1024        # the most bytes of the event feed one call answers
 _DAYS_MAX = 400
@@ -265,8 +266,16 @@ def _item_lock(_key: str) -> dict[str, Any]:
     return {"held": False}
 
 
+def _autonomy_levels(key: str) -> dict[str, Any]:
+    """The level of every kind of action for the member `key`, the board's owner with none. Read as `stackshot autonomy` reads it (core/autonomy.py): every gap reads hand-on."""
+    owner = _members.first()
+    person = key.strip() or (owner.name if owner.declared else "")
+    found = _members.person_of(person)
+    return {"person": found.name if found is not None else person, "levels": _autonomy.table(person)}
+
+
 _SERVE = {"keys-list": _keys_list, "events": _events, "message-log": _message_log, "routing-log": _routing_log, "delivery": _delivery, "brains": _brain_list,
-          "boards": _board_list, "item-ids": _item_ids, "panel-status": _panel_status, "item-lock": _item_lock}
+          "boards": _board_list, "item-ids": _item_ids, "panel-status": _panel_status, "item-lock": _item_lock, "autonomy": _autonomy_levels}
 
 
 def read(what: str, key: str, machine: str) -> tuple[int, str, bytes | str]:
