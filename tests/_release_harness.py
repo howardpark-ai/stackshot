@@ -170,6 +170,10 @@ if a[:2] == ["pr", "view"]:
                           "isCrossRepository": env("RT_CROSS") == "1", "headRefOid": (env("RT_PRHEADS") or env("RT_HEAD", "abc1234def5678abc1234def5678abc1234def56")).split(",")[min(mn, len((env("RT_PRHEADS") or "x").split(","))) - 1]})); sys.exit(0)
     if fields in ("state,mergeCommit", "state,mergeCommit,headRefOid"):   # a group release's state read with no RT_PRSTATE: every PR is open (closed between a close and a reopen call: pr_closed)
         print(json.dumps({"state": "CLOSED" if os.path.exists(f"{d}/pr_closed") else "OPEN", "mergeCommit": None, "headRefOid": "abc1234def5678abc1234def5678abc1234def56"})); sys.exit(0)
+    if fields == "headRefOid":   # a group release's head reads: RT_GHEADS = "<pr>=<oid>[|<oid>...],..." one per read of that PR, the last repeated
+        seq = dict(kv.split("=", 1) for kv in env("RT_GHEADS").split(",") if kv).get(a[2], "abc1234def5678abc1234def5678abc1234def56").split("|")
+        hn = int(open(f"{d}/head_reads_{a[2]}").read()) + 1 if os.path.exists(f"{d}/head_reads_{a[2]}") else 1
+        open(f"{d}/head_reads_{a[2]}", "w").write(str(hn)); print(json.dumps({"headRefOid": seq[min(hn, len(seq)) - 1]})); sys.exit(0)
     if fields == "isDraft": print(json.dumps({"isDraft": env("RT_DRAFT") == "1"})); sys.exit(0)
     sys.exit(3)
 if a[:2] == ["pr", "list"]:   # the open PRs based on the merged head branch (retarget_and_delete_branch): RT_STACKED, comma-separated numbers, none by default; RT_LIST=fail: the call errors
@@ -703,6 +707,14 @@ SYSTEMD_RUN = ('#!/bin/sh\n' + SYSRUN_CODEX + SYSRUN_WARM + SYSRUN_AFTER + 'n=$(
                '[ "$n" != "${RT_START_FAIL:-}" ] || { echo "Failed to start transient service unit: Unit stackshot-release-$n.service was already loaded" >&2; exit 1; }\n'
                'echo "$n" >> "$RT_DIR/started"\necho "start:$n" >> "$RT_DIR/order.log"\necho "$*" >> "$RT_DIR/started-args"\n')   # started-args: what each unit was asked to run (a group's PRs follow --run-group)
 
+REVIEW_GATE = """import os, sys
+with open(os.environ["RT_DIR"] + "/gate.log", "a") as f: f.write(" ".join(sys.argv[1:]) + "\\n")
+if sys.argv[1] in os.environ.get("RT_GATE_REFUSE", "").split():
+    print(f"PR #{sys.argv[1]} is not released: it changes a sensitive path and no verify comment by an allowed verifier is on the pull request")
+    sys.exit(1)
+"""
+
+
 def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, secs=None, pr="23", reuse=None, pending=None, kill_at=False, raw=None, units=None, files=None, lockhook=None, side=None, **env):
     """hold: a number of seconds, True (until the run ends) or "until-waiting" (until the release logs that it waits for the lock, then 0.3 s more)
     the lock file is held by this process, as another release's deploy would.
@@ -724,6 +736,7 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
     (box / "stackshot/core").mkdir(parents=True, exist_ok=True); shutil.copy(os.path.join(STACK, "stackshot/core/release_running.py"), box / "stackshot/core/release_running.py")   # the real one: what a release with deploy_ssh runs on both sides
     (box / "tools").mkdir(exist_ok=True); shutil.copy(os.path.join(STACK, "tools/release_config.py"), box / "tools/release_config.py")   # the real loader and stackshot's own release.toml: release.sh reads [session] enabled through them
     shutil.copy(os.path.join(STACK, "tools/check_rows.py"), box / "tools/check_rows.py")
+    (box / "tools/review_gate.py").write_text(REVIEW_GATE)   # a stand-in (review_gate_scenario runs the real one): gate_refuse="23 24" refuses those PRs
     toml = pathlib.Path(STACK, "release.toml").read_text()
     if env.pop("session_off", False): toml = toml.replace("[session]\nenabled = true", "[session]\nenabled = false")   # session_off: the file says enabled = false
     if env.pop("snapshot_off", False): toml = toml.replace("[snapshot_mend]\nenabled = true", "[snapshot_mend]\nenabled = false")   # snapshot_off: the snapshot mend is off
