@@ -1464,6 +1464,17 @@ def part_job_recovery_steps():
     def history(g): return [x["text"] for x in (item(g)["metadata"].get("stall") or {}).get("log") or [] if "succeeded" in x["text"]]
     def add(g, line, sender):
         with _wr.session_write(): _upd._update(_model_ids._norm_id(g), next=line, sender=sender)
+    def open_steps(g): return [t for s_, t in steps(g) if s_ == "open"]
+    def told(g, call):
+        """What `call` answered, and the "now needs you" notices its write sent about the item."""
+        settle(); pushed.clear(); out = call(); settle()
+        return out, [to for to, note in pushed if "now needs you" in note and g in note]
+    def back(g, server, others):
+        """The item is the builder's again: the server's step open beside the others, the builder mover and in needs."""
+        m = item(g)["metadata"]
+        return (sorted(open_steps(g)) == sorted([server, *others]) and sr._session_label(m.get("mover")) == "home-sparrow-builder"
+                and "home-sparrow-builder" in [sr._session_label(x) for x in m.get("needs") or []])
+    BUILD = ("home-sparrow-builder", S["build"])
 
     # a gap: the same rule
     def gap(action): return _rt_client._client_post(me, "job-gap", {"action": action, "timer": "sala-keep.timer", "code": "no-lane", "repo": "acme/alpha", "sender": "sala-unit-gaps"})
@@ -1473,6 +1484,11 @@ def part_job_recovery_steps():
     st, c = gap("clear")
     check("job-gap clear with another session's step open: the item stays open, only the fix step is done", st == 200 and c["cleared"] == [] and item(g)["status"] == "open" and sorted(x[0] for x in steps(g)) == ["done", "open"]
           and sr._session_label(item(g)["metadata"]["mover"]) == "home-other", (c, item(g)["status"], steps(g)))
+    fix = "put sala-keep.timer's unit file in acme/alpha with an X-Model-Lane= line, linked from there"
+    (st, r), n = told(g, lambda: gap("open"))
+    check("a gap that is back on the held item: the fix step is open again, the builder moves it and is told", st == 200 and r["item"] == g and r["repeat"] is True and back(g, fix, ["check the other units of the repo for a lane"]) and len(n) == 1 and n[0] in BUILD, (st, r, steps(g), item(g)["metadata"].get("needs"), pushed))
+    (st, r), n = told(g, lambda: gap("open"))
+    check("…sent again while that step is open: nothing changes and nobody is told", r["repeat"] is True and pushed == [] and back(g, fix, ["check the other units of the repo for a lane"]), (r, steps(g), pushed))
 
     # a person's step, and an outside party's, hold it too
     for unit, line, who in (("person.service", "Oliver: replace the failing disk", "Oliver"), ("outside.service", "Acme: send the new licence file", "Acme")):
@@ -1482,6 +1498,9 @@ def part_job_recovery_steps():
         m = item(g)["metadata"]
         check(f"job-ok with a step of {who} open: the item stays open with that step alone, {who} the mover (an outside party never: the builder stays)", st == 200 and c["closed"] == [] and item(g)["status"] == "open" and [x[0] for x in steps(g) if x[0] == "open"] == ["open"]
               and m.get("next", "").startswith(line) and sr._session_label(m.get("mover")) == ("home-sparrow-builder" if who == "Acme" else who), (st, c, item(g)["status"], steps(g), m.get("next"), m.get("mover")))
+        (st, r), n = told(g, lambda: failed("2026-12-08T03:00:00Z", unit))
+        server = f"read the journal of {unit} on host-k, fix the cause; the next successful run closes this item"
+        check(f"…a new failure then puts the server's step back beside {who}'s and tells the builder", st == 200 and r["action"] == "added" and r["item"] == g and back(g, server, [line.split(": ", 1)[1]]) and len(n) == 1 and n[0] in BUILD, (st, r, steps(g), item(g)["metadata"].get("needs"), pushed))
 
     for unit, opener, sender in (("keep.service", "home-other", "home-other"), ("mine.service", "home-sparrow-builder", "home-sparrow-builder")):
         st, a = failed("2026-12-07T01:00:00Z", unit)
@@ -1498,10 +1517,17 @@ def part_job_recovery_steps():
         st, c = ok("2026-12-07T02:00:00Z", unit); st, c_ = ok("2026-12-07T02:30:00Z", unit)
         check("…later successes add no second line and close nothing", c["closed"] == [] and c_["closed"] == [] and len(history(g)) == 1 and item(g)["status"] == "open", (c, c_, history(g)))
         n0 = len(items())
-        st, r = failed("2026-12-07T03:00:00Z", unit)
+        server, lasting = f"read the journal of {unit} on host-k, fix the cause; the next successful run closes this item", f"add a retry so {unit} survives a restart"
+        (st, r), n = told(g, lambda: failed("2026-12-07T03:00:00Z", unit))
         check("a repeat failure attaches to the open item and files nothing", st == 200 and r["action"] == "added" and r["item"] == g and r["failures"] == 2 and len(items()) == n0, (st, r))
+        check("…it puts the server's step back as an open step, the builder moves it, and the description says fixing again", back(g, server, [lasting]) and "- Stage 2 of 3, fixing: the next successful run closes this item" in item(g)["description"], (steps(g), item(g)["metadata"].get("needs"), item(g)["metadata"].get("mover")))
+        check("…and the builder is told once, as at the first failure", len(n) == 1 and n[0] in BUILD, pushed)
+        (st, r), n = told(g, lambda: failed("2026-12-07T03:30:00Z", unit))
+        check("…a further failure while that step is open is quiet", r["action"] == "added" and r["failures"] == 3 and pushed == [] and back(g, server, [lasting]), (r, steps(g), pushed))
         ok("2026-12-07T04:00:00Z", unit)
-        check("…and the success after it adds its own History line", len(history(g)) == 2 and item(g)["status"] == "open", history(g))
+        check("…the success after it settles the server's step again and adds its own History line", open_steps(g) == [lasting] and len(history(g)) == 2 and item(g)["status"] == "open", (steps(g), history(g)))
+        (st, r), n = told(g, lambda: failed("2026-12-07T03:45:00Z", unit))
+        check("…a failure no later than that success (a late call) is recorded and brings no step back, and tells nobody", r["action"] == "added" and r["failures"] == 4 and open_steps(g) == [lasting] and pushed == [], (r, steps(g), pushed))
         with _wr.session_write(): _upd._update(_model_ids._norm_id(g), status="completed", outcome="done", reason="the retry is in", outcome_text="- The retry is in", done=[[x[0] for x in steps(g)].index("open") + 1], sender=sender)
         check("…its owner closes it once the lasting fix is done, and it reads closed", item(g)["status"] == "completed" and "- Stage 3 of 3, closed" in item(g)["description"], (item(g)["status"], item(g)["description"]))
         st, late = failed("2026-12-07T01:30:00Z", unit)
