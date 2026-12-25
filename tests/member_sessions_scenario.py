@@ -8,7 +8,7 @@ Sessions of the fixture: `home-sparrow-*` are agents of the board's project; `ow
 Tools are called through the server, with the signed-in identity stood in for.
 
     tests/run-suite member_sessions        -> exit 0 / 1"""
-import asyncio, datetime, io, json, logging, os, pathlib, re, shutil, subprocess, sys, threading
+import asyncio, datetime, io, json, logging, os, pathlib, re, shutil, subprocess, sys, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _stored_roles
 
@@ -1689,7 +1689,7 @@ shutil.rmtree(other)
 
 # ---------------------------------------------------------------- a revoked member's key enrolls again as that member's
 from stackshot.service import caller_pass as _caller_pass
-from stackshot.service import create as _create_svc
+from stackshot.service import store as _svcstore
 
 
 def fresh_pub():
@@ -1703,18 +1703,28 @@ _keys.revoke(fp[:16])
 state, _fp, entry = _keys.enroll(AGAIN, "the same laptop, later", "sala-web")
 check("a revoked member's key enrolls again as that member's", state == "pending" and entry.get("member") == SAM, (state, entry))
 check("... and `keys list` says whose it is", any(SAM in line for line in _keys.listing()), _keys.listing())
-_desc = []
-_made = _create_svc.create_item
-_create_svc.create_item = lambda **kw: _desc.append(kw["description"]) or (_ for _ in ()).throw(ValueError("fixture: not filed"))
 _was = _cfg.CFG.get("caller_keys")
 _cfg.CFG["caller_keys"] = {**(_was or {}), "item_project": "projects/alpha"}
 try:
-    _caller_pass._raise_item(_fp, entry)
+    shown = _caller_pass._raise_item(_fp, entry)
 finally:
-    _create_svc.create_item, _cfg.CFG["caller_keys"] = _made, _was or {}
-check("... and the item that asks about it says approving records them", bool(_desc) and f"It was {SAM}'s" in _desc[0] and "trusted for nothing" in _desc[0].casefold(), _desc)
+    _cfg.CFG["caller_keys"] = _was or {}
+asked = _svcstore._load(_keys.pending()[_fp]["item_id"]) if shown else {}
+check("on a board of several members the item that asks about a key is filed, as the owner's", bool(shown) and (asked.get("metadata") or {}).get("mover") == "Pat Example", (shown, asked))
+_said = str(asked.get("description"))
+check("... and it says approving records them", f"It was {SAM}'s" in _said and "trusted for nothing" in _said.casefold(), _said)
 _keys.approve(fp)      # what Approve on the board item does
 check("... and approved from its item it is held as that member's", (_keys.approved().get(fp) or {}).get("member") == SAM and _scope.restricted("machine:pass:" + fp), _keys.approved().get(fp))
+
+members_file = T / "secrets/keys-members.json"
+kept_text, BROKEN = members_file.read_text(), "not a list of keys {"
+members_file.write_text(BROKEN)
+out = io.StringIO()
+with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+    rc = _client.main(["client", "keys", "revoke", fp[:16]])
+check("a member's key is revoked though the members file cannot be read, and the output says the member was not kept",
+      rc == 0 and fp not in _keys.approved() and "could not be kept" in out.getvalue() and members_file.read_text() == BROKEN, (rc, out.getvalue()))
+members_file.write_text(kept_text)
 
 # ---------------------------------------------------------------- a member's ruling releases only their own items
 from stackshot.router import routing as _routing
@@ -1755,6 +1765,69 @@ check("... and the minute pass, which replays the ruling, ends none either", not
 ok, text, _sent = tool(OWNER, "route", notice=notice(KEEPER), ruling="merged", sender=KEEPER)
 settle()
 check("an admin's ruling releases every item on the anchor, as before", ok and {1702, 1704} <= freed(), (text, sorted(freed())))
+
+# ---------------------------------------------------------------- the same event on a second page that holds the anchor follows the ruling, with its limit
+from stackshot.projects import pages as _pages
+from stackshot.router import router_live as _router_live
+
+page("projects/zeta.md", "type: project\ntitle: Zeta\ndisplay-name: home-finch\nagents:\n  home-finch-main: talks to Pat\n  background:\n    home-finch-builder: builds\nstatus: active")
+_pages.cmd_registry(quiet=True)
+check("the second page has a keeper too", bool(_telling.page_keeper("projects/zeta")), _telling.page_keeper("projects/zeta"))
+OTHERS = "home-finch-builder"
+
+
+def held(i):
+    return bool(meta(i).get("hold"))
+
+
+def two_pages(url, mine, theirs_there, ruled_first=""):
+    """An anchor two pages hold: alpha's notice is ruled (by the router first, with `ruled_first`; then by the member), and zeta's notice of the same event comes in after -> the router's tick."""
+    for i, pg, mover in ((mine - 1, "projects/alpha", "sam-helper"), (mine, "projects/zeta", SAM), (theirs_there, "projects/zeta", OTHERS)):
+        item(i, project=pg, mover=mover, next=f"{mover}: do the thing", hold=True)
+    (T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": url, "items": [f"a{mine - 1}"], "added": 1, "by": "t"}],
+                                                      "projects/zeta": [{"url": url, "items": [f"a{mine}", f"a{theirs_there}"], "added": 1, "by": "t"}]}))
+    nid = _routing.record("projects/alpha", kind="anchor", to="sam-helper", url=url, anchor=url, text="merged the fixture change")
+    if ruled_first:
+        _routing.rule(nid, "merged", by=ruled_first)
+    ok, text, _sent = tool(MEMBER, "route", notice=nid, ruling="merged", sender=SAM)
+    twin = _routing.record("projects/zeta", kind="anchor", to="", url=url, anchor=url, text="merged the fixture change", live=True, pilot=True)
+    _router_live.tick(runner=lambda *a, **k: (_ for _ in ()).throw(AssertionError("a twin needs no call")))
+    settle()
+    return ok, text, next(n for n in _routing.read("projects/zeta") if n["id"] == twin)
+
+
+ok, text, followed = two_pages("https://github.com/example-org/example-repo/pull/78", 1707, 1708)
+check("the other page's notice follows a member's ruling", ok and followed.get("ruling") == "merged", (text, followed))
+check("... which releases their item on that page", not held(1707), meta(1707))
+check("... and no other item on that page", held(1708), meta(1708))
+ok, text, followed = two_pages("https://github.com/example-org/example-repo/pull/79", 1711, 1712, ruled_first="stackshot (router)")
+check("a member ruling again after the router leaves the twin's ruling as wide as the router's", ok and not held(1712), (text, followed, meta(1712)))
+
+# ---------------------------------------------------------------- a member ruling again does not narrow what an earlier ruling released for everyone
+AGAIN_GATE = "https://github.com/example-org/example-repo/pull/80"
+
+
+def waits(i, set_at):
+    parked(i, BUILDER, wait_kind="anchor", wait_anchor=AGAIN_GATE, wait_event="merged", until="2027-12-01", watch={"set_at": set_at})
+
+
+(T / "store/anchors.json").write_text("{}")
+waits(1720, time.time() - 60)
+again = _routing.record("projects/alpha", kind="anchor", to="sam-helper", url=AGAIN_GATE, anchor=AGAIN_GATE, text="merged the fixture change")
+_routing.rule(again, "merged", by="stackshot (router)")      # everyone's to be released by the minute pass (the watchers have not run yet)
+waits(1721, time.time())                                      # waits since after that ruling
+_routing.rule(again, "merged", by=SAM, member=SAM)
+_wakes.anchor_pass(); settle()
+check("the replay still ends the wait the earlier ruling covered", not held(1720), meta(1720))
+check("... and no other member's wait set since", held(1721), meta(1721))
+parked(1722, BUILDER)
+(T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": AGAIN_GATE, "items": ["a1722"], "added": 1, "by": "t"}]}))
+item(1722, mover=BUILDER, next=f"{BUILDER}: do the thing", hold=True)
+stored_item = json.loads((T / "store/a/1722.json").read_text())
+(T / "store/a/1722.json").write_text(json.dumps({**stored_item, "state_updated": time.time()}))      # parked since the router's ruling
+ok, text, _sent = tool(MEMBER, "route", notice=again, ruling="merged", sender=SAM)
+settle()
+check("... nor does the member's own ruling release an item of another parked since", ok and held(1722) and held(1721), (text, meta(1721), meta(1722)))
 
 print(f"member_sessions: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

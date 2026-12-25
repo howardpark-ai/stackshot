@@ -492,7 +492,8 @@ def anchor_release(project: str, n: dict[str, Any], by: str = "", only_watched: 
     The hold and its wake go, an open `after` stays (the item still waits on that). → the gids released.
     A routine event on the fleet's own PR (the turn rule's third build) is logged with no recipient and ruled
     `merged` by _routing.AUTO_RULER at once (_watching.auto_line): it releases exactly as the keeper's own `merged` would; only its delivery to a
-    session is skipped. The minute loop finds it (anchor_pass). A ruling of a member held to their own work (`ruled_member`) releases and wakes only their items (member_scope.members_item);
+    session is skipped. The minute loop finds it (anchor_pass). A ruling of a member held to their own work (`ruled_member`) releases and wakes only their items (member_scope.members_item),
+    and, where no member's ruling passed or merged the notice before theirs (`ruled_wide_at`), any item whose wait stood at that earlier ruling;
     in a project with no keeper the arrival releases, so it limits nothing. A notice names its anchor by id (github:<repo>#<n>, what
     the anchor receiver records) and the anchors store by URL: the two are compared as anchor ids (_watching.same_anchor)."""
     url = str(n.get("anchor") or "")
@@ -511,9 +512,12 @@ def anchor_release(project: str, n: dict[str, Any], by: str = "", only_watched: 
         at = float(n.get("ts") or 0)
         how = "arrived (nobody rules this project's notices)"
     ruler = str(n.get("ruled_member") or "") if stew else ""
+    wide = float(n.get("ruled_wide_at") or 0) if ruler else 0.0      # an earlier ruling of no member: a wait that stood then is still everyone's
 
     def theirs(it: dict[str, Any]) -> bool:
-        return not ruler or _scope.members_item(ruler, _model.norm_who((it.get("metadata") or {}).get("mover")), _telling.holder(it))
+        if not ruler or (wide and (_watching.watch_floor(it) if _watch.watches(it) else float(it.get("state_updated") or 0)) < wide):
+            return True
+        return _scope.members_item(ruler, _model.norm_who((it.get("metadata") or {}).get("mover")), _telling.holder(it))
 
     released = []
     failed: Exception | None = None

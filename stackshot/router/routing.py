@@ -146,6 +146,10 @@ def _fold(lines: list[str]) -> dict[str, dict[str, Any]]:
                 n.pop("ruled_member", None)      # the latest ruling's own: an earlier member's limit does not outlive a ruling of someone else
                 if d.get("member"):
                     n["ruled_member"] = d["member"]
+                else:      # what a ruling of no member passed or merged was everyone's: it stays theirs when a member rules the notice again (ruled_wide_at)
+                    n.pop("ruled_wide_at", None)
+                    if d["ruling"] in ("passed", "merged"):
+                        n["ruled_wide_at"] = d.get("ts", 0)
         elif "reminder" in d and "kind" not in d:              # a reminder line of the earlier form (sessions were reminded): stage → when; no new one is written
             n = notices.get(str(d.get("id")))
             if n is not None:
@@ -211,7 +215,8 @@ def find(nid: str) -> tuple[str, dict[str, Any]] | None:
 def rule(nid: str, ruling: str, to: str = "", reason: str = "", by: str = "", next_turn: str = "", member: str = "") -> tuple[str, dict[str, Any]]:
     """Record the ruling on a notice (again to overrule an earlier one). → (project, the notice as it now reads). `held` is the ruling of a
     notice held for a session's next turn and is written only with `next_turn`, the kind of hold; without it the word is the older one for `archived`.
-    `member` = who ruled, when a member held to their own work ruled (read back as `ruled_member`): that ruling releases only their items (wakes.anchor_release)."""
+    `member` = who ruled, when a member held to their own work ruled (read back as `ruled_member`): that ruling releases only their items (wakes.anchor_release),
+    and what an earlier ruling of no member released for everyone (`ruled_wide_at`, its time) stays released."""
     ruling = str(ruling).strip().lower()
     if ruling not in RULINGS:
         raise ValueError(f"ruling must be one of {' | '.join(RULINGS)}")

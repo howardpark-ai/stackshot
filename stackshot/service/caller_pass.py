@@ -296,7 +296,8 @@ def _raise_item(fp: str, entry: dict[str, Any]) -> str:
                 _writes.QUESTION.on = True
                 try:
                     gid, _reply = _create_svc.create_item(subject=fit_subject(_svcstore._shown_ids(subject)), description=desc, project=rec["key"], owner=front[0], then=then,
-                                                          needs=["decision"], ask=ask, options=options, by=BY, extra={"caller_key": fp})
+                                                          needs=["decision"], ask=ask, options=options, by=BY, extra={"caller_key": fp},
+                                                          **({"mover": _members.first_name()} if _mgates.many() else {}))      # several members: a decision names one, and the owner's answer is the one that counts (_decision_of)
                 finally:
                     _writes.QUESTION.on = False
             shown = _gh.shown(gid)

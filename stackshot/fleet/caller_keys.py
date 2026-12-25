@@ -6,7 +6,8 @@ beside `clients.json`, and the caller may trade a signed claim for a short pass 
 
 A key that a member's own machine holds is approved with `keys approve <fingerprint> --member <member>`: its entry records the member, and the server holds its passes to what a machine token of
 that member may do (service/member_scope.py). The board item's Approve records no member of its own. A revoked key's member is kept by its fingerprint and written back on the entry when that key
-enrolls again, so approving it again, on the item too, keeps it that member's.
+enrolls again, so approving it again, on the item too, keeps it that member's. A revoke does not wait on that: with a members file that cannot be read or written the key is revoked all the same,
+and the revoke says the member was not kept.
 
 Three files in the secrets directory, both written whole to a temporary file and swapped in with `os.replace` (0600), under one lock file (`keys.lock`, 0600, an exclusive `flock`) so the server and the
 command line never write over each other:
@@ -33,6 +34,7 @@ import math
 import os
 import re
 import secrets
+import sys
 import threading
 import time
 from contextlib import contextmanager
@@ -374,18 +376,26 @@ def approve(prefix: str, now: float | None = None, member: str = "") -> tuple[st
 
 
 def revoke(prefix: str) -> tuple[str, str]:
-    """Delete a key, approved or pending -> (its fingerprint, "approved" | "pending"), or ("", "") when no one key starts with `prefix`. A member on its entry is kept for its next enroll."""
+    """Delete a key, approved or pending -> (its fingerprint, "approved" | "pending"), or ("", "") when no one key starts with `prefix`. A member on its entry is kept for its next enroll;
+    when it cannot be kept the key is deleted all the same (a key that stays approved is worse than one that forgot whose it was) and a line on stderr says so."""
     with _locked():
         for kind, path in (("approved", _approved_path()), ("pending", _pending_path())):
             d = _read(path, True)
             fp = _match(d, prefix)
             if fp:
+                lost = ""
                 if member := str(d[fp].get("member") or ""):
-                    kept = _read(_members_path(), True)
-                    kept[fp] = {"member": member}
-                    _write(_members_path(), kept)      # first: a crash between the two writes leaves the key, never a key that forgot its member
+                    try:
+                        kept = _read(_members_path(), True)
+                        kept[fp] = {"member": member}
+                        _write(_members_path(), kept)      # first: a crash between the two writes leaves the key, never a key that forgot its member
+                    except (KeysFileError, OSError):
+                        lost = member
                 del d[fp]
                 _write(path, d)
+                if lost:
+                    print(f"{short(fp)} is revoked, but its member {lost} could not be kept: {_members_path()} cannot be read or written. Repair or move that file; "
+                          "if the key enrolls again, approve it with --member", file=sys.stderr, flush=True)
                 return fp, kind
     return "", ""
 
