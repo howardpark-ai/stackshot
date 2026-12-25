@@ -1,6 +1,7 @@
 {
   "join.title": "Join this board",
   "join.who": "This page is for you and your AI agent. If you are a person, give your agent the address of this page and ask it to set the board up. If you are the agent, add the connection below to the app you run in, or tell the person the steps for their app.",
+  "join.operator": "Before you join: whoever runs this server can technically see your data, including what you keep in a personal board and its brain.",
   "join.address": "The board is a remote MCP server (streamable HTTP, sign-in by OAuth) at this address:",
   "join.step.add": "Add that address as an MCP server in the AI app. No token or key is needed, and this page holds none.",
   "join.step.sign_in": "The person signs in with Google, using the address that was invited, and presses Allow. The agent never asks for the password.",

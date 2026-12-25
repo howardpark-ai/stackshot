@@ -1,7 +1,7 @@
 """join.py (web/routes): the setup page an invite's link names, `GET /join` (`invites.PAGE_PATH`): how an AI agent, or the person, adds the board's MCP connection.
 
 Anyone may read it, signed in or not, so it holds nothing but the connector's address from the config and the same words for everyone: no secret, no member, no
-item, no board name. The one thing that depends on the request is the language (a signed-in reader's own; a query string changes nothing), so it says nothing
+item, no board name. It tells the person, before they join, that whoever runs the server can technically see their data (`join.operator`). The one thing that depends on the request is the language (a signed-in reader's own; a query string changes nothing), so it says nothing
 about whether an address is registered. It reads no store and writes nothing. Requests are limited per source (`caller_pass._source`) and over all of them. The route
 is there only on a board that can invite ([invites], core/invites.py). Every text is escaped as it is put in; the page carries no script and loads nothing."""
 from __future__ import annotations
@@ -54,6 +54,7 @@ def page(url: str) -> str:
     body = "".join((
         f"<h1>{title}</h1>",
         _p("join.who"),
+        _p("join.operator"),
         _p("join.address"),
         _code(url),
         f"<ol>{steps}</ol>",

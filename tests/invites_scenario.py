@@ -841,6 +841,8 @@ def part_open():
         for q in ("?email=new@example.com", "?email=nobody@example.com", "?next=//evil.example&x=<script>alert(1)</script>"):
             check(f"page: the same whatever is asked ({q[:20]})", c.get("/join" + q).text == body)
         h = r.headers
+        said = _join._i18n.EN["join.operator"]
+        check("page: says the operator can technically see the data, before the address and the steps", "can technically see your data" in said and -1 < body.find(said) < body.find(BASE_URL + "/mcp"), body[:900])
         check("page: framed by nobody, loads nothing, cached nowhere", h.get("cache-control") == "no-store" and "default-src 'none'" in h.get("content-security-policy", "") and "frame-ancestors 'none'" in h["content-security-policy"]
               and h.get("x-content-type-options") == "nosniff" and h.get("referrer-policy") == "no-referrer" and "<script" not in low and "DENY" in h.get("x-frame-options", ""), dict(h))
         check("page: nothing is written by a read of it", c.post("/join").status_code in (404, 405))
@@ -978,7 +980,7 @@ def part_walk():
           and "create that one item" in first[at[0]:at[1]] and "ask what they want done" in first[at[0]:at[1]], first)
     check("walk: the old first look is kept (brief, what the board holds, the invite tool)", "call brief" in first and "which items wait on them" in first and "with the invite tool" in first)
     (T / "locale").mkdir(exist_ok=True)
-    keys = ["join.guide.title", "join.guide.intro", "join.guide.optional"] + [f"join.guide.{n}" for n in range(1, 6)]
+    keys = ["join.operator", "join.guide.title", "join.guide.intro", "join.guide.optional"] + [f"join.guide.{n}" for n in range(1, 6)]
     (T / "locale/ko.json").write_text(json.dumps({k: "[x:" + _join._i18n.EN[k] + "]" for k in keys}), encoding="utf-8")
     saved_ui = _cfg.CFG.get("ui")
     _cfg.CFG["ui"] = {**(saved_ui or {}), "locale_dir": str(T / "locale")}
@@ -995,7 +997,8 @@ def part_walk():
             check(f"walk: the page ({lang}) says the optional hook once, at the bottom of the guide", body.count("hook") == 1 and body.find(esc_opt) > pos[-1] and body.count(esc_opt) == 1 and "Optional" in opt, (lang, opt))
             check(f"walk: the page ({lang}) says it creates nothing unasked and names no person, machine or private path", "creates nothing you did not ask for" in body and not re.search(r"\w@\w", body) and "/home/" not in body)
             if lang == "ko":
-                check("walk: the test language reaches every key of the guide", body.count("[x:") == 8, body.count("[x:"))
+                check("walk: the operator line is drawn in the test language", "[x:" + _join._i18n.EN["join.operator"] + "]" in body)
+                check("walk: the test language reaches every key of the guide", body.count("[x:") == 9, body.count("[x:"))
     finally:
         if saved_ui is None: _cfg.CFG.pop("ui", None)
         else: _cfg.CFG["ui"] = saved_ui
