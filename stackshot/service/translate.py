@@ -371,7 +371,7 @@ def canvas_wants(text: str) -> bool:
 
 
 def canvas_page(number: int, sha256: str, html: str) -> str | None:
-    """The Korean copy of a page of canvas `number` whose bytes hash to `sha256`, made from its text nodes; None while the translator has not finished it (the English page is then what is served)."""
+    """The Korean copy of a page of canvas `number` whose bytes hash to `sha256`, made from its text nodes; None while the translator has not finished it (the English page is then what is served). A piece the translator is out of tries on is in English in the finished copy."""
     if _cnodes.as_written(html):
         return None
     have = cached(canvas_gid(number))
@@ -771,7 +771,7 @@ class Translator:
 
     def canvas(self, number: int) -> bool:
         """Translate what is missing of canvas `number`: its title, and the units of its current page (service/page_nodes.py: text nodes, a sentence cut by inline tags as one), a few lines of them to a call. They are kept by the text of each unit, so a revision
-        sends only the words it changed. When every unit has its Korean, the page's own sha256 is marked as done under the key `page:<sha256>`, which is what a reader's page asks before it serves the Korean copy.
+        sends only the words it changed. When every unit has its Korean or is out of tries (it shows in English until a later round stores it), the page's own sha256 is marked as done under the key `page:<sha256>`, which is what a reader's page asks before it serves the Korean copy.
         True when nothing is left to try, as `item`."""
         gid = canvas_gid(number)
         self.waits.pop(gid, None)
@@ -794,10 +794,14 @@ class Translator:
         have = cached(gid)
         if canvas_mark(entry["sha256"]) in have:        # a page finished node by node is not sent again as sentences: that waits for its next revision
             found = [n for n in found if not all(kept(have, p) is not None or not canvas_wants(p) for p in parts[n])]
+        def out_of_tries(n: str) -> bool:
+            """Is `n` out of tries: parked for a later round, or given up?"""
+            state = _read(cache_dir() / f"{gid}.json")
+            return key(n) in state["parked"] or state["tries"].get(key(n), 0) >= MAX_TRIES
+
         def gave_up(n: str) -> bool:
             """Is `n` a joined sentence that is out of tries? It is not asked again: its text nodes are, one by one."""
-            state = _read(cache_dir() / f"{gid}.json")
-            return _cnodes.has_tags(n) and (key(n) in state["parked"] or state["tries"].get(key(n), 0) >= MAX_TRIES)
+            return _cnodes.has_tags(n) and out_of_tries(n)
 
         done = self._lines(gid, [n for n in found if kept(have, n) is None and not gave_up(n)]) and done
         have = cached(gid)
@@ -806,7 +810,11 @@ class Translator:
         done = self._lines(gid, [p for p in nodes if kept(have, p) is None]) and done
         have = cached(gid)
         mark = canvas_mark(entry["sha256"])
-        whole = all(all(kept(have, p) is not None or not canvas_wants(p) for p in parts[n]) if n in dropped else kept(have, n) is not None for n in found)
+        def settled(p: str) -> bool:
+            """Has `p` its Korean, or will the page not wait for it? A piece out of tries shows in English until a later round stores it."""
+            return kept(have, p) is not None or out_of_tries(p)
+
+        whole = all(all(settled(p) or not canvas_wants(p) for p in parts[n]) if n in dropped else settled(n) for n in found)
         if whole and mark not in have:
             with _cache(gid) as c:
                 c["strings"][mark] = "1"
