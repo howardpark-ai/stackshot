@@ -2,7 +2,8 @@
 no live store, no network.
 
 A session behind the Cloudflare MCP portal (cloud, Cowork) never receives the server's `instructions=` paragraph, only the
-tool descriptions it lists, so every tool but `rules` opens its description with the directive. Checked through an MCP
+tool descriptions it lists, so every tool but `rules` and `start` opens its description with the directive (`start` is for a member's own chat app, which has no rulebook to
+load, and is called before anything else). Checked through an MCP
 `tools/list` against the server (fastmcp's in-memory client), the way a session discovers the tools.
 
     tests/run-suite lead        → exit 0 / 1"""
@@ -40,12 +41,14 @@ async def listed():
 
 tools = asyncio.run(listed())
 check("tools/list answers with the board's tools, rules among them", "rules" in tools and len(tools) >= 10, sorted(tools))
-missing = sorted(n for n, d in tools.items() if n != "rules" and not d.startswith(LEAD))
-check("every tool but rules opens its description with the rules lead", not missing, missing)
+led = {n: d for n, d in tools.items() if n not in ("rules", "start")}      # the tools that carry the lead
+missing = sorted(n for n, d in led.items() if not d.startswith(LEAD))
+check("every tool but rules and start opens its description with the rules lead", not missing, missing)
+check("start says to call it first and carries no rules lead", tools.get("start", "").startswith("Call this first") and LEAD not in tools.get("start", ""), tools.get("start"))
 check("rules does not carry the lead (its own text already says to call it)", not tools.get("rules", "").startswith(LEAD) and tools.get("rules", "").count(LEAD) == 0, tools.get("rules"))
 check("no description carries the lead twice", all(d.count(LEAD) <= 1 for d in tools.values()), [n for n, d in tools.items() if d.count(LEAD) > 1])
-check("the lead is addressed to sessions without the rulebook only", all("call the rules tool first" in d[:200] and "FIRST, once per task" not in d for n, d in tools.items() if n != "rules"), [n for n, d in tools.items() if "FIRST, once per task" in d])
-check("the lead names the owner, not a placeholder", all(_own_members.first_name() in d[:200] for n, d in tools.items() if n != "rules"), _own_members.first_name())
+check("the lead is addressed to sessions without the rulebook only", all("call the rules tool first" in d[:200] and "FIRST, once per task" not in d for d in led.values()), [n for n, d in tools.items() if "FIRST, once per task" in d])
+check("the lead names the owner, not a placeholder", all(_own_members.first_name() in d[:200] for d in led.values()), _own_members.first_name())
 check("the text after the lead is each tool's own description (get: the lead, then its own text from \"Read one item by id as shown\", ending with the stall form)", tools.get("get", "").startswith(_wt_text._lead("Read one item by id as shown")) and tools.get("get", "").endswith(_wt_get._STALL_FORM), tools.get("get"))
 
 instr = server.mcp.instructions or ""
