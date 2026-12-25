@@ -751,7 +751,7 @@ print(pass_(empty), pass_(empty))
     def documented(head):
         block = part.split(head, 1)[1].split("\n**", 1)[0]      # up to the next part's bold opening
         return "".join(x.split("```", 1)[0] for x in block.split("```sql\n")[1:]) or "SELECT 1"      # every block of the part, in the page's order
-    prov = provision()
+    prov = provision("--through", "9")
     check("0009 applies on top, for the way back to start from it", prov.returncode == 0 and schema() == 9, (schema(), prov.stderr[-300:]))
     with as_registry() as c:
         c.execute(documented("**Front or back, and one front.**"))
