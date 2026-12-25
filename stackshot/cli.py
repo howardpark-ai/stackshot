@@ -46,6 +46,7 @@ import socket
 import subprocess
 import time
 import tomllib
+import traceback
 import urllib.request
 from pathlib import Path
 
@@ -747,7 +748,13 @@ def cmd_board_personal(a: argparse.Namespace) -> int:
     except (files.FileError, bc.CreateError) as e:
         say(t("personal.refuse.read", why=str(e)))
         return 2
-    due = pb.missing(pairs, pb.kinds_in(s.boards_dir, owner_cfg), registered=mine.accounts == pb.REGISTERED)
+    by_job = getattr(a, "job", False)
+    unfinished: dict[str, str] = {}
+    if by_job:
+        from stackshot.core import personal_job as pj
+        unfinished = pj.pending(s.boards_dir)
+    # a board the job left unfinished does not count as its member's, so the member stays due and that board is made whole
+    due = pb.missing(pairs, [k for k in pb.kinds_in(s.boards_dir, owner_cfg) if k[0] not in unfinished.values()], registered=mine.accounts == pb.REGISTERED)
     if not due:
         say(t("personal.none", accounts=mine.accounts))
         return 0
@@ -763,17 +770,27 @@ def cmd_board_personal(a: argparse.Namespace) -> int:
     chosen: list[str] = []
     used: set[int] = set()
     made = 0
+    failed = False
     for member, address in due:
+        who = pj.shown(member) if by_job else member
         try:
-            name = ba.default_for(member, _personal_names(s, chosen))
-            port = pb.next_port(mine.port_base, lambda p: bool(bc._port_holder(base, name, p)), used, not brain_url)
+            held = unfinished.get(invites.address_of(address), "")
+            name = held or ba.default_for(member, _personal_names(s, chosen))
+            config = base / name / "stackshot.toml"
+            if held and config.is_file():
+                port = tomllib.loads(config.read_text(encoding="utf-8"))["server"]["port"]
+                used.update((port, port + 1))
+            else:
+                port = pb.next_port(mine.port_base, lambda p: bool(bc._port_holder(base, name, p)), used, not brain_url)
             chosen.append(name)
-            job = getattr(a, "job", False)
-            req = bc.Request(bc.check_name(name), (invites.address_of(address),), port, "", 0, bc.check_kind("personal", (address,)), brain_url, mine.cap if job else 0, job)
+            req = bc.Request(bc.check_name(name), (invites.address_of(address),), port, "", 0, bc.check_kind("personal", (address,)), brain_url, mine.cap if by_job else 0, by_job)
             plan = bc.make_plan(s, req, server, minter=minter)
-            say(t("personal.member", member=member, address=address, name=name, port=port))
-            say(bc.render_plan(plan))
-            say(t("personal.door_line", member=member, name=name))
+            if by_job:
+                say(f"personal-boards: {name}: " + ("resuming" if held else "making") + f" the personal board of {who}, on port {port}")
+            else:
+                say(t("personal.member", member=member, address=address, name=name, port=port))
+                say(bc.render_plan(plan))
+                say(t("personal.door_line", member=member, name=name))
             if not a.yes:
                 continue
             if plan.done:
@@ -782,15 +799,22 @@ def cmd_board_personal(a: argparse.Namespace) -> int:
             bc.apply(plan, s, req, server, lambda p, r=req: board_files(p, r, owner_cfg, s.members_file), HERE, say, minter)
             _record_brain(plan, req, s, mine.backup)
             made += 1
-            say(t("personal.made", name=name, member=member, home=str(plan.home)))
-        except (bc.CreateError, ValueError) as e:
-            say(t("personal.failed", member=member, why=str(e)))
-            return 1 if a.yes else 2
+            if by_job:
+                say(f"personal-boards: {name}: the board is made ({plan.home}). The job starts its units and writes its front door entry next. Nothing is sent to the member.")
+                say(t("personal.door_line", member=who, name=name))
+            else:
+                say(t("personal.made", name=name, member=member, home=str(plan.home)))
+        except (bc.CreateError, ValueError, OSError, KeyError) as e:
+            say(t("personal.failed", member=who, why=str(e)))
+            if not by_job:
+                return 1 if a.yes else 2
+            failed = True      # one member's board does not hold up the others'
+
     if not a.yes:
         say(t("personal.dry"))
         return 0
     say(t("personal.summary", count=made))
-    return 0
+    return 1 if failed else 0
 
 
 def cmd_personal_boards(a: argparse.Namespace) -> int:
@@ -803,20 +827,25 @@ def cmd_personal_boards(a: argparse.Namespace) -> int:
     if not cfg.exists():
         say(f"no config at {cfg}: this command runs where the front door's config is")
         return 2
-    owner_cfg = load_config(cfg)
-    s, mine = bc.settings_of(owner_cfg), pb.settings_of(owner_cfg)
-    if not mine.job:
-        say("personal-boards: off ([board_create] personal_job is not true); nothing is made")
-        return 0
-    lacks = job.lacks(owner_cfg, s, mine)
-    if lacks:
-        for line in lacks:
-            say(f"personal-boards: {line}")
-        say("personal-boards: nothing is made until a board can be made with no hand step")
-        return 2
-    made = cmd_board_personal(argparse.Namespace(yes=True, record=False, brain_url="", job=True))
-    failed = job.finish_all(cfg, s, mine, HERE, say)
-    return made or (1 if failed else 0)
+    with job.no_addresses():
+        try:
+            owner_cfg = load_config(cfg)
+            s, mine = bc.settings_of(owner_cfg), pb.settings_of(owner_cfg)
+            if not mine.job:
+                say("personal-boards: off ([board_create] personal_job is not true); nothing is made")
+                return 0
+            lacks = job.lacks(owner_cfg, s, mine)
+            if lacks:
+                for line in lacks:
+                    say(f"personal-boards: {line}")
+                say("personal-boards: nothing is made until a board can be made with no hand step")
+                return 2
+            made = cmd_board_personal(argparse.Namespace(yes=True, record=False, brain_url="", job=True))
+            failed = job.finish_all(cfg, s, mine, HERE, say)
+            return made or (1 if failed else 0)
+        except Exception:      # noqa: BLE001  (printed here, inside the context that takes the addresses out)
+            say(f"personal-boards: failed\n{traceback.format_exc()}")
+            return 1
 
 
 def cmd_brains(a: argparse.Namespace) -> int:
@@ -824,6 +853,7 @@ def cmd_brains(a: argparse.Namespace) -> int:
     from stackshot.core import board_create as bc
     from stackshot.core import brain_records as br
     from stackshot.core import personal_boards as pb
+    from stackshot.core import personal_job as pj
     from stackshot.registry import brains
     cfg = default_config()
     if not cfg.exists():
@@ -835,6 +865,8 @@ def cmd_brains(a: argparse.Namespace) -> int:
         if a.bcmd == "list":
             with br.open_registry() as conn:
                 records = brains.rows(conn)
+            for r in records:      # an ops job's log may hold this: a member whose name is an address is named without it
+                r["owners"] = [pj.shown(o) for o in r["owners"]]
             if a.json:
                 say(json.dumps(records, indent=1, sort_keys=True))
             else:

@@ -1,6 +1,9 @@
 """personal_job.py: what `stackshot personal-boards` does beside making the boards (cli.py cmd_personal_boards), so that a new personal board needs no hand step.
 
     lacks(cfg, settings, mine)                    one line per setting or piece that is missing; the job makes nothing while there is one
+    pending(boards_dir)                           {member's address: board} of the boards made and not finished: the job resumes these instead of making a second board
+    no_addresses()                                a context in which nothing written to stdout, stderr or the access log's journal lines holds an email address (the job's unit logs all of it)
+    shown(member)                                 a member's key as it may be written: an address is cut to the name before its @
     finish_all(config, settings, mine, checkout)  finish every board whose folder holds board_create.PENDING -> how many did not finish
 
 Finishing a board: link, enable and start its three units; append its two front door entries to the config file; restart the front door (only one that runs) and, where the config has a
@@ -8,15 +11,20 @@ Finishing a board: link, enable and start its three units; append its two front 
 part way is finished by the next run."""
 from __future__ import annotations
 
+import contextlib
+import logging
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import tomllib
 from pathlib import Path
 from typing import Any, Callable
 
+from stackshot.core import access_log
+from stackshot.core import board_addresses as ba
 from stackshot.core import board_create as bc
 from stackshot.core import brain_records as br
 from stackshot.core import config as _cfg
@@ -25,6 +33,46 @@ from stackshot.core import frontdoor_files as files
 
 DESTINATION = re.compile(r"[a-z0-9][a-z0-9_-]*")
 DOOR_UNIT = "stackshot-frontdoor.service"
+ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}")
+
+
+def shown(member: str) -> str:
+    return ba.slug_of(member) if "@" in member else member
+
+
+class _NoAddresses:
+    def __init__(self, stream):
+        self.stream = stream
+
+    def write(self, text: str) -> int:
+        self.stream.write(ADDRESS.sub("(an address)", text))
+        return len(text)
+
+    def flush(self) -> None:
+        self.stream.flush()
+
+
+@contextlib.contextmanager
+def no_addresses():
+    """The access log's file keeps its addresses (core/access_log.py: it is the record of who changed what); its journal lines, written to stderr, lose them here."""
+    out, err = _NoAddresses(sys.stdout), _NoAddresses(sys.stderr)
+    had = [(h, h.setStream(err)) for h in access_log.LOG.handlers if isinstance(h, logging.StreamHandler)]
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            yield
+    finally:
+        for handler, stream in had:
+            if stream is not None:
+                handler.setStream(stream)
+
+
+def pending(boards_dir: str) -> dict[str, str]:
+    out = {}
+    for marker in sorted(Path(os.path.expanduser(boards_dir)).glob(f"*/{bc.PENDING}")):
+        address = marker.read_text(encoding="utf-8").strip()
+        if address:
+            out[address] = marker.parent.name
+    return out
 
 
 class JobError(Exception):

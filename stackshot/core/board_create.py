@@ -499,7 +499,7 @@ class Plan:
         return all(ln.state in (PRESENT, STUB, SKIPPED) for ln in self.lines)
 
 
-PENDING = "personal-job.pending"         # in a board's folder: `stackshot personal-boards` made it and has not finished it
+PENDING = "personal-job.pending"         # in a board's folder (0600): `stackshot personal-boards` made it and has not finished it; it holds the member's address, so the next run resumes this board
 VERIFY_KEY = "frontdoor-verify.key"      # the board's verify secret, in its secrets folder; the board's `[behind_frontdoor] verify_secret_file` names it (cli.board_files)
 
 
@@ -978,7 +978,7 @@ def apply(plan: Plan, s: Settings, req: Request, server: BrainServer | None, ren
         _private_dir(p["secrets"])
         _write_new(p["id"], plan.board_id + "\n")
         if req.by_job:
-            _write_new(plan.home / PENDING, "")
+            _write_new(plan.home / PENDING, req.members[0] + "\n")
         import secrets as _secrets
         if not existing:
             _write_new(p["password"], _secrets.token_hex(16) + "\n")

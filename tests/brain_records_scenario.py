@@ -64,6 +64,7 @@ for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"): os.environ[k] = os.devnull
 MEMBERS.write_text(json.dumps({"Ann": {"boards": ["main", "main-brain"], "emails": ["ann@example.com"]}}), encoding="utf-8"); MEMBERS.chmod(0o640)
 
 from stackshot import cli
+from stackshot.core import access_log, invites
 from stackshot.core import board_create as bc
 
 
@@ -88,8 +89,12 @@ SERVER = Server()
 bc.PsqlServer, bc.GbrainMinter = (lambda settings: SERVER), (lambda program: Minter())
 
 
+SAID = []                                            # what every `personal-boards` run wrote: the job's unit logs all of it
+ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}")      # not the `login@127.0.0.1` of a database address
+
 def run(*argv):
     out = io.StringIO()
+    access_log.LOG.handlers.clear(); access_log._handler_ready = False      # its journal lines go where this run's output goes, as in a unit
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
         try:
             code = cli.main(list(argv))
@@ -97,6 +102,8 @@ def run(*argv):
             code = e.code
         except Exception:      # noqa: BLE001  (a crash is a failed check with its trace, not the end of the suite)
             code = "crash"; out.write(traceback.format_exc())
+    if argv[0] == "personal-boards":
+        SAID.append(out.getvalue())
     return code, out.getvalue()
 
 def pg_ctl(*args):
@@ -193,10 +200,49 @@ try:
     backends = {b["name"]: b for b in tomllib.loads(CONFIG.read_text())["frontdoor"]["backends"]}
     check("both front door entries are in the config, the brain's marked personal", {name, f"{name}-brain"} <= set(backends) and backends.get(f"{name}-brain", {}).get("personal") is True and {"main", "main-brain"} <= set(backends), sorted(backends))
     r = records().get(name, {})
-    check("its record has the owner, the cap and the destination", bool(bo) and r.get("owners") == [bo] and r.get("daily_cap_usd") == 10 and r.get("backup_destination") == "operator", r)
+    check("its record has the owner, the cap and the destination", bool(bo) and r.get("owners") == [bo.split("@")[0]] and r.get("daily_cap_usd") == 10 and r.get("backup_destination") == "operator", r)
     before, listed = CONFIG.read_bytes(), board_names(); CALLS.write_text("")
     code, out = run("personal-boards")
     check("a second run changes nothing", code == 0 and CONFIG.read_bytes() == before and board_names() == listed and CALLS.read_text() == "", (out, CALLS.read_text()))
+
+    def theirs(start):
+        return [n for n in board_names() if n == start or n.startswith(start + "-")]
+
+    def finished(start):
+        got = theirs(start)
+        return len(got) == 1 and not (BOARDS / got[0] / bc.PENDING).exists() and f'name = "{got[0]}-brain"' in CONFIG.read_text()
+
+    # a member link that fails once
+    invites.register("cy@example.com", "Ann", invites.Settings(board="main", members_file=str(MEMBERS)))
+    real_join = invites.join
+    def refused(*a, **k): raise invites.InviteError("the entry of cy@example.com is busy")
+    invites.join = refused
+    code, out = run("personal-boards")
+    invites.join = real_join
+    check("a failed member link is said, and the board stays unfinished", code == 1 and len(theirs("cy")) == 1 and (BOARDS / theirs("cy")[0] / bc.PENDING).is_file(), out[-900:])
+    code, out = run("personal-boards")
+    check("the next run resumes that board, links the member and finishes it", code == 0 and finished("cy"), (theirs("cy"), out[-900:]))
+
+    # a process killed after the board's config is written: nothing is taken away
+    class Killed(BaseException): pass
+    def die(*a, **k): raise Killed()
+    invites.register("dee@example.com", "Ann", invites.Settings(board="main", members_file=str(MEMBERS)))
+    real = bc._git_init, bc.shutil.rmtree, SERVER.drop
+    bc._git_init, bc.shutil.rmtree, SERVER.drop = die, (lambda *a, **k: None), (lambda *a: None)
+    try:
+        run("personal-boards")
+    except Killed:
+        pass
+    bc._git_init, bc.shutil.rmtree, SERVER.drop = real
+    check("a killed run leaves a half-made board", len(theirs("dee")) == 1 and (BOARDS / theirs("dee")[0] / "stackshot.toml").is_file() and not (BOARDS / theirs("dee")[0] / "brain.token").exists(), theirs("dee"))
+    code, out = run("personal-boards")
+    check("the next run resumes that board and finishes it", code == 0 and finished("dee"), (theirs("dee"), out[-900:]))
+
+    said = "".join(SAID)
+    check("no run of the job writes a member's address", "personal-boards" in said and not ADDRESS.search(said), sorted(set(ADDRESS.findall(said))))
+    check("no run of the job asks for steps it takes itself", "Next, by hand" not in said and "Nothing is started" not in said and "not installed, enabled or started" not in said, said[-600:])
+    listed = run("brains", "list")[1] + run("brains", "list", "--json")[1]
+    check("the listing names an owner without an address", "owners" in listed and not ADDRESS.search(listed), sorted(set(ADDRESS.findall(listed))))
 
     from stackshot.core import personal_job as job
     inc, base = T / "inc.toml", T / "base.toml"
