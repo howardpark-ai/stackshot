@@ -46,6 +46,7 @@ from stackshot.model import nextlines as _nl
 from stackshot.model import next_rules as _nr
 from stackshot.model import owner_steps as _owner_steps
 from stackshot.model import steps as _steps
+from stackshot.service import shell_links as _shell_links
 from stackshot.service import canvas_arg as _canvas_arg
 from stackshot.service import row_text as _row_text
 from stackshot.model import timeline as _timeline
@@ -187,6 +188,7 @@ def _language_mix_note(item: dict[str, Any], session: bool, gid: str) -> str:
         return ""
 
 
+@_shell_links.on_write
 @_faults.collected
 def create_item(
     subject: str,

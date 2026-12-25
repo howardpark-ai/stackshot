@@ -6,7 +6,7 @@ sala's Shell, an "Open shell" link to the page that opens that shell. Stackshot 
 With [steps] owner_shell = "sala-shell" the line says "Runs on <bash_host>" for a command that is no ssh hop, and "<bash_host> → <h>" for an `ssh h '...'` or `ssh -t h ...` command (typed in the Shell, run on h; with no bash_host named: "Runs on <h>"). With "powershell" it says "In PowerShell",
 and an ssh command still names its host. With "" nothing is named and no link is drawn. [steps] shell_url (an http(s) URL or a path starting with one "/") adds the link, for sala-shell only: one per
 numbered step (on the first box of a step that holds two commands; one for the whole block when the step is not a numbered list), target _blank, rel noopener noreferrer, the address escaped. Any other value, and
-a value set with an owner_shell other than sala-shell, draws no link and the config check (config.notes) names it. An ssh command whose host cannot be read ($HOST, $(...), a line continuation, an IPv6 scope)
+a value set with an owner_shell other than sala-shell, draws no link and the config check (config.notes) names it. A create or update that holds another address for that Shell is saved with shell_url. An ssh command whose host cannot be read ($HOST, $(...), a line continuation, an IPv6 scope)
 names no machine (no fallback to the bash_host or PowerShell), and its link still shows in sala-shell. The label reads the first command line of a block, past blank lines and `#` comment lines.
 
   1  sala-shell with a bash_host and a shell_url: a plain command names the bash_host; `ssh h '...'` and `ssh -t h ...` name h; one link per step, two commands in a step still one link, a second step its own
@@ -19,9 +19,10 @@ names no machine (no fallback to the bash_host or PowerShell), and its link stil
   7  the home row's Your move entry: the same lines, the same links
   8  link counts: three numbered steps with a command each -> 3 links; one step with two top-level fenced blocks and prose between -> 1; a text part then a fenced part -> 1; the same on the home row
   9  a shell_url with an owner_shell other than sala-shell: exactly one config note says it only applies with sala-shell
+  10 another address for the Shell in a write's text is rewritten to shell_url, with a note and a log line; a session's own page and a member's words stand
 
     tests/run-suite shell_link        → exit 0 / 1"""
-import json, logging, os, pathlib, re, subprocess, sys, time
+import contextlib, io, json, logging, os, pathlib, re, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
@@ -87,6 +88,9 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:1200]}" if got is not None else ""))
 
 import stackshot.web.ui.render as ui_render
+from stackshot.web import server  # noqa: F401  (installs the write path's steps)
+from stackshot.service import create as CS, shell_links as SL, update as US
+from stackshot.service.store import _path
 from stackshot.core import config as C
 from stackshot.model import step_commands as SC
 
@@ -98,6 +102,8 @@ def conf(owner_shell, bash_host="example-host", shell_url=None):
     else: STEPS["shell_url"] = shell_url
 
 URL = "https://shell.example.com/terminal"
+SHELL = f"{BOARD}/sessions/terminal?arg=live-shell"
+store = lambda gid: json.loads(pathlib.Path(_path(gid)).read_text(encoding="utf-8"))
 LINK = f'<a class="cshell" href="{URL}" target="_blank" rel="noopener noreferrer">Open shell</a>'
 BOX = lambda i: {"action": f"/items/a{i}/answer", "token": "TOKEN", "sent": ""}
 bd = ui_render.Board(str(T / "store"))
@@ -354,6 +360,41 @@ try:
     check("9 sala-shell with a shell_url: no note", mode_notes("sala-shell", URL) == [], mode_notes("sala-shell", URL))
     check("9 no shell_url, any owner_shell: no note", mode_notes("powershell", "") == [] and mode_notes("", None) == [], (mode_notes("powershell", ""), mode_notes("", None)))
     check("9 an invalid shell_url with a wrong owner_shell: still one note", len(mode_notes("powershell", "javascript:x")) == 1, mode_notes("powershell", "javascript:x"))
+
+    # ---- 10. a write that holds another address for the Shell is saved with shell_url in its place
+    conf("sala-shell", shell_url=SHELL)
+    C.CFG.setdefault("client", {})["mockup_hosts"] = ["pages.example.com"]
+    fix = lambda text: SL.apply({"brief": text}, "check")[0]["brief"]
+    for wrong in ("https://pages.example.com/s/old-shell", "http://pages.example.com/s/old-shell/", "pages.example.com/s/old-shell", f"{BOARD}/s/live-shell", f"{BOARD}/sessions/s/old-shell",
+                  f"{BOARD}/sessions/terminal?arg=old-shell", f"{BOARD}/sessions/terminal", "https://pages.example.com/sessions/terminal?arg=live-shell", f"{BOARD}/sessions/s/shell"):
+        check(f"10 {wrong} is rewritten", fix(f"open {wrong} now") == f"open {SHELL} now", fix(f"open {wrong} now"))
+    for text in (SHELL, f"see {SHELL}.", f"{BOARD}/s/home-agent", f"{BOARD}/sessions/terminal?arg=home-agent", f"{BOARD}/sessions/s/nutshell", "https://pages.example.com/mockup/3",
+                 "https://elsewhere.example.net/s/old-shell", "https://pages.example.com.evil.example.net/s/old-shell", "https://xpages.example.com/s/old-shell", "run `ssh pages.example.com uptime`", "/s/old-shell"):
+        check(f"10 {text!r} stands", fix(text) == text, fix(text))
+    for before, after in (("(https://pages.example.com/s/old-shell)", f"({SHELL})"), ("[Shell](https://pages.example.com/s/old-shell).", f"[Shell]({SHELL})."),
+                          ("**https://pages.example.com/s/old-shell**", f"**{SHELL}**"), ("`https://pages.example.com/s/old-shell`, then", f"`{SHELL}`, then"),
+                          (f"https://pages.example.com/s/old-shell{chr(0xC5D0)}", f"{SHELL}{chr(0xC5D0)}")):
+        check(f"10 the text round {before!r} is kept", fix(before) == after, fix(before))
+    bad = "https://pages.example.com/s/old-shell"
+    nested, note = SL.apply({"options": [{"label": bad, "n": 1}], "links": [{"url": bad}], "said": [{"words": bad}], "item_id": "x"}, "check")
+    check("10 nested values are rewritten, a member's words are not, and the note names the fields",
+          nested == {"options": [{"label": SHELL, "n": 1}], "links": [{"url": SHELL}], "said": [{"words": bad}], "item_id": "x"} and "links, options" in note and SHELL in note, (nested, note))
+    conf("sala-shell", shell_url="/shell")
+    check("10 a path for shell_url: written with the board's host", fix("https://pages.example.com/s/old-shell") == f"{BOARD}/shell", fix("https://pages.example.com/s/old-shell"))
+    for mode, v in (("sala-shell", None), ("powershell", SHELL)):
+        conf(mode, shell_url=v)
+        check(f"10 {mode} with shell_url {v!r}: nothing is rewritten", fix(bad) == bad, fix(bad))
+
+    conf("sala-shell", shell_url=SHELL)
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        gid, reply = CS.create_item(subject="[home] the written address", description=f"- The Shell page is {bad}", project="projects/alpha", owner="home-agent",
+                                    next="home-agent: open the Shell", brief=f"Open {bad}")
+        stored = json.dumps(store(gid))
+        upd = US._update(gid, next=f"home-agent: type it at {bad}", sender="home-agent")
+    check("10 create saves no other address, says so in the reply and logs it", bad not in stored and SHELL in stored and "Shell link:" in reply and "shell link: create_item (new item): brief:" in err.getvalue(), (reply, err.getvalue()))
+    stored = json.dumps(store(gid))
+    check("10 update saves no other address, says so in the reply and logs it", f"type it at {SHELL}" in stored and bad not in stored and "Shell link:" in upd and f"shell link: update_unlocked {gid}: next:" in err.getvalue(), (upd, err.getvalue()))
 finally:
     STEPS.clear(); STEPS.update(WAS)
 

@@ -61,6 +61,7 @@ from stackshot.model.bullet_text import RX_MD_LINK, RX_NAKED_URL, _clip_line, go
 from stackshot.model.ids import _norm_id, name_read as _name_read
 from stackshot.model.needs import _NEEDS_KINDS, _canon_needs, _needs_kinds, _needs_list, _needs_of, _observers_of, _needs_sessions, _needs_store, _waits_decision
 from stackshot.projects import pages as _pages
+from stackshot.service import shell_links as _shell_links
 from stackshot.service import canvas_arg as _canvas_arg
 from stackshot.service import anchor_offers as _anchor_offers
 from stackshot.service import size_notice as _size_notice
@@ -165,6 +166,7 @@ def _only_drops_sessions(was: dict[str, Any], after: dict[str, Any], after_open:
 
 
 @_faults.collected
+@_shell_links.on_write
 def update_unlocked(
     item_id: str,
     subject: str = "",
