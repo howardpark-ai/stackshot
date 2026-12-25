@@ -726,7 +726,7 @@ recommended; its Stakes part and the description name everything approving gives
 
 **Who may write the item.** The server alone writes an item about a key, and the owner alone answers it. Every write of a session, a script, an agent's key or another member is refused, on the open item and on a closed one: a reword, a hand-on, a confirm, a close, a
 reopen, a rewrite of the item ids in its text or a migration of it (`writes.key_item_guard`, held again in `writes.save`, which every item write goes through). Another member's answer or note on it writes nothing (`?sent=keyitem`), a message that would be written onto it as a History line is not,
-and the owner's words with no button are a note that leaves the question where it is.
+and the owner's words with no button are a note that leaves the question where it is. A comment on the item's GitHub issue is not a write of these: the server still records it among the item's answers, as a comment, which approves and rejects nothing and leaves the item on the owner's move.
 
 **Approving.** The owner's answer Approve on the item approves the key and Reject deletes it. Approve counts only for what the server wrote: the key's entry in `keys-pending.json` keeps a hash of everything the item asks with (`card`: the key, the subject, the description, the ask and its options, a draft, links, a
 step and the other texts its card draws, `stackshot/model/key_card.py`), the owner's answer keeps the hash of what the item showed when it was given, and the two must be equal. When they differ, or the entry has no hash (a key that was waiting before the server kept one), the key stays pending, the item

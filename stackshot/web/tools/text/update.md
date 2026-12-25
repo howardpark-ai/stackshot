@@ -244,7 +244,6 @@ item: until="<tomorrow or later, within {{CAP_DAYS}} days, YYYY-MM-DD>T04:00", w
 at 03:00"; wait on another item: after=["<name>#N"], until="<day, within {{CAP_DAYS}} days>"; description="- Goal: the export finishes in under a minute\n- Problem:
 the nightly run takes 9 minutes" (short `- ` bullets, never a paragraph; every line, `- ` included, at most {{DESC_LINE_MAX}} characters, at most
 {{DESC_MAX_LINES}} lines); close: the complete tool. status: open | completed (`needs` says whose move it is).
-Whether to trust a caller's key is {{OWNER}}'s call: the server alone writes the item that asks it, and an update of that item is refused, whoever sends it.
 {{CLOSE_FORM}}A new or reworded open step that opens with a front agent is refused on an item another session moves:
 open it with the mover's name, or send `For <agent>,` to its project page (a step it already holds stays). With no
 builder there, its front agents may take the item by mover= or a step behind an open step
@@ -255,6 +254,7 @@ beside the ask would: he becomes the mover, and the reply says "added the decisi
 now". On a parked item (a wait is set) the ask and options are stored, no need is added and the wait stays;
 the reply says he does not have the question, which does not reach his move while the item is parked; to put it
 on his move, unpark with clear_wait=true (and clear_hold=true if it holds) and needs=["decision"] in one write.
+Whether to trust a caller's key is {{OWNER}}'s call: the server alone writes the item that asks it, and an update of that item is refused, whoever sends it.
 A write that leaves an ask standing on an item you move or wrote ends
 with a one-line reminder to withdraw the ask if it is wrong or moot; a write that sets an ask shows {{OWNER}}'s
 comments and notes since the item's last ask, so one that already answers it is seen before you ask again. His note on
