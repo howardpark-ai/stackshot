@@ -1018,6 +1018,16 @@ def kind_line(cfg: dict[str, Any] | None = None) -> str:
     return "Board kind: shared. It never reads a person's own accounts (mailbox, Drive, Slack direct messages); a board with no kind counts as shared."
 
 
+def address_alt() -> str:
+    """On a board with no agents a member's name may be their email address (the members file's key): that alternative of a name pattern, ending in "|". "" on any other board, where a name holds no "@"."""
+    return r"[^\W_][\w.+\-]*@[\w\-]+(?:\.[\w\-]+)+|" if get("board", "agents") is False else ""
+
+
+def actor_name() -> str:
+    """The (?P<name>...) group of the name that opens a step line, shared by every pattern that reads one."""
+    return rf"(?P<name>{address_alt()}[^\W_][\w.\-]*(?: [\w.\-]+){{0,2}})"
+
+
 def file_pages_line() -> str:
     """On a board with no agents (`[board] agents = false`), what a connected app is told about filing: the instructions text and the no-such-page refusal. "" on any other board."""
     if get("board", "agents") is not False:
