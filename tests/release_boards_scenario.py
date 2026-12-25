@@ -107,7 +107,7 @@ sock = socket.socket(); sock.bind(("127.0.0.1", 0)); closed = sock.getsockname()
 (T / "bin").mkdir(); (T / "repo/stackshot/core").mkdir(parents=True)
 (T / "bin/systemctl").write_text('#!/bin/sh\ncase "$*" in\n  *list-units*) [ -z "${SC_FAIL:-}" ] || exit 1; cat "$SC_UNITS" ;;\n  *show*) for a; do u=$a; done; echo "STACKSHOT_CONFIG=$SC_DIR/$u.toml" ;;\nesac\n')
 (T / "bin/systemctl").chmod(0o755)
-(T / "repo/stackshot/core/config.py").write_text('import os, sys\ntext = open(os.environ["STACKSHOT_CONFIG"]).read()\nif "broken" in text: raise NameError("the config module broke")\nprint(text.split("=")[1].strip() if "=" in text else "")\n')
+(T / "repo/stackshot/core/config.py").write_text('import os, sys\ntext = open(os.environ["STACKSHOT_CONFIG"]).read()\nif "broken" in text: raise NameError("the config module broke")\nkey = sys.argv[2].split(".")[1]\nprint(next((l.split("=")[1].strip() for l in text.splitlines() if l.startswith(key)), ""))\n')
 
 
 def health(units, *args, fail=False):

@@ -255,7 +255,7 @@ def static_problems(cfg: dict[str, Any], config: Path, template: dict[str, Any] 
     return out
 
 
-def probe_route(url: str, token: str, timeout: float = 5.0) -> str:
+def probe_route(url: str, token: str, timeout: float = 5.0, socket_path: str = "") -> str:
     """"" when `url`/client/whoami, asked with the board's own machine token, answers 200 with a JSON {"machine": ...}: only the board that minted the token knows it, so the front door sent
     the call to this board (a 302 to the sign-in, a 404, or the first board's 401 is a way that does not reach it). Else why not. Never raises."""
     class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -263,7 +263,7 @@ def probe_route(url: str, token: str, timeout: float = 5.0) -> str:
             return None
     try:
         req = urllib.request.Request(url.rstrip("/") + "/client/whoami", headers={"Authorization": f"Bearer {token}"})
-        with urllib.request.build_opener(NoRedirect).open(req, timeout=timeout) as r:
+        with (local_socket.urlopen(req, timeout, path=socket_path) if socket_path else urllib.request.build_opener(NoRedirect).open(req, timeout=timeout)) as r:
             body = json.loads(r.read(4096).decode("utf-8", "replace"))
             return "" if isinstance(body, dict) and body.get("machine") else "answered 200 but not with a machine"
     except urllib.error.HTTPError as e:
@@ -467,7 +467,7 @@ def live_problems(cfg: dict[str, Any], name: str, route: Callable[[str, str], st
         if not any(w == "route /client/*" for w, _, _ in out):
             out.append(("route /client/*", f"no client-tokens/*.token file under {secrets / 'client-tokens' if secrets else '[paths] secrets'}, so the route cannot be probed with the board's own token",
                         "run STACKSHOT_CONFIG=<this config> stackshot client mint <machine>"))
-    elif why := route(url, token):
+    elif why := (probe_route(url, token, socket_path=sock) if (sock := local_socket.of(url, cfg)) else route(url, token)):     # a loopback url of a server on a socket: the token never goes to the free port
         out.append(("route /client/*", f"{url}/client/whoami {why}", "route /client/* of this board's own address to its port at the front door (docs/front-door.md)"))
     if heartbeat_sessions(cfg) == 0:
         out.append(("heartbeat", "the board holds 0 sessions from its machines' polls", "start a puller on a machine with STACKSHOT_CONFIG pointing at this board's client url and token"))

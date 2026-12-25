@@ -1281,7 +1281,7 @@ def cmd_doctor(a: argparse.Namespace) -> int:
     if hub and (other := someone_else(int(c.get("anchor_hub", {}).get("hook_port") or 8010))):
         line(False, f"anchor-hub's hook port belongs to {other}, not to you", "give this instance its own [anchor_hub] hook_port")
     meta = base + METADATA_PATH
-    line(http_ok(meta, 10), f"OAuth metadata reachable at {meta}", "the HTTPS front does not reach the server yet, or the server is down")
+    line(http_ok(meta, 10, socket_path=local_socket.of(meta, c)), f"OAuth metadata reachable at {meta}", "the HTTPS front does not reach the server yet, or the server is down")
 
     if sd:
         units = [("stackshot.service", True), ("stackshot-reload.path", True), ("stackshot-puller.service", True)]

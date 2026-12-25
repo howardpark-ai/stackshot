@@ -11,6 +11,7 @@ import os
 import re
 import socket
 import stat
+import sys
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -150,6 +151,24 @@ def listen(path: str) -> socket.socket:
         sock.close()
         raise
     return sock
+
+
+def take(path: str) -> socket.socket:
+    """`listen` for the server's start: a refusal, or a [server] host that is not a loopback address, exits 1 with one line."""
+    try:
+        if str(_cfg.CFG["server"]["host"]).strip().lower() not in LOOPBACK:
+            raise Refused("with [server] socket set, [server] host must be a loopback address, which the services on this machine are told")
+        return listen(path)
+    except (Refused, OSError) as e:
+        print(f"stackshot: not started: {e}; config {_cfg.PATH}; nothing was touched.", file=sys.stderr, flush=True)
+        sys.exit(1)
+
+
+def wrap(mcp: Any) -> None:
+    """With `[server] socket` set, make `mcp`'s HTTP app a `UnixPeer` one; nothing without it."""
+    if own():          # the outermost wrapper: every guard inside it sees the caller's address
+        plain, address = mcp.http_app, (str(_cfg.CFG["server"]["host"]), int(_cfg.CFG["server"]["port"]))
+        mcp.http_app = lambda *a, **kw: UnixPeer(plain(*a, **kw), address)
 
 
 class UnixPeer:

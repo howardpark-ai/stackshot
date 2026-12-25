@@ -3,11 +3,12 @@
 Covers: the socket's folder is made 0700 and the socket 0600, so another account reaches neither; a folder open to others, a file that is no socket, a live socket and a path that would
 need quoting are refused, a stale socket is replaced; a real server on a socket answers there and not on its port, the client on this machine, the sign-in service's HTTP client, the
 front door's health check and MCP transport and the health and freshness checks all reach it, and a second server is refused; the proxy headers of the splitter are honored; with the key
-empty the server answers on the port as before; install.sh renders the anchor-hub unit and the splitter's Caddyfile for the socket and as before without it; a new board gets a socket
+empty the server answers on the port as before; with sign-in on, /ui/login and /ui/callback call the server over its socket and a stand-in that took the freed port receives nothing;
+deploy.sh's health wait, the reboot hook and the board check's route probe ask the socket; install.sh renders the anchor-hub unit and the splitter's Caddyfile for the socket and as before without it; a new board gets a socket
 beside the owner's, and none when the owner has none.
 
     tests/run-suite server_socket        → exit 0 / 1"""
-import asyncio, os, pathlib, re, shutil, socket, stat, subprocess, sys, time, tomllib, types
+import asyncio, os, pathlib, re, shutil, socket, stat, subprocess, sys, threading, time, tomllib, types, urllib.parse
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 sys.path.insert(0, STACK)
@@ -153,6 +154,64 @@ with Server(OFF, tcp_open) as srv:
     rc, out, err = client(OFF, "get", "brief")
     check("with the key empty the server answers on its port and the client reads it there", rc == 0 and out.startswith("Board:"), (rc, err[:400], srv.err.read_text()[-600:]))
     check("with the key empty no socket is made", not os.path.exists(SOCK))
+
+# ---------------------------------------------------------------- sign-in on, and another account takes the freed port
+class StandIn:
+    """What another account would run on the port the server left free: it keeps what it is sent and answers as a registration would."""
+    def __init__(self): self.got = []
+    def __enter__(self):
+        self.s = socket.socket(); self.s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); self.s.bind(("127.0.0.1", PORT)); self.s.listen(8); self.s.settimeout(0.2); self.stop = False
+        self.t = threading.Thread(target=self.serve, daemon=True); self.t.start(); return self
+    def serve(self):
+        body = b'{"client_id": "stand-in", "status": "ok"}'
+        while not self.stop:
+            try: c, _ = self.s.accept()
+            except OSError: continue
+            with c:
+                c.settimeout(2)
+                try:
+                    self.got.append(c.recv(65536))
+                    c.sendall(b"HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body))
+                except OSError: pass
+    def __exit__(self, *exc):
+        self.stop = True; self.t.join(5); self.s.close()
+
+def ask(path, cookie=""):
+    c = ls.Connection(SOCK, "127.0.0.1", PORT, timeout=60)
+    try:
+        c.request("GET", path, headers={"Sec-Fetch-Mode": "navigate", **({"Cookie": cookie} if cookie else {})})
+        r = c.getresponse(); r.read()
+        return r.status, r.headers
+    finally: c.close()
+
+SIGNIN = config("signin.toml", SOCK)
+text, n = re.subn(r"(?m)^ui_open = (true|false)", "ui_open = false", SIGNIN.read_text()); assert n == 1 and re.search(r'(?m)^mode = "google"', text)
+SIGNIN.write_text(text)
+signin_env = {k: v for k, v in ENV.items() if k not in ("STACKSHOT_AUTH", "BOARD_MCP_AUTH")}
+signin_env.update(STACKSHOT_CONFIG=str(SIGNIN), STACKSHOT_GOOGLE_CLIENT_ID="test-client-id.apps.googleusercontent.com", STACKSHOT_GOOGLE_CLIENT_SECRET="test-secret")
+server = Server(SIGNIN, lambda: over(SOCK) == 200); server.env = signin_env
+with StandIn() as other, server as srv:
+    status, head = ask("/ui/login") if over(SOCK) == 200 else (0, {})
+    q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(head.get("Location", "")).query))
+    check("with sign-in on and the socket on, /ui/login sends the browser to /authorize with the client the server registered", status == 302 and q.get("client_id") not in (None, "stand-in"),
+          (status, head.get("Location"), srv.err.read_text()[-900:]))
+    status, _ = ask("/ui/callback?code=a-sign-in-code&state=" + q.get("state", ""), str(head.get("Set-Cookie", "")).split(";")[0]) if q else (0, {})
+    check("/ui/callback takes the code to this server's own /token, which refuses a made-up one", 200 <= status < 500, (status, srv.err.read_text()[-900:]))
+    check("the stand-in on the old port received nothing: no registration, no sign-in code, no verifier", other.got == [], [g[:200] for g in other.got])
+
+    # the other readers of the own port, while the stand-in holds it
+    fn = re.search(r"(?ms)^health_ok\(\) \{.*?^\}\n", pathlib.Path(STACK, "deploy.sh").read_text()).group(0)
+    wait = lambda s: subprocess.run(["bash", "-c", fn + 'health_ok "$1" "$2"', "-", str(PORT), s], capture_output=True, timeout=30, env=ENV).returncode
+    other.got.clear()
+    check("deploy.sh's health wait asks the socket", wait(SOCK) == 0 and other.got == [])
+    (T / "rt").mkdir(); (T / "stubs").mkdir()
+    (T / "stubs/systemctl").write_text("#!/bin/sh\nexit 0\n"); (T / "stubs/systemctl").chmod(0o755)
+    r = subprocess.run([os.path.join(STACK, "reboot-hooks/stackshot-hook"), "status"], capture_output=True, text=True, timeout=60,
+                       env={**signin_env, "PATH": f"{T}/stubs:{ENV['PATH']}", "XDG_RUNTIME_DIR": str(T / "rt")})
+    check("the reboot hook's status asks the socket", r.returncode == 0 and "running and healthy" in r.stdout and other.got == [], (r.returncode, r.stdout, r.stderr[-400:]))
+    from stackshot.tools import board_check as bchk
+    why = bchk.probe_route(URL, "not-a-token", socket_path=SOCK)
+    check("the board check's route probe asks the socket", why.startswith("answered 401") and other.got == [], why)
 
 # ---------------------------------------------------------------- what install.sh renders
 (T / "caddy").write_text('#!/bin/sh\n[ "$1" = version ] || exit 64\necho "v2.11.8 h1:abcdef="\n'); (T / "caddy").chmod(0o755)
