@@ -585,6 +585,9 @@ def locale_audits_part():
         check("home row: a command alone, after the owner's opener, between 'and' or beside quoted or linked words has no sentence of its own and takes the page's words",
               all(row("ko", t) == w for t, w in (("`git a b`", MARK(EN["home.cmd_below"])), (f"{r2._OWNER}: `git a b`", f"{r2._OWNER}: " + MARK(EN["home.cmd_below"])), ("`git a` and `git c`", MARK(EN["home.cmd_n_below"].format(n=1)) + " and " + MARK(EN["home.cmd_n_below"].format(n=2)))))
               and row("en", "`git a b`") == "the command below", (row("ko", "`git a b`"), row("ko", f"{r2._OWNER}: `git a b`"), row("ko", "`git a` and `git c`")))
+        check("home row and step boxes: a command alone after a session's opener takes the page's words too; a label that names no one is part of an English sentence",
+              row("ko", "alpha-x: `git a b`") == "alpha-x: " + MARK(EN["home.cmd_below"]) and MARK(EN["home.cmd_n_below"].format(n=2)) in box_page("ko", ("1. alpha-x: `git a b` and `git c d`",))
+              and row("ko", "Check the result: `git a b`") == "Check the result: the command below", (row("ko", "alpha-x: `git a b`"), bare(box_page("ko", ("1. alpha-x: `git a b` and `git c d`",))), row("ko", "Check the result: `git a b`")))
         check("home row: an English sentence that quotes a Korean label stays English; a Korean sentence with a link reads Korean on an English page with the catalog",
               row("ko", f'click "{KO}" and run `git a b`') == f'click "{KO}" and run the command below' and MARK(EN["home.cmd_below"]) in row("en", f"[docs](https://x.example) {KO} `git a b`"), (row("ko", f'click "{KO}" and run `git a b`'), row("en", f"[docs](https://x.example) {KO} `git a b`")))
         with i18n.use("ko"):
