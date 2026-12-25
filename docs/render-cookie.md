@@ -51,3 +51,13 @@ Each change and each refusal leaves a line in the [access log](access-log.md), n
 
 The checks are in `tests/signin_cookies_scenario.py`.
 
+
+## A sample board for a render check
+
+A render check that has no cookie for a board can draw the pages of an invented one instead:
+
+```
+uv run --extra server stackshot sample-board [--port N]
+```
+
+It prints one JSON line, `{"url": "http://127.0.0.1:<port>", "pages": {<name>: <path>}}`, and serves until SIGTERM or Ctrl-C. The pages are the home, Closed, Projects, one project page, four items (a decision with its options, open and done steps with a long title, a waiting one, a completed one) and two briefs, drawn by the board's own renderers over items written into a temporary folder that is removed on the way out. It reads no board, config, secret or brain of the box, makes no outbound call, listens on `127.0.0.1` alone, asks for no sign-in and refuses every method but GET and HEAD. The pages' own words are English; some of the invented items are written in Korean. It does not stand in for a board's own data or settings: what a board's config or locale file changes is not shown.
