@@ -102,6 +102,12 @@ def one(width: int, scheme: str) -> int:
         if not cond:
             fails.append(name); print(f"FAIL {tag}: {name}" + (f": {str(got)[:1200]}" if got is not None else ""), flush=True)
 
+    def broke(name, e):
+        """A step that raised: the FAIL line with the exception's first line, then the whole exception, which holds Playwright's call log (why a press could not be made)."""
+        lines = str(e).splitlines() or [repr(e)]
+        check(name, False, lines[0])
+        print("\n".join(f"    {x}" for x in lines[1:]), flush=True)
+
     def english_left(keys, text):
         """The keys whose English text still shows in `text` (a page's visible text) while the Korean table has another word for them."""
         from stackshot.web import i18n
@@ -181,10 +187,23 @@ def one(width: int, scheme: str) -> int:
               headings: [...document.querySelectorAll('main h2, main h3')].filter(e => e.textContent.trim().startsWith(w)).map(e => e.textContent.trim())})""", MU.CLOSED_KO)
             check("the home draws no closed section", not closed["sections"] and not closed["headings"], closed)
 
+            # A browser may refuse the clipboard write only after the person has gone on to the note. The older copy way (a hidden textarea it selects) runs then, and it gives the focus back: the typing stays in the note.
+            try:
+                home("a9"); f = own("a9"); ta = f.locator("textarea")
+                pg.evaluate("() => { navigator.clipboard.writeText = () => new Promise((_, no) => { window.__refuse = () => no(new Error('refused')) }) }")
+                f.locator("xpath=ancestor::li[1]").locator("button.copy").first.click()
+                ta.focus(); pg.keyboard.type("A note ")
+                pg.evaluate("() => window.__refuse()")
+                pg.keyboard.type("for the step.")
+                check("a9: a copy refused while the note is being typed leaves the typing in the note", ta.input_value() == "A note for the step." and ta.evaluate("t => t === document.activeElement"), (ta.input_value(), pg.evaluate("() => document.activeElement.tagName")))
+                ta.fill("")
+            except Exception as e:
+                broke("a9: a copy refused while the note is being typed", e); shot("late-copy")
+
             for a in MU.ACTIONS:
                 gid = a["gid"]; step = f"{gid}"
                 try:
-                    home(gid); f = own(gid)
+                    act = ("open",); home(gid); f = own(gid)
                     check(f"{gid}: the row's form is shown", f.is_visible(), None)
                     before = MU.stored(gid); sent = None; picked = None
                     for act in a["press"]:
@@ -213,7 +232,7 @@ def one(width: int, scheme: str) -> int:
                     check(f"{gid}: the item's record is different after the press", MU.stored(gid) != before)
                     check(f"{gid}: no script error", not errs, errs)
                 except Exception as e:
-                    check(f"{gid}: the action could be pressed", False, str(e).splitlines()[0] if str(e) else repr(e)); shot(step)
+                    broke(f"{gid}: the action could be pressed (at {act[0]})", e); shot(step)
                 errs.clear()
 
             # an item link (`/<board>/items/<id>`, as a Slack message, a brain page or a bookmark holds it) is the item's one address: the full view, and an answer from that page is taken
@@ -243,7 +262,7 @@ def one(width: int, scheme: str) -> int:
                 check(f"{old}: the item's record is different after the answer", MU.stored(MU.OLD_LINK["gid"]) != before)
                 check(f"{old}: no script error after the answer", not errs, errs)
             except Exception as e:
-                check(f"{old}: the item link opened and was answered", False, str(e).splitlines()[0] if str(e) else repr(e)); shot("old-link")
+                broke(f"{old}: the item link opened and was answered", e); shot("old-link")
             errs.clear()
 
             # the older address `/?item=<board>/<id>`: one hop to the same full view, which marks the chip the person had (the home they came from) and sets none of its own
@@ -257,7 +276,7 @@ def one(width: int, scheme: str) -> int:
                     check(f"{label}: the chip row marks the chip of {had}", at["marked"] == had_marks and (had == "/") == (had_marks == plain_marks), (at, had_marks, plain_marks))
                     check(f"{label}: no script error", not errs, errs)
                 except Exception as e:
-                    check(f"{label}: the older item address opened", False, str(e).splitlines()[0] if str(e) else repr(e)); shot("canonical-link")
+                    broke(f"{label}: the older item address opened", e); shot("canonical-link")
                 errs.clear()
 
             # an old canvas link (`/<board>/canvas/<n>`, as an item's text or a bookmark holds it) opens the canvas in the `/` shell: the bar and one sandboxed frame that shows the page
@@ -278,7 +297,7 @@ def one(width: int, scheme: str) -> int:
                 still = pg.evaluate("() => location.pathname + location.search")
                 check(f"{old}: the shell's address does not move again", still.startswith("/?board=") and "canvas=" in still, still)
             except Exception as e:
-                check(f"{old}: the old canvas link opened in the shell", False, str(e).splitlines()[0] if str(e) else repr(e)); shot("old-canvas")
+                broke(f"{old}: the old canvas link opened in the shell", e); shot("old-canvas")
             errs.clear()
 
             home()
@@ -295,7 +314,7 @@ def one(width: int, scheme: str) -> int:
                     closed_text = pg.inner_text("main")
                     check("the review page shows the closed.* words and the sidekick's Done in Korean (no English)", not english_left(closed_keys, closed_text), (english_left(closed_keys, closed_text), closed_text[:400]))
                 except Exception as e:
-                    check("the Closed card opens the review page", False, str(e).splitlines()[0]); shot("closed")
+                    broke("the Closed card opens the review page", e); shot("closed")
             ctx.close(); br.close()
     finally:
         env.stop()
