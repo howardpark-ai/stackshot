@@ -106,6 +106,7 @@ item(37, "[home] misshaped options", needs=["decision"], ask=ASK, mover="Oliver"
      options=[{"label": "Approve", "line": "Go ahead.", "recommended": False}, {"label": "Decline", "line": "Do not.", "recommended": False}])   # no recommended one: draws no button (the board item review)
 item(70, "[home] verifying item", state="verifying", proof="the link opens on the phone", end="2099-01-01", needs=["home-other"], mover="home-other", next="home-other: check the result")
 item(71, "[home] commented item", mover="home-other", next="home-other: x")
+item(72, "[home] commented from the board's box", mover="home-other", next="home-other: x")
 (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": "https://x.slack.com/archives/C0000000001", "items": ["a1"], "added": 1, "by": "t"}]}))
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
 git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
@@ -114,7 +115,13 @@ def commit(i, msg, meta=None, **top):          # a second and third revision of 
     p = T / f"store/a/{i}.json"; d = json.loads(p.read_text()); d.update(top); d["metadata"].update(meta or {}); p.write_text(json.dumps(d)); git("add", "-A"); git("commit", "-q", "-m", msg)
 git("add", "-A"); git("commit", "-q", "-m", "fixture")
 commit(71, "c1", {"answers": [{"ts": now - H, "kind": "comment", "text": "looks fine to me", "via": "github", "url": "https://github.com/o/r/issues/1#issuecomment-5", "comment_id": 5}]}, written_by="home-other", updated=now - H)      # one comment of his, on GitHub: the Comments fold lists it
-commit(8, "r2", {"priority": "p1"}, written_by="home-other", updated=now - 2 * H)
+BOARD_WORDS = "words from the board's box, <i>as typed</i>, " + "and kept whole " * 14 + "to the last word"      # longer than the cut a GitHub comment gets
+SENT = [{"ts": now - 3 * H, "kind": "comment", "text": BOARD_WORDS, "via": "board", "by": "Dana", "files": [{"id": "0" * 32, "name": "shot.png", "type": "image", "size": 10}]},
+        {"ts": now - 2 * H, "kind": "decision", "choice": "Ship", "text": "answerword", "via": "board"},
+        {"ts": now - H, "kind": "step-reply", "text": "stepnoteword", "via": "board"}]
+for k in range(len(SENT)):      # one write each, as the box stores them: a comment, an answer to an ask, a note on a step
+    commit(72, f"s{k}", {"answers": SENT[:k + 1]}, written_by="home-other", updated=SENT[k]["ts"])
+commit(8, "r2",{"priority": "p1"}, written_by="home-other", updated=now - 2 * H)
 commit(8, "r3", written_by="Oliver", updated=now - H, subject="[home] history item, renamed")
 commit(41, "m2", {"mover": "home-here"}, written_by="home-other", updated=now - H)                # a mover change is History's `mover: A → B`
 commit(41, "m3", {"owner": OTHER}, written_by="home-other", updated=now - H // 2)                  # …and a change of the stored owner is the keeper of record
@@ -522,6 +529,14 @@ cm = lambda h: h[h.index('id="comments"'):h.index("</details>", h.index('id="com
 check("the Comments fold keeps the list: his comment is in it, the count says 1, and it holds no form, a text box or a button; an item with none says so",
       "looks fine to me" in cm(PG_THEIRS["a71"]) and 'ev-comment' in cm(PG_THEIRS["a71"]) and '<span class="count">1</span>' in cm(PG_THEIRS["a71"])
       and all("<form" not in cm(h) and "<textarea" not in cm(h) and "<button" not in cm(h) for h in (*PG_THEIRS.values(), *PG_HIS.values())) and "no comments" in cm(PG_THEIRS["a2"]), cm(PG_THEIRS["a71"])[:500])
+p72 = page("a72", answer=BOX)
+in_comments = html.unescape(cm(p72))
+check("a comment sent from the board's box is listed under Comments, whole and escaped, with its writer and its image",
+      "Dana (board): " + BOARD_WORDS.split("<i>")[0] in in_comments and "to the last word" in in_comments and "&lt;i&gt;as typed" in cm(p72) and "<i>as typed" not in cm(p72)
+      and f"/files/{'0' * 32}/shot.png" in cm(p72) and '<span class="count">1</span>' in cm(p72), cm(p72)[:900])
+check("…an answer to an ask and a note on a step stay out of Comments, and History keeps a line for all three writes",
+      "answerword" not in cm(p72) and "stepnoteword" not in cm(p72)
+      and all(w in p72[p72.index('id="history"'):p72.index('id="comments"')] for w in ("to the last word", "answerword", "stepnoteword")), cm(p72)[:900])
 check("the Comments fold is still closed by default; the comment box is not behind it",
       all('<details class="fold" data-fold="item.comments" id="comments">' in h for h in PG_THEIRS.values()) and all(CF not in cm(h) for h in PG_THEIRS.values()), None)
 check("a closed item keeps today's page: no form of any kind for the answer or a comment, with or without the box",

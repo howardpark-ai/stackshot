@@ -447,6 +447,8 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("…and no stale options, ask or recommended badge anywhere on the page; his answer shows in History",
           'class="iopts"' not in pg.text and 'class="iask"' not in pg.text and 'badge rec' not in pg.text and "Oliver (board): <b>Ship</b>" in pg.text,
           re.findall(r'<li class="ev ev-answer">.*?</li>', pg.text))
+    comments = lambda t: t[t.index('id="comments"'):t.index("</details>", t.index('id="comments"'))]
+    check("…and an answer to an ask is no comment: the Comments fold stays empty", "no comments" in comments(pg.text), comments(pg.text))
     told.clear()
     r = post("/items/a1/answer", {"token": tok("a1"), "choice": "Wait"})
     check("a choice once decision has left needs is stale: nothing written, nobody told",
@@ -462,6 +464,8 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
           and a5["state_updated"] == before5["state_updated"], (r.status_code, r.headers.get("location"), a5["metadata"]))
     check("the comment is stored with kind comment and its text", [(a["kind"], a["text"], a["via"]) for a in a5["metadata"]["answers"]] == [("comment", "What about the\nother box?", "board")],
           a5["metadata"].get("answers"))
+    com5 = comments(page("/items/a5").text)
+    check("the item page then lists it under Comments, under his name", "Oliver (board): What about the\nother box?" in com5 and '<span class="count">1</span>' in com5, com5)
     check("the owner hears it, one line, the text's break flattened", [(t[1], t[2]) for t in told] == [(OWNER, f"[stackshot] Oliver commented on a5 on the board: What about the / other box? {telling.ON_BRIEF} → {BOARD}/items/a5")], told)
     check("his comment queues no GitHub job either", jobs() == [], jobs())
     for p in G.pending(): p.unlink()
