@@ -263,6 +263,7 @@ def update_unlocked(
     if next_drop:
         next = ""
     next = _steps.store_openers(next)      # the name that opens a line the sender writes is the session's permanent id when the registry resolves it to one session (a rename then leaves the line as it is); other lines, other writers' lines and every name it cannot place stay as written
+    next_given = next      # …as the writer gave it, before the server adds or splits a line
     next_touch = bool(next.strip()) or clear_next or next_drop   # this call writes next: lines added or replaced, the sender's removed, or all of them wiped
     server_next = not (next.strip() or next_drop)      # the call sends no next: a next this write sets is one the server builds, from the open steps by their number (below, once the marks are read)
     if due.strip().lower() in ("none", "clear", "-"):   # works from any cached tool schema, where clear_due may not exist yet
@@ -754,6 +755,9 @@ def update_unlocked(
         if added != next:
             next, next_drop, next_touch = added, False, True
             _stall.note(meta, time.time(), f"step: split by the server into a summary and {len(step_lines)} lines of next")
+    if (next_given.strip() or reword_ix) and _writes.session_next() and not reformat and not closing and not sender.strip().startswith("a script on "):      # the writer's own words, never a line the server made
+        for f_ in _fg.bare_command_faults("\n".join([next_given, *reword_ix.values()]), open_keys, f"an update of {_gh.shown(gid)}", _model.item_name(meta)):
+            fc.add(f_, text=True)
     if next.strip() and _writes.session_next() and not closing:      # a line of his that runs long with several actions: one line per action (the reply says so)
         next = _fg.fix_long_owner_lines(next, open_keys | reworded_keys, _model.item_name(meta))
     if next:

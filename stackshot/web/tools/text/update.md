@@ -193,7 +193,8 @@ work-in-hand state.
 ## text STEP_FORM lead trail
 step (update only; create sets no step): a ONE-LINE summary of what the person whose step it is does, for an item that
 is his step, at most {{STATE_LINE_MAX}} characters. It points at his Next lines and never holds a command: every shell
-command he runs goes in a next line that starts `{{OWNER}}:`, whole in backticks (or a ``` block), {{P_PLACE_STEP}}A
+command he runs goes in a next line that starts `{{OWNER}}:`, in backticks (or a ``` block), and that same line says what
+to do and what a good result looks like (a line that is only a command is refused), {{P_PLACE_STEP}}A
 step that carries a command (a backticked span that reads as a shell command, a `! ` line, a ```
 block) is refused, and the refusal says to put the command in a next line that starts `{{OWNER}}:` (a step stored with
 a command before keeps the older checks on a write that leaves it alone{{P_OLD}}). A button or menu label is not a

@@ -142,7 +142,7 @@ check("_next_len: the characters after the prefix; a line with no prefix, or a l
       [_fg._next_len(x) for x in ("home-other: abc", "my-x (builder): abc", "1. **my-x:** abc", "abc def ghi", "Status: abc", "home-other:abc")])
 refused("a long line among short ones is refused", lambda: create(next="home-other: first\n- " + n_long), "a line of next is")
 passes("a link in next counts by its text", lambda: create(next=f"home-other: read {link} " + "w" * 150))
-passes("a long command line of the owner's is not judged", lambda: create(next=f"{_own_members.first_name()}: `" + "x " * 150 + "`"))
+passes("a long command beside the owner's words is not counted", lambda: create(next=f"{_own_members.first_name()}: restart the sync, `ssh build01 'echo " + "x " * 150 + "'`; good: it ends with ok"))
 r, g = create(next="ops-x: merged 0109c0de0, 12 tests passed")
 check("the report notes stay notes: the item is created and the reply carries the note", "next reads like a report" in r and _service_store._path(g).exists(), r)
 check("a line over 200 characters is no longer a note", _notes_tool._report_note("ops-x: " + "word " * 60) == "", _notes_tool._report_note("ops-x: " + "word " * 60))
@@ -211,9 +211,9 @@ for name, md in (("a titled link", f'[board#1]({url} "a title")'), ("a titled li
     passes(f"a link counts by its text only: {name}", lambda line=line: create(line))
 refused("…while text after such a link still counts", lambda: create(f'- See [board#1]({url} "a title") ' + "w" * 120), "description bullet is")
 
-# ---- 6c. next: the owner exemption is a whole backtick command, the ask exemption only next's first line without an ask
-cmd = f"{_own_members.first_name()}: `" + "x " * 150 + "`"
-passes("a long command in one backtick span is not judged", lambda: create(next=cmd))
+# ---- 6c. next: the owner's backticked command is not counted, the ask exemption only next's first line without an ask
+cmd = f"{_own_members.first_name()}: restart the sync, `ssh build01 'echo " + "x " * 150 + "'`"
+passes("a long command in one backtick span is not counted", lambda: create(next=cmd))
 passes("…also under a bullet marker and with a closing full stop", lambda: create(next="- " + cmd + "."))
 refused("a long prose line starting with the owner's name is judged and refused", lambda: create(next=f"{_own_members.first_name()}: " + "please read this and decide " * 10), "a line of next is")
 refused("…even when it holds a backtick span", lambda: create(next=f"{_own_members.first_name()}: run `ls` " + "and then think about it " * 10), "a line of next is")

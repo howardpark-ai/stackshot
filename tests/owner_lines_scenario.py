@@ -723,6 +723,7 @@ def part_second_open_step():
   3  update: a second open step for a session (not him) gets no note
   4  update: a write that adds nothing to a list of two steps of his gets no note
   5  the helper alone: a create's two lines of his get the note, a create's one line gets none
+  6  a line of his that is only a command is refused (create, update), with the form and a log line; a stored one sent back is not judged
 
     tests/run-suite owner_lines        -> exit 0 / 1"""
     import contextlib, datetime, io, json, os, re, sys, pathlib, time, logging
@@ -806,6 +807,31 @@ def part_second_open_step():
     say(51, f"{BUILD}: check the build")
     r = say(51, f"{BUILD}: ship the build")
     check("3 a second open step of a session: no note", NOTE not in r, r)
+
+    # 6  a line of his that is only a command is refused with the form to use and leaves a log line; a stored one sent back and a line with words beside it are written
+    put(52, mover=BUILD, needs=[BUILD], next=f"{BUILD}: work on it")
+    CMD = "ssh build01 'systemctl --user restart sync'"
+    def refused(fn):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            try:
+                out = fn()
+            except Exception as e:
+                out = str(e)
+        return str(out), err.getvalue()
+    for label, line in (("bare", f"{OWNER}: `{CMD}`"), ("run cue only", f"{OWNER}: run `{CMD}`"), ("a fence only", f"{OWNER}: run this:\n```\n{CMD}\n```")):
+        before = raw(52)
+        out, log = refused(lambda: say(52, line))
+        check(f"6 update, {label}: refused with the form", "only a command" in out and "good:" in out and raw(52) == before, out)
+        check(f"6 update, {label}: logged without the command", "next: refused" in log and "systemctl" not in log, log)
+    out, _log = refused(lambda: _wt_create.stackshot_create(subject="[home] The sync runs", sender=BUILD, project="delta", description=DESC, next=f"{OWNER}: `{CMD}`"))
+    check("6 create: refused", "only a command" in out, out)
+    LONG = "ssh build01 '" + "systemctl --user restart sync; " * 8 + "true'"
+    r = say(52, f"{OWNER}: restart the sync, `{LONG}`; good: it prints active")
+    check("6 a line that says what to do and what good looks like is written, a long command not counted", "restart the sync" in rd(52)["metadata"].get("next", "") and "only a command" not in r, r)
+    put(53, mover=BUILD, needs=[BUILD], next=f"{OWNER}: `{CMD}`")
+    out, _log = refused(lambda: say(53, f"{BUILD}: check the build"))
+    check("6 a stored bare line sent back unchanged is not judged", "only a command" not in out and "check the build" in rd(53)["metadata"].get("next", ""), out)
 
     from stackshot.model import owner_steps as OS
     mk = lambda *texts: [{"text": t, "status": "open"} for t in texts]

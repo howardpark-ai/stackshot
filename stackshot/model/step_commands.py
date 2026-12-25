@@ -598,6 +598,22 @@ def run_cue(text: Any, roster: "set[str] | None" = None) -> int | None:
     return min(found) if found else None
 
 
+_BESIDE_RX = re.compile(r"(?<![\w-])(?:please|run|type|paste|enter|execute|copy|this|these|the|a|an|command|commands|line|then|and|in|on|at|terminal|shell|session|following|below|here|now)(?![\w-])", re.I)
+_TYPE_AT_RX = re.compile(r"(?<![\w-])type\s+at\s+[\w.-]+\s*:", re.I)
+
+
+def only_command(body: str) -> bool:
+    """Is the text of a next line nothing but a command: a fenced block or a backticked span that is no paste value, and beside it no words but the ones that only say to run it ("run", "in a terminal:", a place
+    phrase, the instance's run words)? Such a line says neither what to do nor what a good result looks like. A text with no code in it, or with a URL or path alone, is not one."""
+    code = any(FENCE_RX.match(ln) for ln in lines_of(body)) or any(span_kind(m.group(1), body[:m.start()]) != "value" for m in SPAN_RX.finditer(body))
+    if not code:
+        return False
+    rest = "\n".join(_place_rx().sub(" ", _lead_blank(ln)) for ln in blank_code(body).split("\n"))
+    for rx in (_TYPE_AT_RX, _run_commands_rx(), _after_command_rx() if _cfg.kw_alt("step_commands", "after_command", r"[ \t]*") else None, _BESIDE_RX):
+        rest = rx.sub(" ", rest) if rx else rest
+    return not re.search(r"[^\W\d_]", rest)
+
+
 def _trim_command(toks: list[str]) -> tuple[list[str], int]:
     """(the tokens of the command, the index of its first argument-shaped token or -1): from its first word to the last flag, path or quoted argument (and a flag's value), cut at a sentence stop."""
     last, first, q = 0, -1, ""
@@ -1230,7 +1246,7 @@ def step_carries_command(step: Any, who: str = "") -> str:
     if not cmds:
         return ""
     return (f"step: it carries a command (`{_clip(cmds[0])}`); the step is a one-line summary of what {_who(who)} does and holds no command: put the command, with the place it runs, in a "
-            f"\"{_opener(who)}:\" line of next (in backticks or a ``` block; his Your step block shows that line in full, with a Copy button) and let the step say what he does; "
+            f"\"{_opener(who)}:\" line of next that also says what to do and what a good result looks like (the command in backticks or a ``` block; his Your step block shows that line in full, with a Copy button); "
             "a button or menu label is not a command: use bold or quotes, not backticks")
 
 
@@ -1341,7 +1357,7 @@ def problem(item: dict[str, Any], prior_description: Any = None, step_set: bool 
     if owner:
         cmds = description_commands(item.get("description")) if prior_description is None else added_commands(item.get("description"), prior_description)
     if cmds:
-        return (f"description: it holds a shell command (`{_clip(cmds[0])}`); a command {_who(who)} runs goes in a \"{_opener(who)}:\" line of next, in backticks or a fenced block "
+        return (f"description: it holds a shell command (`{_clip(cmds[0])}`); a command {_who(who)} runs goes in a \"{_opener(who)}:\" line of next that also says what to do and what a good result looks like, the command in backticks or a fenced block "
                 "(his Your step block draws it there with a Copy button), never in the description; if it is not a command he runs, drop the backticks or the fence")
     if numbered:
         return (f"description: it holds numbered steps (\"{_clip(numbered[0], 40)}\"); the description is the item's Background and never holds steps: what {_who(who)} does goes in \"{_opener(who)}:\" lines of next (his page draws them first, in Your step, under the state line) and step= is a one-line summary of them; "

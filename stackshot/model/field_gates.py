@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 import shlex
+import sys
 from typing import Any
 
 from fastmcp.exceptions import ToolError
@@ -27,6 +28,7 @@ from stackshot.model import model_guards as _mg
 from stackshot.model import next_rules as _nr
 from stackshot.model import nextlines as _nl
 from stackshot.model import step_split as _ss
+from stackshot.model import step_commands as _sc
 from stackshot.model import steps as _steps
 from stackshot.model import title_label as _tl
 from stackshot.model import title_short as _ts
@@ -477,7 +479,9 @@ def fix_long_owner_lines(next_: str, known: set[str], who: str = "") -> str:
     room, out, n_in, n_out = _step_line_room(), [], 0, 0
     for entry in _nl.split(next_):
         first = entry.split("\n", 1)[0]
-        parts = None if _steps.key(entry) in known or _owner_command(first) else _ss.split_line(entry, room)
+        parts = None if _steps.key(entry) in known or _owner_command(first) or (_prose_of(first) != first and _next_len(_prose_of(first)) <= room) else _ss.split_line(entry, room)      # a command with its words that fit beside it is one action
+        if parts and any(_sc.only_command(body) for part in parts for _line, body in _mg.owner_next_lines(part)):
+            parts = None             # a split would leave a command with no words beside it: the line stays whole
         if parts:
             out.extend(parts)
             n_in, n_out = n_in + 1, n_out + len(parts)
@@ -667,6 +671,27 @@ def _owner_command(line: str) -> bool:
     return re.fullmatch(rf"{re.escape(_members.first().name)}:\s*`[^`\n]+`[.,;]?", line.strip(), re.I) is not None
 
 
+def bare_command_faults(next_: str, known: set[str], what: str, who: str = "") -> list[str]:
+    """The refusal for the owner's next lines of a session's write that are only a command (step_commands.only_command: nothing says what to do or what a good result looks like), one for all of them, [] when
+    there is none; it leaves a log line (without the command). `next_` is the text as the writer gave it, so no line the server makes is judged; `known` (steps.key): the open steps, so a stored line sent back
+    unchanged is not judged."""
+    bad = [line for entry in _nl.split(next_) if _steps.key(entry) not in known for line, body in _mg.owner_next_lines(entry) if _sc.only_command(body)]
+    if not bad:
+        return []
+    name = who or _model.member_word()
+    print(f"next: refused {what}: {len(bad)} line(s) of {name}'s are only a command", file=sys.stderr, flush=True)
+    return [f"Refused: a next line is only a command: \"{_clip_line(bad[0], 60)}\"" + (f" (and {len(bad) - 1} more)" if len(bad) > 1 else "")
+            + f". The same `{name}:` line also says what to do and what a good result looks like, as `{name}: <what to do>, `<the command>`; good: <what {name} sees when it worked>`"]
+
+
+def _prose_of(line: str) -> str:
+    """A line of the owner's with its backticked commands taken out: what the line limit counts, since a line that must say what to do beside its command cannot also make the command shorter."""
+    m = _mg._NAME_RX.match(_mg._MARK_RX.sub("", line.strip().replace("**", "")))
+    if not m or m.group("name").casefold() not in _members.names_cf():
+        return line
+    return _sc.SPAN_RX.sub(lambda s: "" if _sc.span_kind(s.group(1)) == "command" or _sc.looks_like_command(s.group(1)) else s.group(0), line)
+
+
 NEXT_LONG_SHOWN = 3         # a next with more long lines than this names the first few and counts the rest
 NEXT_PREFIX_ROOM = 80       # a line of next may be this many characters longer than [metadata.next] line_max in all: room for its `<actor>: ` prefix (the whole-line cap is line_max + 80, 280 by default)
 
@@ -715,6 +740,7 @@ def next_faults(next_: str, has_ask: bool = False, session: bool = False) -> lis
         if lifted or _owner_command(ln):
             continue
         fault = ""
+        ln = _prose_of(ln)
         if (n := _next_len(ln)) > limit:
             fault = (f"Refused: a line of next is {n} characters after its `<actor>: ` prefix, the limit is {limit} (a link's URL does not count): \"{_clip_line(ln, 60)}\"; "
                      f"cut it by {n - limit} character{'' if n - limit == 1 else 's'}: next is one short line per next action, each naming who takes it, e.g. `my-x: merge PR 12 once CI is green`; results and detail go on the project page (Current state or a timeline line)")
