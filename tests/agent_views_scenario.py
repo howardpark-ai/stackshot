@@ -143,6 +143,7 @@ Same two real boards as roles_all_boards (this board and a second one in its boa
   4  padded name   a name with spaces round it is the same agent: refused when the other board lists it, and the same entry (not a second one) when this board does
   5  roles file    the other board's roles-own.json missing, not JSON, or with `sessions` not an object says nothing of a rename, so the project record's listing stands: refused (409)
   6  record file   the other board's project record missing or not JSON lists nobody (a board that cannot be read lists nobody): the agent is added
+ 6b  home board   on another board's process, the home instance beside the boards folder counts: its agent is refused (409); a move off it and its own user agent pass
  10  agent names   the audit's `agent name off its board's convention` line: an agent of an active project of this board whose name is not `<board name>-<suffix>` is one line for the builder; the names `[board] name_exempt` lists, an archived project's agent, the personal board's user agent and a board with no name of its own are not flagged
 
     tests/run-suite agent_views        -> exit 0 / 1"""
@@ -265,6 +266,46 @@ Same two real boards as roles_all_boards (this board and a second one in its boa
         st, msg = err_any(lambda: pv.agent_add("home-mine", "rec-eng", True, "builds"))
         check(f"6: record {label}: the agent is added", st is None, (st, msg))
         pv.agent_retire("home-mine", "rec-eng")
+
+    # ---- 6b. the other board's own process: the home instance beside the boards folder is a board like the others
+    DREC.write_text("{}")                                  # the child makes a project there, so the record must be one a write verb reads
+    home_toml, dev_toml = T / "stackshot.toml", dev / "stackshot.toml"
+    dev_was = dev_toml.read_text(encoding="utf-8")
+    home_toml.write_text((main / "stackshot.toml").read_text(encoding="utf-8") + "\n[frontdoor]\n", encoding="utf-8")
+    dev_toml.write_text(dev_was + f'\n[board_create]\nboards_dir = "{T / "boards"}"\n', encoding="utf-8")
+    kept = RECORD.read_text(encoding="utf-8")
+    RECORD.write_text(json.dumps({"projects": {"x": {"page": "projects/home-x", "name": "home-x", "status": "active", "agents": {"home-only-eng": {"mandate_line": "builds"}, "home-front": {"role": "front", "mandate_line": "talks"}}}},
+                                  "board": {"front": "home-front"}}), encoding="utf-8")
+    child = '''
+import json, pathlib, sys, logging
+sys.path.insert(0, sys.argv[1]); logging.disable(logging.INFO)
+from stackshot.core import boards
+from stackshot.projects import project_verbs as pv
+pv.create("dev-mine", "home", io=None)
+rec = pathlib.Path(sys.argv[2]); out = {}
+for name in ("HOME-ONLY-ENG", "home-front"):
+    before = rec.read_bytes()
+    try: pv.agent_add("dev-mine", name, False, "builds"); out[name] = [None, "", rec.read_bytes() == before]
+    except pv.VerbError as e: out[name] = [e.status, str(e), rec.read_bytes() == before]
+out["moving"] = boards.one_board_refusal("home-only-eng", (pathlib.Path(sys.argv[3]),))
+print(json.dumps(out))
+'''
+    def on_dev():
+        r = __import__("subprocess").run([sys.executable, "-c", child, STACK, str(DREC), str(main / "store")], capture_output=True, text=True, timeout=120, env={**os.environ, "STACKSHOT_CONFIG": str(dev_toml)})
+        assert r.returncode == 0, r.stderr[-2000:]
+        return json.loads(r.stdout.strip().splitlines()[-1])
+    got = on_dev()
+    st, msg, same = got["HOME-ONLY-ENG"]
+    check("6b: on the other board's process, an agent of the home board is refused with 409, nothing written", st == 409 and "board main" in msg and "projects/home-x" in msg and "agent-retire" in msg and same, got)
+    check("6b: …a move off the home board (its store skipped) is no clash", got["moving"] == "", got)
+    check("6b: …while the home board is a shared board, its front agent is refused too", got["home-front"][0] == 409, got)
+    was = home_toml.read_text(encoding="utf-8")
+    assert 'kind = "shared"' in was
+    home_toml.write_text(was.replace('kind = "shared"', 'kind = "personal"', 1), encoding="utf-8")
+    DREC.write_text("{}")
+    got = on_dev()
+    check("6b: the home board's user agent (a personal board) is exempt: added on the other board", got["home-front"][0] is None and got["HOME-ONLY-ENG"][0] == 409, got)
+    home_toml.unlink(); dev_toml.write_text(dev_was, encoding="utf-8"); RECORD.write_text(kept, encoding="utf-8"); put_dev({})
 
     # ---- 7. a rename or an adopt is a registration too: the new name is held to the same rule; a personal board's user agent is exempt
     RK = main / "store/project-record.json"

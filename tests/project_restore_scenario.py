@@ -21,6 +21,7 @@ toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'sessio
 for key, val in (("repo", f"{tmp}/repo"), ("store", f"{tmp}/repo/board-data"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
                  ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+toml += f'\n[board_create]\nboards_dir = "{tmp}/boards"\n'          # no second board until section 3b makes one
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 HOME = T / "home"; HOME.mkdir()
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(HOME), GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1",
@@ -175,6 +176,24 @@ check("... (the fixture is back to the live record)", recb() == LIVE, None)
 res = pv.restore(B, rev=R3, apply=True, run_dir=T / "runs", now="2026-11-09T05:03:00Z")
 check("a project that is there: its entry becomes the saved one (the later title is gone, the other projects stay)", ents_now()[B] == beta3 and ents_now()[D] == delta and res["changed_projects"].get(B), ents_now()[B])
 check("... and undo brings the later title back", pv.restore_undo(res["undo"], apply=True)["changed"] and recb() == LIVE, None)
+
+# ---- 3b. an agent another board lists since is not put back
+import shutil
+other = T / "boards/dev"
+for d in ("store", "state"): (other / d).mkdir(parents=True)
+other_toml = toml.split("\n[board_create]")[0].replace(f'store = "{tmp}/repo/board-data"', f'store = "{other}/store"').replace(f'state = "{tmp}/state"', f'state = "{other}/state"')
+(other / "stackshot.toml").write_text(other_toml, encoding="utf-8")
+def there(*names): (other / "store/project-record.json").write_text(json.dumps({"projects": {"x": {"page": "projects/dev", "name": "dev", "status": "active", "agents": {n: {"mandate_line": "builds"} for n in names}}}}), encoding="utf-8")
+there("HOME-ALPHA-ENGINEER", "home-beta-main")
+words = "home-alpha-engineer is already listed on projects/dev of the board dev, and an agent belongs to exactly one board"
+refused("another board lists an agent of the entry: a dry run is refused (409)", 409, words, lambda: pv.restore(A, rev=R3))
+refused("... so is the apply", 409, words, lambda: pv.restore(A, rev=R3, apply=True, run_dir=T / "runs"))
+refused("... and the whole record", 409, words, lambda: pv.restore(rev=R3, apply=True, run_dir=T / "runs"))
+check("an agent the record lists already is not added back, so it refuses nothing", pv.restore(B, rev=R3)["changed"], None)
+there("home-gamma-main")
+check("an agent of an entry that comes back archived is listed nowhere: no refusal", pv.restore(C, rev=R3)["changed"] is False and pv.restore(rev=R3)["changed"], None)
+refused("... one that is un-archived is added back: refused (409)", 409, "home-gamma-main is already listed", lambda: pv.restore(C, rev=R2))
+shutil.rmtree(other)
 
 # ---- 4. the whole record
 s0 = snap()
@@ -526,6 +545,53 @@ rc, out, err = cli("restore", "--undo", str(T / "nothing-here.json"), "--apply")
 check("cli: an undo file that is not there exits 1", rc == 1 and "not readable" in err, (rc, out, err))
 rc, out, err = cli("restore", "-h")
 check("cli: -h names every flag", rc == 0 and all(f in out for f in ("--from-git", "--before", "--list", "--limit", "--apply", "--undo", "--run-dir")), out)
+
+# ---- 7b. neither an undo nor a restored pending row puts another board's agent back
+(other / "store").mkdir(parents=True); (other / "state").mkdir()
+(other / "stackshot.toml").write_text(other_toml, encoding="utf-8")
+def undo_refused(name, needle, undo):
+    refused(f"{name}: the dry run is refused (409)", 409, needle, lambda: pv.restore_undo(undo))
+    refused(f"{name}: ... so is the apply", 409, needle, lambda: pv.restore_undo(undo, apply=True))
+# the whole file put back: the restore of R1 dropped gamma and delta, whose agents the other board lists since
+there()
+u = pv.restore(rev=R1, apply=True, run_dir=T / "runs", now="2026-11-09T06:00:00Z")["undo"]
+there("home-delta-main")
+undo_refused("undo of a whole restore", "home-delta-main is already listed", u)
+there("home-alpha-main")
+check("undo that only takes that agent off again is not refused", pv.restore_undo(u, apply=True)["changed"] and recb() == LIVE, None)
+# part by part: the restore of alpha at R1 dropped its docs agent, and the record was written since
+put({A: alpha2, B: beta4}, {A: "projects/alpha", B: "projects/beta"})
+there()
+u = pv.restore(A, rev=R1, apply=True, run_dir=T / "runs", now="2026-11-09T06:01:00Z")["undo"]
+put({**ents_now(), B: {**beta4, "title": "Beta, again"}}, rec()["ids"], rec().get("marks"))
+there("home-alpha-docs")
+undo_refused("undo part by part", "home-alpha-docs is already listed", u)
+there()
+check("... and passes once no other board lists it", pv.restore_undo(u, apply=True)["changed"] and "home-alpha-docs" in ents_now()[A]["agents"], ents_now().get(A))
+# a pending row is folded into its project's agents when the project's entry is first made: it is checked as an agent is
+P = pid(0xa07)
+waiting = {P: {"new-eng": {"front": False, "role": "", "mandate_line": "builds"}}}
+live = json.loads(LIVE)
+put(live["projects"], {**live["ids"], P: "projects/new"}, live.get("marks"), pending=waiting, commit="r8 a pending agent", date="2026-11-09T05:30:00+09:00")
+R8 = git("rev-parse", "HEAD")
+REC.write_bytes(LIVE); git("add", "-A"); git("commit", "-q", "-m", "r9 live again", date="2026-11-09T05:31:00+09:00")
+there("NEW-ENG")
+refused("a pending row another board lists: the dry run of the whole restore is refused (409)", 409, "new-eng is already listed", lambda: pv.restore(rev=R8))
+refused("... so is the apply", 409, "new-eng is already listed", lambda: pv.restore(rev=R8, apply=True, run_dir=T / "runs"))
+there()
+u = pv.restore(rev=R8, apply=True, run_dir=T / "runs", now="2026-11-09T06:02:00Z")["undo"]
+check("... with no clash it comes back", rec()["pending_agents"] == waiting, rec().get("pending_agents"))
+there("new-eng")
+check("a pending row the record holds already is not added back, so it refuses nothing", not pv.restore(rev=R8)["changed"], None)
+there()
+pv.restore_undo(u, apply=True)
+# the undo of a restore that dropped a pending row
+put(live["projects"], {**live["ids"], P: "projects/new"}, live.get("marks"), pending=waiting)
+u = pv.restore(rev=R3, apply=True, run_dir=T / "runs", now="2026-11-09T06:03:00Z")["undo"]
+there("new-eng")
+undo_refused("undo that puts a pending row back", "new-eng is already listed", u)
+REC.write_bytes(LIVE)
+shutil.rmtree(other)
 
 # ---- 8. nothing outside the scratch folder, and the repository itself was only read
 check("the repository's work tree is clean and its refs are the fixture's own commits (a restore made none)", git("status", "--porcelain") == "" and git("rev-list", "--count", "--all") == git("rev-list", "--count", "HEAD"), git("status", "--porcelain"))

@@ -537,12 +537,14 @@ def store_of_config(config: str) -> Path | None:
 
 def other_board_of(name: str, skip_stores: tuple[Path, ...] = ()) -> tuple[str, str] | None:
     """(board name, project label) of the project of another board that lists the agent `name` (matched without case), or None. One board per agent: a verb that lists an agent calls this and refuses on a hit.
-    The main board (this process's) is not looked at, and neither is a board whose store is one of `skip_stores` (the board an agent is being moved off: it still lists the agent until the move's last step). An archived project and an agent retired from its map are not listed (see `agent_boards`), and a name that board's roles-own.json keeps only as the old name of
+    The main board (this process's) is not looked at; the home instance is where this process is another board's (`home_beside`). Neither is a board whose store is one of `skip_stores` (the board an agent is being moved off: it still lists the agent until the move's last step). An archived project and an agent retired from its map are not listed (see `agent_boards`), and a name that board's roles-own.json keeps only as the old name of
     a renamed session (`renamed_to`) is none either. Never raises: a board that cannot be read lists nobody."""
     try:
         others = [b for b in listing()[0] if not b.main]
     except OSError:
         return None
+    home = home_beside()                        # another board's process: the home instance's agents are on a board too
+    others += [home] if home else []
     want = name.casefold()
     skip = {os.path.realpath(p) for p in skip_stores}
     for b in others:
