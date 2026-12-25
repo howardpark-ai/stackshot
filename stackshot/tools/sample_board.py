@@ -98,10 +98,12 @@ def _paths() -> dict[str, str]:
 
 def _pages(store: Path, paths: dict[str, str]) -> dict:
     """{path: a call that draws the page}, each through the call the board's own route makes."""
+    from stackshot.fleet import clients
     from stackshot.github import ghsync
     from stackshot.service import landed
     from stackshot.web.ui import brief, releasing, render, under
     releasing._run = lambda argv: ""      # which releases run on this box is the box's own state
+    clients.checkout_commit = lambda: ""      # so is the commit its checkout is at: off main it would warn and draw another one
     releasing._OWN[:] = ["example-owner/sample-app"]
     landed.record("s4", time.time() - 86400.0, "done", by=BUILDER, project=PROJECT)      # the Closed page's New section
 
