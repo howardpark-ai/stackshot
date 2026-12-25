@@ -22,7 +22,7 @@ KST = dt.timezone(dt.timedelta(hours=9), "KST")
 
 def _web_key(machine: str) -> bool:
     entry = _keys.lookup_approved(machine[len(_caller_pass.MACHINE_PREFIX):]) if _caller_pass.is_pass(machine) else None
-    return bool(entry) and entry.get("sender") == CALLER
+    return bool(entry) and entry.get("sender") == CALLER and not _caller_pass.held(machine)      # a member's key is not the web server's
 
 
 def _log(door: Any, reason: str, answer: str, member: str | None = None, outcome: str = "") -> None:

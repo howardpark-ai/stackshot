@@ -560,29 +560,48 @@ def locale_audits_part():
         check("said tag: an entry that does not exist reads the test locale's no-record line", MARK(EN["said.no_record"]) in body(s9), s9[:300])
         check("Closed's Completed section: the pager and the range line are the test locale's", MARK(EN["closed.newer"]) in body(comp2) and MARK(EN["closed.older"]) in body(comp) and "[x:" in body(comp) and bd.COMPLETED_PAGE == 2, body(comp)[-400:])
 
-        # ---- 7b. a step's box words ("the command below", "value 2 below") are the page's words: the test locale's in the test locale, the same English bytes in English
+        # ---- 7b. a step's box words ("the command below", "value 2 below") are in the language of the sentence they sit in (the catalog's), and in the page's language on a line with no words of its own
         from stackshot.model import step_commands as _sc_box
+        from stackshot.web import home as _home_box
+        from stackshot.web.ui import item_words as _iw_box
         BOX_URL = "https://x.example/a"
+        KO = chr(0xD655) + chr(0xC778)      # a Korean word, built from code points: this file holds no Hangul
         BOX_STEPS = (f"1. run `git a b`\n2. paste `{BOX_URL}` into the console\n3. run `git a b` and paste `{BOX_URL}`\n   - then `git c d` and `git e f`\n4. `git a b` and `git c d`", "paste `x1y2z3` now")
-        def box_page(lang):
-            with i18n.use(lang): return " ".join(bd.step_parts_html(_sc_box.parse(t), "a1") for t in BOX_STEPS)
-        bx_en, bx_ko = box_page("en"), box_page("ko")
-        check("step boxes: in English the line says the command / the value below, one or numbered, as before, with no marker", all(w in bx_en for w in ("run the command below", "paste the value below into the console", "run command 1 below and paste value 2 below", "paste the value below now")) and "[x:" not in bx_en, re.sub(r"<[^>]*>", " ", bx_en)[:500])
-        check("step boxes: in the test locale each box word is the catalog's (one, a value, a number n of several), and no English box word is left",
-              all(MARK(w) in bx_ko for w in (EN["home.cmd_below"], EN["home.value_below"], EN["home.cmd_n_below"].format(n=1), EN["home.value_n_below"].format(n=2)))
-              and not re.search(r"(?<!\[x:)\b(?:the (?:command|value)|(?:command|value) \d+) below", bx_ko), re.sub(r"<[^>]*>", " ", bx_ko)[:700])
+        KO_STEPS = tuple(t.replace("run ", KO + " ").replace("paste ", KO + " ").replace(" into the console", " " + KO).replace(" now", " " + KO) for t in BOX_STEPS)
+        KO_WORDS = tuple(MARK(w) for w in (EN["home.cmd_below"], EN["home.value_below"], EN["home.cmd_n_below"].format(n=1), EN["home.value_n_below"].format(n=2)))
+        def box_page(lang, steps):
+            with i18n.use(lang): return " ".join(bd.step_parts_html(_sc_box.parse(t), "a1") for t in steps)
+        def bare(h): return re.sub(r"<[^>]*>", " ", h)
+        bx_en, bx_ko = box_page("en", BOX_STEPS), box_page("ko", BOX_STEPS)
+        check("step boxes: an English sentence says the command / the value below, one or numbered, with no marker, on an English page", all(w in bx_en for w in ("run the command below", "paste the value below into the console", "run command 1 below and paste value 2 below", "paste the value below now")) and "[x:" not in bx_en, bare(bx_en)[:500])
+        check("step boxes: an English sentence says the same English words on a test-locale page", "[x:" not in bare(bx_ko).replace(MARK(EN["js.copy"]), "") and all(w in bx_ko for w in ("run the command below", "paste the value below into the console", "run command 1 below and paste value 2 below", "paste the value below now")), bare(bx_ko)[:700])
+        for lang in ("ko", "en"):
+            got = box_page(lang, KO_STEPS)
+            check(f"step boxes: a Korean sentence reads the catalog's Korean box words (one, a value, a number n of several) on a page in {lang}", all(w in got for w in KO_WORDS) and not re.search(r"(?<!\[x:)\b(?:the (?:command|value)|(?:command|value) \d+) below", got), bare(got)[:700])
         check("step boxes: a line of boxes alone (only 'and' / 'then' between them) draws no words in the test locale either, and the boxes are the same in both languages",
-              all(re.sub(r"<[^>]*>", " ", h).count(" and ") == 1 and not re.search(r"\bthen\b", re.sub(r"<[^>]*>", " ", h)) for h in (bx_en, bx_ko)) and bx_ko.count('<div class="cmd">') == bx_en.count('<div class="cmd">') and re.findall(r"<code>([^<]*)</code>", bx_ko) == re.findall(r"<code>([^<]*)</code>", bx_en), (bx_ko.count('<div class="cmd">'), bx_en.count('<div class="cmd">')))
-        # the item page's step field (cmd_step) reads the same page words, not the model's English ones
+              all(bare(h).count(" and ") == 1 and not re.search(r"\bthen\b", bare(h)) for h in (bx_en, bx_ko)) and bx_ko.count('<div class="cmd">') == bx_en.count('<div class="cmd">') and re.findall(r"<code>([^<]*)</code>", bx_ko) == re.findall(r"<code>([^<]*)</code>", bx_en), (bx_ko.count('<div class="cmd">'), bx_en.count('<div class="cmd">')))
+        def row(lang, text):
+            with i18n.use(lang): return _home_box.copyables(text)[0]
+        check("home row: a command alone, after the owner's opener, between 'and' or beside quoted or linked words has no sentence of its own and takes the page's words",
+              all(row("ko", t) == w for t, w in (("`git a b`", MARK(EN["home.cmd_below"])), (f"{r2._OWNER}: `git a b`", f"{r2._OWNER}: " + MARK(EN["home.cmd_below"])), ("`git a` and `git c`", MARK(EN["home.cmd_n_below"].format(n=1)) + " and " + MARK(EN["home.cmd_n_below"].format(n=2)))))
+              and row("en", "`git a b`") == "the command below", (row("ko", "`git a b`"), row("ko", f"{r2._OWNER}: `git a b`"), row("ko", "`git a` and `git c`")))
+        check("home row and step boxes: a command alone after a session's opener takes the page's words too; a label that names no one is part of an English sentence",
+              row("ko", "alpha-x: `git a b`") == "alpha-x: " + MARK(EN["home.cmd_below"]) and MARK(EN["home.cmd_n_below"].format(n=2)) in box_page("ko", ("1. alpha-x: `git a b` and `git c d`",))
+              and row("ko", "Check the result: `git a b`") == "Check the result: the command below", (row("ko", "alpha-x: `git a b`"), bare(box_page("ko", ("1. alpha-x: `git a b` and `git c d`",))), row("ko", "Check the result: `git a b`")))
+        check("home row: an English sentence that quotes a Korean label stays English; a Korean sentence with a link reads Korean on an English page with the catalog",
+              row("ko", f'click "{KO}" and run `git a b`') == f'click "{KO}" and run the command below' and MARK(EN["home.cmd_below"]) in row("en", f"[docs](https://x.example) {KO} `git a b`"), (row("ko", f'click "{KO}" and run `git a b`'), row("en", f"[docs](https://x.example) {KO} `git a b`")))
+        with i18n.use("ko"):
+            src, out = "run `git a b` now", f"{KO} `git a b` {KO}"
+            forms = _iw_box._forms(((src, out),), frozenset(), i18n.signature())
+        check("translated step: the English line as drawn finds its translation, which reads the Korean box words", forms.get("run the command below now") == f"{KO} {MARK(EN['home.cmd_below'])} {KO}", dict(forms))
+        # the item page's step field (cmd_step) reads by the same rule
         def step_field(lang, text):
             with i18n.use(lang): return r2.Board(f"{tmp}/store").cmd_step(f"{r2._OWNER}: {text}")
-        cs_one_en, cs_two_en = step_field("en", "run `git a b` now"), step_field("en", "run `git a b` then `git c d`")
-        cs_one_ko, cs_two_ko = step_field("ko", "run `git a b` now"), step_field("ko", "run `git a b` then `git c d`")
-        check("item page step field: in English one command says the command below and two say command 1 / command 2 below",
-              "the command below" in cs_one_en and "command 1 below" in cs_two_en and "command 2 below" in cs_two_en, (cs_one_en[:300], cs_two_en[:300]))
-        check("item page step field: in the test locale one command reads the catalog's home.cmd_below and two read home.cmd_n_below with n, never the English words",
-              MARK(EN["home.cmd_below"]) in cs_one_ko and all(MARK(EN["home.cmd_n_below"].format(n=n)) in cs_two_ko for n in (1, 2))
-              and not re.search(r"(?<!\[x:)\b(?:the command|command \d+) below", cs_one_ko + cs_two_ko), re.sub(r"<[^>]*>", " ", cs_one_ko + cs_two_ko)[:500])
+        for lang in ("en", "ko"):
+            one, two = step_field(lang, "run `git a b` now"), step_field(lang, "run `git a b` then `git c d`")
+            check(f"item page step field: an English sentence on a page in {lang} says the command below, two say command 1 / command 2 below", "the command below" in one and "command 1 below" in two and "command 2 below" in two, (one[:300], two[:300]))
+        alone, ko_line = step_field("ko", "`git a b`"), step_field("en", f"{KO} `git a b`")
+        check("item page step field: a command alone on a test-locale page and a Korean sentence on an English page read the catalog's home.cmd_below", all(MARK(EN["home.cmd_below"]) in h for h in (alone, ko_line)), (alone[:300], ko_line[:300]))
 
         # ---- 8. a translation with a double quote or an angle bracket in a hover text cannot break the attribute that holds it
         from html.parser import HTMLParser

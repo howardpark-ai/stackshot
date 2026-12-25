@@ -378,5 +378,21 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     got = framed("?lang=en")[0]
     check("frame, answered, lang=en: as written", all(s in got for s in (DECIDE, "Ship", OPTS[0]["line"], NOTE)) and KO not in got, got)
 
+# ---- a drawn item's cut text is kept from one draw to the next, and cut again when the catalog's words change
+def box_catalog(word):
+    (T / "locale/ko.json").write_text(json.dumps({"item.show_original": SHOW_ORIGINAL, "home.cmd_below": word}), encoding="utf-8")
+
+
+item(8, next="home-here: run `git a b` now", steps=[{"text": "home-here: run `git a b` now", "status": "open"}])
+tr.Translator(model, kind="daily", cap=lambda: Decimal(100), model_id=tr.DEFAULT_MODEL).item("a8", json.loads((T / "store/a/8.json").read_text()))
+boxed = {**json.loads((T / "store/a/8.json").read_text()), "gid": "a8"}
+for word in ("[first]", "[changed word]"):
+    box_catalog(word)
+    with i18n.use("ko"), item_words.drawing(boxed):
+        said = item_words.tr("run the command below now")
+    check(f"box words in a translated step are the catalog's as it stands ({word})", said == ko(f"run {word} now"), said)
+with i18n.use("ko"):
+    check("a second draw of the same item does not cut its text again", item_words._index(boxed) is item_words._index(boxed))
+
 print(("ok" if not FAILS else f"FAILED {len(FAILS)}") + ": item words")
 sys.exit(1 if FAILS else 0)

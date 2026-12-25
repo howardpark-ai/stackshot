@@ -221,6 +221,37 @@ def sort_waiting(pairs: list[tuple[dict[str, Any], "_model.Model"]], tie: Callab
     return theirs + sorted((p for p in pairs if p[1].state != _model.ALIVE), key=lambda p: (end_epoch(p[1]), tie(p[0])))
 
 
+_NOT_OWN_WORDS = re.compile(r'`[^`\n]*`|\]\([^)\s]*\)|https?://\S+|"[^"\n]*"|\u201c[^\u201d\n]*\u201d')      # code, a link's address and quoted words say nothing about a sentence's language
+_HANGUL = re.compile("[%s-%s]" % (chr(0xAC00), chr(0xD7A3)))
+
+
+def sentence_language(line: str) -> str | None:
+    """The language of the step line's own words, "ko" or "en"; None when it has none once the code, links and quoted words are out (commands alone, or joined by "and" / "then"). A `<name>: ` opener that names a member or a session is not part of the sentence."""
+    line = _actors.drop_opener(line)
+    if _members.is_member(_steps.opener(line)):
+        line = _steps.strip_owner(line)
+    own = _NOT_OWN_WORDS.sub(" ", line)
+    if _sc._SEP_ONLY.match(own):
+        return None
+    if _HANGUL.search(own):
+        return "ko"
+    return "en" if re.search(r"[A-Za-z]", own) else None
+
+
+def box_words_for(line: str) -> Callable[[str, int, int], str]:
+    """What `line` says where a command or a paste value was lifted into a copy box, for _sc.split_spans and copyables: "the command below" for the only box of the line, "command 2 below" for the second of several. The words
+    are the catalog's in the sentence's own language, so the line reads in one language; a line with no words of its own takes the page's. Drawn, never stored. Buttons and box labels stay in the page's language."""
+    lang = sentence_language(line)
+
+    def words(kind: str, n: int, total: int) -> str:
+        one = total == 1
+        with _i18n.use(lang or _i18n.current()):
+            if kind == "value":
+                return _i18n.t("home.value_below") if one else _i18n.t("home.value_n_below", n=n)
+            return _i18n.t("home.cmd_below") if one else _i18n.t("home.cmd_n_below", n=n)
+    return words
+
+
 def copyables(step: str) -> tuple[str, list[str]]:
     """(the step's text, the blocks to copy) for a step only the owner takes: each backticked box (a span _sc.span_kind reads as a command, a flag, an assignment, a path separator, a cmdlet or a known command name, or as a value to paste, a URL,
     an address, a path, an id he is told to paste; a label, a name to click or a lone word stays inline) leaves the line for a block of its own, the text saying "the command below" or "the value below".
@@ -229,8 +260,6 @@ def copyables(step: str) -> tuple[str, list[str]]:
     if not boxes:
         return step, []
     marks = {m.start(): (k, n) for n, (m, k) in enumerate(boxes, 1)}
-    def word(k, n):
-        one = len(boxes) == 1
-        return (_i18n.t("home.value_below") if one else _i18n.t("home.value_n_below", n=n)) if k == "value" else (_i18n.t("home.cmd_below") if one else _i18n.t("home.cmd_n_below", n=n))
-    text = re.sub(r"`([^`\n]+)`", lambda m: word(*marks[m.start()]) if m.start() in marks else m.group(0), step)
+    word = box_words_for(step)
+    text = re.sub(r"`([^`\n]+)`", lambda m: word(*marks[m.start()], len(boxes)) if m.start() in marks else m.group(0), step)
     return text, [m.group(1).strip() for m, _k in boxes]

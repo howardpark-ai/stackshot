@@ -100,7 +100,7 @@ def evwait_report(ev: dict[str, Any], now: float | None = None, told: dict[str, 
     held = who if ev.get("kind") in (*_ew.REPORTED, _ew.JOB_OK) and who.startswith(_scope.MACHINE) and _scope.restricted(who) else ""
 
     def ends(it: dict[str, Any], sp: _ew.Spec) -> bool:
-        return _ew.matches(sp, ev) and (not held or bool(sp.machine) or _scope.may_prompt(held, _telling.holder(it)))
+        return _ew.matches(sp, ev) and (not held or bool(sp.machine) or _scope.may_end_wait(held, _telling.holder(it)))
 
     for gid, _p in _item_files():
         try:
