@@ -187,6 +187,19 @@ def one(width: int, scheme: str) -> int:
               headings: [...document.querySelectorAll('main h2, main h3')].filter(e => e.textContent.trim().startsWith(w)).map(e => e.textContent.trim())})""", MU.CLOSED_KO)
             check("the home draws no closed section", not closed["sections"] and not closed["headings"], closed)
 
+            # A browser may refuse the clipboard write only after the person has gone on to the note. The older copy way (a hidden textarea it selects) runs then, and it gives the focus back: the typing stays in the note.
+            try:
+                home("a9"); f = own("a9"); ta = f.locator("textarea")
+                pg.evaluate("() => { navigator.clipboard.writeText = () => new Promise((_, no) => { window.__refuse = () => no(new Error('refused')) }) }")
+                f.locator("xpath=ancestor::li[1]").locator("button.copy").first.click()
+                ta.focus(); pg.keyboard.type("A note ")
+                pg.evaluate("() => window.__refuse()")
+                pg.keyboard.type("for the step.")
+                check("a9: a copy refused while the note is being typed leaves the typing in the note", ta.input_value() == "A note for the step." and ta.evaluate("t => t === document.activeElement"), (ta.input_value(), pg.evaluate("() => document.activeElement.tagName")))
+                ta.fill("")
+            except Exception as e:
+                broke("a9: a copy refused while the note is being typed", e); shot("late-copy")
+
             for a in MU.ACTIONS:
                 gid = a["gid"]; step = f"{gid}"
                 try:
