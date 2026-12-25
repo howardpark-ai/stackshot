@@ -9,10 +9,12 @@ tests/_member_boards.py; the browser's requests are handed to them with that mem
 Then the left menu of that member, who has no sala account, at both widths, light and dark: at 390 px a button opens it and a tap outside closes it, at 1280 px it stands at the left, clear of the page;
 every row is there, a tap on each opens its page (a sala screen's row, the not-set-up page), and the button lies over no control and no words. Screenshots: the menu, the Chat page, the Shell page.
 
+At 1100 px, the narrowest width with the menu docked, an item page with the side panel pinned shows every count card's label whole, also with the longest Korean one. Last, a member on two boards, one of them their own: from `/` a tap on Search, Open items or Projects opens that board's page.
+
     tests/run-suite member_pages_check     -> exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
     MEMBER_PAGES_SHOTS=<folder> also saves a screenshot of each page there."""
-import os, pathlib, sys
+import json, os, pathlib, re, sys
 from urllib.parse import urljoin, urlsplit
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
@@ -79,6 +81,66 @@ MENU_LOOK = r"""() => {
           paper: nav ? light(getComputedStyle(nav).backgroundColor) : -1, ink: nav ? light(getComputedStyle(nav).color) : -1,
           current: nav ? [...nav.querySelectorAll('[aria-current]')].map(e => e.id.slice(3)).join() : ''};
 }"""
+
+
+# the count cards: each label, how far it is cut sideways, how far it ends below its card, and the card's height
+CARDS_LOOK = r"""label => {
+  const spans = [...document.querySelectorAll('#counts a.hcard span')];
+  const agents = document.querySelector('#counts a[href$="#agents-at-work"] span');
+  if (label && agents) agents.textContent = label;
+  return {pinned: document.body.classList.contains('panel-pin'), menu: !!document.getElementById('mm')?.getClientRects().length,
+          cards: spans.map(s => { const c = s.parentElement.getBoundingClientRect(), r = s.getBoundingClientRect();
+            return {label: s.innerText, cut: s.scrollWidth - s.clientWidth, below: Math.round(r.bottom - c.bottom), height: Math.round(c.height)}; })};
+}"""
+LONG_KOREAN = "\uc5d0\uc774\uc804\ud2b8 \uc791\uc5c5 \uc911"      # "Agents at work" in the Korean catalog
+
+
+def narrow_cards(boards, browser):
+    """The narrowest page with the menu docked and the side panel pinned: a count card's label wraps, and is never cut."""
+    context = browser.new_context(viewport={"width": 1100, "height": 800})
+    page = context.new_page()
+    page.route("**/*", handler(boards, "zed"))
+    page.goto(BOARD + "/shop/items/a2")
+    for name, label in (("as drawn", ""), ("in Korean", LONG_KOREAN)):
+        got = page.evaluate(CARDS_LOOK, label)
+        if SHOTS:
+            page.screenshot(path=f"{SHOTS}/cards-1100-{name.split()[-1].lower()}.png")
+        check(f"1100 px, labels {name}: the menu is docked and the panel pinned", got["menu"] and got["pinned"], got)
+        check(f"1100 px, labels {name}: every count card shows its label whole", len(got["cards"]) == 5 and all(c["cut"] <= 0 and c["below"] <= 0 for c in got["cards"]), got["cards"])
+        check(f"1100 px, labels {name}: the five cards are one height", len({c["height"] for c in got["cards"]}) == 1, got["cards"])
+    context.close()
+
+
+def own_board_rows(boards, browser):
+    """pia is on shop and barn, and barn is made their own personal board: from `/`, which names no board, a tap on Search, Open items or Projects opens barn's page, not home again. It changes the fixture's files, so it runs last."""
+    from stackshot.core import config as _cfg
+    _cfg.CFG["board_create"] = {"boards_dir": str(boards.root)}
+    toml = boards.root / "barn" / "stackshot.toml"
+    text, hits = re.subn(r'(?m)^kind = "shared"', 'kind = "personal"', toml.read_text(encoding="utf-8"))
+    assert hits == 1, hits
+    toml.write_text(text, encoding="utf-8")
+    listed = json.loads(boards.members.read_text(encoding="utf-8"))
+    for key, record in listed.items():
+        if key != "pia":
+            record["boards"] = [b for b in record["boards"] if b != "barn"]
+    boards.members.write_text(json.dumps(listed), encoding="utf-8")
+    for width, height, touch in ((390, 844, True), (1280, 900, False)):
+        context = browser.new_context(viewport={"width": width, "height": height}, is_mobile=touch, has_touch=touch)
+        page = context.new_page()
+        page.route("**/*", handler(boards, "pia"))
+        press = (lambda target: target.tap()) if touch else (lambda target: target.click())
+        for rid in ("search", "open", "projects"):
+            page.goto(BOARD + "/")
+            if touch:
+                press(page.locator("#mm-show"))
+            row = page.locator(f"#mm-{rid}")
+            href = row.get_attribute("href")
+            check(f"{width} px, own board, {rid}: the row at `/` names that board", href == f"/{rid}?board=barn", href)
+            with page.expect_navigation() as moved:
+                press(row)
+            got = page.evaluate(MENU_LOOK)
+            check(f"{width} px, own board, {rid}: a tap opens its page", moved.value.status == 200 and urlsplit(page.url).path.endswith("/" + rid) and got["current"] == rid, (moved.value.status, page.url, got["current"]))
+        context.close()
 
 
 def handler(boards, who):
@@ -182,7 +244,7 @@ def main():
     from playwright.sync_api import sync_playwright
     if SHOTS:
         pathlib.Path(SHOTS).mkdir(parents=True, exist_ok=True)
-    with _member_boards.Boards("member-pages-") as boards, sync_playwright() as p:
+    with _member_boards.Boards("member-pages-", instance=True) as boards, sync_playwright() as p:
         try:
             browser = p.chromium.launch()
         except Exception as e:
@@ -219,6 +281,8 @@ def main():
             check(f"{width} px: no script error", not errors, errors[:3])
             context.close()
         walk_menu(boards, browser)
+        narrow_cards(boards, browser)
+        own_board_rows(boards, browser)
         browser.close()
     print(f"\n{len(fails)} failed", flush=True)
     return 1 if fails else 0

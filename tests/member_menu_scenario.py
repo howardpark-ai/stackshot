@@ -202,6 +202,71 @@ def pages(boards):
     on_no_board(boards)
 
 
+NO_BOARD = ("/", "/closed", "/not-set-up/chat", "/not-set-up/shell")      # pages of the root that name no board
+ONE_BOARD = ("search", "open", "projects")
+
+
+def own_board(boards):
+    """pia is on shop and barn. barn is their own personal board once its config says `personal` and the members file lists only pia on it: a page that names no board then opens barn's Search, Open items and
+    Projects. Closed stays every board's."""
+    from stackshot.core import config as _cfg
+    members, tomls = boards.members, {n: boards.root / n / "stackshot.toml" for n in ("shop", "barn")}
+    was_members, was = members.read_text(encoding="utf-8"), {n: f.read_text(encoding="utf-8") for n, f in tomls.items()}
+    had = _cfg.CFG.get("board_create")
+
+    def setup(personal, alone):
+        """The boards of `personal` say so in their config; pia is the only member of those of `alone`."""
+        for n, f in tomls.items():
+            text, hits = re.subn(r'(?m)^kind = "shared"', f'kind = "{"personal" if n in personal else "shared"}"', was[n])
+            assert hits == 1, n
+            f.write_text(text, encoding="utf-8")
+        listed = json.loads(was_members)
+        for key, rec in listed.items():
+            if key != "pia":
+                rec["boards"] = [b for b in rec["boards"] if b not in alone]
+        members.write_text(json.dumps(listed), encoding="utf-8")
+
+    def menu(address):
+        got = menu_of(boards.get(address, "pia")[0].text)
+        return got[0] if got else {}
+
+    def none_picked(why):
+        for address in NO_BOARD:
+            rows = menu(address)
+            check(f"pia {address}, {why}: no board is picked", [rows.get(i) for i in (*ONE_BOARD, "done")] == ["/", "/", "/", "/closed"], rows)
+
+    try:
+        _cfg.CFG["board_create"] = {"boards_dir": str(boards.root)}
+        setup(personal=(), alone=("barn",))
+        none_picked("alone on a shared board")
+        setup(personal=("barn",), alone=())
+        none_picked("on a personal board that has another member")
+        setup(personal=("shop", "barn"), alone=("shop", "barn"))
+        none_picked("with two personal boards of their own")
+
+        print("--- a member with a personal board of their own", flush=True)
+        setup(personal=("barn",), alone=("barn",))
+        for address in NO_BOARD:
+            rows = menu(address)
+            want = {i: f"/{i}?board=barn" for i in ONE_BOARD} | {"done": "/closed"}
+            check(f"pia {address}: Search, Open items and Projects name their own board, Closed every board's", {i: rows.get(i) for i in want} == want, rows)
+            for rid in ONE_BOARD:
+                r, final, _hops = boards.get(rows.get(rid) or "/", "pia")
+                got = menu_of(r.text)
+                check(f"pia {address}: the {rid} row opens that page of their own board",
+                      r.status_code == 200 and urlsplit(final).path == f"/barn/{rid}" and got is not None and got[1] == rid, (r.status_code, final, got and got[1]))
+        rows = menu("/projects?board=shop")
+        check("pia, on another board's page: the rows name that board, not their own", all(rows.get(i, "").endswith("?board=shop") for i in VIEWS), rows)
+    finally:
+        members.write_text(was_members, encoding="utf-8")
+        for n, f in tomls.items():
+            f.write_text(was[n], encoding="utf-8")
+        if had is None:
+            _cfg.CFG.pop("board_create", None)
+        else:
+            _cfg.CFG["board_create"] = had
+
+
 def on_no_board(boards):
     """gus is listed with a brain and no board: a signed-in person, but no member of a board."""
     from stackshot.web.auth import signin as _signin
@@ -254,9 +319,10 @@ def sala_stays_the_owners(boards):
 
 
 def main():
-    with _member_boards.Boards("member-menu-") as boards:
+    with _member_boards.Boards("member-menu-", instance=True) as boards:
         the_record()
         pages(boards)
+        own_board(boards)
         sala_stays_the_owners(boards)
     print(f"\n{len(fails)} failed", flush=True)
     return 1 if fails else 0
