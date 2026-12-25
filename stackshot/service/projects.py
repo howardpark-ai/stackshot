@@ -113,7 +113,7 @@ def _project_agent_locked(machine: str, body: dict[str, Any], pages: dict | None
     if _scope.restricted(who):
         if not _scope.may_send_as(who, sender):
             return 403, {"error": "sender must be your own session or an agent listed as yours"}
-        if _scope.foreign(name):
+        if _scope.foreign(name) and not _scope.reports_alone(who, name):
             return 409, {"error": f"{name!r} is a session that is not this board's, so it is not listed here"}
         if _scope.anothers_agent(who, name):
             return 409, {"error": f"{name!r} is an agent of this board that is not yours, so it is not listed here"}
