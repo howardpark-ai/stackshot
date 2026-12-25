@@ -1101,12 +1101,13 @@ def part_page_korean():
             return tr.Reply("garbage", 1, 1, "end_turn")
 
 
-    canvas(10, "A page the model cannot do", [b"<html><body><p>The model fails on this one</p></body></html>"])
+    PAGE_NEVER = "<html><body><p>The model fails on this one</p></body></html>"
+    sha10 = canvas(10, "A page the model cannot do", [PAGE_NEVER.encode()])
     bad_model = Failing()
     t10 = translator(bad_model)
     for _ in range(4):
         t10.canvas(10)
-    check("translator: a rejected answer is tried three times at most per call and the page is never marked done", len(bad_model.calls) == 6 and not any(k.startswith("page:") for k in cache_of("canvas-10").get("strings", {})), (len(bad_model.calls), cache_of("canvas-10")))
+    check("translator: a rejected answer is tried three times at most per call and the finished page reads as written", len(bad_model.calls) == 6 and tr.canvas_page(10, sha10, PAGE_NEVER) == PAGE_NEVER, (len(bad_model.calls), cache_of("canvas-10")))
 
     class Lossy(Fake):
         """a model that, like the real one on a long batch, loses a line of any answer that holds more than one; a single line it does well"""
