@@ -315,15 +315,20 @@ def _settle_stored(gid: str, item: dict[str, Any], before: dict[str, Any] | None
 # A failed job's item (service/job_alert.py) says in its description where it stands: 2 of 3 while open (1 is the sender's own rerun, before any item), 3 of 3 once closed
 JOB_STAGE_FIXING = "Stage 2 of 3, fixing: the next successful run closes this item"
 JOB_STAGE_CLOSED = "Stage 3 of 3, closed"
+JOB_STAGE_RECOVERED = "Stage 2 of 3, the job's run succeeded: the item stays open for its other steps"
 
 
 def _job_stage(item: dict[str, Any]) -> None:
     """That line follows the item's status on every save, so it is true however the item was closed or opened again. A closed item filed before there were stages has its `To do:` line replaced; every other line is left as it is."""
-    if not (item.get("metadata") or {}).get("job_alert"):
+    meta = item.get("metadata") or {}
+    if not meta.get("job_alert"):
         return
     closed = item.get("status") == "completed"
-    stale = (f"- {JOB_STAGE_FIXING}", "- To do: ") if closed else (f"- {JOB_STAGE_CLOSED}",)
-    now = f"- {JOB_STAGE_CLOSED if closed else JOB_STAGE_FIXING}"
+    if closed:
+        meta.pop("job_alert_recovered", None)
+    stage = JOB_STAGE_CLOSED if closed else JOB_STAGE_RECOVERED if meta.get("job_alert_recovered") else JOB_STAGE_FIXING
+    stale = tuple(f"- {x}" for x in (JOB_STAGE_FIXING, JOB_STAGE_RECOVERED, JOB_STAGE_CLOSED) if x != stage) + (("- To do: ",) if closed else ())
+    now = f"- {stage}"
     item["description"] = "\n".join(now if x.startswith(stale) else x for x in str(item.get("description") or "").split("\n"))
 
 

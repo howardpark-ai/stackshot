@@ -11,7 +11,8 @@ from __future__ import annotations
 import re
 import sys
 import threading
-from typing import Any
+import time
+from typing import Any, Callable
 
 from fastmcp.exceptions import ToolError
 
@@ -21,10 +22,12 @@ from stackshot.core.store import _item_files
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import bullet_text as _bt
+from stackshot.model.needs import _needs_of
 from stackshot.model import owner_steps as _hs
 from stackshot.model import states as _states
 from stackshot.model import steps as _steps
-from stackshot.model.field_gates import _description_limits, _next_line_max, fit_subject
+from stackshot.waits import stall as _stall
+from stackshot.model.field_gates import _description_limits, _fit, _next_line_max, fit_subject
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
 from stackshot.service import create as _create_svc
@@ -33,6 +36,7 @@ from stackshot.service import item_read as _item_read
 from stackshot.service import member_scope as _scope
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import store as _svcstore
+from stackshot.service import telling as _telling
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
 
@@ -56,6 +60,52 @@ def _terminal_same(a: str, b: str) -> bool:
     """Do two references name one session? As permanent ids when the registry resolves both, else as strings or as the names the fleet gives them."""
     t = _sr.same(a, b)
     return (a == b or _sr._session_label(a) == _sr._session_label(b)) if t is None else t
+
+
+def _script_recovered(gid: str, own: Callable[[str], bool], history: str, by: str, news: bool) -> bool:
+    """A script saw its own condition gone. With no open step but the route's own (`own(line)`), False: the caller closes the item. With any other open step (a session's, or a person's), a close would tick work
+    nobody did (a script's close is not held by gate_close_steps, which judges a session's), so the same count is made here (steps.others_open, no writer excused, the person's steps held too): only the route's own
+    steps are marked done, the item stays open, moved by whoever owns the first step left (an owner the board takes as no mover, an outside party or a session that is gone, leaves the mover as it was), and History says `history` (when a step was marked now, or `news`). → True: left open."""
+    meta = _svcstore._load(gid).get("metadata") or {}
+    steps = _steps.view(meta, keeper=str(meta.get("owner") or ""))
+    open_ix = _steps.open_order(steps)
+    mine = [i for i in open_ix if own(_steps.strip_opener(_steps.first_line(steps[i]["text"])))]
+    rest = [i for i in open_ix if i not in mine]
+    if not rest:
+        return False
+    if mine:
+        opener = _steps.opener(steps[rest[0]]["text"])
+        person, done = _members.person_of(opener), [i + 1 for i in mine]
+        try:
+            _update_svc._update(gid, done=done, mover=person.name if person else opener, sender=by)
+        except ToolError:      # the step's owner cannot be the mover: the write names none
+            _update_svc._update(gid, done=done, sender=by)
+    if mine or news:
+        with _writes.ITEM_LOCK:
+            item = _svcstore._load(gid)
+            _stall.note(item.setdefault("metadata", {}), time.time(), history)
+            _writes.save(gid, item, note="a script's condition is gone: other steps are open")
+    return True
+
+
+def _script_refailed(gid: str, step: str, own: Callable[[str], bool], mover: str, tell: list[str], by: str) -> None:
+    """The condition is back on an item `_script_recovered` left open: the route's own step is open again, `mover` moves the item, and `tell` (who a first failure names in needs) hears it as at the create, by the needs
+    notice. With the route's own step already open (a session wrote it back), nothing."""
+    item = _svcstore._load(gid)
+    meta = item.get("metadata") or {}
+    steps = _steps.view(meta, keeper=str(meta.get("owner") or ""))
+    if any(own(_steps.strip_opener(_steps.first_line(steps[i]["text"]))) for i in _steps.open_order(steps)):
+        return
+    needs, label = _needs_of(meta), _sr._session_label
+    there = [s for s in tell if label(s) in {label(x) for x in needs}]      # the update tells only a session this write newly names: one already in needs is told here
+    _update_svc._update(gid, next=_fit(f"{mover}: {step}", _next_line_max()), mover=mover, needs=[*needs, *(s for s in tell if s not in there)], sender=by)
+    if there:
+        _telling.tell_needed(gid, {**_svcstore._load(gid), "gid": gid}, there, by)
+
+
+def _is_line(text: str, line: str) -> bool:
+    """Is `text` the line the server wrote, `line`, as it stands or cut short by the next-line limit (_fit's ellipsis)?"""
+    return text == line or (text.endswith(" \u2026") and line.startswith(text[:-2]))
 
 
 def _terminal_bullets(*lines: str) -> str:
