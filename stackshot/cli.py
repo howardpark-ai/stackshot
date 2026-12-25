@@ -549,12 +549,21 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
     """(the new board's config text, its RULES.md): the example patched for this board, then the tables of a board behind the front door."""
     inst = owner_cfg.get("instance") or {}
     tzname = str(inst.get("timezone") or "UTC")
+    from stackshot.core import board_addresses as _addresses
+    from stackshot.core import members as _members
     from stackshot.core import board_create as _bc
     from stackshot.core import frontdoor_files as _files
     from stackshot.core import personal_job as _job
     admin = plan.admin or req.members[0]                    # the board's own user: the rulebook speaks of them, and [invites] admins lists them
-    record = _files.read_member_records(members_file).get(admin)      # None for an address no member holds yet
-    owner = (record.display_name if record else "") or _job.shown(admin)      # shown: a key that is an address is never written as a name
+    try:
+        record = _files.read_member_records(members_file).get(admin)      # None for an address no member holds yet
+    except _files.FileError:
+        record = None                                       # the board is still made: apply's member step says what is wrong with the file
+    shown = _job.shown(admin)                               # a key that is an address is never written as a name
+    if "@" in admin and shown == _addresses.FALLBACK:       # its local part makes no name
+        shown = ""
+    name = _members.plain_line((record.display_name if record else "") or shown)      # no line break or control character reaches the rulebook
+    owner = name or _members.PLACEHOLDER
     base = (req.base_url or f"http://127.0.0.1:{req.port}").rstrip("/")
     home, data = plan.home, plan.home / "data"
     t = EXAMPLE.read_text(encoding="utf-8")
