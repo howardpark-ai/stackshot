@@ -352,15 +352,20 @@ def _waiting(doc: Any) -> dict:
     return {str(n).casefold(): n for m in (pend.values() if isinstance(pend, dict) else []) if isinstance(m, dict) for n in m}
 
 
+def _clash(name: str) -> str:
+    """Why `name` cannot be put on a project of this board (project_verbs' one-board check), "" when it can."""
+    from stackshot.projects.project_verbs import _board_clash
+    return _board_clash(name)
+
+
 def _check_back(was: Any, will: Any) -> None:
     """Refuse (409, the text of the one-board check) a write of the record document `will` over `was` that puts back an agent another board lists."""
-    from stackshot.projects.project_verbs import _board_clash
     held = _listed(was)
     back = {k: n for k, n in _listed(will).items() if k not in held}
     waited = held.keys() | _waiting(was).keys()
     back.update({k: n for k, n in _waiting(will).items() if k not in waited})
     for n in back.values():
-        clash = _board_clash(n)
+        clash = _clash(n)
         if clash:
             raise _err(409, clash)
 
