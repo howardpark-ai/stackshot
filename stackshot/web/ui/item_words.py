@@ -53,16 +53,17 @@ def _index(item: dict[str, Any]) -> Mapping[str, str]:
     """{a source string of the item, or a piece of one as a page draws it: its Korean}."""
     meta = item.get("metadata") or {}
     stepped = frozenset(str(s).strip() for s in [meta.get("next"), meta.get("step")] + [x.get("text") for x in meta.get("steps") or [] if isinstance(x, dict)] if s)
-    return _forms(tuple(_cached(item).items()), stepped)
+    return _forms(tuple(_cached(item).items()), stepped, _i18n.signature())
 
 
-@functools.lru_cache(maxsize=512)      # a list draws many items, and cutting their text into pieces is most of what a Korean draw adds
 def _drawn(line: str) -> str:
     """`line` as a page draws it: its boxed spans out, the words left in their place in the line's own language."""
     return _sc.split_spans(line, _home.box_words_for(line))[0]
 
 
-def _forms(translated: tuple[tuple[str, str], ...], stepped: frozenset[str]) -> Mapping[str, str]:
+@functools.lru_cache(maxsize=512)      # a list draws many items, and cutting their text into pieces is most of what a Korean draw adds
+def _forms(translated: tuple[tuple[str, str], ...], stepped: frozenset[str], catalog: tuple) -> Mapping[str, str]:
+    """{a source string, or a piece of one: its Korean}. `catalog` (i18n.signature) only keys the cache: the pieces hold the catalog's box words, so an edited catalog cuts them again."""
     whole: dict[str, str] = {}
     pieces: dict[str, str] = {}
 

@@ -592,7 +592,7 @@ def locale_audits_part():
               row("ko", f'click "{KO}" and run `git a b`') == f'click "{KO}" and run the command below' and MARK(EN["home.cmd_below"]) in row("en", f"[docs](https://x.example) {KO} `git a b`"), (row("ko", f'click "{KO}" and run `git a b`'), row("en", f"[docs](https://x.example) {KO} `git a b`")))
         with i18n.use("ko"):
             src, out = "run `git a b` now", f"{KO} `git a b` {KO}"
-            forms = _iw_box._forms(((src, out),), frozenset())
+            forms = _iw_box._forms(((src, out),), frozenset(), i18n.signature())
         check("translated step: the English line as drawn finds its translation, which reads the Korean box words", forms.get("run the command below now") == f"{KO} {MARK(EN['home.cmd_below'])} {KO}", dict(forms))
         # the item page's step field (cmd_step) reads by the same rule
         def step_field(lang, text):

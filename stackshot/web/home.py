@@ -226,7 +226,8 @@ _HANGUL = re.compile("[%s-%s]" % (chr(0xAC00), chr(0xD7A3)))
 
 
 def sentence_language(line: str) -> str | None:
-    """The language of the step line's own words, "ko" or "en"; None when it has none once the code, links and quoted words are out (commands alone, or joined by "and" / "then"). The owner's `<name>: ` opener is not part of the sentence."""
+    """The language of the step line's own words, "ko" or "en"; None when it has none once the code, links and quoted words are out (commands alone, or joined by "and" / "then"). A `<name>: ` opener that names a member or a session is not part of the sentence."""
+    line = _actors.drop_opener(line)
     if _members.is_member(_steps.opener(line)):
         line = _steps.strip_owner(line)
     own = _NOT_OWN_WORDS.sub(" ", line)
