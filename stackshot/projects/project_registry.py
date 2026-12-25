@@ -592,11 +592,13 @@ def _lay_entries(reg: dict, ents: dict) -> dict:
     hubbed = [x for x in out if _top(x) not in tops and x not in changed and isinstance(out.get(_top(x)), dict)       # a page that names no agents and falls to its hub's: its derived keeper follows the hub's agents
               and _top(str(out[_top(x)].get("hub") or "")) in tops]
     splits = [x for x, r in out.items() if isinstance(r, dict) and x not in changed and _top(x) not in tops and (_kp.reads_split(x, out) or _kp.reads_split(x, reg))]      # a page that was split off another follows its keeper, which may sit in a project that changed, and so does a page under that one; asked of the rows before the change too, because a change can end the split page's reading (a mark laid on it, a hand-back) while the pages under it still hold the old keeper
-    for k in [*changed, *(x for x in out if _top(x) in tops and x not in changed), *hubbed, *splits]:
-        if "keeper_source" in out[k]:                  # a registry file written before the keeper fields has none to refresh: the published record reads them itself
-            if out[k] is reg.get(k):
-                out[k] = dict(out[k])
-            out[k].update(_kp.fields(k, out))
+    from stackshot.anchors import anchors as _anc      # it imports this module
+    with _anc.scoped_held(out):
+        for k in [*changed, *(x for x in out if _top(x) in tops and x not in changed), *hubbed, *splits]:
+            if "keeper_source" in out[k]:              # a registry file written before the keeper fields has none to refresh: the published record reads them itself
+                if out[k] is reg.get(k):
+                    out[k] = dict(out[k])
+                out[k].update(_kp.fields(k, out))
     return _lay_page_keepers(out, ents)
 
 

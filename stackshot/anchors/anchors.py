@@ -19,6 +19,7 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
     _here = _os.path.dirname(_os.path.abspath(__file__))
     _sys.path[:] = [_os.path.dirname(_os.path.dirname(_here))] + [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
 
+import contextlib
 import dataclasses as _dc
 import glob
 import json
@@ -1206,8 +1207,26 @@ def scoped_entry(a: Any) -> bool:
     return isinstance(a, dict) and (a.get("scoped") is True or str(a.get("mandate_line") or "").rstrip(" .").endswith(SCOPED_SUFFIX))
 
 
+_SCOPED_HELD = threading.local()
+
+
+@contextlib.contextmanager
+def scoped_held(reg: dict[str, dict[str, Any]]):
+    """Until the block ends, scoped_agents() of this very `reg` in this thread is read once. For a loop that asks it row by row and changes no row's `agents` or `scoped_agents`
+    (the keeper fields of project_registry): each ask reads every row, so over 1,250 projects the loop's time grew with the square of their number."""
+    was = getattr(_SCOPED_HELD, "held", None)
+    _SCOPED_HELD.held = (reg, scoped_agents(reg))
+    try:
+        yield
+    finally:
+        _SCOPED_HELD.held = was
+
+
 def scoped_agents(reg: dict[str, dict[str, Any]]) -> set[str]:
-    """The names of the scoped agents (scoped_entry) of a page registry: those a row's `scoped_agents` names (laid from the record) and those whose mandate line says it."""
+    """The names of the scoped agents (scoped_entry) of a page registry: those a row's `scoped_agents` names (laid from the record) and those whose mandate line says it. A caller does not change the set (scoped_held shares it)."""
+    held = getattr(_SCOPED_HELD, "held", None)
+    if held is not None and held[0] is reg:
+        return held[1]
     out: set[str] = set()
     for e in reg.values():
         if isinstance(e, dict):

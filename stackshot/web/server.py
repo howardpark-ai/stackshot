@@ -136,7 +136,8 @@ from stackshot.core import invites as _invites  # noqa: E402  — registrations;
 from stackshot.core import vouches as _vouches  # noqa: E402  — what sala vouched for: the kept ones are read at the start (core/vouches.py)
 from stackshot.core import store as _store  # noqa: E402  — the store's path, for the standby backstop and the store directory below (core/store.py)
 from stackshot.service import create as _create_svc  # noqa: E402  — the request map's folder, made below (service/create.py)
-from stackshot.web import stopping as _stopping  # noqa: E402  — its AFTER_START callbacks run once the server answers (the late start passes)
+from stackshot.web import stopping as _stopping  # noqa: E402  — its AFTER_START callbacks run once the server answers (the late start passes, the first draw)
+from stackshot.web.routes import board_pages as _board_pages  # noqa: E402  — `first_draw`, run once the server answers
 from stackshot.web import publish as _pubmod  # noqa: E402  — the debounced publish: the start and a reload call `_pubmod._publish()`
 from stackshot.web.publish import _publish_if_idle  # noqa: E402  — the idle test the board's runner rebuild asks (`_runners.ON_CHANGE` in `_start_background`)
 from stackshot.router import router_live as _router_live  # noqa: E402  — the router: its loop is started by `_start_background`
@@ -344,6 +345,7 @@ def _start_background() -> list[str]:
     except Exception:  # noqa: BLE001  (a warm-up only)
         pass
     _stopping.AFTER_START.append(lambda: threading.Thread(target=_late_passes, name="late-passes", daemon=True).start())  # close marks and nested steps run once the server answers, not before (_late_passes says why that is safe)
+    _stopping.AFTER_START.append(_board_pages.first_draw)     # / and /open drawn once by this process before the first reader asks (its thread; it logs one line)
     try:
         if _wakes.wake_pass():                    # items whose wake passed while the server was down are open before the first publish
             _pubmod._publish()
