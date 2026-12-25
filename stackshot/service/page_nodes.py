@@ -327,7 +327,7 @@ def _balanced(run: list[tuple[str, int, int, str]]) -> list[list[tuple[str, int,
 def _labelled(text: str, run: list[tuple[str, int, int, str]]) -> list[list[tuple[str, int, int, str]]]:
     """`run` cut after a bold label that opens it, so the label and what follows are translated apart: joined, a translation can carry words over the label's end (`<b>Later, (4)</b> More ...`). The label is a `b` or
     `strong` that opens the run, or follows only markers (`_marker`: an option letter, a chip), and plain text follows it. The cut is made when that text starts with an enclosed number, or when the label ends in `.`,
-    `:`, `!`, `?` or an enclosed number and the text starts with a capital letter. A bold first word alone is no sign: `<b>Ask</b> Dana first.` stays one sentence. The markers are then pieces of their own. A lone
+    `:`, `!`, `?` or an enclosed number and the text starts with a capital letter, or a label of two words or more has that text right against its closing tag (`_abuts`) and it starts with a capital letter. A bold first word alone is no sign: `<b>Ask</b> Dana first.` stays one sentence. The markers are then pieces of their own. A lone
     capital letter is cut off too when the text after the label merely starts with a capital: alone it is never sent, so it stays as written."""
     def ahead(i: int) -> int:
         return next((j for j in range(i, len(run)) if run[j][0] not in ("space", "atom")), len(run))
@@ -351,11 +351,21 @@ def _labelled(text: str, run: list[tuple[str, int, int, str]]) -> list[list[tupl
     head = collapse(text[after[1]:after[2]])[:1] if after and after[0] == "text" else ""
     last = collapse(text[inner[-1][1]:inner[-1][2]])[-1:] if inner else ""
     numbered = lambda c: bool(c) and unicodedata.category(c) == "No"
-    if numbered(head) or (head.isupper() and (numbered(last) or last in tuple(".:!?"))):
+    if numbered(head) or (head.isupper() and (numbered(last) or last in tuple(".:!?") or _abuts(text, run, first, end))):
         cuts.append(end + 1)
     elif not (head.isupper() and any(len(m) == 1 and m.isupper() for m in markers)):
         return [run]
     return [run[a:b] for a, b in zip(cuts, cuts[1:] + [len(run)])]
+
+
+def _abuts(text: str, run: list[tuple[str, int, int, str]], first: int, end: int) -> bool:
+    """Is the label from `first` to `end` two words or more, with no white space on either side of where it closes before the text? An option card is written so (`<b>Both later</b>Neither`); a sentence has a space
+    (`<b>Talk to</b> Dana`), and a split word has a one-word label (`<b>i</b>Phone`)."""
+    words = "".join(_html.unescape(text[a:b]) for kind, a, b, _ in run[first + 1:end] if kind in ("text", "space"))
+    if len(words.split()) < 2 or words[-1:].isspace():
+        return False
+    kind, a, b, _ = run[end + 1]
+    return kind == "text" and not _html.unescape(text[a:b])[:1].isspace()
 
 
 def _marker(text: str, items: list[tuple[str, int, int, str]]) -> str | None:
