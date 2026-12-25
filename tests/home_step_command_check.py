@@ -4,6 +4,9 @@ live store, no network), signs a browser in with the board's cookie, and loads t
 The fixture is a your-step item whose own line of next is a command alone, beside the server's line that says what to do. Both pages must show what to do, then the command under it: the
 words are drawn on screen, above the command box, once.
 
+The board has a second language (a ko.json of two box words, so a visitor reads Korean pages). A second item's step is an English sentence with a URL to paste, a third's is a command alone: the sentence reads in English
+with "the value below", the command alone takes the page's words.
+
     tests/run-suite home_step_command_check     -> exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
     STEP_COMMAND_SHOTS=<folder> saves a screenshot of each rendering there"""
@@ -28,6 +31,10 @@ for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[home] "]'), (r'(?m)^boa
                  (r'(?m)^base_url = "[^"]*"', f'base_url = "{BASE}"'),
                  (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{EMAIL}"]'), (r'(?m)^ui_open = true', 'ui_open = false')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
+(T / "locales").mkdir()
+KO_CMD, KO_VALUE = "[x:command]", "[x:value]"
+(T / "locales/ko.json").write_text(json.dumps({"home.cmd_below": KO_CMD, "home.value_below": KO_VALUE}), encoding="utf-8")
+toml, n = re.subn(r'(?m)^\[ui\].*$', lambda m: f'{m.group(0)}\nlocale_dir = "{tmp}/locales"', toml); assert n == 1, "[ui]"
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
@@ -43,6 +50,11 @@ COMMAND = "gh auth login -h github.com -w -p ssh --skip-ssh-key"
 MINE, SERVER = f"Oliver: `{COMMAND}`", f"Oliver: {SAY}"
 (T / "store/a/1.json").write_text(json.dumps({"id": "1", "subject": "[home] a new sign-in", "description": "- A thing.", "status": "open", "updated": now - 3600, "state_updated": now - 3600,
     "confirmed": now - 3600, "metadata": {"owner": OWNER, "project": "projects/alpha", "state": "your-step", "step": SAY, "owner_step": SERVER, "next": f"{MINE}\n{SERVER}"}}))
+URL = "https://x.example/board"
+ENGLISH = f"Open `{URL}` in a private window and check only one board shows"
+for n, step, listed in (("2", ENGLISH, f"Oliver: {ENGLISH}"), ("3", f"`{COMMAND}`", "")):      # the third has no line of next: its step field is what is drawn
+    (T / f"store/a/{n}.json").write_text(json.dumps({"id": n, "subject": f"[home] box words {n}", "description": "- A thing.", "status": "open", "updated": now - 3600, "state_updated": now - 3600,
+        "confirmed": now - 3600, "metadata": {"owner": OWNER, "project": "projects/alpha", "state": "your-step", "step": step, "next": listed}}))
 (T / "store/next-id").write_text("20"); (T / "store/anchors.json").write_text("{}")
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
 def git(*a): subprocess.run(["git", "-C", str(T / "store"), *a], check=True, capture_output=True)
@@ -93,6 +105,12 @@ try:
                 check(f"{tag}: the step says what to do", bool(got) and got["text"].count(SAY) == 1, got)
                 check(f"{tag}: ... first, with the command box under the words", bool(got) and got["box"] is not None and 0 <= got["text"].find(SAY) < got["text"].find("gh auth login") and got["words"] < got["box"], got)
                 check(f"{tag}: ... as one step with one box", bool(got) and got["items"] == 1 and got["boxes"] == 1, got)
+            for name, path, sel, n in (("home", "/", "li#task-a-2 .hnext", "2"), ("item", "/items/a2", ".istepbody", "2"), ("home", "/", "li#task-a-3 .hnext", "3"), ("item", "/items/a3", ".istepbody", "3")):
+                pg.goto(BASE + path); pg.wait_for_selector(sel)
+                text = pg.evaluate("(sel) => document.querySelector(sel).innerText", sel)
+                if SHOTS: pg.screenshot(path=os.path.join(SHOTS, f"{name}-a{n}-{width}.png"), full_page=True)
+                want = "Open the value below in a private window" if n == "2" else KO_CMD
+                check(f"{name} at {width} px: " + ("an English sentence on a Korean page reads in English" if n == "2" else "a command alone reads in the page's language"), want in text and (n == "3" or KO_VALUE not in text), text[:400])
             ctx.close()
         br.close()
 finally:
