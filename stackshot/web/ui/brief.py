@@ -209,15 +209,16 @@ def _timeline(board: Any, r: dict[str, Any], p: dict[str, Any], box: str, after:
     return f'{label}<ol class="tl">{items}</ol>'
 
 
-def _box(form: str, key: str) -> str:
-    """The page's answer box laid out for the brief: no heading, no placeholder or helper text, and under option cards a foot (the note, Send) that stays in view, with the click-open "?" of what Send needs after the box."""
+def _box(form: str, key: str, where: str) -> str:
+    """The page's answer box laid out for the brief: no heading, no placeholder or helper text, and under option cards a foot (the note, Send) that stays in view, with one "?" after the box: what Send needs, and
+    `where` what is sent goes (ui/render_item.py where_text), which the item's page says behind a "?" of its own at Send."""
     if not form:
         return ""
     form = re.sub(r"\A(<form\b[^>]*>)<b>[^<]*</b>", r"\1", form)
     cards = " data-cards " in form
     if not cards:
         return form
-    why = _xp.explain(f"brief-pick-{key}", _t("home.pick_hint"), _t("home.pick_hint_name"))
+    why = _xp.explain(f"brief-pick-{key}", f'{_t("home.pick_hint")}. {where}' if where else _t("home.pick_hint"), _t("home.pick_hint_name"))
     form = form.replace('<p class="isent warn aerr"', why + '<p class="isent warn aerr"', 1)
     head, mark, tail = form.partition('<label class="anote avh"')
     if not mark or not tail.endswith("</form>"):
@@ -266,7 +267,7 @@ def _article(board: Any, gid: str, answer: dict[str, Any] | None, heading: str) 
     mine, after, background = _sorted_brief(_bt.kept(r), p["closed"], asks)
     canvas, earlier = _decision_block(r["gid"])
     has = bool(canvas)
-    form = _box(p["box"], key)
+    form = _box(p["box"], key, board.where_text(r, answer, True))
     foot = form if "data-comment-only" in form else ""      # a comment box answers nothing: it stays at the foot of the panel, outside the box
     folded = canvas if has and not asks and not p["closed"] and _ui_canvas.asks_decision(r["gid"]) else ""
     box = _result(board, r, p, canvas + earlier) if p["closed"] else _now_box(board, r, p, mine, "" if foot else form, "" if folded else canvas, has)

@@ -290,6 +290,8 @@ def desktop(br, errors):
     # the "?" beside Send
     check("the explanation is put away until asked for", visible(pg, "#xp-brief-pick-a3") == "hidden")
     pg.hover("#xpb-brief-pick-a3"); check("…it shows on hover", visible(pg, "#xp-brief-pick-a3") == "visible")
+    said = pg.inner_text("#xp-brief-pick-a3"); marks = pg.eval_on_selector_all("#brief form.ianswer .xp-b", "l => l.length")
+    check("…and it is the answer box's one ?, which says where the message goes too", marks == 1 and "AI agent" in said and "under Answer" in said, (marks, said))
     tip = pg.eval_on_selector("#xp-brief-pick-a3", "e => { const r = e.getBoundingClientRect(); return [r.left, r.right] }")
     check("…inside the panel", tip[0] >= box["x"] and tip[1] <= 1280, tip)
     shot(pg, "desktop-tooltip")

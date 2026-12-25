@@ -321,13 +321,16 @@ class ItemMixin:
         """The method it wraps, `_answer_html`, with the server's own wait questions drawn in the language the item's project is marked with (wait_words.in_language)."""
         with _ww.in_language(self.words_language(ref)):
             return self._answer_html(ref, *a, **k)
-    def where_tip(self, r, answer, brief: bool) -> str:
-        """The click-open "?" at a box's Send that says where what is sent goes (service/answer.py `_answer`: saved on the item, the agent on it told); `brief`: the panel, whose Answer section shows a reply too. '' on the
+    def where_text(self, r, answer, brief: bool) -> str:
+        """Where what is sent from a box goes (service/answer.py `_answer`: saved on the item, the agent on it told), for the box's "?"; `brief`: the panel, whose Answer section shows a reply too. '' on the
         consent step's pick, which records a choice and goes to no agent."""
-        if _cstep.asks(r.get("metadata"), str(answer.get("member") or "")):
+        if _cstep.asks(r.get("metadata"), str((answer or {}).get("member") or "")):
             return ""
-        text = _t("answer.where") + (" " + _t("answer.where_reply") if brief else "")
-        return _xp.explain(f"answer-where-{_gh.href_id(r['gid'])}", text, _t("answer.where_name"), click_only=True)
+        return _t("answer.where") + (" " + _t("answer.where_reply") if brief else "")
+    def where_tip(self, r, answer, brief: bool) -> str:
+        """The click-open "?" at a box's Send that says where_text; '' when that is ''."""
+        text = self.where_text(r, answer, brief)
+        return _xp.explain(f"answer-where-{_gh.href_id(r['gid'])}", text, _t("answer.where_name"), click_only=True) if text else ""
     def _answer_html(self, r, answer, comment_only=False, brief=False) -> str:
         """the answer box under the Ask of an open item, for a signed-in viewer (`answer` = {"action", "token"} from
         the server; None draws nothing). While it needs his decision: one card per stored option (_cards_html: the label and the whole text of the option, the recommended one marked by its badge;
@@ -356,7 +359,7 @@ class ItemMixin:
                     f'<input type="hidden" name="token" value="{e(answer["token"])}">{_ref_field(r)}{_cards_html(opts, _named_only(r))}'
                     f'<label class="anote avh" for="atext">{_t("home.note_optional")}</label>'
                     + _abox('<textarea id="atext" name="text" rows="1" maxlength="4000"></textarea>',
-                            f'<div class="abtns-send">{where}{_send_btn("answer")}</div>') +
+                            f'<div class="abtns-send">{"" if brief else where}{_send_btn("answer")}</div>') +      # in the panel the one "?" of a box with cards says it (ui/brief.py _box)
                     '<p class="isent warn aerr" role="alert" hidden></p></form>')
         return (f'<form class="ianswer" method="post" action="{e(answer["action"])}"><b>{_t("answer.your_answer") if call else _t("answer.add_comment")}</b>'
                 f'<input type="hidden" name="token" value="{e(answer["token"])}">{_ref_field(r) if call else ""}'

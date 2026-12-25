@@ -630,7 +630,8 @@ def part_brief():
                     and len(popup) == 1 and popup[0].get("role") == "tooltip" and "hidden" in popup[0]
                     and doc.tips.get(tid, "").startswith(words) and words not in doc.shown() and not [a for _, a in doc.tags if words in (a.get("title") or "")])
         check("how to send a pick is behind a ? button, not inline", tooltip_ok(d, "xp-brief-pick-a1", "Pick an option or write a note", "Help: Picking an answer") and _CAT["home.pick_hint_name"] != _CAT["home.confirm"], (d.tips, d.shown()[-600:]))
-        check("the panel has its own ? and the pick's, and no ? for the item's matter", tooltip_ok(d, "xp-brief-help-a1", _CAT["brief.help"][:30], "Help: About this panel") and set(d.tips) == {"xp-brief-help-a1", "xp-brief-pick-a1", "xp-answer-where-a1"}, d.tips)
+        check("the panel has its own ? and the pick's, and no ? for the item's matter", tooltip_ok(d, "xp-brief-help-a1", _CAT["brief.help"][:30], "Help: About this panel") and set(d.tips) == {"xp-brief-help-a1", "xp-brief-pick-a1"}, d.tips)
+        check("the pick's ? also says where the message goes, so the box has no second ?", all(_CAT[k] in d.tips["xp-brief-pick-a1"] for k in ("answer.where", "answer.where_reply")), d.tips["xp-brief-pick-a1"])
         r9, d9 = brief("a9"); a9 = article(r9.text)
         check("what the Done chip does is behind its ? button, with no hover title left", tooltip_ok(d9, "xp-step-done-a9", "Finishes the step with nothing to say", "Help: Done") and "data-hint" not in a9 and "data-needs-text" in a9, (d9.tips, a9[-1500:]))
         check("a step is shown in its block, ahead of the box, with no ? of its own for the item's matter", re.search(r'<div class="iask istep"><div class="istepbody">.*?</div></div><form class="ianswer" data-step', a9, re.S)

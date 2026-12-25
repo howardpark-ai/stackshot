@@ -3,7 +3,7 @@
 The walk starts at `/` and follows every same-origin link, card, chip, asset, frame and GET form that each page draws; a drawn address that ends in a refusal, an error or a bare text fails. No list of addresses is walked.
 
     tests/run-suite member_walk        -> exit 0 / 1"""
-import json, os, pathlib, re, sys
+import html, json, os, pathlib, re, sys
 from html.parser import HTMLParser
 from urllib.parse import urlencode, urljoin, urlsplit
 
@@ -160,11 +160,12 @@ def walk_all(boards):
     check("the count cards an item's page asks for are in the page's language", part.status_code == 200 and labels_ko(part.text), (part.status_code, part.text[:300]))
     check("item: the card labels are in the page's language", labels_ko(item_r.text))
 
-    # ---- every answer box says where what is sent goes, behind a "?" that opens on a click alone
-    for address in ("/shop/items/a1", "/shop/items/a2", "/shop/items/a2/brief"):
+    # ---- every answer box says where what is sent goes, behind one closed "?": its own at Send, and on a box with option cards the "?" that says what Send needs (an item's page is drawn by the panel's builder)
+    said = json.loads((pathlib.Path(STACK) / "stackshot/web/i18n_catalog.json").read_text(encoding="utf-8"))["answer.where"]
+    for address, mark in (("/shop/items/a1", 'data-xp="answer-where-[^"]*" data-xp-click>'), ("/shop/items/a2", 'data-xp="brief-pick-a2"')):
         boxes = re.findall(r'<form class="ianswer.*?</form>', get(address, "zed")[0].text, re.S)
-        check(f"{address}: the answer box has its closed, click-open ? for where a message goes",
-              bool(boxes) and all(re.search(r'data-xp="answer-where-[^"]*" data-xp-click>', b) and re.search(r'id="xp-answer-where-[^>]*hidden>', b) for b in boxes), [b[:300] for b in boxes])
+        check(f"{address}: the answer box has one closed ? that says where a message goes",
+              bool(boxes) and all(len(re.findall('class="xp-b"', b)) == 1 and re.search(mark, b) and said in html.unescape(b) for b in boxes), [b[:300] for b in boxes])
 
     # ---- the color tool: its saved list belongs to the server's own board, so their pages ask for none and the read stays refused
     off = "stackshotColors.api=''"
