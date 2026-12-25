@@ -116,6 +116,32 @@ class ItemMixin:
         m = v.get("metadata") or {}; o = m.get("owner") or v.get("owner") or ""
         x = self.sess_of(o, m.get("owner_name") or (r["metadata"].get("owner_name", "") if o == r["owner"] else "")) or {}
         return x.get("name") or x.get("id") or ""
+    @staticmethod
+    def is_comment_answer(a) -> bool:
+        """A record of metadata.answers that is a person's comment: typed in the board's box, or written on GitHub."""
+        return a.get("kind") == "comment" or a.get("via") == "github"
+    def comment_said(self, r, a) -> str:
+        """A comment's line: GitHub's cut short beside its link, the board box's whole with its files."""
+        e = esc
+        if a.get("via") == "github":
+            u, t = str(a.get("url") or ""), re.sub(r"\s+", " ", str(a.get("text") or "")).strip()
+            t = t if len(t) <= 160 else t[:159].rstrip() + "…"
+            where = f'<a href="{e(u)}" target="_blank" rel="noopener">{_t("item.log.on_github")}</a>' if u else _t("item.log.on_github")
+            return _t("item.log.gh_comment", owner=e(_members.recorded_by(a)), where=where, text=e(t))
+        return (_t("item.log.answer_via", owner=e(_members.recorded_by(a)), via=e(a.get("via") or _t("item.log.via_board")))
+                + e(str(a.get("text") or "")) + self.files_html(r["gid"], a.get("files")))
+    def comments_log(self, r):
+        """What the Comments fold lists, newest first, in item_log's entry shape. Read from the item's own record (metadata.answers, which only grows), not from the History:
+        HISTORY_CAP never drops a comment, and the cost is one pass over those records, no git, however many changes the item has."""
+        out = []
+        for a in reversed(answers_of(r)):
+            if not self.is_comment_answer(a):
+                continue
+            try: at = float(a.get("ts") or 0)
+            except (TypeError, ValueError): at = 0
+            said = self.comment_said(r, a)
+            out.append({"ts": at or _vtime(r) or 0, "kind": "comment", "html": self.hist_bullets([(said, "")]), "who": _members.recorded_by(a)})
+        return out
     def item_log(self, ref, *a, **k):
         """The method it wraps, `_item_log`, with the server's own wait questions drawn in the language the item's project is marked with (wait_words.in_language)."""
         with _ww.in_language(self.words_language(ref)):
@@ -266,19 +292,12 @@ class ItemMixin:
                         and {k_: ({kk: vv for kk, vv in x.items() if kk not in ("phase", "waits_on", "project_id", "last_activity", "last_pr_event")} if k_ == "metadata" and isinstance(x, dict) else x) for k_, x in prev.items() if k_ not in ("confirmed", "activity")} == {k_: ({kk: vv for kk, vv in x.items() if kk not in ("phase", "waits_on", "project_id", "last_activity", "last_pr_event")} if k_ == "metadata" and isinstance(x, dict) else x) for k_, x in v.items() if k_ not in ("confirmed", "activity")}):      # `activity` is a clock too (activity.py): seeding it is no change to the item, and neither are the stored phase and the kind of its wait that every save of an open item writes (metadata.phase, metadata.waits_on), nor the last-activity records the hub's event pass stamps (metadata.last_activity, metadata.last_pr_event)
                     ev.append(("confirm", _t("item.log.confirmed")))   # the confirm tool: confirmed changed alone
                 pa_ = answers_of(prev)
-                for a in answers_of(v)[len(pa_):]:      # a person's comment, at its own time: Comments lists it (GitHub's cut short beside its link, the board box's whole)
-                    if a.get("kind") != "comment" and a.get("via") != "github":
+                for a in answers_of(v)[len(pa_):]:      # a person's comment, an entry of its own at its own time
+                    if not self.is_comment_answer(a):
                         continue
                     try: at = float(a.get("ts") or 0) or None
                     except (TypeError, ValueError): at = None
-                    if a.get("via") == "github":
-                        u, t = str(a.get("url") or ""), re.sub(r"\s+", " ", str(a.get("text") or "")).strip()
-                        t = t if len(t) <= 160 else t[:159].rstrip() + "…"
-                        where = f'<a href="{e(u)}" target="_blank" rel="noopener">{_t("item.log.on_github")}</a>' if u else _t("item.log.on_github")
-                        said = _t("item.log.gh_comment", owner=e(_members.recorded_by(a)), where=where, text=e(t))
-                    else:
-                        said = (_t("item.log.answer_via", owner=e(_members.recorded_by(a)), via=e(a.get("via") or _t("item.log.via_board")))
-                                + e(str(a.get("text") or "")) + self.files_html(r["gid"], a.get("files")))
+                    said = self.comment_said(r, a)
                     ev.append(("comment", said, at, _members.recorded_by(a)))
             who = shown_ref(" ".join(str(v.get("written_by") or "").split()))          # the revision's author (model.py: every save records it); older revisions carry none
             chg = [x for x in ev if x[0] != "comment"]
@@ -499,9 +518,10 @@ class ItemMixin:
             wlab = _ip.wait_end_label(w_) if (w_.until or w_.backstop) else _t("wait.end.until")
             wend = (w_.until or w_.backstop or _ip.clean(m.get("wake"))) if (_ip.wait_shows_end(w_) or _model.server_end(m)) else ""      # (the day the server stored when the call gave none is shown even on a wait on the close of an item) a wait the fields end by a date (a relay's ask-by, an event's backstop), else the wake the item carries; none for a wait on the close of an item
         post = w_.mover if (waiting and w_) else ""
-        # ---- the History, split: what changed, and what people said
+        # ---- the History (what changed), and apart from it the Comments (what people said)
         evs, more = self.item_log(r) if (parts is None or self.PANEL_READS_LOG) else ([], 0)      # the brief panel (parts) never draws the History or Comments, and reading them is the store's git (a whole `git log --follow` for an item not read since the server started)
-        changes, said_ = [x for x in evs if not x["comment"]], [x for x in evs if x["comment"]]
+        changes = [x for x in evs if not x["comment"]]
+        said_ = self.comments_log(r) if parts is None else []
         li = lambda x: f'<li class="ev ev-{x["kind"]}"><div class="eh">{"<b>" + e(_actors.label(x["who"])) + "</b> · " if _actors.label(x["who"]) else ""}<span class="t">{e(self.span_words(x["ts_from"], x["ts"]) if x.get("ts_from") else self.when(x["ts"]))}</span>{" " + x["mark"] if x.get("mark") else ""}</div><div class="w">{self.mentions(x["html"], r["gid"])}</div></li>'
         extra = []
         if not done and waits_recycle(r): extra.append(badge(_t("item.waits_recycle"), "recycle"))   # held ones too (they keep the field)
