@@ -1220,6 +1220,54 @@ def part_page_korean():
         t0 = time.monotonic(); ct.localize(page, lambda s: None); seen = time.monotonic() - t0
         check(f"sentence: {count} {label} take under 3 seconds (took {seen:.2f}s)", seen < 3.0, seen)
 
+    # what a script, style or textarea holds is no tag to the sentence scan
+    AFTER = "<h1>Release notes heading</h1><p>The first paragraph here.</p><p>The second paragraph here.</p>"
+    WANT = ["Release notes heading", "The first paragraph here.", "The second paragraph here."]
+    for n, label, page in ((64, "a < and a quote in a script", "<script>for (let i = 0; i<n; i++) { // it's one row\n }</script>" + AFTER),
+                           (65, "a comment opener in a script string", "<script>s.replace('<!--','')</script>" + AFTER + "<!-- a real comment -->"),
+                           (66, "a < and a quote in a style", "<style>a::after{content:\"<b '\"}</style>" + AFTER),
+                           (67, "a < and a quote in a textarea", "<textarea>if i<n it's</textarea>" + AFTER),
+                           (68, "a script inside a drawing", "<svg><script>a<b '</script></svg>" + AFTER)):
+        sha = canvas(n, "x", [page.encode()])
+        fake = Fake(); translator(fake).canvas(n)
+        sent = "\n".join(fake.calls)
+        check(f"sentence: with {label}, the words after it are sent and the page is in Korean", all(w in sent for w in WANT) and (tr.canvas_page(n, sha, page) or "").count(KO) == 3, fake.calls)
+    page = "<script>t=i<a ? 1 : 2</script> hello </a> world"
+    got = ct.localize(page, lambda s: "XX")
+    check("sentence: no answer lands inside a script", got == "<script>t=i<a ? 1 : 2</script> XX </a> XX" and [u.source for u in ct.units(page)] == ["hello", "world"], (got, ct.units(page)))
+    rnd = random.Random(11)
+    soup = ["<p>", "</p>", "<b>", "</b>", "<a href='x'>", "</a>", "<code>", "</code>", "<svg>", "</svg>", "<span translate=no>", "</span>", "<script>", "</script>", "<style>", "</style>", "<textarea>", "</textarea>", "<pre>", "</pre>", "<!--", "-->", "<", "'", '"', "i<n", " words ", "more ", "<br>", "<img>"]
+    lost = []
+    for page in ("".join(rnd.choice(soup) for _ in range(rnd.randint(1, 14))) for _ in range(30000)):
+        if set(ct.nodes(page)) - {p for u in ct.units(page) for p in u.parts}:
+            lost.append(page)
+    check(f"sentence: every text node of 30000 random pages is in a unit ({len(lost)} pages lose one)", not lost, lost[:3])
+
+    # the cap counts words, not the marks between them
+    BIG = "".join(f"<p>Note {i} <b>bold{i}</b> <i>ital{i}</i> <s>gone{i}</s> <u>line{i}</u></p>" for i in range(2000))
+    words = sum(len(x) for x in ct.nodes(BIG) if tr.canvas_wants(x)); joined = sum(len(u.source) for u in ct.units(BIG))
+    canvas(69, "x", [BIG.encode()])
+    fake = Fake(); translator(fake).canvas(69)
+    check(f"sentence: a page under the cap by its words ({words}) is sent though its marks take it over ({joined})", words < tr.CANVAS_CHARS < joined and len(fake.calls) > 1, (words, joined, len(fake.calls)))
+
+    for label, unit, count in (("svg", "<svg>", 20000), ("code", "<code>", 10000), ("translate=no span", "<span translate=no>", 5000)):
+        page = "<p>Start words</p>" + unit * count
+        t0 = time.monotonic(); got = ct.localize(page, lambda s: s.upper()); seen = time.monotonic() - t0
+        check(f"sentence: {count} unclosed {label} tags take under 3 seconds (took {seen:.2f}s)", seen < 3.0 and got.startswith("<p>START WORDS</p>"), seen)
+
+    # one sentence whose mark the model always drops costs its own calls, not the batch's
+    class Drops(Fake):
+        def __call__(self, system, user, max_tokens):
+            self.calls.append(user)
+            rows = [(int(m.group(1)), m.group(2)) for m in (LINE.match(x) for x in user.splitlines()) if m]
+            return tr.Reply("\n".join(f"{n}| {KO} {t.replace(mark('-1'), '') if 'stubborn' in t else t}" for n, t in rows), 100, 100, "end_turn")
+
+    MANY = "".join(f"<p>Paragraph {i} has <b>bold words</b> in it.</p>" for i in range(20)) + "<p>The stubborn <b>marked words</b> stay.</p>"
+    canvas(70, "x", [MANY.encode()])
+    fake = Drops(); translator(fake).canvas(70)
+    check("sentence: a mark dropped in one line stores the other lines and asks that one again alone", len(fake.calls) == 2 and "stubborn" in fake.calls[1] and "Paragraph" not in fake.calls[1], [c[:80] for c in fake.calls])
+    check("sentence: and the other twenty sentences are kept", sum(1 for u in ct.units(MANY) if tr.key(u.source) in cache_of("canvas-70").get("strings", {})) == 20, cache_of("canvas-70").get("tries"))
+
     # ---------------------------------------------------------------- 6  translation off
     shutil.rmtree(T / "state/translations")
     turn(False)
