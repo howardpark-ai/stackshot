@@ -288,6 +288,9 @@ add("projects/ren", "home-was-eng"); there("HOME-NOW-ENG")
 done = prj.settle_renamed_pending({"home-was-eng": "home-now-eng"}, set(), time.time() + 3600)
 check("8: a rename to a name another board lists writes no row of that name: the name is registered there, so the old entry is dropped", [(x[1], x[3]) for x in done] == [("home-was-eng", "dropped")]
       and not {"home-was-eng", "home-now-eng"} & pending(), (done, pending()))
+add("projects/ren", "home-was-log"); there("HOME-NOW-LOG"); said = []
+RA.sweep({"home-was-log": "home-now-log"}, {}, time.time() + 3600, said.append)
+check("8: …and the log line of that drop says why", len(said) == 1 and "pending entry dropped (home-now-log is already listed on projects/dev of the board dev" in said[0], said)
 add("projects/ren", "home-was-two"); there()
 done = prj.settle_renamed_pending({"home-was-two": "home-now-two"}, set(), time.time() + 3600)
 check("8: …and a rename to a name no board lists still renames the row", [x[3] for x in done] == ["renamed"] and "home-now-two" in pending("projects/ren"), (done, pending()))
