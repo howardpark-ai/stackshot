@@ -136,8 +136,11 @@ class PanelMixin:
 
     @one_read()
     def open_counts(self) -> dict:
-        """The Open items page's counts, and the feed's: {mine, active, release, waiting, total}, from home_lists, the lists the home page and its count cards draw (ui/open_items.py)."""
-        return _open.counts(self.home_lists())
+        """The Open items page's counts, and the feed's: {mine, active, release, waiting, total}, from home_lists, the lists the home page and its count cards draw (ui/open_items.py).
+        Where the server offers boards by name (a members file) the answer also carries `board`, this server's board's name, which a shell needs for `/projects?board=<name>`."""
+        from stackshot.web.routes import my_boards_links as _links      # at the call: the route module reads the sign-in, which reads this one
+        own = _links.panel_board()
+        return {**_open.counts(self.home_lists()), **({"board": own} if own else {})}
 
     @one_read()
     @_timing.timed("draw", cpu=True)
