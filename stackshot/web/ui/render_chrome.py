@@ -85,9 +85,9 @@ def _back_to_panel(key: str) -> str:
 
 
 # Where a page's title sticks (the brief page's card head, the item page's title row): under the header where the header sticks, else at the top. Measured here because a shell that draws the
-# page as a fragment drops the header-height script (ui/fragment.py), so `--hdr` is not set there. A shell runs this from <head>, so the elements are looked up in the fragment's wrapper (SSI_in),
-# never in the whole document of a shell.
-_STICK_JS = ("<script>(function(){var m=window.SSI_in?window.SSI_in():document,h=m.querySelector('header.top'),p=m.querySelector('#brief-page,.ihead');if(!h||!p||!window.ResizeObserver)return;"
+# page as a fragment drops the header-height script (ui/fragment.py), so `--hdr` is not set there. A shell runs this from <head>, so the title is found by a selector with an id in it, which
+# the fragment looks up in its own wrapper (fragment.py shell_safe), and the header in that title's <main>. The full page carries this text as written, with no fragment helper in it.
+_STICK_JS = ("<script>(function(){var p=document.querySelector('#brief-page,.ihead'),m=p&&p.closest('main'),h=m&&m.querySelector('header.top');if(!h||!window.ResizeObserver)return;"
              "new ResizeObserver(function(){p.style.setProperty('--bhd',(getComputedStyle(h).position==='sticky'?h.offsetHeight:0)+'px')}).observe(h)})();</script>")
 
 
