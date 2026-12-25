@@ -1259,8 +1259,26 @@ def part_psql():
             run(os.path.join(bindir, "pg_ctl"), "-D", str(data), "-m", "immediate", "-w", "stop")
 
 
+def part_rules_owner():
+    """The new board's RULES.md names the board's own user (its admin, the first --member), never the front door's first member."""
+    door_first = cli.board_files.__globals__["load_config"](OWNER_CFG)
+    from stackshot.core import members as _members
+    other = _members.build(door_first)[0].name
+    cases = (("a display_name", {"pat@one.example": {"boards": ["main"], "emails": ["pat@one.example"], "display_name": "Pat Quill"}}, "pat@one.example", "Pat Quill"),
+             ("a member key that is a name", {"pat": {"boards": ["main"], "emails": ["pat@one.example"]}}, "pat@one.example", "pat"),
+             ("a member keyed by address", {"sam.lee@example.com": {"boards": ["main"], "emails": ["sam.lee@example.com"]}}, "sam.lee@example.com", "sam-lee"),
+             ("an address no member holds yet", {}, "new.one@example.com", "new-one"))
+    for label, extra, address, want in cases:
+        shutil.rmtree(BOARDS, ignore_errors=True)
+        MEMBERS.write_text(json.dumps({"zed": {"boards": ["main"], "emails": ["zed@example.com"]}, **extra}), encoding="utf-8"); MEMBERS.chmod(0o640)
+        make(members=(address,), fake=Fake())
+        rules = (BOARDS / "lab/data/RULES.md").read_text()
+        check(f"rules: {label}: the board is the own user's", f"The board is {want}'s coordination board." in rules and f"a decision {want} must make" in rules, (other, rules[:400]))
+        check(f"rules: {label}: no address is written", "@" not in rules, rules[:400])
+
+
 try:
-    for part in (part_name, part_plan, part_run, part_runnable, part_repeat, part_existing_member, part_voyage, part_refusals, part_failures, part_cli, part_existing_brain, part_personal, part_minter, part_socket, part_handover_text, part_psql):
+    for part in (part_name, part_plan, part_run, part_runnable, part_repeat, part_existing_member, part_voyage, part_refusals, part_failures, part_cli, part_existing_brain, part_personal, part_minter, part_socket, part_handover_text, part_psql, part_rules_owner):
         try:
             part()
         except Exception:      # noqa: BLE001
