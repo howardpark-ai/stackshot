@@ -48,6 +48,7 @@ try:
     import fcntl
 except ModuleNotFoundError:      # Windows has no flock: the file lock below is then not taken (a module the puller's box may import must load there)
     fcntl = None  # type: ignore[assignment]
+import contextvars
 import glob
 import ipaddress
 import json
@@ -76,6 +77,7 @@ REG = os.path.expanduser("~/.claude/sessions")
 CLAUDE = os.path.expanduser("~/.local/bin/claude")
 PUB = _fleet.publisher()                        # the box that runs this server: [fleet] publisher_letter, else found from the hostname
 CSE = re.compile(r"^cse_[A-Za-z0-9]{20,}$")    # a tagged id (24 characters after cse_), not a label such as cse_voice
+_QUIET = contextvars.ContextVar("push_quiet", default=False)    # set by deliver_quietly; per thread
 FALLBACK_LOG = os.path.join(A, "push-fallback.jsonl")     # bridge: one line per drop labelled by caller(), the callers still to switch
 INBOX_WAIT = float(os.environ.get("PUSH_INBOX_WAIT", "4"))      # s to wait for the machine's confirmation before answering "inbox"
 
@@ -245,19 +247,25 @@ def inbox_serves(name: str) -> bool:
     return False
 
 
+def _say(line: str) -> None:
+    """A delivery's outcome line on standard output, silent under deliver_quietly (which is for its own thread only)."""
+    if not _QUIET.get():
+        print(line)
+
+
 def deliver_inbox(name: str, text: str, sender: str = "", ref: str = "") -> int:
     """A pane the inbox serves: the line waits in the server's inbox for the pane's machine. exit 0 delivered · 1 waiting. `ref` = the target as the caller wrote it
     (a permanent session id, a name, a transcript id): the inbox stores the permanent id it resolves to on the line; `name` is the address it was turned into."""
     inbox = _inbox
     iid = inbox.put(ref or name, text, SRC, sender=sender, kind=KIND)
     if paused(name):
-        print(f"queued (paused for a reboot) → {name}"); return 1
+        _say(f"queued (paused for a reboot) → {name}"); return 1
     t0 = time.time()
     while time.time() - t0 < INBOX_WAIT:
         if not inbox.exists(iid):
-            print(f"delivered → {name}"); return 0
+            _say(f"delivered → {name}"); return 0
         time.sleep(0.2)
-    print(f"inbox → {name}"); return 1
+    _say(f"inbox → {name}"); return 1
 
 
 def unflushable(name: str) -> str:
@@ -299,7 +307,7 @@ def retired(name: str, text: str, sender: str) -> str:
         return ""
     try:
         from stackshot.fleet import retired_recipient as _rr
-        res = _rr.handle(name, text, sender, deliver=deliver)
+        res = _rr.handle(name, text, sender, deliver=deliver_quietly)
         return res.line if res else ""
     except Exception:
         return ""
@@ -367,7 +375,7 @@ def deliver_server(name: str, text: str, sender: str = "") -> int:
     from stackshot.fleet import client as _client
     status, out = _client.message(name, text, sender)
     if status == 200:
-        print(out); return 1 if out.startswith(("inbox", "queued")) else 2 if out.startswith("not passed on") else 0
+        _say(out); return 1 if out.startswith(("inbox", "queued")) else 2 if out.startswith("not passed on") else 0
     if not 400 <= status < 500:
         print(f"server not reached [{status}]: {out}", file=sys.stderr); return 4
     if out.startswith(("no token on this machine", "Delivery failed")):     # not a refusal of the line: this box has no token yet, or the server's delivery failed: a later try can succeed
@@ -408,26 +416,35 @@ def deliver(name: str, text: str, sender: str = "") -> int:
     if not CSE.match(name) and inbox_serves(name):
         return deliver_inbox(name, text, sender, ref)
     if paused(name):
-        enqueue(name, text, sender); print(f"queued (paused for a reboot) → {name}"); return 1
+        enqueue(name, text, sender); _say(f"queued (paused for a reboot) → {name}"); return 1
     if CSE.match(name):
         ok, out = cloud_send(name, _inbox.label(sender, text))
         if ok:
-            print(f"delivered (cloud) → {name}"); return 0
+            _say(f"delivered (cloud) → {name}"); return 0
         print("cloud send failed: " + (out.strip().splitlines() or [""])[-1][:120], file=sys.stderr)
-        enqueue(name, text, sender); print(f"queued → {name}"); return 1
+        enqueue(name, text, sender); _say(f"queued → {name}"); return 1
     sock = resolve(name)
     if sock and send(sock, _inbox.label(sender, text)):
-        print(f"delivered → {name}"); return 0
+        _say(f"delivered → {name}"); return 0
     from stackshot.fleet import front_door
     if front_door.is_door_back(name):
         return hold_for_back(name, text, sender, ref)
     said = retired(name, text, sender)
     if said:
-        print(said); return 4 if said.startswith("undelivered") else 1      # no taker had a script's line: a failure the caller records
+        _say(said); return 4 if said.startswith("undelivered") else 1      # no taker had a script's line: a failure the caller records
     why = unflushable(name)
     if why:                         # a line the queue could never hand to anyone is a failure the caller records (exit 4), not a "queued" nobody will ever see delivered
-        print(f"not delivered: {name}: {why}; nothing was queued"); return 4
-    enqueue(name, text, sender); print(f"queued → {name}"); return 1
+        _say(f"not delivered: {name}: {why}; nothing was queued"); return 4
+    enqueue(name, text, sender); _say(f"queued → {name}"); return 1
+
+
+def deliver_quietly(name: str, text: str, sender: str = "") -> int:
+    """deliver() with no outcome line on standard output (its stderr lines stay): for a caller that prints its own (retired_recipient's return to a sender). No swap of sys.stdout, which every thread shares."""
+    token = _QUIET.set(True)
+    try:
+        return deliver(name, text, sender)
+    finally:
+        _QUIET.reset(token)
 
 
 def hold_for_back(name: str, text: str, sender: str, ref: str) -> int:
@@ -448,7 +465,7 @@ def hold_for_back(name: str, text: str, sender: str, ref: str) -> int:
         enqueue(name, text, sender)
         outcome = f"queued ({why}) → {name}"
     print(f"{name}: {why}", file=sys.stderr, flush=True)
-    print(outcome); return 1
+    _say(outcome); return 1
 
 
 def flush_held(name: str, src: str) -> bool:

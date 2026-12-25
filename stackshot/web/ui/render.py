@@ -4,8 +4,6 @@ under() (ui/__init__.py: the board is at the root address). The markdown and the
 Board is built here from its loader (__init__), the page entry points (render, html, _page) and five mixins, one module each: render_lookup (names and lookups), render_item (the item page),
 render_brief (brief, board.md, stylesheet), render_home (the home lists and rows, Closed, Landed) and render_panel (the project page, Projects, audits, the summary panel). The tables and small helpers
 they share are render_parts; every name those modules took out of this one is imported back here."""
-import contextlib
-import io
 import json, os, sys, glob, datetime, re, subprocess, hashlib, textwrap, html as H
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -344,9 +342,7 @@ class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
         the fingerprints _LIVE_JS reads."""
         TITLE = self.title
         conn = f'''<div id="conn" class="conn" role="status" aria-live="polite" hidden><span class="c-down">{_t("home.conn.down", as_of=as_of)}</span><span class="c-new">{_t("home.conn.new", btn=esc(_t("home.conn.reload")))}</span><span class="c-out">{_t("home.conn.out", link=f'<a href="{under("/")}" id="conn-signin">' + esc(_t("home.conn.signin")) + '</a>')}</span></div>\n'''
-        _h = io.StringIO()
-        with contextlib.redirect_stdout(_h):
-            print(f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><meta name="stackshot-rendered" content="{ts}"><meta name="stackshot-shell" content="{shell}"><meta name="stackshot-blocks" content="{blocks}"><title>{esc(TITLE)}</title><link rel="icon" href="{icon_href('favicon.svg')}" type="image/svg+xml">{_font_link}{_THEME_HEAD}{_FOLD_HEAD}{_APP_HEAD}{_brief.HEAD}<style>{css}</style><noscript><style>form.hanswer{{display:none}}</style></noscript></head>{_PANEL_BODY}<div id="layout"><main id="top">
+        return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><meta name="stackshot-rendered" content="{ts}"><meta name="stackshot-shell" content="{shell}"><meta name="stackshot-blocks" content="{blocks}"><title>{esc(TITLE)}</title><link rel="icon" href="{icon_href('favicon.svg')}" type="image/svg+xml">{_font_link}{_THEME_HEAD}{_FOLD_HEAD}{_APP_HEAD}{_brief.HEAD}<style>{css}</style><noscript><style>form.hanswer{{display:none}}</style></noscript></head>{_PANEL_BODY}<div id="layout"><main id="top">
 {self.page_header(counts=BL["counts"], h1=True, conn=conn, rstamp=rstamp)}
 {BL["status"]}
 {BL["for-you"]}
@@ -394,5 +390,4 @@ rcv();document.addEventListener('stackshot:live',function(e){{rap(e.detail.rcv)}
 </script>
 {_THEME_JS}
 {_RELOAD_JS}
-</body></html>""")
-        return _h.getvalue()
+</body></html>\n"""
