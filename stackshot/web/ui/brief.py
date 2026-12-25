@@ -337,7 +337,7 @@ def page(board: Any, gid: str, answer: dict[str, Any] | None, chips: str = "", c
             f'<title>{esc(_r.rid(r))} · {esc(title)}</title><link rel="icon" href="{_r.icon_href("favicon.svg")}" type="image/svg+xml">'
             + (f'<link rel="stylesheet" href="{esc(font)}">' if font else "")
             + _r._THEME_HEAD + _r._FOLD_HEAD + _r._APP_HEAD + f'<style>{board._css()}</style></head>'
-            + _r._PANEL_BODY + '<div id="layout"><main class="briefpage" id="top">' + header
+            + _r._frame_open('class="briefpage" id="top"') + header
             + f'<div id="brief-page">{_back_to_panel(_gh.href_id(r["gid"]))}{drawn}</div>{_STICK_JS}</main>' + board.panel_tail() + _r._FAB_PAIR + _r._THEME_JS + _r._RELOAD_JS + _r._TOTOP_JS + _r._COPY_JS + _r._BFCACHE_JS
             + _r._CARDS_JS + f'<script>{_r._ABOX_JS}</script>' + _r._SENDKEY_JS + f'<script>{_assets.JS}</script>{keep}'
             + (f'<script>{_COUNTS_JS}</script>' if counts_later else "") + '</body></html>')

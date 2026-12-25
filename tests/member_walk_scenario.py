@@ -119,7 +119,7 @@ def walk_all(boards):
 
     def row(name, address, want="works", who="zed", framed=True):
         r, final, hops = page_of(address, who)
-        state = "works" if r.status_code == 200 and not r.headers.get("content-type", "").startswith("text/plain") else "refused on purpose" if "<a " in r.text and r.status_code == 404 else "broken"
+        state = "works" if r.status_code == 200 and not r.headers.get("content-type", "").startswith("text/plain") else "refused on purpose" if 'href="/"' in r.text and r.status_code in (403, 404) else "broken"
         table[name] = f"{state} ({r.status_code} {final})"
         check(f"page {name}: {want}", state == want, (r.status_code, final, r.text[:200]))
         if framed and want == "works":
@@ -159,6 +159,23 @@ def walk_all(boards):
     seen_bodies.append(("zed", "/?part=counts", part.text))
     check("the count cards an item's page asks for are in the page's language", part.status_code == 200 and labels_ko(part.text), (part.status_code, part.text[:300]))
     check("item: the card labels are in the page's language", labels_ko(item_r.text))
+
+    # ---- every answer box says where what is sent goes, behind a "?" that opens on a click alone
+    for address in ("/shop/items/a1", "/shop/items/a2", "/shop/items/a2/brief"):
+        boxes = re.findall(r'<form class="ianswer.*?</form>', get(address, "zed")[0].text, re.S)
+        check(f"{address}: the answer box has its closed, click-open ? for where a message goes",
+              bool(boxes) and all(re.search(r'data-xp="answer-where-[^"]*" data-xp-click>', b) and re.search(r'id="xp-answer-where-[^>]*hidden>', b) for b in boxes), [b[:300] for b in boxes])
+
+    # ---- the color tool: its saved list belongs to the server's own board, so their pages ask for none and the read stays refused
+    off = "stackshotColors.api=''"
+    for name, address in (("home", "/"), ("closed", "/closed")):
+        check(f"{name}: the color tool asks for no saved list", off in get(address, "zed")[0].text)
+    refused_list = send("GET", "/colors/combos", "zed", {"accept": "application/json", "sec-fetch-mode": "cors"})
+    seen_bodies.append(("zed", "/colors/combos", refused_list.text))
+    check("the board's saved colors stay unread for them", refused_list.status_code == 403, (refused_list.status_code, refused_list.text[:200]))
+    own_home = get("/", "ada")[0]
+    own_list = send("GET", "/colors/combos", "ada", {"accept": "application/json", "sec-fetch-mode": "cors"})
+    check("a member of the server's own board keeps the saved list", off not in own_home.text and own_list.status_code == 200, (off in own_home.text, own_home.status_code, own_list.status_code, own_list.text[:200]))
 
     # ---- what is no page: feeds a page's script asks
     for address in ("/?part=counts", "/search.json?q=MAINSECRET", "/search.json?q=fixture", "/open-counts.json", "/render-stamp", "/shop/render-stamp", "/shop/answer-tokens"):
@@ -236,7 +253,7 @@ def walk_all(boards):
           sorted({a for who, a, text in seen_bodies if who == "zed" and ("BARNWORD" in text or "barnproj" in text.lower())})[:12])
     check("pia: nothing of the server's own board is in anything sent", not [a for who, a, text in seen_bodies if who == "pia" and any(w in text for w in HIDDEN)],
           sorted({a for who, a, text in seen_bodies if who == "pia" and any(w in text for w in HIDDEN)})[:12])
-    own_name_in = re.compile(r"""(?<![\w.])/main(?=[/"'?#\\])|data-own="main"|\\/main(?![\w-])|board=main(?![\w-])""")
+    own_name_in = re.compile(r"""(?<![\w.])/main(?=[/"'?#\\])|data-own="main"|\\/main(?![\w-])|board=main(?![\w-])|(?<![\w.-])main#\d""")
     named = {}      # the address that named it -> the words around the first mention
     for who, a, text in seen_bodies:
         if who != "zed" or a.split("?")[0] == "/main" or a.startswith(("/main/", "/search.json")) or "board=main" in a:

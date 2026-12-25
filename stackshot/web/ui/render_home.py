@@ -7,7 +7,7 @@ from stackshot.web.ui.render_state import (one_read, RELEASE_LIST, after_open, a
     mockup_link, canvas_line, open_ask, open_options, outcome_of, proj_key, proj_top, ref_links, rid, same_ref, shown, shown_ref, sort_key, stale_tip, waits_recycle, wake_of,
     yesno_options)
 from stackshot.web.ui.render_js import _APP_HEAD, _BFCACHE_JS, _FOLD_HEAD, _LANDED_JS, _RELOAD_JS, _THEME_HEAD, _THEME_JS, _TOTOP_JS
-from stackshot.web.ui.render_chrome import (_FAB_PAIR, _PANEL_BODY, _abox, _decision_send_chip, _send_btn, _step_done_chip, _view,
+from stackshot.web.ui.render_chrome import (_FAB_PAIR, _frame_open, _abox, _decision_send_chip, _send_btn, _step_done_chip, _view,
     completed_head, decide_words, new_head, state_fold)
 from stackshot.anchors import anchor_scope as _ascope
 from stackshot.core import config as _cfg, members as _members, passmemo as _passmemo
@@ -691,11 +691,11 @@ class HomeMixin:
         k = proj_top(r) or proj_key(r)
         if not k: return ""
         return _passmemo.drawn(("render_home.project_line", self, k), lambda: _ui.project_line(_view("/" + (self.row_of(k) or k)), self.proj_label(k)))      # once per project of a draw, not once per row
-    def sent_notes_html(self):
+    def sent_notes_html(self, prefix: str | None = None):
         """The hidden element the home page's script (_HOME_JS) reads to show the notice of an answer sent from a row: the item page's own notices (one text per ?sent= code, the home wording where it has
-        one) and the prefix an issue-numbered id is written with. The home page and the project page carry it, both draw answer forms in their rows; the notice shows after #counts, else after this element."""
+        one) and the prefix an issue-numbered id is written with (`prefix` in its place: "" on a page for someone who is no member of this board, which names no board of its own). The home page and the project page carry it, both draw answer forms in their rows; the notice shows after #counts, else after this element."""
         table = self.sent_keys()
-        return (f'<div id="sent-notes" hidden data-hash="{esc(shown("g1")[:-1])}" data-notes="'
+        return (f'<div id="sent-notes" hidden data-hash="{esc(shown("g1")[:-1] if prefix is None else prefix)}" data-notes="'
                 + esc(json.dumps({k: [v[0], _t(v[-1])] for k, v in table.items()})) + '"></div>')
     def scope_groups(self, items, row=lambda x: x):
         """Items grouped by scope: [(scope, [item])]. The one grouping home's four lists and the Closed page's New and Last 14 days sections draw (ui/groups.py): an item's scope is the Closed page's (landed_scope: the scope of the project
@@ -855,6 +855,6 @@ class HomeMixin:
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
                 f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{_t("state.closed")} · {e(self.title)}</title>'
                 f'<link rel="icon" href="{icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{e(font_css)}">' if font_css else "")
-                + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}</style></head>{_PANEL_BODY}<div id="layout"><main id="top">{self.page_header()}'
+                + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}</style></head>{_frame_open()}{self.page_header()}'
                 f'<h1>{_t("state.closed")}</h1><section id="new" class="lnew">{newhead}{none}{btn}{secs}</section>{self.completed_html(page)}</main>'
                 + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _BFCACHE_JS + f'<script>{_LANDED_JS}</script></body></html>')

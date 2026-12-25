@@ -370,7 +370,7 @@ def part_brief():
         check("with no options stored its line keeps all it says", asked("a19") == "has relayword arrived? · Options: tailword or drop", asked("a19"))
         r3, d3 = brief("a3"); a3 = article(r3.text)
         check("an item on its agent has the Now box without the session that has it (a session is no one a member reads), not the state or the age the head says, and the comment box at the foot, outside it", '<div class="nbox"><b class="nl">Now</b>' in a3 and "<b>Mover</b>" not in a3 and 'class="tip ir-age"' in a3 and a3.find("</ol>") < a3.find("<form")
-              and set(d3.tips) == {"xp-brief-help-a3"} and 'class="iask"' not in a3, a3)
+              and set(d3.tips) == {"xp-brief-help-a3", "xp-answer-where-a3"} and 'class="iask"' not in a3, a3)
         r4, d4 = brief("a4"); a4 = article(r4.text)
         check("a closed item shows its goal and its result box, no other background and no answer box", 'class="nbox ok"' in a4 and not d4.forms and "zebraword" not in a4 and "pointone" not in a4 and set(d4.tips) == {"xp-brief-help-a4"}, a4)
         shown4 = d4.shown(); pg4 = Doc(get("/items/a4/brief", headers=NAV).text).shown()
@@ -630,11 +630,11 @@ def part_brief():
                     and len(popup) == 1 and popup[0].get("role") == "tooltip" and "hidden" in popup[0]
                     and doc.tips.get(tid, "").startswith(words) and words not in doc.shown() and not [a for _, a in doc.tags if words in (a.get("title") or "")])
         check("how to send a pick is behind a ? button, not inline", tooltip_ok(d, "xp-brief-pick-a1", "Pick an option or write a note", "Help: Picking an answer") and _CAT["home.pick_hint_name"] != _CAT["home.confirm"], (d.tips, d.shown()[-600:]))
-        check("the panel has its own ? and the pick's, and no ? for the item's matter", tooltip_ok(d, "xp-brief-help-a1", _CAT["brief.help"][:30], "Help: About this panel") and set(d.tips) == {"xp-brief-help-a1", "xp-brief-pick-a1"}, d.tips)
+        check("the panel has its own ? and the pick's, and no ? for the item's matter", tooltip_ok(d, "xp-brief-help-a1", _CAT["brief.help"][:30], "Help: About this panel") and set(d.tips) == {"xp-brief-help-a1", "xp-brief-pick-a1", "xp-answer-where-a1"}, d.tips)
         r9, d9 = brief("a9"); a9 = article(r9.text)
         check("what the Done chip does is behind its ? button, with no hover title left", tooltip_ok(d9, "xp-step-done-a9", "Finishes the step with nothing to say", "Help: Done") and "data-hint" not in a9 and "data-needs-text" in a9, (d9.tips, a9[-1500:]))
         check("a step is shown in its block, ahead of the box, with no ? of its own for the item's matter", re.search(r'<div class="iask istep"><div class="istepbody">.*?</div></div><form class="ianswer" data-step', a9, re.S)
-              and "nextword step" in d9.shown() and set(d9.tips) == {"xp-brief-help-a9", "xp-step-done-a9"}, a9)
+              and "nextword step" in d9.shown() and set(d9.tips) == {"xp-brief-help-a9", "xp-step-done-a9", "xp-answer-where-a9"}, a9)
         css = r.text.split("<style>", 1)[1].split("</style>", 1)[0]
         check("no inline hint is drawn in a brief: the pick's words are only in the click-open ?", ".ahint" not in css and "ahint" not in r.text and r.text.count("Pick an option or write a note") == len(re.findall(r'xp-pop"[^>]*hidden>Pick an option or write a note', r.text)) >= 1)
         check("the ? is the board's shared control: its style and its script are on the brief's page, once", css.count(_explain.CSS) == 1 and Doc(r.text).scripts.count(_explain.JS) == 1)

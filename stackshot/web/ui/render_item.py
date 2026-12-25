@@ -6,7 +6,7 @@ import re
 import subprocess
 from stackshot.web.ui.render_js import (_ABOX_JS, _ANSWER_JS, _APP_HEAD, _BFCACHE_JS, _CARDS_JS, _COPY_JS, _FOLD_HEAD, _LACT_JS, _RELOAD_JS, _SAID_JS, _SENDKEY_JS,
     _THEME_HEAD, _THEME_JS, _TOTOP_JS)
-from stackshot.web.ui.render_chrome import _FAB_PAIR, _PANEL_BODY, _STICK_JS, _abox, _back_to_panel, _send_btn, _step_done_chip, _top_fold, _view
+from stackshot.web.ui.render_chrome import _FAB_PAIR, _STICK_JS, _abox, _back_to_panel, _frame_open, _send_btn, _step_done_chip, _top_fold, _view
 from stackshot.anchors import anchor_scope as _ascope
 from stackshot.web.ui import attach as _attach, kit as _ui, canvas as _ui_canvas, explain as _xp, panel_timeline as _ptl, under
 from stackshot.core import config as _cfg, legacy_owner as _lo, members as _members
@@ -321,7 +321,14 @@ class ItemMixin:
         """The method it wraps, `_answer_html`, with the server's own wait questions drawn in the language the item's project is marked with (wait_words.in_language)."""
         with _ww.in_language(self.words_language(ref)):
             return self._answer_html(ref, *a, **k)
-    def _answer_html(self, r, answer, comment_only=False) -> str:
+    def where_tip(self, r, answer, brief: bool) -> str:
+        """The click-open "?" at a box's Send that says where what is sent goes (service/answer.py `_answer`: saved on the item, the agent on it told); `brief`: the panel, whose Answer section shows a reply too. '' on the
+        consent step's pick, which records a choice and goes to no agent."""
+        if _cstep.asks(r.get("metadata"), str(answer.get("member") or "")):
+            return ""
+        text = _t("answer.where") + (" " + _t("answer.where_reply") if brief else "")
+        return _xp.explain(f"answer-where-{_gh.href_id(r['gid'])}", text, _t("answer.where_name"), click_only=True)
+    def _answer_html(self, r, answer, comment_only=False, brief=False) -> str:
         """the answer box under the Ask of an open item, for a signed-in viewer (`answer` = {"action", "token"} from
         the server; None draws nothing). While it needs his decision: one card per stored option (_cards_html: the label and the whole text of the option, the recommended one marked by its badge;
         three or more options in the stored order, lettered A, B, C, two with the recommended one first), an optional note and one Send, which is the only way to send and which the page script (_CARDS_JS) greys until a card is
@@ -332,12 +339,13 @@ class ItemMixin:
         comment_only (an item he does not move, whose box takes the answer box's slot on the item model's page, and on a board of several members the box of a member the item does not ask): the same form with the comment button alone."""
         if not answer or r.get("status") == "completed": return ""
         e = esc
+        where = self.where_tip(r, answer, brief)
         if comment_only:
             return (f'<form class="ianswer" data-comment-only method="post" action="{e(answer["action"])}"><b>{_t("answer.add_comment")}</b>'
                     f'<input type="hidden" name="token" value="{e(answer["token"])}">'
                     f'<label class="avh" for="atext">{_t("answer.write_comment")}</label>'
                     + _abox('<textarea id="atext" name="text" rows="1" maxlength="4000"></textarea>',
-                            f'<div class="abtns">{_send_btn("comment")}</div>') +
+                            f'<div class="abtns">{where}{_send_btn("comment")}</div>') +
                     '<p class="isent warn aerr" role="alert" hidden></p></form>')
         cv = str(answer.get("member") or "")      # the signed-in viewer (the consent step's question is theirs alone: open_ask)
         call = "decision" in [x.lower() for x in needs_of(r)] or bool(_cstep.asks(r.get("metadata"), cv))          # the server takes a choice only then (`_answer` of service/answer.py), or on the consent step of a waiting item (model/consent_step.py)
@@ -348,13 +356,13 @@ class ItemMixin:
                     f'<input type="hidden" name="token" value="{e(answer["token"])}">{_ref_field(r)}{_cards_html(opts, _named_only(r))}'
                     f'<label class="anote avh" for="atext">{_t("home.note_optional")}</label>'
                     + _abox('<textarea id="atext" name="text" rows="1" maxlength="4000"></textarea>',
-                            f'<div class="abtns-send">{_send_btn("answer")}</div>') +
+                            f'<div class="abtns-send">{where}{_send_btn("answer")}</div>') +
                     '<p class="isent warn aerr" role="alert" hidden></p></form>')
         return (f'<form class="ianswer" method="post" action="{e(answer["action"])}"><b>{_t("answer.your_answer") if call else _t("answer.add_comment")}</b>'
                 f'<input type="hidden" name="token" value="{e(answer["token"])}">{_ref_field(r) if call else ""}'
                 f'<label class="avh" for="atext">{_t("answer.write_answer") if call else _t("answer.write_comment")}</label>'
                 + _abox('<textarea id="atext" name="text" rows="1" maxlength="4000"></textarea>',
-                        f'<div class="abtns">{_send_btn("answer" if call else "comment")}</div>') +
+                        f'<div class="abtns">{where}{_send_btn("answer" if call else "comment")}</div>') +
                 '<p class="isent warn aerr" role="alert" hidden></p></form>')
     def file_rows(self, r) -> list:
         """A row of the brief's timeline for each answer of the item that carries files (a comment with an image): the writer and his words, and the files under them (files_html). A decision's words are its own row's already."""
@@ -561,17 +569,17 @@ class ItemMixin:
                        f'<form class="ianswer" data-step method="post" action="{e(answer["action"])}"><input type="hidden" name="token" value="{e(answer["token"])}">'
                        f'<label class="avh" for="atext">{_t("home.step_note_aria")}</label>'
                        + _abox(f'<textarea id="atext" name="text" rows="1" maxlength="4000"></textarea>',
-                               f'<div class="abtns">{_send_btn("note", " data-needs-text")}</div>') +
+                               f'<div class="abtns">{self.where_tip(r, answer, parts is not None)}{_send_btn("note", " data-needs-text")}</div>') +
                        '<p class="isent warn aerr" role="alert" hidden></p>' + _step_done_chip(r["gid"]) + '</form>')
         elif step_here:                 # signed out (or no token): the step is still the page's
             sb_html = f'<div class="iask istep"><b>{_t("item.your_step")}</b><div class="istepbody">{self.your_step_html(r)}</div></div>'
         others_draft = bool(member and _ip.step_block(r)) and member != _steps.member_for(m.get("step"), m)      # the draft of a step asked of another member is theirs to post
         draft_html = "" if sb_html or others_draft else self.draft_alone_html(r)      # a draft on an item that is not in the Your step block (stored before the step, or a step that is not his) is still on the page, under the state line
         others = bool(member) and not _mgates.may_answer(m, member)      # the item asks another member: a note box, which answers nothing
-        form = sb_html or (self.answer_html(r, answer, comment_only=others) if his else "")
+        form = sb_html or (self.answer_html(r, answer, comment_only=others, brief=parts is not None) if his else "")
         if his and ol and "data-cards" not in form:   # no answer box with cards is drawn (signed out, or no token): the options are still the page's, as a list in the Ask block
             ask_html = (ask_html[:-len('</div>')] + f'<b class="osub">{_t("home.options")}</b>' + ol + '</div>') if ask_html else f'<div class="iask"><b>{_t("home.options")}</b>{ol}</div>'
-        cform = "" if his else self.answer_html(r, answer, comment_only=True)     # an item he does not move: the comment box takes the answer box's slot, open
+        cform = "" if his else self.answer_html(r, answer, comment_only=True, brief=parts is not None)     # an item he does not move: the comment box takes the answer box's slot, open
         # ---- the wait and its chases
         wait_html = self.wait_html(r, mod, wtext, ((wlab.capitalize(), self.wait_day(wend)) if wend else None if not (_ip.wait_shows_end(w_) or _model.server_end(m)) else (_t("wait.label.end"), _t("item.no_end_date"))), post, who_html) if waiting and w_ else ""
         # ---- the sidebar: mover, owner and creator first, then project, then, priority, wake, anchors, the GitHub issue
@@ -650,7 +658,7 @@ class ItemMixin:
             return ""
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">'
                 f'<title>{e(rid(r))} · {e(title_shown)}</title><link rel="icon" href="{icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{e(font_css)}">' if font_css else "")
-                + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}</style></head>{_PANEL_BODY}<div id="layout"><main class="itempage" id="top">' + self.page_header(chips=chips) +
+                + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}</style></head>' + _frame_open('class="itempage" id="top"') + self.page_header(chips=chips) +
                 _back_to_panel(_gh.href_id(r["gid"])) + f'<div class="ihead"><h1><span class="hid">{e(rid(r))}</span> {self.mentions(e(title_shown), r["gid"])}</h1>{_words.control(r)}</div>{goal_html}{self.sent_html(answer, who_text(mod.mover) if alive else "")}'
                 # the sidebar comes first in the source; from 768px wide the grid puts it in the right-hand column. On a phone
                 # (one column) the CSS orders it after the state line, the Ask and the answer box and before Next (the Ask first, not a screen below the fields as on GitHub's mobile page)

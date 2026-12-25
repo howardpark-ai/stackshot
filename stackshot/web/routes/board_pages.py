@@ -162,7 +162,7 @@ async def _details_page(request: Request, key: str):
         page = await _timing.in_thread(lambda: rmod.Board(str(_store.STORE)).routing_html(key, chips=chips))
     except KeyError:
         return PlainTextResponse("no such project", status_code=404)
-    if _my_boards.enabled() and _legacy.names_boards(request.url.query):      # in the shell (`/<page key>?board=<name>`): its items open in the shell too
+    if _my_boards.enabled() and (_legacy.names_boards(request.url.query) or request.query_params.get("at") == "board"):      # in the shell (`/<page key>?board=<name>`, or sent here from it: `elsewhere_view`): its items open in the shell too
         from stackshot.web import all_boards_view as _view, ui as _ui
         page = _view.item_links(page, _my_boards.resolve_board(request), _ui.PREFIX)
     return HTMLResponse(page, headers={"Cache-Control": "no-store"})

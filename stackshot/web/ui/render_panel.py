@@ -5,7 +5,7 @@ import html as H
 import re
 from stackshot.web.ui.render_js import (_ANSWER_JS, _APP_HEAD, _AUDIT_GROUPS, _BFCACHE_JS, _CARDS_JS, _COPY_JS, _FOLD_HEAD, _FOLD_JS, _HDR_JS, _HOME_JS, _LACT_JS,
     _PANEL_JS, _PORDER_JS, _RELOAD_JS, _SENDKEY_JS, _STAMP_JS, _THEME_HEAD, _THEME_JS, _TICK_JS, _TOTOP_JS)
-from stackshot.web.ui.render_chrome import (_AUDIT_MODES, _AUDIT_PACES, _FAB_PAIR, _PANEL_BODY, _account_title, _audit_js, _audit_word, _panel_btn,
+from stackshot.web.ui.render_chrome import (_AUDIT_MODES, _AUDIT_PACES, _FAB_PAIR, _account_title, _audit_js, _audit_word, _frame_open, _panel_btn,
     _panel_frame, _rendered_line, _site_title, _top_fold, _view, _viewer_is_admin, panel_label)
 from stackshot.web import all_boards_view as _abv, i18n as _i18n, plan_steps as _plan, runners as _runners
 from stackshot.web.ui import attach as _attach, groups as _grp, open_items as _open, search as _search, kit as _ui, explain as _xp, under
@@ -111,7 +111,7 @@ class PanelMixin:
         summary = " · ".join([_t("routing.in", n=c["in"])] + ([f"{c[r]} {r}" for r in _routing.RULINGS if c[r]] if pilot else [])) + (" · " + _t("routing.pending", n=c["pending"]) if c["pending"] else "")      # the ruling words are the router's own vocabulary
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">'
                 f'<title>{esc(name)}</title><link rel="icon" href="{icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{esc(font_css)}">' if font_css else "")
-                + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}</style><noscript><style>form.hanswer{{display:none}}</style></noscript></head>{_PANEL_BODY}<div id="layout"><main id="top">' + self.page_header(chips=chips) +
+                + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}</style><noscript><style>form.hanswer{{display:none}}</style></noscript></head>{_frame_open()}' + self.page_header(chips=chips) +
                 f'<p class="pjback"><a href="{_view("/projects")}">{_t("routing.back")}</a></p><h1>{esc(name)}</h1>' + (f'<p class="sub pjgroup">{esc(self.landed_scope(self.row_of(k) or k)[0])}</p>' if len(_prj.scopes()) > 1 and not self.label_scope(k) else "") + (f'<p class="sub"><a href="{esc(mirror)}" target="_blank" rel="noopener">{_t("routing.gbrain_page")}</a></p>' if mirror else "")
                 + f'<p class="sub">{_t("routing.sub", summary=esc(summary))}' + ("" if pilot else f' · {_t("routing.no_rulings")}')      # a page the router never rules says so; why is behind the "?"
                 + f' {_xp.explain("routing", _t("routing.help_pilot" if pilot else "routing.help_plain"), _t("routing.sec_notices"))}</p>'
@@ -130,7 +130,7 @@ class PanelMixin:
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
                 f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{_t("projects.title")} · {e(self.title)}</title>'
                 f'<link rel="icon" href="{icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{e(font_css)}">' if font_css else "")
-                + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}</style></head>{_PANEL_BODY}<div id="layout"><main id="top">{self.page_header(chips=chips)}'
+                + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}</style></head>{_frame_open()}{self.page_header(chips=chips)}'
                 f'{_xp.head("<h1>" + _t("projects.title") + "</h1>", _xp.explain("projects", _t("projects.note"), _t("projects.title")))}<section id="by-project">{self.projects_table()}</section></main>'
                 + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _BFCACHE_JS + '</body></html>')
 
@@ -164,7 +164,7 @@ class PanelMixin:
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
                 f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{_t("open.title")} · {e(self.title)}</title>'
                 f'<link rel="icon" href="{icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{e(font_css)}">' if font_css else "")
-                + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}{_open.CSS}</style><noscript><style>form.hanswer{{display:none}}</style></noscript></head>{_PANEL_BODY}<div id="layout"><main id="top">{self.page_header(chips=chips)}'
+                + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}{_open.CSS}</style><noscript><style>form.hanswer{{display:none}}</style></noscript></head>{_frame_open()}{self.page_header(chips=chips)}'
                 f'<h1>{_t("open.title")}</h1><nav class="otabs" id="open-tabs" aria-label="{e(_t("open.title"))}">{tabs}</nav><section id="open-list" data-state="{cur.key}">{body}</section>'
                 + f'<script>(function(){{{_TICK_JS}\n{_LACT_JS if "data-at=" in body else ""}}})();</script></main>' + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _COPY_JS + _CARDS_JS + _attach.bundle()
                 + f'<script>{_HOME_JS}</script>' + _ANSWER_JS + _SENDKEY_JS + _BFCACHE_JS + '</body></html>')
@@ -266,7 +266,8 @@ class PanelMixin:
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
                 f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{_t("audit.title")} · {self.account_site()}</title>'
                 f'<link rel="icon" href="{icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{e(font_css)}">' if font_css else "")
-                + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}</style></head>{_PANEL_BODY}<div id="layout"><main id="top" class="audits-page">{self.account_header()}'
+                + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}</style></head>'
+                + _frame_open('id="top" class="audits-page"') + f'{self.account_header()}'
                 f'<div class="atop"><h1>{_t("audit.title")}</h1>{btn}</div><p class="asub">{e(sub)}{off_tip}</p><div class="apaces">{paces_html}</div>'
                 f'{groups_head}<div class="agroups">{groups_html}</div>'
                 f'<h2>{_t("audit.findings")} <small>{e(fsub)}</small></h2>{feed}'
@@ -299,11 +300,12 @@ class PanelMixin:
         from stackshot.web.routes import my_boards as _mb
         return f"stackshot: {_mb.acct_slot()}" if _mb.enabled() else esc(self.title)
 
-    def panel_tail(self) -> str:
+    def panel_tail(self, blocks: dict | None = None) -> str:
         """What follows a page's </main> on every page but home: the summary panel as the home page has it (the same frame, the same
-        five blocks from panel_blocks), the end of <div id="layout"> (opened before the <main>, with <body class="panel-pin">: every page is drawn with the panel open, and apply_panel_open closes it for a person who has), the panel's scripts and the header's height script (_HDR_JS). The script of
-        the Audit card is the home page's; the card's refresh on the page's poll stays the home page's (these pages do not poll). GitHub calls: see panel_blocks (none of its own; at most one throttled background runners refresh per 120 s, shared by all pages)."""
-        return _panel_frame(self.panel_blocks()) + f'</div><script>{_PANEL_JS}</script><script>{_PORDER_JS}</script><script>{_audit_js()}</script><script>{_HDR_JS}</script><script>{_FOLD_JS}</script>' + _STAMP_JS
+        five blocks from panel_blocks), the end of the layout grid (opened before the <main> by _frame_open, with <body class="panel-pin">: every page is drawn with the panel open, and apply_panel_open closes it for a person who has), the panel's scripts and the header's height script (_HDR_JS). The script of
+        the Audit card is the home page's; the card's refresh on the page's poll stays the home page's (these pages do not poll). `blocks` draws the panel from blocks the caller gives, in place of this board's (a page for a
+        person who is no member of this board gives empty ones, so nothing of it is read). GitHub calls: see panel_blocks (none of its own; at most one throttled background runners refresh per 120 s, shared by all pages)."""
+        return _panel_frame(self.panel_blocks() if blocks is None else blocks) + f'</div><script>{_PANEL_JS}</script><script>{_PORDER_JS}</script><script>{_audit_js()}</script><script>{_HDR_JS}</script><script>{_FOLD_JS}</script>' + _STAMP_JS
 
     def panel_blocks(self) -> dict:
         """The side panel's five blocks (Machines, Runners, Anchor hub, Audit, Projects) as HTML, keyed as the home page swaps them: the one builder the home page and every other page

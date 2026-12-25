@@ -215,9 +215,11 @@ if ROLE == "first":
                 check(f"the shared board's member sees nothing of the first board at {path}", not any(w in r.text for w in FIRST_WORDS) or (path.startswith("/search") and r.text.count("FIRSTWORD") <= 1), (r.status_code, r.text[:300]))
                 check(f"...and is never sent back to the sign-in from {path}", "/ui/login" not in r.headers.get("location", ""), (r.status_code, r.headers.get("location")))
                 check(f"...and no markup of the member's name is on {path}", MARK not in r.text, r.text[max(r.text.find(MARK) - 200, 0):][:400])
-            for path in ("/items/a1", "/main/", "/main/items/a1", "/projects"):
+            for path in ("/items/a1", "/main/", "/main/items/a1"):
                 r = as_bea(path)
                 check(f"the shared board's member is refused at {path}", r.status_code == 404, (r.status_code, r.headers.get("location")))
+            r = as_bea("/projects")
+            check("a bare /projects names no board and goes to `/`", r.status_code == 302 and r.headers.get("location") == "/", (r.status_code, r.headers.get("location")))
             r = as_bea("/")
             check("their list of boards opens", r.status_code == 200, (r.status_code, r.headers.get("location")))
         c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, ada or "")

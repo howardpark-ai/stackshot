@@ -3,7 +3,6 @@
 server.py calls `build` once, at import, and keeps the result as `mcp`. What the tools and the routes need from the rest of the server (the passes, the stores, the helpers of the service areas) arrives as keyword arguments from web/wiring.py, late-bound: a callable looked up when it is called, so a suite that replaces the server's own still reaches it. This module imports nothing of server.py (web/ is one layer; CONTRIBUTING.md, Layout)."""
 from __future__ import annotations
 
-import html
 import sys
 from pathlib import Path
 
@@ -84,7 +83,7 @@ def _request_lang(request) -> str:
         got = getattr(request.state, "ui_lang", None)
         if got is not None:
             return got
-        email = _signin._ui_email(request) if request.method in ("GET", "HEAD") else ""
+        email = _signin._ui_person(request) if request.method in ("GET", "HEAD") else ""
         lang = _uiprefs.lang_of(email) if email else _i18n.DEFAULT
         lang = _i18n.norm(lang) if lang != _i18n.DEFAULT else lang
         request.state.ui_lang = lang
@@ -107,6 +106,15 @@ def _request_viewer(request) -> str:
         return ""
 
 
+def _refused_page(request, missing: bool = False):
+    """`my_boards.refused` in the request's own language."""
+    tok = _i18n.set_current(_request_lang(request))
+    try:
+        return _routes_my_boards.refused(request, missing=missing)
+    finally:
+        _i18n.reset_current(tok)
+
+
 def _fragment(request, resp):
     """A page's HTML answer marked `Vary: X-Sala-Shell` (every page answer, so no cache mixes the two forms), and, for a request with the header `X-Sala-Shell: 1`, the page's content-only fragment in place of the
     full page (ui/fragment.py, docs/board-ui.md): its validators go, the body is the fragment and `_panel_ordered` leaves it alone (no panel to order, no document to set the language on). Any other answer
@@ -127,7 +135,7 @@ def _fragment(request, resp):
         if resp.status_code != 200 or not _fragment_mod.wanted(request.headers):
             return resp
         from stackshot.web.ui import render as r2
-        page = r2.apply_panel_order(bytes(resp.body).decode("utf-8"), _uiprefs.panel_order(_signin._ui_email(request)))      # the cards a fragment keeps (/audits) come in the person's order
+        page = r2.apply_panel_order(bytes(resp.body).decode("utf-8"), _uiprefs.panel_order(_signin._ui_person(request)))      # the cards a fragment keeps (/audits) come in the person's order
         out = _fragment_mod.to_fragment(page, _request_lang(request), request.url.path + ("?" + request.url.query if request.url.query else ""))
         if out is None:
             return resp
@@ -169,7 +177,7 @@ def _panel_ordered(request, resp):
         if (request.method != "GET" or not isinstance(resp, HTMLResponse) or getattr(resp, "_ss_fragment", False)
                 or resp.status_code != 200 or not str(resp.media_type or "").startswith("text/html")):
             return resp
-        email = _signin._ui_email(request)
+        email = _signin._ui_person(request)
         from stackshot.web.ui import render as r2
         if not email:       # not signed in: nothing of a person's to put in
             return resp
@@ -193,7 +201,7 @@ def _board_menu(request, resp):
                 or not str(resp.media_type or "").startswith("text/html")):
             return resp
         page = bytes(resp.body).decode("utf-8")
-        who = _signin._ui_email(request)
+        who = _signin._ui_person(request)
         out = _routes_my_boards.with_account(page, who)
         if out != page:
             resp.body = out.encode("utf-8")
@@ -297,7 +305,7 @@ class BoardAddress:
     The own prefix ("/<name>"): a signed-in member of this board gets the page, the prefix taken off the path the routes see (so every route, guard and test is the one that serves the root address).
     Anyone else, a path with a trick in it ("//", ".", "..", an encoded slash or backslash, other case) and every other first segment is one case: "no such board". Not signed in at all, a browser
     is sent to the sign-in with the address it asked for, a script gets the 401 the sign-in guard gives it; signed in, a person who is no member of this board, a board this server does not have and a
-    path the board lacks all get the one 404 (the same status, headers and body, made by `_not_found`). Root routes (the first segment is a route of the server, a page directory or a file name), the
+    path the board lacks all get the one 404 (the same status, headers and body: `my_boards.refused`, a page for a browser opening one, the plain `_not_found` for anything else). Root routes (the first segment is a route of the server, a page directory or a file name), the
     machines' routes and the sign-in are served as before, at the root address only."""
 
     def __init__(self, app: Any, prefix: str, aliases: tuple[str, ...] = ()):
@@ -353,23 +361,13 @@ class BoardAddress:
         await PlainTextResponse("not found", status_code=404)(scope, receive, send)
 
     async def _unknown_board(self, scope: dict[str, Any], receive: Any, send: Any, request: Any) -> None:
-        """The 404 for a signed-in person at a path that names no board of theirs. A browser opening a page (GET or HEAD, asking for HTML, a plain `/name/...` path with no trick in it) gets a small page that says the board
-        was not found and links the list of boards at `/`; the page holds nothing of the path, so a board that exists and an invented name get the same bytes. Anything else (a script, a write, a trick) gets the plain 404."""
+        """The 404 for a signed-in person at a path that names no board of theirs: `my_boards.refused`, in their language, the page every page refused on purpose shows. It holds nothing of the path, so a board
+        that exists and an invented name get the same bytes. A path with a trick in it gets the plain 404."""
         path, raw = str(scope.get("path") or "/"), bytes(scope.get("raw_path") or b"").split(b"?", 1)[0].decode("latin-1")
-        if (scope.get("method") not in ("GET", "HEAD") or "text/html" not in request.headers.get("accept", "") or not _signin._ui_is_navigation(request)
-                or path.startswith("//") or self._tricked(path, raw)):
+        if path.startswith("//") or self._tricked(path, raw):
             await self._not_found(scope, receive, send)
             return
-        from stackshot.web.routes import join as _join
-        tok = _i18n.set_current(_request_lang(request))
-        try:
-            title, say, link = (html.escape(_i18n.t(k)) for k in ("boards.unknown.title", "boards.unknown", "boards.unknown.link"))
-            lang = html.escape(_i18n.current())
-        finally:
-            _i18n.reset_current(tok)
-        page = (f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">'
-                f'<meta name="robots" content="noindex,nofollow"><title>{title}</title><style>{_join._STYLE}</style></head><body><h1>{title}</h1><p>{say}</p><p><a href="/">{link}</a></p></body></html>')
-        await HTMLResponse(page, status_code=404, headers=_join._HEADERS)(scope, receive, send)
+        await _refused_page(request)(scope, receive, send)
 
     async def _legacy(self, scope: dict[str, Any], receive: Any, send: Any) -> bool:
         """The old root address of a board page (web/legacy_redirect.py): True when this answered it. A member of the board (or anyone, where the edge decides who comes in) gets a 302 to the same address under
@@ -412,7 +410,7 @@ class BoardAddress:
         if path in _lr.ACCOUNT_VIEWS or not _lr.shell_page(path, bytes(scope.get("query_string") or b"").decode("latin-1")):      # the account's views belong to no one board: /closed asks the person's boards itself (my_boards.closed_review), /audits and /runners the admin guard
             return False
         request = Request(scope)
-        if _signin._ui_open() or _signin._auth_mode() == "off" or not _signin._ui_signed_in(request) or _signin._ui_email(request):
+        if _signin._ui_open() or _signin._auth_mode() == "off" or not _signin._ui_signed_in(request) or _signin._ui_person(request):
             return False
         await self._unknown_board(scope, receive, send, request)
         return True
@@ -480,18 +478,19 @@ class BoardAddress:
             return
         inner = {**scope, "path": rest, "raw_path": rest.encode("utf-8"), "board_own_address": True, "board_prefix": self.prefix}      # the mark that tells `/<name>/` (this board's home) from the root `/` (the list of web/routes/my_boards.py)
         swapped = False
+        canon: list[Any] = []
 
         async def answer(message: dict[str, Any]) -> None:
-            """A text answer of 404 from a route says what is missing ("no such item", "no such file", "not found"): here it is the one 404, so a member cannot tell which kind of path the board lacks either."""
+            """A text answer of 404 from a route says what is missing ("no such item", "no such file", "not found"): here it is the one 404 (`my_boards.refused`), so a member cannot tell which kind of path the board lacks either."""
             nonlocal swapped
             if message.get("type") == "http.response.start" and message.get("status") == 404 and any(
                     k.lower() == b"content-type" and v.lower().startswith(b"text/plain") for k, v in message.get("headers") or ()):
                 swapped = True
-                canon = PlainTextResponse("not found", status_code=404)
-                await send({"type": "http.response.start", "status": 404, "headers": canon.raw_headers})
+                canon.append(_refused_page(Request(inner), missing=True))
+                await send({"type": "http.response.start", "status": 404, "headers": canon[0].raw_headers})
             elif swapped and message.get("type") == "http.response.body":
                 if not message.get("more_body"):
-                    await send({"type": "http.response.body", "body": b"not found"})
+                    await send({"type": "http.response.body", "body": canon[0].body})
             else:
                 await send(message)
 

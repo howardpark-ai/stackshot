@@ -66,15 +66,19 @@ def build() -> None:
         _add("script", "window.SSI=" + json.dumps(_i18n.js_table(lang)).replace("</", "<\\/") + ";")
     sheet = _render.Board._css(None)
     _add("style", sheet)
+    from stackshot.web.routes.my_boards_links import rootward      # at the call: the route modules read the pages
+    for tag, text in list(_names):      # the root's form of each block, which a page for someone who is no member of this board carries (my_boards_links.rootward)
+        if (plain := rootward(text)) != text:
+            _add(tag, plain)
     _sheets[:] = sorted({sheet, *(text for tag, text in _names if tag == "style")}, key=len, reverse=True)
 
 
 def may_read(request: Request) -> bool:
     """Whether this request's own cookie opens the files: a person of this board, or one listed on any board (the `/` shell is drawn for them too)."""
-    if _signin._ui_guard(request) is None:
+    who = _signin._ui_signed_address(request)      # asked first: the guard logs a refusal for a person of another board, and a page's own file is none
+    if who and _door_members.listed(who):
         return True
-    who = _signin._ui_signed_address(request)
-    return bool(who) and bool(_door_members.listed(who))
+    return _signin._ui_guard(request) is None
 
 
 def externalize(request: Request, resp):

@@ -103,3 +103,4 @@ NOTE_TO_TIP = ("(function(){function move(){var p=document.querySelector('#ct-po
                "f.appendChild(window.stackshotExplain('colors',p.textContent,window.SST('js.colors.help')));p.remove();return true}"
                "if(window.stackshotExplain&&!move()){new MutationObserver(function(m,o){if(move())o.disconnect()}).observe(document.body,{childList:true})}})();")
 BODY = "<script>ColorTool.init(window.stackshotColors);" + NOTE_TO_TIP + "</script>"                                    # appended to render._FAB_PAIR: at the end of every page's body
+NO_SAVED = "<script>window.stackshotColors.api='';</script>"      # ahead of BODY on a page for someone who is no member of this server's board: the saved list is that board's, so the tool asks for none
