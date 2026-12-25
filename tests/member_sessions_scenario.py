@@ -726,15 +726,15 @@ try:
     before = stored()
     status, out = code("sambox", "item-sync", sender="sam-laptop", **{**SCRIPTS["item-sync"], "marker": "fixture:m-then", "then": NOTES})
     check("member's machine: a script's item names no session outside the board", status >= 400 and stored() == before and "only this board's own sessions" in json.dumps(out), (status, out))
-    status, out = code("sambox", "repoint", **{"from": BUILDER, "to": NOTES, "apply": True})
+    status, out = code("sambox", "repoint", **{"from": "sam-laptop", "to": NOTES, "apply": True})
     check("member's machine: open items go to no session outside the board", status == 403, (status, out))
     item(1, mover=BUILDER)
 finally:
     _scope.own_names = every_name
 status, out = code("plainbox", "repoint", **{"from": BUILDER, "to": NOTES})
 check("a token with no member repoints as before", status == 200, (status, out))
-status, out = code("sambox", "repoint", **{"from": BUILDER, "to": NOTES})
-check("member's machine: open items still go between the board's own", status == 200, (status, out))
+status, out = code("sambox", "repoint", **{"from": "sam-laptop", "to": NOTES})
+check("member's machine: its own session's open items still go to one of the board's", status == 200, (status, out))
 
 mandate = {"project": "projects/alpha", "name": NOTES, "mandate": "keeps the fixture notes tidy", "sender": OWN["home-sparrow-main"]}
 status, out = code("sambox2", "project-agent-mandate", **mandate)
@@ -1192,6 +1192,86 @@ status, out = code("sambox", "terminal-prompt", action="open", session="sam-lapt
 check("member's machine: it changes the question of its own prompt", status == 200 and out.get("repeat") is True and "go on now?" in json.dumps(open_rows("terminal_prompt", "sam-laptop")), (status, out))
 status, out = code("plainbox", "terminal-prompt", action="clear", session="sam-laptop", sender="nightly-script")
 check("a token with no member closes a member's machine's prompt, as before", status == 200 and len(out.get("cleared") or []) == 1, (status, out))
+
+# ---------------------------------------------------------------- what a write acts on is the member's machine's own
+from stackshot.service import released_live as _rlive
+
+
+def meta(i):
+    return json.loads((T / f"store/a/{i}.json").read_text())["metadata"]
+
+
+def whole():
+    return {f.name: f.read_text() for f in (T / "store/a").glob("*.json")}
+
+
+def status_of(i):
+    return json.loads((T / f"store/a/{i}.json").read_text())["status"]
+
+
+MINE_STEP = "sam-laptop: do the thing"
+item(1201, mover=BUILDER)
+item(1202, mover="sam-laptop", next=MINE_STEP)
+before = whole()
+for apply in (True, False):
+    status, out = code("sambox", "repoint", **{"from": BUILDER, "to": NOTES, "apply": apply})
+    check(f"member's machine: no repoint from a session that is not its own (apply={apply})", status == 403 and whole() == before, (status, out))
+status, out = code("sambox", "repoint", **{"from": "sam-laptop", "to": NOTES, "apply": True})
+check("member's machine: repoints its own session", status == 200 and meta(1202).get("mover") != "sam-laptop", (status, out, meta(1202)))
+status, out = code("plainbox", "repoint", **{"from": BUILDER, "to": NOTES, "apply": True})
+check("a token with no member repoints any session, as before", status == 200 and meta(1201).get("mover") != BUILDER, (status, out, meta(1201)))
+
+PR = "https://github.com/example-org/example-repo/pull/41"
+item(1203, mover=BUILDER)
+item(1204, mover="sam-laptop", next=MINE_STEP)
+item(1205, mover="sam-laptop", next=MINE_STEP)
+item(1206, mover=BUILDER)
+(T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": PR, "items": ["a1205", "a1206"], "added": 1, "by": "t"}]}))
+status, out = code("sambox", "recycle-due", item="a1203")
+check("member's machine: no recycle is marked for another session's item", status == 400 and not meta(1203).get("recycle"), (status, out))
+status, out = code("sambox", "recycle-due", pr=PR)
+check("member's machine: a pull request that reaches another session's item marks none", status == 400 and not meta(1205).get("recycle") and not meta(1206).get("recycle"), (status, out))
+status, out = code("sambox", "recycle-due", item="a1204")
+check("member's machine: marks a recycle for its own session's item", status == 200 and meta(1204).get("recycle"), (status, out))
+status, out = code("plainbox", "recycle-due", pr=PR)
+check("a token with no member marks any session's item, as before", status == 200 and meta(1205).get("recycle") and meta(1206).get("recycle"), (status, out))
+
+# a real merge in a checkout of its own, recorded as last-good
+genv = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+def git(*a):
+    return _orig_run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *a], cwd=T / "released", env=genv, capture_output=True, text=True, check=True).stdout.strip()
+
+
+(T / "released").mkdir()
+git("init", "-q", "-b", "main"); git("commit", "-q", "--allow-empty", "-m", "base")
+git("checkout", "-qb", "topic"); git("commit", "-q", "--allow-empty", "-m", "change")
+git("checkout", "-q", "main"); git("merge", "-q", "--no-ff", "-m", "Merge pull request #41 from example-org/topic", "topic")
+MERGE = git("rev-parse", "HEAD")
+(T / "state/releases").mkdir(parents=True, exist_ok=True)
+(T / "state/releases/last-good").write_text(MERGE + "\n")
+_relsvc._OWN_REPO[:], _rlive.HERE = ["example-org/example-repo"], T / "released"
+item(1207, mover=BUILDER, next=f"{BUILDER}: release PR #41")
+(T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": PR, "items": ["a1207"], "added": 1, "by": "t"}]}))
+before = whole()
+for verb, body in (("released", {"pr": PR, "sha": MERGE}), ("released", {"pr": PR, "sha": MERGE, "checked": MERGE}), ("sweep-released", {})):
+    status, out = code("sambox", verb, **body)
+    check(f"member's machine: {verb} {sorted(body)} is refused", status == 403 and whole() == before, (status, out))
+status, out = code("plainbox", "released", pr=PR, sha=MERGE)
+check("a token with no member settles a release, as before", status == 200 and status_of(1207) == "completed", (status, out))
+
+_cfg.CFG.setdefault("audit", {})["orphan_handover"] = "apply"
+for i in range(1300, 1400):      # a few orphans among many whole items: a board where most read as orphaned is left alone
+    item(i, mover=BUILDER)
+item(1208, mover=uid(1208))      # its mover is a session that is gone
+before = whole()
+status, out = code("sambox", "orphan-handover", apply=True)
+check("member's machine: an orphan hand-over is not applied", status == 403 and whole() == before, (status, out))
+status, out = code("sambox", "orphan-handover")
+check("member's machine: the dry run answers as before", status == 200 and not out.get("applied") and whole() == before, (status, out))
+status, out = code("plainbox", "orphan-handover", apply=True)
+check("a token with no member applies the hand-over, as before", status == 200 and out.get("applied") and meta(1208).get("mover") != uid(1208), (status, out))
 
 # ---------------------------------------------------------------- an agent's name stays with the member it belongs to
 from stackshot.projects import project_verbs as _verbs

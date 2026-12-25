@@ -38,6 +38,7 @@ from stackshot.service import client_reads as _client_reads
 from stackshot.service import event_waits as _evwaits
 from stackshot.service import fleet_events as _fleetev
 from stackshot.service import item_read as _item_read
+from stackshot.service import member_scope as _scope
 from stackshot.service import released as _relsvc
 from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
@@ -278,6 +279,9 @@ def _recycle_due(machine: str, item: str = "", pr: str = "") -> dict[str, Any]:
         gids = [_norm_id(item)]
         if _svcstore._load(gids[0]).get("status") != "open":
             raise ToolError(f"Refused: {gids[0]} is completed; a recycle waits on an open item. If no open item covers the change, {_when_idle()}")
+    who = _scope.CALLER.get()
+    if _scope.restricted(who) and not all(_scope.may_prompt(who, _telling.holder(_svcstore._load(g))) for g in gids):
+        raise ToolError("Refused: a recycle is marked only on items a session of your own holds")
     done = []
     with _RECYCLE_DUE_LOCK:
         for g in gids:
