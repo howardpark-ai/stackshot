@@ -563,6 +563,51 @@ def other_board_of(name: str, skip_stores: tuple[Path, ...] = ()) -> tuple[str, 
     return None
 
 
+def unread_others(now: float | None = None) -> list[tuple[str, str]]:
+    """[(what, why)] of each file of another board that is there and cannot be read: a board's folder or config, the home instance's, a project record, a `roles-own.json`. The
+    readers above pass over such a file, which a caller that hands out a name may not. A missing file is none, and so is the `roles-own.json` a retired board left (over
+    ROLES_MAX_AGE). Raises OSError when the boards folder cannot be listed."""
+    out: list[tuple[str, str]] = []
+    folder = boards_dir()
+    try:
+        folders = sorted(folder.iterdir())
+    except FileNotFoundError:
+        folders = []
+    for d in folders:
+        try:
+            os.stat(d / "stackshot.toml")
+        except (FileNotFoundError, NotADirectoryError):
+            pass
+        except OSError as e:
+            out.append((d.name, str(e)[:160]))
+    boards, skipped = listing()
+    out += skipped
+    try:
+        if isinstance(_cfg.read(folder.parent / "stackshot.toml").get("frontdoor"), dict):
+            _read(folder.parent)
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError) as e:
+        out.append((MAIN, str(e)[:160]))
+    if home := home_beside():
+        agent_boards([home], out)
+    other_records_by_board(out)
+    now = time.time() if now is None else now
+    extra = main_state_board()
+    for b in [x for x in boards if not x.main] + ([extra] if extra else []):
+        if b.state is None:
+            continue
+        f = b.state / ROLES_FILE
+        try:
+            if now - f.stat().st_mtime <= ROLES_MAX_AGE and not isinstance(json.loads(f.read_text(encoding="utf-8"))["sessions"], dict):
+                raise TypeError("sessions is not an object")
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            out.append((b.name, f"{ROLES_FILE}: {e!r}"[:160]))
+    return out
+
+
 def main_name() -> str:
     """The name this process's board goes by: its own `[behind_frontdoor] board_name` when that is set and is not `main`, else the address of the id `main`. "" when it has neither: the first board's id `main` is no name an agent's name starts with.
     The own name comes first because the boards of one host can share one members file, in which `main` is the first board's address."""

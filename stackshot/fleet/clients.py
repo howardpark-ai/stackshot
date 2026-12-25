@@ -457,6 +457,17 @@ def _follow_renames(renamed: list[tuple[str, str]]) -> None:
                 log.warning("rename %s → %s: not followed (%s: %s)", old, new, type(e).__name__, e)
 
 
+def _vouch(s: dict[str, Any], machine: str, rec: dict[str, Any]) -> None:
+    """`by`: who last sent the record `s`'s name in a member's report: the token `machine`, the member it named then (`reporter`, set by member_scope.as_reported) and the name
+    (member_scope.reports_alone; the machine letter would not do, it is handed on when a box is revoked). A report that does not carry the name on record stamps nothing: it keeps
+    its own sender's stamp and drops anyone else's."""
+    who, name = {"token": machine, "member": str(rec.get("reporter") or "")}, str(rec.get("name") or "").strip()
+    if who["member"] and name and name == s.get("name"):
+        s["by"] = {**who, "name": name}
+    elif (by := s.get("by")) and {k: by[k] for k in who} != who:
+        del s["by"]
+
+
 def register(machine: str, rec: dict[str, Any], now: float | None = None) -> dict[str, Any]:
     """One session says it exists (its hook). → its record; raises ValueError for a record with no transcript uuid."""
     now = time.time() if now is None else now
@@ -466,7 +477,7 @@ def register(machine: str, rec: dict[str, Any], now: float | None = None) -> dic
         s = _upsert(st, m["letter"], rec, "hook", now, renamed)
         if s is None:
             raise ValueError("uuid = the session's transcript id (a UUID), and not one that is live on another machine")
-        s["by"] = machine      # the token that reported it: a letter is handed on when a box is revoked (member_scope.reports_alone)
+        _vouch(s, machine, rec)
         m["seen"] = _iso(now)
         _write(STATE, st); _materialize(st, now)
         out = dict(s)
@@ -482,6 +493,8 @@ def seen(machine: str, uuid: str, now: float | None = None) -> bool:
         if not s:
             return False
         s["seen"] = _iso(now); s.pop("gone", None); _machine(st, machine)["seen"] = _iso(now)
+        if (by := s.get("by")) and by["token"] != machine:      # another box touched the record without sending its name (_vouch)
+            del s["by"]
         _write(STATE, st)
         return True
 
@@ -509,7 +522,7 @@ def checkin(machine: str, sessions: list[dict[str, Any]], facts: dict[str, Any] 
         for rec in sessions or []:
             s = _upsert(st, m["letter"], rec, "puller", now, renamed)
             if s is not None:
-                s["by"] = machine
+                _vouch(s, machine, rec)
                 keep.add(str(rec.get("uuid") or rec.get("sessionId")).lower())
         keep = {u for u in keep if (st["sessions"].get(u) or {}).get("machine") == m["letter"]}
         if not partial:

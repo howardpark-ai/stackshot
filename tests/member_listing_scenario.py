@@ -1,11 +1,12 @@
 """Scenario: a member lists their own session as an agent after it has registered (service/member_scope.py `reports_alone`, service/projects.py `post project-agent`).
 
 A session that registers or polls before it is listed is in the heartbeat and on no roster yet. Its name is listed when the machines of the listing member alone report it
-and nothing else holds it: no registry row, no other board, no open item. Every other name stays refused. The fleet view is the one the server writes from the reports itself
+and nothing else holds it: no registry row, no other board, no open item. A report counts for the member its token named then, and for the name it carried. A file that cannot be read
+refuses. Every other name stays refused. The fleet view is the one the server writes from the reports itself
 (no STACKSHOT_FLEET_DIR), so a report is seen here as in service.
 
     tests/run-suite member_listing        -> exit 0 / 1"""
-import asyncio, json, logging, os, pathlib, re, sys
+import asyncio, contextlib, json, logging, os, pathlib, re, sys
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _stored_roles
 
@@ -57,6 +58,7 @@ p.cmd_registry(quiet=True)
 from stackshot.fleet import sessions_registry as sr
 sr.TTL = 0
 from stackshot.core import boards as _boards
+from stackshot.fleet import client as _client_tool
 from stackshot.fleet import clients as _clients
 from stackshot.core import roster as _rosters
 from stackshot.projects import roster_read as _roster_read
@@ -100,7 +102,10 @@ def made(name):
 
 
 def listing(project, name):
-    return write("sambox", "project-agent", project=project, name=name, role="main", front=True, mandate="talks to Sam", sender=SAM)
+    try:
+        return write("sambox", "project-agent", project=project, name=name, role="main", front=True, mandate="talks to Sam", sender=SAM)
+    except Exception as e:      # noqa: BLE001 - a crash is a failed check, not the end of the scenario
+        return 500, {"error": repr(e)}
 
 
 def agent_row(name):
@@ -199,6 +204,102 @@ _clients.STATE.write_text(json.dumps(st))
 refused("a record that names no reporting machine", RUFF, "home-ruff-main")
 says("sambox", 31, "home-ruff-main")
 listed("the same session once its machine reports it again", RUFF, "home-ruff-main")
+
+# ---------------------------------------------------------------- a report vouches for a name only when it carries it
+SMEE = made("home-smee")
+says("sambox", 32, "home-smee-main")
+says("sambox", 32, "")
+listed("a later report of the same machine with no name takes nothing away", SMEE, "home-smee-main")
+
+
+def letter(machine):
+    return (_clients.load()["machines"].get(machine) or {}).get("letter")
+
+
+for n, bird, how in ((41, "crake", "registers"), (42, "snipe", "polls")):
+    old, new, name = f"oldbox-{bird}", f"newbox-{bird}", f"home-{bird}-main"
+    project = made(f"home-{bird}")
+    _client_tool.mint(old, "Pat Example")
+    says(old, n, name)
+    was = letter(old)
+    check(f"{old} is revoked", _client_tool.revoke(old))
+    _client_tool.mint(new, SAM)
+    says(new, n + 30, f"home-{bird}-own")      # a session of its own gives the box its machine letter
+    if how == "registers":
+        says(new, n, "")
+    else:
+        check(f"{new} polls", polled(new, [{"uuid": uid(n)}]) == 200)
+    check(f"{new} has the letter {old} had, and the old name stands", was and letter(new) == was and _clients.load()["sessions"][uid(n)].get("name") == name, (was, letter(new)))
+    refused(f"another's session a new member machine {how} with no name", project, name)
+
+SHAG = made("home-shag")
+says("sambox", 43, "home-shag-main")
+check("another machine says it saw the session", write("patbox", "seen", uuid=uid(43))[1].get("ok") is True)
+refused("a session another machine has touched without its name since", SHAG, "home-shag-main")
+
+# ---------------------------------------------------------------- a token minted again under the same name for another member
+_client_tool.mint("sparebox", SAM)
+says("sparebox", 44, "home-kite-main")
+_client_tool.mint("sparebox", "Kim Example")
+status, out = write("sparebox", "project", name="home-kite", scope="work", sender="Kim Example")
+check("the other member makes a project", status == 200, (status, out))
+KITE = (out.get("project") or {}).get("id", "")
+
+
+def kim_is_refused(label):
+    status, out = write("sparebox", "project-agent", project=KITE, name="home-kite-main", role="main", front=True, mandate="talks to Kim", sender="Kim Example")
+    check(f"{label}: not listed", status == 409 and "is a session that is not this board's" in str(out.get("error")) and agent_row("home-kite-main") is None, (status, out))
+
+
+kim_is_refused("a session the token reported while it was another member's")
+says("sparebox", 44, "")
+kim_is_refused("... and after the token reports it with no name")
+
+# ---------------------------------------------------------------- what cannot be read answers no
+@contextlib.contextmanager
+def broken(path, text="{"):
+    """`path` holds `text`, which does not parse; afterwards it is as it was."""
+    was = path.read_text(encoding="utf-8") if path.exists() else None
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    try:
+        yield
+    finally:
+        path.unlink() if was is None else path.write_text(was, encoding="utf-8")
+
+
+
+
+def refused_while(n, bird, label, breaking):
+    """The member's session is refused while `breaking` holds a file unreadable, and listed once it reads again."""
+    project, name = made(f"home-{bird}"), f"home-{bird}-main"
+    says("sambox", n, name)
+    with breaking:
+        refused(label, project, name)
+    listed(f"... and listed once that reads ({bird})", project, name)
+
+
+@contextlib.contextmanager
+def unlistable(folder):
+    """`folder`, made for this, cannot be listed."""
+    folder.mkdir()
+    folder.chmod(0)
+    try:
+        yield
+    finally:
+        folder.chmod(0o700)
+        folder.rmdir()
+
+
+for n, bird, label, path, text in ((51, "tystie", "an item file that does not parse", T / "store/a/3.json", "{"),
+                                   (52, "shank", "an item file that is no object", T / "store/a/3.json", "[]"),
+                                   (53, "ouzel", "another board's record that does not parse", other / "store" / _boards.RECORD_FILE, "{"),
+                                   (54, "plover", "another board's roles file that does not parse", other / "state" / _boards.ROLES_FILE, "{"),
+                                   (55, "wader", "another board's config that does not parse", _boards.boards_dir() / "torn" / "stackshot.toml", "["),
+                                   (56, "eider", "the home instance's config that does not parse", _boards.boards_dir().parent / "stackshot.toml", "[")):
+    refused_while(n, bird, label, broken(path, text))
+if os.geteuid():      # the superuser reads any folder
+    refused_while(57, "egret", "a folder of item files that cannot be listed", unlistable(T / "store/b"))
 
 print(f"member_listing: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

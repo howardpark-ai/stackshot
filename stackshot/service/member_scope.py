@@ -17,12 +17,14 @@ from __future__ import annotations
 
 import contextvars
 import json
+import os
 import sys
 from typing import Any, Callable
 
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
+from stackshot.core import store as _store
 from stackshot.core.store import _item_files
 from stackshot.fleet import caller_keys as _keys
 from stackshot.fleet import clients as _clients
@@ -210,14 +212,21 @@ def _records_of(low: set[str], entries: dict[str, Any]) -> list[dict[str, Any]]:
     return [a for agents in maps for n, a in agents.items() if n.casefold() in low]
 
 
-def held_names() -> tuple[frozenset[str], frozenset[str]]:
+def held_names(strict: bool = False) -> tuple[frozenset[str], frozenset[str]]:
     """The sessions the open items hold: each item's mover and `then`, its `needs`, `observers` and `tell_him`, its contact and the head of each `next` line -> (the writings, case
-    folded; the ids the registry gives them). One read of every item file, so a caller that asks about many names reads it once (`may_report`'s `held`)."""
+    folded; the ids the registry gives them). One read of every item file, so a caller that asks about many names reads it once (`may_report`'s `held`). A file that cannot be read is passed
+    over; with `strict` it raises, as does a folder of item files that cannot be listed (the glob would pass over it)."""
     refs: set[str] = set()
+    if strict:
+        for d in _store.STORE.iterdir():
+            if d.is_dir() and len(d.name) == 1 and d.name.isalpha():
+                os.listdir(d)
     for _gid, path in _item_files():
         try:
             item = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
+            if strict:
+                raise
             continue
         if item.get("status") != "open":
             continue
@@ -264,19 +273,28 @@ def lists_held(who: str, name: str) -> bool:
 
 def reports_alone(who: str, name: str) -> bool:
     """Whether the session name `name`, in any case, is reported by machines of the held caller `who`'s member alone and nothing else holds it: `post project-agent` then lists it,
-    though `foreign` says yes until a roster places it here. A report counts by the token that sent it (`by`, written by `clients.register` and `checkin`), never by the machine
-    letter. Nothing else holds it: no registry row has the name or a reporting id, no other board has it, no open item holds it. What cannot be read answers no."""
+    though `foreign` says yes until a roster places it here. A report counts for the member its token named when it sent that name (`by`, `clients._vouch`), and only while the token
+    still names them. Nothing else holds it: no registry row has the name or a reporting id, no other board has it, no open item holds it. What cannot be read answers no."""
     p = _token_person(who.removeprefix(MACHINE))
     index = _sr._sessions_index()
     if p is None or index.unreadable or _sr.unreadable():
         return False
     rows, low = _clients.load()["sessions"], name.casefold()
     ids = {sid for sid, v in (*rows.items(), *index.items()) if str(v.get("name") or "").casefold() == low}
-    if not ids or not all((r := rows.get(sid) or {}).get("member") and (by := str(r.get("by") or "")) and _token_person(by) == p for sid in ids):
+    if not ids or not all((r := rows.get(sid) or {}).get("member") and (by := r.get("by")) and by["name"].casefold() == low and by["member"] == p.name
+                          and _token_person(by["token"]) == p for sid in ids):
         return False
     if _sr.spellings(name) or any(_sr.resolve(x) for x in (name, *ids)):
         return False
-    return not (any(_anothers(name, sid, p) for sid in ids) or _boards.other_board_of(name) or _on_open_item(name, held_names))
+    if any(_anothers(name, sid, p) for sid in ids) or _boards.other_board_of(name):
+        return False
+    try:      # the readers above and below pass over a file they cannot read; a name is not handed out past one
+        if unread := _boards.unread_others():
+            raise OSError(": ".join(unread[0]))
+        return not _on_open_item(name, lambda: held_names(strict=True))
+    except Exception as e:  # noqa: BLE001
+        print(f"member scope: {name} not listed, a file is unread: {e}", file=sys.stderr, flush=True)
+        return False
 
 
 def _anothers(name: str, sid: str, p: _members.Person | None) -> bool:
@@ -388,11 +406,13 @@ def as_reported(who: str, rec: dict[str, Any], held: bool | None = None) -> dict
     """`rec`, a session the machine token `who` reports, as the server writes it down. A held one's is marked `member`, which makes its word give way to a later report that is no member's
     (`clients._yield_to`), is marked `unfollowed` when the name on record is another's agent (no rename of it is followed), and loses a cloud session id (`bridge`) that another machine's report named first. A report cannot set the mark itself. `held`: `restricted(who)` where the
     caller has read it already."""
-    rec = {k: v for k, v in rec.items() if k not in ("member", "unfollowed")}
+    rec = {k: v for k, v in rec.items() if k not in ("member", "unfollowed", "reporter")}
     if not (restricted(who) if held is None else held):
         return rec
     rec["member"] = True
     machine = who.removeprefix(MACHINE)
+    if p := _token_person(machine):      # who the token names at this report (clients._vouch): minted again for another member, it hands them nothing
+        rec["reporter"] = p.name
     rows = _clients.sessions_on(machine)
     was = str((rows.get(str(rec.get("uuid") or rec.get("sessionId") or "").strip().lower()) or {}).get("name") or "")
     if was and _anothers_agent(was, _token_person(machine)):      # the name on record is an agent's that is not theirs: a rename moves nothing stored under it
