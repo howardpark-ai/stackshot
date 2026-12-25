@@ -21,6 +21,7 @@ toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'sessio
 for key, val in (("repo", f"{tmp}/repo"), ("store", f"{tmp}/repo/board-data"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
                  ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+toml += f'\n[board_create]\nboards_dir = "{tmp}/boards"\n'          # no second board until section 3b makes one
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 HOME = T / "home"; HOME.mkdir()
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(HOME), GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1",
@@ -175,6 +176,23 @@ check("... (the fixture is back to the live record)", recb() == LIVE, None)
 res = pv.restore(B, rev=R3, apply=True, run_dir=T / "runs", now="2026-11-09T05:03:00Z")
 check("a project that is there: its entry becomes the saved one (the later title is gone, the other projects stay)", ents_now()[B] == beta3 and ents_now()[D] == delta and res["changed_projects"].get(B), ents_now()[B])
 check("... and undo brings the later title back", pv.restore_undo(res["undo"], apply=True)["changed"] and recb() == LIVE, None)
+
+# ---- 3b. an agent another board lists since is not put back
+import shutil
+other = T / "boards/dev"
+for d in ("store", "state"): (other / d).mkdir(parents=True)
+(other / "stackshot.toml").write_text(toml.split("\n[board_create]")[0].replace(f'store = "{tmp}/repo/board-data"', f'store = "{other}/store"').replace(f'state = "{tmp}/state"', f'state = "{other}/state"'), encoding="utf-8")
+def there(*names): (other / "store/project-record.json").write_text(json.dumps({"projects": {"x": {"page": "projects/dev", "name": "dev", "status": "active", "agents": {n: {"mandate_line": "builds"} for n in names}}}}), encoding="utf-8")
+there("HOME-ALPHA-ENGINEER", "home-beta-main")
+words = "home-alpha-engineer is already listed on projects/dev of the board dev, and an agent belongs to exactly one board"
+refused("another board lists an agent of the entry: a dry run is refused (409)", 409, words, lambda: pv.restore(A, rev=R3))
+refused("... so is the apply", 409, words, lambda: pv.restore(A, rev=R3, apply=True, run_dir=T / "runs"))
+refused("... and the whole record", 409, words, lambda: pv.restore(rev=R3, apply=True, run_dir=T / "runs"))
+check("an agent the record lists already is not added back, so it refuses nothing", pv.restore(B, rev=R3)["changed"], None)
+there("home-gamma-main")
+check("an agent of an entry that comes back archived is listed nowhere: no refusal", pv.restore(C, rev=R3)["changed"] is False and pv.restore(rev=R3)["changed"], None)
+refused("... one that is un-archived is added back: refused (409)", 409, "home-gamma-main is already listed", lambda: pv.restore(C, rev=R2))
+shutil.rmtree(other)
 
 # ---- 4. the whole record
 s0 = snap()
