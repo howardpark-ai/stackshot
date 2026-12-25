@@ -755,8 +755,11 @@ def update_unlocked(
         if added != next:
             next, next_drop, next_touch = added, False, True
             _stall.note(meta, time.time(), f"step: split by the server into a summary and {len(step_lines)} lines of next")
-    if (next_given.strip() or reword_ix) and _writes.session_next() and not reformat and not closing and not sender.strip().startswith("a script on "):      # the writer's own words, never a line the server made
-        for f_ in _fg.bare_command_faults("\n".join([next_given, *reword_ix.values()]), open_keys, f"an update of {_gh.shown(gid)}", _model.item_name(meta)):
+    if (next_given.strip() or reword_ix or his_added) and _writes.session_next() and not reformat and not closing and not sender.strip().startswith("a script on "):      # the writer's own words, never a line the server made
+        gone = {_steps.key(steps_old[i]["text"]) for i in (*done_ix, *drop_ix, *reword_ix)}
+        standing_words = [] if clear_next else [e for e in _nl.split(str((item_was.get("metadata") or {}).get("next") or "")) if _steps.key(e) not in gone]      # his lines that stay open…
+        standing_words += [f"{_members.first().name}: {t}" for t in (step, ask) if t.strip() and t.strip().lower() not in h.ask_none]      # …and the words the server makes a step of his from
+        for f_ in _fg.bare_command_faults("\n".join([next_given, *reword_ix.values(), *his_added]), open_keys, f"an update of {_gh.shown(gid)}", _model.item_name(meta), "\n".join(standing_words)):
             fc.add(f_, text=True)
     if next.strip() and _writes.session_next() and not closing:      # a line of his that runs long with several actions: one line per action (the reply says so)
         next = _fg.fix_long_owner_lines(next, open_keys | reworded_keys, _model.item_name(meta))

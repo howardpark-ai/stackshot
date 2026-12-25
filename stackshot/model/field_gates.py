@@ -671,17 +671,18 @@ def _owner_command(line: str) -> bool:
     return re.fullmatch(rf"{re.escape(_members.first().name)}:\s*`[^`\n]+`[.,;]?", line.strip(), re.I) is not None
 
 
-def bare_command_faults(next_: str, known: set[str], what: str, who: str = "") -> list[str]:
-    """The refusal for the owner's next lines of a session's write that are only a command (step_commands.only_command: nothing says what to do or what a good result looks like), one for all of them, [] when
-    there is none; it leaves a log line (without the command). `next_` is the text as the writer gave it, so no line the server makes is judged; `known` (steps.key): the open steps, so a stored line sent back
-    unchanged is not judged."""
+def bare_command_faults(next_: str, known: set[str], what: str, who: str = "", standing: str = "") -> list[str]:
+    """The refusal for a session's write that would leave the owner's open steps with no words at all: its new lines of his are only commands (step_commands.only_command: nothing says what to do or what a
+    good result looks like), and neither another line it writes nor `standing` (the lines of his that stay open on the item, and the words the server makes a step of his from) has any. A command on its own
+    line under a worded one is the documented form. One refusal for all of them, [] when there is none; it leaves a log line (without the command). `next_` is the text as the writer gave it, so no line the
+    server makes is judged; `known` (steps.key): the open steps, so a stored line sent back unchanged is not judged."""
     bad = [line for entry in _nl.split(next_) if _steps.key(entry) not in known for line, body in _mg.owner_next_lines(entry) if _sc.only_command(body)]
-    if not bad:
+    if not bad or any(not _sc.only_command(body) for entry in _nl.split(f"{next_}\n{standing}") for _line, body in _mg.owner_next_lines(entry)):
         return []
     name = who or _model.member_word()
-    print(f"next: refused {what}: {len(bad)} line(s) of {name}'s are only a command", file=sys.stderr, flush=True)
+    print(f"next: refused {what}: {len(bad)} line(s) of {name}'s are only a command and no step of theirs has words", file=sys.stderr, flush=True)
     return [f"Refused: a next line is only a command: \"{_clip_line(bad[0], 60)}\"" + (f" (and {len(bad) - 1} more)" if len(bad) > 1 else "")
-            + f". The same `{name}:` line also says what to do and what a good result looks like, as `{name}: <what to do>, `<the command>`; good: <what {name} sees when it worked>`"]
+            + f", and no open step of {name}'s says what to do. Put a line before it, `{name}: <what to do>; good: <what {name} sees when it worked>`, or say both on the same line, `{name}: <what to do>, `<the command>`; good: <...>`"]
 
 
 def _prose_of(line: str) -> str:

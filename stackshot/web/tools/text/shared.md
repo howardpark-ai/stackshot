@@ -79,8 +79,9 @@ and <= {{NEXT_LINE_FULL}} in all (a link counts by its text); only the text you 
 remembers the session whose write put it there, and a later update changes only its own sender's lines. A command
 {{OWNER}} runs goes in a next line that starts `{{OWNER}}:`, in backticks or a ``` block, never in the description or in the
 step (step=…: a one-line summary, see step below); his item page shows it in Your step as its own block with a copy
-button. That same line says what to do and what a good result looks like (restart the sync, `the command`; good: it
-prints ok); one that is only a command is refused, and the command does not count to the line limit. A value he pastes (a URL, a URI, an id or a command) stands alone in backticks and shows as a copy box (`paste
+button. Words say what to do and what a good result looks like, on the same line (restart the sync, `the command`; good:
+it prints ok) or on a `{{OWNER}}:` line before it, each further line holding one command whole; a command with no words on
+any open step of his is refused. A command does not count to the line limit. A value he pastes (a URL, a URI, an id or a command) stands alone in backticks and shows as a copy box (`paste
 `https://…``); a name he clicks is written without backticks or in bold and stays inline, never a box. A line that starts
 `{{OWNER}}:` and tells him to paste, enter or type a URL, path or id outside backticks is refused as `next line: …`: put the
 value alone in backticks so it shows as a copy box. A next line that starts `{{OWNER}}:`{{ALIAS_PAREN}} and asks him to run something (an imperative run cue such

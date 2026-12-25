@@ -1246,7 +1246,7 @@ def step_carries_command(step: Any, who: str = "") -> str:
     if not cmds:
         return ""
     return (f"step: it carries a command (`{_clip(cmds[0])}`); the step is a one-line summary of what {_who(who)} does and holds no command: put the command, with the place it runs, in a "
-            f"\"{_opener(who)}:\" line of next that also says what to do and what a good result looks like (the command in backticks or a ``` block; his Your step block shows that line in full, with a Copy button); "
+            f"\"{_opener(who)}:\" line of next (in backticks or a ``` block; his Your step block shows that line in full, with a Copy button) and let the step say what he does; "
             "a button or menu label is not a command: use bold or quotes, not backticks")
 
 
@@ -1357,7 +1357,7 @@ def problem(item: dict[str, Any], prior_description: Any = None, step_set: bool 
     if owner:
         cmds = description_commands(item.get("description")) if prior_description is None else added_commands(item.get("description"), prior_description)
     if cmds:
-        return (f"description: it holds a shell command (`{_clip(cmds[0])}`); a command {_who(who)} runs goes in a \"{_opener(who)}:\" line of next that also says what to do and what a good result looks like, the command in backticks or a fenced block "
+        return (f"description: it holds a shell command (`{_clip(cmds[0])}`); a command {_who(who)} runs goes in a \"{_opener(who)}:\" line of next, in backticks or a fenced block "
                 "(his Your step block draws it there with a Copy button), never in the description; if it is not a command he runs, drop the backticks or the fence")
     if numbered:
         return (f"description: it holds numbered steps (\"{_clip(numbered[0], 40)}\"); the description is the item's Background and never holds steps: what {_who(who)} does goes in \"{_opener(who)}:\" lines of next (his page draws them first, in Your step, under the state line) and step= is a one-line summary of them; "
