@@ -40,7 +40,8 @@ LOOK = r"""() => {
     if ((own || boxed) && r.width > 1 && r.height > 1 && r.bottom + window.scrollY > 0 && s.visibility !== 'hidden' && !floats(e)) tops.push([Math.round(r.top + window.scrollY), e.tagName + '.' + e.className]);
   }
   tops.sort((a, b) => a[0] - b[0]);
-  return {first: tops[0] || null, sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  const note = document.getElementById('conn');
+  return {first: tops[0] || null, notice: !!note && note.getClientRects().length > 0, sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
           header: !!document.querySelector('header.top'), home: !!document.querySelector('a[href="/"]'), text: document.body.innerText.slice(0, 200)};
 }"""
 
@@ -49,8 +50,10 @@ def handler(boards, who):
     def handle(route):
         req = route.request
         u = urlsplit(req.url)
-        if f"{u.scheme}://{u.netloc}" != BOARD or "live=1" in u.query.split("&"):      # the live stream never ends, and the request is answered here, on the browser's own thread
+        if f"{u.scheme}://{u.netloc}" != BOARD:
             return route.abort()
+        if "live=1" in u.query.split("&"):      # the live stream never ends, and requests are answered here, on the browser's own thread: left open, never refused (a refusal puts up the connection notice, which pushes the page down)
+            return None
         headers = {k: v for k, v in req.headers.items() if k.lower() not in ("host", "cookie", "content-length", "accept-encoding")}
         r = boards.send(req.method, u.path + ("?" + u.query if u.query else ""), who, headers, content=req.post_data_buffer)
         route.fulfill(status=r.status_code, headers={k: v for k, v in r.headers.items() if k.lower() not in ("content-length", "content-encoding", "transfer-encoding", "connection")}, body=r.content)
@@ -79,7 +82,8 @@ def main():
                     page.screenshot(path=f"{SHOTS}/{name}-{width}.png", full_page=True)
                 check(f"{width} px, {name}: it answers {want}", status == want, (status, got["text"]))
                 check(f"{width} px, {name}: the header is drawn", got["header"], got["text"])
-                check(f"{width} px, {name}: nothing sits against the top of the window", bool(got["first"]) and got["first"][0] >= GAP, got["first"])
+                check(f"{width} px, {name}: no connection notice is up while it is measured", not got["notice"], got["text"])
+                check(f"{width} px, {name}: nothing sits against the top of the window",bool(got["first"]) and got["first"][0] >= GAP, got["first"])
                 check(f"{width} px, {name}: no sideways scroll", got["sideways"] <= 0, got["sideways"])
                 return got
 
