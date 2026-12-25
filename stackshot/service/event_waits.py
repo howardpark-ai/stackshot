@@ -28,6 +28,7 @@ from stackshot.github import ghsync as _gh
 from stackshot.model import steps as _steps
 from stackshot.core import members as _members
 from stackshot.service import checks as _checks
+from stackshot.service import member_scope as _scope
 from stackshot.service import proofs as _proofs
 from stackshot.service import released_live as _live
 from stackshot.service import stall as _stallsvc
@@ -88,12 +89,19 @@ def evwait_report(ev: dict[str, Any], now: float | None = None, told: dict[str, 
     """The server was told of (or read) an event: every open item whose stored wait is an event wait that this event ends turns to its post-wake mover, with what happened on it, and each recipient
     gets one message. A reported event (recycle, fleet op, job run) counts only when it is newer than the wait (the item's last move and `watch.set_at`: an older event is not its arrival); a pull
     request's merge or release is a state, so a wait set after it is refused at the write and one that was missed is caught up. Nothing while paused. `told` ({gid: session id}):
-    the items a release's step notice (proofs.proof_item) already told about this event; the same session is not told again by the wake. → the gids turned."""
+    the items a release's step notice (proofs.proof_item) already told about this event; the same session is not told again by the wake. A report that the machine of a member who is no
+    admin made (recycle, fleet op, job) ends the waits of its own sessions' items, and the waits that name that machine. → the gids turned."""
     if _watch.paused():
         return []
     now = time.time() if now is None else now
     out: dict[str, list[tuple[str, dict[str, Any], str]]] = {}
     fired: list[str] = []
+    who = _scope.CALLER.get()
+    held = who if ev.get("kind") in (*_ew.REPORTED, _ew.JOB_OK) and who.startswith(_scope.MACHINE) and _scope.restricted(who) else ""
+
+    def ends(it: dict[str, Any], sp: _ew.Spec) -> bool:
+        return _ew.matches(sp, ev) and (not held or bool(sp.machine) or _scope.may_prompt(held, _telling.holder(it)))
+
     for gid, _p in _item_files():
         try:
             it = _load_open(gid)                 # a wait is a watcher's only while its item is open (`watches`): a closed item has none to turn
@@ -101,7 +109,7 @@ def evwait_report(ev: dict[str, Any], now: float | None = None, told: dict[str, 
                 continue
             m = it.get("metadata") or {}
             if _watch.stored_kind(m) == _wl.LIST and _watch.watches(it):          # a wait on a list: every open event line this event answers is marked
-                hits = lambda meta: _wl.lines_for_event(meta, lambda ph: _ew.matches(_watching.event_spec(ph), ev))
+                hits = lambda meta: _wl.lines_for_event(meta, lambda ph: ends(it, _watching.event_spec(ph)))
                 if hits(m) and not (ev.get("kind") in _ew.FLOORED and now <= _watching.watch_floor(it)) and _watching.watch_mark(gid, "event", now, out, hits, _ew.arrival(ev), ev=ev):
                     fired.append(gid)
                     print(f"event wait: {gid} turned ({_ew.arrival(ev)})", file=sys.stderr, flush=True)
@@ -112,7 +120,7 @@ def evwait_report(ev: dict[str, Any], now: float | None = None, told: dict[str, 
                 sp = _watching.event_spec(m.get("wait_event"))
             except _ew.EventWaitError:
                 continue
-            if not _ew.matches(sp, ev):
+            if not ends(it, sp):
                 continue
             if ev.get("kind") in _ew.FLOORED and now <= _watching.watch_floor(it):
                 continue

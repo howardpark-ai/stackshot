@@ -21,8 +21,12 @@ from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
+from stackshot.core.store import _item_files
 from stackshot.fleet import clients as _clients
 from stackshot.fleet import sessions_registry as _sr
+from stackshot.model import needs as _nd
+from stackshot.model import nextlines as _nl
+from stackshot.model import steps as _st
 from stackshot.projects import project_registry as _pr
 from stackshot.projects import projects as _prj
 from stackshot.projects import roster_read as _roster_read
@@ -179,8 +183,7 @@ def _anothers_agent(name: str, p: _members.Person | None) -> bool:
             return True
         roster = _roster_read.load_roster()
         low = {s.casefold() for s in _spellings(name, roster)}
-        maps = [*(e.get("agents") or {} for e in entries.values()), *_prj._pending_all().values()]
-        listed = [a for agents in maps for n, a in agents.items() if n.casefold() in low]
+        listed = _records_of(low, entries)
         if not listed and not any(e.board == roster.board and low & {x.casefold() for x in (n, *e.aliases)} for n, e in roster.entries.items()):
             return False
         owner = p is not None and _cfg.board_kind() == "personal" and p == _members.first()
@@ -188,6 +191,43 @@ def _anothers_agent(name: str, p: _members.Person | None) -> bool:
     except Exception as e:  # noqa: BLE001
         print(f"member scope: agents unread: {e.__class__.__name__}", file=sys.stderr, flush=True)
         return True
+
+
+def _records_of(low: set[str], entries: dict[str, Any]) -> list[dict[str, Any]]:
+    """The record entries, listed or pending, of the agents written as one of `low` (case-folded names)."""
+    maps = [*(e.get("agents") or {} for e in entries.values()), *_prj._pending_all().values()]
+    return [a for agents in maps for n, a in agents.items() if n.casefold() in low]
+
+
+def _on_open_item(ref: str) -> bool:
+    """Whether an open item holds the session written `ref`: its mover or `then`, in its `needs`, `observers` or `tell_him`, as its contact, or at the head of a `next` line."""
+    for _gid, path in _item_files():
+        try:
+            item = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if item.get("status") != "open":
+            continue
+        meta = item.get("metadata") or {}
+        held = [meta.get("mover"), meta.get("then"), meta.get("contact"), *_nd._needs_of(meta), *_nd._observers_of(meta), *_nd._tell_him_of(meta),
+                *(_st.opener(line) for line, _writer in _nl.resolve(meta, str(meta.get("owner") or "")))]
+        if any(_same(str(x), ref) for x in held if x):
+            return True
+    return False
+
+
+def _takes_held(sid: str, name: str, rows: dict[str, Any], p: _members.Person | None) -> bool:
+    """Whether recording (`sid`, `name`) would give a member's machine a transcript id or a name that an open item already holds and that nothing else says is the member's: not the
+    machine's records, not the registry, not the record of agents (`_anothers` has refused every agent there that is not theirs)."""
+    if sid not in rows and not _sr.resolve(sid) and _on_open_item(sid):
+        return True
+    if not name or any(str(v.get("name") or "").casefold() == name.casefold() for v in rows.values()):
+        return False
+    if (held := _sr.resolve(name)) and held == _sr.resolve(sid):
+        return False
+    if (p is not None and any(_same(name, a) for a in p.agents)) or _records_of({name.casefold()}, _pr.entries()):
+        return False
+    return _on_open_item(name)
 
 
 def _anothers(name: str, sid: str, p: _members.Person | None) -> bool:
@@ -279,18 +319,20 @@ def may_claim(who: str, sid: str) -> bool:
 
 def may_report(who: str, sid: str, name: str) -> bool:
     """Whether the server may record what the machine token `who` says of a session: its id (`may_claim`) and its name. A held one records none under another's name, one
-    that would move what is stored under it: a name another machine's record or heartbeat row has, or one `_anothers` judges. An agent listed as the member's keeps its name."""
+    that would move what is stored under it: a name another machine's record or heartbeat row has, one `_anothers` judges, or a name or id that an open item holds already
+    (`_takes_held`). An agent listed as the member's keeps its name."""
     if not may_claim(who, sid):
         return False
-    if not restricted(who) or not name:
+    if not restricted(who):
         return True
     machine, sid = who.removeprefix(MACHINE), sid.strip().lower()
     p, rows = _token_person(machine), _clients.sessions_on(machine)
-    if p is not None and any(_same(name, a) for a in p.agents):
-        return True
-    elsewhere = [*_clients.load()["sessions"].items(), *_sr._sessions_index().items()]
-    taken = {str(v.get("name") or "").casefold() for k, v in elsewhere if k not in rows and k != sid}
-    return name.casefold() not in taken and not _anothers(name, sid, p)
+    if name and not (p is not None and any(_same(name, a) for a in p.agents)):
+        elsewhere = [*_clients.load()["sessions"].items(), *_sr._sessions_index().items()]
+        taken = {str(v.get("name") or "").casefold() for k, v in elsewhere if k not in rows and k != sid}
+        if name.casefold() in taken or _anothers(name, sid, p):
+            return False
+    return not _takes_held(sid, name, rows, p)
 
 
 def as_reported(who: str, rec: dict[str, Any], held: bool | None = None) -> dict[str, Any]:
