@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite draft_rules  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_draft():
@@ -80,7 +80,7 @@ data, no live store, no network, no server socket.
     from stackshot.web.tools import update as _wt_update
     from stackshot.service import telling
     from stackshot.web.ui import render as ui_render
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
@@ -403,7 +403,7 @@ get says it is retired, and the update that retired it says so in its reply.
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import get as _wt_get
     from stackshot.web.tools import update as _wt_update
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []
     telling.tell_woken = lambda *a, **k: told.append(a)

@@ -57,7 +57,7 @@ SALA_ARGS = "op spawn --auto --item {item} --project {project} --lead {lead} --f
 from stackshot.model import last_activity as LA
 from stackshot.anchors import event_log as EL
 from stackshot.anchors import anchors as _anc
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 TOLD = []      # every message the pass hands to the telling: [kind, session id, text]; kind: "woken" (a session) | "own" (a front agent's progress notice)
 REAL_TELL_WOKEN = telling.tell_woken
 def _stand_in(kind):

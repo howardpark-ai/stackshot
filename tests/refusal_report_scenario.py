@@ -31,6 +31,7 @@ The two parts set up two different instances (their own config, fixture pages an
     tests/run-suite refusal_report        -> exit 0 / 1"""
 import os, subprocess, sys
 import _stored_roles
+import _env
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 PARTS = ("refusal_report", "catch_report")
 
@@ -82,7 +83,7 @@ def part_refusal_report():
     from stackshot.web.tools import update as _wt_update
     from stackshot.service import telling
     from fastmcp.exceptions import ToolError
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.front_sender = lambda who: False
     CALLS = T / "state/calls"
@@ -1416,7 +1417,7 @@ def part_catch_report():
     from stackshot.web import publish as _web_publish
     from stackshot.waits import held as _held
     from stackshot.service import messaging as _messaging
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     CA._now = lambda: dt.datetime(2026, 12, 15, 12, 0, tzinfo=dt.timezone.utc).timestamp()          # the server's clock for this part: the times below are from Jan to Dec 2026, and a catch's `t` may be at most two days ahead of it
     from starlette.testclient import TestClient
     me = socket.gethostname(); tok = open(client.mint(me)).read().strip(); HD = {"Authorization": "Bearer " + tok}

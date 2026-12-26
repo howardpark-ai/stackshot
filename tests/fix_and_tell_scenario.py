@@ -65,7 +65,7 @@ with `<owner>:`) writes such a step, the reply carries one note saying so and to
 import asyncio, contextlib, datetime as dt, io, json, logging, os, pathlib, re, shutil, subprocess, sys, tempfile, time, types
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 _made = []      # the scratch folder of the part this process runs, removed in the finally of _run_part (and by _scratch at exit, whatever ends the process)
 STD_DIRS = ("store/a", "fleet/a", "state/s1", "brain/projects", "brain/infra")
 
@@ -141,7 +141,7 @@ def part_five_fixes():
     from stackshot.web.tools import update as _wt_update
     from fastmcp.exceptions import ToolError
     _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
 
     MAIN = "falcon-main"; OTHER = "home-other"; STK = "projects/example"
@@ -754,7 +754,7 @@ def part_fix_and_tell_more():
     from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import update as _wt_update
     from stackshot.service import telling
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
     told = []
     telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
@@ -1131,7 +1131,7 @@ def part_list_repair():
     from stackshot.service import telling
     from stackshot.service import writes
     _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
 
     MAIN = "falcon-main"
     STK = "projects/example"
@@ -1245,7 +1245,7 @@ def part_linkless_step_note():
     from stackshot.web.tools import notes as _wt_notes
     from fastmcp.exceptions import ToolError
     _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
 
     MAIN = "falcon-main"; OTHER = "home-other"; STK = "projects/example"
