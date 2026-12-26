@@ -1,14 +1,14 @@
 """Scenario test for a step that names the event which finishes it (step_proof.py, proofs_svc.proof_item / sweep_proofs / proof_tick, the step_proof parameter, client.py
-sweep-step-proof, tools/backfill_step_proof.py) — fixture data, no live store, no network (GitHub's answers are a table).
+sweep-step-proof) — fixture data, no live store, no network (GitHub's answers are a table).
 
 Covers: the patterns for a step's words (release / merge phrases, pure or with a follow-up, negations, gates, mentions that never match); the explicit form (update and create take
 step_proof, stored under the step, refused for a step that is not open, his own step, a release of another repository's PR, a bad proof); the events (a PR released: its merge in last-good
 and HEAD; a PR merged: in git or GitHub says so; one closed unmerged or unreadable ticks nothing); the settling (a pure step is ticked by the server and the History says so, the mover is told
 the next open step once, a follow-up or a gate tells the mover once and ticks nothing, the last open step closes the item as a release does, held / decision / other-session items are
-left alone, his own step is never ticked, an event seen twice ticks once); the dry run and the backfill tool, which write nothing; the client verb and the route.
+left alone, his own step is never ticked, an event seen twice ticks once); the dry run, which writes nothing; the client verb and the route.
 
     tests/run-suite step_proof        → exit 0 / 1"""
-import json, os, re, sys, pathlib, subprocess, time, logging, io, contextlib, shutil
+import json, os, re, sys, pathlib, subprocess, time, logging, io, contextlib
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="stepprooftest-"); T = pathlib.Path(tmp)
@@ -517,27 +517,7 @@ with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.St
 check("usage, exit 1, nothing sent: an option it does not take", rc == 1 and len(sent) == n_sent)
 check("client.py's help names the verb", "client.py sweep-step-proof [--dry-run]" in client.__doc__ and "merge PR #N" in client.__doc__)
 
-# ---- 11. the backfill tool: a dry run on a copy, offline, writes nothing
-fixtures()
-copy = T / "copy"; shutil.copytree(T / "store", copy)
-cs0 = {p.name: p.read_text() for p in (copy / "a").glob("*.json")}
-env = {k: v for k, v in os.environ.items() if k not in ("STACKSHOT_CONFIG", "BOARD_MCP_CONFIG")}
-env["HOME"] = tmp; env["TMPDIR"] = tmp
-tool = [sys.executable, str(pathlib.Path(STACK, "stackshot", "tools", "backfill_step_proof.py")), "--config", str(T / "stackshot.toml"), "--store", str(copy), "--checkout", str(T / "repo"), "--state", str(T / "state")]
-p = subprocess.run(tool, capture_output=True, text=True, env=env, cwd=tmp)
-check("the tool's dry run exits 0, lists each item with what the server would do, and counts", p.returncode == 0 and "dry run: nothing written, nobody told" in p.stdout
-      and re.search(r"a9\s+would tick\s+\[PR #42 released\]", p.stdout) and re.search(r"a12\s+would close\s+\[PR #42 released\]", p.stdout) and re.search(r"a25\s+would close\s+\[PR #43 merged\]", p.stdout)
-      and re.search(r"a10\s+would tell the mover\s+\[PR #42 released\]", p.stdout), (p.stdout[-1500:], p.stderr[-800:]))
-check("…it makes no GitHub call: the merges only GitHub knows are listed as not read, and nothing about them is settled",
-      f"not read (git cannot say, no --github): {key(39)}, {key(40)}, {key(41)}, {key(7, OTHER)}" in p.stdout and "\na1 " not in p.stdout and "\na2 " not in p.stdout, p.stdout[-600:])
-check("…it wrote nothing: the copy and the real store are as they were, and no push was made", {q.name: q.read_text() for q in (copy / "a").glob("*.json")} == cs0 and not same(s0), same(s0))
-pj = subprocess.run([*tool, "--json"], capture_output=True, text=True, env=env, cwd=tmp)
-js = json.loads(pj.stdout) if pj.returncode == 0 else {}
-check("--json gives the counts and the rows", js.get("counts", {}).get("closed") == 2 and any(x["item"] == "a9" and x["action"] == "ticked" for x in js.get("items", [])) and js.get("unread"), (pj.stdout[:500], pj.stderr[-400:]))
-pa = subprocess.run([*tool, "--apply"], capture_output=True, text=True, env=env, cwd=tmp)
-check("--apply is refused together with the options that point a dry run at a copy", pa.returncode == 1 and "goes through the running server" in pa.stderr, (pa.stdout, pa.stderr))
 check("every PR the step-proof sweep read on GitHub was read under the 'step_proof' ledger tag (the one release call of the scenario reads under 'release') (and the tag is gone afterwards)", GH_TAGS and set(GH_TAGS) <= {"step_proof", "release"} and "step_proof" in GH_TAGS and GH_TAGS.count("release") == 1 and _gbud.current() == "", (GH_TAGS, _gbud.current()))
-check("the tool left no folder of its own behind (its temporary folder is made under the suite's own scratch folder)", not list(pathlib.Path(tmp).glob("stepproof-*")))
 
 # ---- 9. the real reader behind checks.pr_merged is shared with the done check and the event wait (pr_state.py): a read one of them made inside the pace is not made again by the sweep
 from stackshot.github import pr_state as _prs

@@ -7,7 +7,7 @@ back to them (`front_with_fallback`): a use writes one line to stderr, `roster f
 key). Each such line is written at most once an hour.
 
     load_roster()                                     the roster of the board this process serves, built in process (project_registry.roster_build)
-    front_of(project_key, dry_pages, reader)          front_of_project(key), else []; `dry_pages()` only inside `dry_run()` or for another board's agents
+    front_of(project_key, dry_pages, reader)          front_of_project(key), else []; `dry_pages()` only for another board's agents
     front_with_fallback(project_key, fallback, reader) front_of_project(key) when it is not empty, else fallback()'s answer and one stderr line; never raises for a roster fault
     role_of(project_key, role, reader, usable=)       the stored lead or builder, else []
                                                       (all take `then=<hub key>`: a page that reads through a hub is asked for, then its hub)
@@ -16,8 +16,6 @@ key). Each such line is written at most once an hour.
 `emit` is the one function that writes a line; a test replaces it (or passes `emit=` to the call) to count the lines. Stdlib only apart from the loader's lazy import of the registry."""
 from __future__ import annotations
 
-import contextlib
-import contextvars
 import sys
 import time
 from typing import Any, Callable
@@ -25,18 +23,6 @@ from typing import Any, Callable
 EVERY_S = 3600.0      # a line is printed at most this often: a project the roster does not cover is looked up for every item on every tick
 clock: Callable[[], float] = time.monotonic
 _printed: dict[str, float] = {}      # line -> when it was last printed; one entry for each (reader, project, reason) this process has met
-_dry: contextvars.ContextVar[bool] = contextvars.ContextVar("roster_read_dry_run", default=False)
-
-
-@contextlib.contextmanager
-def dry_run():
-    """Inside the block the caller only simulates a change the roster does not hold yet (projects/keeper_mark.py): no line is written, and where the roster lists no front agent `front_of` answers from the
-    pages the caller hands it, which hold the pending change."""
-    tok = _dry.set(True)
-    try:
-        yield
-    finally:
-        _dry.reset(tok)
 
 
 def emit(line: str) -> None:
@@ -56,7 +42,7 @@ def load_roster() -> Any:
 
 def front_of(project_key: str, dry_pages: Callable[[], list[str]], reader: str, *, load: Callable[[], Any] | None = None, emit: Callable[[str], None] | None = None, then: str | list[str] = "", other_board: bool = False) -> list[str]:
     """The sorted front sessions of `project_key` from the roster alone (a surface agent, a Slack one, is left out): [] when it lists none or places the project on another board, and [] with one
-    `roster unread: <reader> <project key>: <exception class>` line when the roster cannot be read. `then`: as in front_with_fallback, or several keys asked in order. Inside `dry_run()`, and with `other_board` (the project's agents are
+    `roster unread: <reader> <project key>: <exception class>` line when the roster cannot be read. `then`: as in front_with_fallback, or several keys asked in order. With `other_board` (the project's agents are
     laid over from another board's record, anchors.laid_from_other_board), an empty answer is `dry_pages()`'s instead."""
     try:
         ros = (load or load_roster)()
@@ -66,7 +52,7 @@ def front_of(project_key: str, dry_pages: Callable[[], list[str]], reader: str, 
                 return got
     except Exception as e:  # noqa: BLE001 — a roster fault never costs the caller an exception
         _say(f"roster unread: {reader} {project_key}: {type(e).__name__}", emit)
-    return dry_pages() if other_board or _dry.get() else []
+    return dry_pages() if other_board else []
 
 
 def front_with_fallback(project_key: str, fallback: Callable[[], Any], reader: str, *, load: Callable[[], Any] | None = None, emit: Callable[[str], None] | None = None, sessions_only: bool = False, then: str = "") -> Any:
@@ -100,8 +86,6 @@ def fell_back(reader: str, project_key: str, why: str = "", emit: Callable[[str]
 
 
 def _say(line: str, emit: Callable[[str], None] | None) -> None:
-    if _dry.get():
-        return
     try:
         (emit or globals()["emit"])(line)
     except Exception:  # noqa: BLE001 — a log line that cannot be written never costs the caller its answer

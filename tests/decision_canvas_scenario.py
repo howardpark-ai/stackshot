@@ -317,11 +317,6 @@ check("5 dry run: lists the items with before and after and writes nothing", res
 res = CM.run(dry=False)
 check("5 apply: sets the canvas, takes the link out, writes only the movable one", mt(20).get("canvas") == 96 and mt(20).get("ask") == ASK and res["written"] == 1 and all(raw(i) == before[i] for i in (21, 22, 23, 24, 25)), (res["written"], mt(20)))
 check("5 apply: the mover and the options are as they were, and a second run finds nothing to move", mt(20).get("mover") == "Oliver" and mt(20).get("options") == OPTS and CM.run(dry=False)["counts"]["move"] == 0, mt(20))
-import subprocess as _sp
-r = _sp.run([sys.executable, os.path.join(STACK, "stackshot/tools/decision_canvas_migrate.py"), "--here", "--json"], capture_output=True, text=True, env=os.environ | {"PYTHONPATH": STACK}, timeout=300)
-try: j = json.loads(r.stdout)
-except ValueError: j = None
-check("5 tool: the script runs on this board's config as a dry run and reads the manual items", j is not None and j["dry_run"] and j["counts"]["manual"] == 2, (r.stdout[:300], r.stderr[-300:]))
 
 # ================================================================ 6. the tool text
 snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]

@@ -263,12 +263,6 @@ every writer of a front agent also stores `role: front` (the pending fold, the b
     row = bf.lay_front_agent({X: {"name": "lab-x", "page": "projects/x", "agents": {}}}, {bf.FRONT_AGENT: {"name": "lab-x-main", "mandate_line": "m"}})
     check("writer: the board's front row stores role front and no front key", row[X]["agents"]["lab-x-main"]["role"] == "front" and "front" not in row[X]["agents"]["lab-x-main"], row)
 
-    # the one-session promotion (keeper_mark) lists the session with role front and no flag
-    from stackshot.projects import keeper_mark as km
-    _e = {"name": "lone-session", "page": "projects/lone"}
-    _out = km._decide(X, _e, {X: _e}, {"projects/lone": {"title": "Lone", "agents": {}}}, set(), "keeper-mark", "2026-01-01T00:00:00Z")
-    check("writer: keeper_mark's promotion stores role front and no front key", _out["action"] == "promote" and _e["agents"]["lone-session"].get("role") == "front" and "front" not in _e["agents"]["lone-session"] and f(_e["agents"]["lone-session"]), (_out, _e))
-
     # the roster answers for an agent with no role equal what they were with front false
     RA = {"lab-x-main": {"role": "front", "mandate_line": "main"}, "lab-x-nr": {"mandate_line": "plain background"}}
     RB = {"lab-x-main": {"role": "front", "mandate_line": "main"}, "lab-x-nr": {"front": False, "mandate_line": "plain background"}}

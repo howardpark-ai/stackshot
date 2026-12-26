@@ -144,7 +144,6 @@ PROBES = {      # row id -> function returning the names of the other boards the
     "project-verbs": p_listing,
     "slack-channel-dryrun": p_listing,
     "translation-names-report": p_listing,
-    "decision-canvas-migrate": p_listing,
     "board-personal": lambda: {n for n, _k in personal_boards.kinds_in(str(BD))},
     "decision-time": p_decision,
     "brain-mark": lambda: set(brain_marks._kinds()[0]) - {_boards.MAIN},
@@ -166,7 +165,6 @@ STATIC = {      # row id -> [(file, text it must hold)]: the call the probe stan
     "strip-page-agents": [("stackshot/tools/strip_page_agents.py", "_boards.listing()"), ("stackshot/tools/strip_page_agents.py", "_boards.other_roles(")],
     "slack-channel-dryrun": [("stackshot/tools/slack_channel_dryrun.py", "_boards.listing()")],
     "translation-names-report": [("stackshot/tools/translation_names_report.py", "_boards.listing()")],
-    "decision-canvas-migrate": [("stackshot/tools/decision_canvas_migrate.py", "_boards.listing()")],
     "board-personal": [("stackshot/core/personal_boards.py", "_boards.readable_in("), ("stackshot/registry/store.py", "_pb.kinds_in("), ("stackshot/registry/reader.py", "_pb.kinds_in("),
                        ("stackshot/web/routes/member_menu.py", "_personal.kinds_in("), ("stackshot/tools/registry_boards_backfill.py", "config_kinds(")],
 }

@@ -1,4 +1,4 @@
-"""last_activity_pass.py: the data change that fills `metadata.last_activity` for the open items that have no record yet (tools/last_activity_backfill.py runs it).
+"""last_activity_pass.py: the data change that fills `metadata.last_activity` for the open items that have no record yet (the ops lastact and unlastact of POST /client/migrate run it).
 
 The record (last_activity.py) is stamped by every save and by the hub's event pass from the day it shipped, so an item nobody has touched since carries none and its On agent row can say nothing about it. This pass
 works the record out from what the item's History already holds, with the same kinds of signal and the same newest-wins rule, and stores it. It writes `metadata.last_activity` and nothing else: no clock, no mover, no

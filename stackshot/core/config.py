@@ -864,7 +864,7 @@ def server_host_refusal(cfg: dict[str, Any] | None = None) -> str:
 def record_host_where(command: str, argv: list[str], cfg: dict[str, Any] | None = None) -> str:
     """Where a tool that reads or writes the project record must run when this box may not run it, or "" when it may run here (the server host, an install whose config names no server host, or a check
     that cannot run: a config that cannot be read). The ssh form `ssh <host> '<command> <argv>'`, the host being [release] deploy_ssh when that is a plain host word, else "on the server box".
-    `command` is the program as the record host runs it (`python3 ~/stackshot/stackshot/tools/project.py`, `~/stackshot/bin/stackshot keeper-mark`)."""
+    `command` is the program as the record host runs it (`python3 ~/stackshot/stackshot/tools/project.py`, `~/stackshot/bin/stackshot projects rename`)."""
     try:
         why, h = _server_host_decision(cfg)
     except Exception:  # noqa: BLE001
