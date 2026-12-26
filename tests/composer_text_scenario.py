@@ -17,6 +17,7 @@ SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 _src = open(os.path.join(SCR, "item_page_scenario.py"), encoding="utf-8").read().split("\n")
 _end = next(i for i, l in enumerate(_src) if l.startswith("BOX = "))
 exec(compile("\n".join(_src[:_end + 1]), "item_page_fixture", "exec"))      # tmp, T, bd (the Board over the fixture store), BOX, check-less: the checks below are this file's own
+bd, BOX = globals()["bd"], globals()["BOX"]                                 # the two the exec above made that this file reads, named for the reader
 from stackshot.web.ui import brief as _brief
 
 ran, fails = [], []
