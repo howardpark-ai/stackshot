@@ -595,7 +595,7 @@ fresh(); n0 = len(pushes()); nid_f = routing.record(KEY, kind="message", to="", 
 res = act(next(x for x in routing.read(KEY) if x["id"] == nid_f), "work-osprey-main", rule="message-item")
 check("6k3: …a front agent whose hook does not fetch held lines is not given a turn: nothing is filed for it, so the notice is ruled archived (not held) with the reason, nothing pushed", res["ruling"] == "archived" and reach(A, n0) == [] and held.count(A) == 0 and "front agent" in str(res.get("reason")), (res, pushes()[n0:]))
 rr_f = next(x for x in routing.read(KEY) if x["id"] == nid_f); ln_f = {**res, "id": nid_f, "project": KEY, "key": KEY, "ts": time.time()}
-rows_f, _q, _pp = _live._digest_items(KEY, time.time(), {nid_f: _live._aliased(ln_f)}, {"sent": {}})
+rows_f, _q, _pp = _live._digest_items(KEY, time.time(), {(KEY, nid_f): _live._aliased(ln_f)}, {"sent": {}})
 check("6k3b: …and the routing log, the live line, the digest and the get tool say the same word for it: archived, listed by the digest, no next_turn mark", rr_f["ruling"] == "archived" and _live._aliased(ln_f)["ruling"] == "archived" and [r[1]["id"] for r in rows_f] == [nid_f]
       and "ruling: archived" in _wt_get._notice_report(nid_f) and not any("next_turn" in d for d in json.loads("[" + ",".join(routing._file(KEY).read_text().splitlines()) + "]") if d.get("id") == nid_f), (rr_f, rows_f))
 held.mark_client(A, "work-osprey-main")
@@ -780,7 +780,7 @@ check("6x2: …the same in the reply of an fyi that was not passed on", out.star
 held.mark_client(A, "work-osprey-main")
 fresh(); n0 = len(pushes()); long_p = "Release 4.2 is live. " + "details " * 60 + "END-MARKER"
 out = _messaging._message(KEY, long_p, "home-beta", fyi=True); out_short = _messaging._message(KEY, "the release is live", "home-beta", fyi=True)
-def _no_id(t): return re.sub(r"\b[0-9a-f]{6}\b", "", t)  # the reply holds a random 6-hex notice id, which can hold the digits of LINE_MAX
+def _no_id(t): return re.sub(r"\b(?:[0-9a-f]{12}|[0-9a-f]{6})\b", "", t)  # the reply holds a random 12-hex notice id, which can hold the digits of LINE_MAX
 check("6y: an fyi to a project longer than a status line is recorded for the router with no word of a cut (the router holds it whole)", out.startswith("held for the router") and "cut" not in out and str(held.LINE_MAX) not in _no_id(out), out)
 _unlucky = f"held for the router \u2014 the router rules notice 3b{held.LINE_MAX}5 within about 60 s, and nothing is said of a cut"
 _fixed_trips, _old_trips = str(held.LINE_MAX) in _no_id(_unlucky), str(held.LINE_MAX) in _unlucky
@@ -958,17 +958,17 @@ nA = rec("[board] board#1 plain held by the router"); routing.rule(nA["id"], "ar
 nB = rec("[board] board#1 completed (done) — page update", hold="page-owed"); resB = act(nB, "work-osprey-docs")
 lnA = {"id": nA["id"], "project": KEY, "key": KEY, "status": "ruled", "ruling": "archived", "ts": time.time()}
 lnB = {**resB, "id": nB["id"], "project": KEY, "key": KEY, "ts": time.time()}
-rows_, _q, _pp = _live._digest_items(KEY, time.time(), {nA["id"]: lnA, nB["id"]: lnB}, {"sent": {}})
+rows_, _q, _pp = _live._digest_items(KEY, time.time(), {(KEY, nA["id"]): lnA, (KEY, nB["id"]): lnB}, {"sent": {}})
 check("7v: the digest lists a notice the router archived for itself and leaves out one held for an agent's next turn (held_for), which would reach the agent twice",
       [r[1]["id"] for r in rows_] == [nA["id"]] and lnB.get("held_for") == "work-osprey-docs", ([r[1]["id"] for r in rows_], lnB))
 held.mark_client(A, "work-osprey-main"); fresh()
 nF = rec_po(); resF = act(nF, "work-osprey-main", rule="page-owed"); lnF = {**resF, "id": nF["id"], "project": KEY, "key": KEY, "ts": time.time()}
-rowsF, _q, _pp = _live._digest_items(KEY, time.time(), {nF["id"]: lnF}, {"sent": {}})
+rowsF, _q, _pp = _live._digest_items(KEY, time.time(), {(KEY, nF["id"]): lnF}, {"sent": {}})
 check("7v2: a page-owed notice held for a front agent's next turn is left out of the digest too (held_for), so it is not sent to the agent a second time", resF.get("ruling") == "held" and lnF.get("held_for") == "work-osprey-main" and rowsF == [], (resF, rowsF))
 fresh(); nid3 = routing.record(KEY, kind="message", to="", label="message to projects/alpha", who="falcon-audit", text=body, target="project-wide", pilot=True, live=True); _live.stash(nid3, body)
 n3 = next(x for x in routing.read(KEY) if x["id"] == nid3)
 res3 = _live._act(n3, KEY, KEY, {**ln, "id": nid3, "target": "work-osprey-x", "split": {"work-osprey-x": ["a1"]}}, cx, {})
-rows3, _q, _pp = _live._digest_items(KEY, time.time(), {nid3: {**res3, "project": KEY, "key": KEY, "ts": time.time()}}, {"sent": {}})
+rows3, _q, _pp = _live._digest_items(KEY, time.time(), {(KEY, nid3): {**res3, "project": KEY, "key": KEY, "ts": time.time()}}, {"sent": {}})
 check("7w: an audit finding is a task: delivered at once, nothing held for the agent (no held_for), and the digest does not list a passed notice", res3.get("held_for") is None and not res3.get("held_for") and res3.get("ruling") == "passed" and held.count(X) == 0 and rows3 == [], (res3, rows3))
 
 # ---- 8. M-2: a person's held line is handed over under its own header, ahead of the notices that ask nothing of the agent

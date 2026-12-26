@@ -30,7 +30,7 @@ ARCHIVED = "archived"     # kept in the log and the daily digest record, deliver
 HELD = "held"             # filed for a session's next turn (held.py): the one `held` the log keeps
 _FILED_REASONS = ("held: asks nothing", "written onto the item it names, not delivered")     # how an older log's reason words a line filed for a session's next turn
 KEEP_DAYS = 30          # what a read returns at most; the files keep everything
-_NID = re.compile(r"[0-9a-f]{6}")      # a notice id: record() mints secrets.token_hex(3)
+_NID = re.compile(r"[0-9a-f]{6}(?:[0-9a-f]{6})?")      # a notice id: record() mints secrets.token_hex(6); an older log's ids are six hex characters and still read
 AUTO_RULER = "stackshot (auto)"     # who rules a log-only notice at once (the turn rule): the server's and anchor-hub's own name
 
 
@@ -72,7 +72,7 @@ def record(project: str, *, kind: str, to: str, label: str = "", who: str = "", 
     `base`: the routing folder of another board (anchor-hub writes a notice of a board it reads beside its own into that board's log, core/boards.py); None = this board's.
     `hold` (held.KINDS): the sender's word that this notice asks nothing of a background agent (a page-owed notice, a message marked fyi).
     The router, when it passes the notice to a background agent, holds it for that agent's next turn instead (router_live._hold_kind); a front agent too, for an fyi and a page-owed notice, through the front gate (router_live._front_fyi, _front_page_owed)."""
-    nid = secrets.token_hex(3)
+    nid = secrets.token_hex(6)     # 48 bits: an id names one notice across every project's file, which lookup and rule rely on
     line = {"id": nid, "ts": float(ts if ts is not None else time.time()), "kind": kind, "to": to, "label": label, "who": who,
             "text": " ".join(str(text).split())[:300], "url": url, "target": target, "pilot": bool(pilot), "anchor": anchor}
     if reason: line["reason"] = " ".join(str(reason).split())[:300]
@@ -190,7 +190,7 @@ def lookup(nid: str, hint: str = "") -> tuple[str, dict[str, Any]] | None:
     """(project, notice with its latest ruling merged in) for a notice id, whichever project it belongs to and however old it is
     (read keeps KEEP_DAYS; this does not). Each project's file is searched as bytes and only the lines that carry the id are decoded and parsed, so a
     lookup across all projects costs a substring search, not a parse of every line. `hint` = the project key to try first (the live
-    log knows it). None for an id that is not six hex characters and for one no file holds."""
+    log knows it). None for an id that is not twelve or six hex characters and for one no file holds."""
     nid = str(nid).strip().lower()
     if not _NID.fullmatch(nid):
         return None
@@ -206,23 +206,24 @@ def lookup(nid: str, hint: str = "") -> tuple[str, dict[str, Any]] | None:
     return None
 
 
-def find(nid: str) -> tuple[str, dict[str, Any]] | None:
+def find(nid: str, hint: str = "") -> tuple[str, dict[str, Any]] | None:
     """(project, notice) for a notice id, whichever project it belongs to (within what read returns: KEEP_DAYS)."""
-    hit = lookup(nid)
+    hit = lookup(nid, hint)
     return hit if hit is not None and float(hit[1].get("ts", 0)) >= time.time() - KEEP_DAYS * 86400 else None
 
 
-def rule(nid: str, ruling: str, to: str = "", reason: str = "", by: str = "", next_turn: str = "", member: str = "") -> tuple[str, dict[str, Any]]:
+def rule(nid: str, ruling: str, to: str = "", reason: str = "", by: str = "", next_turn: str = "", member: str = "", project: str = "") -> tuple[str, dict[str, Any]]:
     """Record the ruling on a notice (again to overrule an earlier one). → (project, the notice as it now reads). `held` is the ruling of a
     notice held for a session's next turn and is written only with `next_turn`, the kind of hold; without it the word is the older one for `archived`.
     `member` = who ruled, when a member held to their own work ruled (read back as `ruled_member`): that ruling releases only their items (wakes.anchor_release),
-    and what an earlier ruling of no member released for everyone (`ruled_wide_at`, its time) stays released."""
+    and what an earlier ruling of no member released for everyone (`ruled_wide_at`, its time) stays released.
+    `project` = the key of the file the notice is in, when the caller has it: two older six-hex notices may share an id."""
     ruling = str(ruling).strip().lower()
     if ruling not in RULINGS:
         raise ValueError(f"ruling must be one of {' | '.join(RULINGS)}")
     if ruling == HELD and not next_turn:
         ruling = ARCHIVED
-    hit = find(nid)
+    hit = find(nid, project)
     if hit is None:
         raise KeyError(nid)
     project, _n = hit

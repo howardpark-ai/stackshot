@@ -247,10 +247,10 @@ def fallback_case(name, mode, text, why_has, *, io_mode="", timeout=20, page=Non
     check(f"{name}: -main gets one message in today's relay words, unmarked, with the reason, the item and its notice",
           len(p) == 1 and p[0][0] == main and p[0][1].startswith(f"[board] 1 page update on {key} is yours to write: the writer left it undone past 30 min and the audit's page call could not write it (")
           and "or hand it to the agent that keeps the page." in p[0][1].split("\n")[0]
-          and why_has in p[0][1].split("\n")[0] and re.search(rf"^- {gid} changed \(description\) by \S+ — \S+ · item \d+ \({key}\) → https://stackshot\.example\.com/items/{gid} · notice [0-9a-f]{{6}}$", p[0][1], re.M), p)
+          and why_has in p[0][1].split("\n")[0] and re.search(rf"^- {gid} changed \(description\) by \S+ — \S+ · item \d+ \({key}\) → https://stackshot\.example\.com/items/{gid} · notice [0-9a-f]{{12}}$", p[0][1], re.M), p)
     check(f"{name}: the debt is the -main agent's now (not dropped, not moved again), the keeper is not told", list(led) == [main] and "moved" not in led[main] and led[main]["item"] == gid and led[main]["settle"] == "ct"
           and not any(m[0] in ("work-osprey", "work-gamma") for m in pushes()[n0:]), (led, pushes()[n0:]))
-    nid = re.search(r"notice ([0-9a-f]{6})", p[0][1]).group(1) if p else ""
+    nid = re.search(r"notice ([0-9a-f]{12})", p[0][1]).group(1) if p else ""
     n = next((x for x in routing.read(key) if x["id"] == nid), {})
     check(f"{name}: the routing-log notice is ruled passed to -main, so no keeper is reminded", n.get("ruling") == "passed" and n.get("ruled_to") == main and n.get("ruled_by") == "stackshot (auto)", n)
     return io, last
@@ -285,7 +285,7 @@ def route_case(name, key, to, marked, *, moves="work-osprey-main", mode="good", 
     check(f"{name}: the message is the plain relay text, no mark" + (" (to a front agent)" if marked else ""),
           first.startswith(f"[board] 1 page update on {key} is yours to write") and _wt_text._FOR_OWNER not in p[0][1], first)
     check(f"{name}: the debt is {to}'s now, not moved again", list(led) == [to] and "moved" not in led[to] and led[to]["settle"] == "ct", led)
-    nid = re.search(r"notice ([0-9a-f]{6})", p[0][1]).group(1) if p else ""
+    nid = re.search(r"notice ([0-9a-f]{12})", p[0][1]).group(1) if p else ""
     n = next((x for x in routing.read(key) if x["id"] == nid), {})
     check(f"{name}: the routing-log notice is " + ("ruled passed to the recipient by stackshot (auto)" if ruled else "left for the keeper to rule"),
           (n.get("ruling") == "passed" and n.get("ruled_to") == to and n.get("ruled_by") == "stackshot (auto)") if ruled else not n.get("ruling"), n)
@@ -298,7 +298,7 @@ route_case("a page with no agent: the -main agent", "projects/alpha", "work-ospr
 route_case("a page with no agent of its own: its hub's -main agent", "projects/epsilon", "work-gamma-main", True, moves="work-epsilon")
 # a project whose page lists only a background agent that is no builder: that agent keeps the page, and the ruling says so (it said "the builder"); a project with a front agent is as before; a retired lead falls to the -main agent
 p, _io, _l = route_case("a project with a background agent and no front: its lead keeps the page", "projects/theta", "work-theta-docs", False, moves="work-theta-docs")
-_n = next((x for x in routing.read("projects/theta") if x["id"] == re.search(r"notice ([0-9a-f]{6})", p[0][1]).group(1)), {})
+_n = next((x for x in routing.read("projects/theta") if x["id"] == re.search(r"notice ([0-9a-f]{12})", p[0][1]).group(1)), {})
 check("…the ruling names the project's background agent, not a builder", "the project's background agent" in str(_n.get("reason")) and "builder" not in str(_n.get("reason")), _n)
 route_case("a project with a front agent keeps the -main agent, builder or not", "projects/alpha", "work-osprey-main", True)
 from stackshot.anchors import anchors as _anc

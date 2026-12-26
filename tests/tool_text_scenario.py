@@ -760,9 +760,9 @@ def part_examples():
     check("confirm: the example is written as confirm(...)", 'confirm(item_id="<board name>#N", sender="my-x")' in SNAP["confirm"]["description"][:CLI_CUT])
 
     nid = _routing.record("projects/alpha", kind="board", to=AGENT, label="board note", who="hub", text="a note for the export work", target="project-wide")
-    out = runs("route", "route", ['notice="a1b2c3", ruling="passed", to="my-x", reason="belongs to the export work", sender="my-x"'], lambda **k: _wt_route.stackshot_route(**k),
-               swap=[("a1b2c3", nid), ('to="my-x"', 'to="home-builder"')])
-    check("route: the example is written as route(...)", 'route(notice="a1b2c3", ruling="passed", to="my-x", reason="belongs to the export work", sender="my-x")' in SNAP["route"]["description"][:CLI_CUT])
+    out = runs("route", "route", ['notice="a1b2c3d4e5f6", ruling="passed", to="my-x", reason="belongs to the export work", sender="my-x"'], lambda **k: _wt_route.stackshot_route(**k),
+               swap=[("a1b2c3d4e5f6", nid), ('to="my-x"', 'to="home-builder"')])
+    check("route: the example is written as route(...)", 'route(notice="a1b2c3d4e5f6", ruling="passed", to="my-x", reason="belongs to the export work", sender="my-x")' in SNAP["route"]["description"][:CLI_CUT])
     check("route: the reply names the ruling", bool(out) and "ruled" in out and "passed" in out, out)
 
     # ---- the check= example: it sits in the parameter text of create and update (and in the update description after the first characters), so it is called here with the whole text searched

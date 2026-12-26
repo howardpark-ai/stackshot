@@ -207,7 +207,7 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
     if what == "notice":                # a script reads what the router did with a notice (client.py get notice <id>): the text get(item_id=<id>) shows
         nid = _hooks().notice_asked("notice " + str(params.get("key") or "").strip())
         if not nid:
-            return 400, "text/plain", "key = a notice id: the six hex characters a message to a project returns (\"notice a1b2c3\")"
+            return 400, "text/plain", "key = a notice id: the twelve hex characters a message to a project returns (\"notice a1b2c3d4e5f6\"; six on an older notice)"
         try:
             return 200, "text/plain; charset=utf-8", _hooks().notice_report(nid)
         except ToolError as e:
