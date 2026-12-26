@@ -1019,8 +1019,8 @@ try:
     check("member: a key issued again with no --member keeps the mark, and the tool says so", rc == 0 and (ks.entry_for_key(KEPT) or {}).get("member") == "pat" and "keeps" in err and "revoke" in err, (rc, err))
     check("member: the key issued again is the member's agent still", signed_identity(KEPT).endswith(":pat"))
     odd = ks.issue("home-front", member="p" + chr(0x00e9) + "t")      # vm/keys.py records a member as the members file writes it, whatever the letters
-    said = ak.sign_in(odd)
-    check("member: a member no identity can carry is kept on the key and marks no identity", bool((ks.entry_for_key(odd) or {}).get("member")) and said is not None and said.member == "", (ks.entry_for_key(odd), said))
+    signed = ak.sign_in(odd)
+    check("member: a member no identity can carry is kept on the key and marks no identity", bool((ks.entry_for_key(odd) or {}).get("member")) and signed is not None and signed.member == "", (ks.entry_for_key(odd), signed))
     tool(["revoke", "home-front"])
     rc, PLAIN, err = tool(["issue", "home-front"])
     check("member: after `revoke` a new key is unmarked", rc == 0 and "member" not in (ks.entry_for_key(PLAIN) or {"member": 1}) and "keeps" not in err, (rc, err))
