@@ -84,6 +84,7 @@ check("notes: a key no declaration holds is named with its table and the keys th
     "[freshness] call_day is not read by this version, so it is unused: the keys are agent_days, call_days, external_days"], got)
 got = unused({"ladder": {"look_minute": 1}, "answer_timeline": {"secondbrain": True}, "presence": {"minute": 1}, "locks": {"cross_proces": False}})
 check("notes: a misspelt ladder, answer timeline, presence or locks key is named", [line.split(" is not read")[0] for line in got] == ["[ladder] look_minute", "[answer_timeline] secondbrain", "[presence] minute", "[locks] cross_proces"], got)
+check("notes: the retired [ladder] keys stay unsaid", unused({"ladder": {"main_hours": 4, "silence": True}}) == [], unused({"ladder": {"main_hours": 4, "silence": True}}))
 got = C.notes({"runner": {"enabled": True}})
 check("notes: the retired [runner] enabled keeps its own line and gets no second one", sum("[runner] enabled" in line for line in got) == 1 and unused({"runner": {"enabled": True}}) == [], got)
 check("notes: a table with no typed settings yet is not judged", unused({"router": {"no_such_key": 1}, "freshness": "soon"}) == [], unused({"router": {"no_such_key": 1}}))

@@ -1003,7 +1003,8 @@ SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_G
                                       STEPS_OWNER_SHELL, STEPS_BASH_HOST, STEPS_SHELL_NAME, STEPS_SHELL_URL, REGISTRY_AUDIT_SEND, REGISTRY_KEEPER_DEBTS,
                                       BOARD_CHECK_MODE, ITEMS_API_OWNER_MOVER_KIND,
                                       LADDER_ENABLED, LADDER_LOOK_MINUTES, ANSWER_TIMELINE_ENABLED, ANSWER_TIMELINE_SECOND_BRAIN, PRESENCE_MINUTES, LOCKS_CROSS_PROCESS)
-RETIRED_KEYS = (("runner", "enabled"),)      # in a declared table, no longer read, and told so by a note of its own
+RETIRED_KEYS = (("runner", "enabled"),       # in a declared table, no longer read: told so by a note of its own,
+                ("ladder", "main_hours"), ("ladder", "silence"))      # or left unsaid, as before the table was declared
 
 
 def runner_process_is_default() -> bool:
