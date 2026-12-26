@@ -7,13 +7,14 @@
   python3 stackshot/tools/agent_keys.py list             the agents that hold a key: name, board, created, issuing machine (never a key or a hash)
 
 `--member` is off unless named. It is refused (exit 2) unless the front door's config (the `[frontdoor]` table of this config, else of the home instance's) has a `personal = true` brain with `board = "<this board>"` whose only member in the
-members file is MEMBER, written as the file writes it (printable ASCII, no colon). The mark stays until `revoke`: a key issued again without `--member` keeps the member the earlier key recorded (said on stderr). A marked key is also held on this
+members file is MEMBER, written as the file writes it (printable ASCII, no colon). The mark stays on the key until `revoke`: a key issued again without `--member` keeps the member the earlier key recorded (said on stderr). A marked key is also held on this
 board to that member's own sessions (service/member_scope.py, which holds no admin of the instance); `vm/keys.py` records the member on the keys of a member's VM, so those are marked keys too. The front door checks
 the members file again at each call, so taking the member off the brain ends the key's reach into it at once. It also wants MEMBER on this board, joined (where the board invited them) and the key newer than any removal; this tool
 does not check those, so a key may be marked before MEMBER joins and reaches the brain only from then on. The agent gets the brain's read and page-write tools only: no delete, secret, settings or admin tool.
 
 The launcher puts the permanent id of the session the key is for in the environment variable `STACKSHOT_KEY_SESSION`; without it `issue` asks the sessions registry, which may be behind.
 
+A sign-in names the member to the front door only while the agent is still theirs (service/agent_keys.py `sign_in`).
 A key records a member (`--member`, or vm/keys.py) only for an agent that is that member's on this board (`member_scope.owns_agent`), and an agent whose key records one gets a new key only while it is still theirs.
 
 The key is shown once, by `issue`; the store keeps only its hash (service/agent_key_store.py), so a lost key is replaced by a new `issue`. The key signs its agent in on this board (`Authorization: Bearer <key>`) only when `[agent_keys] mode` is `observe` or `enforce`; a new `issue` ends the old key's sign-in at once. Every other line goes to stderr. This is not an MCP tool and no route

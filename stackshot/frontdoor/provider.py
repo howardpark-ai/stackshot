@@ -18,7 +18,8 @@ A FastMCP `Provider` lists the tools of the caller's own backends and hands out 
   * A tool that is not in the caller's list is not offered: a brain credential limited to read and write lists no admin tool, so the call is refused as one
     the connection does not have (`app.py` maps the NotFoundError FastMCP raises for it).
   * A marked agent is offered less than its member: only the brain tools in AGENT_BRAIN_TOOLS (a list of what is allowed, so a tool a brain gains later is refused), and no call with a switch in
-    AGENT_REFUSED_ARGS set. Its member has to be on the board, joined and not removed (`core/invites.py` `agent_member_in`).
+    AGENT_REFUSED_ARGS set. Its member has to be on the board, joined and not removed (`core/invites.py` `agent_member_in`). On top of that it is held to its member's `[frontdoor.members]`
+    rule (`withheld_tools`, and `only_backends` with no app that lifts it).
 
 The backend of a call travels in a `ContextVar` that `DoorTool.run` sets for the length of the call; the client factory the proxy tool is built with reads it,
 so two concurrent calls of one session, or of two, never share a backend or a caller.
@@ -40,7 +41,7 @@ from mcp.shared.exceptions import MCPError
 
 from stackshot.core import access_log as _access, board_addresses as _addresses, board_names as _names
 from stackshot.core import frontdoor_identity as _ident, invites as _invites
-from stackshot.core.frontdoor_config import Settings, agent_backends
+from stackshot.core.frontdoor_config import MemberRule, Settings, agent_backends
 from stackshot.core.frontdoor_identity import NOT_MEMBER_CODE
 from stackshot.frontdoor import config as _config, infer as _infer, page_notice as _notice
 from stackshot.frontdoor.backend import Backends, NotMember, log
@@ -191,21 +192,26 @@ class Door:
 
     def held_to(self, user: str | None) -> frozenset[str] | None:
         """The backends the connection in hand is held to for the member `user` (`[frontdoor.members]` `only_backends`), None when it is not held. It is held unless the request says an app that
-        `full_access_apps` names: the host of the callback address the sign-in was made with, which the sign-in service writes from the board's record of the grant. No request, no app: held."""
-        rule = self.settings.members.get(user or "")
+        `full_access_apps` names: the host of the callback address the sign-in was made with, which the sign-in service writes from the board's record of the grant. No request, no app: held.
+        An agent marked as the member's own has no app, so it is held."""
+        rule = self.rule_of(user)
         if rule is None or rule.only is None:
             return None
         app, who = self._identity_header()
-        return None if who == user and app in rule.full_apps else rule.only
+        return None if not _ident.agent_of(user) and who == user and app in rule.full_apps else rule.only
+
+    def rule_of(self, user: str | None) -> MemberRule | None:
+        """The `[frontdoor.members]` rule `user` is held to: their own, or, for an agent whose key is marked as a member's own, that member's."""
+        return self.settings.members.get(_ident.agent_member(user) or user or "")
 
     def withheld(self, user: str | None) -> frozenset[str]:
-        """The tool names the member `user` is not offered."""
-        rule = self.settings.members.get(user or "")
+        """The tool names the member `user`, or an agent marked as theirs, is not offered."""
+        rule = self.rule_of(user)
         return rule.withheld if rule else frozenset()
 
     def signed_as(self, user: str) -> str:
-        """The identity signed to a board for `user`: a held connection is said so, and the board holds it to its own."""
-        return user if self.held_to(user) is None else _ident.own_only(user)
+        """The identity signed to a board for `user`: a held connection is said so, and the board holds it to its own. An agent's identity goes as it is: the board reads no other shape of it."""
+        return user if _ident.agent_of(user) or self.held_to(user) is None else _ident.own_only(user)
 
     def members(self) -> dict[str, list[str]]:
         """{member: [backend names]}, read now. A members file that cannot be read makes nobody a member (and is said in the log), never everybody."""
@@ -229,7 +235,8 @@ class Door:
                     on += [b.name for b in brains if self._sole(b.name, member, members)]
                 else:
                     log.warning("agent %s of board %s: the member its key is marked for is not a joined member of the board, or the key is older than their removal: no personal brain", agent[1], agent[0])
-            return [b.name for b in self.settings.backends if b.name in on]
+            only = self.held_to(user)
+            return [b.name for b in self.settings.backends if b.name in on and (only is None or b.name in only)]
         members = self.members()
         mine = members.get(user, []) if user and not _ident.barred_of(user) else []
         only = self.held_to(user)

@@ -1011,6 +1011,36 @@ try:
     rows = [r for r in raw_lines() if r.get("reason") == "agent_argument"]
     check("member: a refused switch is a line of the access log, the agent its actor", rows and (rows[0]["actor"], rows[0]["outcome"], rows[0].get("tool")) == ("agent:home-front", "refused", "put_page"), rows[:1])
     asyncio.run(membership())
+
+    # what the member is held to (`[frontdoor.members]`) holds their marked agent too, on top of the agent's own limits
+    def held(name, **rule):
+        d = FD.Door(tmp, {"pat-brain": (PAT, "main")}, MEMBERS, name=name, boards={"main": BOARDS["main"]}, personal=("pat-brain",), rules={"pat": rule}); doors.append(d)
+        return d
+    async def ruled(d, what, gone, kept):
+        """`gone` is neither listed nor run for the marked agent and reaches no backend; `kept` still runs"""
+        async with d.client(AGM) as c:
+            names = {t.name for t in await c.list_tools()}
+            check(f"member: {what}: the agent's list holds {sorted(kept)} and none of {sorted(gone)}", set(kept) <= names and not names & set(gone), sorted(names))
+            for name, args in ({**gone}).items():
+                n = (len(PAT.calls), len(BOARDS["main"].calls))
+                e = await FD.refusal(c, name, args)
+                check(f"member: {what}: a call of `{name}` is refused and reaches nothing", e is not None and "not offered" in e and (len(PAT.calls), len(BOARDS["main"].calls)) == n, e)
+            for name, args in kept.items():
+                got = await tried(c, name, args)
+                check(f"member: {what}: `{name}` still runs", not got.startswith("REFUSED"), got)
+    page = {"slug": "notes/made-up"}
+    put_members(MEMBERS)
+    d = held("withheld", withheld_tools=["put_page", "brief"])
+    asyncio.run(ruled(d, "a tool withheld from the member", {"put_page": {**page, "content": "x"}, "brief": {}}, {"get_page": page}))
+    d = held("boardonly", only_backends=["main"])
+    asyncio.run(ruled(d, "a member held to their board", {"get_page": page, "put_page": {**page, "content": "x"}}, {"brief": {}}))
+    d = held("brainonly", only_backends=["pat-brain"])
+    asyncio.run(ruled(d, "a member held to their brain", {"brief": {}}, {"get_page": page}))
+    d = held("both", only_backends=["main", "pat-brain"])
+    asyncio.run(ruled(d, "a member held to both", {"delete_page": page}, {"brief": {}, "get_page": page}))
+    check("member: a held agent is signed to a board as the agent it is", d.door.signed_as(AGM) == AGM, d.door.signed_as(AGM))
+    check("member: the page is as it was", PAT.pages == {"notes/made-up": "a made-up page"}, PAT.pages)
+
     put_members(pat_as({**JOINED, "google_sub": ""}))
     asyncio.run(nothing("a key whose member is invited and has not joined", AGM, door, PAT))
     put_members(MEMBERS)
@@ -1018,6 +1048,15 @@ try:
     check("member: the agent's brain calls are logged as a person's are, with the agent as the caller", "personal brain call: caller=agent:home-front brain=pat-brain tool=put_page" in got and not any("!agent" in m for m in said), got)
     rows = [r for r in raw_lines() if r.get("tool") == "put_page" and r.get("outcome") == "ok"]
     check("member: the access log names the agent as the actor, never its identity", rows and rows[-1]["actor"] == "agent:home-front" and "!agent" not in json.dumps(raw_lines()), rows[-1:])
+
+    # an agent that stops being the member's: its old key signs in as an unmarked one, at the next sign-in
+    for what, listed in (("moved to another member", {"pat": [], "lee": ["home-front"]}), ("listed as nobody's", {"pat": []})):
+        lists(**listed)
+        gone = signed_identity(MARKED)
+        check(f"member: an agent {what} signs in by its old key with no member", gone == ident.agent("main", "home-front", ks.stamp(ks.entry_for_key(MARKED))) and "member" not in claims_of(MARKED), (gone, claims_of(MARKED)))
+        asyncio.run(nothing(f"an agent {what}", gone, door, PAT))
+    lists(pat=["home-front"])
+    check("member: listed as the member's again, the key names them again", signed_identity(MARKED).endswith(":pat"), signed_identity(MARKED))
 
     lists(pat=[], lee=["home-front"]); before = ks._load().get("home-front")
     rc, out, err = tool(["issue", "home-front"])
@@ -1035,11 +1074,13 @@ try:
     AGU = signed_identity(PLAIN)
     check("member: an unmarked key's identity is as before", AGU == ident.agent("main", "home-front", ks.stamp(ks.entry_for_key(PLAIN))) and "member" not in claims_of(PLAIN), AGU)
     asyncio.run(nothing("an unmarked key", AGU, door, PAT))
+    lists(pat=[], sam=["home-front"])      # sam's agent now, so the door itself has to turn the mark away
+    check("member: an agent of another member signs in marked as theirs", signed_identity(key_marked("sam")).endswith(":sam"))
     asyncio.run(nothing("a key marked for another member", signed_identity(key_marked("sam")), door, PAT))
     check("member: a key marked for another member is not served that member's brain of another board", not SAM.calls, SAM.calls)
     put_members({**MEMBERS, "sam": ["main", "sam-brain"]})
     asyncio.run(nothing("a key marked for another member of the same board", signed_identity(key_marked("sam")), door, PAT))
-    put_members(MEMBERS)
+    put_members(MEMBERS); lists(pat=["home-front"])
     asyncio.run(nothing("a marked key on a board whose brain is shared", signed_identity(key_marked("pat")), shared, SHARED))
 
     # the page it wrote is noted to the board under the agent's name, never as the member or the whole identity

@@ -127,7 +127,7 @@ class Board(Brain):
 
 class Door:
     """The real front door over `brains` ({backend name: (Brain, the board it belongs to or "")}) and `boards` ({board name: Board}), as a reverse proxy would front it."""
-    def __init__(self, tmp, brains, members, name="door", boards=None, personal=()):
+    def __init__(self, tmp, brains, members, name="door", boards=None, personal=(), rules=None):
         t = pathlib.Path(tmp)
         def secret(fn, value):
             p = t / f"{name}-{fn}"; fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -144,7 +144,7 @@ class Door:
         for n, b in (boards or {}).items():
             backends.append({"name": n, "kind": "board", "url": b.url, "token_file": secret(f"{n}.token", b.token)})
         cfg = {"frontdoor": {"listen_port": 8999, "identity_header": IDENT_HEADER, "identity_secret_file": secret("identity.key", "identity-secret-0123456789"),
-                             "members_file": str(members_path), "health_cache_seconds": 0, "backends": backends}}
+                             "members_file": str(members_path), "health_cache_seconds": 0, "backends": backends, **({"members": rules} if rules else {})}}
         self.cfg = cfg
         self.settings, self.notes = fc.parse(cfg)
         front, self.door = fdapp.build(self.settings)
