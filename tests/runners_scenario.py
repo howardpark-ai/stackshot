@@ -20,7 +20,7 @@ a button machine without being in the fleet's names, and a box in neither is ref
     tests/run-suite runners        → exit 0 / 1"""
 import base64, datetime as dt, http.client, json, os, re, sys, pathlib, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _page_files, _scratch, _instance
+import _page_files, _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="runnerstest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
@@ -460,7 +460,7 @@ from stackshot.web.routes import ui_api as _rt_ui
 from stackshot.web.auth import signin as _signin
 from stackshot.core import instance as _core_instance
 from stackshot.web import publish as _web_publish
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 from stackshot.web.ui import render as ui_render
 from starlette.testclient import TestClient
 fresh(); setfiles(mode="on\n", hold="", gate="")
@@ -942,6 +942,14 @@ try:
     check("…and True with no timer at all", c2 is True and published == [1, 1], published)
 finally:
     live.cancel(); _web_publish._publish, _web_publish._PUB_TIMER = real_pub, real_timer
+# the one place a suite takes the publish over: a module that imported `_publish` by name reaches it too, and no debounce timer is started
+asked = []; kept = _web_publish.PUBLISHER, _web_publish._PUB_TIMER
+try:
+    _web_publish.PUBLISHER, _web_publish._PUB_TIMER = lambda: asked.append(1), None
+    _wt_route._publish()
+    check("PUBLISHER takes the publish of a by-name import, with no timer", asked == [1] and _web_publish._PUB_TIMER is None, (asked, _web_publish._PUB_TIMER))
+finally:
+    _web_publish.PUBLISHER, _web_publish._PUB_TIMER = kept
 
 # 9h. [runners] panel = false stops the schedule; a thread that cannot start never breaks it or a render; no test-started server reaches GitHub
 import types

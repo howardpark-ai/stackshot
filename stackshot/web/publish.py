@@ -40,6 +40,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+from collections.abc import Callable
 from pathlib import Path
 
 from stackshot.core import agentbox as _agentbox  # noqa: E402
@@ -682,6 +683,9 @@ def brief() -> str:
 # `_publish` here too. Server.py calls the same names through its own imports.
 _PUB_LOCK = threading.Lock()
 _PUB_TIMER: threading.Timer | None = None
+# The publisher `_publish` hands every write to instead of its own debounced publish. None in a running server; a suite sets it (tests/_env.no_publish), and it reaches
+# the modules that imported `_publish` by name too.
+PUBLISHER: Callable[[], None] | None = None
 
 
 def _publish_debounce() -> float:
@@ -716,6 +720,9 @@ def _publish_now(force_versions: bool = False, host: str = "") -> str:
 def _publish() -> None:
     """Debounced: a burst of writes in one turn publishes once, ~5 s after the first."""
     global _PUB_TIMER
+    if PUBLISHER is not None:
+        PUBLISHER()
+        return
     _board_home_drop()                         # the home is drawn per request: a write is on it at the next read, not at the publish
     if _ro.is_read_only():                  # no timer is started on a standby copy
         return
