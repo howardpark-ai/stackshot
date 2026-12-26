@@ -5,7 +5,7 @@ sender of a call is a label the caller typed. This module decides what the rule 
 
     `[agent_keys] mode`   "off" (the default, and any value this module does not know): the check does nothing.
                           "observe": a call the rule would refuse writes one `agent_key_shadow` access-log line (tool, board, the claimed sender, the rule) and goes on.
-                          "enforce": the call is refused with a ToolError that names the rule. Nothing in the repo sets it; a test covers it.
+                          "enforce": the call is refused with a ToolError that names the rule, with one `agent_key_refused` line. Nothing in the repo sets it; a test covers it.
 A `message` by an agent of another board is how a note reaches this board's agents, so this rule refuses it in no mode, for a signed-in agent too: it writes the same access-log line with outcome `observed` and the rule `cross-board-message`.
 A call of an agent signed in by its key (below) is not a shadow case: the rule refuses it in observe as in enforce, and it judges the agent the key proves, on every write: whatever sender it writes, with an empty one or none, and on a tool that takes no sender.
 
@@ -237,8 +237,13 @@ def of_this_board(agent: str) -> bool:
     return home is not None and home.casefold() == w.board.casefold()
 
 
+def log_refusal(rule: str, sender: str, board: str, tool: str, *, event: str = REFUSED_EVENT, detail: dict[str, Any] | None = None) -> None:
+    """The one access-log line of a refusal of the board rule: who, the board, the rule and the tool, never an argument or a text. Never raises."""
+    _access.event(event, "refused", actor=_name(sender) if sender else "", board=board, reason=rule, tool=tool, detail=detail)
+
+
 def check(tool: str, args: Any, *, world: Callable[[], World] | None = None, signed: str = "", proven: str = "") -> None:
-    """The one entry point. off: nothing. observe: one access-log line for a call the rule would refuse. enforce: raises ToolError with the rule's text. CROSS_MESSAGE is one `observed` line in either, never a refusal. Never raises for a fault of its own.
+    """The one entry point. off: nothing. observe: one access-log line for a call the rule would refuse. enforce: one `agent_key_refused` line and ToolError with the rule's text. CROSS_MESSAGE is one `observed` line in either, never a refusal. Never raises for a fault of its own.
     `signed` is the agent signed in by its key ("" for any other caller): every write of such a call is judged, by the agent's own name whatever sender it carries (`sign` has made it the agent's) or with none, a member
     of that name lifts nothing, and a refusal holds in observe too. For any other caller the key rules follow (`proven`, the agent its header key proves)."""
     m = mode()
@@ -256,6 +261,7 @@ def check(tool: str, args: Any, *, world: Callable[[], World] | None = None, sig
         refused = rule != CROSS_MESSAGE
         if refused and (m == ENFORCE or signed):
             from fastmcp.exceptions import ToolError          # at the call: the check of mode off needs none
+            log_refusal(rule, sender, board, tool)
             raise ToolError(refusal_text(rule, sender, board))
         _access.event(EVENT, "refused" if refused else "observed", actor=_name(sender), board=board, reason=rule, tool=tool)
     if not signed and proven is not UNCHECKED:

@@ -129,6 +129,7 @@ PROBES = {      # row id -> function returning the names of the other boards the
     "reboot-release": lambda: {b.name for b in _load_reboot().other_boards()[0]},
     "client-inbox": lambda: {n for n, _b in client._every_board()} - {client._boards()[0]},
     "client-released": p_listing_client,
+    "crossing-report": p_listing,
     "anchors-hub": p_hub,
     "green-tick-anchors": p_green_anchors,
     "roles-roster": lambda: set(_boards.other_roles_by_board()) - {"main"},
@@ -151,6 +152,7 @@ PROBES = {      # row id -> function returning the names of the other boards the
 }
 STATIC = {      # row id -> [(file, text it must hold)]: the call the probe stands for in a function that does much more than list the boards
     "decision-time": [("tools/decision_time_report.py", "boards.listing()")],
+    "crossing-report": [("stackshot/tools/crossing_report.py", "_boards.listing()")],
     "client-boards-read": [("stackshot/service/outside_reads.py", "_boards.listing()")],
     "minute-runner": [("install.sh", "boards.board_units()")],
     "client-released": [("stackshot/fleet/client.py", "listing(client_only=True)")],
