@@ -60,7 +60,7 @@ from stackshot.web.tools import get as _wt_get
 from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import get as _wt_get
 from fastmcp.exceptions import ToolError
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 told = []
 telling.tell_woken = lambda gid, owner, note, tag="wake", result=None: told.append((tag, gid, owner, note))

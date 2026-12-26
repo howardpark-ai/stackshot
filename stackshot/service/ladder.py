@@ -26,7 +26,9 @@ from stackshot.core import instance as _inst
 from stackshot.fleet.sessions_registry import _session_label, _sessions_index
 from stackshot.github import ghsync as _gh
 from stackshot.model.bullet_text import _clip_line
+from stackshot.service import agents as _agents
 from stackshot.service import handoff as _handoff
+from stackshot.service import item_read as _item_read
 from stackshot.service import stall as _stallsvc
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
@@ -58,7 +60,7 @@ def ladder_enter_quiet(gid: str, who: str, now: float, detail: str = "") -> bool
     for this stretch). A History line says it; nothing is sent here."""
     with _writes.ITEM_LOCK:
         item = _load(gid)
-        if item.get("status") != "open" or not _handoff.ho_same(_stallsvc.stall_mover(gid, item), who) or _stall.not_due(item, now, lambda i_: _hooks().after_open(i_.get("metadata") or {})):
+        if item.get("status") != "open" or not _handoff.ho_same(_stallsvc.stall_mover(gid, item), who) or _stall.not_due(item, now, lambda i_: _item_read._after_open(i_.get("metadata") or {})):
             return False
         clock = _hooks().silence_clock(item, who)
         _stall.note(item.setdefault("metadata", {}), now, f"{_session_label(who)} was asked for news ({_clip_line(detail, 120) or 'no activity'}): the ladder goes on from here")
@@ -101,7 +103,7 @@ def ladder_quiet_look(gid: str, who: str, now: float, minutes: float) -> bool:
 def ladder_main_to(gid: str, who: str) -> str:
     """Who the ladder's notice about a silent live background mover goes to: the item's project's -main agent (`_main_agent`, a front agent), "" when the project has none or when it is the mover itself."""
     try:
-        to = _hooks().main_agent(str((_load(gid).get("metadata") or {}).get("project") or ""))
+        to = _agents._main_agent(str((_load(gid).get("metadata") or {}).get("project") or ""))
     except Exception:  # noqa: BLE001
         return ""
     return "" if not to or _hooks().session_id(to) == _hooks().session_id(who) else to
@@ -111,7 +113,7 @@ def ladder_no_main(gid: str, who: str) -> tuple[bool, str]:
     """Why nobody is told when `ladder_main_to` is empty → (itself, why): `itself` is True when the mover is itself the project's -main agent (nobody above it to tell), False when the project has none;
     `why` is the same thing in words for the History line. Callers branch on `itself`, never on the words."""
     try:
-        main = _hooks().main_agent(str((_load(gid).get("metadata") or {}).get("project") or ""))
+        main = _agents._main_agent(str((_load(gid).get("metadata") or {}).get("project") or ""))
     except Exception:  # noqa: BLE001
         main = ""
     itself = bool(main) and _hooks().session_id(main) == _hooks().session_id(who)
@@ -204,7 +206,7 @@ def ladder_enter(item: dict[str, Any], st: "_ho.Step", now: float) -> dict[str, 
     """The hand-off audit brings an item to the ladder: its entry is written to <state>/stall.json (a new episode, `via` = "handoff"). → the entry, or None when the item is not due (a wait, a hold, an
     `after` link: the stall pass's own `not_due`) or is on the ladder already for this mover. The first rung is taken by the caller, once the item lock is let go (`ladder_first`)."""
     who = st.frm
-    if _stall.not_due(item, now, lambda i_: _hooks().after_open(i_.get("metadata") or {})):
+    if _stall.not_due(item, now, lambda i_: _item_read._after_open(i_.get("metadata") or {})):
         return None
     with _stallsvc.STALL_LOCK:
         cur = _stallsvc.stall_load()

@@ -19,7 +19,7 @@ import json, logging, os, pathlib, re, shutil, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-import _scratch
+import _scratch, _env
 tmp = _scratch.mkdtemp(prefix="uitest-"); T = pathlib.Path(tmp)
 toml = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
@@ -98,7 +98,7 @@ from stackshot.web import app as _wapp
 from stackshot.web.tools import complete as _wt_complete
 from stackshot.web.auth import signin as _signin
 from stackshot.service import telling
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 from stackshot.core import config as _cfg
 _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}

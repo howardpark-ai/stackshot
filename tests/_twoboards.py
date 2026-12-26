@@ -15,7 +15,7 @@ import hashlib, json, os, pathlib, re, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-import _instance
+import _instance, _env
 ADA = "member-a@example.org"
 GM = "gmail:0123456789abcdef"
 OWNER_S = "00000000-0000-4000-8000-000000000001"
@@ -65,7 +65,7 @@ def wire(role):
     from stackshot.service import telling
     from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda gid, owner, note, tag="wake": None
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": None

@@ -38,6 +38,7 @@ their counts.
     tests/run-suite gates        -> exit 0 / 1"""
 import ast, contextlib, dataclasses, datetime as dt, json, logging, os, pathlib, re, subprocess, sys, time
 import _stored_roles
+import _env
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 PARTS = ("gates", "form")
 # placeholder ids of the `said` cases: the session whose transcript the scratch store holds, a session with none, and two messages of that transcript
@@ -611,7 +612,7 @@ def part_form():
     from stackshot.web.tools import update as _wt_update
     from fastmcp.exceptions import ToolError
     _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
 
     MAIN = "falcon-main"; OTHER = "home-other"; STK = "projects/example"

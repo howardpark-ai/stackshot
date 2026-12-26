@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite audit_stages  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_audit_his_move():
@@ -202,7 +202,7 @@ Covers, from the findings log and the run records the audits already write (audi
     from stackshot.web.tools import route as _wt_route
     from stackshot.audit import audit as _audit_mod
     from stackshot.web.auth import signin as _signin
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     from starlette.testclient import TestClient
     posts = []
     _audit_mod.cue = lambda reason: (posts.append(reason), (202, "audit cued to falcon-audit"))[1]

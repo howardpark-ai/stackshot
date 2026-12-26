@@ -35,6 +35,7 @@ from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.core.store import _item_files, file_is_test
 from stackshot.service import handoff as _handoff
+from stackshot.service import item_read as _item_read
 from stackshot.service import stall as _stallsvc
 from stackshot.service import stall_alarm as _alarm_svc
 from stackshot.service import audit_ticks as _ticks
@@ -303,7 +304,7 @@ def _pass(now: float) -> list[str]:
             meta = it.get("metadata") or {}
             if str(meta.get("priority") or "").strip().lower() not in _as.PRIORITIES or (recs.get(gid) or {}).get("active"):
                 continue
-            if _stall.not_due(it, now, lambda i_: _hooks().after_open(i_.get("metadata") or {})) or _alarm_svc.owner_waits(meta):
+            if _stall.not_due(it, now, lambda i_: _item_read._after_open(i_.get("metadata") or {})) or _alarm_svc.owner_waits(meta):
                 continue
             who = _stallsvc.stall_mover(gid, it)
             project = str(meta.get("project") or "")

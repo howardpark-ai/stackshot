@@ -11,7 +11,7 @@ from urllib.parse import urljoin, urlsplit
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 
 BOARD = "https://board.example.invalid"
 ADA, ZED, PIA = "ada@example.invalid", "zed@example.invalid", "pia@example.invalid"
@@ -66,9 +66,13 @@ members_file = "{main_members}"
     (T / "secrets").mkdir(parents=True, exist_ok=True)
     for f, v in (("identity", SECRET), ("token", "token-" + "t" * 40)):
         (T / "secrets" / f).write_text(v); (T / "secrets" / f).chmod(0o600)
+    if mode := os.environ.get("STACKSHOT_TEST_BOARD_AGENT_KEYS"):
+        toml, n = re.subn(r"(?m)^\[agent_keys\][^\n]*$", lambda m: f'[agent_keys]\nmode = "{mode}"', toml); assert n == 1, "[agent_keys]"
+        toml = toml.replace("[behind_frontdoor]\n", f'[behind_frontdoor]\nverify_secret_file = "{d}/secrets/verify"\n', 1)      # the door's check of a key
+        (T / "secrets/verify").write_text("v" * 40); (T / "secrets/verify").chmod(0o600)
     (T / "stackshot.toml").write_text(toml, encoding="utf-8")
     (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{d}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{d}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    os.environ.update(STACKSHOT_CONFIG=f"{d}/stackshot.toml", STACKSHOT_AUTH=os.environ.get("STACKSHOT_TEST_BOARD_AUTH", "off"), STACKSHOT_FLEET_DIR=f"{d}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     for sub in ("store/a", "fleet/a", "state/anchors", "brain/projects", "touch"): (T / sub).mkdir(parents=True, exist_ok=True)
     (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "box-a", "claude": "1.0.0"}))
     (T / "fleet/a/sessions.json").write_text(json.dumps({BUILD_S: {"name": f"{name}-build", "machine": "a", "seen": now}}))
@@ -102,7 +106,7 @@ def start_board(name):
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     from stackshot.web.auth import signin as _signin
     from stackshot.service import store as _svcstore, writes as _writes, telling, landed, canvas_write
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     telling.tell_woken = lambda gid, owner, note, tag="wake": None
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": None
     telling.tell_own_move = lambda gid, owner, note, **k: None

@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite answer_routes  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 import _stored_roles
 
 
@@ -133,7 +133,7 @@ A board of two members (member-a the first, member-b with the alias MB). Covers:
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     from stackshot.web.auth import signin as _signin
 
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []      # (item, the line)
     telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, note))
@@ -768,7 +768,7 @@ Fixture data, no live store, no network, no tmux: the push is a fake script that
     from stackshot.router import routing
     from stackshot.service import contacts as contacts_svc, github_events as ghev
     from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     PUSHLOG = T / "push.log"
     (T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
@@ -1418,7 +1418,7 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
     from stackshot.core import config as _cfg, readonly as _ro
     from stackshot.model import ids as _ids
     from starlette.testclient import TestClient
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
     delivered = []
