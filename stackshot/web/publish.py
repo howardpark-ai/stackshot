@@ -51,6 +51,7 @@ from stackshot.web.board_home import _board_home_drop  # noqa: E402  — a publi
 from stackshot.core import readonly as _ro  # noqa: E402  — a warm standby copy renders in memory only (_ro_board in web/routes/board_pages.py), never here
 from stackshot.fleet import versions as _ver  # noqa: E402
 from stackshot.web.render import render, render_all  # noqa: E402
+from stackshot.core import atomic as _atomic  # noqa: E402
 
 REPO = _cfg.path("paths", "repo")
 DATA = _cfg.path("paths", "store")
@@ -303,7 +304,7 @@ def publish(force_versions: bool = False, host: str = "") -> str:
         md = r["full"]
         if len(md) < 200:                                # never overwrite the board with an empty render
             raise RuntimeError(f"render produced {len(md)} md chars — board left untouched")
-        tmp = OUT.with_suffix(".md.tmp"); tmp.write_text(md, encoding="utf-8"); os.replace(tmp, OUT)
+        tmp = OUT.with_suffix(".md.tmp"); _atomic.write_text(OUT, md, tmp=tmp)
         first = r["brief"].splitlines()[0].replace("Board: ", "", 1) if md else "board"
         if _git_on(): _gitsync(f"board: {first}", OUT_REL, DATA_REL)
     return first

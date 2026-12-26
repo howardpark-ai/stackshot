@@ -67,7 +67,6 @@ import errno
 import json
 import os
 import stat
-import subprocess
 import sys
 import threading
 import time
@@ -76,6 +75,7 @@ from pathlib import Path
 from typing import Any
 
 from stackshot.core import config as _cfg
+from stackshot.core import proc as _proc
 
 DEFAULT = "default"
 SECRET_ENV = "GBRAIN_REMOTE_CLIENT_SECRET"      # the variable the gbrain CLI reads a remote brain's OAuth client secret from
@@ -306,7 +306,7 @@ def _synced_at(path: Path) -> float | None:
             except OSError:
                 pass
     try:
-        out = subprocess.run(["git", "-C", str(path), "log", "-1", "--format=%ct"], capture_output=True, text=True, timeout=10).stdout.strip()
+        out = _proc.git(path, "log", "-1", "--format=%ct", text=True, timeout=10).stdout.strip()
         if out:
             best = max(best or 0.0, float(out))
     except Exception:  # noqa: BLE001

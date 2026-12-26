@@ -27,7 +27,6 @@ from __future__ import annotations
 import datetime as dt
 import json
 import re
-import subprocess
 import sys
 import time
 from typing import Any
@@ -54,6 +53,7 @@ from stackshot.service import writes as _writes
 from stackshot.service.checks_hooks import hooks as _hooks
 from stackshot.service.store import _load
 from stackshot.waits import event_waits as _ew
+from stackshot.core import proc as _proc
 
 
 def released_item(gid: str, n: int, key: str, live: str, anchored: set[str], dry: bool, now: float, sends: "list[Any] | None" = None) -> dict[str, Any] | None:
@@ -286,7 +286,7 @@ def _own_repo() -> str:
     per process); "" when there is none or git cannot say, and then no release result of it goes log-only."""
     if not _OWN_REPO:
         try:
-            url = subprocess.run(["git", "-C", str(_live.HERE), "remote", "get-url", "origin"], capture_output=True, text=True, timeout=10).stdout.strip()
+            url = _proc.git(_live.HERE, "remote", "get-url", "origin", text=True, timeout=10).stdout.strip()
         except Exception:  # noqa: BLE001
             url = ""
         m = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url)

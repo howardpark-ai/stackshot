@@ -37,6 +37,7 @@ from stackshot.model import activity as _activity
 from stackshot.model import ids as _ids
 from stackshot.model import migration as _mig
 from stackshot.model import last_activity as _la
+from stackshot.core import proc as _proc
 
 KEY = _la.FIELD                       # the one key the pass writes
 ENTRY_KEYS = frozenset({KEY})         # what an undo entry's before and after may name
@@ -67,7 +68,7 @@ _LOG_LOCK = threading.Lock()
 
 
 def _git(store: Path, *args: str, inp: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(["git", "-C", str(store), *args], input=inp, capture_output=True, timeout=GIT_TIMEOUT_S)
+    return _proc.git(store, *args, input=inp, timeout=GIT_TIMEOUT_S)
 
 
 def store_log(store: Path) -> tuple[dict[str, list[tuple[str, int, str]]], str]:

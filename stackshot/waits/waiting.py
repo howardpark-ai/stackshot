@@ -25,6 +25,7 @@ from stackshot.core import datewords as _datewords
 from stackshot.core import members as _members
 from stackshot.model import option_labels as _option_labels
 from stackshot.fleet import sessions_registry as _sr
+from stackshot.core import proc as _proc
 
 
 def _same(a: str, b: str) -> bool:
@@ -353,12 +354,12 @@ def prior_state_ts(gid: str, wake: str, limit: int = 200) -> "float | None | _Un
         rel = os.path.relpath(os.path.join(str(store), gid[0], gid[1:] + ".json"), str(repo))
         if rel.startswith(".."):
             return None
-        log = subprocess.run(["git", "-C", str(repo), "log", f"-n{limit}", "--format=%H", "--", rel], capture_output=True, text=True, timeout=30)
+        log = _proc.git(repo, "log", f"-n{limit}", "--format=%H", "--", rel, text=True, timeout=30)
         if log.returncode != 0:
             return None if "not a git repository" in (log.stderr or "").lower() else UNREADABLE
         hashes = log.stdout.split()
         for h in hashes:
-            show = subprocess.run(["git", "-C", str(repo), "show", f"{h}:{rel}"], capture_output=True, text=True, timeout=30)
+            show = _proc.git(repo, "show", f"{h}:{rel}", text=True, timeout=30)
             if show.returncode != 0:
                 return UNREADABLE
             v = json.loads(show.stdout)

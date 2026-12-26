@@ -31,6 +31,7 @@ import time
 
 from stackshot.core import readonly as _ro
 from stackshot.projects import pages as _pages
+from stackshot.core import proc as _proc
 
 REF = "refs/stackshot/page-upstream"
 EVERY = 20.0        # seconds from the start of one fetch of a copy to the earliest start of the next
@@ -51,7 +52,7 @@ _READ_FAILED: dict[str, float] = {}                      # copy -> (time.monoton
 def _read(base: str, *args: str) -> str | None:
     """One read of the local repository: its output, None when git fails or takes too long."""
     try:
-        r = subprocess.run(["git", "-C", base, *args], capture_output=True, text=True, timeout=READ_LIMIT)
+        r = _proc.git(base, *args, text=True, timeout=READ_LIMIT)
         return r.stdout if r.returncode == 0 else None
     except Exception:  # noqa: BLE001
         return None

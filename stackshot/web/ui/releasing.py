@@ -34,6 +34,7 @@ from stackshot.core import release_stage as _rs       # the stage a release is i
 from stackshot.model import step_proof as _sp   # a step's stored proof ("pr_released owner/repo#n") and the kinds of event it names
 from stackshot.model import steps as _steps     # the checklist behind an item's next: which steps are open
 from stackshot.core import timing as _timing
+from stackshot.core import proc as _proc
 
 _UNIT_RX = re.compile(r"\bstackshot-release-(\d+)\.service\b")
 _PR_URL = re.compile(r"https?://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)", re.I)
@@ -104,7 +105,7 @@ def own_repo() -> str:
     if not _OWN:
         try:
             with _timing.phase("gitorigin"):
-                url = subprocess.run(["git", "-C", str(_ROOT), "remote", "get-url", "origin"], capture_output=True, text=True, timeout=10).stdout.strip()
+                url = _proc.git(_ROOT, "remote", "get-url", "origin", text=True, timeout=10).stdout.strip()
         except (OSError, subprocess.SubprocessError):
             url = ""
         m = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url)

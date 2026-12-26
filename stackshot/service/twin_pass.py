@@ -27,6 +27,7 @@ from stackshot.model import item_project as _ip
 from stackshot.model import similar as _sim
 from stackshot.model import title_label as _tl
 from stackshot.waits import waiting as _wt
+from stackshot.core import atomic as _atomic
 
 SHOWN = 10                  # the most pairs one message names
 DIR = "twin-pairs"          # <state>/twin-pairs/: the pairs told and the day marker
@@ -47,8 +48,7 @@ def _day(now: float) -> str:
 def _write(path: Any, text: str) -> None:
     os.makedirs(path.parent, exist_ok=True)
     tmp = path.with_name("." + path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
+    _atomic.write_text(path, text, tmp=tmp)
 
 
 def marker() -> str:

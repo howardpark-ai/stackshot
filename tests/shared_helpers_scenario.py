@@ -1,0 +1,122 @@
+"""Scenario test for the shared helpers of core/: atomic.py (a file replaced whole), statefile.py (a state file read), proc.py (a child process), text.py and nums.py.
+A scratch folder and this Python as the one child process; no live store, no network, no server.
+
+    tests/run-suite shared_helpers        → exit 0 / 1"""
+import contextlib, io, json, os, pathlib, stat, subprocess, sys
+
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+sys.path.insert(0, SCR); sys.path.insert(0, STACK)
+import _scratch
+
+from stackshot.core import atomic, nums, proc, statefile, text
+
+fails = []; ran = []
+def check(name, ok, detail=""):
+    ran.append(name)
+    if not ok: fails.append(name); print(f"FAIL {name}\n     {str(detail)[:900]}")
+
+def raised(f):
+    """the exception `f()` raised, None when it returned"""
+    try: f()
+    except BaseException as e: return e
+    return None
+
+T = pathlib.Path(_scratch.mkdtemp(prefix="shared-helpers-"))
+def names(d=T): return sorted(p.name for p in d.iterdir())
+
+real_replace = os.replace
+def broken(*a, **k): raise OSError("no move")
+
+@contextlib.contextmanager
+def move_fails():
+    os.replace = broken
+    try: yield
+    finally: os.replace = real_replace
+
+# ---- atomic.write_text
+w = T / "w"; w.mkdir()
+p = w / "state.json"; tmp = w / ".state.json.tmp"
+moves = []
+os.replace = lambda a, b: (moves.append((a, b)), real_replace(a, b))[1]
+try: atomic.write_text(p, "é\n", tmp=tmp)
+finally: os.replace = real_replace
+check("write_text: utf-8, and the caller's temporary name is the one moved over the file", p.read_bytes() == "é\n".encode() and moves == [(tmp, p)] and names(w) == ["state.json"], (moves, names(w)))
+mask = os.umask(0o027)
+try: atomic.write_text(w / "moded", "x", tmp=w / "moded.tmp")
+finally: os.umask(mask)
+check("write_text: the mode is the umask's", stat.S_IMODE((w / "moded").stat().st_mode) == 0o640, oct((w / "moded").stat().st_mode))
+(w / "moded").unlink()
+with move_fails():
+    e = raised(lambda: atomic.write_text(p, "new", tmp=tmp))
+check("write_text: a failed move raises and leaves the old file and the temporary one", isinstance(e, OSError) and p.read_text(encoding="utf-8") == "é\n" and names(w) == [".state.json.tmp", "state.json"], (e, names(w)))
+tmp.unlink()
+with move_fails():
+    e = raised(lambda: atomic.write_text(p, "new", tmp=tmp, unlink_on_error=True))
+check("write_text, unlink_on_error: a failed move raises, the old file stays and no temporary file does", isinstance(e, OSError) and p.read_text(encoding="utf-8") == "é\n" and names(w) == ["state.json"], (e, names(w)))
+e = raised(lambda: atomic.write_text(w / "gone/x", "x", tmp=w / "gone/x.tmp", unlink_on_error=True))
+check("write_text: no folder is made", isinstance(e, FileNotFoundError) and not (w / "gone").exists(), e)
+
+# ---- atomic.write_fresh
+f = T / "f"; f.mkdir(); q = f / "list.json"
+moves = []
+os.replace = lambda a, b: (moves.append(pathlib.Path(a)), real_replace(a, b))[1]
+mask = os.umask(0o022)
+try: atomic.write_fresh(q, "é\n", prefix=".list.json.", suffix=".tmp")
+finally: os.replace = real_replace; os.umask(mask)
+check("write_fresh: utf-8 at mode 0600, through a new temporary file beside the file", q.read_bytes() == "é\n".encode() and stat.S_IMODE(q.stat().st_mode) == 0o600
+      and moves[0].parent == f and moves[0].name.startswith(".list.json.") and moves[0].name.endswith(".tmp") and names(f) == ["list.json"], (moves, names(f)))
+with move_fails():
+    e = raised(lambda: atomic.write_fresh(q, "new", prefix=".list."))
+check("write_fresh: a failed move raises, the old file stays and no temporary file does", isinstance(e, OSError) and q.read_text(encoding="utf-8") == "é\n" and names(f) == ["list.json"], (e, names(f)))
+e = raised(lambda: atomic.write_fresh(q, "\udcff", prefix=".list."))
+check("write_fresh: a text utf-8 cannot hold raises and leaves no temporary file", isinstance(e, UnicodeEncodeError) and names(f) == ["list.json"], (e, names(f)))
+
+# ---- statefile.read_json
+s = T / "s"; s.mkdir(); j = s / "queue.json"
+def read():
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        got = statefile.read_json(j, said="the-queue")
+    return got, err.getvalue()
+def aside(): return sorted(n for n in names(s) if ".corrupt-" in n)
+check("read_json: no file reads as None and says nothing", read() == (None, ""), read())
+j.write_text(json.dumps({"a": 1}), encoding="utf-8")
+check("read_json: an object is returned", read() == ({"a": 1}, ""))
+(s / "queue.json.corrupt-1").write_text("older", encoding="utf-8")
+j.write_text("[1]", encoding="utf-8")
+got, said = read()
+check("read_json: a file that holds no object is set aside and said", got is None and not j.exists() and len(aside()) == 1 and (s / aside()[0]).read_text(encoding="utf-8") == "[1]"
+      and said.startswith("the-queue: ") and said.count("\n") == 1, (got, said, names(s)))
+j.write_text("{", encoding="utf-8")
+read()
+check("read_json: only the newest set-aside copy is kept", len(aside()) == 1 and (s / aside()[0]).read_text(encoding="utf-8") == "{", names(s))
+j.write_bytes(b"\xff")
+e = raised(read)
+check("read_json: a file that is not utf-8 raises and stays", isinstance(e, UnicodeDecodeError) and j.read_bytes() == b"\xff", (e, names(s)))
+j.unlink(); j.mkdir()
+e = raised(read)
+check("read_json: a file that cannot be read raises", isinstance(e, OSError) and not isinstance(e, FileNotFoundError), e)
+
+# ---- proc
+calls = []
+real_run = subprocess.run
+subprocess.run = lambda cmd, **kw: (calls.append((cmd, kw)), "answer")[1]
+try: got = proc.git(T / "repo", "log", "-1", timeout=3, text=True)
+finally: subprocess.run = real_run
+check("git: `git -C <repo>`, the output captured, the time limit and the caller's options passed on", got == "answer"
+      and calls == [(["git", "-C", str(T / "repo"), "log", "-1"], {"capture_output": True, "timeout": 3, "text": True})], calls)
+r = proc.run([sys.executable, "-c", "import sys; sys.stdout.write('out'); sys.stderr.write('err'); sys.exit(3)"], timeout=60)
+check("run: stdout and stderr come back as bytes, and a nonzero exit does not raise", (r.returncode, r.stdout, r.stderr) == (3, b"out", b"err"), r)
+e = raised(lambda: proc.run([sys.executable, "-c", "import time; time.sleep(30)"], timeout=0.2))
+check("run: the time limit raises TimeoutExpired", isinstance(e, subprocess.TimeoutExpired), e)
+check("run: a call with no time limit is refused", isinstance(raised(lambda: proc.run([sys.executable, "-V"])), TypeError) and isinstance(raised(lambda: proc.git(T, "status")), TypeError))
+
+# ---- text and numbers
+check("one_line: runs of white space become one space, the ends are trimmed", text.one_line("  a \n\t b\r\n c ") == "a b c")
+check("one_line: a false value reads as empty, another is written as str() does", [text.one_line(v) for v in (None, "", 0, False, 7, ["x"])] == ["", "", "", "", "7", "['x']"])
+odd = (None, "", 0, 3, 2.5, True, "4", " 5 ", "no", [], [1], {}, object())
+check("float_or_zero: what float() takes", [nums.float_or_zero(v) for v in odd] == [0.0, 0.0, 0.0, 3.0, 2.5, 1.0, 4.0, 5.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+check("number_or_zero: an int or a float only", [nums.number_or_zero(v) for v in odd] == [0.0, 0.0, 0.0, 3.0, 2.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+
+print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+sys.exit(1 if fails else 0)
