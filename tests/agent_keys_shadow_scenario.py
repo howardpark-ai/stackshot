@@ -223,8 +223,19 @@ try:
     check("middleware, off: the call goes through", (st, ran_tool) == ("ok", [1]))
 finally:
     ak.time.monotonic = _orig_mono
-app_src = (pathlib.Path(STACK) / "stackshot/web/app.py").read_text(encoding="utf-8")
-check("the server adds the check after the argument-shape refusal", app_src.index("add_middleware(_ArgShape(mcp))") < app_src.index("add_middleware(_AgentKeys())"))
+os.environ["STACKSHOT_AUTH"] = "off"   # the server is only imported to run a call through its middleware: nothing signs in
+from stackshot.web import server
+def served(args):
+    try: asyncio.run(server.mcp.call_tool("update", args))
+    except ToolError as e: return str(e)
+    return ""
+ak._cache = (10 ** 12, WORLD); set_mode("observe"); before = len(lines())
+said = served({"sender": "other-bot", "item_id": "1"})
+check("the served update runs the check: another board's agent writes one line", len(lines()) == before + 1, (said, before, len(lines())))
+said = served({"sender": "other-bot", "item_id": "1", "no_such_argument": "x"})
+check("the server runs the check after the argument-shape refusal: a badly shaped call is refused for its shape and writes no line",
+      "no_such_argument" in said and len(lines()) == before + 1, (said, before, len(lines())))
+set_mode("off")
 check("the example config documents the key with mode off", re.search(r'(?m)^# mode = "off"', (pathlib.Path(STACK) / "stackshot.example.toml").read_text(encoding="utf-8")) is not None)
 check("the docs name the key and the three modes", all(w in (pathlib.Path(STACK) / "docs/configuration-integrations.md").read_text(encoding="utf-8") for w in ("`[agent_keys] mode`", "`observe`", "`enforce`", "agent_key_shadow")))
 
