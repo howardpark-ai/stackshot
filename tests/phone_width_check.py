@@ -1594,12 +1594,16 @@ with sync_playwright() as p:
         out.push({tag: el.tagName.toLowerCase(), id: el.id, cls: el.className, text: (el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 20), vis: s.visibility === 'visible', inPanel: !!el.closest('#panel'),
           w: r.width, h: r.height, left: r.left, right: r.right, bw: [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth], bs: [s.borderTopStyle, s.borderRightStyle, s.borderBottomStyle, s.borderLeftStyle],
           bc: s.borderTopColor, bg: s.backgroundColor, bgAlpha: alpha(s.backgroundColor), color: s.color, fs: s.fontSize, fw: s.fontWeight, radius: [s.borderTopLeftRadius, s.borderTopRightRadius, s.borderBottomRightRadius, s.borderBottomLeftRadius],
-          minh: s.minHeight, op: s.opacity, dis: el.disabled === true, ico: el.classList.contains('ico'), main: el.classList.contains('main'), done: el.classList.contains('done'), on: el.classList.contains('on') || el.classList.contains('warn') || el.id === 'panel-open',
+          minh: s.minHeight, op: s.opacity, dis: el.disabled === true, ico: el.classList.contains('ico'), main: el.classList.contains('main'), done: el.classList.contains('done'), send: el.classList.contains('sendbtn'), on: el.classList.contains('on') || el.classList.contains('warn') || el.id === 'panel-open',
           sw: el.scrollWidth, cw: el.clientWidth, cardL: br ? br.left : null, cardR: br ? br.right : null, old: el.matches('.pri, .std, .qt, .sm, .xs')});
       }
       return {pOpen, vw: document.documentElement.clientWidth, sw: document.documentElement.scrollWidth, coarse: matchMedia('(pointer: coarse)').matches, line: col('var(--line)'), mut: col('var(--mut)'), fg: col('var(--fg)'), ibd: col('var(--ibd)'), accent: col('var(--acc)'), onAcc: col('var(--on-acc)'), btns: out};
     }"""
-    seen_btn = {"n": 0, "pages": set(), "states": set(), "labels": set(), "done_hover": 0}
+    seen_btn = {"n": 0, "pages": set(), "states": set(), "labels": set(), "done_hover": 0, "send": 0}
+    # the composer's Send arrow is drawn 30 px square; its press area is 44 px, so a tap 21.5 px from its middle, on all four sides, still lands on it
+    PRESS = """() => { const out = [...document.querySelectorAll('.b.sendbtn')].filter(el => el.getClientRects().length && el.checkVisibility({checkVisibilityCSS: true})).map(el => { el.scrollIntoView({block: 'center'}); const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      return {w: r.width, h: r.height, miss: [[-21.5, 0], [21.5, 0], [0, -21.5], [0, 21.5]].filter(([dx, dy]) => { const t = document.elementFromPoint(x + dx, y + dy); return !(t && el.contains(t)); })}; });
+      window.scrollTo(0, 0); return out; }"""
     for nm, f in BTN_FILES.items():
         for scheme in ("light", "dark"):
             for w, touch in ((390, True), (1280, False)):
@@ -1621,12 +1625,15 @@ with sync_playwright() as p:
                     check(f"{tag}: the text is --fg at full strength, the main button's and the Done chip's --on-acc on a solid --acc fill (a disabled button in the dark theme is the flat grey text)", not bad(lambda b: b["on"] or flat(b) or (b["color"] == d["onAcc"] and b["bg"] == d["accent"] if solid(b) else b["color"] == d["fg"])), [(b["id"] or b["text"], b["color"], b["bg"], d["fg"]) for b in bt if not (b["on"] or flat(b) or (b["color"] == d["onAcc"] and b["bg"] == d["accent"] if solid(b) else b["color"] == d["fg"]))])
                     check(f"{tag}: 13 px (the title bar's icon buttons draw a glyph, not text), weight 400 (600 on the main one and the Done chip), 8 px corners", not bad(lambda b: (b["ico"] or b["fs"] == "13px") and b["fw"] == ("600" if solid(b) else "400") and b["radius"] == ["8px"] * 4), bad(lambda b: (b["ico"] or b["fs"] == "13px") and b["fw"] == ("600" if solid(b) else "400") and b["radius"] == ["8px"] * 4))
                     floor = 44 if touch else 32
-                    check(f"{tag}: at least {floor} px tall{'' if not touch else ' (the tap target)'}, an icon button {floor} px square", not bad(lambda b: b["h"] >= floor - 0.01 and (not b["ico"] or abs(b["w"] - floor) < 0.01 and abs(b["h"] - floor) < 0.01)), [(b["id"] or b["text"], round(b["h"], 1), round(b["w"], 1)) for b in bt if not (b["h"] >= floor - 0.01)])
+                    check(f"{tag}: at least {floor} px tall{'' if not touch else ' (the tap target)'}, an icon button {floor} px square", not bad(lambda b: b["send"] or b["h"] >= floor - 0.01 and (not b["ico"] or abs(b["w"] - floor) < 0.01 and abs(b["h"] - floor) < 0.01)), [(b["id"] or b["text"], round(b["h"], 1), round(b["w"], 1)) for b in bt if not (b["send"] or b["h"] >= floor - 0.01)])
+                    if step == 0:
+                        press = pg.evaluate(PRESS); seen_btn["send"] += len(press)
+                        check(f"{tag}: a Send arrow is drawn 30 px square and takes a press over 44 px square", all(abs(p["w"] - 30) < 0.6 and abs(p["h"] - 30) < 0.6 and not p["miss"] for p in press), press)
                     check(f"{tag}: a disabled button is at 45% opacity, the main one at 50% (the pressed one, which is disabled to say \"this is the current choice\", stays whole); in the dark theme it is flat instead: grey fill rgb(42, 42, 44), grey text rgb(163, 162, 157), full opacity",
                           not bad(lambda b: not b["dis"] or (b["op"] == "1" and b["bg"] == "rgb(42, 42, 44)" and b["color"] == "rgb(163, 162, 157)" if flat(b) else b["op"] == ("0.5" if b["main"] else "0.45") or "on" in b["cls"].split())),
                           [(b["id"] or b["text"], b["op"], b["bg"], b["color"]) for b in bt if b["dis"] and not (b["op"] == "1" and b["bg"] == "rgb(42, 42, 44)" and b["color"] == "rgb(163, 162, 157)" if flat(b) else b["op"] == ("0.5" if b["main"] else "0.45") or "on" in b["cls"].split())])
                     check(f"{tag}: no button keeps the old Primary, Standard, Quiet or size class", not bad(lambda b: not b["old"]))
-                    fits = lambda b: (not b["vis"]) or (b["inPanel"] and not d["pOpen"]) or (b["right"] <= d["vw"] + 0.5 and b["left"] >= -0.5 and b["sw"] <= b["cw"] + 1 and (b["ico"] or b["cardL"] is None or (b["left"] >= b["cardL"] - 0.5 and b["right"] <= b["cardR"] + 0.5)))
+                    fits = lambda b: (not b["vis"]) or (b["inPanel"] and not d["pOpen"]) or (b["right"] <= d["vw"] + 0.5 and b["left"] >= -0.5 and (b["send"] or b["sw"] <= b["cw"] + 1) and (b["ico"] or b["cardL"] is None or (b["left"] >= b["cardL"] - 0.5 and b["right"] <= b["cardR"] + 0.5)))
                     check(f"{tag}: no button runs past the screen, its card or its own box", not bad(fits), [(b["id"] or b["text"], round(b["left"]), round(b["right"]), b["cardL"] and round(b["cardL"]), b["cardR"] and round(b["cardR"])) for b in bt if not fits(b)])
                     check(f"{tag}: the page does not scroll sideways", d["sw"] <= d["vw"], (d["sw"], d["vw"]))
                     if step == 0 and not touch:         # hover: the outline firms up to --fg, a light fill appears (the main button: its fill moves toward --fg)
@@ -1673,7 +1680,7 @@ with sync_playwright() as p:
                 ctx.close()
     check("the buttons: every kind was measured (Audit now is a text link now, checked in the panel alignment block): Send, Copy, Clear, Clear all, Disable, Enable, the title bar's icon buttons, in the panel open and closed at both widths; no item page has a Watch or a Mute button",
           {"Send", "Copy", "Clear", "Clear all", "Disable", "Enable", "Theme: system", "Search"} <= seen_btn["labels"] and not ({"Watch", "Mute"} & seen_btn["labels"])
-          and {(390, "open"), (390, "closed"), (1280, "open"), (1280, "closed")} <= seen_btn["states"] and len(seen_btn["pages"]) == len(BTN_FILES) and seen_btn["done_hover"] > 0, (sorted(seen_btn["labels"]), sorted(seen_btn["states"]), seen_btn["done_hover"]))
+          and {(390, "open"), (390, "closed"), (1280, "open"), (1280, "closed")} <= seen_btn["states"] and len(seen_btn["pages"]) == len(BTN_FILES) and seen_btn["done_hover"] > 0 and seen_btn["send"] > 0, (sorted(seen_btn["labels"]), sorted(seen_btn["states"]), seen_btn["done_hover"], seen_btn["send"]))
     # ---- the color tool (shared/colortool.js, stackshot's settings in ui/colortool.py): on every page a Colors button (a bare two-color circle split by a diagonal line, no text, no frame) at the very bottom of the side panel, on the dark theme only. At 360, 390 and 412 px (touch)
     # and 800, 1100 and 1440 px it overlaps no other fixed control (the reload and Back to top buttons, the title bar's theme and panel buttons); the panel it opens is fixed in the page body, opens upward from the button, lies above the reload and Back to top
     # buttons, is not clipped by the side panel, stays inside the screen with its own scroll (at 360 px too) and holds the 14 fields (a color input and a hex box each) in boxes whose headings are the side panel's section style in the link color with the fields indented,
