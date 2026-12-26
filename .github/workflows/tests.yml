@@ -104,6 +104,11 @@ on:
         description: suites to run, space-separated names (pilot, release …); empty runs every suite, plainly (no map, no measuring)
         type: string
         default: ""
+# THE START SET AND THE CLIENT PROBE. On every pull request and merge-queue entry, whatever the change (the fast lane included), two more jobs run and `suites` fails unless both passed:
+# `start-set` runs board_start, neutral_install, reload and frontdoor_realcall (a board that starts, an install on an empty box, a reload, a front door in front of a real server) on the
+# real registry (STACKSHOT_REGISTRY_STUB=0), and `client-probe` compiles, imports and starts the fleet client with Python 3.11 on Linux and Windows (tools/client_probe.py).
+# A SKIPPED CHECK. SUITE_REQUIRE_TOOLS=1: a suite that prints a skip line and exits 0 fails, unless the line is in tests/suitemap.py's SKIPS_ALLOWED. The whole suite set on the real
+# registry runs once a night (real-registry.yml).
 # A new push to a PR cancels that branch's older run, queued or running, so superseded runs stop holding the one runner. A run on main (or a queue branch, or a merge-queue entry: cancel-in-progress is true for pull_request only) is never cancelled while it runs; a newer main run waiting replaces an older one waiting (GitHub keeps one pending run per group).
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -170,6 +175,7 @@ jobs:
     env:
       SUITE_T: 900
       CAIO_IMPL: linux
+      SUITE_REQUIRE_TOOLS: 1   # a suite that skips checks fails (tests/suitemap.py, SKIPS_ALLOWED)
     steps:
       - name: scratch goes to the runner's temp folder
         run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
@@ -374,6 +380,7 @@ jobs:
     env:
       SUITE_T: 900       # seconds a suite gets on a plain run (as in the suites job)
       CAIO_IMPL: linux
+      SUITE_REQUIRE_TOOLS: 1   # a suite that skips checks fails (tests/suitemap.py, SKIPS_ALLOWED)
     steps:
       - name: scratch goes to the runner's temp folder
         run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
@@ -409,11 +416,52 @@ jobs:
           include-hidden-files: true   # under the hidden folder .suitemap
           retention-days: 2
           overwrite: true   # a re-run of the job (same run id) uploads the same artifact name again; without this the second upload fails
+  start-set:
+    name: start set, real registry
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    runs-on: ${{ fromJSON(github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}   # a fork's pull request stays hosted
+    timeout-minutes: 20
+    env:
+      SUITE_T: 900
+      CAIO_IMPL: linux
+      SUITE_REQUIRE_TOOLS: 1
+      STACKSHOT_REGISTRY_STUB: "0"
+    steps:
+      - name: scratch goes to the runner's temp folder
+        run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.14"
+      - name: the one test environment
+        run: echo "UV_PROJECT_ENVIRONMENT=${XDG_CACHE_HOME:-$HOME/.cache}/stackshot/test-venv" >> "$GITHUB_ENV"
+      - name: the tools the suites use are on the runner
+        run: |
+          for t in git node psql; do command -v "$t" >/dev/null || { echo "missing on the runner: $t"; exit 1; }; done
+          git --version; node --version; psql --version
+      - name: run the start set
+        run: exec uv run --locked --only-group tests python tests/suitemap.py run -T "$SUITE_T" board_start neutral_install reload frontdoor_realcall   # exec: a cancel's signal reaches suitemap.py
+  client-probe:
+    name: client probe, Python 3.11, ${{ matrix.os }}
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ fromJSON(matrix.os == 'windows-latest' && '["windows-latest"]' || github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}   # Windows has no self-hosted runner
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.11"
+      - name: compile, import and start the fleet client
+        run: uv run --no-project --python 3.11 python -I -S tools/client_probe.py
   suites:
     # The gate (see THE GATE above). On a merge-queue entry and on a push to main that is not proven, this job runs after the plan and the shards (needs; `!cancelled()` so that a failing shard still gets its verdict here) and checks their reports.
     # On a push to main that the proof job proved it runs no suite: it says so. On a queue branch the proof, the plan and the shards are skipped (skipped needs do not stop it) and it runs the selection itself. On a pull request the plan job has made the selection: a small one runs here (the selection the plan job handed on), a large one ran in the shards and is only judged here.
     # It is never skipped on a merge_group event: GitHub counts a skipped job as passing, and this is the merge queue's required check (tests/suitemap_scenario.py evaluates this `if` for it).
-    needs: [proof, changes, shards, measure, fast-check]
+    needs: [proof, changes, shards, measure, fast-check, start-set, client-probe]
     if: ${{ !cancelled() }}
     # Runs on GitHub's hosted runners (ubuntu-latest, 2 cores), except for a merge-queue entry and a push to main, which run on QUEUE_RUNNER (hosted while it is unset or empty).
     runs-on: ${{ fromJSON((github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/main') && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || '["ubuntu-latest"]') }}   # on an entry and on main it only checks the shards' reports (or says the commit is proven)
@@ -423,6 +471,7 @@ jobs:
     env:
       SUITE_T: 900        # seconds one suite gets on a plain run; a hosted runner has 2 cores
       CAIO_IMPL: linux   # as stackshot.service: avoids an io_uring fault on some hosts
+      SUITE_REQUIRE_TOOLS: 1   # a suite that skips checks fails (tests/suitemap.py, SKIPS_ALLOWED)
     steps:
       - name: scratch goes to the runner's temp folder
         run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"   # scratch goes to the runner's temp folder, which the runner empties after each job. The runner context is not available in a job-level env, so this is a step
@@ -549,6 +598,14 @@ jobs:
           [ "$SHARDS" = success ] || { echo "::error::a shard of the full run did not pass (shards: $SHARDS): see the shards' jobs"; exit 1; }
           [ "$CHECKED" = success ] || { echo "::error::the shards' reports do not show every suite run once and none failed (check: $CHECKED): see the step above"; exit 1; }
           echo "every shard passed, and every suite the plan named ran once"
+      - name: the start set and the client probe passed
+        if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
+        env:
+          START_SET: ${{ needs.start-set.result }}
+          PROBE: ${{ needs.client-probe.result }}
+        run: |
+          [ "$START_SET" = success ] || { echo "::error::the start set did not pass ($START_SET): see the job \"start set, real registry\""; exit 1; }
+          [ "$PROBE" = success ] || { echo "::error::the client probe did not pass ($PROBE): see the client probe jobs"; exit 1; }
   # The tool's text changes in the same release as the tool: a pull request that changes the body of an MCP tool
   # function, of an output helper (tools/tool_text.py HELPERS) or of a tool's text file (stackshot/web/tools/text/*.md) while tests/tool_text.snapshot.json is unchanged fails here, unless its body has the line
   # `tool-text: unchanged: <reason>`. The other two gates run in the suites job as suites: tool_text (the live registry equals the snapshot) and retired_terms.
