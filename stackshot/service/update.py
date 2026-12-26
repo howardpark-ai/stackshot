@@ -585,7 +585,7 @@ def update_unlocked(call: UpdateArgs) -> str:
         if work_tick >= 0 and work_tick not in done_ix and work_tick not in drop_ix:
             done_ix.append(work_tick)
         if both := sorted(set(reword_ix) & {*done_ix, *drop_ix}):
-            raise _steps.StepError(f"step {both[0] + 1} is in reword and in done or dropped ({_steps.first_line(steps_old[both[0]]['text'])[:90]}); pick one")
+            raise _steps.StepError(f"step {both[0] + 1} is in reword and in done or dropped ({_steps.quoted(steps_old[both[0]]['text'])[:90]}); pick one")
     except _steps.StepError as e:
         if steps_on or not marks:      # on a closed item the checklist is not read at all (no steps above), and the refusal above already says that: its marks are not refused a second time for finding no step
             fc.add(f"Refused: {e}")
@@ -633,7 +633,7 @@ def update_unlocked(call: UpdateArgs) -> str:
                 bad_rw.add(i)
                 continue
             if _writes.session_next() and _nr.grows(_steps.first_line(steps_old[i]["text"]), _steps.first_line(text)):       # N3 holds for a reword as for a rewritten line: the old text plus added words is progress, which goes on the page
-                fc.add(f"Refused: reword: the new text of step {i + 1} is its old text with words added (\"{_clip_line(_steps.first_line(text), 90)}\"): a step is never rewritten to add progress, so progress, results and what was tried go on the project page "
+                fc.add(f"Refused: reword: the new text of step {i + 1} is its old text with words added (\"{_clip_line(_steps.quoted(text), 90)}\"): a step is never rewritten to add progress, so progress, results and what was tried go on the project page "
                        f"(Current state or a timeline line). Reword the step to a different action, or mark it dropped=[{i + 1}] and write the longer one as a new line of next")
                 bad_rw.add(i)
                 continue
@@ -656,7 +656,7 @@ def update_unlocked(call: UpdateArgs) -> str:
             his_added.extend(_steps.split(new_lines))
             his_at[i] = _steps.split(new_lines)
             _calls.fixed("step-reworded", f"the reword of {_model.item_name(meta)}'s step {i + 1} was done as drop plus add: the old step is dropped and shows as dropped, and the new words are a new step with a new number, drawn where the old line stood (at the end when the call gives next) "
-                         f"(\"{_clip_line(_steps.first_line(steps_old[i]['text']), 70)}\" → \"{_clip_line(_steps.first_line(new_lines), 70)}\")", fields=["reword"])
+                         f"(\"{_clip_line(_steps.quoted(steps_old[i]['text']), 70)}\" → \"{_clip_line(_steps.quoted(new_lines), 70)}\")", fields=["reword"])
         proofs = dict(meta["step_proof"]) if isinstance(meta.get("step_proof"), dict) else {}
         for i, text in reword_ix.items():
             old_text = steps_old[i]["text"]
@@ -665,7 +665,7 @@ def update_unlocked(call: UpdateArgs) -> str:
             if (pv := proofs.pop(_steps.key(old_text), None)) is not None:
                 proofs[_steps.key(text)] = pv                       # an event that finishes the step still finishes it
             steps_old[i] = {**steps_old[i], "text": text}
-            reword_note += f"\n(step {i + 1} reworded: {_steps.first_line(old_text)[:120]} → {_steps.first_line(text)[:120]})"
+            reword_note += f"\n(step {i + 1} reworded: {_steps.quoted(old_text)[:120]} → {_steps.quoted(text)[:120]})"
         if proofs:
             meta["step_proof"] = proofs
         next_touch = True
@@ -724,7 +724,7 @@ def update_unlocked(call: UpdateArgs) -> str:
             if left_ix:
                 one = len(left_ix) == 1
                 _calls.fixed("step-kept", f"next no longer listed {'an open step' if one else 'open steps'} of yours and the call did not say what became of {'it' if one else 'them'}, so {'it stays' if one else 'they stay'} open as written: "
-                             + "; ".join(f"{i + 1}. {_clip_line(_steps.first_line(steps_old[i]['text']), 90)}" for i in left_ix)
+                             + "; ".join(f"{i + 1}. {_clip_line(_steps.quoted(steps_old[i]['text']), 90)}" for i in left_ix)
                              + f". Mark {'it' if one else 'each'} with done=[n] or dropped=[n] when it is finished or no longer wanted, or give it new words with reword={{n: \"new words\"}}")
                 next, next_drop = _steps.carry(next, steps_old, left_ix), False
                 dry_meta = json.loads(json.dumps(meta))
@@ -956,7 +956,7 @@ def update_unlocked(call: UpdateArgs) -> str:
         led.wrote(meta, put_kw, steps_old, marked_ix, not (_steps.split(next) or next_drop or call.clear_next))
         if call.clear_next:
             meta.pop(_hs.KEY, None)      # the wipe resets what was dropped: the server's line for the summary is made again by the save (owner_steps.ensure)
-        merged_note = "".join(f"\n(next: \"{_steps.first_line(e)[:120]}\" is already an open step of {_session_label(w) or w or 'another session'}: it stays as it is, not added a second time)" for e, w in merged)
+        merged_note = "".join(f"\n(next: \"{_steps.quoted(e)[:120]}\" is already an open step of {_session_label(w) or w or 'another session'}: it stays as it is, not added a second time)" for e, w in merged)
     if state_change:              # an update, a park or a completion ends the idle record an earlier version stored
         meta.pop("idle", None)
         for k in ("waiting", "wait_failed", "undelivered"):   # the item moved: a failed wait is the mover's to fix, a lost notice is stale, and a `waiting` record an earlier version wrote goes
@@ -1113,7 +1113,7 @@ def update_unlocked(call: UpdateArgs) -> str:
                 first = min(range(len(grown)), key=lambda n: [t for _, t in leaving].index(grown[n][0]))      # `leaving` is in the order of the lines in next: the refusal names the earliest line, not the first new line written
                 old_s, new_s = grown[first]
                 pos = [i + 1 for i, t in leaving if t == old_s][0]
-                fc.add(f"Refused: the step \"{_clip_line(_steps.first_line(new_s), 90)}\" is the open step \"{_clip_line(_steps.first_line(old_s), 90)}\" with words added: a step is never rewritten to add progress, "
+                fc.add(f"Refused: the step \"{_clip_line(_steps.quoted(new_s), 90)}\" is the open step \"{_clip_line(_steps.quoted(old_s), 90)}\" with words added: a step is never rewritten to add progress, "
                                 f"so nothing leaves the list that way: the old step is left without a mark. Keep the step as it is, or mark it (done=[{pos}] when the work is finished, dropped=[{pos}] when it is no longer wanted) and write the next step as a new action; "
                                 "progress, results and what was tried go on the project page (Current state or a timeline line)")
         try:
@@ -1132,7 +1132,7 @@ def update_unlocked(call: UpdateArgs) -> str:
                 _nl.prune(meta, marked_text, keeper_was)
             meta["steps"] = _steps.stored(steps_new)
             steps_note += _hs.second_open_note(steps_old, steps_new)
-            steps_note += "".join(f"\n(step {i + 1} done: {_steps.first_line(steps_new[i]['text'])[:120]})" for i in done_ix) + "".join(f"\n(step {i + 1} dropped: {_steps.first_line(steps_new[i]['text'])[:120]})" for i in drop_ix)
+            steps_note += "".join(f"\n(step {i + 1} done: {_steps.quoted(steps_new[i]['text'])[:120]})" for i in done_ix) + "".join(f"\n(step {i + 1} dropped: {_steps.quoted(steps_new[i]['text'])[:120]})" for i in drop_ix)
     if work_spec is not None:      # the status of the sender's open step, one line in the reply as History says it
         if work_skip or closing or not steps_on:
             work_note += f"\n(work: not recorded, {work_skip or 'the item is closed with this call'})"
