@@ -688,6 +688,16 @@ check("deploy.sh without DEPLOY_ROLLBACK still only moves forward: DEPLOY_TO=<c4
 rc, out, head = deploy(cs[2])
 check("deploy.sh without DEPLOY_ROLLBACK and DEPLOY_TO older than HEAD: still nothing to deploy, HEAD unmoved", rc == 0 and head == cs[3] and "already contains" in out, (rc, out))
 
+# a pushed tag named origin/main, on an old commit: the deploy fetches tags, and the branch is still what counts
+g("tag", "origin/main", cs[1], cwd=dp / "src"); g("push", "-q", "origin", "refs/tags/origin/main", cwd=dp / "src")
+rc, out, head = deploy(c5)
+check("deploy.sh with a tag named origin/main on origin: DEPLOY_TO=<a commit of main past the tag> is on origin/main and deploys", rc == 0 and head == c5, (rc, out))
+rc, out, head = deploy()
+check("…run by hand it goes to the branch's tip, not the tag", rc == 0 and head == c7, (rc, out))
+rc, out, head = rollback(cs[3])
+check("…and a rollback from a commit past the tag runs", rc == 0 and head == cs[3], (rc, out))
+g("push", "-q", "origin", ":refs/tags/origin/main", cwd=dp / "src"); g("tag", "-d", "origin/main", cwd=dp / "src"); g("tag", "-d", "origin/main", cwd=bx)
+
 # the clash check reads NUL-separated, unquoted names: a non-ASCII path is caught; a git that fails refuses
 def land_files(add=(), rm=(), msg="x"):   # one commit on origin's main from the other clone: files added (names may be non-ASCII), files removed
     g("pull", "-q", "origin", "main", cwd=dp / "src")
@@ -1749,6 +1759,39 @@ check("deploy_request off (the default): deploy.sh over ssh as before, no reques
 s = fast("unit-fail", merge="ok", deploy_ssh=SSHH, deploy_request="on", localdiff="docs/x.md", extra={"RT_UNIT_RC": "1"})
 check("deploy_request, the unit reports a failed deploy: red, and the way back is asked of the unit too (target = rollback), no deploy.sh over ssh, the record stays",
       s["rc"] == 1 and [l for l in unit_log(s) if l.startswith("write ")] == [f"write {MERGE} {GOOD}", f"write {GOOD} {GOOD}"] and ssh_calls(s) == [] and s["lastgood"] == GOOD, (s["rc"], unit_log(s), s["log"][-600:]))
+# [release] deploy_request_unit and deploy_checkout_unit: system units started in place of the login's own, and after a deploy. Unset (above): the user unit, and no other
+def by_hand(start): return f"ssh {SSHH} '{start}'"
+check("…unit names unset: the command to run by hand starts the login's user unit", by_hand("systemctl --user start stackshot-deploy.service") in s["log"], s["log"][-900:])
+UNITS = {"request_unit": "example-deploy.service", "checkout_unit": "example-checkout.service"}
+SYS = f"-o BatchMode=yes -o ConnectTimeout=15 {SSHH} systemctl --no-ask-password start "
+def no_notice(s): return [l for l in ssh_all(s) if "release_running" not in l]
+s = fast("units-fwd", merge="ok", deploy_ssh=SSHH, deploy_request="on", localdiff="docs/x.md", **UNITS)
+check("unit names set: the named unit is started (system manager) and the result read, then the checkout unit",
+      s["rc"] == 0 and no_notice(s) == [SYS + "example-deploy.service", RESULT, SYS + "example-checkout.service"] and s["lastgood"] == MERGE, (s["rc"], ssh_all(s), s["log"][-600:]))
+s = fast("units-fail", merge="ok", deploy_ssh=SSHH, deploy_request="on", localdiff="docs/x.md", extra={"RT_UNIT_RC": "1"}, **UNITS)
+check("unit names set, a failed deploy: no checkout unit, and the command to run by hand names the named unit",
+      s["rc"] == 1 and SYS + "example-checkout.service" not in ssh_all(s) and by_hand("systemctl --no-ask-password start example-deploy.service") in s["log"], (s["rc"], ssh_all(s), s["log"][-900:]))
+s = fast("units-checkout-fail", merge="ok", deploy_ssh=SSHH, deploy_request="on", localdiff="docs/x.md", extra={"RT_CHECKOUT_RC": "1"}, **UNITS)
+told = [m for m in s["msgs"] if "example-checkout.service FAILED" in m]
+check("unit names set, the checkout unit fails after a good deploy: warned in the log and in a message, the release stays green, records the merge and asks no way back",
+      s["rc"] == 0 and len(told) == 1 and "WARNING: example-checkout.service FAILED" in s["log"] and "Job for example-checkout.service failed." in s["log"]
+      and s["lastgood"] == MERGE and [l for l in unit_log(s) if l.startswith("write ")] == [f"write {MERGE} {GOOD}"] and any(m.endswith(GREEN_ARGS) for m in s["msgs"]), (s["rc"], s["msgs"], s["log"][-900:]))
+toml = "deploy_request = true\n" + "".join(f'deploy_{k} = "{v}"\n' for k, v in UNITS.items())
+s = fast("units-config", merge="ok", deploy_ssh=SSHH, deploy_request="on", localdiff="docs/x.md", real_config=True, release_toml=toml)
+check("unit names read from the config file by the real core/config.py", s["rc"] == 0 and SYS + "example-deploy.service" in ssh_all(s) and SYS + "example-checkout.service" in ssh_all(s), (s["rc"], ssh_all(s), s["log"][-600:]))
+for key in ("deploy_request_unit", "deploy_checkout_unit"):
+    s = fast("units-bad-" + key, merge="ok", deploy_ssh=SSHH, deploy_request="on", real_config=True, release_toml=f'deploy_request = true\n{key} = "--no-block.service"\n')
+    check(f"[release] {key} that is not a unit name: refused before any release step (no GitHub call, no ssh, no deploy)",
+          s["rc"] == 1 and s["gh"] == "" and ssh_all(s) == [] and s["deploys"] == [] and unit_log(s) == [], (s["rc"], s["gh"][:300], ssh_all(s), s["log"][-600:]))
+with tempfile.TemporaryDirectory() as tmp_:
+    def units_of(value):
+        cfg_ = pathlib.Path(tmp_, "stackshot.toml"); cfg_.write_text(f"[release]\ndeploy_request_unit = {value}\n")
+        r = subprocess.run([sys.executable, "-c", "from stackshot.core import config; print(*config.release_deploy_units(), sep='|')"], cwd=STACK, env={**os.environ, "STACKSHOT_CONFIG": str(cfg_)}, capture_output=True, text=True)
+        return r.stdout.strip() if r.returncode == 0 else "refused" if "is not a unit name" in r.stderr else r.stderr
+    good_ = {'""': "|", '"example-deploy.service"': "example-deploy.service|", '"example@a_1.2:b.service"': "example@a_1.2:b.service|"}
+    bad_ = ['"-a.service"', '"a b.service"', '"a/b.service"', '"a.timer"', '"example"', '".service"', '"a;b.service"', '"a.service\\n"', '"$(a).service"', "5"]
+    got_ = {v: units_of(v) for v in [*good_, *bad_]}
+    check("release_deploy_units(): a plain *.service name or nothing; a leading '-', a space, a slash, another suffix, shell characters and a non-string are refused", got_ == {**good_, **{v: "refused" for v in bad_}}, got_)
 s = fast("unit-nowrite", merge="ok", deploy_ssh=SSHH, deploy_request="on", extra={"RT_UNIT_NOWRITE": "1"})
 check("deploy_request, the request cannot be written: red, nothing started", s["rc"] == 1 and START not in ssh_all(s) and s["deploys"] == [], (s["rc"], ssh_all(s), s["log"][-600:]))
 s = fast("unit-boards", merge="ok", deploy_ssh=SSHH, deploy_request="on", localdiff="docs/x.md", extra={"RT_UNIT_OUT": "boards not vouched: not answering: stackshot-board-x.service"})

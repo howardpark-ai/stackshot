@@ -1,5 +1,5 @@
 # stackshot-deploy.service — one deploy of the commit the deploy request ref names (tools/deploy_unit.py, docs/deploy-unit.md). It takes no arguments: it fetches the request and main from
-# origin itself and accepts only commits already on origin/main. Started by release.sh over ssh when [release] deploy_request is on.
+# origin itself and accepts only commits already on origin/main. Started by release.sh over ssh (or through the unit deploy_request_unit names) when [release] deploy_request is on.
 # Nothing installs or enables it: ./install.sh does not know it. It belongs in the server account's own user manager, run from that account's own checkout.
 [Unit]
 Description=stackshot — deploy the commit the deploy request names
