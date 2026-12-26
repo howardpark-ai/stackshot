@@ -42,7 +42,6 @@ from stackshot.model import decision_gates as _dg
 from stackshot.model import draft as _draft
 from stackshot.model import draft_head as _draft_head
 from stackshot.model import ref_links as _ref_links
-from stackshot.model import item_project as _iproj
 from stackshot.model import member_gates as _mgates
 from stackshot.model import faults as _faults
 from stackshot.model import field_gates as _fg
@@ -58,16 +57,14 @@ from stackshot.model import steps as _steps
 from stackshot.model import timeline as _timeline
 from stackshot.model import wait_tells as _wtell
 from stackshot.model import work as _work
-from stackshot.model.bullet_text import RX_MD_LINK, RX_NAKED_URL, _clip_line, goal_of, goal_words, stated_goal
+from stackshot.model.bullet_text import RX_MD_LINK, RX_NAKED_URL, _clip_line, goal_words
 from stackshot.model.ids import _norm_id, name_read as _name_read
 from stackshot.model.needs import _NEEDS_KINDS, _canon_needs, _needs_kinds, _needs_list, _needs_of, _observers_of, _needs_sessions, _needs_store, _waits_decision
 from stackshot.projects import pages as _pages
 from stackshot.service import shell_links as _shell_links
 from stackshot.service import canvas_arg as _canvas_arg
-from stackshot.service import anchor_offers as _anchor_offers
 from stackshot.service import size_notice as _size_notice
 from stackshot.service import checks as _checks
-from stackshot.service import cue_note as _cue_note
 from stackshot.service import gates as _gates
 from stackshot.service import handoff as _handoff
 from stackshot.service import proofs as _proofs
@@ -80,15 +77,16 @@ from stackshot.service.save_hooks import hooks as _save_hooks
 from stackshot.service.store import _load, _shown_ids
 from stackshot.service.update_args import UpdateArgs
 from stackshot.service import update_hooks as _update_hooks
+from stackshot.service import update_reply_notes as _reply_notes
 from stackshot.service.update_close import (CLOSE_DEFAULT_ARGS, CLOSE_REASON_DEFAULT, CLOSE_REASON_DROPPED, CLOSE_TEXT_DEFAULT, CLOSE_TEXT_DROPPED, SERVER_ARGS,  # noqa: F401  (re-exported: the names of update)
                                             _arg_passed, _close_default, close_extra_args)
 from stackshot.service.update_hooks import Hooks, _hooks, install  # noqa: F401  (re-exported: the names of update)
 from stackshot.service.update_notes import (RETIRED_NOTE, _DROPPED_NOTE_MAX, _DROPPED_NOTE_LINE_MAX, _DROPPED_NOTE_LINK_MAX, _retired_note,
                                             _next_names_session, _server_step_reworded, _with_lines, _left_out, _dropped_line_shown,
-                                            _dropped_lines_note, _goal_moved_note, _mark_next_stale, _handoff_to, _contact_after_move,
+                                            _mark_next_stale, _handoff_to, _contact_after_move,
                                             _answered_since_note, _draft_note, _handover_by_hand, _language_mix_note)  # noqa: F401  (re-exported: the names of update)
 from stackshot.service.update_waits import (_STALE_WAIT_NOTE_MAX, _wait_is_bare, _parked, _wait_as_stored, _parked_with_end, _old_holder_goes,
-                                            _wait_refs, _list_end_words, _list_plan, _list_note, _stale_wait_notes, _doing_wait_note, _wait_tells,
+                                            _wait_refs, _list_end_words, _list_plan, _list_note, _doing_wait_note, _wait_tells,
                                             _fix_loose_reason, _reads_time_wait, _basis_frame, _basis_end_day)  # noqa: F401  (re-exported: the names of update)
 from stackshot.waits import browser_wait as _browser_wait
 from stackshot.waits import handoff as _ho
@@ -1483,53 +1481,13 @@ def update_unlocked(call: UpdateArgs) -> str:
     if done_ix and steps_new is not None and item.get("status") == "open" and not (closing or reopening or needs_set or call.agent.strip() or "mover" in model_set or "mover" in model_drop):
         told += _handover_by_hand(gid, [_steps.first_line(steps_new[i]["text"]) for i in done_ix], unnamed)      # a step marked done by hand: the session the next step names is handed the item, as a ticked step does
         item = {**_load(gid), "gid": gid}
-    try:
-        stale_wait = _stale_wait_notes(item_was, item, keeper_was)      # a wait cleared while an open next line still defers on it: named, so the writer rewords the line now
-    except Exception as e:  # noqa: BLE001  — the write is saved and published; a note that fails is a stderr line, never a failed write
-        print(f"update: {gid} stale-wait notes not made: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
-        stale_wait = ""
-    try:
-        cue_note = _cue_note.note(gid, item_was, item)      # a relay or cue wait lifted: the mover's other open items on a relay wait or the same cue wording are named (read-only)
-    except Exception as e:  # noqa: BLE001  — the write is saved and published; a note that fails is a stderr line, never a failed write
-        print(f"update: {gid} cue note not made: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
-        cue_note = ""
-    dropped_note = ""
-    if description.strip():
-        try:
-            dropped_note = _dropped_lines_note(item_was.get("description"), item.get("description"))      # lines of the old description the new one lacks: named with their old text, so the writer can put a fact back
-        except Exception as e:  # noqa: BLE001  — the write is saved and published; a note that fails is a stderr line, never a failed write
-            print(f"update: {gid} dropped-lines note not made: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
-    goal_note = ""
-    if _writes.session_next() and not reformat and not call.sender.strip().startswith("a script on "):      # the writes the goal gate judges: a session's own words
-        try:
-            if description.strip():
-                goal_note = _goal_moved_note(item_was, item, desc_sent)
-        except Exception as e:  # noqa: BLE001  — the write is saved and published; a note that fails is a stderr line, never a failed write
-            print(f"update: {gid} goal note not made: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
-        try:
-            # a write that names the item anew, moves its Goal under the same title or gives it its first Goal is told when the open item's title does not read as work. A question title is told on every write once no
-            # ask is open: it has been answered, and no write would name the title again
-            title, first_goal = str(item.get("subject") or ""), stated_goal(item_was.get("description")) is None and goal_of(item.get("description")) is not None
-            answered = not (item.get("metadata") or {}).get("ask") and _fg.subject_reads_as(subject_sent or title) == "a question"
-            if item.get("status") == "open" and (goal_note or first_goal or answered or title.strip() != str(item_was.get("subject") or "").strip()):
-                goal_note += _fg.subject_form_note(title, subject_sent)
-        except Exception as e:  # noqa: BLE001  — as above
-            print(f"update: {gid} title note not made: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
-    try:      # text a session's write put in that is not in the language its project is marked with: a note, never a refusal (the server's own lines are English by design, and a script's write is not judged)
-        if _writes.session_next() and not call.sender.strip().startswith("a script on "):
-            goal_note += _fg.language_note(_iproj.language_of(item.get("metadata")), {"subject": item.get("subject"), "description": item.get("description"), "next": (item.get("metadata") or {}).get("next")},
-                                           {"subject": item_was.get("subject"), "description": item_was.get("description"), "next": (item_was.get("metadata") or {}).get("next")})
-    except Exception as e:  # noqa: BLE001  — the write is saved and published; a note that fails is a stderr line, never a failed write
-        print(f"update: {gid} language note not made: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
-    pr_note = h.pr_anchor_note(gid, item, keeper_was)      # a pull URL an open step or work line names that no anchor lists is added scoped to this item, and said: a note, never a refusal
-    machine_note = h.machine_note(gid, item, keeper_was)      # an open step names an offline machine and no machine anchor tells the mover when it is back: a note, never a refusal
-    offer_note = _anchor_offers.item_line(gid, item, item_was)      # a relay wait this write set, or a source link it put in the description, that no anchor watches: one line with the ready anchors call, never a refusal
+    notes = _reply_notes.after_save(gid, item, item_was, keeper=keeper_was, sender=call.sender, description=description, desc_sent=desc_sent, subject_sent=subject_sent, reformat=reformat)
     if dropped_hold:
         hint += (f"\n(note: {_gh.shown(gid)} waits on {_mgates.asked_member(meta)}'s call (needs decision), so it is never parked: the park is dropped"
                  + (f"; its date {_wt.wake_value(meta)} stays" if _wt.wake_value(meta) else "") + ")")
     return (f"updated {_gh.shown(gid)}.\n" + h.fmt(item) + hint + wait_fixed + work_note + steps_note + _draft_note(item_was, item) + _brief_text.hint(item) + (_brief_text.folded_note(brief_set) if brief_set else "") + (_gates.happened_hint(call.sender.strip(), happened_set) if done_ix or closing else "") + _language_mix_note(item, item_was, call.sender) + asked + watch_note + h.form_notes(description, next_judged, bool(hold or wake) and now_parked, meta, gid, step=step_written,
                                                                  cmd=item.get("status") == "open" and bool(ask or next_judged or needs_set),
-                                                                 ext="external" in _needs_kinds(meta) and "external" not in [str(x).lower() for x in was_needs]) + desc_note + stale_wait + cue_note + dropped_note + goal_note + wait_note + machine_note + pr_note + offer_note + (_doing_wait_note(meta, next_judged, busy=call.busy_note) if item.get("status") == "open" else "") + (_wait_tells(call.sender, [wait_basis, wait_event, call.wait_reason], [next_judged], bool(not backstop and (hold or wake or until_wait or after_set or wait_kind.strip() or str(wait_basis or "").strip() or call.waits))) if item.get("status") == "open" else "") + _retired_note(call.expected_by, call.expected_reason) + ((h.wake_window_note(_uw.unfolded(meta) if kept_legacy_wake else meta) if wake and not backstop else "") or (h.wake_step_note({**item, "gid": gid}, (call.sender, debtor), legacy_wake=kept_legacy_wake) if wake or next_touch else "") if item.get("status") == "open" else "")
+                                                                 ext="external" in _needs_kinds(meta) and "external" not in [str(x).lower() for x in was_needs]) + desc_note + notes.written + wait_note + notes.unwatched + (_doing_wait_note(meta, next_judged, busy=call.busy_note) if item.get("status") == "open" else "") + (_wait_tells(call.sender, [wait_basis, wait_event, call.wait_reason], [next_judged], bool(not backstop and (hold or wake or until_wait or after_set or wait_kind.strip() or str(wait_basis or "").strip() or call.waits))) if item.get("status") == "open" else "") + _retired_note(call.expected_by, call.expected_reason) + ((h.wake_window_note(_uw.unfolded(meta) if kept_legacy_wake else meta) if wake and not backstop else "") or (h.wake_step_note({**item, "gid": gid}, (call.sender, debtor), legacy_wake=kept_legacy_wake) if wake or next_touch else "") if item.get("status") == "open" else "")
             + answered_note + named + told + owing + h.nag(debtor) + _size_notice.note(gid, item, keeper_was))
 
 
