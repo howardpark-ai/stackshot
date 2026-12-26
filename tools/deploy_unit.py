@@ -56,7 +56,7 @@ class Refused(Exception):
 def git(*args: str, check: bool = True, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
     r = subprocess.run(["git", *args], cwd=HERE, input=stdin, capture_output=True, text=True, errors="replace")
     if check and r.returncode:
-        raise OSError(f"git {args[0]} failed: {(r.stderr.strip().splitlines() or [r.returncode])[-1]}")
+        raise OSError(f"git {args[0]} failed: {r.stderr.strip() or r.returncode}")
     return r
 
 
@@ -76,7 +76,12 @@ def write(target: str, rollback: str) -> str:
         raise OSError("not a full commit id or rollback")
     tree = git("mktree", stdin="").stdout.strip()
     commit = git("commit-tree", tree, "-F", "-", stdin=message).stdout.strip()
-    git("push", "--quiet", "origin", f"+{commit}:{REF}")
+    held = f"refs/stackshot/request-push/{commit}"
+    git("update-ref", held, commit)      # a pre-push check may read a `git bundle --all` copy, which holds only what a ref reaches
+    try:
+        git("push", "--quiet", "origin", f"+{commit}:{REF}")
+    finally:
+        git("update-ref", "-d", held, check=False)
     return commit
 
 
