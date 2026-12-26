@@ -26,7 +26,7 @@ import sys
 import threading
 import time
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable, Iterator, NamedTuple
@@ -945,7 +945,7 @@ class Translator:
         """The field asked for again, one call for each line that was sent, so that no answer can have the wrong number of lines. Rejected when any of them fails."""
         done = []
         for part in prepared.sent:
-            one = Prepared([part], prepared.polite, prepared.mapped, prepared.context, prepared.events, prepared.fixes)
+            one = replace(prepared, parts=[part])      # by name: all it carries but the other lines
             try:
                 reply = self._call(one.request(), one.system())
             except Stop:

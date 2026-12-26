@@ -1047,7 +1047,7 @@ for what, setup in (("no setting", lambda: configure()), ("a missing file", lamb
         run(t, "a1", one); run(t, "a2", put(2, NSRC + " Again."))
     stored = cache_of("a1")["strings"].get(tr.key(NSRC), "")
     check(f"names: {what}: translation goes on and the name stays as written", t.stored == 2 and "Alex Example" in stored and "Required Korean spellings" not in fake.calls[0][0], (t.stored, stored))
-    check(f"names: {what}: the trouble is said once at most", err.getvalue().count("names file cannot be used") == (0 if what == "no setting" else 1), err.getvalue())
+    check(f"names: {what}: the trouble is said once at most", err.getvalue().count("names file cannot be used") == (0 if what == "no setting" else 1), [sent_lines(u) for _, u in fake.calls])
 # one item made again: its stored Korean is dropped and asked for once more, the others stand
 reset()
 NAMES.write_text(json.dumps({"Alex Example": ALEX_KO}), encoding="utf-8")
@@ -1258,6 +1258,13 @@ fake = Fake(answer=lambda u: "\n".join(f"{n}| {KO} {TASK}" for n, _ in sent_line
 run(translator(fake), "a1", opened)
 have = cache_of("a1").get("strings", {})
 check("role: the next try, worded as a task or a choice, is stored", have.get(tr.key(TITLE_EN)) == f"{KO} {TASK}" and have.get(tr.key(LABEL_EN)) == f"{KO} {TASK}", have)
+reset()
+two = put(1, TITLE_EN, next=f"{STEP_EN}\n{LINE_EN}")
+fake = Fake(answer=lambda u: "\n".join(f"{n}| {KO} {t}" for n, t in sent_lines(u)[:1]))
+run(translator(fake), "a1", two)
+alone = [system for system, user in fake.calls if [t for _, t in sent_lines(user)] in ([STEP_EN], [LINE_EN])]
+check("role: the field asked again one line a call is stored", cache_of("a1").get("strings", {}).get(tr.key(f"{STEP_EN}\n{LINE_EN}")) == f"{KO} {STEP_EN}\n{KO} {LINE_EN}", cache_of("a1"))
+check("role: a field asked again one line a call keeps its role", len(alone) == 2 and all("work still to be taken" in s for s in alone), [sent_lines(u) for _, u in fake.calls])
 check("role: the instructions keep who does what and add no cause", "add no cause" in tr.SYSTEM and "takes Y out of Z" in tr.SYSTEM)
 
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
