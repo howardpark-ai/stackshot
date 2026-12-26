@@ -5,7 +5,7 @@ runners._open, a fixed clock, a decision-to-live record written here; no network
 
     tests/run-suite runners_graph_check     -> exit 0 / 1; RUNNERS_GRAPH_SHOTS=<folder> keeps screenshots
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)"""
-import datetime as dt, io, json, logging, os, pathlib, re, sys, threading, time
+import base64, datetime as dt, io, json, logging, os, pathlib, re, sys, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="runnersgraph-"); T = pathlib.Path(tmp)
@@ -76,6 +76,12 @@ def check(name, cond, got=None):
     print(("ok   " if cond else "FAIL ") + name + ("" if cond or got is None else f": {str(got)[:600]}"))
     if not cond: fails.append(name)
 
+# whether the pixel inside a mark's triangle (the middle, 60% down) is the graph's accent colour: a mark the styles hollow out or cut away is the card's colour there
+INKED = """async ([png, want]) => { const im = new Image(); im.src = "data:image/png;base64," + png; await im.decode();
+  const c = document.createElement("canvas"); c.width = im.width; c.height = im.height; const x = c.getContext("2d"); x.drawImage(im, 0, 0);
+  const got = [...x.getImageData(Math.floor(im.width / 2), Math.floor(im.height * 0.6), 1, 1).data].slice(0, 3);
+  return {drawn: want.match(/\\d+/g).slice(0, 3).every((v, i) => Math.abs(v - got[i]) < 48), got: got.join(), want}; }"""
+
 shots = os.environ.get("RUNNERS_GRAPH_SHOTS")
 if shots: os.makedirs(shots, exist_ok=True)
 try:
@@ -99,6 +105,10 @@ try:
                 check(f"{at}: the two days with no item are gaps (no dot), the other twelve have one", dots == ["11111110011111"] * 2, dots)
                 sizes = pg.evaluate("() => [...document.querySelectorAll('.rcard .dgp')].map(e => [e.getBoundingClientRect().width, e.getBoundingClientRect().height])")
                 check(f"{at}: the graphs are drawn at a readable size", all(w >= 200 and h >= 30 for w, h in sizes), sizes)
+                marks = pg.locator(".rcard .dgc i.clip")
+                accent = pg.evaluate("() => getComputedStyle(document.querySelector('.dgp path')).stroke")
+                seen = [pg.evaluate(INKED, [base64.b64encode(marks.nth(i).screenshot(style=".dgp svg{visibility:hidden}")).decode(), accent]) for i in range(marks.count())]      # the line hidden: it ends inside the mark
+                check(f"{at}: the day above the graph's top, with fewer than 3 items, still shows its triangle", len(seen) == 2 and all(m["drawn"] for m in seen), seen)
                 day = pg.locator(".rcard .dgc > div").nth(13)
                 day.tap() if width < 600 else day.click()
                 tips = pg.locator(".xt-pop").all_inner_texts()
