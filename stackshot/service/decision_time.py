@@ -10,10 +10,12 @@
 The state between two versions is the earlier version's: a wait whose date passes with no write is seen at the next write."""
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from stackshot.core import config as _cfg
 from stackshot.core import instance as _inst
@@ -30,6 +32,8 @@ from stackshot.model import timeline as _timeline
 from stackshot.waits import waiting as _wt
 
 PAGE_HOURS = 24      # the CI runners page's window (`recent`); the record itself and its other readers keep --days
+GRAPH_DAYS = 14      # the days of the page's graph (`daily`), Korea days, the last one the day of the count
+WEEK_DAYS = 7        # the window the page's figure is called higher or lower than
 
 LIVE_LINE = re.compile(r"PR (?:(\S+?)#|#)?\d+ live \d\d:\d\d \(")
 
@@ -227,3 +231,25 @@ def recent(boards: list[dict[str, Any]], unreadable: list[dict[str, str]], merge
     got["repos"] += [{**r, "n": 0, "median": None, "p90": None, "median_text": duration(None), "p90_text": duration(None)} for r in whole["repos"] if r["repo"] not in seen]
     got["repos"] = [{**r, "merged": merged.get(r["repo"])} for r in got["repos"]]
     return {**got, "unrecorded": whole["unrecorded"]}
+
+
+def daily(boards: list[dict[str, Any]], now: float) -> dict[str, dict[str, Any]]:
+    """{repository: {days: [{date, n, median}] for the last GRAPH_DAYS Korea days, oldest first, week: the median over the items completed in the last WEEK_DAYS × 24 hours}}, by each item's
+    completion time. A day with no item has n 0 and median None, never 0."""
+    zone = ZoneInfo("Asia/Seoul")
+    today = dt.datetime.fromtimestamp(now, zone).date()
+    dates = [today - dt.timedelta(days=i) for i in range(GRAPH_DAYS - 1, -1, -1)]
+    found: dict[str, list[tuple[float, float]]] = {}
+    for b in boards:
+        for r in b["items"]:
+            for repo, minutes in r["repos"].items():
+                found.setdefault(repo, []).append((r["completed"], minutes))
+    out = {}
+    for repo, rows in found.items():
+        by_date: dict[dt.date, list[float]] = {}
+        for at, minutes in rows:
+            by_date.setdefault(dt.datetime.fromtimestamp(at, zone).date(), []).append(minutes)
+        week = [m for at, m in rows if at >= now - WEEK_DAYS * 86400]
+        out[repo] = {"days": [{"date": d.isoformat(), "n": len(xs), "median": quantile(xs, 0.5) if xs else None} for d in dates for xs in [by_date.get(d, [])]],
+                     "week": quantile(week, 0.5) if week else None}
+    return out

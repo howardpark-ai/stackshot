@@ -198,5 +198,15 @@ r = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.ar
                     STACK], capture_output=True, text=True, env={**os.environ, "STACKSHOT_CONFIG": str(CONFIG), "HOME": str(T / "home")})
 check("11 how a duration reads", r.stdout.strip() == "['0m', '59m', '2h 23m', '14h 46m', '47h 59m', '2d', '22d']", r.stdout + r.stderr)
 
+# the graph's daily medians: Korea days by completion time, today last; a day with no item has no median; the week is pooled over its items
+now = dt.datetime(2026, 12, 20, 18, 0, tzinfo=ZoneInfo("Asia/Seoul")).timestamp()
+items = [{"repos": {"o/a": m}, "completed": now - back} for m, back in ((100, 17 * 3600), (300, 18 * 3600 - 60), (50, 18 * 3600 + 60), (900, 8 * 86400))]      # 17 h ago is today 01:00, 18 h and a minute ago yesterday 23:59
+r = subprocess.run([sys.executable, "-c", "import json, sys; sys.path.insert(0, sys.argv[1]); from stackshot.service.decision_time import daily; print(json.dumps(daily([{'items': json.loads(sys.argv[2])}], float(sys.argv[3]))))",
+                    STACK, json.dumps(items), str(now)], capture_output=True, text=True, env={**os.environ, "STACKSHOT_CONFIG": str(CONFIG), "HOME": str(T / "home")})
+got = json.loads(r.stdout or "{}").get("o/a", {"days": [], "week": None}); days = {d["date"]: (d["n"], d["median"]) for d in got["days"]}
+check("12 the daily medians are of 14 Korea days, today last", len(days) == 14 and list(days)[-1] == "2026-12-20" and list(days)[0] == "2026-12-07", (r.stderr, list(days)))
+check("12 an item counts on the Korea day it was completed; a day with none is a gap, not zero", (days.get("2026-12-20"), days.get("2026-12-19"), days.get("2026-12-18"), days.get("2026-12-12")) == ((2, 200), (1, 50), (0, None), (1, 900)), days)
+check("12 the 7-day median is over the items of the last 7 days together", got["week"] == 100, got["week"])
+
 print(f"{len(ran) - len(fails)}/{len(ran)} passed")
 sys.exit(1 if fails else 0)
