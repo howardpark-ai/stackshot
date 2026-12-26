@@ -1,0 +1,6 @@
+[crossing_report]                                   # the daily line of what crossed a board's boundary or was refused at it (stackshot/tools/crossing_report.py): the audit's unit (stackshot/audit/audit.py crossings, once a run, after the scans)
+enabled = true                                      # reads every board's <paths.state>/access/ log and, only on a day with a cross-board request or a board-rule refusal, sends ONE line that asks nothing: the counts and who, never a message's text.
+                                                    # A day with none sends nothing. A log it cannot read, or a run that fails, is said in a line too. true (the default). Read at each run.
+# to = ""                                           # the page key or session name the line goes to; "" = [audit] summary_to
+# sender = "stackshot crossing report"
+
