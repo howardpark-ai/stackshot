@@ -626,25 +626,36 @@ def says_below(text: str) -> bool:
 
 
 def command_hosts(bodies: list[str]) -> dict[int, int]:
-    """{index of a step that is a command alone (only_command): index of the step that runs it}, for steps drawn together, so a command is drawn inside a step and never as a step of its own. The step that
-    runs it says "the command below" or asks to run something (run_cue) and has no command of its own, the commands taken in order; with no such step left, the one the last command went to, else the worded
-    step before it; with none it stays. A line with a run word of its own ("Run `x`", "then: `x`") is the step that runs it, unless another step says the command is below. A command typed at a machine's own console (`Type at <host>:`) stays where it is: its box reads that place from its own line."""
+    """{index of a step that is a command alone: index of the step that runs it}, for steps drawn together, so a command is drawn inside a step and never as a step of its own. Only a line whose every backticked
+    span and fence gets a box moves (only_command also counts `approve` or `make`, which get none and would vanish). The step that runs it is one before it with no command of its own that says "the command
+    below" (in order) or else asks to run something (the nearest); failing that the step the last command went to, when that one says "below"; else the worded step before it; with none before, the first one
+    after it that asks to run, else the first worded one. A line with a run word of its own ("Run `x`", "then: `x`") is the step that runs it, unless another step says the command is below. A command typed at
+    a machine's own console (`Type at <host>:`) stays where it is: its box reads that place from its own line."""
     below = any(says_below(b) for b in bodies)
-    alone = [i for i, b in enumerate(bodies) if only_command(b) and not console_hosts(b) and (below or not _RUN_WORD_RX.search(blank_code(b)))]
+    alone = [i for i, b in enumerate(bodies) if only_command(b) and _all_boxed(b) and not console_hosts(b) and (below or not _RUN_WORD_RX.search(blank_code(b)))]
     words = [i for i in range(len(bodies)) if i not in alone]
     if not alone or not words:
         return {}
     free = [i for i in words if not commands_of(bodies[i]) and (says_below(bodies[i]) or run_cue(bodies[i]) is not None)]
-    free.sort(key=lambda i: not says_below(bodies[i]))
     out: dict[int, int] = {}
     last = None
     for a in alone:
-        if free:
-            last = free.pop(0)
-        host = last if last is not None else max((i for i in words if i < a), default=None)
-        if host is not None:
-            out[a] = host
+        before = [i for i in free if i < a]
+        if before:
+            host = last = next((i for i in before if says_below(bodies[i])), before[-1])
+            free.remove(host)
+        elif last is not None and says_below(bodies[last]):
+            host = last
+        else:
+            earlier = [i for i in words if i < a]
+            host = earlier[-1] if earlier else (free or words)[0]
+        out[a] = host
     return out
+
+
+def _all_boxed(body: str) -> bool:
+    """Is there something to draw a box for (commands_of), and does every backticked span of the text get one?"""
+    return bool(commands_of(body)) and all(is_boxed(m.group(1), body[:m.start()]) for m in SPAN_RX.finditer(body))
 
 
 def fence_lines(body: str) -> list[str]:

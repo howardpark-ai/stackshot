@@ -97,7 +97,7 @@ DRAWN = """(sel) => { const b = document.querySelector(sel); if (!b) return null
 NUMBERED = """(sel) => { const b = document.querySelector(sel); if (!b) return null;
   const list = b.querySelector('.istepnext') || b;
   const tops = [...list.querySelectorAll('li')].filter(l => { const up = l.parentElement.closest('li'); return !up || !list.contains(up) || up === list; });
-  const bare = [...document.querySelectorAll('ul.inext > li')].filter(l => { const c = l.cloneNode(true); c.querySelectorAll('.cmd').forEach(x => x.remove()); return l.querySelector('.cmd') && !c.textContent.replace(/^\\s*Oliver:/, '').trim(); }).length;
+  const bare = [...document.querySelectorAll('ul.inext > li')].filter(l => { const t = l.querySelector(':scope > .cl-b > .cl-t'); if (!t) return false; const c = t.cloneNode(true); c.querySelectorAll('.cmd').forEach(x => x.remove()); return t.querySelector('.cmd') && !c.textContent.replace(/^\\s*Oliver:/, '').trim(); }).length;
   return {count: tops.length, boxed: tops.map(l => l.querySelectorAll('.cmd').length), text: list.innerText, bare}; }"""
 try:
     from playwright.sync_api import sync_playwright
