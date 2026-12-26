@@ -267,6 +267,95 @@ def session_part():
     check("existing session: Allow goes to Google's account chooser, with no code for the app", yes.status_code == 302 and to.hostname == "accounts.google.com"
           and urllib.parse.parse_qs(to.query).get("prompt") == ["consent select_account"] and "login_hint" not in to.query, (yes.status_code, yes.headers.get("location"), yes.text[:300]))
 
+CHATGPT = "https://chatgpt.com/connector_platform_oauth_redirect"
+CLAUDE = "https://claude.ai/api/mcp/auth_callback"
+
+def account_rules():
+    """The board's config says which account is held: `pat` by his rule, `op` by none."""
+    from stackshot.core import config as cfg_mod
+    path = T / "account-members.json"
+    boards = ["team", "team-brain", "own", "own-brain"]
+    path.write_text(json.dumps({"pat": {"boards": boards, "emails": ["pat@example.test"]}, "op": {"boards": boards, "emails": ["op@example.test"]}}))
+    cfg_mod.CFG["frontdoor"] = cfg({"pat": RULE}, members_file=str(path))["frontdoor"]
+
+def account_part():
+    """An app outside the full-access hosts gets a code only under a held account: the whole sign-in, with Google's two answers stood in for."""
+    import base64, contextlib, hashlib, html, urllib.parse
+    import httpx2 as httpx
+    from starlette.applications import Starlette
+    from stackshot.core import config as cfg_mod
+    from stackshot.web.auth import app_accounts, oauth
+    from fastmcp.server.auth import AccessToken
+    os.environ.update(STACKSHOT_AUTH="google", STACKSHOT_GOOGLE_CLIENT_ID="client.example.test", STACKSHOT_GOOGLE_CLIENT_SECRET="not-a-real-secret-0123456789")
+    try:
+        provider = oauth._auth()
+    finally:
+        os.environ["STACKSHOT_AUTH"] = "off"
+    provider.set_mcp_path("/mcp")
+    if CHATGPT not in provider._allowed_client_redirect_uris:
+        provider._allowed_client_redirect_uris.append(CHATGPT)
+    base = str(provider.base_url).rstrip("/")
+    account = {}
+
+    class Google:
+        async def fetch_token(self, **kw):
+            return {"access_token": "up-" + account["email"], "refresh_token": "r", "expires_in": 3600, "scope": "openid", "token_type": "Bearer"}
+
+    @contextlib.asynccontextmanager
+    async def upstream_client():
+        yield Google()
+
+    async def who(token):
+        return AccessToken(token=token, client_id="google", scopes=provider.required_scopes, claims={"email": token.removeprefix("up-")})
+    provider._upstream_oauth_client = upstream_client
+    provider._token_validator.verify_token = who
+
+    async def sign_in(email, back):
+        """(the answer after Google, the client's registration, the PKCE verifier) of one whole sign-in."""
+        account["email"] = email
+        app = Starlette(routes=provider.get_routes("/mcp"))
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=base) as c:
+            reg = (await c.post("/register", json={"redirect_uris": [back], "token_endpoint_auth_method": "none"})).json()
+            verifier = "v" * 48
+            challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+            start = await c.get("/authorize", params={"response_type": "code", "client_id": reg["client_id"], "redirect_uri": back, "state": "s", "code_challenge": challenge,
+                                                      "code_challenge_method": "S256", "resource": base + "/mcp"})
+            page = await c.get(start.headers["location"])
+            form = {k: html.unescape(v) for k, v in re.findall(r'name="(txn_id|csrf_token)" value="([^"]*)"', page.text)}
+            await c.post(start.headers["location"].split("?")[0], data={**form, "action": "approve"})
+            done = await c.get("/auth/callback", params={"code": "google-code", "state": form["txn_id"]})
+            link = next((html.unescape(u) for u in re.findall(r'href="([^"]*)"', done.text) if u.startswith(back)), done.headers.get("location", ""))
+            code = (urllib.parse.parse_qs(urllib.parse.urlsplit(link).query).get("code") or [""])[0]
+            token = None
+            if code:
+                got = await c.post("/token", data={"grant_type": "authorization_code", "code": code, "client_id": reg["client_id"], "redirect_uri": back, "code_verifier": verifier})
+                token = got.json().get("access_token")
+            return done, code, token and await provider.verify_token(token), token
+
+    done, code, seen, _ = asyncio.run(sign_in("op@example.test", CHATGPT))
+    check("account: an account with no rule is refused for ChatGPT, on a page that names it", done.status_code == 403 and "op@example.test" in done.text and "right account" in done.text, (done.status_code, done.headers.get("location"), done.text[:300]))
+    check("account: the refused sign-in gives ChatGPT no code and no token", not code and seen is None and "location" not in done.headers and "chatgpt.com/connector_platform_oauth_redirect" not in done.text, (code, done.text[:300]))
+    done, code, seen, token = asyncio.run(sign_in("pat@example.test", CHATGPT))
+    check("account: the held account is shown by name before ChatGPT gets the code", done.status_code == 200 and "pat@example.test" in done.text and "chatgpt.com" in done.text and "location" not in done.headers, (done.status_code, done.text[:300]))
+    check("account: and its link connects", seen is not None and seen.claims.get("app") == "chatgpt.com", seen and seen.claims)
+    frontdoor = cfg_mod.CFG.pop("frontdoor")
+    try:
+        check("account: with the rule gone the grant no longer answers", asyncio.run(provider.verify_token(token)) is None)
+    finally:
+        cfg_mod.CFG["frontdoor"] = frontdoor
+    check("account: with the rule back it answers again", asyncio.run(provider.verify_token(token)) is not None)
+    done, code, seen, _ = asyncio.run(sign_in("op@example.test", CLAUDE))
+    check("account: an account with no rule signs in from claude.ai as before, with no page", done.status_code == 302 and done.headers["location"].startswith(CLAUDE + "?") and seen is not None, (done.status_code, done.text[:300]))
+
+    check("account: a portal's host is full-access once [auth] full_access_apps names it", not app_accounts.may_connect("portal.example.test", "op@example.test"))
+    cfg_mod.CFG["auth"]["full_access_apps"] = ["portal.example.test"]
+    try:
+        check("account: and then it is", app_accounts.may_connect("portal.example.test", "op@example.test"))
+        cfg_mod.CFG["auth"]["full_access_apps"] = "chatgpt.com"
+        check("account: a full_access_apps that is no list adds nothing", not app_accounts.may_connect("chatgpt.com", "op@example.test") and not app_accounts.may_connect("portal.example.test", "op@example.test"))
+    finally:
+        del cfg_mod.CFG["auth"]["full_access_apps"]
+
 def plain_part():
     backends = fdback.Backends(SETTINGS); backends.signed_as = ident.own_only
     hdr, _ = backends.http_headers("own", "pat")
@@ -299,9 +388,11 @@ try:
     front, door = fdapp.build(SETTINGS)
     fd = Server(fdapp.asgi_app(front, door)); started.append(fd.start())
     front_part(fd.url)
+    account_rules()
     grant_part()
     signin_part()
     session_part()
+    account_part()
     plain_part()
 finally:
     for s in reversed(started):

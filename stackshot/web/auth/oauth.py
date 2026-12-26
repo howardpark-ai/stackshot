@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import os
 import sys
-from urllib.parse import urlsplit
 
 from fastmcp.exceptions import ToolError
 
@@ -19,6 +18,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_identity as _ident
 from stackshot.core import invites as _invites
 from stackshot.core import members as _members
+from stackshot.web.auth import app_accounts as _apps
 from stackshot.web.auth import signin as _signin
 from stackshot.web.auth.signin import _ui_is_board_client
 
@@ -113,7 +113,7 @@ def _auth():
             key = (await self._jti_mapping_store.get(key=self.jwt_issuer.verify_token(got.access_token)["jti"])).upstream_token_id
             held, ttl = await self._upstream_token_store.ttl(key=key)
             held.created_at = code.created_at
-            app = urlsplit(code.redirect_uri).hostname or ""      # where the code was delivered: the server checked it against the allowlist, so a client cannot claim another's
+            app = _apps.host_of(code.redirect_uri)      # where the code was delivered: the server checked it against the allowlist, so a client cannot claim another's
             held.raw_token_data = {**held.raw_token_data, APP_KEY: app}      # a refresh merges into raw_token_data, so it stays
             await self._upstream_token_store.put(key=key, value=held, ttl=ttl)
             return got
@@ -124,22 +124,29 @@ def _auth():
             got = await super().load_access_token(token)
             if got is None:
                 return None
-            made = key = None
+            made = key = app = None
             try:
                 key = (await self._jti_mapping_store.get(key=self.jwt_issuer.verify_token(token)["jti"])).upstream_token_id
                 held = await self._upstream_token_store.get(key=key)
                 made = held.created_at
-                if app := held.raw_token_data.get(APP_KEY):
+                app = held.raw_token_data.get(APP_KEY)
+                if app:
                     got = got.model_copy(update={"claims": {**(got.claims or {}), "app": app}})
             except Exception as e:  # noqa: BLE001  — no time to read (a library that changed): refused below only for an address that has been removed
                 print(f"board sign-in: a grant's time cannot be read: {e.__class__.__name__}", file=sys.stderr, flush=True)
             email = str((got.claims or {}).get("email") or "").strip().lower()
+            if app is not None and not _apps.may_connect(app, email, _door_settings.settings().board):      # the rules as they are now: a rule taken away ends the app's use
+                return None
             if not _invites.signed_out(email, made):
                 return got
             _access.refusal("invite_refused", "refused", actor=email, account=email, board=_door_settings.settings().board, reason="signed_out")
             if key:
                 await self._upstream_token_store.delete(key=key)
             return None
+
+        async def _handle_idp_callback(self, request):
+            """Google's answer. An app outside the full-access hosts gets its code only under an account that is held for it, from a page that names the account (app_accounts.py)."""
+            return await _apps.after_google(self, await super()._handle_idp_callback(request), _door_settings.settings().board)
 
         async def _show_consent_page(self, request):
             """The Allow page is for a third-party client (claude.ai, a connector, anything that registered itself): it is the page that tells the person which client is asking.
