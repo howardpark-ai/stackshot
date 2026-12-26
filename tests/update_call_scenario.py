@@ -9,7 +9,7 @@ import asyncio, dataclasses, inspect, json, logging, os, pathlib, re, sys
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _stored_roles
 tmp = _scratch.mkdtemp(prefix="updcall-"); T = pathlib.Path(tmp)
-toml = _instance.apply(_instance.base_toml())
+toml = _instance.set_person(_instance.apply(_instance.base_toml()))      # a named person: the placeholder "the owner" opens no step of anyone's
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
 for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
                  ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
@@ -42,7 +42,8 @@ from stackshot.web import server, publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors, complete as _wt_complete, route as _wt_route, update as _wt_update
 from stackshot.service import update as _update_svc, writes
 from stackshot.waits import park_step as _park_step
-from stackshot.core import config as _cfg, members as _members
+from stackshot.core import call_log as _calls, config as _cfg, members as _members
+from stackshot.model import steps as _steps
 _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
 
@@ -144,10 +145,14 @@ why = refusal(lambda: _update_svc._update(g2, sender="a script on testbox", prio
 check("3 …nor a script's", why.startswith("Refused") and rd(g2) == before, why)
 HIS = f"{OWNER_NAME}: paste it into the form"
 g3 = put(3, next=f"{HIS}\n{MAIN}: build it", needs=["home-other"])
-out = _wt_update.stackshot_update(g3, sender=MAIN, next=f"{MAIN}: go on with the build", needs="none", mover=MAIN, priority="p1", subject="[home] a settled step")
-now_ = rd(g3)
-check("3 a write that hands the item on settles his step in a second try, which keeps every other argument", now_["subject"] == "[home] a settled step" and now_["metadata"].get("priority") == "p1"
-      and now_["metadata"].get("mover") == MAIN and f"{MAIN}: go on with the build" in str(now_["metadata"].get("next")) and HIS not in str(now_["metadata"].get("next")) and "so it is dropped" in out, (out[-600:], now_["metadata"]))
+tok = _calls.begin()
+try: _wt_update.stackshot_update(g3, sender=MAIN, next=f"{MAIN}: go on with the build", needs="none", mover=MAIN, priority="p1", subject="[home] a settled step")
+finally: fixes = _calls.end(tok)
+now_ = rd(g3); meta = now_["metadata"]
+his = [x["status"] for x in _steps.view(meta, keeper=MAIN) if x["text"] == HIS]
+check("3 a write that hands the item on settles his step in a second try, which keeps every other argument", now_["subject"] == "[home] a settled step" and meta.get("priority") == "p1"
+      and meta.get("mover") == MAIN and f"{MAIN}: go on with the build" in str(meta.get("next")) and str(meta.get("next")).splitlines()[0] != HIS and his == ["dropped"]
+      and any(k == "his-step-settled" and "so it is dropped" in line for k, line in fixes), (fixes, his, meta))
 
 # ---------------------------------------------------------------- 4. the call log: one line per call, the caller and the refusal, no other argument
 def lines():

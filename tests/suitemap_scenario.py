@@ -2859,8 +2859,8 @@ for what, code, form in (("typing.get_type_hints", "import typing\nh = typing.ge
                          ("vars(f)['__annotations__']", "a = vars(f)['__annotations__']", "subscript of __annotations__")):
     flagged = [x for _f, x, _n, _k in ann_uses({"tests/new_scenario.py": code})]
     check(f"TRIPWIRE fires on a new use of an annotation reader: {what} in a new suite", form in flagged, flagged)
-real_s = "stackshot/service/update.py"
-check("TRIPWIRE a new use in a file that already has an entry for that form fails (one more functools.wraps appended to service/update.py)",
+real_s = "stackshot/model/faults.py"
+check("TRIPWIRE a new use in a file that already has an entry for that form fails (one more functools.wraps appended to model/faults.py)",
       ann_uses({real_s: scan[real_s]}) == [] and ann_uses({real_s: scan[real_s] + "\nimport functools\nz = functools.wraps(len)\n"}) == [(real_s, "wraps", 2, 1)],
       ann_uses({real_s: scan[real_s] + "\nimport functools\nz = functools.wraps(len)\n"}))
 check("TRIPWIRE stays quiet on the listed uses and on a bare function def (def f(x: int) -> int)",
