@@ -11,6 +11,7 @@ These pages hold the detail behind the [README](../README.md). Each page starts 
 - [Development](development.md): How a change is made, tested and released, what running sessions need after a release, how to run a local server, and how a machine sends its test runs to another one.
 - [Test baseline before the refactor](test-baseline.md): Each suite's check count and run time before the structural changes started, with the commit and CI run they came from.
 - [The deploy unit](deploy-unit.md): The fixed systemd unit that deploys the commit a deploy request ref names (off by default), the request format, its records and the commands a release runs on the server over ssh.
+- [Running the services in containers](containers.md): Rootless Docker under the same systemd units: what runs in a container, the switch, the way back, the rehearsal and the open gaps.
 - [CI: the tests workflow](ci.md): What `tests.yml` runs for each event and why: the gate, the suite selection, the merge queue, the shards, the fast lane and where the jobs run.
 - [Principles](principles.md): The goals stackshot is built to, each with its why where one is recorded and the test that checks it (or `no test yet`).
 - [Which paths run for every board](board-paths.md): The one table of the code paths that run once for every board of a machine and the paths that are the main board's only, each with its reason, and the test that keeps it true.
