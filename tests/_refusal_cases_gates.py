@@ -46,7 +46,16 @@ def _sessions(env) -> None:
     case("gates/front-mover-no-builder", lambda: raising(g._front_mover_refusal("mover", ("home-front", "projects/alpha", [], "home-stew"), "projects/alpha", "home-nobody")))
     case("gates/front-mover", lambda: raising(g._front_mover_refusal("mover", ("home-front", "projects/alpha", ["team-back"], "home-stew"), "projects/alpha", "home-other")))
     case("gates/front-mover-no-sender", lambda: raising(g._front_mover_refusal("then", ("home-beta-front", "projects/beta", [], "home-beta-front"), "projects/beta", "")))
-    case("gates/door-front", lambda: g.refuse_door("needs", ["home-front"]))
+    def door():
+        from stackshot.service import front_turn as ft
+        was = ft.door_back, ft._door_front
+        ft.door_back, ft._door_front = lambda: "team-back", lambda: "home-front"
+        try:
+            g.refuse_door("needs", ["home-front"])
+        finally:
+            ft.door_back, ft._door_front = was
+
+    case("gates/door-front", door)
     case("gates/needs-front-agent", lambda: g.gate_needs_session("home-front", "projects/alpha", ""))
     case("gates/needs-other-front-agent", lambda: g.gate_needs_session("home-beta-front", "projects/alpha", ""))
     case("gates/needs-unknown", lambda: g.gate_needs_session("home-nobody", "projects/alpha", ""))
@@ -263,7 +272,8 @@ def _left(env) -> None:
     case("gates/owner-step-other-writer", lambda: owner_step(False, "home-other", next_by={"home-front": [f"{H}: press the button"]}))
 
     def step_ahead():
-        gid, it = new_item(env, state="your-step", mover=H, step=f"On {env.day(5)} press the button", next=f"{H}: on {env.day(5)} press the button")
+        when = f"{env.day(45)} 09:00 press the button"      # further off than a step is parked for by itself
+        gid, it = new_item(env, state="your-step", mover=H, step=when, next=f"{H}: {when}")
         g.gate_step_ahead(it, gid)
 
     case("gates/step-ahead", step_ahead, near=True)
@@ -271,7 +281,8 @@ def _left(env) -> None:
     def answered(**answer):
         gid, it = new_item(env)
         meta = {**it["metadata"], "needs": ["decision"], "ask": ASK}
-        it["metadata"]["answers"] = [{"ts": time.time() - 600, "kind": "decision", "ask": ASK, "by": H, **answer}]
+        from stackshot.model import note_read
+        it["metadata"]["answers"] = [{"ts": time.time() - 600, "kind": "decision", "ask": ASK, "by": H, "description_at": note_read._description_mark(it["description"]), **answer}]
         g.gate_decision_again(it, meta, [], ASK, gid)
 
     case("gates/decision-again-answered", lambda: answered(choice="Now"), near=True)
@@ -304,7 +315,8 @@ def _left(env) -> None:
 
     def step_gap():
         with session_write():
-            g.gate_step_gap({"next": "home-front: merge PR #7\nhome-front: release it"}, [step("home-front: merge PR #7"), step("home-front: release it")], [])
+            first, then = "home-front: merge PR #7 and post the note", "team-back: release it"
+            g.gate_step_gap({"next": f"{first}\n{then}"}, [step(first), step(then)], [])
 
     case("gates/step-gap", step_gap)
 
@@ -319,7 +331,7 @@ def _brief(env) -> None:
     def owed(meta, happened=False, was_meta=None):
         was = env.item(next(IDS), **(was_meta or {}))
         now = {**was, "metadata": {**was["metadata"], **meta}}
-        with session_write():
+        with session_write(), setting("model", "brief_required", True):
             g.gate_brief_owed(now, was, "home-front", happened)
 
     case("gates/brief-owed", lambda: owed(asks))
@@ -328,9 +340,9 @@ def _brief(env) -> None:
     case("gates/brief-searched-owed", lambda: owed({**asks, "brief": brief}, True))
 
     def stale():
-        was = env.item(next(IDS), **asks, brief=brief)
-        now = {**was, "metadata": {**was["metadata"], "ask": "Decide: drop the export · Recommend: no · Stakes: a week of delay · By: no date"}}
-        with session_write():
+        was = env.item(next(IDS), state="your-step", mover=env.owner, step="press the button", brief=brief)
+        now = {**was, "metadata": {**was["metadata"], "step": "press the other button"}}
+        with session_write(), setting("model", "brief_required", True):
             g.gate_brief_stale(now, was, "home-front")
 
     case("gates/brief-stale", stale)

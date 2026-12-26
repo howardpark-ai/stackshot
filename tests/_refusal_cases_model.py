@@ -145,7 +145,11 @@ def _fields(env) -> None:
     env.case("goal/symptom", lambda: fg.goal_fault("- Problem: the export fails on the first run"))
     env.case("goal/gate", lambda: fg._gate_goal("- Problem: the export fails on the first run"))
     env.case("bare-url", lambda: fg.bare_url_faults({"description": "- Goal: see https://example.com/page"}, None, True))
-    env.case("bare-board-id", lambda: fg.bare_board_id_faults({"description": "- Goal: finish a123 first"}, None, True, f"{REF}7"))
+    def old_form():
+        with setting("web", "path_prefix", "demo-board"):
+            return fg.bare_board_id_faults({"description": f"- Goal: finish {REF}123 first"}, None, True, "demo-board" + "#7")
+
+    env.case("bare-board-id", old_form)
     env.case("bare-command/one", lambda: fg.bare_command_faults(f"{env.owner}: `git pull`", set(), "update"))
     env.case("bare-command/two", lambda: fg.bare_command_faults(f"{env.owner}: `git pull`\n{env.owner}: `git push`", set(), "update"))
     env.case("next-faults/unnamed", lambda: fg.next_faults("fix it\nthen ship it", session=True))
@@ -177,7 +181,7 @@ def _decisions(env) -> None:
         return f"Decide: {decide} · Recommend: {recommend} · Stakes: a week of delay · By: no date"
 
     two = [{"label": "Now", "line": "Ship it now.", "recommended": True}, {"label": "Later", "line": "Ship it next week.", "recommended": False}]
-    env.case("decision/alternatives", lambda: dg._gate_alternatives(m(ask("ship the export now or next week")), env.DESC))
+    env.case("decision/alternatives", lambda: dg._gate_alternatives(m(ask("choose between shipping the export now and next week")), env.DESC))
     env.case("decision/open-question", lambda: dg._gate_open_question(m(ask("which vendor do we use"))))
     env.case("decision/recommend-not-stance", lambda: dg._gate_recommend_stance(m(ask("ship the export now", "the second vendor"))))
     env.case("decision/mockup-canvas-link", lambda: dg._gate_mockup(m(ask("ship the new page")), "- Goal: see https://stackshot.example.com/canvas/12"))
@@ -198,8 +202,8 @@ def _decisions(env) -> None:
     env.case("decision/coded-choices", lambda: dg._gate_one_decision(m(ask("take option 2b")), env.DESC))
     env.case("decision/design-without-link", lambda: dg._gate_design_link(m(ask("approve the design"))))
     env.case("decision/rfc-without-link", lambda: dg._gate_design_link(m(ask("approve the RFC"))))
-    env.case("decision/own-action-update", lambda: dg._gate_own_action(m(ask("will you run the setup script"))))
-    env.case("decision/own-action-create", lambda: dg._gate_own_action(m(ask("will you run the setup script")), True))
+    env.case("decision/own-action-update", lambda: dg._gate_own_action(m(ask("have you run the setup script"))))
+    env.case("decision/own-action-create", lambda: dg._gate_own_action(m(ask("have you run the setup script")), True))
 
 
 # ------------------------------------------------------------------------------------------------------------ member_gates
@@ -234,7 +238,7 @@ def _values(env) -> None:
         env.case(f"links/{name}", lambda value=value: ref_links.parse(value))
 
     for name, value in (("not-json", "to the team"), ("not-mapping", 5), ("unknown-key", {"subject": "x", "bcc": "y"}), ("two-lines", {"subject": "a\nb"}), ("attachments-many", {"attachments": ["a.txt"] * 50}),
-                        ("attachment-two-lines", {"attachments": ["a\nb"]}), ("flag", {"subject": "x", "in_gmail_draft": "yes"}), ("no-fact", {})):
+                        ("attachment-two-lines", {"attachments": ["a\nb"]}), ("flag", {"subject": "x", "in_gmail_draft": "yes"}), ("no-fact", {"in_gmail_draft": False})):
         env.case(f"draft-head/{name}", lambda value=value: draft_head.parse(value))
 
     tail = "\n".join(["thanks"] * 7)
@@ -290,7 +294,7 @@ def _steps(env) -> None:
                        ("swap", {1: "home-front: ship it", 2: "home-front: test it"})):
         env.case(f"steps/reword-{name}", lambda spec=spec: steps.resolve_reword(two, spec))
     env.case("steps/done-and-dropped", lambda: steps.apply(two, None, [0], [0], "home-front", 1.0))
-    env.case("steps/next-lists-done", lambda: steps.apply(two, "home-front: build it\nhome-front: ship it", [0], [], "home-front", 1.0))
+    env.case("steps/next-lists-done", lambda: steps.apply(two, "home-front: build it\nhome-front: ship it", [0], [], "home-front", 1.0, written="home-front: build it"))
     env.case("steps/reword-not-in-next", lambda: steps.apply(two, "home-front: ship it", [], [], "home-front", 1.0, reworded={0: "home-front: build it again"}))
     env.case("steps/one-line-dropped-unsaid", lambda: steps.apply(two, "home-front: ship it", [], [], "home-front", 1.0))
     env.case("steps/two-lines-dropped-unsaid", lambda: steps.apply(two, "home-front: something else entirely", [], [], "home-front", 1.0, lined={}))
@@ -315,10 +319,18 @@ def _commands(env) -> None:
     case("commands/pane-line-no-shell-rule", lambda: sc.pane_problem("! git pull"), "any")
     case("commands/not-in-backticks", lambda: sc.command_problem("In PowerShell: run git pull --rebase", who=H))
     case("commands/bash-for-host", lambda: sc.command_problem("In PowerShell: run `sudo systemctl restart demo`", who=H))
-    case("commands/no-place", lambda: sc.command_problem("Run `Get-Process`", who=H))
-    case("commands/no-place-next-line", lambda: sc.command_problem("run `Get-Process`", "next line", None, H))
+    case("commands/no-place", lambda: sc.command_problem("Run `git pull --rebase`", who=H), "powershell")
+    case("commands/no-place-next-line", lambda: sc.command_problem("run `git pull --rebase`", "next line", None, H), "powershell")
     case("commands/windows-on-unix", lambda: sc.command_problem("Run `Get-Process | Stop-Process`", who=H), "sala-shell")
-    case("commands/other-machine", lambda: sc.command_problem("On box-b, run `ls -la /srv/demo`", who=H), "sala-shell")
+    def other_machine():      # the machines a text may name come from the list a fleet manager posts
+        listed = env.T / "state/machines-list.json"
+        listed.write_text('{"machines": [{"name": "box-b"}]}', encoding="utf-8")
+        try:
+            return sc.command_problem("The service of box-b is down: run `ls -la /srv/demo`", who=H)
+        finally:
+            listed.unlink()
+
+    case("commands/other-machine", other_machine, "sala-shell")
     case("commands/paste-unboxed", lambda: sc.paste_problem("paste demo@example.com into the form", who=H))
 
     def item(desc="- Goal: a thing", step="press the button"):
@@ -327,7 +339,7 @@ def _commands(env) -> None:
     case("commands/description-command", lambda: sc.problem(item("- Goal: a thing\n```bash\ngit pull\n```")))
     case("commands/description-numbered", lambda: sc.problem(item("- Goal: a thing\n1. open the page\n2. press the button")))
     case("commands/description-pane-line", lambda: sc.problem(item("- Goal: a thing\n- ! git pull")))
-    case("commands/step-points-elsewhere", lambda: sc.problem(item(step="see the Next line")))
+    case("commands/step-points-elsewhere", lambda: sc.problem(item(step="do what is described below")))
 
 
 # ------------------------------------------------------------------------------------------------------------ drafts
@@ -340,7 +352,7 @@ def _drafts(env) -> None:
 
     env.case("draft/step-asks-to-post", lambda: draft.problem(item(state="your-step", step="post the announcement in the team channel")))
     env.case("draft/offer-after-closed", lambda: draft.offer_problem(item(needs=["decision"], ask=ASK, options=[{"label": "post the announcement", "line": "Post it today.", "recommended": True}]),
-                                                                    item(needs=["decision"], draft="the announcement", draft_closed=True)))
+                                                                    item(needs=["decision"], draft="the announcement", draft_closed=[], draft_retired=True)))
 
 
 # ------------------------------------------------------------------------------------------------------------ the one-time passes

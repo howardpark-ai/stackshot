@@ -12,11 +12,13 @@ from typing import Any, Callable
 import _refusal_sites as _rs
 
 ROOT = str(_rs.ROOT / "stackshot") + "/"
+# a moment as a refusal words it: weekday, month, day, the year when it is another one, and the clock
+MOMENT = re.compile(r"\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}(?:st|nd|rd|th)(?: 20\d\d)? \d\d:\d\d\b")
 
 
 def public(text: str) -> str:
-    """An item reference (`<name>#<n>`) written as `<id n>`: the made-up ones are not kept in the shape of real ones."""
-    return re.sub(r"\b[A-Za-z][\w-]*#(\d+)", r"<id \1>", text)
+    """An item reference (`<name>#<n>`) written as `<name item n>`: the made-up ones are not kept in the shape of real ones."""
+    return re.sub(r"\b([A-Za-z][\w-]*)#(\d+)", r"<\1 item \2>", text)
 
 
 class Recorder:
@@ -55,7 +57,9 @@ class Recorder:
                 n = (datetime.date.fromisoformat(m.group(0)) - today).days
                 return f"<today{n:+d}>" if abs(n) <= 800 else m.group(0)
 
-            text = re.sub(r"\b20\d\d-\d\d-\d\d\b", rel, text)
+            text = re.sub(r"(?<!\d)20\d\d-\d\d-\d\d(?!\d)", rel, text)      # a date with a clock behind it ("...T09:00") too
+            text = MOMENT.sub("<moment>", text)
+            text = re.sub(r"\b\d+ days out\b", "<n> days out", text)      # counted from the clock's hour, not the date
         return public(text)
 
     def case(self, name: str, fn: Callable[[], Any], near: bool = False) -> None:

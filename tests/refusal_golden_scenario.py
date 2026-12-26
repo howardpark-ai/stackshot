@@ -9,7 +9,7 @@ tests/refusal_golden.json holds two things, and this suite fails when either cha
 After a wording change that is meant, record the file again and read its diff:  tests/run-suite refusal_golden --write
 
     tests/run-suite refusal_golden        → exit 0 / 1"""
-import base64, collections, difflib, gzip, json, logging, os, pathlib, re, sys, time, types
+import collections, difflib, json, logging, os, pathlib, re, sys, time, types
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
@@ -89,12 +89,6 @@ if WRITE:
 
 fails = [f"case {n} failed (above)" for n in rec.failed]
 if not GOLDEN.is_file():
-    # TEMPORARY, leaves with the commit that adds the golden file: the first record is read from this run's log.
-    blob = base64.b64encode(gzip.compress((json.dumps(now, indent=1, sort_keys=True, ensure_ascii=False) + "\n").encode(), mtime=0)).decode()
-    print("----- BEGIN refusal_golden.json (gzip, base64) -----")
-    print("\n".join(blob[i:i + 120] for i in range(0, len(blob), 120)))
-    print("----- END refusal_golden.json -----")
-    print(f"{counts}; {len(rec.failed)} cases failed: {' '.join(rec.failed)}")
     print("FAIL no golden file: tests/run-suite refusal_golden --write"); sys.exit(1)
 gold = json.loads(GOLDEN.read_text(encoding="utf-8"))
 for k in sorted(set(now["sites"]) - set(gold["sites"])):
