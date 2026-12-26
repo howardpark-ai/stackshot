@@ -252,6 +252,26 @@ retired = "question or an activity"
 use = "the subject names the work that closes the item, as a task (an English imperative; in Korean, ending in -hagi or a noun task), and the `Goal:` bullet the finished outcome that work reaches"
 allow = []
 
+[[term]]
+retired = "Subject = the finished outcome"
+use = "the subject names the work that closes the item, as a task (an English imperative; in Korean, ending in -hagi or a noun task), and the `Goal:` bullet the finished outcome that work reaches"
+allow = []
+
+[[term]]
+retired = "subject naming the finished outcome"
+use = "the subject names the work that closes the item, as a task (an English imperative; in Korean, ending in -hagi or a noun task), and the `Goal:` bullet the finished outcome that work reaches"
+allow = []
+
+[[term]]
+retired = "Say the finished outcome in a few words"
+use = "the subject names the work that closes the item, as a task (an English imperative; in Korean, ending in -hagi or a noun task), and the `Goal:` bullet the finished outcome that work reaches"
+allow = []
+
+[[term]]
+retired = "a title is the finished outcome"
+use = "the subject names the work that closes the item, as a task (an English imperative; in Korean, ending in -hagi or a noun task), and the `Goal:` bullet the finished outcome that work reaches"
+allow = []
+
 # ---- a title is never cut: the server used to cut a subject over [subject] max_length at a word with " …" after it (the `subject-cut` fix, `fix_long_subject`).
 [[term]]
 retired = "subject-cut"
