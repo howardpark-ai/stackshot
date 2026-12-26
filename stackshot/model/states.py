@@ -30,6 +30,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.model import step_commands as _sc
 from stackshot.waits import waiting as _wt
+from stackshot.core.text import one_line as clean
 
 STATES = ("doing", "your-call", "your-step", "outside", "blocked", "parked", "verifying")
 CARRY = {"doing": (), "your-call": (), "your-step": ("step",), "outside": ("party", "chase"),
@@ -51,11 +52,6 @@ LEGACY_STATES = {"queued": "doing"}        # a stored state no longer written: i
 DROP_ON_CLOSE = ("state", *CARRY_FIELDS)
 _KINDS = ("decision", "external")
 _DATE_RX = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-
-
-def clean(v: Any) -> str:
-    """A carry field's text on one line, its whitespace collapsed."""
-    return " ".join(str(v or "").split())
 
 
 def step_text(v: Any) -> str:

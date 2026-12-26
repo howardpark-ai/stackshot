@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import fcntl
 import json
-import os
 import sys
 import time
 from pathlib import Path
@@ -34,6 +33,7 @@ from stackshot.core import readonly as _ro
 from stackshot.projects import keeper as _kp
 from stackshot.projects import project_verbs as _pv
 from stackshot.projects import projects as _prj
+from stackshot.core import atomic as _atomic
 
 KIND = "message"          # the one kind of notice that wants an agent: a message a session wrote, never a board or anchor notice
 MAX_OPEN = 3              # [background_agent] max_open: wants open at once
@@ -116,8 +116,7 @@ def _read() -> dict[str, Any]:
 def _write(wants: dict[str, Any]) -> None:
     p = state_path()
     tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps({"schema": SCHEMA, "wants": wants}, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    os.replace(tmp, p)
+    _atomic.write_text(p, json.dumps({"schema": SCHEMA, "wants": wants}, indent=1, sort_keys=True) + "\n", tmp=tmp)
 
 
 def _look(project: str) -> dict[str, Any] | None:

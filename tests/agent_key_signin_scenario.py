@@ -28,7 +28,7 @@ import asyncio, contextlib, dataclasses, hashlib, io, itertools, json, logging, 
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-import _scratch, _instance
+import _scratch, _instance, _env
 
 tmp = _scratch.mkdtemp(prefix="agentkeysignin-"); T = pathlib.Path(tmp)
 for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "STACKSHOT_AUTH", "BOARD_MCP_AUTH"): os.environ.pop(k, None)
@@ -764,7 +764,7 @@ check("signin: an answer not taken does not end the search", st == 200, (st, m))
 
 # ---- 16 account anchors: a signed-in agent of a personal board adds its person's own-account anchors, as that person's agents do on the machine token
 from stackshot.web.tools import anchors as _wt_anchors
-_wt_anchors._publish = lambda: None
+_env.no_publish()
 ACCOUNT = ("gmail:q:from:pat", "drive:1AbCdEfGhIjKlMn", "slack:D0123ABCD", "github:acme/widgets@notifications")
 ANCHOR_EVENT, USERS = "agent_key_account_anchor", frozenset()
 real_set, real_req, real_tok, real_kind = _oauth._door_settings.settings, _dep.get_http_request, _dep.get_access_token, _cfg.CFG.get("board", {}).get("kind")

@@ -19,7 +19,7 @@ Covers, through stackshot_update and stackshot_create (a session's write):
 import contextlib, datetime as dt, json, logging, os, pathlib, re, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="selfwaittest-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 
@@ -88,7 +88,7 @@ from stackshot.waits import waiting as _WT  # the wait is stored as one date, un
 hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
 wk_ = lambda m: _WT.wake_value(m)
 ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
 def _no_claude(*a, **k): raise AssertionError("the real model was called")
 R.run_call = _no_claude

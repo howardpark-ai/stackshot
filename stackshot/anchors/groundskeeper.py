@@ -47,7 +47,7 @@ MARK = "last-run"                    # the marker: the day (YYYY-MM-DD, instance
 LOCK = "anchor-daily"                # the lock's name (core/xlock.py: <state>/anchor-daily.lock)
 UNBOUND = "unbound.log"              # in the anchors service's state folder (fleet/inbox.py FLAGS): an event on an anchor no session is bound to, one line each
 LABEL = "anchor daily report"
-_NID = re.compile(r"^[0-9a-f]{6}\.json$")                       # router/held/<notice id>.json (routing.record mints six hex digits)
+_NID = re.compile(r"^[0-9a-f]{6}(?:[0-9a-f]{6})?\.json$")        # router/held/<notice id>.json (routing.record mints twelve hex digits; six on an older one)
 _REPORT = re.compile(r"^report-(\d{4}-\d{2}-\d{2})\.json$")
 _ROTATED = re.compile(r"^unbound\.log\.\d{4}-W\d{2}$")
 

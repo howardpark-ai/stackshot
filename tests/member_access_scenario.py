@@ -9,6 +9,7 @@ SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
 from invites_access_scenario import ADMIN, HAND, MEMBER, NEW, build, changed, held, text_of
 from members_only_scenario import Board
+import _env
 
 LATE, ELSEWHERE = "late@example.com", "elsewhere@example.com"
 ITEM_PATH = "/client/items/a1"
@@ -45,7 +46,7 @@ def main():
     from stackshot.web import server
     from stackshot.web.auth import signin
     from stackshot.web.tools import route as route_tool
-    route_tool._publish = lambda: None
+    _env.no_publish()
     S = invites.settings()
     assert S.on, invites.notes()
     real_http, real_client_id = signin._ui_http, signin._ui_client_id

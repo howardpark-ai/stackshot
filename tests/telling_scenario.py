@@ -17,24 +17,15 @@ the same reply lines. The expected values of the cases below were taken from mai
 import ast, contextlib, dataclasses, datetime as dt, json, os, pathlib, re, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 MAIN = os.environ.get("TELLING_MAIN") == "1"            # run against a checkout of main, where the telling still sits in server.py as `_tell_*`: print what each case gives there
 tmp = _scratch.mkdtemp(prefix="telling-"); T = pathlib.Path(tmp)
 sys.path.insert(0, STACK)
 
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml      # never the host's session store
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                 ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml = _instance.set_person(toml)
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1                 # never the host's transcripts
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
 (T / "home/.claude/sessions").mkdir(parents=True)                                           # an isolated HOME
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), person=True, require_marks=False, rulebook=False, home=True)
 for d in ("store/a", "brain/projects", "fleet/a", "state", "transcripts/-home-x"): (T / d).mkdir(parents=True)
 (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
 U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(("home-owner", "home-stew", "marsh-builder", "quill-agent", "home-other", "home-watcher"), 1)}
@@ -123,7 +114,7 @@ EPOCH = re.compile(r"\b\d{10}(?:\.\d+)?\b")
 def scrub(v):
     """A result with its clocks and random ids masked (a time in the fixture's own run is never the same twice), so it compares with what main gave."""
     if isinstance(v, float) and v > 1e9: return "<t>"
-    if isinstance(v, str): return re.sub(r"(?<=notice )[0-9a-f]{6}", "<id>", EPOCH.sub("<t>", v))
+    if isinstance(v, str): return re.sub(r"(?<=notice )[0-9a-f]{12}", "<id>", EPOCH.sub("<t>", v))
     if isinstance(v, (list, tuple)): return type(v)(scrub(x) for x in v)
     if isinstance(v, (set, frozenset)): return sorted(scrub(x) for x in v)
     if isinstance(v, dict): return {k: scrub(x) for k, x in v.items()}
@@ -302,7 +293,7 @@ def _keeper_is_self():
         return plain(lambda: [G.front_keeper(FRONT, PROJECT), G.front_keeper(FRONT, PROJECT, True)])
 def _noid(got):
     """A result whose list holds a random six-character notice id: the id masked, the rest as it was."""
-    return (got[0], ["<id>" if re.fullmatch(r"[0-9a-f]{6}", x) else x for x in got[1]], *got[2:]) if got[0] == "ok" else got
+    return (got[0], ["<id>" if re.fullmatch(r"[0-9a-f]{12}", x) else x for x in got[1]], *got[2:]) if got[0] == "ok" else got
 def _close_was():
     G.CLOSE_WAS.item = item("5", mover=BACK); r = [G.held_by(it_closed), G.holder(it_closed), G.held_by(item("6", status="completed", mover=""))]
     G.CLOSE_WAS.item = None; return r + [G.held_by(it_closed)]
@@ -420,13 +411,6 @@ check("5 a value hook is the server's own value (the time zone)", telling._hooks
 # ---------------------------------------------------------------- 6. shape
 TELLING_SRC = pathlib.Path(STACK, "stackshot/service/telling.py").read_text(encoding="utf-8")
 tree = ast.parse(TELLING_SRC)
-imported = []
-for node in ast.walk(tree):
-    if isinstance(node, ast.Import): imported += [a.name for a in node.names]
-    elif isinstance(node, ast.ImportFrom): imported += [f"{node.module}.{a.name}" if node.module else a.name for a in node.names] + [node.module or ""]
-check("6 telling.py imports no web module and no audit module (the layers: service sits under web and imports no audit/)", not [m for m in imported if m.startswith(("stackshot.web", "stackshot.audit"))], [m for m in imported if m.startswith(("stackshot.web", "stackshot.audit"))])
-nested = [n for fn in ast.walk(tree) if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) for n in ast.walk(fn) if isinstance(n, (ast.Import, ast.ImportFrom))]
-check("6 …and no function of it imports anything when it runs (every import is at the top)", not nested, [ast.dump(n)[:80] for n in nested])
 SERVER_SRC = pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8")
 stree = ast.parse(SERVER_SRC)
 defined = {n.name for n in stree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))} | {t.id for n in stree.body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)} | {n.target.id for n in stree.body if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name)}

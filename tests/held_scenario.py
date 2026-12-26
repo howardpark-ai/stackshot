@@ -31,24 +31,16 @@ Covers (held.py is the store and the decision; telling.hold_notice and router_li
 import asyncio, datetime, importlib, inspect, json, logging, os, pathlib, re, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="held-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml = _instance.set_person(toml)
 for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                  (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                  (r'(?m)^emails = \[[^\]]*\]', 'emails = ["oliver@example.org"]'), (r'(?m)^ui_open = true', 'ui_open = false')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, person=True, require_marks=False)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "state/site", "secrets", "touch", "repo", "brain/projects"): (T / d).mkdir(parents=True)
 S, A, X, B, D = ("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333",
                  "44444444-4444-4444-8444-444444444444", "66666666-6666-4666-8666-666666666666")
@@ -104,7 +96,7 @@ from stackshot.web.tools import get as _wt_get
 from stackshot.web.tools import message as _wt_message
 from stackshot.service import telling
 from stackshot.service import handoff as handoff_svc
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None; telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
 # A marked pass or message starts a front agent's turn only while he is talking with it (or asked it about the item). That is staged as front_hold does: the CLI's registry row of the front agent's pane on this box,
 # and the prompt hook's stamp of his last message to it (`present(True)`); the gate's own function reads them. tests/front_turn_scenario.py covers the gate itself. Off by default: a marked pass or message is then not delivered to it (archived, sent to the builder, or refused), never held.
 handoff_svc.CLI_SESSIONS = T / "cli"; (T / "cli").mkdir()
@@ -595,7 +587,7 @@ fresh(); n0 = len(pushes()); nid_f = routing.record(KEY, kind="message", to="", 
 res = act(next(x for x in routing.read(KEY) if x["id"] == nid_f), "work-osprey-main", rule="message-item")
 check("6k3: …a front agent whose hook does not fetch held lines is not given a turn: nothing is filed for it, so the notice is ruled archived (not held) with the reason, nothing pushed", res["ruling"] == "archived" and reach(A, n0) == [] and held.count(A) == 0 and "front agent" in str(res.get("reason")), (res, pushes()[n0:]))
 rr_f = next(x for x in routing.read(KEY) if x["id"] == nid_f); ln_f = {**res, "id": nid_f, "project": KEY, "key": KEY, "ts": time.time()}
-rows_f, _q, _pp = _live._digest_items(KEY, time.time(), {nid_f: _live._aliased(ln_f)}, {"sent": {}})
+rows_f, _q, _pp = _live._digest_items(KEY, time.time(), {(KEY, nid_f): _live._aliased(ln_f)}, {"sent": {}})
 check("6k3b: …and the routing log, the live line, the digest and the get tool say the same word for it: archived, listed by the digest, no next_turn mark", rr_f["ruling"] == "archived" and _live._aliased(ln_f)["ruling"] == "archived" and [r[1]["id"] for r in rows_f] == [nid_f]
       and "ruling: archived" in _wt_get._notice_report(nid_f) and not any("next_turn" in d for d in json.loads("[" + ",".join(routing._file(KEY).read_text().splitlines()) + "]") if d.get("id") == nid_f), (rr_f, rows_f))
 held.mark_client(A, "work-osprey-main")
@@ -780,7 +772,7 @@ check("6x2: …the same in the reply of an fyi that was not passed on", out.star
 held.mark_client(A, "work-osprey-main")
 fresh(); n0 = len(pushes()); long_p = "Release 4.2 is live. " + "details " * 60 + "END-MARKER"
 out = _messaging._message(KEY, long_p, "home-beta", fyi=True); out_short = _messaging._message(KEY, "the release is live", "home-beta", fyi=True)
-def _no_id(t): return re.sub(r"\b[0-9a-f]{6}\b", "", t)  # the reply holds a random 6-hex notice id, which can hold the digits of LINE_MAX
+def _no_id(t): return re.sub(r"\b(?:[0-9a-f]{12}|[0-9a-f]{6})\b", "", t)  # the reply holds a random 12-hex notice id, which can hold the digits of LINE_MAX
 check("6y: an fyi to a project longer than a status line is recorded for the router with no word of a cut (the router holds it whole)", out.startswith("held for the router") and "cut" not in out and str(held.LINE_MAX) not in _no_id(out), out)
 _unlucky = f"held for the router \u2014 the router rules notice 3b{held.LINE_MAX}5 within about 60 s, and nothing is said of a cut"
 _fixed_trips, _old_trips = str(held.LINE_MAX) in _no_id(_unlucky), str(held.LINE_MAX) in _unlucky
@@ -958,17 +950,17 @@ nA = rec("[board] board#1 plain held by the router"); routing.rule(nA["id"], "ar
 nB = rec("[board] board#1 completed (done) — page update", hold="page-owed"); resB = act(nB, "work-osprey-docs")
 lnA = {"id": nA["id"], "project": KEY, "key": KEY, "status": "ruled", "ruling": "archived", "ts": time.time()}
 lnB = {**resB, "id": nB["id"], "project": KEY, "key": KEY, "ts": time.time()}
-rows_, _q, _pp = _live._digest_items(KEY, time.time(), {nA["id"]: lnA, nB["id"]: lnB}, {"sent": {}})
+rows_, _q, _pp = _live._digest_items(KEY, time.time(), {(KEY, nA["id"]): lnA, (KEY, nB["id"]): lnB}, {"sent": {}})
 check("7v: the digest lists a notice the router archived for itself and leaves out one held for an agent's next turn (held_for), which would reach the agent twice",
       [r[1]["id"] for r in rows_] == [nA["id"]] and lnB.get("held_for") == "work-osprey-docs", ([r[1]["id"] for r in rows_], lnB))
 held.mark_client(A, "work-osprey-main"); fresh()
 nF = rec_po(); resF = act(nF, "work-osprey-main", rule="page-owed"); lnF = {**resF, "id": nF["id"], "project": KEY, "key": KEY, "ts": time.time()}
-rowsF, _q, _pp = _live._digest_items(KEY, time.time(), {nF["id"]: lnF}, {"sent": {}})
+rowsF, _q, _pp = _live._digest_items(KEY, time.time(), {(KEY, nF["id"]): lnF}, {"sent": {}})
 check("7v2: a page-owed notice held for a front agent's next turn is left out of the digest too (held_for), so it is not sent to the agent a second time", resF.get("ruling") == "held" and lnF.get("held_for") == "work-osprey-main" and rowsF == [], (resF, rowsF))
 fresh(); nid3 = routing.record(KEY, kind="message", to="", label="message to projects/alpha", who="falcon-audit", text=body, target="project-wide", pilot=True, live=True); _live.stash(nid3, body)
 n3 = next(x for x in routing.read(KEY) if x["id"] == nid3)
 res3 = _live._act(n3, KEY, KEY, {**ln, "id": nid3, "target": "work-osprey-x", "split": {"work-osprey-x": ["a1"]}}, cx, {})
-rows3, _q, _pp = _live._digest_items(KEY, time.time(), {nid3: {**res3, "project": KEY, "key": KEY, "ts": time.time()}}, {"sent": {}})
+rows3, _q, _pp = _live._digest_items(KEY, time.time(), {(KEY, nid3): {**res3, "project": KEY, "key": KEY, "ts": time.time()}}, {"sent": {}})
 check("7w: an audit finding is a task: delivered at once, nothing held for the agent (no held_for), and the digest does not list a passed notice", res3.get("held_for") is None and not res3.get("held_for") and res3.get("ruling") == "passed" and held.count(X) == 0 and rows3 == [], (res3, rows3))
 
 # ---- 8. M-2: a person's held line is handed over under its own header, ahead of the notices that ask nothing of the agent

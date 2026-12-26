@@ -87,8 +87,8 @@ runs on every box.
                                 the reason on stderr and nothing on stdout: no id given (usage; the server's 400 for an empty key),
                                 an id that names no item or is not an item id (404), no token on this machine (401) or a server that
                                 is not reached ([0]). Older ids work.
-  client.py get notice <id>     what the router did with a notice: the six hex characters a send to a project returns ("held for the router — the
-                                router rules notice a1b2c3 …"). Prints the same lines as the get tool for a notice id: sender, when, project, a one-line
+  client.py get notice <id>     what the router did with a notice: the hex id a send to a project returns ("held for the router — the
+                                router rules notice a1b2c3d4e5f6 …"). Prints the same lines as the get tool for a notice id: sender, when, project, a one-line
                                 excerpt, the ruling (passed to whom, merged, archived, held or dropped), reason, rule, item, who ruled it and when; or, for a notice
                                 not ruled yet, that it is still held and when the router rules it. Exit 0 · 1 an id no routing log holds ([404] no notice
                                 <id>), no id given, no token or not reached.
@@ -554,7 +554,7 @@ runs on every box.
                                 once, by hand: every open decision whose ask links a canvas of its board gets the canvas field set and the link
                                 taken out of the ask (the Decide part stays); an ask that is no ask without the link, or a canvas that is not on
                                 the board, is listed as manual and left. Without --apply it is a dry run: before and after of each ask, nothing
-                                written. Exit 0 · 1 refused or not reached. (tools/decision_canvas_migrate.py runs it on every board.)
+                                written. Exit 0 · 1 refused or not reached.
   client.py repoint <from> <to> [--apply]
                                 before a session is retired: hand what open items hold under its name to another listed session: mover, then, needs, observers, the open next lines that name it,
                                 contact, and tell_him when <to> is a front agent. It also lists the settings and project marks that name <from>, which it does not edit. A new holder that is not a
@@ -636,7 +636,7 @@ import os as _os, sys as _sys
 if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py): the checkout must be importable
     _here = _os.path.dirname(_os.path.abspath(__file__))
     _sys.path[:] = [_os.path.dirname(_os.path.dirname(_here))] + [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
-import datetime, getpass, glob, hashlib, json, os, re, secrets, socket, stat, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+import datetime, getpass, glob, hashlib, json, os, re, secrets, shlex, socket, stat, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 from stackshot.core import config as _cfg
 from stackshot.core import local_socket as _local
@@ -692,6 +692,27 @@ def mint(machine: str, member: str = "", operations: bool = False, jobs_only: bo
         _write_private(TOKEN, tok + "\n")
         _write_private(URLF, f"http://{_cfg.get('server', 'host') or '127.0.0.1'}:{_cfg.get('server', 'port') or 8020}\n")
     return path
+
+
+def setup_mint(name: str, rotate: str, named: str, member: str, operations: str) -> None:
+    """`stackshot client mint` (cli.py cmd_client_mint runs this in a process of its own, so every argument is text; "1" is yes): `mint` behind that command's refusals. `named` is the
+    STACKSHOT_CONFIG prefix of a command it prints. Prints one JSON line: {"refused": <path>} for a name that has a token and no rotate, else {"path", "rotated"}."""
+    name, rotating, marking = name.strip(), rotate == "1", operations == "1"
+    path = os.path.join(TOKENS, name + ".token")
+    had = name in _clients() or os.path.isfile(path)
+    if _clients().get(name, {}).get("jobs_only"):    # that command takes no --jobs-only: name the one that does
+        sys.exit(f"{name} has a jobs-only token, which `stackshot client mint` does not re-mint: run `{named}python3 {shlex.quote(__file__)} mint {name} --jobs-only` "
+                 f"(give --member and --operations again, a re-mint keeps neither), or `{named}stackshot client revoke {name}` first")
+    if had and not rotating:
+        print(json.dumps({"refused": path})); return
+    entry = _clients().get(name, {})
+    whose, marked = entry.get("member", ""), bool(entry.get("operations"))
+    if whose and not member:    # a new token keeps no member unless it is named
+        sys.exit(f"{name}'s token records the member {whose}: run it again with --rotate --member {shlex.quote(whose)}" + (" --operations" if marked else ""))
+    if marked and not marking:    # nor the operations mark unless it is asked for
+        sys.exit(f"{name}'s token has the operations mark: run it again with --rotate --member {shlex.quote(member)} --operations (to drop the mark, `{named}stackshot client revoke {shlex.quote(name)}` first)")
+    try: print(json.dumps({"path": mint(name, member, marking), "rotated": had}))
+    except ValueError as e: print(e, file=sys.stderr); sys.exit(1)
 
 
 WRITE_USAGE = {"mint": "usage: client.py mint <machine> [--member <member> [--operations]] [--jobs-only]",

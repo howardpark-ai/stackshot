@@ -42,6 +42,7 @@ the file runs them one after the other, adds their check counts and exits 1 when
 
     tests/run-suite front_turn        -> exit 0 / 1"""
 import os, subprocess, sys
+import _env
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 PARTS = ("front_turn", "front_digest")
 
@@ -131,7 +132,7 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "d
     held.mark_client("home-front")      # the rollout gate: its hook fetches held lines (a notice is held only for such a session)
     held.mark_client("team-back")
     held.mark_client("solo-front")      # the front-only project's agent fetches held lines too, so a hold for it could be filed
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None; telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+    _env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
     handoff_svc.CLI_SESSIONS = T / "cli"
     STARTED = time.time() - 3600.0
     def cli_row(who):

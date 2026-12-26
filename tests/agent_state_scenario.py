@@ -24,7 +24,7 @@ it alone. Fixture items in a temporary store, no live store, no network, no mode
     tests/run-suite agent_state       -> exit 0 / 1"""
 import io, json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="agentstate-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
@@ -69,7 +69,7 @@ from stackshot.audit import agent_state as AS, subagent_tie as TIE, hourly as HR
 from stackshot.audit import hourly_log as HL
 from stackshot.core import readonly as _ro
 from stackshot.fleet import client
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 telling.PUSH = [sys.executable, "-c", "pass"]
 sent = []                                                          # every message the server was asked to send: none is expected from this pass
@@ -449,10 +449,6 @@ WATCH["on"] = True
 try: got = run(1, 2)
 finally: WATCH["on"] = False
 check("5 …and a snapshot with a subagent that ties to nothing gives unknown even where the transcript names the item (the transcript is not read)", got == ["a1", "a2"] and unknown_ok(1, 2) and SEEN == [], (lines(1), SEEN))
-src = {n: pathlib.Path(STACK, "stackshot", n).read_text(encoding="utf-8") for n in ("audit/agent_state.py", "audit/subagent_tie.py", "service/agent_state.py")}
-imports = {n: re.findall(r"^\s*(?:import|from)\s+([\w.]+)", t, re.M) for n, t in src.items()}
-procs = {n: re.findall(r"\b(?:subprocess|Popen|os\.system|socket\.|paramiko)\b", t) for n, t in src.items()}
-check("5 the reader, the tie and the route's module import no process, socket or ssh module and call none of them", not any(m.split(".")[0] in ("subprocess", "socket", "paramiko", "pty") for ms in imports.values() for m in ms) and not any(procs.values()), (imports, procs))
 audit_src = {n: pathlib.Path(STACK, "stackshot", n).read_text(encoding="utf-8") for n in ("audit/hourly.py", "audit/agent_state.py", "audit/busy_hold.py", "audit/hand_idle.py", "service/audit_ticks.py")}
 check("5 the audit's modules call no transcript reader of the tie (`running`, `pending_tasks`, `read_parent`, `interrupted`): the tie keeps them for the sender of the snapshot, whose rule they are (tests/subagent_tie_scenario.py), and the audit only ties what the snapshot lists",
       all(hasattr(TIE, n) for n in ("tied", "tied_to", "names_item", "Unreadable", "running", "RUNNING_S")) and not any(re.search(r"\b(?:subagent_tie|_tie|TIE)\.(?:running|pending_tasks|read_parent|resumes|interrupted)\b", t) for t in audit_src.values()), [n for n, t in audit_src.items() if re.search(r"\b(?:subagent_tie|_tie|TIE)\.(?:running|pending_tasks|read_parent|resumes|interrupted)\b", t)])

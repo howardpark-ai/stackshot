@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import os
 import sys
 import threading
 import time
@@ -32,6 +31,7 @@ from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
 from stackshot.service import contacts as _contacts
 from stackshot.service import handoff as _handoff
+from stackshot.service import item_read as _item_read
 from stackshot.service import stall as _stallsvc
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
@@ -41,6 +41,7 @@ from stackshot.waits import handoff as _ho
 from stackshot.waits import stall as _stall
 from stackshot.waits import stall_alarm as _alarm
 from stackshot.waits import watchers as _watch
+from stackshot.core import atomic as _atomic
 
 PROGRESS_WORDS = ("Real progress is a step marked done, a pull request opened or merged, a commit on its pull request or a passed verification; "
                   "a confirm, a next or work-line edit, a note or a description edit is not.")
@@ -62,7 +63,7 @@ def alarm_load() -> dict[str, dict[str, Any]]:
 def alarm_save(d: dict[str, dict[str, Any]]) -> None:
     try:
         p = alarm_path(); p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(d, indent=1) + "\n", encoding="utf-8"); os.replace(tmp, p)
+        tmp = p.with_suffix(".tmp"); _atomic.write_text(p, json.dumps(d, indent=1) + "\n", tmp=tmp)
     except Exception as e:  # noqa: BLE001
         print(f"stall alarm: state not saved: {e}", file=sys.stderr, flush=True)
 
@@ -134,7 +135,7 @@ def _alarm_pass(now: float) -> list[str]:
             meta = it.get("metadata") or {}
             if str(meta.get("priority") or "").strip().lower() != _alarm.PRIORITY:
                 continue
-            if _stall.not_due(it, now, lambda i_: _hooks().after_open(i_.get("metadata") or {})) or owner_waits(meta):
+            if _stall.not_due(it, now, lambda i_: _item_read._after_open(i_.get("metadata") or {})) or owner_waits(meta):
                 continue
             who = _stallsvc.stall_mover(gid, it)
             if not who or not _ho.is_session_name(who):

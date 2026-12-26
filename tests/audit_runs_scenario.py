@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite audit_runs  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_audit():
@@ -263,7 +263,7 @@ GET /audit/status (405 for any other method on /audit/now, the board's sign-in i
     from stackshot.audit import audit as _audit_mod
     from stackshot.web.auth import signin as _signin
     from stackshot.service import writes
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     from starlette.testclient import TestClient
     calls = []
     _audit_mod.cue = lambda reason: (calls.append(reason), (202, "audit cued to falcon-audit"))[1]
@@ -508,7 +508,7 @@ store, no network, no model call, no message really sent. The timelines run the 
     from stackshot.audit import hourly_log as HL
     from stackshot.model import last_activity as LA
     from stackshot.tools import next_report as NR
-    _web_publish._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.PUSH = [sys.executable, "-c", "pass"]
     class _Clock:

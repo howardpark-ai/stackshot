@@ -35,7 +35,7 @@ item handed to it at its next turn, and releases go out in merge-queue order. Co
 import asyncio, contextlib, datetime, hashlib, importlib.util, io, json, logging, os, pathlib, re, shutil, subprocess, sys, tempfile, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 _made = []      # the scratch folder of the part this process runs, removed in the finally of _run_part (and by _scratch at exit, whatever ends the process)
 NAMES = ("home-owner", "home-stew", "team-back", "home-front", "home-other")
 DAY = 86400.0
@@ -106,7 +106,7 @@ def part_retired_inputs():
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
     from stackshot.service import telling
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda gid, owner, note, tag="wake": None
     (T / "state/waiting.json").write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
@@ -178,8 +178,8 @@ def part_retired_inputs():
         params = inspect.signature(fn(tool)).parameters
         check(f"gone: {fn(tool).__name__} takes none of the retired inputs", not [k for k in GONE if k in params], [k for k in GONE if k in params])
     from stackshot.service import update as _upd_svc
-    params = inspect.signature(_upd_svc.update_unlocked).parameters
-    check("gone: the update's own update_unlocked (service/update.py) takes none", not [k for k in GONE if k in params], [k for k in GONE if k in params])
+    params = inspect.signature(_upd_svc._update).parameters
+    check("gone: the update write (`_update`, service/update.py) takes none", not [k for k in GONE if k in params], [k for k in GONE if k in params])
     check("gone: supplies and step stay", "supplies" in inspect.signature(fn(_wt_update.stackshot_update)).parameters and "step" in inspect.signature(fn(_wt_update.stackshot_update)).parameters, None)
     async def schemas():
         async with Client(server.mcp) as c:
@@ -317,7 +317,7 @@ def part_retire_ranks():
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
     from stackshot.service import telling
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda gid, owner, note, tag="wake": None
     ST = T / "state/waiting.json"
@@ -369,7 +369,7 @@ def part_retire_ranks():
     check("update: …none of the refusals wrote anything", rd(4) == before[4] and (T / "store/a/4.json").read_bytes() == orig_bytes[4], rd(4))
     import inspect
     check("update: create takes no rank, and the server's own _update takes none", "rank" not in inspect.signature(_wt_create.stackshot_create.fn if hasattr(_wt_create.stackshot_create, "fn") else _wt_create.stackshot_create).parameters
-          and "rank" not in inspect.signature(__import__("stackshot.service.update", fromlist=["update_unlocked"]).update_unlocked).parameters, None)
+          and "rank" not in inspect.signature(__import__("stackshot.service.update", fromlist=["_update"])._update).parameters, None)
 
     async def mcp_checks():
         from fastmcp import Client

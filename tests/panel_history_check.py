@@ -14,7 +14,7 @@ commits). This suite builds a store of 1,000 items in a git repository with 3,00
 import json, os, pathlib, random, re, statistics, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="panelhist-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
@@ -82,7 +82,7 @@ from stackshot.web.auth import signin as _signin
 from stackshot.web.ui import render as ui_render
 from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 cookie = _signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600}))
 fails = []

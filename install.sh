@@ -206,15 +206,26 @@ PY
 }
 SERVER=(stackshot.service stackshot-reload.service stackshot-reload.path); [ $PORTAL = 1 ] && SERVER+=(stackshot-portal-sync.service)
 USERU=(); [ $HUB = 1 ] && USERU+=(anchor-hub.service); USERU+=(stackshot-puller.service)
-AUDITU=(stackshot-audit.service stackshot-audit.timer); [ $AUDIT = 1 ] && USERU+=("${AUDITU[@]}")
-PUSHU=(stackshot-standby-push.service stackshot-standby-push.timer); [ $PUSH = 1 ] && USERU+=("${PUSHU[@]}")
-MIRRORU=(stackshot-pages-mirror.service stackshot-pages-mirror.timer); [ $MIRROR = 1 ] && USERU+=("${MIRRORU[@]}")
-MEMOU=(stackshot-memo-files-clean.service stackshot-memo-files-clean.timer); [ $MEMO = 1 ] && USERU+=("${MEMOU[@]}")
 [ "${STACKSHOT_READ_ONLY:-}" = 1 ] && PJOB=0      # the personal boards' job (docs/front-door.md, Creating a board): only with [board_create] personal_job = true, never on a standby
-PJOBU=(stackshot-personal-boards.service stackshot-personal-boards.timer); [ "$PJOB" = 1 ] && USERU+=("${PJOBU[@]}")
-FRESHU=(stackshot-unit-freshness.service stackshot-unit-freshness.timer); [ $FRESH = 1 ] && USERU+=("${FRESHU[@]}")
-HEALTHU=(stackshot-health.service stackshot-health.timer); [ $HEALTH = 1 ] && USERU+=("${HEALTHU[@]}")
-STALEU=(stackshot-stale-waits.service stackshot-stale-waits.timer); [ $STALEW = 1 ] && USERU+=("${STALEU[@]}")
+# The timer pairs, stackshot-<name>.{service,timer}: one row each, in the order they are installed, removed and armed. Fields: name | 1 = this run wants the pair | 1 = a removal also clears the
+# service's failed state | 1 = say "skipped" when the pair is off and none is installed | why it is off. A wanted pair is installed and its timer enabled and started (never its service: a start is a
+# run of the job); an installed pair that is not wanted is disabled and removed.
+TIMERS=(
+    "audit|$AUDIT|0|1|[audit] enabled is not true"
+    "standby-push|$PUSH|1|1|[standby_copy] push_to is empty"
+    "pages-mirror|$MIRROR|1|1|[pages] mirror_source or mirror_checkout is empty"
+    "memo-files-clean|$MEMO|1|1|STACKSHOT_READ_ONLY=1"
+    "personal-boards|$PJOB|1|0|[board_create] personal_job is not true"
+    "unit-freshness|$FRESH|1|1|STACKSHOT_READ_ONLY=1"
+    "health|$HEALTH|1|1|STACKSHOT_READ_ONLY=1"
+    "stale-waits|$STALEW|1|1|STACKSHOT_READ_ONLY=1"
+)
+timer_row() { IFS='|' read -r T_NAME T_WANT T_RESET T_SAYS T_WHY <<<"$1"; T_SERVICE="stackshot-$T_NAME.service"; T_TIMER="stackshot-$T_NAME.timer"; }
+TIMER_UNITS=" "      # every pair's two names, wanted or not: --restart restarts none of them
+for row in "${TIMERS[@]}"; do
+    timer_row "$row"; TIMER_UNITS+="$T_SERVICE $T_TIMER "
+    [ "$T_WANT" = 1 ] && USERU+=("$T_SERVICE" "$T_TIMER")
+done
 [ $MINUTE = 1 ] && USERU+=(stackshot-minute.service)
 FRONTU=()      # installed by `units`, never enabled or started by this script
 [ "$DOOR" = 1 ] && FRONTU+=(stackshot-frontdoor.service)
@@ -330,81 +341,18 @@ case "$VERB" in
                 echo "  stackshot-portal-sync.service, stackshot.service.d/portal-sync.conf: skipped ([portal] account_id is empty)"
             fi
             [ $HUB = 1 ] || echo "  anchor-hub.service: skipped ([anchor_hub] enabled is not true)"
-            if [ $AUDIT = 0 ]; then         # the audit is off: a timer pair an earlier run installed goes, so it never fires into a refused cue
-                if [ -f "$UNIT_DIR/stackshot-audit.timer" ] || [ -f "$UNIT_DIR/stackshot-audit.service" ]; then
-                    systemctl --user disable --now --quiet stackshot-audit.timer 2>/dev/null || true
-                    rm -f "$UNIT_DIR/stackshot-audit.timer" "$UNIT_DIR/stackshot-audit.service"
-                    echo "  stackshot-audit.timer, stackshot-audit.service: disabled and removed ([audit] enabled is not true)"
-                else
-                    echo "  stackshot-audit.timer, stackshot-audit.service: skipped ([audit] enabled is not true)"
+            for row in "${TIMERS[@]}"; do      # a pair this run does not want: one an earlier run installed goes, so its timer never fires into a refused or unwanted run
+                timer_row "$row"
+                [ "$T_WANT" != 1 ] || continue
+                if [ -f "$UNIT_DIR/$T_TIMER" ] || [ -f "$UNIT_DIR/$T_SERVICE" ]; then
+                    systemctl --user disable --now --quiet "$T_TIMER" 2>/dev/null || true
+                    rm -f "${UNIT_DIR:?}/$T_TIMER" "${UNIT_DIR:?}/$T_SERVICE"
+                    if [ "$T_RESET" = 1 ]; then systemctl --user reset-failed "$T_SERVICE" 2>/dev/null || true; fi
+                    echo "  $T_TIMER, $T_SERVICE: disabled and removed ($T_WHY)"
+                elif [ "$T_SAYS" = 1 ]; then
+                    echo "  $T_TIMER, $T_SERVICE: skipped ($T_WHY)"
                 fi
-            fi
-            if [ $PUSH = 0 ]; then          # no push target: a timer pair an earlier run installed goes, so it never fires into a refused push
-                if [ -f "$UNIT_DIR/stackshot-standby-push.timer" ] || [ -f "$UNIT_DIR/stackshot-standby-push.service" ]; then
-                    systemctl --user disable --now --quiet stackshot-standby-push.timer 2>/dev/null || true
-                    rm -f "$UNIT_DIR/stackshot-standby-push.timer" "$UNIT_DIR/stackshot-standby-push.service"
-                    systemctl --user reset-failed stackshot-standby-push.service 2>/dev/null || true
-                    echo "  stackshot-standby-push.timer, stackshot-standby-push.service: disabled and removed ([standby_copy] push_to is empty)"
-                else
-                    echo "  stackshot-standby-push.timer, stackshot-standby-push.service: skipped ([standby_copy] push_to is empty)"
-                fi
-            fi
-            if [ $MIRROR = 0 ]; then        # no mirror: a timer pair an earlier run installed goes
-                if [ -f "$UNIT_DIR/stackshot-pages-mirror.timer" ] || [ -f "$UNIT_DIR/stackshot-pages-mirror.service" ]; then
-                    systemctl --user disable --now --quiet stackshot-pages-mirror.timer 2>/dev/null || true
-                    rm -f "$UNIT_DIR/stackshot-pages-mirror.timer" "$UNIT_DIR/stackshot-pages-mirror.service"
-                    systemctl --user reset-failed stackshot-pages-mirror.service 2>/dev/null || true
-                    echo "  stackshot-pages-mirror.timer, stackshot-pages-mirror.service: disabled and removed ([pages] mirror_source or mirror_checkout is empty)"
-                else
-                    echo "  stackshot-pages-mirror.timer, stackshot-pages-mirror.service: skipped ([pages] mirror_source or mirror_checkout is empty)"
-                fi
-            fi
-            if [ $MEMO = 0 ]; then          # STACKSHOT_READ_ONLY=1 in this run: a pair an earlier run installed goes
-                if [ -f "$UNIT_DIR/stackshot-memo-files-clean.timer" ] || [ -f "$UNIT_DIR/stackshot-memo-files-clean.service" ]; then
-                    systemctl --user disable --now --quiet stackshot-memo-files-clean.timer 2>/dev/null || true
-                    rm -f "$UNIT_DIR/stackshot-memo-files-clean.timer" "$UNIT_DIR/stackshot-memo-files-clean.service"
-                    systemctl --user reset-failed stackshot-memo-files-clean.service 2>/dev/null || true
-                    echo "  stackshot-memo-files-clean.timer, stackshot-memo-files-clean.service: disabled and removed (STACKSHOT_READ_ONLY=1)"
-                else
-                    echo "  stackshot-memo-files-clean.timer, stackshot-memo-files-clean.service: skipped (STACKSHOT_READ_ONLY=1)"
-                fi
-            fi
-            if [ "$PJOB" != 1 ] && { [ -f "$UNIT_DIR/stackshot-personal-boards.timer" ] || [ -f "$UNIT_DIR/stackshot-personal-boards.service" ]; }; then      # switched off: the pair an earlier run installed goes
-                systemctl --user disable --now --quiet stackshot-personal-boards.timer 2>/dev/null || true
-                rm -f "${UNIT_DIR:?}/stackshot-personal-boards.timer" "${UNIT_DIR:?}/stackshot-personal-boards.service"
-                systemctl --user reset-failed stackshot-personal-boards.service 2>/dev/null || true
-                echo "  stackshot-personal-boards.timer, stackshot-personal-boards.service: disabled and removed ([board_create] personal_job is not true)"
-            fi
-            if [ $FRESH = 0 ]; then         # STACKSHOT_READ_ONLY=1 in this run: a pair an earlier run installed goes
-                if [ -f "$UNIT_DIR/stackshot-unit-freshness.timer" ] || [ -f "$UNIT_DIR/stackshot-unit-freshness.service" ]; then
-                    systemctl --user disable --now --quiet stackshot-unit-freshness.timer 2>/dev/null || true
-                    rm -f "$UNIT_DIR/stackshot-unit-freshness.timer" "$UNIT_DIR/stackshot-unit-freshness.service"
-                    systemctl --user reset-failed stackshot-unit-freshness.service 2>/dev/null || true
-                    echo "  stackshot-unit-freshness.timer, stackshot-unit-freshness.service: disabled and removed (STACKSHOT_READ_ONLY=1)"
-                else
-                    echo "  stackshot-unit-freshness.timer, stackshot-unit-freshness.service: skipped (STACKSHOT_READ_ONLY=1)"
-                fi
-            fi
-            if [ $HEALTH = 0 ]; then         # STACKSHOT_READ_ONLY=1 in this run: a pair an earlier run installed goes
-                if [ -f "$UNIT_DIR/stackshot-health.timer" ] || [ -f "$UNIT_DIR/stackshot-health.service" ]; then
-                    systemctl --user disable --now --quiet stackshot-health.timer 2>/dev/null || true
-                    rm -f "$UNIT_DIR/stackshot-health.timer" "$UNIT_DIR/stackshot-health.service"
-                    systemctl --user reset-failed stackshot-health.service 2>/dev/null || true
-                    echo "  stackshot-health.timer, stackshot-health.service: disabled and removed (STACKSHOT_READ_ONLY=1)"
-                else
-                    echo "  stackshot-health.timer, stackshot-health.service: skipped (STACKSHOT_READ_ONLY=1)"
-                fi
-            fi
-            if [ $STALEW = 0 ]; then         # STACKSHOT_READ_ONLY=1 in this run: a pair an earlier run installed goes
-                if [ -f "$UNIT_DIR/stackshot-stale-waits.timer" ] || [ -f "$UNIT_DIR/stackshot-stale-waits.service" ]; then
-                    systemctl --user disable --now --quiet stackshot-stale-waits.timer 2>/dev/null || true
-                    rm -f "$UNIT_DIR/stackshot-stale-waits.timer" "$UNIT_DIR/stackshot-stale-waits.service"
-                    systemctl --user reset-failed stackshot-stale-waits.service 2>/dev/null || true
-                    echo "  stackshot-stale-waits.timer, stackshot-stale-waits.service: disabled and removed (STACKSHOT_READ_ONLY=1)"
-                else
-                    echo "  stackshot-stale-waits.timer, stackshot-stale-waits.service: skipped (STACKSHOT_READ_ONLY=1)"
-                fi
-            fi
+            done
             if [ $MINUTE = 0 ]; then       # not wanted: back at "inline" the server runs the runner again; on a standby `stackshot minute` exits 4 at its start, and a runner already running there is a writer the standby drop-in does not reach
                 if [ -f "$UNIT_DIR/stackshot-minute.service" ]; then   # an installed unit goes, stopped first: a process cannot notice that its box became a standby, and a runner left running keeps the lock the server's own runner needs
                     if minute_remove; then
@@ -427,37 +375,13 @@ case "$VERB" in
         [ "$VERB" = units ] && { systemctl --user enable --quiet stackshot.service stackshot-reload.path 2>/dev/null || true; }
         [ "$VERB" = units ] && [ $HUB = 1 ] && systemctl --user enable --quiet anchor-hub.service 2>/dev/null || true
         [ "$VERB" = units ] && [ $MINUTE = 1 ] && systemctl --user enable --quiet stackshot-minute.service 2>/dev/null || true
-        if [ "$VERB" = units ] && [ $AUDIT = 1 ]; then    # arming the timer runs nothing: the cue waits for [audit] at
-            systemctl --user enable --now --quiet stackshot-audit.timer 2>/dev/null || true
-            case " ${changed[*]:-} " in *" stackshot-audit.timer "*) systemctl --user restart stackshot-audit.timer 2>/dev/null || true ;; esac   # a new [audit] at
-        fi
-        if [ "$VERB" = units ] && [ $PUSH = 1 ]; then     # arming the timer: the first push is two minutes after the machine boots (at once when the timer starts later than that), then five minutes after each run starts
-            systemctl --user enable --now --quiet stackshot-standby-push.timer 2>/dev/null || true
-            case " ${changed[*]:-} " in *" stackshot-standby-push.timer "*) systemctl --user restart stackshot-standby-push.timer 2>/dev/null || true ;; esac
-        fi
-        if [ "$VERB" = units ] && [ $MIRROR = 1 ]; then   # arming the timer: the first run is two minutes after the machine boots (at once when the timer starts later than that), then five minutes after each run starts
-            systemctl --user enable --now --quiet stackshot-pages-mirror.timer 2>/dev/null || true
-            case " ${changed[*]:-} " in *" stackshot-pages-mirror.timer "*) systemctl --user restart stackshot-pages-mirror.timer 2>/dev/null || true ;; esac
-        fi
-        if [ "$VERB" = units ] && [ $MEMO = 1 ]; then      # arming the timer: the clean-up runs at 04:20 each day; the service is never started here
-            systemctl --user enable --now --quiet stackshot-memo-files-clean.timer 2>/dev/null || true
-            case " ${changed[*]:-} " in *" stackshot-memo-files-clean.timer "*) systemctl --user restart stackshot-memo-files-clean.timer 2>/dev/null || true ;; esac
-        fi
-        if [ "$VERB" = units ] && [ "$PJOB" = 1 ]; then      # arming the timer: the job looks every ten minutes; the service is never started here
-            systemctl --user enable --now --quiet stackshot-personal-boards.timer 2>/dev/null || true
-            case " ${changed[*]:-} " in *" stackshot-personal-boards.timer "*) systemctl --user restart stackshot-personal-boards.timer 2>/dev/null || true ;; esac
-        fi
-        if [ "$VERB" = units ] && [ $FRESH = 1 ]; then     # arming the timer: the first check is 15 minutes after the timer starts (the deploy restarts the servers after this step), then every 10 minutes; the service is never started here
-            systemctl --user enable --now --quiet stackshot-unit-freshness.timer 2>/dev/null || true
-            case " ${changed[*]:-} " in *" stackshot-unit-freshness.timer "*) systemctl --user restart stackshot-unit-freshness.timer 2>/dev/null || true ;; esac
-        fi
-        if [ "$VERB" = units ] && [ $HEALTH = 1 ]; then     # arming the timer: a check every 30 minutes; the service is never started here
-            systemctl --user enable --now --quiet stackshot-health.timer 2>/dev/null || true
-            case " ${changed[*]:-} " in *" stackshot-health.timer "*) systemctl --user restart stackshot-health.timer 2>/dev/null || true ;; esac
-        fi
-        if [ "$VERB" = units ] && [ $STALEW = 1 ]; then     # arming the timer: a check at 09:10 and 21:10; the service is never started here
-            systemctl --user enable --now --quiet stackshot-stale-waits.timer 2>/dev/null || true
-            case " ${changed[*]:-} " in *" stackshot-stale-waits.timer "*) systemctl --user restart stackshot-stale-waits.timer 2>/dev/null || true ;; esac
+        if [ "$VERB" = units ]; then      # arming a timer runs nothing: each timer's own schedule says when its service runs
+            for row in "${TIMERS[@]}"; do
+                timer_row "$row"
+                [ "$T_WANT" = 1 ] || continue
+                systemctl --user enable --now --quiet "$T_TIMER" 2>/dev/null || true
+                case " ${changed[*]:-} " in *" $T_TIMER "*) systemctl --user restart "$T_TIMER" 2>/dev/null || true ;; esac      # a new schedule
+            done
         fi
         systemctl --user enable --quiet stackshot-puller.service 2>/dev/null || true
         for n in ${BOARDU[@]+"${BOARDU[@]}"}; do systemctl --user enable --quiet "$n" 2>/dev/null || true; done
@@ -479,8 +403,9 @@ case "$VERB" in
         elif [ ${#changed[@]} -gt 0 ]; then
             if [ "$RESTART" = 1 ]; then
                 for n in "${changed[@]}"; do
+                    case "$TIMER_UNITS" in *" $n "*) continue ;; esac   # a restart of a pair's service would run its job (cue an audit, push); the timers are re-armed above
                     case "$n" in
-                        stackshot-reload.service|stackshot-portal-sync.service|stackshot-audit.service|stackshot-audit.timer|stackshot-standby-push.service|stackshot-standby-push.timer|stackshot-pages-mirror.service|stackshot-pages-mirror.timer|stackshot-memo-files-clean.service|stackshot-memo-files-clean.timer|stackshot-personal-boards.service|stackshot-personal-boards.timer|stackshot-unit-freshness.service|stackshot-unit-freshness.timer|stackshot-health.service|stackshot-stale-waits.service|stackshot-stale-waits.timer|stackshot-health.timer) ;;   # the audit's: a restart of its service would cue an audit, the push's would push; the timers are re-armed above
+                        stackshot-reload.service|stackshot-portal-sync.service) ;;
                         stackshot-frontdoor.service|stackshot-signin.service|stackshot-splitter.service|stackshot-splitter.Caddyfile) ;;   # front_restart below: only one that runs already
                         stackshot-minute.service|stackshot-minute-*.service) systemctl --user reset-failed "$n" 2>/dev/null || true; systemctl --user restart "$n" && echo "  restarted $n" ;;   # reset-failed first: past its start limit a plain restart is refused
                         *) systemctl --user restart "$n" && echo "  restarted $n" ;;

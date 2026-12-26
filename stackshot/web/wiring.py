@@ -23,6 +23,7 @@ from stackshot.model import queued as _queued
 from stackshot.model import holders as _holders
 from stackshot.waits import handoff as _ho
 from stackshot.service import runner as _runner
+from stackshot.service import wake_event as _wake_event
 from stackshot.service import wakes as _wakes
 from stackshot.service import watching as _watching
 from stackshot.service import event_waits as _evwaits
@@ -41,7 +42,6 @@ from stackshot.service import fleet_events as _fleetev
 from stackshot.service import github_events as _github_events
 from stackshot.service import retire_passes as _retire_passes
 from stackshot.service import stamp as _stamp_svc
-from stackshot.service import page_debt as _pdsvc
 from stackshot.service import passes_hooks as _passes_hooks
 from stackshot.service import client_reads as _client_reads
 from stackshot.service import recycle as _recycle_svc
@@ -92,7 +92,6 @@ from stackshot.anchors import event_log as _elog
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.web import publish as _pubmod
 from stackshot.web import middleware as _middleware
-from stackshot.projects import project_registry as _project_registry
 from stackshot.service import projects as _projects_svc
 from stackshot.service import foryou_hooks as _foryou_hooks
 from stackshot.service import event_activity as _event_activity
@@ -128,7 +127,7 @@ def _busy_live(gid: str, mover: str) -> str:
     from stackshot.audit import busy_hold as _bh
     from stackshot.tools import next_report as _nr
     from stackshot.web.ui import releasing as _relu
-    what = _bh.live_work(gid, mover, subagents=lambda who: _audit_ticks._mover_subagents(who), items=lambda: _nr.load_all(None), anchored=_rlive.released_anchors, same=_handoff.ho_same, shown=_nr.shown)
+    what = _bh.live_work(gid, mover, subagents=lambda who: _audit_ticks._mover_subagents(who), items=lambda: _nr.load_all(None, cached=False), anchored=_rlive.released_anchors, same=_handoff.ho_same, shown=_nr.shown)
     return what or _bh.live_release(gid, units=_relu.release_units, anchored=_rlive.released_anchors, item=lambda g: _svcstore._load(g), own_repo=_relu.own_repo, canon=_cfg.canon_repo,
                                     step_prs=_relu.step_prs, log=_bh.release_log, now=time.time)
 
@@ -281,19 +280,8 @@ def install_late() -> None:
         zone=lambda: _wttext.ZONE,
     ))
 
-    # What the minute set still reaches on this module (service/runner.py holds the tick table and the background threads): the tick functions that have not moved yet and the publish. A hook leaves this table when the area
-    # that holds it moves under service/ (the wake, anchor and event wait ticks are service/wakes.py's and service/event_waits.py's, imported by the table).
+    # What the minute set reaches in web/ (service/runner.py holds the tick table and the background threads, and calls its ticks itself): the publish.
     _runner.install(_runner.Hooks(
-        phase_tick=_late_in(_stamp_svc, "_phase_tick"),
-        balance_tick=_late_in(_audit_ticks, "_balance_tick"),
-        answer_tick=_late_in(_answer_svc, "_answer_tick"),
-        roles_sync_safe=_late_in(_project_registry, "_roles_sync_safe"),
-        pilot_fallback_tick=_late_in(_pdsvc, "_pilot_fallback_tick"),
-        loop_tick=_late_in(_audit_ticks, "_loop_tick"),
-        filing_tick=_late_in(_audit_ticks, "_filing_tick"),
-        dates_tick=_late_in(_audit_ticks, "_dates_tick"),
-        silence_tick=_late_in(_audit_ticks, "_silence_tick"),
-        archive_tick=_late_in(_audit_ticks, "_archive_tick"),
         publish=_late_in(_pubmod, "_publish"),
         publish_now=_late_in(_pubmod, "_publish_now"),
         publish_every=_late_in(_pubmod, "_publish_every"),
@@ -358,16 +346,11 @@ def install_late() -> None:
         update=_late_in(_update_svc, "_update"),
     ))
 
-    # What the stall pass and the one ladder still reach outside service/ (service/stall.py, service/ladder.py and service/stall_tick.py): the open-item and wait reader, the project's -main agent, the queue map, the publish,
-    # the session ids and names, the time zone and the words for a time, and the activity clock and the step status of the audit (audit/ and tools/ are imported when a hook runs). A hook leaves this table when the area that
-    # holds it moves under service/.
+    # What the stall pass and the one ladder reach above the service layer (service/stall.py, service/ladder.py and service/stall_tick.py call what sits lower themselves): the publish, the session ids, the time zone
+    # and the words for a time, and the open items' reader and the activity clock of the audit (tools/ and audit/ sit outside the layers, and are imported when a hook runs).
     _stall_hooks.install(_stall_hooks.Hooks(
-        after_open=_late_in(_item_read, "_after_open"),
-        main_agent=_late_in(_agents, "_main_agent"),
         next_report_all=lambda *a, **k: _next_report_mod().load_all(*a, **k),
         publish=_late_in(_pubmod, "_publish"),
-        queue_map=_late_in(_audit_ticks, "_queue_map"),
-        role_name=_late_in(_sr, "_role_name"),
         session_id=_late_in(_pdebts, "_session_id"),
         silence_clock=lambda *a, **k: _silence_mod().clock(*a, **k),
         silence_minutes=lambda *a, **k: _silence_mod().minutes(*a, **k),
@@ -629,7 +612,7 @@ def install_late() -> None:
         update=_late_in(_update_svc, "_update"),
         wait_end_sent_back=_late_in(_wait_fixes, "_wait_end_sent_back"),
         wake_at=lambda *a, **k: _wakes.wake_at(*a, **k),
-        wake_event_set=lambda: _runner.wake(),
+        wake_event_set=lambda: _wake_event.wake(),
         wake_park_line=_late_in(_wait_fixes, "_wake_park_line"),
         wake_step_note=_late_in(_wait_fixes, "_wake_step_note"),
         wake_window_note=_late_in(_wait_fixes, "_wake_window_note"),

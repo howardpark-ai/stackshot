@@ -48,6 +48,7 @@ from stackshot.service import member_scope as _scope
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import telling as _telling
 from stackshot.waits import held as _held
+from stackshot.core.text import one_line as _fold
 
 SOURCES = ("router notice", "stackshot message", "background-agent hand-back", "front peer", "script", "other")
 FIELDS = ("hook", "id", "t", "pane", "kind", "sender", "outcome", "first")
@@ -91,10 +92,6 @@ def _is_server_label(sender: str) -> bool:
     """Is the sender the instance's own name ([instance] name), alone or followed by a space and more (`stackshot`, `stackshot audit`)? A name that only begins with it (`stackshot-builder`, `stackshotx`) is not."""
     s, n = sender.casefold(), _inst.NAME.casefold()
     return s == n or s.startswith(n + " ")
-
-
-def _fold(text: Any) -> str:
-    return " ".join(str(text or "").split())
 
 
 def _clip(text: str, n: int) -> str:

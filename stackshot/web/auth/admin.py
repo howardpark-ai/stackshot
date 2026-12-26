@@ -11,7 +11,7 @@ import re
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 
-from stackshot.core import members as _members
+from stackshot.core import frontdoor_identity as _ident, members as _members
 from stackshot.web.auth import signin as _signin
 
 REFUSED = "refused: this is for the board's admin"
@@ -25,6 +25,18 @@ def is_admin(request: Request) -> bool:
     if _signin._ui_signed_in(request):      # signed in and no member of this board: never the unnamed viewer
         return False
     return (_signin._ui_open() or _signin._auth_mode() == "off") and _members.is_admin_viewer("")
+
+
+def is_admin_caller(who: str) -> bool:
+    """`is_admin` for a tool call, `who` being what `oauth._who` answered. An agent signed in by its key counts as the member it is listed as; one no member lists is the board's own and reads it whole.
+    "" is a board with auth off: nobody signed in, as on the web."""
+    if not who:
+        return _members.is_admin_viewer("")
+    if who.startswith(_ident.AGENT_LABEL):
+        p = _members.agent_member(who.removeprefix(_ident.AGENT_LABEL))
+        return p is None or p in _members.admins()
+    p = _members.person_of_email(who) or next((p for p in _members.members() if p.declared and p.name == who), None)      # a front door's member with no address is answered by name
+    return p is not None and p in _members.admins()
 
 
 def guard(request: Request):

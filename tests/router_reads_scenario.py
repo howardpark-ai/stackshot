@@ -6,7 +6,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
 import os, sys
 import _stored_roles
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_router_gate():
@@ -29,7 +29,7 @@ tool), not on a trivial one; the rubric no longer says "when unsure, archive it"
     tests/run-suite router_reads        → exit 0 / 1"""
     import json, os, re, sys, time, pathlib, logging, types
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance, _stored_roles, _notice_ids; _notice_ids.install()
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="routergate-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), gbrain=True)
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -93,7 +93,7 @@ tool), not on a trivial one; the rubric no longer says "when unsure, archive it"
     from stackshot.service import wakes as wakes_svc
     from stackshot.anchors.anchorhub import core
     os.makedirs(core.ADIR, exist_ok=True)      # the listener keeps its own state folder under the configured state directory
-    _web_publish._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _cfg.CFG["router"] = {"timeout_seconds": 20}
     for _bg in ("al-builder", "al-docs", "ch-eng", "de-eng"): held.mark_client(_bg)      # the rollout gate: these background agents' hooks fetch held lines
     PUSHED, FYI = [], []
@@ -848,7 +848,7 @@ shown as `work by` when the mover is a front agent; the rubric says it.
     tests/run-suite router_reads        → exit 0 / 1"""
     import json, os, re, sys, time, pathlib, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance, _stored_roles, _notice_ids; _notice_ids.install()
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="routeritems-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), owner=True)
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml

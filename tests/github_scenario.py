@@ -67,6 +67,7 @@ the user's notifications; `gh api /rate_limit` works for any accepted token. Wha
 import calendar, contextlib, hashlib, html, io, json, logging, os, pathlib, re, subprocess, sys, tempfile, threading, time, types
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
+import _env
 BID_A = 9164
 BID_B = 9165
 
@@ -201,7 +202,7 @@ def part_repo_id():
     from stackshot.web.tools import create as _wt_create
     from stackshot.service import telling
     from stackshot.web.ui import render as ui_render
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _wt.cap_needs_owner = lambda: False
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
@@ -866,7 +867,7 @@ from stackshot.service import telling
 from stackshot.core import instance as _core_instance
 from stackshot.core import members as _own_members
 from stackshot.web.ui import render as ui_render
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _wt.cap_needs_owner = lambda: False     # this scenario sets waits far ahead; the cap on a session's wake has its own scenario (waiting)
 _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
 telling.tell_woken = lambda *a, **k: None            # no push.py
@@ -1415,7 +1416,7 @@ finally:
     _anc.pilot_root, telling.front_keeper = _pr, _fs
 TMP_URL = "https://board.example.org/items/board-tmp-boxa-1"
 check("a wake notice for a temporary item names board-tmp-boxa#1 and links /items/board-tmp-boxa-1; the stderr tag keeps l1",
-      any(t[0] == "l1" and t[1] == "home-other" and t[2].startswith("[stackshot] board-tmp-boxa#1 woke (wake 2020-01-01), ") and re.search(re.escape(f"→ {TMP_URL}") + r"( · notice [0-9a-f]{6})?$", t[2])
+      any(t[0] == "l1" and t[1] == "home-other" and t[2].startswith("[stackshot] board-tmp-boxa#1 woke (wake 2020-01-01), ") and re.search(re.escape(f"→ {TMP_URL}") + r"( · notice [0-9a-f]{12})?$", t[2])
           and not re.search(r"(?<![\w/-])l1\b", t[2]) for t in told), told)
 check("an owner notice (a close on a front agent's item, to its keeper) for a temporary item names board-tmp-boxa#1 and links /items/board-tmp-boxa-1",
       any(t[1] == "home-keeper" and t[3] == "owner" and t[2].startswith("[stackshot] board-tmp-boxa#1 (mover home-here, a front agent) was completed (done: closed by another session) by home-other: ")
@@ -1475,7 +1476,7 @@ f_wk = STORE / g_wk[0] / f"{g_wk[1:]}.json"; j = json.loads(f_wk.read_text())   
 j["metadata"].update(until="2020-01-01", needs=["home-other"], mover="home-here"); f_wk.write_text(json.dumps(j))
 told.clear(); wakes_svc.wake_pass(); G.drain(GH, STORE, say=lambda s: None)
 check("a wake notice (a time wait ending) names the item board#<n>, links its item page (never the card anchor #task-g-<n>), and keeps g<n> for the stderr tag",
-      any(t[0] == g_wk and t[2].startswith(f"[stackshot] board#{num(g_wk)} is yours now: its until 2020-01-01 came. ") and re.search(re.escape(f"→ https://board.example.org/items/{num(g_wk)}") + r"( · notice [0-9a-f]{6})?$", t[2])
+      any(t[0] == g_wk and t[2].startswith(f"[stackshot] board#{num(g_wk)} is yours now: its until 2020-01-01 came. ") and re.search(re.escape(f"→ https://board.example.org/items/{num(g_wk)}") + r"( · notice [0-9a-f]{12})?$", t[2])
           and not re.search(rf"(?<![\w/-]){g_wk}\b", t[2]) for t in told), told)
 # an after-release: the last item it waited on closes
 g_first = mk("[home] closes first"); g_aft = mk("[home] waits on the first", after=g_first, mover="home-other")

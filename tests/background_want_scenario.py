@@ -18,7 +18,7 @@
 import contextlib, io, json, logging, os, pathlib, re, subprocess, sys, textwrap, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 tmp = _scratch.mkdtemp(prefix="bgwant-"); T = pathlib.Path(tmp)
 EXAMPLE = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
 example_section = re.search(r"(?ms)^\[background_agent\].*?^(?=\[)", EXAMPLE).group(0)
@@ -100,7 +100,7 @@ from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 from stackshot.service import messaging as _messaging, telling, background_want as bw, handoff as handoff_svc
 from stackshot.projects import projects as _prj
 from fastmcp.exceptions import ToolError
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None; telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
 _web_page_debts._owing_note = lambda debtor: ""
 handoff_svc.CLI_SESSIONS = T / "cli"
 _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}

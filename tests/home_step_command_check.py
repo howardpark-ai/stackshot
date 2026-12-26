@@ -14,7 +14,7 @@ writes: the page shows four steps, the command box inside the second, and no com
 import json, logging, os, pathlib, re, socket, subprocess, sys, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="stepcmd-"); T = pathlib.Path(tmp)
 SHOTS = os.environ.get("STEP_COMMAND_SHOTS", "")
 EMAIL = "oliver@example.org"
@@ -71,7 +71,7 @@ from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.auth import signin as _signin
 from stackshot.service import telling
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 telling.tell_woken = lambda *a, **k: None
 

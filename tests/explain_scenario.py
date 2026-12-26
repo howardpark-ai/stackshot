@@ -20,7 +20,7 @@ import contextlib, datetime, html, json, logging, os, pathlib, re, shutil, subpr
 from html.parser import HTMLParser
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _page_files, _scratch
+import _page_files, _scratch, _env
 tmp = _scratch.mkdtemp(prefix="xpl-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 MINA = "mina@example.org"
@@ -77,7 +77,7 @@ from stackshot.web.ui import render as r2
 from stackshot.web.ui import runners as ui_runners
 from stackshot.anchors import anchors as _anc
 from starlette.testclient import TestClient
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 search.sync(__import__("stackshot.web.render", fromlist=["_"]).Board(str(T / "store")))
 
 

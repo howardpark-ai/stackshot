@@ -1,4 +1,4 @@
-"""until_pass.py: the data change that rewrites the waits stored before `until` as `until` (until_write.py has the mapping; tools/until_migrate.py runs it).
+"""until_pass.py: the data change that rewrites the waits stored before `until` as `until` (until_write.py has the mapping; the ops until and ununtil of POST /client/migrate run it).
 
 Items stored before the until writers carry a wait in the old fields: `wake`, `ask_by` and `hold`. The writers store the same wait as one date, `until`, and a `wait_kind` where the old fields
 imply one. This pass gives a stored item the form the writers would give the same wait today, through their own `fold` (until_write.py), and nothing else: it is not a second mapping.
@@ -34,16 +34,13 @@ from stackshot.core import members as _members
 from stackshot.waits import stall as _stall
 from stackshot.waits import until_write as _uw
 from stackshot.waits import waiting as _wt
+from stackshot.core.text import one_line as clean
 
 KEYS = ("until", "wait_kind", "wake", "ask_by", "hold", "hold_set")       # the wait keys the pass may change
 ENTRY_KEYS = frozenset(KEYS)                                               # what an undo entry's before and after may name: the wait keys only (the History line is `history`, below)
 ENTRY_FIELDS = frozenset(("item", "before", "after", "history", "dropped"))      # an undo entry: the wait keys as they were and as the pass left them, the History line it added, the older lines that line pushed out of the log
 HISTORY_MAX = 240
 LOG_KEEP = 8                                                               # stall.note keeps this many lines of a log
-
-
-def clean(v: Any) -> str:
-    return " ".join(str(v or "").split())
 
 
 def _dated(v: Any) -> str:

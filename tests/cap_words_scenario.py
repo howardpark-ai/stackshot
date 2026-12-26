@@ -30,19 +30,12 @@ BID_A = 9193
 BID_B = 9194
 BID_D = 9196
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _midnight
+import _scratch, _instance, _midnight, _env
 tmp = _scratch.mkdtemp(prefix="capwordstest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), owner=True, keywords=True)
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite is about the caps on a wake and a due date, its writes replace next wholesale; the checklist has its own suite: checklist
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+# never the host's transcripts
+# this suite is about the caps on a wake and a due date, its writes replace next wholesale; the checklist has its own suite: checklist
+_env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), require_marks=False)
 for d in ("store/a", "store/g", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
 U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(("home-owner", "home-stew", "team-back", "home-front", "home-other", "home-gone"), 1)}
 _midnight.wait_out("Asia/Dubai")      # a local midnight inside the run would move the "today" and "tomorrow" the checks read: start on the far side of one that is close
@@ -92,7 +85,7 @@ hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
 wk_ = lambda m: _WT.wake_value(m)
 ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
 from stackshot.web.ui import render as ui_render
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 telling.tell_woken = lambda gid, owner, note, tag="wake": None
 ST = T / "state/waiting.json"
@@ -416,10 +409,10 @@ check("API: an agent's entry is a 400", st == 400 and "own words" in d["error"],
 
 # the only writers of metadata.answers are the board's answer form and the GitHub reader: not create, update or said
 import inspect
-from stackshot.service import update as _upd_svc
+from stackshot.service import update as _upd_svc, update_args as _upd_args
 from stackshot.web.tools import complete as _wt_complete, create as _wt_create, update as _wt_update
-_OWNER = {"stackshot_create": _wt_create, "stackshot_update": _wt_update, "stackshot_complete": _wt_complete, "_create": _wt_create, "_update": _upd_svc, "update_unlocked": _upd_svc}
-for fn in ("stackshot_create", "stackshot_update", "stackshot_complete", "_create", "_update", "update_unlocked"):
+_OWNER = {"stackshot_create": _wt_create, "stackshot_update": _wt_update, "stackshot_complete": _wt_complete, "_create": _wt_create, "_update": _upd_svc, "UpdateArgs": _upd_args}
+for fn in ("stackshot_create", "stackshot_update", "stackshot_complete", "_create", "_update", "UpdateArgs"):
     ps = inspect.signature(getattr(_OWNER[fn], fn)).parameters
     check(f"writers: {fn} has no parameter that writes answers", "answers" not in ps and not any(x.kind is inspect.Parameter.VAR_KEYWORD for x in ps.values()), list(ps))
 item(38, hold=True, wake=day(30), answers=[park])

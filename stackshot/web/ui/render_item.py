@@ -3,7 +3,6 @@ import datetime
 import json
 import os
 import re
-import subprocess
 from stackshot.web.ui.render_js import (_ABOX_JS, _ANSWER_JS, _APP_HEAD, _BFCACHE_JS, _CARDS_JS, _COPY_JS, _FOLD_HEAD, _LACT_JS, _RELOAD_JS, _SAID_JS, _SENDKEY_JS,
     _THEME_HEAD, _THEME_JS, _TOTOP_JS)
 from stackshot.web.ui.render_chrome import _FAB_PAIR, _STICK_JS, _abox, _back_to_panel, _frame_open, _send_btn, _step_done_chip, _top_fold, _view
@@ -30,6 +29,7 @@ from stackshot.web.render import icon_href
 from urllib.parse import quote
 from stackshot.web.ui.render_parts import HISTORY_CAP, HIST_NEXT_CLIP, _KIND_ORDER, _SENT_KEYS, _SENT_SHARED, _card_order, _cards_html, _named_only, _ref_field
 from stackshot.core import timing as _timing
+from stackshot.core import proc as _proc
 
 
 class ItemMixin:
@@ -50,7 +50,7 @@ class ItemMixin:
         d = self.data_dir; rel = os.path.relpath(r["_path"], d)
         legacy = _lo.name_from_owner(_cfg.owner())     # an old commit keeps the old needs value for good: it reads as `decision`, as the live store now holds it
         def git(*args, inp=None):
-            return subprocess.run(["git", "-C", d, *args], input=inp, capture_output=True, timeout=10)
+            return _proc.git(d, *args, input=inp, timeout=10)
         try:
             got = _ihist.commits(d, rel)              # git log --follow, kept per item with the HEAD it was read at (item_history.py)
             if got is None: return []

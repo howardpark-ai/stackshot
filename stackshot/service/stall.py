@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import os
 from pathlib import Path
 import sys
 import threading
@@ -25,6 +24,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import xlock as _xlock
 from stackshot.core.instance import NAME
 from stackshot.fleet.sessions_registry import _session_label
+from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import model_cuts as _cuts
 from stackshot.model.bullet_text import _clip_line
@@ -39,6 +39,7 @@ from stackshot.waits import handoff as _ho
 from stackshot.waits import mover_state as _mover_state
 from stackshot.waits import park_step as _park_step
 from stackshot.waits import stall as _stall
+from stackshot.core import atomic as _atomic
 
 
 STALL_LAST = [0.0]
@@ -102,7 +103,7 @@ def stall_pause_check(now: float | None = None) -> float | None:
                         p.unlink(missing_ok=True)
                     else:
                         p.parent.mkdir(parents=True, exist_ok=True)
-                        tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(rec) + "\n", encoding="utf-8"); os.replace(tmp, p)
+                        tmp = p.with_suffix(".tmp"); _atomic.write_text(p, json.dumps(rec) + "\n", tmp=tmp)
                 except Exception as e:  # noqa: BLE001
                     print(f"stall: pause state not saved: {e}", file=sys.stderr, flush=True)
             for e in ev:
@@ -176,7 +177,7 @@ def stall_raw() -> dict[str, Any]:
 def stall_write(d: dict[str, Any]) -> None:
     try:
         p = stall_path(); p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(d, indent=1) + "\n", encoding="utf-8"); os.replace(tmp, p)
+        tmp = p.with_suffix(".tmp"); _atomic.write_text(p, json.dumps(d, indent=1) + "\n", tmp=tmp)
     except Exception as e:  # noqa: BLE001
         print(f"stall: state not saved: {e}", file=sys.stderr, flush=True)
 
@@ -217,7 +218,7 @@ def stall_background(who: str) -> bool:
     """Is `who` a background agent of some project page (role "back")? A front agent, a keeper and a session with no role are not."""
     try:
         roles = _anc.session_roles()
-        name = _hooks().role_name(roles, who)
+        name = _sr._role_name(roles, who)
         return bool(name) and roles[name].get("role") == "back"
     except Exception:  # noqa: BLE001
         return False

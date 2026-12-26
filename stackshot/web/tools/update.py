@@ -11,6 +11,7 @@ from stackshot.model import ask_leaves as _askl, model as _model, states as _sta
 from stackshot.model.ids import _norm_id
 from stackshot.service import ask_page_note as _ask_page_note, page_marks_note as _page_marks_note, canvas_words_note as _canvas_words_note, elsewhere_address_note as _elsewhere_address_note, gates as _gates, telling as _telling, wait_fixes as _wait_fixes, writes as _writes
 from stackshot.service.store import _load
+from stackshot.service.update_args import UpdateArgs
 from stackshot.waits import browser_wait as _browser_wait
 from stackshot.waits import park_step as _park_step
 from stackshot.waits import until_write as _uw, wait_list_write as _wlw, waiting as _wt
@@ -253,14 +254,7 @@ def stackshot_update(
         busy_note = _gates.busy_note_answer(gid_, hold=hold, next_text=next, reword=reword, mover=mover, live=live_)      # …and the proof for the reply note of a doing item whose next reads as a wait, read here, never under the item lock
         ask_pre = _gates.ask_pre(item_id)      # the ask that stands before this write, for its tail (the reminder, the ask-time check, an ask the author calls wrong)
         with _writes.session_write():
-            out = _update(item_id, subject, description, status, next, needs, priority, due, anchors, owner, owner_name, clear_needs, project, sender, clear_due, wake, clear_wake,
-                           hold, clear_hold, ask, recycle, clear_recycle, outcome, reason, superseded_by, options=options, agent=agent, observers=observers, tell_him=tell_him, after=after, work=work, said=said, check=check,
-                           clear_options=clear_options, clear_ask=clear_ask, clear_after=clear_after, wait_basis=wait_basis, clear_wait_basis=clear_wait_basis,
-                           expected_by=expected_by, expected_reason=expected_reason, step=step, supplies=supplies,
-                           goal=goal, mover=mover, then=then, wait_kind=wait_kind, wait_anchor=wait_anchor, wait_event=wait_event, ask_by=ask_by, until_wait=until_wait,
-                           clear_goal=clear_goal, clear_mover=clear_mover, clear_then=clear_then, clear_wait=clear_wait, draft=draft, clear_draft=clear_draft, links=links, canvas=canvas, clear_canvas=clear_canvas, draft_head=draft_head, brief=brief, clear_brief=clear_brief, happened=happened, clear_next=clear_next, clear_check=clear_check,
-                           done=done, dropped=dropped, step_proof=step_proof, watch_reason=watch_reason, wait_reason=wait_reason, outcome_text=outcome_text, contact=contact, reword=reword, fixes=fixes, waits=waits, wait_mode=wait_mode,
-                           **({"busy_note": busy_note} if busy_note is not None else {})) + fix_note + gloss_note
+            out = _update(UpdateArgs.from_names(locals())) + fix_note + gloss_note
             out += park_note
             out += _wait_fixes._dated_step_after(gid_, bool(clear_wait or clear_hold or clear_wake or until.strip().lower() in _ASK_NONE))      # a step of his that names a time ahead is parked until shortly before it (the server's own park, service/wait_fixes)
             if alias_used:
