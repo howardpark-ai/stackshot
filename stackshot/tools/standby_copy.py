@@ -12,10 +12,11 @@ How the picture is made, in order:
      writes each record whole, a temporary file renamed over the old one, so a copy of it is consistent without its lock;
   3. under them, every file that is new, changed or recently written is copied again, pass after pass, until a whole pass finds nothing to do. A `*.log` or `*.jsonl` file is appended to all the time, so it
      is read again under the locks; one written within 2 s before that read, or changing during it, is cut after its last newline, any other is kept whole;
-  4. the locks are let go; the extra directories are copied (each until a scan before and a scan after its copy match), the files are hashed and the output is written.
+  4. the locks are let go; the hosted boards' folder ([board_create] boards_dir inside the settings folder), copied in step 1 and left alone under the locks since none of them stops a board, is brought up
+     to date; the extra directories are copied (each until a scan before and a scan after its copy match), the files are hashed and the output is written.
 
 Left out: in the state dir `site/` (the version files the server writes again; a static file put there by hand does not travel), `tmp/` (the scratch of the atomic writes), `search/` (the search index,
-built again from the store) and the hand-made `backup-*.tar.gz` files; `.git` and the standby's `.synced-at` marker in the store; this box's own client files in the settings folder (CLIENT_FILES); lock
+built again from the store) and the hand-made `backup-*.tar.gz` files, the same in each hosted board's state dir, along with its brain's diagnostic log (`gbrain/.gbrain/audit`); `.git` and the standby's `.synced-at` marker in the store; this box's own client files in the settings folder (CLIENT_FILES); lock
 files and `*.tmp` files everywhere but in an extra directory. A link to a file is copied as that file; a link to a directory, a dangling link and a special
 file are not copied and are listed in the manifest under `skipped`.
 
@@ -134,6 +135,7 @@ class Tree:
         self.staged: dict[str, Entry] = {}
         self.dirs: set[str] = set()
         self.skipped: dict[str, str] = {}
+        self.missed: list[str] = []      # files the last pass found and could not stage: moved or gone while they were read
         self.other_roots: set[tuple[int, int]] = set()      # another folder of this copy that lies inside this one is copied once, as itself
 
 
@@ -146,8 +148,8 @@ def _temp_or_lock(name: str, is_dir: bool) -> bool:
     return name.endswith(".tmp") or (not is_dir and (name in ("lock", ".lock") or name.endswith(".lock")))
 
 
-def left_out(root: str) -> Callable[[str, str, bool], bool]:
-    """The rule of one of the three folders: (path inside it, name, is a directory) -> left out?"""
+def left_out(root: str, boards: str = "") -> Callable[[str, str, bool], bool]:
+    """The rule of one of the three folders: (path inside it, name, is a directory) -> left out? `boards`, for the settings folder: the path inside it of the hosted boards' folder, copied as a tree of its own."""
     def rule(rel: str, name: str, is_dir: bool) -> bool:
         top = rel == name
         if _temp_or_lock(name, is_dir):
@@ -156,8 +158,18 @@ def left_out(root: str) -> Callable[[str, str, bool], bool]:
             return top and (name in STATE_DIRS_LEFT_OUT if is_dir else any(fnmatch.fnmatchcase(name, p) for p in STATE_FILES_LEFT_OUT))
         if root == "store":
             return name == ".git" or (top and name == STORE_MARKER)
-        return top and name in CLIENT_FILES
+        return (is_dir and rel == boards) or (top and name in CLIENT_FILES)
     return rule
+
+
+def boards_left_out(rel: str, name: str, is_dir: bool) -> bool:
+    """The rule of the hosted boards' folder: <board>/state is left out as the state folder is, and so is the diagnostic log a board's brain writes, which grows with every call and a standby never reads."""
+    if _temp_or_lock(name, is_dir):
+        return True
+    parts = rel.split("/")
+    if len(parts) == 3 and parts[1] == "state":
+        return name in STATE_DIRS_LEFT_OUT if is_dir else any(fnmatch.fnmatchcase(name, p) for p in STATE_FILES_LEFT_OUT)
+    return is_dir and parts[1:] == ["gbrain", ".gbrain", "audit"]
 
 
 def nothing_left_out(rel: str, name: str, is_dir: bool) -> bool:
@@ -287,8 +299,8 @@ def _stands(have: Entry | None, sig: Sig, log: bool) -> bool:
     return have.sig == sig
 
 
-def sync(tree: Tree, *, locked: bool, check: Callable[[], None]) -> list[str]:
-    """One pass: make the staged copy of `tree` what a scan finds now -> the paths it had to touch."""
+def sync(tree: Tree, *, locked: bool, check: Callable[[], None], keep: bool | None = None, only: Callable[[str], bool] | None = None) -> list[str]:
+    """One pass: make the staged copy of `tree` what a scan finds now -> the paths it had to touch. `keep` (by default, under the locks) leaves a staged file whose signature holds; `only` limits the files read."""
     files, dirs = scan(tree, check)
     os.makedirs(tree.dst, mode=0o700, exist_ok=True)
     touched: list[str] = []
@@ -304,18 +316,25 @@ def sync(tree: Tree, *, locked: bool, check: Callable[[], None]) -> list[str]:
         os.makedirs(os.path.join(tree.dst, rel), mode=0o700, exist_ok=True)
         touched.append(rel)
     tree.dirs = dirs
-    for rel in sorted(files):
+    wanted = sorted(r for r in files if only is None or only(r))
+    for rel in wanted:
         check()
         sig, _ = files[rel]
         log = rel.endswith(LOG_SUFFIXES)
         have = tree.staged.get(rel)
-        if locked and _stands(have, sig, log):
+        if (locked if keep is None else keep) and _stands(have, sig, log):
             continue
-        dst = os.path.join(tree.dst, rel)
+        src, dst = os.path.join(tree.src, rel), os.path.join(tree.dst, rel)
+        release = None
         try:
-            got = copy_file(os.path.join(tree.src, rel), dst, log=log, have=have, locked=locked, check=check)
-        except (FileNotFoundError, NotADirectoryError):
+            if only is not None and os.path.basename(rel) == "next-id":      # rewritten in place, under a flock of its own
+                release = _flock(src, fcntl.LOCK_SH, time.monotonic() + LOCK_SLICE, "next-id", create=False)
+            got = copy_file(src, dst, log=log, have=have, locked=locked, check=check)
+        except (FileNotFoundError, NotADirectoryError, _Busy):
             got = None
+        finally:
+            if release is not None:
+                release()
         touched.append(rel)
         if got is None:
             tree.staged.pop(rel, None)
@@ -323,6 +342,7 @@ def sync(tree: Tree, *, locked: bool, check: Callable[[], None]) -> list[str]:
                 os.remove(dst)
         else:
             tree.staged[rel] = got
+    tree.missed = [r for r in wanted if r not in tree.staged]
     return touched
 
 
@@ -335,6 +355,32 @@ def settle(trees: list[Tree], check: Callable[[], None]) -> None:
             return
     names = ", ".join(touched[:5]) + (f" and {len(touched) - 5} more" if len(touched) > 5 else "")
     raise CopyError(f"the folders kept changing under the locks ({PASSES} passes): {names}")
+
+
+def _named_by_others(rel: str) -> bool:
+    """A file that another file names or counts, so it is read after those: a git object (named by a ref or an index), a board's id counter (behind no item)."""
+    return rel.rsplit("/", 1)[-1] == "next-id" or "/.git/objects/" in rel
+
+
+def copy_live(tree: Tree) -> None:
+    """The hosted boards' folder. Each board has its own server and locks, which this copy does not take, so it is copied with the server's locks free: every file is whole as it stood at some moment, a file that
+    moves while it is read is read again, and git objects and id counters are read after everything that can name them. It is not one moment of a board."""
+    for late in (False, True):
+        for _ in range(PASSES):
+            sync(tree, locked=False, keep=True, only=lambda rel: _named_by_others(rel) == late, check=lambda: None)
+            if not tree.missed:
+                break
+        else:
+            raise CopyError(f"files of the hosted boards kept changing while they were read ({PASSES} passes): {', '.join(f'{tree.name}/{r}' for r in tree.missed[:5])}")
+
+
+def boards_inside(cfg: Any, settings: str) -> str:
+    """The path inside the settings folder of the hosted boards' folder ([board_create] boards_dir), "" when there is none there."""
+    from stackshot.core import board_create
+    d = os.path.expanduser(str(cfg.get("board_create", "boards_dir") or board_create.DEFAULT_BOARDS_DIR))
+    if not os.path.isdir(d) or not _inside(d, settings) or os.path.realpath(d) == os.path.realpath(settings):
+        return ""
+    return os.path.relpath(os.path.realpath(d), os.path.realpath(settings))
 
 
 def _shape(files: dict[str, tuple[Sig, int]], dirs: set[str]) -> tuple[dict[str, tuple[int, int]], set[str]]:
@@ -794,14 +840,16 @@ def take(out_dir: str | None, extras: list[str], lock_timeout: float, max_hold: 
     from stackshot.fleet import push
     queues = [os.path.join(push.A, d) for d in QUEUE_DIRS]
     abandoned: list[float] = []
+    boards = boards_inside(cfg, roots["settings"])
     with staging(base, out_dir) as stage:
-        trees = [Tree(name, path, stage, left_out(name)) for name, path in roots.items()]
-        for t in trees:
+        trees = [Tree(name, path, stage, left_out(name, boards if name == "settings" else "")) for name, path in roots.items()]
+        live = [Tree(f"settings/{boards}", os.path.join(roots["settings"], boards), stage, boards_left_out)] if boards else []
+        for t in [*trees, *live]:
             for other in trees:
                 if other is not t:
                     st = os.stat(other.src)
                     t.other_roots.add((st.st_dev, st.st_ino))
-        for t in trees:
+        for t in [*trees, *live]:
             sync(t, locked=False, check=lambda: None)
         next_id = os.path.join(roots["store"], "next-id")
         with held_locks(cfg, xlock, queues, next_id, lock_timeout, max_hold, board_head, abandoned) as (since, head):
@@ -817,10 +865,12 @@ def take(out_dir: str | None, extras: list[str], lock_timeout: float, max_hold: 
                     raise CopyError(f"the {t.name} folder {t.src} holds nothing to copy: this would not be a copy of a server")
             taken = dt.datetime.now(dt.timezone.utc)
         held_ms = _ms(time.monotonic() - since)
+        for t in live:
+            copy_live(t)
         extra_trees = [Tree(f"extra/{i}", p, stage, nothing_left_out) for i, p in enumerate(extra)]
         for t in extra_trees:
             copy_settled(t)
-        dirs, files, skipped = contents([*trees, *extra_trees])
+        dirs, files, skipped = contents([*trees, *live, *extra_trees])
         counter = ""
         if "store/next-id" in files:
             with open(os.path.join(stage, "store", "next-id"), "rb") as f:
