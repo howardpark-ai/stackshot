@@ -275,7 +275,8 @@ def _create(subject: str, by: str, mover: str, project: str, said: str, record: 
     _writes.TERMINAL_ROW.on = True      # filed by the server: it owes no page, and nobody is charged for it
     try:
         gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=project, owner=by, next=_next_line(mover, said),
-                                              mover=mover, by=f"{by} (by message)", extra={KEY: record}, told_by_caller=True)
+                                              mover=mover, by=f"{by} (by message)", extra={KEY: record}, told_by_caller=True,
+                                              line_writer=mover)      # the line asks the mover to rewrite it, and only a step's writer rewords it
     finally:
         _writes.TERMINAL_ROW.on = had
     return gid

@@ -91,6 +91,7 @@ from stackshot.projects import project_registry as _registry
 from stackshot.service import agent_keys as _agent_keys, messaging as _messaging, telling
 from stackshot.web import server  # noqa: F401  — installs the save hooks a send and a filing need
 from stackshot.web import publish as _web_publish, page_debts as _page_debts
+from stackshot.web.tools import update as _wt_update
 from stackshot.service import checks as _checks, request_item as _request_item
 from fastmcp.exceptions import ToolError
 
@@ -161,6 +162,11 @@ def logged(): return [json.loads(l) for p in (T / "state/access").glob("*.jsonl"
 
 log = logged()
 check("1 the access log has the filing, with no message text", any(r.get("outcome") == "ok" and r.get("actor") == "side-asker" for r in log) and ASK not in json.dumps(log), log)
+filed = re.search(r"request item (\S+) filed", out)
+try: said = str(_wt_update.stackshot_update(item_id=filed.group(1) if filed else "none", sender="desk-back", subject="Add the weekly export button", reword={"1": "desk-back: add the export button"}))
+except ToolError as e: said = str(e)
+rows = requests()
+check("1 the mover rewrites the title and the filed line on its first write", bool(rows) and rows[0]["subject"] == "Add the weekly export button" and rows[0]["metadata"].get("next") == "desk-back: add the export button", (said, rows and rows[0]["metadata"].get("next")))
 again = msg("desk-front", ASK)
 check("1 the same request again files nothing new", len(requests()) == 1 and "already records this request" in again, again)
 
