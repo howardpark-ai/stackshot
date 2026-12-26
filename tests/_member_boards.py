@@ -4,7 +4,8 @@ The server at `/` is the importing process (board `main`); the boards the walker
 proxy in front serves them: a request for `/shop` or `/shop/...` goes to that child, every other one to this process. Made-up boards and people, temp folders, nothing but the loopback. The walkers `zed` and `pia`
 are not members of `main`, whose store holds words, a project and counts that no page of theirs may hold.
 
-Use: `with Boards("prefix-") as b:`, then `b.send(method, address, who)` and `b.get(address, who)`."""
+Use: `with Boards("prefix-") as b:`, then `b.send(method, address, who)` and `b.get(address, who)`. With `instance=True` the two children are boards of `main`'s instance, as on a real install: `main`'s
+config is the instance config, so its admin, not a board's only member, is the admin there."""
 import json, logging, os, pathlib, re, socket, subprocess, sys, threading, time
 from urllib.parse import urljoin, urlsplit
 
@@ -124,9 +125,9 @@ def free_port():
 class Boards:
     """The three servers, up inside the `with`; the children are stopped by their own handles on the way out."""
 
-    def __init__(self, prefix):
+    def __init__(self, prefix, instance=False):
         self.root = pathlib.Path(_scratch.mkdtemp(prefix=prefix))
-        self.procs = []
+        self.procs, self.link = [], None
         members = self.root / "members.json"
         members.write_text(json.dumps({k: {"boards": v, "emails": [EMAIL[k]]} for k, v in ON.items()}), encoding="utf-8")
         ko = self.root / "locales"; ko.mkdir()
@@ -138,6 +139,11 @@ class Boards:
             (self.root / n / "secrets/ui-session.key").write_bytes(key); (self.root / n / "secrets/ui-session.key").chmod(0o600)
         self.members, self.ko = members, ko
         make_board("main", str(self.root / "main"), self.ports, str(members), str(ko))
+        if instance:      # a link, so `main` itself reads its own file; the children read it at their start (config.INSTANCE_CONFIG, under the suite's own HOME)
+            assert os.environ["HOME"] == os.environ["STACKSHOT_TEST_HOME"], "the instance config is only ever written under the suite's own HOME"
+            link = pathlib.Path(os.path.expanduser("~/.config/stackshot/stackshot.toml"))
+            link.parent.mkdir(parents=True, exist_ok=True); link.symlink_to(self.root / "main/stackshot.toml")
+            self.link = link
         logging.disable(logging.INFO)
 
     def __enter__(self):
@@ -176,6 +182,8 @@ class Boards:
             self._stop()
 
     def _stop(self):
+        if self.link is not None:
+            self.link.unlink(missing_ok=True)
         for p in self.procs:      # these children only, by their own handles
             if p.poll() is None:
                 p.terminate()

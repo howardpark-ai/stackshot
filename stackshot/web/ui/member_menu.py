@@ -38,7 +38,9 @@ _CSS = (
     ".mm-r{display:flex;align-items:center;gap:10px;min-height:44px;padding:2px 8px;border-radius:8px;color:var(--fg);text-decoration:none;font-size:15px;line-height:1.25}"
     ".mm-r svg{flex:none;color:var(--mut)}.mm-r[aria-current]{background:var(--card);font-weight:600}.mm-off{color:var(--mut);opacity:.6}"
     "@media(hover:hover){a.mm-r:hover{background:var(--card)}}"
-    f"@media(min-width:{MENU_DOCK_PX}px){{#mm-show{{display:none}}#mm{{display:flex;width:{_MENU_PX}px;z-index:10}}html body{{padding-left:{_MENU_PX + _GAP_PX}px}}}}"
+    f"@media(min-width:{MENU_DOCK_PX}px){{#mm-show{{display:none}}#mm{{display:flex;width:{_MENU_PX}px;z-index:10}}html body{{padding-left:{_MENU_PX + _GAP_PX}px}}"
+    # the docked menu narrows the count cards beside a pinned panel: a label wraps and the card grows, never cut (render_brief.py a.hcard is 60 px and one line)
+    "html a.hcard{height:auto;min-height:60px;align-content:start;padding-block:7px}html a.hcard span{white-space:normal}}"
     f"@media(min-width:{MENU_DOCK_PX}px) and (max-width:{_STRIP_BELOW_PX - 0.02:g}px){{{_scoped(_ISTRIP_CSS, 'body.panel-pin ')}}}"
 )
 _BARS = ('<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">'

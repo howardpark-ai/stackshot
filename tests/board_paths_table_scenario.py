@@ -168,7 +168,7 @@ STATIC = {      # row id -> [(file, text it must hold)]: the call the probe stan
     "translation-names-report": [("stackshot/tools/translation_names_report.py", "_boards.listing()")],
     "decision-canvas-migrate": [("stackshot/tools/decision_canvas_migrate.py", "_boards.listing()")],
     "board-personal": [("stackshot/core/personal_boards.py", "_boards.readable_in("), ("stackshot/registry/store.py", "_pb.kinds_in("), ("stackshot/registry/reader.py", "_pb.kinds_in("),
-                       ("stackshot/tools/registry_boards_backfill.py", "config_kinds(")],
+                       ("stackshot/web/routes/member_menu.py", "_personal.kinds_in("), ("stackshot/tools/registry_boards_backfill.py", "config_kinds(")],
 }
 
 

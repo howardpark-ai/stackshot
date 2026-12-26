@@ -83,6 +83,12 @@ def people(cfg: dict[str, Any] | None = None) -> tuple[tuple[str, tuple[str, ...
     return tuple((m, rec.aliases, rec.emails) for m, rec in _read_members(s.members_file).items() if s.board in rec.boards)
 
 
+def everyone(cfg: dict[str, Any] | None = None) -> dict[str, _files.Member]:
+    """Every member of the front door's members file, on this board or not: {member: Member}; {} when this board reads no members file, or it cannot be read."""
+    s = _door.settings(cfg)
+    return _read_members(s.members_file) if s.members and s.members_file else {}
+
+
 def records_for_sign_in(cfg: dict[str, Any] | None = None) -> dict[str, _files.Member] | None:
     """This board's members for the question whether an address may sign in (service/sign_in_check.py): {member: Member}; None when this board does not read its members from a front door.
     Raises when they cannot be read, where `people` answers nobody: a no from a list nobody read would end sign-ins that are good. The last good copy stands in as everywhere."""

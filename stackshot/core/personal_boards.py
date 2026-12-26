@@ -90,19 +90,29 @@ def _due(key: str, value: Any, emails: tuple[str, ...], registered: bool) -> boo
 
 
 
+def held_by(records: dict[str, _files.Member], boards: list[tuple[str, str]]) -> dict[str, tuple[str, ...]]:
+    """{member: the boards of `boards` that are their personal board}: kind "personal" and the members file lists exactly that member on it."""
+    by_board: dict[str, set[str]] = {}
+    for key, m in records.items():
+        for b in m.boards:
+            by_board.setdefault(b, set()).add(key)
+    out: dict[str, tuple[str, ...]] = {}
+    for name, kind in boards:
+        if kind == "personal" and len(who := by_board.get(name, set())) == 1:
+            key = next(iter(who))
+            out[key] = (*out.get(key, ()), name)
+    return out
+
+
 def missing(pairs: list[tuple[str, Any]], boards: list[tuple[str, str]], registered: bool = False) -> list[tuple[str, str]]:
     """(member, address) of each member of `pairs` (the members file's entries, as `frontdoor_files.member_pairs` gives them) who is due a personal board and holds none, in the file's order.
 
     Due: a person with an address and a recorded sign-in (`invited.google_sub` set; with `registered`, also one not signed in yet), or an entry written by hand. Never: an agent (`agent` or a `kind` of
     agent or machine), an entry with no address (a machine identity), one on no board, one whose `invited` is unreadable or whose only trace of an account is `former_subs`.
-    A member holds a personal board when a board of `boards` has kind "personal" and the members file lists exactly that member on it; a shared board, or a personal one of two members, does not count.
+    A member holds a personal board as `held_by` says; a shared board, or a personal one of two members, does not count.
     One member is one board however many addresses they have: the address is their first."""
     records = _files.member_records(pairs)
-    by_board: dict[str, set[str]] = {}
-    for key, m in records.items():
-        for b in m.boards:
-            by_board.setdefault(b, set()).add(key)
-    holders = {next(iter(who)) for name, kind in boards if kind == "personal" and len(who := by_board.get(name, set())) == 1}
+    holders = set(held_by(records, boards))
     holders |= {key for key, m in records.items() if m.unhosted}      # a personal board recorded and not hosted yet (`board-personal --record`)
     raw = dict(pairs)
     return [(key, m.emails[0]) for key, m in records.items()
