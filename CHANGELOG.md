@@ -6,6 +6,77 @@ Each entry is written by a scheduled release job, in a pull request of its own t
 
 There is no "Unreleased" section: a change is listed once the version that carries it is tagged, so the file lags the tag by about a day.
 
+## v0.1.22 - 2026-12-26
+
+### Features
+
+- feat(sample-board): serve an invented board's pages on loopback for a render check (#1747)
+- feat(sample-board): serve shell fragments and made-up answer tokens (#1749)
+- feat(registry): one brain record per board, and a fixed job that makes personal boards (#1755)
+- feat(counts): the count feed names the server's board (#1760)
+- feat(audit): flag a personal board's brain that is not held to its one member (#1761)
+- feat(release): a fixed deploy unit that takes its request from a git ref, off by default (#1763)
+- feat(client-api): serve what jobs read from the server folders (#1764)
+- feat(server): let the board listen on a Unix socket in a folder only its account can enter (#1765)
+- feat(tools): a start tool that a member's chat app calls first (#1771)
+- feat(client): read the autonomy levels with get autonomy (#1775)
+- feat(ui): show every left menu row to a member without session screens, with not-set-up pages (#1780)
+
+### Fixes
+
+- fix(access): check a ruling's target and a token's member (#1724)
+- fix(note-box): keep the attach button and text box full width when files are added (#1725)
+- fix(access): keep a member machine's reports to its own sessions (#1726)
+- fix(web): a copy the browser refuses late no longer takes the note's focus (#1729)
+- fix(web): put the page scripts' words only on a page that reads them (#1730)
+- fix(web): draw pages without swapping the process's standard output (#1731)
+- fix(web): a chase with no name shows its note alone, and Korean test pages hold no English (#1732)
+- fix(access): keep agent names with the member they belong to (#1733)
+- fix(access): check that a member's machine owns the session it acts on (#1734)
+- fix(access): keep the fleet's script routes from a member's machine (#1735)
+- fix(web): a step with a command says what to do first (#1736)
+- fix(web): show the item title once and keep it in view (#1737)
+- fix(steps): keep the Shell address and the owner's command lines usable (#1738)
+- fix(web): a step's words are not said twice for a closing full stop (#1739)
+- fix(access): guard personal boards' data before members get one (#1740)
+- fix(access): keep a member's machine to its member's own work (#1741)
+- fix(member): hold a member's machine, key and ruling to their own work (#1743)
+- fix(web): a step's box words follow the sentence's language (#1744)
+- fix(agents): refuse two remaining writes that put an agent on a second board (#1745)
+- fix(sala): a brief address with no board name lands on the brief (#1746)
+- fix(agents): let a member list their own session that registered first (#1750)
+- fix(member): a member's ruling releases only their items, a revoked key keeps its member (#1751)
+- fix(agents): close the older paths that put an agent on a second board (#1753)
+- fix(agents): check an archived project's pending agents when it comes back (#1757)
+- fix(job-alert): a recovery leaves steps nobody did open (#1758)
+- fix(web): keep the gap under an item page's choices (#1759)
+- fix(web): open the root pages for anyone signed in, from one page frame (#1762)
+- fix(board-create): name the board's own user as owner in its rules (#1766)
+- fix(translate): translate a canvas sentence whole across its inline tags (#1767)
+- fix(anchors): scope anchor reads to the board's own sign-ins (#1768)
+- fix(web): list a comment from the item box under Comments (#1769)
+- fix(connectors): push the catalog from a temporary worktree (#1770)
+- fix(board-create): fit a personal board whose member runs no agent (#1772)
+- fix(web): keep a typed comment under Comments after many later changes (#1773)
+- fix(members): a question shows on the asked member's Your move (#1776)
+- fix(members): let a sole board member's own app write to their board (#1777)
+- fix(translate): serve a canvas's Korean page with only its stuck pieces in English (#1778)
+- fix(projects): make project.py rename a dry run unless --apply (#1781)
+- fix(web): check the sign-in before an item address is redirected (#1782)
+- fix(translate): translate a bold label that opens a canvas block apart from its text (#1783)
+
+### Other
+
+- docs(changelog): v0.1.21 (#1727)
+- perf(page-draw): per-project lookups stop reading the whole fleet (#1728)
+- perf(web): draw / and /open once at start, and read the scoped agents once per registry overlay (#1742)
+- perf(web): draw the home without copying the fleet's names into every row (#1748)
+- perf(web): build the closed-items page without drawing the home lists' cards (#1752)
+- test(members): join wake notice threads before checking a client write (#1754)
+- perf(web): the Closed page stops waiting for a slow board and logs its draw time (#1756)
+- test(runners): start the hosted scenario at a fixed time (#1774)
+- ci(second-user): prove the server runs where another account's home is closed (#1779)
+
 ## v0.1.21 - 2026-12-25
 
 ### Features
