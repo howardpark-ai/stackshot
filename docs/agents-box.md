@@ -54,7 +54,7 @@ No ssh call is made while a write of an item holds the item lock: a slow or sile
 
 ## Every command line the server sends there
 
-The list an account or a key that is limited to fixed commands on that box has to allow. `tests/agents_box_commands_scenario.py` fails when the code gains or loses a call site and this table does not. Each arrives as `sh -c '<script>'`: the script sets `PATH` (`[agents_box] path_prepend`), and then runs the command, under `timeout -k 5 <seconds>` when one is given. Nothing here limits a key by itself.
+The list an account or a key that is limited to fixed commands on that box has to allow. `tests/agents_box_commands_scenario.py` fails when the code gains or loses a call site and this table does not. Each arrives as `sh -c '<script>'`: the script sets `PATH` (`[agents_box] path_prepend`), and then runs the command, under `timeout -k 5 <seconds>` when one is given. The table limits no key by itself: [the reader](#the-reader-a-key-that-can-only-read), installed on that box, does.
 
 | Sent from | Command on the box | Standard input |
 |---|---|---|
@@ -65,7 +65,37 @@ The list an account or a key that is limited to fixed commands on that box has t
 | `stackshot/service/foryou_slack.py` | the words of `[for_you] slack_command` | the text of the post |
 | `stackshot/core/agentbox.py` | `python3 -c 'import sys, json; spec = json.loads(sys.stdin.readline()); exec(sys.stdin.read())'` | the request, then the box's reader program |
 
-The last row runs whatever program arrives on standard input, so allowing it allows any program. A key that is to be limited needs that reader installed on the box as a file, with the request alone on standard input.
+The last row runs whatever program arrives on standard input, so a key allowed that command line as it stands is allowed any program. The reader below answers it with code of its own and runs none of what arrives.
+
+## The reader: a key that can only read
+
+`tools/agents_reader.py` is for a server that runs as an account which may look at the agents' box and do nothing else there. It is one file of standard-library Python, installed on the agents' box as the forced command of that account's key, so sshd runs it whatever the client asks. The asked command is only parsed, never given to a shell. Until it is installed nothing changes: the server sends the same command lines either way.
+
+To install it, copy the file and its settings to a folder that neither the server's account nor the agents can write (a later change to the repository's copy changes nothing until it is copied again), and give the key one line in `authorized_keys` of the account whose files are to be read:
+
+```
+restrict,command="/usr/bin/python3 -I /usr/local/lib/stackshot/agents_reader.py /usr/local/lib/stackshot/agents-reader.json" ssh-ed25519 AAAA... server-reader
+```
+
+The settings file names what may be read. Every key is optional; an unknown key, a wrong type or a file that does not read refuses every command.
+
+| Key | Default | Allows |
+|---|---|---|
+| `sala` | `"~/.local/bin/sala"` | the fleet tool that is started for `sessions --json` and `chat delivered` (a command that says `sala` or names this path) |
+| `sessions_dir` | `"~/.claude/sessions"` | the registry of live panes |
+| `prompts_dir` | `"~/.local/state/stackshot/prompts"` | the prompt stamps |
+| `lane_names` | `"~/.local/state/salamander/lane-names.json"` | the lane-names file |
+| `lanes_file` | `""` | the lane record and `lane-default` beside it; the same path as `[client] lanes_file` |
+| `session_links` | `""` | the fleet tool's store; the same path as `[client] session_links` |
+| `transcripts` | `["~/.claude/projects"]` | finding a session's transcript and reading its lines, under these folders |
+| `checkouts` | `[]` | the three git reads of the released-live check in these `[released.repos]` checkouts |
+| `runners_state_dir` | `"~/.config/build-pool"` | the runners page's status read; the same path as `[runners] state_dir` |
+
+The released-live check and the runners page start plain `ssh`, not `[agents_box] ssh_options`, so the server account's `~/.ssh/config` has to name this key for that box. The runners page tries its PowerShell form first, is refused, and then asks with the shell form.
+
+Everything else ends with status 127 and one line on standard error, and runs nothing: a session with no command, a shell, a copy of a file, any other command. That includes three calls of the table above that are not reads: the model call, `op spawn` and the Slack command, and the runners page's Disable and Enable. A server limited to this key makes none of them on that box. The key does read every line of any transcript under `transcripts`, so it is as private as those files. Each request and each refusal goes to the box's syslog under `stackshot-agents-reader`.
+
+The standby copy's push (`[standby_copy] push_key`) is not a read and not this key: it keeps a key of its own, whose forced command is the receiver. This reader refuses it.
 
 ## A box that does not answer
 

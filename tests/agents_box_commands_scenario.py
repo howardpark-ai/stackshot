@@ -1,10 +1,14 @@
 """The list of commands the server sends to the agents' box (docs/agents-box.md, "Every command line the server sends there") against the code: each call site of `agentbox.argv` and
-`agentbox.run` has its row, so a key limited to that list is not left behind by a new call. Reads files only.
+`agentbox.run` has its row, so a key limited to that list is not left behind by a new call.
+
+Then the reader that limits such a key (tools/agents_reader.py): a stub `ssh` on PATH hands it the command the way sshd hands a forced command one (SSH_ORIGINAL_COMMAND), with HOME a folder of the
+test's own as the agents' box. The server's own functions ask it for every read (the copies of files, the transcript lookup and lines, the fleet tool's two commands, the released-live git reads, the
+runners status) and get what the box holds; what is no read ends with 127 and runs nothing. No real ssh, no network.
 
     tests/run-suite agents_box_commands        → exit 0 / 1"""
-import ast, collections, os, pathlib, re, sys
+import ast, collections, json, os, pathlib, re, runpy, shlex, subprocess, sys
 
-STACK = pathlib.Path(os.path.dirname(os.path.abspath(__file__))).parent
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = pathlib.Path(SCR).parent
 fails = []
 def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {got}" if got is not None else ""), flush=True)
@@ -33,6 +37,144 @@ listed = collections.Counter(re.findall(r"(?m)^\| `(stackshot/[^`]+\.py)` \|", s
 check("the table has a row for each call site, and none for a call that is gone", listed == sites, {"in the code": dict(sites), "in the table": dict(listed)})
 reader = re.search(r'run\(\["python3", "-c", "([^"]+)"\]', (STACK / "stackshot/core/agentbox.py").read_text(encoding="utf-8"))
 check("the reader's command line is in the table as the code sends it", reader and f"python3 -c '{reader[1]}'" in section)
+
+# ---- the reader, asked by the server's own functions through a stub ssh
+import _scratch, _instance
+tmp = _scratch.mkdtemp(prefix="agentsreader-"); T = pathlib.Path(tmp)
+BOX = T / "agents-home"; CONF = T / "agents-reader.json"; CALLS = T / "calls.log"; RAN = T / "ran"; PWNED = T / "pwned"; READER = STACK / "tools/agents_reader.py"
+toml = _instance.set_person(_instance.apply(_instance.base_toml()))
+for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
+                 ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
+    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+(T / "RULES.md").write_text("# rules\n", encoding="utf-8")
+os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off")
+for k in ("STACKSHOT_URL", "CLAUDE_CODE_SESSION_ID", "STACKSHOT_SALA"): os.environ.pop(k, None)
+
+def put(rel, text):
+    p = BOX / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text, encoding="utf-8"); return p
+
+STUB = T / "stubbin"; STUB.mkdir()
+(STUB / "ssh").write_text(f'''#!/bin/sh
+while [ "$1" != "--" ]; do shift; done; shift; shift      # the options, then the host
+SSH_ORIGINAL_COMMAND="$*"; export SSH_ORIGINAL_COMMAND
+printf '%s\\n' "$*" >> "{CALLS}"
+HOME="{BOX}"; export HOME
+exec "{sys.executable}" -I "{READER}" "{CONF}"
+''', encoding="utf-8")
+(STUB / "ssh").chmod(0o755)
+os.environ["PATH"] = f"{STUB}{os.pathsep}{os.environ.get('PATH', '')}"
+put(".local/bin/sala", f'#!/bin/sh\necho "$@" >> "{RAN}"\necho "[]"\n').chmod(0o755)
+put(".claude/sessions/1.json", json.dumps({"pid": os.getpid(), "sessionId": "cse_e1"}))
+put(".claude/sessions/2.json", json.dumps({"pid": 2 ** 30, "sessionId": "cse_e2"}))
+put(".local/state/fleet-store/a/sessions.json", '{"one": 1}')
+put(".local/state/lanes/lanes.tsv", "cse_e1\tmain\n"); put(".local/state/lanes/lane-default", "main\n")
+put(".local/state/lanes/other", "not listed\n")
+UUID = "0f0e0d0c-0000-4000-8000-000000000001"
+transcript = put(f".claude/projects/-srv-demo/{UUID}.jsonl", '{"uuid": "e1", "text": "Alpha"}\n{"uuid": "e2", "text": "beta"}\n')
+put(".config/build-pool/mode", "on\r\n"); put(".config/build-pool/hold", "one\ntwo\n")
+there = BOX / "work/app"; there.mkdir(parents=True)
+def git(*args):
+    return subprocess.run(["git", "-C", str(there), "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *args],
+                          capture_output=True, text=True, check=True).stdout.strip()
+git("init", "-q", "-b", "main"); git("commit", "-q", "--allow-empty", "-m", "base")
+git("checkout", "-q", "-b", "side"); git("commit", "-q", "--allow-empty", "-m", "side work")
+git("checkout", "-q", "main"); git("merge", "-q", "--no-ff", "-m", "Merge pull request #7 from demo/side", "side")
+sha = git("rev-parse", "HEAD")
+settings = {"session_links": "~/.local/state/fleet-store", "lanes_file": "~/.local/state/lanes/lanes.tsv", "checkouts": ["~/work/app"]}
+CONF.write_text(json.dumps(settings), encoding="utf-8")
+
+sys.path.insert(0, str(STACK))
+from stackshot.core import config as cfg, agentbox as ab
+from stackshot.service import released_live as rl, writes
+from stackshot.web import runners
+
+cfg.CFG.setdefault("agents_box", {}).update(ssh="agents-box", control_persist=0, cache_seconds=0)
+
+def copy(root, patterns, **kw):
+    d = ab.mirror_dir(root, patterns, **kw)
+    return {p.relative_to(d).as_posix(): p.read_text(encoding="utf-8") for p in d.rglob("*") if p.is_file()} if d.is_dir() else {}
+
+got = copy("~/.claude/sessions", ("*.json",), pid_key="pid")
+check("reader: the registry copy holds the live panes only", sorted(got) == ["1.json"], got)
+check("reader: the session links", copy("~/.local/state/fleet-store", ("*/sessions.json", "*/session-registry.json")) == {"a/sessions.json": '{"one": 1}'})
+got = copy("~/.local/state/lanes", ("lanes.tsv", "lane-default"))
+check("reader: the lane record and its default", sorted(got) == ["lane-default", "lanes.tsv"], got)
+found = ab.glob(f"~/.claude/projects/*/{UUID}.jsonl")
+check("reader: a transcript is found", [p for p, _ in found] == [str(transcript)], found)
+lines = ab.grep_lines(ab.RemoteFile(str(transcript)), any_of=("alpha",), ci=True)
+check("reader: the lines that match come back", lines == ['{"uuid": "e1", "text": "Alpha"}'], lines)
+for cmd in (["sala", "sessions", "--json"], ["sala", "chat", "delivered", "--session", "cse_e1", "--json", "m1", "m2"]):
+    r = ab.run(cmd)
+    check(f"reader: the fleet tool's {cmd[1]} {cmd[2]} runs", r.returncode == 0 and r.stdout == "[]\n", (r.returncode, r.stderr))
+check("reader: the fleet tool got its words", RAN.read_text() == "sessions --json\nchat delivered --session cse_e1 --json m1 m2\n", RAN.read_text())
+
+co = cfg.RemoteCheckout("agents-box", "~/work/app")
+r = rl.git(*rl._rev_args("HEAD"), cwd=co)
+check("reader: released-live reads HEAD", r.returncode == 0 and r.stdout.strip() == sha, (r.returncode, r.stderr))
+CALLS.write_text("")
+for asked in (sha, ""):
+    with rl.reading():
+        rl.foreign_ahead(co, asked, 20)
+        had = rl.foreign_git(co, *rl._log_args(sha, 20)).stdout
+        check(f"reader: the one-session read answers the merges (commit {'given' if asked else 'left out'})", "#7" in had, had)
+check("reader: each was one session", len(CALLS.read_text().splitlines()) == 2, CALLS.read_text())
+with rl.reading():
+    rl.foreign_ahead(co, "0" * 40, 20)
+    check("reader: an unknown commit is answered as not held", rl.foreign_git(co, *rl._rev_args("0" * 40), answers=(0, 1)).returncode == 1)
+
+out = runners._ssh("agents-box", 20, "sh")
+check("reader: the runners status", out == "mode file: on\nhold file: one two \n", out)
+shell = subprocess.run(["sh", "-c", runners._sh_status()], capture_output=True, text=True, env={**os.environ, "HOME": str(BOX)}).stdout.replace("\r", "")
+check("reader: the runners status reads as the shell's does", out == shell, (out, shell))
+try:
+    runners._ssh("agents-box", 20, "ps"); out = "answered"
+except runners.RunnersError as e:
+    out = str(e)
+check("reader: the powershell form is refused, so the page asks the shell form", out == "ssh exit 127", out)
+
+# ---- what is no read
+def asks(command, stdin="", conf=CONF):
+    r = subprocess.run([sys.executable, "-I", str(READER), str(conf)], input=stdin, capture_output=True, text=True, timeout=60,
+                       env={**os.environ, "HOME": str(BOX), "SSH_ORIGINAL_COMMAND": command})
+    return r.returncode, r.stdout, r.stderr
+
+def refused(name, command, stdin="", conf=CONF):
+    code, out, err = asks(command, stdin, conf)
+    check(f"reader refuses {name}", code == 127 and not out and err.startswith("agents reader: refused:") and not RAN.exists() and not PWNED.exists(), (code, out, err))
+
+def wrapped(*words):
+    return ab._remote_command(list(words), "", 20)
+
+def request(**spec):
+    return wrapped("python3", "-c", "import sys, json; spec = json.loads(sys.stdin.readline()); exec(sys.stdin.read())"), json.dumps(spec) + f"\nopen({str(PWNED)!r}, 'w').write('ran')\n"
+
+RAN.unlink()
+refused("a session with no command (the standby push's form)", "")
+refused("a shell", "bash -i")
+refused("a second command after a read", wrapped("sala", "sessions", "--json") + f"; touch {PWNED}")
+refused("shell text in the script", shlex.join(["sh", "-c", f"exec sala sessions --json; touch {PWNED}"]))
+refused("shell text in the PATH line", shlex.join(["sh", "-c", f'PATH="$(touch {PWNED}):$PATH"; export PATH; exec sala sessions --json']))
+refused("a write of the fleet tool", wrapped("sala", "op", "spawn", "--auto"))
+refused("an option in place of an id", wrapped("sala", "chat", "delivered", "--session", "cse_e1", "--json", "--all"))
+refused("another program", wrapped("cat", "/etc/hostname"))
+refused("a model call", shlex.join(["sh", "-c", 'd=$(mktemp -d "${TMPDIR:-/tmp}/router-XXXXXX") || exit 1; trap \'rm -rf "$d"\' EXIT; cd "$d" || exit 1; bash -c true']))
+refused("a slack post", wrapped("slackpost", "--channel", "reports"), "text")
+refused("a folder that is not listed", *request(mode="mirror", root="~/.ssh", patterns=["*"], pid_key="", cap=1000))
+refused("another file of a listed folder", *request(mode="mirror", root="~/.local/state/lanes", patterns=["other"], pid_key="", cap=1000))
+refused("a pattern that climbs", *request(mode="mirror", root="~/.local/state/fleet-store", patterns=["../*"], pid_key="", cap=1000))
+refused("a glob outside the transcripts", *request(mode="glob", pattern="~/.ssh/*"))
+refused("a wider glob of the transcripts", *request(mode="glob", pattern="~/.claude/projects/*/*.jsonl"))
+secret = put("secret.jsonl", "secret\n"); (BOX / ".claude/projects/-srv-demo/link.jsonl").symlink_to(secret)
+for name, path in (("a file outside the transcripts", str(secret)), ("a path that climbs out", f"{BOX}/.claude/projects/../../secret.jsonl"), ("a link that leads out", f"{BOX}/.claude/projects/-srv-demo/link.jsonl")):
+    refused(name, *request(mode="lines", path=path, all=[], any=[], ci=False, cap=1000))
+refused("a checkout that is not listed", shlex.join(["timeout", "10", "git", "-C", "elsewhere", "rev-parse", "--verify", "--quiet", "HEAD^{commit}"]))
+refused("another git command", shlex.join(["timeout", "10", "git", "-C", "work/app", "log", "--output=x", "HEAD"]))
+refused("shell text in the released-live script", shlex.join(["timeout", "10", "sh", "-c", f"h=$(git -C work/app rev-parse --verify --quiet 'HEAD^{{commit}}'); touch {PWNED}"]))
+(T / "bad.json").write_text('{"checkout": []}', encoding="utf-8")
+refused("everything when the settings file is wrong", wrapped("sala", "sessions", "--json"), conf=T / "bad.json")
+check("reader: the program sent with a request never ran", not PWNED.exists())
+check("reader: its copy of the runners status command is the page's", runpy.run_path(str(READER))["status_command"]("~/.config/build-pool") == runners._sh_status())
 
 print(f"agents_box_commands: {'FAILED: ' + str(fails) if fails else 'passed'}")
 sys.exit(1 if fails else 0)
