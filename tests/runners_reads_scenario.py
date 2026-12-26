@@ -67,6 +67,17 @@ def quiet(limit=10):                       # every background read a call starte
     return False
 import threading
 
+# ---- 0. the runners page carries the GitHub-hosted section, and the schedule ticks it, only while it reads GitHub (hosted.LIVE)
+real = R.serve, R.refresh_if_due, R._vars_if_due, H.view, H.tick
+R.serve, R.refresh_if_due, R._vars_if_due = (lambda: {}), (lambda: None), (lambda: None)
+ticks = []; H.view, H.tick = (lambda: {"salamander": {"owner": "example-owner"}}), (lambda: ticks.append(1))
+try:
+    for live, want, n in ((True, {"salamander": {"owner": "example-owner"}}, 1), (False, None, 0)):
+        H.LIVE = live; ticks.clear(); R.tick()
+        check(f"the hosted section with LIVE {live}: on the page, and ticked by the schedule", R.serve_live().get("hosted") == want and len(ticks) == n, (R.serve_live(), ticks))
+finally:
+    R.serve, R.refresh_if_due, R._vars_if_due, H.view, H.tick = real; H.LIVE = True
+
 # ---- 1. page views and the side panel start no GitHub read, however old what is stored is
 R._serve_run(); quiet()
 for age in (5, 60, 200, 4000):
