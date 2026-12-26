@@ -8,7 +8,7 @@ This page says how the server, the sign-in path, the alert receivers and the per
 - One image for every Python service (`containers/Containerfile`): the Python environment of `uv.lock` plus git, ssh and gh. No code, key or data is in it. `run.sh` names it by the hash of `Containerfile`, `pyproject.toml` and `uv.lock` and builds it when missing, so the first start after a dependency change takes as long as a build.
 - The splitter runs the official Caddy image with the Caddyfile that `install.sh units` renders.
 - Mounted from the host: the account's home folder at the same path (config, keys and logins by their own paths, data, and programs such as `claude` and `gbrain` under `~/.local`), the checkout read-only, and the Postgres socket folder. Set `STACKSHOT_PG_DIR` or `STACKSHOT_SOCKET_DIR` in a unit when those folders are elsewhere.
-- Containers use the host network, so every loopback address in the config keeps its meaning. In rootless Docker this needs RootlessKit's detached network namespace (the default of current releases).
+- Containers use the host network, so every loopback address in the config keeps its meaning. In rootless Docker this holds only when the daemon runs with RootlessKit's detached network namespace (`--detach-netns`, off unless asked for). See the gaps below.
 - Inside a container the services run as root, which in rootless Docker is the account itself. `run.sh` refuses a daemon that is not rootless.
 
 ## Stays on the host
@@ -20,7 +20,9 @@ This page says how the server, the sign-in path, the alert receivers and the per
 
 ## Known gaps: close these before a switch
 
-A container cannot reach the user's systemd. Code that runs inside one and asks `systemctl` or `journalctl` gets no answer: the releasing view, the unit checks of `doctor`, and any check of a unit's state made by the server or a job. Each needs a decision: ask from a host unit, or drop the answer in a container.
+**Network.** On a rootless daemon without `--detach-netns`, `network_mode: host` is RootlessKit's own network namespace. The services start and reach each other, but no host process (a browser, `cloudflared`, a health check) reaches them, and they reach no listener on the host's loopback. A switch on such a daemon takes the board down. Not tried: the same daemon with `--detach-netns`.
+
+**systemd.** A container cannot reach the user's systemd. Code that runs inside one and asks `systemctl` or `journalctl` gets no answer: the releasing view, the unit checks of `doctor`, and any check of a unit's state made by the server or a job. The callers are `web/ui/releasing.py` (release units), `service/checks.py` (the `unit_active` item check), `audit/busy_hold.py` (through the release units), `frontdoor/check.py` (which parts run) and the unit checks in `cli.py`. Each needs a decision: ask from a host unit, or drop the answer in a container.
 
 Also open:
 
@@ -42,7 +44,14 @@ Do this only in an agreed window. It restarts the live services.
 
 ## Rehearsal
 
-On a machine with rootless Docker that serves nothing, with a throwaway account, a copy of the example config and ports no other service uses:
+One partial run, on rootless Docker 29.1.3 without `--detach-netns`, with dummy data and transient units carrying the drop-ins' commands:
+
+- Passed: the image builds (770 MB). The server, minute, front door, sign-in, splitter and anchor hub start. From inside their network namespace, pages load and an item write through the front door lands. Files they wrote belong to the account. HUP reloads the server, minute and anchor hub. Stopping the units leaves no container. `dropins.py write` and `remove` work on a folder of stand-in units.
+- Periodic jobs: audit, stale-waits, memo-files-clean and pages-mirror exit 0 with their features off. standby-push refuses for want of a target.
+- Failed: step 2 below (the network gap above).
+- Not tried: the switch over installed units, a daemon stop and a reboot, Postgres over its socket, the alert receivers with their sign-ins, and jobs that call a model.
+
+The full run, on a machine with rootless Docker that serves nothing, with a throwaway account, a copy of the example config and ports no other service uses:
 
 1. `install.sh units`, then the switch above.
 2. A host `curl` reaches the server, and a container reaches a listener on the host's loopback address.
