@@ -82,11 +82,12 @@ def guard(request: Request, machines: str = ""):
 
 _MD_HIDDEN = ("Machines", "Anchor hub")      # board.md's sections that only the admin reads (the panel's Machines and Anchor hub; it prints no Runners or Audit text)
 _MD_HEAD = re.compile(r" · machines: .*?(?= · rendered by |_?$)", re.M)
+_MD_PROVISION = re.compile(r"^(## Your move\n\n)Provision needed for .*\n\n", re.M)      # the line leading Your move that names the boxes to provision: the admin's, as the Machines section is
 _FENCE = re.compile(r"^ {0,3}(```|~~~)")
 
 
 def board_md_for(text: str, admin: bool, machines: bool = True) -> str:
-    """board.md as one viewer may read it: whole for the admin; for anyone else without the Machines and Anchor hub sections (a section runs to the next `## ` heading outside a code fence) and without the head line's `machines:` part."""
+    """board.md as one viewer may read it: whole for the admin; for anyone else without the Machines and Anchor hub sections (a section runs to the next `## ` heading outside a code fence) and without the head line's `machines:` part and the provisioning line under Your move."""
     if admin and machines:
         return text
     hide = ("Machines",) if admin else _MD_HIDDEN
@@ -101,5 +102,5 @@ def board_md_for(text: str, admin: bool, machines: bool = True) -> str:
             hidden = ln[3:].strip() in hide
         if not hidden:
             out.append(ln)
-    res = _MD_HEAD.sub("", "\n".join(out), count=1)
+    res = _MD_PROVISION.sub(r"\1", _MD_HEAD.sub("", "\n".join(out), count=1), count=1)
     return res + "\n" if text.endswith("\n") and not res.endswith("\n") else res
