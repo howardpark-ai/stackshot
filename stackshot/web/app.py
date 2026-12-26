@@ -12,7 +12,7 @@ from mcp_types import Icon as _Icon
 from starlette.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 
 from stackshot import version as _version
-from stackshot.core import android_link as _android, config as _cfg, instance as _inst, invites as _invites, members as _members, readonly as _ro, store as _store
+from stackshot.core import android_link as _android, config as _cfg, instance as _inst, invites as _invites, members as _members, readonly as _ro, readonly_standby as _standby, store as _store
 from stackshot.core import timing as _timing
 from stackshot.core.instance import NAME
 from stackshot.github import ghsync as _gh
@@ -248,7 +248,7 @@ def _ro_with_banner(resp):
         return resp
     try:
         raw = Path(resp.path).read_bytes() if isinstance(resp, FileResponse) else bytes(resp.body)
-        page = _ro.with_banner(raw.decode("utf-8", "replace"), _store.STORE, ZONE)
+        page = _standby.with_banner(raw.decode("utf-8", "replace"), _store.STORE, ZONE)
     except Exception:  # noqa: BLE001  — a page that cannot carry the banner is served without it, never refused for it
         return resp
     drop = {"content-length", "content-type", "etag", "last-modified", "content-encoding"}
