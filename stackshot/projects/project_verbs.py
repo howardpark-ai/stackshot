@@ -1640,8 +1640,9 @@ def board_agent_pages(old: str, new: str, *, io: Any = None) -> tuple[list, list
     project owns such an agent, so the sub-pages are found by their own lines in the pages checkout (none on a machine that reads no checkout). A shared brain and `copy_project_lines = false` write none."""
     if switch_off() or not _pg.reads_local():
         return [], []
-    fms = _pg.read_pages_ex()[0]
-    subs = sorted(k for k, fm in fms.items() if str(fm.get("agent") or "").strip().casefold() == old.casefold()
+    from stackshot.anchors import anchors as _anc
+    fms = _pg.read_pages_ex()[0]; nm = _anc.names()
+    subs = sorted(k for k, fm in fms.items() if _anc.same_session(fm.get("agent"), old, nm)          # picks the pages to read; only a line naming exactly `old` is written
                   and (k.count("/") > 1 or _pg.hub_line(k, fm, fms, True)) and not shared_off(k))
     if not subs:
         return [], []
