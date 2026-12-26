@@ -26,6 +26,7 @@ One flat dict, `CATALOG`, of dotted key -> `str.format` template, kept in i18n_c
     glossary.* the reply line of a save whose text holds a word that stands for several glossary terms (model/glossary_words.py)
     explain.*  the "?" control that holds a page's explainer text (ui/explain.py): its button's name
     sessions.* the sessions list: its group headings, the session flags and their hovers
+    signins.*  the page a person registers their scheduled jobs' sign-ins on (routes/signins.py)
     join.*     the setup page an invite's link names (routes/join.py), open to anyone
     invite.*   the invite mail the invite tool's reply hands the admin's agent
     foryou.*   the For you list on the home page

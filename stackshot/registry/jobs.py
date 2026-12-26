@@ -3,6 +3,7 @@
     put(conn, name, given, member, admins)              create the job, or change it (a field not given is kept), and its row on one machine -> (job, created, notes); Refused says why nothing was written
     remove(conn, name, machine, member, admins)         delete the job and every machine's row, or with `machine` (None: not named) that machine's row alone -> whether there was one
     rows(conn, machine, member, admins)                 the jobs the token may read, each with its machines and what no longer holds: member_now, member_left, runs_as_gone
+    walls(conn, address)                                the job walls whose sign-ins the person who signs in as `address` registers, with the names their jobs sign in with
     has_table(conn)
 
 The rules: a job's board is stored as its id, and a write may name it by its web name. A job has a class. `user`: a board, a member of it and an agent of it to run as. `operations`: a board, no member,
@@ -410,3 +411,25 @@ def rows(conn, machine: str = "", member: str = "", admins: tuple[str, ...] = ()
                  runs_as_gone=r["runs_as"] is not None and (r["runs_as"].lower(), r["board"]) not in agents)
         out.append(r)
     return out
+
+
+def walls(conn, address: str) -> list[dict[str, Any]]:
+    """[{machine, board, member, sign_ins}], in that order: the walls whose sign-ins the person who signs in as `address` registers, each with the sign-in names that wall's jobs name
+    (a job switched off counts, an archived one does not; a wall whose jobs name none is left out). A wall of a user job is its member's, while that member is on the board, and `member`
+    is the name the record holds. A board's operations jobs share one wall on a machine, registered by the board's owner, and `member` is None. The admin gets no other wall than these, and
+    a server job has none."""
+    row = conn.execute("SELECT m.name FROM member_emails e JOIN members m ON m.id = e.member_id WHERE e.email = lower(%s)", (address,)).fetchone()
+    if row is None:
+        return []
+    who = _caller(conn, row[0], (), "reads")
+    places = _machines(conn)
+    found: dict[tuple[str, str, str], set[str]] = {}
+    for name, cls, board, member, sign_ins in conn.execute("SELECT name, class, board, member, sign_ins FROM jobs WHERE class IN ('user', 'operations') AND archived IS NULL").fetchall():
+        if cls == "user":
+            mine = board in who.boards and _member_name(conn, member) == who.name
+        else:
+            mine, member = board in who.owns, ""
+        if mine:
+            for place in places.get(name, []):
+                found.setdefault((place["machine"], board, member), set()).update(sign_ins)
+    return [{"machine": machine, "board": board, "member": member or None, "sign_ins": sorted(names)} for (machine, board, member), names in sorted(found.items()) if names]
