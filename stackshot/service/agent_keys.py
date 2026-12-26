@@ -99,8 +99,13 @@ StoreError = _store.StoreError
 
 
 def listing() -> list[dict[str, Any]]:
-    """The keys the store holds, without a key or a hash, for the client API's key list (service/outside_reads.py): the store is read through this module only."""
+    """The keys the store holds, without a key or a hash, for the client API's key list (service/outside_reads.py) and service/member_scope.py: the store is read through this module only."""
     return _store.listing()
+
+
+def member_of(agent: str) -> str:
+    """The member the key of `agent` records, "" for none, for service/member_scope.py. Raises StoreError."""
+    return _store.member_of(agent)
 
 
 def mode() -> str:

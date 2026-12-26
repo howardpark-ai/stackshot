@@ -9,7 +9,7 @@ What such a caller's machine token may write through the client API is judged in
 
 `restricted(who)` says whether `who` is held to this, and it is the one answer to that: service/member_sources.py asks it too. `who` is the signed-in identity as `oauth._who` answers it, or `machine:<name>`
 for a call a machine token made. Held: a member who is no admin of the instance, an agent signed in by its key and listed as such a member's (`[[members]] agents`), a machine token or a key pass that records such a member,
-an agent whose key records such a member (`agent_key_store`, vm/keys.py), and a machine token or a key store that cannot be read. That last kind of agent reaches less than the board's own sessions:
+an agent whose key records such a member (`agent_keys.member_of`, vm/keys.py), and a machine token or a key store that cannot be read. That last kind of agent reaches less than the board's own sessions:
 its member's own alone (`_reach`), itself only when nothing else says which are theirs. Not held: the instance's admin and the agents listed as theirs, an agent no member lists, a machine token that records no member or an admin, the server's own
 sends and a board with auth off.
 
@@ -36,7 +36,7 @@ from stackshot.model import steps as _st
 from stackshot.projects import project_registry as _pr
 from stackshot.projects import projects as _prj
 from stackshot.projects import roster_read as _roster_read
-from stackshot.service import agent_key_store as _agent_key_store
+from stackshot.service import agent_keys as _agent_keys
 from stackshot.service import jobs as _jobs
 
 # the signed-in identity of the tool call in hand (web/middleware.py sets it), for what looks a session up far below the tool
@@ -96,8 +96,8 @@ def _token_member(machine: str) -> str | None:
 def _key_member(who: str) -> str | None:
     """The member the key of the agent `who` records: "" for none, None when the key store cannot be read."""
     try:
-        return _agent_key_store.member_of(who.removeprefix(AGENT))
-    except _agent_key_store.StoreError as e:
+        return _agent_keys.member_of(who.removeprefix(AGENT))
+    except _agent_keys.StoreError as e:
         print(f"member scope: key store unread: {e}", file=sys.stderr, flush=True)
         return None
 
@@ -139,7 +139,7 @@ def reach(who: str) -> list[str] | None:
         return mine
     prev = CALLER.set("")      # what `_member_sessions` asks `own` is about the board, not about this caller
     try:
-        mine += [str(k["agent"]) for k in _agent_key_store.listing() if plain(k.get("member")) == plain(member)]
+        mine += [str(k["agent"]) for k in _agent_keys.listing() if plain(k.get("member")) == plain(member)]
         mine += _member_sessions(_recorded(member))
     except Exception as e:  # noqa: BLE001
         print(f"member scope: {who} reaches no other session: {e.__class__.__name__}", file=sys.stderr, flush=True)
