@@ -681,7 +681,7 @@
   "runners.decision.day_many": "{date} · {median} · {n} items",
   "runners.decision.day_none": "{date} · no item",
   "runners.decision.graph_top": "top {top}",
-  "runners.decision.about_graph": "The graph is the median of each of the last 14 days (Korea days, by the day the item was finished; today so far), on one scale for all cards. A day with no item is a gap, a hollow dot is a day with fewer than 3 items, and a triangle is a day above the top of the graph. Tap or hover a day for its figures.",
+  "runners.decision.about_graph": "The graph is the median of each of the last 14 days (by the day the item was finished, in the board's time zone; today so far), on one scale for all cards. A day with no item is a gap, a hollow dot is a day with fewer than 3 items, and a triangle is a day above the top of the graph, however few its items. Tap or hover a day for its figures.",
   "runners.decision.counting": "Counting the finished items. The figure appears here when the count ends.",
   "runners.decision.none_hours": "No item with a live pull request in the last {hours} hours.",
   "runners.decision.unreadable": "The items could not be read, so there is no figure.",

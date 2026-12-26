@@ -1,5 +1,5 @@
 """The CI runners page in a real browser. The line that says where the heavy jobs run and the router variables table come from one read: with the variable changed between two
-reads they still agree, and both say when it was read. Each decision-to-live card has a graph of the daily median of 14 Korea days (a day with no item is a gap) and says
+reads they still agree, and both say when it was read. Each decision-to-live card has a graph of the daily median of 14 days (a day with no item is a gap) and says
 whether its figure is above or below the 7-day median; a tap on a day shows that day's figures; nothing scrolls sideways at 390 px, light or dark. A fake GitHub behind
 runners._open, a fixed clock, a decision-to-live record written here; no network. Needs a Chromium, so it runs in .github/workflows/browser.yml.
 

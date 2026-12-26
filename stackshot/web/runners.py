@@ -911,8 +911,8 @@ def _perm_error(repo: str, what: str, perm: str, e: Exception) -> str:
 
 # ----------------------------------------------------------------------------- the router's four variables, read live
 # The runner router sets these repo variables. The server's schedule reads them (tick), once per VARS_CACHE_S and again after our own change (mark_dirty); a page view
-# draws what is stored. Every read is its own try: a variable GitHub says is not there is "not set", any other failure keeps the last good answer (its error class when
-# there is none), and neither stops the rest.
+# draws what is stored. Every read is its own try: a variable GitHub says is not there is "not set", any other failure keeps the last good answer, marked `failed` (its error class
+# when there is none), and neither stops the rest. The table draws a kept answer with when it was read; the route line (route_view) does not use one: the latest read failed, so it is an error line.
 ROUTER_VARS = ("HEAVY_RUNNER", "LIGHT_RUNNER", "QUEUE_RUNNER", "WEB_RUNNER")
 VARS_CACHE_S = 600.0
 VARS_CALL_S = 4.0
@@ -970,7 +970,8 @@ def vars_live() -> dict[str, dict[str, Any]]:
             for r in stale:
                 old = _VARS[r][1] if r in _VARS else {}
                 row = {v: {**got[jobs.index((r, v))], **({"read": at} if got[jobs.index((r, v))]["ok"] else {})} for v in names}
-                row = {v: old[v] if not a["ok"] and old.get(v, {}).get("ok") else a for v, a in row.items()}
+                # a failed read keeps the last good answer and says so (`failed`); a hold by the cap is no failure, the page says the reads are held
+                row = {v: a if a["ok"] or not old.get(v, {}).get("ok") else old[v] if a.get("held") else {**old[v], "failed": a["error"]} for v, a in row.items()}
                 if not any(a.get("held") for a in row.values()):      # a hold with nothing good to keep stores nothing: the repo is read when the hold ends
                     held = any(got[jobs.index((r, v))].get("held") for v in names)
                     new = (0.0 if held else at, row)                  # held, with the older values standing in: still due
@@ -1014,7 +1015,7 @@ def _vars_if_due() -> None:
 
 def route_view(live: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """Where each repo's heavy jobs run, out of `live` (vars_view()), so it says what the table says: {repo: {ok, var, value: [runs-on labels], local, changed, read}} of
-    [runners] route_var, or {ok: False, error}. `local` is true when the labels name self-hosted runners. {} with route_var empty; a repo not read yet is left out."""
+    [runners] route_var, or {ok: False, error} when its latest read failed (a value kept from an earlier read is not used here). `local` is true when the labels name self-hosted runners. {} with route_var empty; a repo not read yet is left out."""
     var = str(conf("route_var")).strip()
     out: dict[str, dict[str, Any]] = {}
     for repo, row in live.items():
@@ -1025,11 +1026,11 @@ def route_view(live: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
             out[repo] = {"ok": False, "error": f"{repo}: [runners] route_var is not a variable name"}
         elif a is None:
             continue
-        elif a.get("ok") and a.get("set"):
+        elif a.get("ok") and a.get("set") and not a.get("failed"):
             labels = a["value"].split(", ")
             out[repo] = {"ok": True, "var": var, "value": labels, "local": any(x.lower() == "self-hosted" for x in labels), "changed": a.get("changed") or 0.0, "read": a.get("read")}
         else:
-            why = str(a.get("error") or "HTTP 404")
+            why = str(a.get("failed") or a.get("error") or "HTTP 404")
             code = int(why[5:]) if why.startswith("HTTP ") and why[5:].isdigit() else None
             out[repo] = {"ok": False, "error": _perm_error(repo, f"the variable {var}", "Variables: read", RunnersError(why, code))}
     return out

@@ -459,7 +459,7 @@ _CSS = """
 .dgp svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}.dgp path{fill:none;stroke:var(--acc);stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round}
 .dgc{position:absolute;inset:0;display:flex}.dgc>div{position:relative;flex:1;min-width:0}
 .dgc i{position:absolute;left:50%;width:7px;height:7px;box-sizing:border-box;border:1.5px solid var(--acc);border-radius:50%;background:var(--acc);transform:translate(-50%,50%)}
-.dgc i.few{background:var(--card)}.dgc i.clip{width:9px;height:9px;border-radius:0;clip-path:polygon(50% 0,100% 100%,0 100%)}
+.dgc i.few{background:var(--card)}.dgc i.clip{width:9px;height:9px;border-radius:0;background:var(--acc);clip-path:polygon(50% 0,100% 100%,0 100%)}
 @media(max-width:600px){.dcards{grid-template-columns:minmax(0,1fr)}}
 .dref{display:flex;align-items:flex-start;gap:4px;margin:0 0 8px;overflow-wrap:anywhere}.dref p{margin:0}p.dref{display:block}
 .rtab{width:100%;table-layout:fixed;border-collapse:collapse;margin:0 0 12px;font-size:14px}.rtab th,.rtab td{border:1px solid var(--line);padding:10px 12px;text-align:left;vertical-align:top}

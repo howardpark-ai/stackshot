@@ -2109,7 +2109,7 @@ try:
           snap["route"]["stackshot"]["local"] is True and snap["route"]["stackshot"]["value"] == ["self-hosted", "heavy"] and "stackshot: heavy jobs run on local runners" in words(h) and "(self-hosted, heavy)" in words(h)
           and "changed" in words(h), words(h)[:400])
     check("16: the line and the router variables table come from one stored read, and both show its time",
-          snap["route"]["stackshot"]["read"] == snap["vars"]["stackshot"]["HEAVY_RUNNER"]["read"] and f"read {CLK}" in words(h.split("<table")[0]) and words(h).count(f"read {CLK}") >= 3, words(h)[:600])
+          snap["route"]["stackshot"].get("read") is not None and snap["route"]["stackshot"].get("read") == snap["vars"]["stackshot"]["HEAVY_RUNNER"].get("read") and f"read {CLK}" in words(h.split("<table")[0]) and words(h).count(f"read {CLK}") >= 3, words(h)[:600])
     check("16: a variable the token cannot read is one plain line naming the permission (Variables: read), not a 'GitHub error:' line and not a broken page",
           'Variables: read' in snap["errors"]["route:salamander"] and "salamander: cannot read the variable HEAVY_RUNNER" in words(h) and "GitHub error: salamander: cannot" not in words(h), snap["errors"])
     rc = snap["recent"]["stackshot"]
@@ -2134,10 +2134,22 @@ try:
           not [p for p in G16 if "/variables/" in p or "per_page=2" in p or "/runs/3" in p] and "stackshot: heavy jobs run on local runners" in w and "ubuntu-latest" not in w, (G16, w[:600]))
     G16.clear(); CLOCK[0] = T0 + 70; snap = shot16()
     check("16: after 60 s the recent jobs are read again, the variables not yet", sum(p.endswith("per_page=2") for p in G16) == 2 and not [p for p in G16 if "/variables/" in p], G16)
+    w = words(R2.table_html(snap, CLOCK[0]))
+    check("16: ...and the line still says what the table says, though the variable changed", "stackshot: heavy jobs run on local runners" in w and "ubuntu-latest" not in w, w[:600])
     G16.clear(); CLOCK[0] = T0 + R.VARS_CACHE_S; snap = shot16(); w = words(R2.table_html(snap, CLOCK[0]))
     check("16: after VARS_CACHE_S the variables are read again, and the line and the table both say the new value",
           sum("/variables/" in p for p in G16) == 2 and "stackshot: heavy jobs run on GitHub-hosted runners" in w and snap["vars"]["stackshot"]["HEAVY_RUNNER"]["value"] == "ubuntu-latest", (G16, w[:600]))
     VAR["stackshot"] = was
+    # a variable the token can no longer read: the line goes and the error names the permission, at the first failed read and as long as it fails; the table keeps the last good value
+    CLOCK[0] = T0; R.reset(); R._get = gh16; shot16(); seen = []
+    del VAR["stackshot"]
+    for later in (R.VARS_CACHE_S, 86400, 3 * 86400):
+        CLOCK[0] = T0 + later; snap = shot16(); h = R2.table_html(snap, CLOCK[0])
+        seen.append(("stackshot: heavy jobs run on" not in words(h), "Variables: read" in snap["errors"].get("route:stackshot", ""), "stackshot: cannot read the variable HEAVY_RUNNER" in words(h),
+                     R.peek()["route"]["stackshot"]["ok"] is False, "stackshot: heavy jobs run on" not in words(runners_section(board_html())), "self-hosted, heavy" in words(h)))
+    check("16: a read that keeps failing draws no route line, on the page or the panel, but the error line naming the permission; the table keeps the last good value", all(all(s) for s in seen), seen)
+    VAR["stackshot"] = was; CLOCK[0] += R.VARS_CACHE_S; snap = shot16()
+    check("16: the next good read brings the line back and drops the error", "stackshot: heavy jobs run on local runners" in words(R2.table_html(snap, CLOCK[0])) and "route:stackshot" not in snap["errors"], snap["errors"])
     # the saved files keep the variables and the recent jobs: a restart draws them at once
     CLOCK[0] = T0; R.PERSIST = True; R.reset(); R._get = gh16; shot16(); R.reset(); got = R.restore(); back = R.peek() or {}
     check("16: a restart takes the route line and the recent split back from the saved files", got and back.get("route", {}).get("stackshot", {}).get("local") is True and back.get("recent", {}).get("stackshot", {}).get("local", {}).get("jobs") == 4, back.keys())

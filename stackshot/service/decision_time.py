@@ -15,7 +15,6 @@ import json
 import re
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from stackshot.core import config as _cfg
 from stackshot.core import instance as _inst
@@ -32,7 +31,7 @@ from stackshot.model import timeline as _timeline
 from stackshot.waits import waiting as _wt
 
 PAGE_HOURS = 24      # the CI runners page's window (`recent`); the record itself and its other readers keep --days
-GRAPH_DAYS = 14      # the days of the page's graph (`daily`), Korea days, the last one the day of the count
+GRAPH_DAYS = 14      # the days of the page's graph (`daily`), days in the board's zone, the last one the day of the count
 WEEK_DAYS = 7        # the window the page's figure is called higher or lower than
 
 LIVE_LINE = re.compile(r"PR (?:(\S+?)#|#)?\d+ live \d\d:\d\d \(")
@@ -234,9 +233,9 @@ def recent(boards: list[dict[str, Any]], unreadable: list[dict[str, str]], merge
 
 
 def daily(boards: list[dict[str, Any]], now: float) -> dict[str, dict[str, Any]]:
-    """{repository: {days: [{date, n, median}] for the last GRAPH_DAYS Korea days, oldest first, week: the median over the items completed in the last WEEK_DAYS × 24 hours}}, by each item's
+    """{repository: {days: [{date, n, median}] for the last GRAPH_DAYS days of the board's zone ([instance] timezone), oldest first, week: the median over the items completed in the last WEEK_DAYS × 24 hours}}, by each item's
     completion time. A day with no item has n 0 and median None, never 0."""
-    zone = ZoneInfo("Asia/Seoul")
+    zone = _cfg.tz()
     today = dt.datetime.fromtimestamp(now, zone).date()
     dates = [today - dt.timedelta(days=i) for i in range(GRAPH_DAYS - 1, -1, -1)]
     found: dict[str, list[tuple[float, float]]] = {}
