@@ -18,6 +18,11 @@ def serving() -> None:
     registry_snapshot.serving()      # a serving process keeps the last good copy of the registry files (core/registry_snapshot.py)
 
 
+def is_serving() -> bool:
+    """Whether this process serves the board (serving() was called)."""
+    return _SERVING
+
+
 def _tell(msg: str) -> None:
     """One line on standard error for each distinct message (a members file that stays unreadable is said once, not at every call)."""
     if msg not in _told and len(_told) < 50:

@@ -72,7 +72,7 @@ def check(name, cond, got=None):
 
 logging.disable(logging.INFO)
 from stackshot.core import config as _cfg
-from stackshot.core import datewords, readonly, readonly_standby
+from stackshot.core import datewords, readonly_standby
 from stackshot.audit import audit as _audit
 from stackshot.audit import audit_overview as _ov
 from stackshot.service import job_alert
@@ -219,9 +219,9 @@ copy = T / "copy"; copy.mkdir()
 stamp = at(2026, 12, 31, 23, 30).timestamp()
 os.utime(copy / ".synced-at", (stamp, stamp)); os.utime(copy, (stamp, stamp))
 with clock(AFTER, readonly_standby):
-    stale = readonly.banner(copy, KST)
+    stale = readonly_standby.banner(copy, KST)
 with clock(BEFORE, readonly_standby):
-    fresh = readonly.banner(copy, KST)
+    fresh = readonly_standby.banner(copy, KST)
 check("the standby notice: data from last year says which year, data of this year reads as before",
       "Thu Dec 31 2026, 23:30 " in stale and "Thu Dec 31, 23:30 " in fresh, (stale[-200:], fresh[-200:]))
 

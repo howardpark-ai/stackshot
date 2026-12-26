@@ -21,7 +21,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainT
 
 from stackshot import paths as _paths, version as _version
 from stackshot.anchors import receiver_health as _rh
-from stackshot.core import config as _cfg, readonly as _ro, store as _store, interp as _interp, behind_door_members as _bdm
+from stackshot.core import config as _cfg, readonly as _ro, readonly_standby as _standby, store as _store, interp as _interp, behind_door_members as _bdm
 from stackshot.github import ghsync as _gh
 from stackshot.model.ids import _ITEM_PATH, _item_gid
 from stackshot.service import translate as _translate
@@ -55,7 +55,7 @@ def _healthz_body() -> str:
     One stat, no process."""
     st = _interp.interpreter_status()
     body = "ok" if st["exists"] else f"ok\ndelivery interpreter missing: {st['path']} (children start with {st['fallback'] or 'nothing: deliveries fail'})"
-    return body + "\n" + _ro.healthz_line(_store.STORE) if _ro.is_read_only() else body      # a standby adds `read-only: yes; data age: <s>s`; the first line stays "ok"
+    return body + "\n" + _standby.healthz_line(_store.STORE) if _ro.is_read_only() else body      # a standby adds `read-only: yes; data age: <s>s`; the first line stays "ok"
 
 
 def _head_commit() -> str | None:
@@ -67,7 +67,7 @@ _RUNNING_COMMIT = _version.head_short(_HERE)      # read once, when this module 
 
 
 def _healthz_json() -> dict:
-    return {**_ro.healthz_json(_store.STORE, _head_commit(), _version.read(_HERE)), "running_commit": _RUNNING_COMMIT}
+    return {**_standby.healthz_json(_store.STORE, _head_commit(), _version.read(_HERE)), "running_commit": _RUNNING_COMMIT}
 
 
 _SITE_DIR = _cfg.state("site")

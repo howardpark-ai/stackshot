@@ -41,6 +41,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro      # on a read-only standby copy the index lives in memory only (no file, no directory in the state dir)
 from stackshot.model import title_label as _tl      # the leading tag an older title carries is not indexed or shown (title_label.py)
 from stackshot.model import actor_names as _actors      # a session actor never opens a line of next in a result
+from stackshot.core.text import one_line
 
 SCHEMA = 3                   # a change to the tables or to what is indexed bumps it (2: an item's title is indexed without the leading tag an older title carries; 3: an item's title holds every form of its id, board#N and <board name>#N): the next start drops the index and builds it again
 MIN_CHARS = 2                # a query shorter than this finds nothing
@@ -568,7 +569,7 @@ def query(q: str, limit: int = LIMIT) -> dict[str, list[dict[str, Any]]]:
     """The results by kind, best first: [{"key", "sub", "ts", "snip", "more"}]; `snip` holds \\x02 and \\x03 round each match. A query under MIN_CHARS characters, or
     with no word in it, finds nothing. At most `limit` per kind; the first row of a kind that has more carries more=True."""
     out: dict[str, list[dict[str, Any]]] = {k: [] for k in KINDS}
-    q = " ".join(str(q or "").split())
+    q = one_line(q)
     ts_ = terms(q)
     if len(q) < MIN_CHARS or not ts_:
         return out
