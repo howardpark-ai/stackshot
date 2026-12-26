@@ -2506,7 +2506,7 @@ def other_board_hit(value: str) -> tuple[str, str] | None:
     return None
 
 
-def gate_metadata(meta: dict[str, Any], *, creating: bool, refile: bool = False) -> None:
+def gate_metadata(meta: dict[str, Any], *, creating: bool, refile: bool = False, sender: str = "") -> None:
     """`refile`: an update that sets a project the item did not have (a create always is one): the project must not live on another board (other_board_refusal)."""
     rules = _cfg.CFG["metadata"]
     for key, rule in rules.items():
@@ -2532,6 +2532,8 @@ def gate_metadata(meta: dict[str, Any], *, creating: bool, refile: bool = False)
             raise ToolError(f"Refused: metadata.{key} must be a string")
         if "registry" in rule:
             if rule["registry"] == "projects" and (creating or refile) and (why := other_board_refusal(str(val))):
+                from stackshot.service import agent_keys as _agent_keys      # at the call: a refusal is rare, and agent_keys imports a lot
+                _agent_keys.log_refusal("other-board-project", _agent_keys.verified() or sender, "", "create" if creating else "update", event="board_refused")
                 raise ToolError(why)
             hit, _ = registry_hit(rule["registry"], str(val))
             if not hit and rule["registry"] == "projects":
