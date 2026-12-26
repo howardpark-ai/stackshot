@@ -18,6 +18,7 @@ import datetime as dt
 from typing import Any, Callable
 
 from stackshot.waits import waiting as _wt
+from stackshot.core.text import one_line as _one
 
 KINDS = _wt._WAIT_KINDS
 LEGACY_FIELDS = ("wake", "ask_by", "hold", "hold_set")      # the stored fields a wait no longer writes: `until` takes their date
@@ -32,10 +33,6 @@ def kind_of(m: dict[str, Any]) -> str:
     if k == "list" and not _wt.list_holds(m):      # a stored list that does not hold is ignored: the wait stands on the date alone, as the model reads it
         return ""
     return k if k in KINDS else ""
-
-
-def _one(v: Any) -> str:
-    return " ".join(str(v or "").split())
 
 
 def slot_of(kind: str) -> str:

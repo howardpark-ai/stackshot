@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import subprocess
 import threading
+from stackshot.core import proc as _proc
 
 _FORMAT = "--format=%x01%H%x09%ct"
 _MAX = 4096                                  # items kept: the store's open and recent ones; the oldest kept goes first
@@ -19,7 +20,7 @@ CALLS = {"log": 0}                           # whole-history reads, counted for 
 
 
 def _git(d: str, *args: str, timeout: int = 10) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", d, *args], capture_output=True, timeout=timeout)
+    return _proc.git(d, *args, timeout=timeout)
 
 
 def _parse(out: bytes) -> tuple[tuple[str, int, str], ...]:

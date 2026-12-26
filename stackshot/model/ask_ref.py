@@ -24,12 +24,9 @@ from typing import Any
 
 from stackshot.model import consent as _consent
 from stackshot.model import ref_links as _ref_links
+from stackshot.core.text import one_line as _words
 
 HEX = 32      # the length of a reference, in hex digits
-
-
-def _words(x: Any) -> str:
-    return " ".join(str(x or "").split())
 
 
 def ref_of(meta: dict[str, Any], mockup: str) -> str:

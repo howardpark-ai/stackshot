@@ -43,6 +43,7 @@ from stackshot.model import consent as _consent
 from stackshot.model import states as _states
 from stackshot.waits import wait_list as _wl
 from stackshot.waits import waiting as _wt
+from stackshot.core.text import one_line as clean
 
 DEAD, ALIVE, WAITING = "dead", "alive", "waiting"
 PHASES = (ALIVE, WAITING)       # what an open item stores as `phase` (a closed item is dead and stores none)
@@ -75,11 +76,6 @@ WAITING_STATES = ("outside", "blocked", "parked", "verifying")                # 
 OWNER_STATES = ("your-call", "your-step")                                    # alive with the owner as the mover, whatever needs says
 KIND_WORDS = {"time": "a time", "anchor": "an anchor event", "item": "another item's close", "relay": "news only {owner} relays", "event": "a fleet event", "list": "several things"}
 _KINDS_IN_NEEDS = ("decision", "external")
-
-
-def clean(v: Any) -> str:
-    """A field's text on one line, its whitespace collapsed."""
-    return " ".join(str(v or "").split())
 
 
 def is_moved_stub(item: dict[str, Any]) -> bool:

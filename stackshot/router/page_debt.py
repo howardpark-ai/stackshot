@@ -47,6 +47,7 @@ from typing import Any
 from stackshot.projects import brains as _brains
 from stackshot.core import config as _cfg
 from stackshot.router import router as _router
+from stackshot.core import atomic as _atomic
 
 TIMELINE = "<!-- timeline -->"
 MAX_EDITS = 6
@@ -134,8 +135,7 @@ def read_days() -> dict[str, str]:
 def write_days(d: dict[str, str]) -> None:
     p = days_path(); p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(d, sort_keys=True), encoding="utf-8")
-    tmp.replace(p)
+    _atomic.write_text(p, json.dumps(d, sort_keys=True), tmp=tmp)
 
 
 # ----------------------------------------------------------------------------- the page

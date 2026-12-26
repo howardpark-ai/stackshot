@@ -27,6 +27,7 @@ from stackshot.model import title_label as _tl
 from stackshot.core import board_names as _bn
 from stackshot.core import config as _cfg
 from stackshot.model import model_guards as _mg
+from stackshot.core.text import one_line as _norm
 
 MODEL = "haiku"             # a Haiku-class model: the pass is formatting, not judgement
 MIN_KEEP = 0.35             # the new text is at least this share of the old text's length (prose, links as words): below it, content went with the words
@@ -91,10 +92,6 @@ _QUOTE2_RX = re.compile(r"\"([^\"\n]{2,})\"|“([^”\n]{2,})”")
 _CODE_RX = re.compile(r"`([^`\n]+)`")
 _QLINE_RX = re.compile(r"(?m)^[ \t]*>[ \t]?(.*)$")
 _BULLET_RX = re.compile(r"^[ \t]*[-*+•][ \t]+\S")
-
-
-def _norm(text: str) -> str:
-    return " ".join(str(text or "").split())
 
 
 def _urls(text: str) -> set[str]:
