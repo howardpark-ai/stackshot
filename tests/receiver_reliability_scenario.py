@@ -14,6 +14,8 @@ What it covers, each as a scenario on the real code:
      check is older than twice its beat is stale (exactly twice is not), a receiver that is down, unknown or stamped in the future is not.
      (The board's card and the receivers endpoint are checked in pilot_scenario and board_pages_scenario.)
   5. Notion's and Google's receivers together: a notice pushed to either webhook reaches that receiver, whichever loop looks first.
+  6. When each receiver's polls run, on a clock the scenario sets: the health re-read of Google, Notion and Slack, the once-per-slot fallback
+     polls of Google and Notion, and the trigger queue emptied by one pass.
 
     tests/run-suite receiver_reliability      → exit 0 / 1"""
 import sys, os, re, io, base64, hmac, hashlib, json, time, types, queue, pathlib, threading, logging, subprocess, ssl
@@ -410,6 +412,55 @@ check("stale rule: a huge, infinite or garbled hold is clamped: it never hides a
 check("stale note: the one text of the tooltip", rh.stale_note("slack", 121) == "no check for 2m (it reports every 1m); the last one said healthy", rh.stale_note("slack", 121))
 check("age words: minutes under an hour, hours under two days, then days (as the page script writes them)",
       [rh.age_words(s) for s in (0, 59, 60, 3599, 3600, 2879 * 60, 2880 * 60, 5 * 86400)] == ["0m", "0m", "1m", "59m", "1h", "47h", "2d", "5d"], [rh.age_words(s) for s in (0, 59, 60, 3599, 3600, 2879 * 60, 2880 * 60, 5 * 86400)])
+
+# ---- 6. when the polls run, on a clock set by the scenario. T is the start of a 30 s slot (and of a 5 s one)
+T = 1_800_000_000.0
+tick = [T]; fake_clock = types.SimpleNamespace(time=lambda: tick[0], sleep=lambda s: None)
+def reads_at(h, loop, offsets, count):
+    """One pass at T + each offset. → (how much `count()` grew, how many health reports there were) per pass."""
+    beats: list = []; orig = h.health
+    h.health = lambda *a, **k: (beats.append(a), orig(*a, **k))[1]
+    out = []
+    for o in offsets:
+        tick[0] = T + o; n, b = count(), len(beats); one_pass(h, loop); out.append((count() - n, len(beats) - b))
+    h.health = orig
+    return out
+
+gw.time = fake_clock; gw._gmail_poll = lambda: 30
+h, loop, renew = start_google()
+def mail_reads(): return G.calls.count("gmail.users.history.list")
+got = reads_at(h, loop, [0, 29, 30, 31, 1799, 1800, 1801], mail_reads)
+check("google: the first pass re-reads for health and polls; the fallback poll is once per wall-clock slot; the health re-read comes back after HEALTH s",
+      got == [(2, 1), (0, 0), (1, 0), (0, 0), (1, 0), (2, 1), (0, 0)], got)
+for _ in range(3): h.trigger("gmail", EMAIL)
+got = reads_at(h, loop, [1802], mail_reads)
+check("google: one pass takes every trigger that waits, and reads a mailbox once however many there were", got == [(1, 0)] and h.triggers["google"].empty(), (got, h.triggers["google"].qsize()))
+
+nr.time = fake_clock; urllib.request.urlopen = _urlopen; armed[0] = False
+try:
+    hn3 = core.Hub(); hn3.status["receivers"] = {}; hn3.bindings = {f"notion:{PAGE}": {"sess"}}; hn3.triggers["notion"] = FastQ()
+    caught.clear(); nr.run(hn3)
+    def page_reads(): return sum(PAGE in u and "/databases/" not in u for u in api_calls)      # a page's own reads: not the question of whether it is a database, asked each pass while offline
+    got = reads_at(hn3, caught[0], [3, 4, 5, 9, 10], page_reads)
+    one = got[0][0]
+    check("notion: the fallback poll of an unreachable page follows the 5 s wall-clock slots, not the time since the last poll",
+          one > 0 and [n for n, _ in got] == [one, 0, one, 0, one] and [b for _, b in got] == [1, 0, 0, 0, 0], got)
+    got = reads_at(hn3, caught[0], [1802, 1803], page_reads)
+    check("notion: the health re-read comes back HEALTH s after the last one", [b for _, b in got] == [0, 1], got)
+    hn3.trigger("notion", PAGE); hn3.trigger("notion", PAGE)
+    got = reads_at(hn3, caught[0], [1804], page_reads)
+    check("notion: one pass takes every trigger that waits, and reads a page once however many there were", got[0][0] > 0 and got[0][0] <= one and hn3.triggers["notion"].empty(), (got, one))
+finally: urllib.request.urlopen = real_urlopen
+
+sl.time = fake_clock; tick[0] = T
+hs2 = core.Hub(); hs2.status["receivers"] = {}; hs2.bindings = {"slack:C1": {"sess"}}; caught.clear(); sl.run(hs2)
+history: list = []; real_history = Web.conversations_history
+Web.conversations_history = lambda self, channel, limit=100, oldest=None: (history.append(tick[0] - T), {"messages": []})[1]
+ats = [10, sl.HEALTH - 1, sl.HEALTH, sl.HEALTH + 60, 2 * sl.HEALTH - 1, 2 * sl.HEALTH]
+hs2.stopping.wait = StopAfter(hs2, len(ats) + 1, on_wait=lambda n: tick.__setitem__(0, T + ats[min(n, len(ats)) - 1]))
+try: caught[0]()
+finally: Web.conversations_history = real_history
+check("slack: no catch-up at the start; one HEALTH s after it, and one HEALTH s after each catch-up", history == [sl.HEALTH, 2 * sl.HEALTH], history)
 
 print(f"{checks - fails}/{checks} checks passed")
 sys.exit(1 if fails else 0)
