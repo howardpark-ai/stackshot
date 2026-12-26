@@ -367,7 +367,7 @@ def update_unlocked(call: UpdateArgs) -> str:
         if _uw.kind_of(meta) == "item" and not wait_kind.strip() and not clear_wait and was_until and _uw.date_of(meta):
             meta.pop("wait_kind", None)                  # the wait on the item ended with its link; the date it carried stays as a wait on the date alone
             named = meta.get("wait_basis")               # a day the caller's wait_basis names is the caller's, though the server stored it: it stays
-            if _uw.date_of(meta) == mark_was and not (wake or ask_by.strip() or hold or (isinstance(named, dict) and named.get("wake") == mark_was)):      # unless the date is the backstop the server stored for that wait and the call gives no wait of its own: it goes with the link
+            if _uw.date_of(meta) == mark_was and not (wake or call.ask_by.strip() or hold or (isinstance(named, dict) and named.get("wake") == mark_was)):      # unless the date is the backstop the server stored for that wait and the call gives no wait of its own: it goes with the link
                 for k_ in _uw.LEGACY_FIELDS:
                     meta.pop(k_, None)
                 mark_was = ""
