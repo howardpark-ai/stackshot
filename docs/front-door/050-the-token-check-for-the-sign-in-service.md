@@ -9,7 +9,7 @@ A reverse proxy asks a sign-in service who a connector's bearer token is for bef
 | no header, an altered one, another secret, older than the window, dated ahead | 403 `refused: ...` (a sentence that names neither secret) |
 | the board cannot read the verify secret | 403 `refused: this board cannot read the secret that checks the sign-in service's header...` |
 | a correctly signed header, and the verify secret is the same as the identity secret | 403 `refused: this board's secret for the sign-in service's header is the same as its identity secret...` |
-| a token the board's sign-in accepts | 200 `{"email": "<lower case>", "via": "google"}`, or `"via": "portal"` for the portal's machine token |
+| a token the board's sign-in accepts | 200 `{"email": "<lower case>", "via": "google"}`, or `"via": "portal"` for the portal's machine token; `"app"`, the host of the callback address the sign-in was made with, where the grant records it ([What a member is held to](#what-a-member-is-held-to)) |
 | a token the board's sign-in accepts, of a Google sign-in a registration refuses ([Inviting a person](#inviting-a-person)) | 403 `{"error": "not_admitted", "why": "<reason>", "email": "<lower case>"}` |
 | no bearer, an empty one, not `Bearer`, a token the board does not know, expired or revoked, or one with no address | 401 `{"error": "invalid_token"}`, with the `WWW-Authenticate` header below |
 | the check itself raised | 503 `{"error": "unavailable"}`, never 401 |

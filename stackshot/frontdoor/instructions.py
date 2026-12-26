@@ -40,7 +40,8 @@ class Instructions:
     async def _of(self, name: str, user: str) -> str | None:
         if self.door.backends.by_name[name].personal:
             log.info("personal brain call: caller=%s brain=%s tool=%s", caller_of(user), name, "instructions")
-        have = self._cache.get((name, user))
+        key = (name, self.door.signed_as(user))      # a held connection is answered as one, so its text is kept apart
+        have = self._cache.get(key)
         if have and time.monotonic() - have[0] < CACHE_SECONDS:
             return have[1]
 
@@ -56,7 +57,7 @@ class Instructions:
             log.warning("instructions: %s '%s' did not answer (%s: %s)", self.door.backends.by_name[name].kind, name, type(e).__name__, str(e)[:160])
             return None
         if text:      # a board gives no text to a caller it does not list: not kept, so a caller it lists a moment later gets the text
-            self._cache[(name, user)] = (time.monotonic(), text)
+            self._cache[key] = (time.monotonic(), text)
         return text
 
     async def compose(self, user: str | None) -> str:

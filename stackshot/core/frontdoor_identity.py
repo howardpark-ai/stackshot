@@ -104,6 +104,38 @@ def agent_member(identity: str | None) -> str:
     return (m[4] or "") if m else ""
 
 
+# The app a person's sign-in was made with travels in the identity too, and only for a member the front door holds to it (`[frontdoor.members]` `only_backends`): the sign-in service writes
+# `!app:<host of the callback address>|<member>`, the front door reads it and, where the connection is held to some backends, signs `!own:<member>` to a board, which then holds the caller to what is
+# that board's own (service/member_scope.py). A board that does not know the shape finds no such member and refuses.
+_APP = "!app:"
+_OWN = "!own:"
+_APP_SHAPE = re.compile(r"[a-z0-9.:-]{1,253}")
+
+
+def with_app(app: str, identity: str) -> str:
+    """`identity` with the host of the callback address its sign-in was made with; `identity` as it is when `app` is no host."""
+    return f"{_APP}{app}|{identity}" if isinstance(app, str) and _APP_SHAPE.fullmatch(app) else identity
+
+
+def app_of(identity: str) -> tuple[str, str]:
+    """(app, identity) of what `with_app` made; ("", identity) for every other."""
+    if identity.startswith(_APP):
+        app, sep, who = identity[len(_APP):].partition("|")
+        if sep and who and _APP_SHAPE.fullmatch(app):
+            return app, who
+    return "", identity
+
+
+def own_only(identity: str) -> str:
+    """The identity signed to a board for a connection held to some backends."""
+    return _OWN + identity
+
+
+def own_only_of(identity: str) -> str:
+    """The member of an identity `own_only` made; "" for every other."""
+    return identity[len(_OWN):] if identity.startswith(_OWN) else ""
+
+
 def board_shaped(board: str) -> bool:
     """Whether `board` can be named in an agent identity (the shape of a board's name, lower case)."""
     return isinstance(board, str) and re.fullmatch(_AGENT_BOARD, board) is not None

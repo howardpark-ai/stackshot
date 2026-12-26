@@ -70,6 +70,14 @@ class Backend:
 
 
 @dataclass(frozen=True)
+class MemberRule:
+    """What `[frontdoor.members."<member>"]` holds one member to."""
+    withheld: frozenset[str] = frozenset()      # tool names the member is not offered, on any connection
+    only: frozenset[str] | None = None          # the backends a connection reaches unless its app is in `full_apps`; None = no such hold
+    full_apps: frozenset[str] = frozenset()     # hosts of the sign-in callback addresses whose connections reach every backend of the member
+
+
+@dataclass(frozen=True)
 class Settings:
     present: bool                 # the config has a [frontdoor] table
     host: str = DEFAULT_HOST
@@ -82,6 +90,8 @@ class Settings:
     preface: str = DEFAULT_PREFACE
     backends: tuple[Backend, ...] = ()
     socket: str = ""              # the Unix socket the front door listens on in place of its port, "" = TCP
+    members: dict[str, MemberRule] = dataclasses.field(default_factory=dict)      # {member: what the member is held to}
+    member_faults: tuple[str, ...] = ()      # why `[frontdoor.members]` cannot be applied as written: the front door does not start with any
 
     def boards(self) -> tuple[Backend, ...]:
         return tuple(b for b in self.backends if b.kind == "board")
@@ -246,6 +256,45 @@ def _backend(i: int, raw: Any, seen: set[str]) -> tuple[Backend | None, list[str
     return Backend(name, kind, url.strip(), _text(health) or _default_health(url.strip()), token or "", cid, csec, scopes, belongs, address, owner, editors, skills, personal), out
 
 
+_TOOL = re.compile(r"[a-z][a-z0-9_]*")
+_APP_HOST = re.compile(r"[a-z0-9.:-]{1,253}")
+MEMBER_KEYS = ("withheld_tools", "only_backends", "full_access_apps")
+
+
+def _members(raw: Any, backends: list[Backend]) -> tuple[dict[str, MemberRule], list[str]]:
+    """(`[frontdoor.members]`, its faults). Any fault stops the front door: a hold that is read wrong must not serve the member without it."""
+    if raw is None:
+        return {}, []
+    if not isinstance(raw, dict):
+        return {}, ["[frontdoor] members is not a table: write [frontdoor.members.\"<member>\"]"]
+    out: dict[str, MemberRule] = {}
+    faults: list[str] = []
+    names = {b.name for b in backends}
+    for member, t in raw.items():
+        label = f"[frontdoor.members.{member!r}]"
+        if not isinstance(t, dict):
+            faults.append(f"{label} is not a table")
+            continue
+        before = len(faults)
+        if unknown := sorted(set(t) - set(MEMBER_KEYS)):
+            faults.append(f"{label} has keys it does not know ({', '.join(unknown)}): the keys are {', '.join(MEMBER_KEYS)}")
+        lists: dict[str, frozenset[str]] = {}
+        for key, ok, what in (("withheld_tools", _TOOL.fullmatch, "tool names"), ("only_backends", names.__contains__, "names of configured backends"),
+                              ("full_access_apps", _APP_HOST.fullmatch, "lower-case host names")):
+            if key not in t:
+                continue
+            v = t[key]
+            if isinstance(v, list) and all(isinstance(x, str) and ok(x) for x in v) and (v or key != "only_backends"):
+                lists[key] = frozenset(v)
+            else:
+                faults.append(f"{label} {key} is not a list of {what}")
+        if "full_access_apps" in t and "only_backends" not in t:
+            faults.append(f"{label} has full_access_apps and no only_backends, so it holds nothing: name the backends the other apps reach")
+        if len(faults) == before:
+            out[member] = MemberRule(lists.get("withheld_tools", frozenset()), lists.get("only_backends"), lists.get("full_access_apps", frozenset()))
+    return out, faults
+
+
 def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
     """(the settings, the problems) of the config `cfg` (the running one when None). Never raises. No `[frontdoor]` table: (Settings(present=False), [])."""
     t = _table(cfg)
@@ -336,7 +385,8 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
             backends.append(be)
         if raw and not backends:
             out.append("[frontdoor] has no usable backend, so the front door does not start")
-    return Settings(True, host, port, ident_header, secret_file, members_file, float(hc), float(bt), pre.strip(), tuple(backends), _local.path_of(raw_socket)), out
+    rules, faults = _members(t.get("members"), backends)
+    return Settings(True, host, port, ident_header, secret_file, members_file, float(hc), float(bt), pre.strip(), tuple(backends), _local.path_of(raw_socket), rules, tuple(faults)), out + faults
 
 
 def blocking(settings: Settings) -> list[str]:
@@ -350,7 +400,7 @@ def blocking(settings: Settings) -> list[str]:
         out.append("no members_file")
     if not settings.backends:
         out.append("no usable backend")
-    return out
+    return out + list(settings.member_faults)
 
 
 def notes(cfg: dict[str, Any] | None = None) -> list[str]:

@@ -696,6 +696,7 @@ catalog_commit = false                              # true: a changed catalog is
 mode = "google"                                     # google | off (off = local testing only; never in the unit)
 base_url = "https://stackshot.example.com"
 allowed_client_redirect_uris = ["https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"]
+# full_access_apps = ["portal.example.com"]          # hosts whose apps sign in under any account, beside claude.ai, claude.com, localhost and this board. Every other app (ChatGPT, say) signs in only under an account [frontdoor.members] holds (docs/front-door.md)
 ui_open = true                                      # true: the web UI is served to whoever reaches it and the edge decides who that is (an access proxy in front);
                                                     # false: the server asks for a sign-in itself (the same Google sign-in as /mcp), the members' addresses only
 ui_session_days = 30                                # days a board sign-in lasts; each visit (a browser opening a page) starts them again, so only a machine not opened for this long asks again
@@ -867,6 +868,11 @@ request_item_senders = []                           # the agents whose hand-off 
 # health_url = "http://127.0.0.1:8010/healthz"      #   an open route that answers 200 when it is up (default: /healthz on the url's host)
 # token_file = "~/.config/stackshot/frontdoor-main.token"   #   the front door's own bearer for this backend, OR instead of it:
 # oauth = { client_id_file = "...", client_secret_file = "...", scopes = ["read", "write"] }   #   OAuth client credentials (one credential per backend, never both)
+
+# [frontdoor.members."kim"]                         # what one member is held to (docs/front-door.md, "What a member is held to"); the key is the member's key in the members file. Restart the front door and the sign-in service
+# withheld_tools = ["delete_page", "forget", "forget_fact"]   # tools not offered to them, on any connection
+# only_backends = ["main", "brain"]                 #   the backends a connection reaches unless its app is below
+# full_access_apps = ["claude.ai", "claude.com"]    #   hosts of the sign-in callback addresses that reach every backend of the member ("portal" = the portal's machine token)
 
 # [behind_frontdoor]                                # on a BOARD that sits behind the front door (docs/front-door.md, "A board behind the front door"); absent = the board as it always was. Each key works alone. Restart-only
 # identity_secret_file = "~/.config/stackshot/frontdoor-identity.key"   # the secret the front door signs the caller's identity with: the same value as [frontdoor] identity_secret_file (private to the owner, mode 600): set = a call to /mcp without a valid signed identity is refused with HTTP 403

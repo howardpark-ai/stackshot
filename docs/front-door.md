@@ -66,7 +66,7 @@ A reverse proxy asks a sign-in service who a connector's bearer token is for bef
 | no header, an altered one, another secret, older than the window, dated ahead | 403 `refused: ...` (a sentence that names neither secret) |
 | the board cannot read the verify secret | 403 `refused: this board cannot read the secret that checks the sign-in service's header...` |
 | a correctly signed header, and the verify secret is the same as the identity secret | 403 `refused: this board's secret for the sign-in service's header is the same as its identity secret...` |
-| a token the board's sign-in accepts | 200 `{"email": "<lower case>", "via": "google"}`, or `"via": "portal"` for the portal's machine token |
+| a token the board's sign-in accepts | 200 `{"email": "<lower case>", "via": "google"}`, or `"via": "portal"` for the portal's machine token; `"app"`, the host of the callback address the sign-in was made with, where the grant records it ([What a member is held to](#what-a-member-is-held-to)) |
 | a token the board's sign-in accepts, of a Google sign-in a registration refuses ([Inviting a person](#inviting-a-person)) | 403 `{"error": "not_admitted", "why": "<reason>", "email": "<lower case>"}` |
 | no bearer, an empty one, not `Bearer`, a token the board does not know, expired or revoked, or one with no address | 401 `{"error": "invalid_token"}`, with the `WWW-Authenticate` header below |
 | the check itself raised | 503 `{"error": "unavailable"}`, never 401 |
@@ -99,6 +99,8 @@ A direct call to a board's `/mcp` with `Authorization: Bearer ssk_...` signs in 
 uv run --project <checkout> --locked --extra server python -m stackshot.frontdoor.signin            # serve
 uv run --project <checkout> --locked --extra server python -m stackshot.frontdoor.signin --check    # read the settings, print what would run, exit
 ```
+
+The board's Google sign-in asks for consent and for the account chooser (`prompt=consent select_account`), so a browser with one Google session does not go through as that account unasked.
 
 The settings are the `[frontdoor_signin]` table ([Configuration: integrations](configuration-integrations.md), `frontdoor_signin.*`). `--check` also loads everything serving needs, so it fails where the `server` extra is not installed. The service does not start (exit 2, the reason on standard error, never a secret) without a `board_verify_url`, a `verify_secret_file`, a `members_file` (its own, or the one of `[frontdoor]`) and an `identity_secret_file` (its own, the one of `[frontdoor]` or the one of `[behind_frontdoor]`). A service asks the board of `board_verify_url`, and the tokens it accepts are the tokens that board accepts. To accept a client that signs in with another board's own token, name that board's token check in `board_verify_urls` (`{ south = "http://127.0.0.1:8011/frontdoor/verify" }`): a token the first board refuses (401) is asked of each of those boards in turn, and the first that does not refuse it answers. The same verify secret signs every check, so each of those boards sets the same `[behind_frontdoor] verify_secret_file` value. A request with no token is asked of the first board only. If a board does not answer for a token the others refused, the answer is 503, never 401. With no `board_verify_urls` only the first board is asked, as before.
 
@@ -449,7 +451,9 @@ These are accepted beside `[auth] allowed_client_redirect_uris` and the board's 
 | Claude Code | `http://localhost/callback`, `http://127.0.0.1/callback` | [its client metadata](https://claude.ai/oauth/claude-code-client-metadata), [MCP in Claude Code](https://code.claude.com/docs/en/mcp) |
 | Cursor | `http://localhost:8787/callback`, `https://www.cursor.com/agents/mcp/oauth/callback` | [Cursor, MCP](https://cursor.com/docs/mcp) |
 
-claude.ai's callback is in the default of `allowed_client_redirect_uris`. ChatGPT's callback of the form `https://chatgpt.com/connector/oauth/<id>`, with an id of its own for each connector, is not added, since taking it would need a wildcard in the path: where an app asks for one, add that exact URI to `allowed_client_redirect_uris`.
+An app of this table that is not on a full-access host (ChatGPT, Cursor on the web) signs in only under an account that is held for it ([What a member is held to](#what-a-member-is-held-to)); another account is refused.
+
+claude.ai's callback is in the default of `allowed_client_redirect_uris`. ChatGPT's callback of the form `https://chatgpt.com/connector/oauth/<id>`, with an id of its own for each connector, is not added, since taking it would need a wildcard in the path: where an app asks for one, add that exact URI to `[auth] allowed_client_redirect_uris` (restart-only). ChatGPT uses the fixed URI of the table where the server says which issuer answered ([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)), which this one does, and shows the URI it will use on the connector's management page.
 
 ## Units, the splitter and releases
 
@@ -757,6 +761,26 @@ personal = true      # exactly one member in the members file: the person whose 
 - **The open health route.** `/healthz` needs no sign-in, so it never names a personal brain: its `backends` hold the shared backends by name, and the personal brains appear as `personal_brains: {count, ok}`. Their health still counts in `status`.
 - **A personal board's brain that lacks the mark.** The server's ten-minute dates pass (`stackshot/audit/brain_marks.py`), on an instance whose config has `[frontdoor]`, reads the boards, the backends and the members file and writes nothing. It sends `[audit] builder` a `brain-mark` finding when a brain of a board whose config says `[board] kind = "personal"` is not `personal = true` or does not have exactly one member, and when a source it needs cannot be read. It is sent once, and again after the item it is filed on is written; nothing is filed while the board has no open item that a session moves.
 - **The limit.** This does not hide a personal brain from the person who runs the server: the brain's database and its token sit on a machine that person administers, and no code on that machine hides data from its administrator. The rule is that no tool of the product reads another person's brain, and that a use through the door leaves a line. The AI surface's own memory is outside the board.
+
+## What a member is held to
+
+`[frontdoor.members."<member>"]` narrows what one member reaches through the front door. The key is the member's key in the members file.
+
+```toml
+[frontdoor.members."kim"]
+withheld_tools = ["delete_page", "forget", "forget_fact"]   # on every connection
+only_backends = ["kim-notes", "kim-brain"]                  # what a connection reaches ...
+full_access_apps = ["claude.ai", "claude.com", "portal"]    # ... unless its sign-in was made by one of these
+```
+
+- **Withheld tools.** A tool named in `withheld_tools` is left out of the member's tool list, and a call of it gets the answer of a tool that does not exist. The name is matched as the front door lists it.
+- **A held connection.** With `only_backends`, a connection reaches those backends alone, unless the host of the callback address its sign-in was made with is in `full_access_apps`. A held connection is told of no other board, is refused another board in `board` or in an item id written `<board>#N`, and gets the brains among `only_backends` only. The board it reaches holds it to what is that board's own, as it holds a member who is no admin of the instance, so messages and session lists stay on that board too.
+- **How the app is known.** The board stores, with each grant, the host it delivered the authorization code to; that address has to be on the redirect allowlist, so a client cannot claim another's. The token check answers it as `app`, the sign-in service passes it on in the identity, and the front door reads it. Nothing a client chooses (its name, a header, `User-Agent`) is used. The portal's machine token counts as `portal`.
+- **Fail closed.** A connection is held when the app is unknown: a grant made before the board recorded it (sign in again), an app not listed, or an identity with no app. A table that cannot be applied as written (an unknown key, a backend that is not configured, a member the members file does not list) stops the front door from starting.
+- **Restart** the front door and the sign-in service after a change here: both read the table at their start.
+- **Which account an app may sign in under.** An app whose callback is on a full-access host signs in as it always has: `claude.ai`, `claude.com`, `localhost`, the board's own, and the hosts `[auth] full_access_apps` names (a portal's, for one). Any other app, ChatGPT among them, signs in only under an account that has `only_backends` here and does not list that app in `full_access_apps`. Another account is refused after Google's sign-in, on a page that names it, and the app gets no code; an allowed account is named on a page whose link carries the code to the app. The board's sign-in reads this table for it, so the board that signs people in needs `[frontdoor]` in its config, and it is checked again on every call: a grant whose account is no longer held stops answering.
+- **Which account signs in.** An app's sign-in never takes the browser's board session: the Allow page is shown, and Google then asks which account. The Allow page comes before that choice, so it names no account.
+- **The front door only.** A board with no `[behind_frontdoor]` also answers on its own connector address, and nothing here holds a connection made to it.
 
 ## The home brain probe
 
