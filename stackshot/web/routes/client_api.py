@@ -31,7 +31,7 @@ from stackshot.core import behind_door_settings as _door
 from stackshot.core import config as _cfg
 from stackshot.core import lines as _lines
 from stackshot.core import members as _members
-from stackshot.fleet import clients as _clients, inbox as _inbox, inbox_holds as _inbox_holds
+from stackshot.fleet import clients as _clients, inbox as _inbox, inbox_holds as _inbox_holds, owners as _owners
 from stackshot.fleet.clients import POLL_MAX as _POLL_MAX
 from stackshot.github import ghsync as _gh
 from stackshot.model.ids import _norm_id
@@ -533,6 +533,8 @@ def _held_lines(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]
         if not (isinstance(ids, list) and all(isinstance(x, str) for x in ids)):
             return 400, {"error": "ack = the list of line ids the hook printed"}
         return 200, {"removed": _held.ack(uuid, name, ids=ids, shown=True)}
+    if not _owners.deliverable(machine, {uuid: name}):     # another machine owns this session, or it is moving: its lines wait
+        return 200, {"text": "", "ids": []}
     _held.mark_client(uuid, name)       # this session's hook fetches held lines: from now on a notice that asks nothing of it is held (the rollout gate)
     text, ids = _held.lease(uuid, name)
     return 200, {"text": text, "ids": ids}
@@ -556,7 +558,21 @@ def _drain(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
             return 400, {"error": str(e)}
     else:
         _clients.seen(machine, uuid)
-    return 200, {"deliveries": _inbox.take({uuid: str(rec.get("name") or "")}, digest=_messaging.digest_fyi, on_filed=_handoff.handoff_acked)}
+    return 200, {"deliveries": _inbox.take(_owners.deliverable(machine, {uuid: str(rec.get("name") or "")}), digest=_messaging.digest_fyi, on_filed=_handoff.handoff_acked)}
+
+
+def _token_machines() -> set[str]:
+    """The machines that hold an ordinary token: the names a session's owner record may be set to."""
+    try:
+        d = json.loads(Path(_CLIENTS).read_text(encoding="utf-8"))
+        return {str(n) for n, v in d.items() if isinstance(v, dict) and not v.get("jobs_only")}
+    except Exception:       # no readable clients file: no name is one
+        return set()
+
+
+def _owner(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """Which machine may run a session (fleet/owners.py): claim, set or rename one record; the machine is the token's."""
+    return _owners.change(machine, body, _token_machines())
 
 
 def _say(key: str, **fields: Any) -> str:
@@ -622,6 +638,7 @@ _VERBS: dict[str, _Verb] = {
     "setup-result": _Verb(_setup_result),
     _agent_state_svc.VERB: _Verb(lambda m, b: _agent_state_svc.post(m, b), fleet_wide=True, capped=(_agent_state_svc, 400)),   # the fleet's session manager pushes which registered agents are busy and which idle, the whole fleet in one body that replaces the last snapshot (the audit reads it)
     _machines_svc.VERB: _Verb(lambda m, b: _machines_svc.post(m, b), fleet_wide=True, capped=(_machines_svc, 413)),      # the fleet manager posts its machine list; the last good one is kept in the state folder (client.py post machines)
+    _owners.VERB: _Verb(_owner, fleet_wide=True),     # which machine may run a session, moved by the fleet's session manager (client.py post owner claim | set | rename)
     _canvas_svc.VERB: _Verb(lambda m, b: _canvas_svc.post(m, b), fleet_wide=True, capped=(_canvas_svc, 413)),      # one page of a canvas moved in, off unless [canvas] import is true (service/canvas.py)
     _said_vouch.VERB: _Verb(lambda m, b: _said_vouch.vouch(m, b), listed=False, pass_ok=True),    # sala vouches that a front agent's quote is in a human-typed message of its own transcript (a pass of sala's key only: said_vouch.vouch refuses a machine token)
     _client_answer.VERB: _Verb(lambda m, b: _client_answer.post(m, b), pass_ok=True, capped=(_client_answer, 413)),      # the sala app's tap on a decision card: the owner's answer on an item, the board's own answer path (web/client_answer.py)
@@ -766,7 +783,7 @@ async def client_write(request: Request):
         deadline = time.time() + wait
         try:
             while True:
-                deliveries = await run_in_threadpool(lambda: _inbox.take(live, rank=rank, digest=_messaging.digest_fyi, on_filed=_handoff.handoff_acked)) if live else []
+                deliveries = await run_in_threadpool(lambda: _inbox.take(_owners.deliverable(machine, live), rank=rank, digest=_messaging.digest_fyi, on_filed=_handoff.handoff_acked)) if live else []
                 if deliveries or time.time() >= deadline or _stopping.stopping():      # the server was told to stop: the poll ends now with what it has, the puller polls again once the server is back
                     break
                 await _stopping.pause(1.0)
@@ -899,6 +916,12 @@ async def _client_api_read(request: Request, machine: str, what: str):
         return PlainTextResponse(body, status_code=status, media_type=ctype, headers={"Cache-Control": "no-store"})
     if what == "whoami":
         return JSONResponse({"machine": machine}, headers={"Cache-Control": "no-store"})
+    if what == _owners.READ:    # which machine owns each session name (fleet/owners.py); the whole fleet's, so no member's machine reads it
+        if _holds_machine(machine):
+            return JSONResponse({"error": "the session owners are the whole fleet's to read"}, status_code=403, headers={"Cache-Control": "no-store"})
+        from starlette.concurrency import run_in_threadpool
+        status, out = await run_in_threadpool(_owners.listing, machine)
+        return JSONResponse(out, status_code=status, headers={"Cache-Control": "no-store"})
     if what == "config":
         return JSONResponse(_client_config(), headers={"Cache-Control": "no-store"})
     if what == "recycle-wanted":   # the fleet tool's watchdog: "<count> <id>[@<epoch>][~<repo>:pr<N>]…" of what a recycle of this machine would serve now

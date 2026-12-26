@@ -1006,13 +1006,13 @@ def part_client():
     def _named(flag): return [n for n, v in _rt_client._VERBS.items() if getattr(v, flag)]
     _listed = ("message handover held inbox-hold inbox-release project-agent project-agent-mandate project-agent-rename project-agent-retire project-agent-move project project-list question question-close "
                "terminal-prompt job-gap job catch anchor-add item-open item-sync job-failed job-ok cap-words state rebullet bare-board-id register seen poll ack drain recycled recycle-due released sweep-released "
-               "sweep-step-proof page-debt backfill-contact repoint event setup-result agent-state machines canvas-import answer may-sign-in").split()
+               "sweep-step-proof page-debt backfill-contact repoint event setup-result agent-state machines owner canvas-import answer may-sign-in").split()
     _unlisted = "keys-approve client-mint delivery-points consent-verdict consent-twin consent-stop consent-twin-end stale-wait-close migrate orphan-handover decision-canvas said-vouch".split()
     check("client_post: the table holds these writes, and the 404 names the listed ones in this order", _named("listed") == _listed and set(_rt_client._VERBS) == set(_listed) | set(_unlisted)
           and _rt_client._client_post("home", "no-such-write", {})[1] == {"error": "no such write: " + " | ".join(_listed)}, list(_rt_client._VERBS))
     check("client_post: the writes a pass opens", _rt_client._PASS_VERBS == ("project-agent", "project-agent-rename", "project-agent-retire", "project-agent-move", "said-vouch", "answer", "may-sign-in"), _rt_client._PASS_VERBS)
     check("client_post: the writes no member's machine calls", sorted(_named("fleet_wide")) == sorted(("agent-state", "machines", "released", "sweep-released", "sweep-step-proof", "page-debt", "backfill-contact",
-          "decision-canvas", "stale-wait-close", "cap-words", "item-sync", "canvas-import")), _named("fleet_wide"))
+          "decision-canvas", "stale-wait-close", "cap-words", "item-sync", "canvas-import", "owner")), _named("fleet_wide"))
     check("client_post: what the held-caller check reads of a write", _named("own_host") == ["job-failed", "job-ok"] and sorted(_named("sources")) == ["anchor-add", "item-open", "project", "question"]
           and _named("own_sender") == ["message", "question", "question-close"] and {n: _rt_client._VERBS[n].labels for n in _named("labels")} == {"project": ("sala-web",), "project-list": ("sala-web",),
           "terminal-prompt": ("sala-stuck",), "job-gap": ("sala-unit-gaps",)}, _named("labels"))

@@ -24,6 +24,8 @@
 retired = "owner"
 use = "mover (who moves the item next); the stored creator is only a History fact, `created by`; Oliver is named, or called `the owner` of the instance"
 allow = [
+    # The client verb `post owner` (fleet/owners.py): which MACHINE may run a session, a stored command name and no item's keeper. Its usage line.
+    "client.py post owner claim <session>",
     # Oliver, the instance's owner ([instance] owner; "the owner" is its default). These stay on purpose: the word is his title, not an item's.
     # Code: the default itself, `_cfg.get("instance", "owner") or "the owner"` and its comparison. `=` makes the entry match the whole string literal only,
     # so the same two words inside a sentence are still a hit.
