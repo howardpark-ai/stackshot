@@ -668,7 +668,7 @@ def _client_test_items() -> tuple[int, str, str]:
     """`test-items`: every item a proof or a live check made (`create` with test=true), open or closed, newest write first, as JSON: {"items": [{shown, subject, status, project, url, updated}]}. The one list that shows them: the home page, the counts, the brief, board.md, `your-move`, `items` and the audit leave them out."""
     base = _inst.BOARD_URL.rstrip("/")
     rows: list[dict[str, Any]] = []
-    for gid, it in sorted(_store.read_items(test=True).items(), key=lambda t: (t[0][0], int(t[0][1:]))):      # the store's order, by number: items written at one time keep it
+    for gid, it in sorted(_store.read_items(test=True, must_list=True).items(), key=lambda t: (t[0][0], int(t[0][1:]))):      # the store's order, by number: items written at one time keep it
         if not _store.is_test(it):
             continue
         rows.append({"shown": _gh.shown(gid), "subject": str(it.get("subject") or ""), "status": str(it.get("status") or ""), "project": str((it.get("metadata") or {}).get("project") or ""),
