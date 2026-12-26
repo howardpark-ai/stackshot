@@ -286,8 +286,11 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
         uuid = str(body.get("uuid") or body.get("sessionId") or "").strip().lower()
         if not _scope.may_report(who, uuid, str(body.get("name") or "").strip()):
             return 403, {"error": "uuid and name = a session of your own"}
-    if what == "event" and str(body.get("machine") or machine) != machine:
-        return 403, {"error": "machine = the machine of this token"}
+    if what == "event":
+        if str(body.get("machine") or machine) != machine:
+            return 403, {"error": "machine = the machine of this token"}
+        body.pop("text", None)        # free words that the wake would hand the waiting session: the server's own line about the event goes instead
+        body.pop("result", None)
     if verb.own_host and str(body.get("host") or "").strip().split(".")[0].lower() != machine.split(".")[0].lower():
         return 403, {"error": "host = the machine of this token"}
     if what == "seen" and str(body.get("uuid") or "").lower() not in _clients.sessions_on(machine):
@@ -311,11 +314,12 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
     held_as = _scope.CALLER.set(who)
     try:
         refused = _held_refusal(who, machine, what, body)
-        if refused and refused[0] == 403:
-            _reach.log_client_refusal(who, "post", what)
         if refused and what in _outside.ACCESS:
             _outside.log_refused(machine, what, refused[0], "held_member")
-        return refused or _client_verb(machine, what, body)
+        answer = refused or _client_verb(machine, what, body)
+        if answer[0] == 403 and _holds_machine(machine):      # the refusal above, or the verb's own
+            _reach.log_client_refusal(who, "post", what)
+        return answer
     finally:
         _scope.CALLER.reset(held_as)
 

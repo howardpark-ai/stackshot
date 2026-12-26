@@ -3,10 +3,11 @@
   * every tool, every HTTP route, every write and every read of /client/{what} the server has is either listed as open to such a member or closed to them; a new one is refused until it is listed;
   * a tool or route not listed is refused for the member, with one log line, and answered for the admin;
   * the member's `message` is refused whatever it is addressed to;
+  * a member's machine token is held on a custom route as their sign-in is, and its refusals there leave one log line each;
   * an agent's name is plain text on the member's pages.
 
     tests/run-suite member_reach        -> exit 0 / 1"""
-import asyncio, contextlib, inspect, io, json, logging, os, pathlib, re, sys
+import asyncio, contextlib, hashlib, inspect, io, json, logging, os, pathlib, re, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
@@ -98,7 +99,14 @@ with TestClient(mcp.http_app()) as web:
     signed[0] = ""
 
 # ---------------------------------------------------------------- a client write that puts something before a session
-(T / "secrets/clients.json").write_text(json.dumps({"birchbox": {"member": "Birch"}}))
+TOKEN = "fixture-" + "t" * 40
+(T / "secrets/clients.json").write_text(json.dumps({"birchbox": {"member": "Birch", "sha256": hashlib.sha256(TOKEN.encode()).hexdigest()}}))
+with TestClient(mcp.http_app()) as web:
+    for method, path, line in (("GET", "/zz-new-page", "GET /zz-new-page"), ("POST", "/audit/now", "POST /audit/now"), ("POST", "/client/for-you/seen", "POST /client/for-you/seen")):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            got = web.request(method, path, headers={"Authorization": "Bearer " + TOKEN}, json={"id": "all", "sender": "Birch"} if method == "POST" else None)
+        check(f"member's token: {line} is refused, with one log line", got.status_code == 403 and err.getvalue().count("member refused:") == 1 and line in err.getvalue(), (got.status_code, got.text, err.getvalue()))
 for verb in ("handover", "repoint"):
     err = io.StringIO()
     with contextlib.redirect_stderr(err):

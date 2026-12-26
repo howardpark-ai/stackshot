@@ -12,11 +12,11 @@ from starlette.responses import FileResponse, HTMLResponse, PlainTextResponse, R
 
 from stackshot import version as _version
 from stackshot.core import android_link as _android, config as _cfg, instance as _inst, invites as _invites, members as _members, readonly as _ro, store as _store
-from stackshot.core import timing as _timing
+from stackshot.core import behind_door as _door, frontdoor_identity as _ident, timing as _timing
 from stackshot.core.instance import NAME
 from stackshot.github import ghsync as _gh
 from stackshot.web import i18n as _i18n, member_reach as _reach, uiprefs as _uiprefs
-from stackshot.service import member_scope as _scope
+from stackshot.service import caller_pass as _caller_pass, member_scope as _scope
 from stackshot.web.compress import gzipped as _gzipped
 from stackshot.web.auth import admin as _admin, oauth as _oauth, signin as _signin
 from stackshot.web.auth.signin import _ui_renewed
@@ -258,10 +258,22 @@ def _ro_with_banner(resp):
 _custom_route_plain = None      # set by build: the route decorator FastMCP made, which the wrapper below calls
 
 
+def _held_request(request) -> bool:
+    """Whether the request proves a caller who is held (service/member_scope.py `restricted`), by any of the ways a custom route takes one: the board's sign-in cookie, a machine token or a key pass
+    as the bearer, or the front door's signed identity."""
+    if (email := _signin._ui_email(request)) and _scope.restricted(email):
+        return True
+    auth = request.headers.get("authorization", "")
+    if auth and (machine := _routes_client_api._client_machine(auth) or _caller_pass.pass_machine(auth)) and _scope.restricted(_scope.MACHINE + machine):
+        return True
+    signed = request.headers.get(_ident.HEADER)
+    return bool(signed and (who := _door.check(signed).who) and _scope.restricted(who))
+
+
 def _member_refusal(request, route: str):
-    """The 403 for a signed-in member who is no admin of the instance on a route not opened to them (web/member_reach.py), else None. The log line names the route as declared, never
+    """The 403 for a member who is no admin of the instance on a route not opened to them (web/member_reach.py), else None. The log line names the route as declared, never
     the address asked for."""
-    if route in _reach.ROUTES or not ((email := _signin._ui_email(request)) and _scope.restricted(email)):
+    if route in _reach.ROUTES or not _held_request(request):
         return None
     print(f"member refused: {request.method} {route}", file=sys.stderr, flush=True)
     words = _admin.REFUSED if route == "/audit/now" else "not open to members"      # an admin route keeps the admin guard's sentence
@@ -269,8 +281,8 @@ def _member_refusal(request, route: str):
 
 
 def _log_member_403(request, route: str, resp) -> None:
-    """The log line of a 403 a route's own guard gave a signed-in member who is no admin of the instance."""
-    if resp.status_code == 403 and (email := _signin._ui_email(request)) and _scope.restricted(email):
+    """The log line of a 403 a route's own guard gave a member who is no admin of the instance. The client API's one-segment route writes its own (web/routes/client_api.py)."""
+    if resp.status_code == 403 and route != "/client/{what}" and _held_request(request):
         print(f"member refused: {request.method} {route}", file=sys.stderr, flush=True)
 
 
