@@ -1,0 +1,58 @@
+exit 1
+## steps
+git remote
+python3 config.py
+say release of PR #N starts in <path> (example-owner/stackshot)
+gh pr view
+say PR #N: a change (head <sha>)
+call systemd-run review
+say codex review of PR #N started in its own unit salamander-codex-review-N-<sha> (output <path>); the release does not wait for it
+call salamander ci-runs
+say checks pass
+git cat-file
+git cat-file
+git cat-file
+git archive
+python3 review_gate.py
+gh api graphql mergeQueue
+gh api graphql enqueuePullRequest
+say enqueued: the merge queue accepted the head <sha>
+gh api graphql mergeQueueEntry
+say merged by the merge queue as <sha>, N min after the enqueue
+gh pr list
+gh api repos/example-owner/stackshot/git/ref/heads/agent/topic
+git fetch
+git cat-file
+say deploy lock taken
+git rev-parse
+git merge-base
+git merge-base
+say already live: the live checkout (<sha>) contains the merge <sha> (a later release deployed past it, or deploy.sh was run by hand); nothing to deploy, main's full run is waited for as after a deploy
+git rev-parse
+say done: <sha>, already live, restarted nothing
+gh api repos/example-owner/stackshot/pulls
+say session pick: nothing (from server.py)
+client message
+call salamander ci-runs
+git fetch
+git cat-file
+say deploy lock taken
+git rev-parse
+git cat-file
+git merge-base
+git merge-base
+git merge-base
+git log
+git log
+git diff
+call deploy local rollback
+git rev-parse
+git rev-parse
+say rolled back to <sha> (<sha>)
+say FAILED at main's tests: rolled back to <sha> · the run on main for <sha> failed (run every suite, measured=failure; https://github.com/example-owner/stackshot/actions/runs/N); a rollback does not undo
+client message
+## deployed
+rollback 600d0000000000000000000000000000000000d1
+## messages
+message | projects/example | [release] PR #23 merged and already live — a change — main at 0106c0d, restarted: nothing, healthz ok; already live: the live checkout 0107c0d contained the merge when this release took the deploy lock; nothing was deployed here, and main's full run is waited for; sessions: nothing (from server.py) · log @D@/releases/pr-23.log | --sender | release | --release | green | --pr | https://github.com/example-owner/stackshot/pull/23
+message | projects/example | [release] PR #23 FAILED at main's tests: rolled back to 600d000 · the run on main for 0106c0d failed (run every suite, measured=failure; https://github.com/example-owner/stackshot/actions/runs/7); a rollback does not undo data or state changes the rolled-back commits made; main still holds the failing merge, fix forward or revert it · no recycle was flagged · log @D@/releases/pr-23.log | --sender | release
