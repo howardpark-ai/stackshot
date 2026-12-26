@@ -57,7 +57,7 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["stackshot"]
 
-# The lint CI holds the tree to. A finding already there is recorded in tools/lint_baseline.json; a new one fails (tools/lint_ratchet.py).
+# The lint CI holds the tree to: a finding the base commit does not have fails (tools/lint_ratchet.py).
 [tool.ruff.lint]
 select = ["E9", "F", "B", "RUF100"]
 # codes the tree's `noqa` comments name for rules not selected here: without this RUF100 calls every such comment unused, new ones included
