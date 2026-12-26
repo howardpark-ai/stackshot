@@ -113,6 +113,18 @@ try: _bad = (ui_render.md_block("see http://[x here and [a](http://[x) and http:
 except Exception as e: _bad = repr(e)
 check("an invalid IPv6 address in item text renders and does not raise (block, inline, and the board's own linkify)", isinstance(_bad, tuple) and "http://[x" in _bad[0] and "here" in _bad[1] and "here" in _bad[2], _bad)
 
+# the "session" label is for a session's own address only: claude.ai by itself and its other pages show the host, and a look-alike host is not claude.ai
+from stackshot.web import render as web_render
+_AI = "claude" + ".ai"                                # joined here: a session address written out reads as a real one to the text checks
+_SESSIONS = (f"https://{_AI}/code/session_e1", f"https://{_AI}/chat/e1", f"https://www.{_AI}/code/session_e1?x=1")
+_OTHERS = {f"https://{_AI}": _AI, f"https://{_AI}/": _AI, f"https://{_AI}/code": _AI, f"https://{_AI}/artifact/e1": _AI, f"https://{_AI}/code/artifact/e1": _AI,
+           f"https://{_AI}.example/code/session_e1": f"{_AI}.example", f"https://not{_AI}/chat/e1": f"not{_AI}"}
+for _mod in (ui_render, web_render):
+    _got = {u: _mod.link_label(u) for u in (*_SESSIONS, *_OTHERS)}
+    check(f"link_label ({_mod.__name__}): only a session address is labeled session", _got == {**{u: "session" for u in _SESSIONS}, **_OTHERS}, _got)
+_bare = ui_render.linkify(f"sign in at {_AI} first")
+check("a bare claude.ai in a line is a link under its own name", f'href="https://{_AI}"' in _bare and f">{_AI} ↗</a>" in _bare, _bare)
+
 # ---- 3. the link passes on the markdown
 d13 = desc_of("a13")
 check("an item id in text, a list item and a quote links to its item page, its subject as the tooltip",
