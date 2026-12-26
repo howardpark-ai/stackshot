@@ -8,7 +8,7 @@ refuses. Every other name stays refused. The fleet view is the one the server wr
     tests/run-suite member_listing        -> exit 0 / 1"""
 import asyncio, contextlib, json, logging, os, pathlib, re, sys
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 
 tmp = _scratch.mkdtemp(prefix="memberlisting-"); T = pathlib.Path(tmp)
 OWNER, MEMBER, THIRD = "owner@example.test", "second@example.test", "third@example.test"
@@ -66,7 +66,7 @@ from stackshot.web import server
 from stackshot.web import publish as _web_publish
 from stackshot.web.auth import oauth as _oauth
 from stackshot.web.routes import client_api as _client_api
-_web_publish._publish = lambda: None
+_env.no_publish()
 caller = [""]
 _oauth._who = lambda: caller[0]      # the signed-in identity, as the server's sign-in would answer it
 

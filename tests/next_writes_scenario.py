@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite next_writes  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_next_rules():
@@ -110,7 +110,7 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
         j_ = json.loads(p_.read_text()); m_ = j_["metadata"]
         if m_.get("next", "").startswith("home-agent:"):
             m_["next_by"] = [[AGENT, NL.key_of(m_["next"])]]; p_.write_text(json.dumps(j_))
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
     told = []
     telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
@@ -444,7 +444,7 @@ remembers its writer (the session whose update wrote it, kept in metadata.next_b
     from stackshot.web.tools import update as _wt_update
     from stackshot.service import telling
     _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture sessions the guards would judge; the write guards have their own suite
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     STK = "projects/example"
     DESC = "- Goal: A thing\n- It lives here\n- Done when done"

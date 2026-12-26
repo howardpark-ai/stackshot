@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite consent_asks  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_consent_create():
@@ -92,7 +92,7 @@ no live store, no network. Two members; with `[consent] enforce_from` set, an it
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, update as _wt_update, create as _wt_create
     from stackshot.model import consent as K
 
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda gid, owner, note, tag="wake": None
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": None
@@ -493,7 +493,7 @@ consent record (state asked) and a `<member>:` line on the checklist, drawn in t
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, update as _wt_update
     from stackshot.web.auth import signin as _signin
 
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []      # (item, the line, how it was sent)
     telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, note, "woken"))
@@ -749,7 +749,7 @@ service/answer.py `_consent_answer`) — made-up data, a temp folder, the routes
     from stackshot.model import consent as K
     from stackshot.model import consent_step as CS
 
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda gid, owner, note, tag="wake": None
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": None
@@ -987,7 +987,7 @@ A shared board of two members; member-a has a personal board, member-b has none.
     from stackshot.web.auth import signin as _signin
     from stackshot.fleet import client
 
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []
     telling.tell_woken = lambda gid, owner, note, tag="wake": told.append(gid)
@@ -1205,7 +1205,7 @@ Covered:
     from stackshot.web import server  # noqa: F401  (registers the tools)
     from stackshot.web import publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     from stackshot.anchors.anchorhub import core
     from stackshot.tools import slack_channel_dryrun as dry
 

@@ -14,7 +14,8 @@ This suite starts with what already holds: it measures the package's imports wit
 those inside a function body too, and `__import__("stackshot....")` or `importlib.import_module("stackshot....")` with a literal argument) and fails
   * on an import from a lower layer to a higher one that ALLOWED_TODAY does not list, and on a listed file that imports more names of a module than its entry says;
   * on an import of audit/, tools/, the command line or a root module from core/, the domain packages or service/ (beyond paths.py);
-  * on an import of anything but the bare package in paths.py itself, which every layer may import.
+  * on an import of anything but the bare package in paths.py itself, which every layer may import;
+  * on an import that CUT lists: the back edge of an import cycle already removed.
 ALLOWED_TODAY is the measured list of what points the wrong way today, keyed by the importing file and the module it imports, each with its count of imported names (`from a import b, c` counts two) and the
 structure change that removes it; an entry whose import is gone must be deleted (or its count lowered), so the list only shrinks. The packages named in
 CONTRIBUTING.md's first principle must be exactly the ones in LAYERS and UNLAYERED below.
@@ -50,6 +51,9 @@ ALLOWED_TODAY = {
     ("stackshot/core/config_notes.py", "stackshot.waits.stall"): (2, "the passes move to service/: stall_auth and stall_notes, which call waits/stall, leave core/ with the stall pass for service/stall.py"),
     ("stackshot/projects/project_restore.py", "stackshot.web.whatschanged"): (1, "the domain moves: the day wording (web/whatschanged.day_words) moves down to core/ beside the clock"),
 }
+
+# Cycles already cut: (file, module it must not import again)
+CUT = (("stackshot/web/runners.py", "stackshot.web.hosted"),)
 
 
 def module_map(root):
@@ -223,6 +227,9 @@ check("core/, the domain packages and service/ import nothing of audit/, tools/,
 tables = hook_tables(sources["stackshot.web.wiring"][2], real_mods)
 for t in DOWN_ONLY_TABLES:
     check(f"{t}: its hook table is filled by web/wiring.py and every field reaches above service/ (import what sits lower and call it)", tables.get(t) and not flat_hooks(tables[t]), (sorted(tables), flat_hooks(tables.get(t, {}))))
+
+back = [(path, line, t) for path, _, line, t, _ in g if (path, t) in CUT]
+check("an import cycle already cut stays cut", not back, back)
 
 pi = paths_imports(g)
 check("paths.py, the one root module every layer may import, imports nothing of the package but the bare package", not pi, sorted(pi))

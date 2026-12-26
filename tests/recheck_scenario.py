@@ -13,7 +13,7 @@
 import json, logging, os, pathlib, re, subprocess, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 tmp = _scratch.mkdtemp(prefix="recheck-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -62,7 +62,7 @@ from stackshot.service import update as update_svc            # noqa: E402
 from stackshot.web import publish as web_publish              # noqa: E402
 from stackshot.web.tools import anchors as wt_anchors, route as wt_route      # noqa: E402
 
-web_publish._publish = wt_anchors._publish = wt_route._publish = lambda: None
+_env.no_publish()
 telling.PUSH = [sys.executable, str(T / "fakepush.py")]
 for u, n in NAMES:
     clients.register("home-test", {"uuid": u, "name": n})

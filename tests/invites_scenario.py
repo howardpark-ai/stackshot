@@ -27,7 +27,7 @@ from urllib.parse import quote
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-import _scratch, _instance
+import _scratch, _instance, _env
 
 tmp = _scratch.mkdtemp(prefix="invitestest-"); T = pathlib.Path(tmp)
 PORTAL = "portal-token-for-this-test-" + "0" * 16
@@ -130,7 +130,7 @@ from stackshot.web import publish as _web_publish, middleware as _middleware
 from stackshot.web.auth import oauth as _oauth, signin as _signin
 from stackshot.web.routes import join as _join
 from stackshot.web.tools import invite as _tool, anchors as _wt_anchors, route as _wt_route
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 
 LINK = BASE_URL + "/join"
 S = invites.settings()

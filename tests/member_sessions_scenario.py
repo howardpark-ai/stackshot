@@ -10,7 +10,7 @@ Tools are called through the server, with the signed-in identity stood in for.
     tests/run-suite member_sessions        -> exit 0 / 1"""
 import asyncio, datetime, io, json, logging, os, pathlib, re, shutil, subprocess, sys, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 
 tmp = _scratch.mkdtemp(prefix="membersessions-"); T = pathlib.Path(tmp)
 OWNER, MEMBER = "owner@example.test", "second@example.test"
@@ -110,7 +110,7 @@ from stackshot.web.auth import oauth as _oauth
 from stackshot.web.routes import door_owns as _door_owns
 from stackshot.service import messaging as _messaging
 from stackshot.core import config as _cfg
-_web_publish._publish = lambda: None
+_env.no_publish()
 pushed = []      # every push to a session the server would make: [to, note]
 _orig_run = subprocess.run
 
