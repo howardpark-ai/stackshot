@@ -2390,6 +2390,15 @@ disable_warnings = no-data-collected, module-not-imported, module-not-measured, 
 
 
 TAIL_KEEP = 200   # lines of a suite's output `run` keeps (to name the first failure of a suite it runs again)
+# A suite that leaves checks out (a missing tool, a missing server) says so on a line that starts with "skip" and still exits 0. With SUITE_REQUIRE_TOOLS=1
+# (CI) such a suite fails. The skips CI cannot close are listed here, each with why; anything else is a tool the runner should have had.
+SKIP_LINE = re.compile(r"\s*(skip|skipped|SKIP)\b")
+SKIPS_ALLOWED = (
+    "no caddy on",                                  # the runners have no Caddy: the checks through a real one
+    "the live catalog check (SKILLS_CATALOG_URL",   # needs a live catalog and its token
+    "no watchdog in this environment",              # watchdog is not in the `tests` dependency group
+    "this is a shallow clone",                      # CI checks out one or two commits: clean_text cannot look the exempt commits up
+)
 
 
 def run_suite(name, timeout, env=None, wrap=(), tail=None):
@@ -2404,9 +2413,11 @@ def run_suite(name, timeout, env=None, wrap=(), tail=None):
     fatal signals itself (-o FILE: its -I3), which leaves the traced suite to get them from the group.
     timeout ends once its child has, and run-suite once its suite has (its traps wait), so the wait here outlasts the suite;
     a last TERM to the group, and up to 2 s for it to be gone, cover a timeout that ended first all the same.
-    With `tail` (a list), the suite's output (its stderr too) is passed on to stdout line by line as it comes and the last TAIL_KEEP lines are kept in the list."""
+    With `tail` (a list), the suite's output (its stderr too) is passed on to stdout line by line as it comes and the last TAIL_KEEP lines are kept in the list.
+    With SUITE_REQUIRE_TOOLS=1 a suite that exits 0 after a skip line outside SKIPS_ALLOWED returns 1."""
     t0 = time.monotonic()
     p, stopped, sent, pump = None, [], 0, None
+    skips = [] if os.environ.get("SUITE_REQUIRE_TOOLS") == "1" else None
 
     def pass_on(sig=None, _frame=None):
         nonlocal sent
@@ -2422,15 +2433,18 @@ def run_suite(name, timeout, env=None, wrap=(), tail=None):
     old = {s: signal.signal(s, pass_on) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
     try:
         p = subprocess.Popen(["timeout", "-s", "INT", str(timeout), *wrap, os.path.join(ROOT, "tests", "run-suite"), name],
-                             cwd=ROOT, env=env, process_group=0, **({} if tail is None else {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT}))
-        if tail is not None:
+                             cwd=ROOT, env=env, process_group=0, **({} if tail is None and skips is None else {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT}))
+        if p.stdout is not None:
             def copy():
                 for raw in iter(p.stdout.readline, b""):
                     line = raw.decode("utf-8", "replace")
                     sys.stdout.write(line)
                     sys.stdout.flush()
-                    tail.append(line.rstrip("\n"))
-                    del tail[:-TAIL_KEEP]
+                    if skips is not None and SKIP_LINE.match(line) and not any(a in line for a in SKIPS_ALLOWED):
+                        skips.append(line.strip())
+                    if tail is not None:
+                        tail.append(line.rstrip("\n"))
+                        del tail[:-TAIL_KEEP]
             pump = threading.Thread(target=copy, daemon=True)
             pump.start()
         pass_on()
@@ -2453,6 +2467,9 @@ def run_suite(name, timeout, env=None, wrap=(), tail=None):
         sys.exit(128 + stopped[0])
     if rc == 124:
         print(f"== {name}: timed out after {timeout}s", flush=True)
+    if rc == 0 and skips:
+        print(f"::error::{name} skipped checks and SUITE_REQUIRE_TOOLS=1: {skips[0][:200]}" + (f" (and {len(skips) - 1} more)" if len(skips) > 1 else ""), flush=True)
+        rc = 1
     return rc, time.monotonic() - t0
 
 

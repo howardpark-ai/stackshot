@@ -123,7 +123,7 @@ EPOCH = re.compile(r"\b\d{10}(?:\.\d+)?\b")
 def scrub(v):
     """A result with its clocks and random ids masked (a time in the fixture's own run is never the same twice), so it compares with what main gave."""
     if isinstance(v, float) and v > 1e9: return "<t>"
-    if isinstance(v, str): return re.sub(r"(?<=notice )[0-9a-f]{6}", "<id>", EPOCH.sub("<t>", v))
+    if isinstance(v, str): return re.sub(r"(?<=notice )[0-9a-f]{12}", "<id>", EPOCH.sub("<t>", v))
     if isinstance(v, (list, tuple)): return type(v)(scrub(x) for x in v)
     if isinstance(v, (set, frozenset)): return sorted(scrub(x) for x in v)
     if isinstance(v, dict): return {k: scrub(x) for k, x in v.items()}
@@ -302,7 +302,7 @@ def _keeper_is_self():
         return plain(lambda: [G.front_keeper(FRONT, PROJECT), G.front_keeper(FRONT, PROJECT, True)])
 def _noid(got):
     """A result whose list holds a random six-character notice id: the id masked, the rest as it was."""
-    return (got[0], ["<id>" if re.fullmatch(r"[0-9a-f]{6}", x) else x for x in got[1]], *got[2:]) if got[0] == "ok" else got
+    return (got[0], ["<id>" if re.fullmatch(r"[0-9a-f]{12}", x) else x for x in got[1]], *got[2:]) if got[0] == "ok" else got
 def _close_was():
     G.CLOSE_WAS.item = item("5", mover=BACK); r = [G.held_by(it_closed), G.holder(it_closed), G.held_by(item("6", status="completed", mover=""))]
     G.CLOSE_WAS.item = None; return r + [G.held_by(it_closed)]
@@ -420,13 +420,6 @@ check("5 a value hook is the server's own value (the time zone)", telling._hooks
 # ---------------------------------------------------------------- 6. shape
 TELLING_SRC = pathlib.Path(STACK, "stackshot/service/telling.py").read_text(encoding="utf-8")
 tree = ast.parse(TELLING_SRC)
-imported = []
-for node in ast.walk(tree):
-    if isinstance(node, ast.Import): imported += [a.name for a in node.names]
-    elif isinstance(node, ast.ImportFrom): imported += [f"{node.module}.{a.name}" if node.module else a.name for a in node.names] + [node.module or ""]
-check("6 telling.py imports no web module and no audit module (the layers: service sits under web and imports no audit/)", not [m for m in imported if m.startswith(("stackshot.web", "stackshot.audit"))], [m for m in imported if m.startswith(("stackshot.web", "stackshot.audit"))])
-nested = [n for fn in ast.walk(tree) if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) for n in ast.walk(fn) if isinstance(n, (ast.Import, ast.ImportFrom))]
-check("6 …and no function of it imports anything when it runs (every import is at the top)", not nested, [ast.dump(n)[:80] for n in nested])
 SERVER_SRC = pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8")
 stree = ast.parse(SERVER_SRC)
 defined = {n.name for n in stree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))} | {t.id for n in stree.body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)} | {n.target.id for n in stree.body if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name)}

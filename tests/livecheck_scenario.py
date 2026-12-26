@@ -123,6 +123,7 @@ def commit(msg, files):
     g("add", "-A"); g("commit", "-q", "-m", msg); return g("rev-parse", "HEAD")
 g("init", "-q", "-b", "main")
 (REPO / "deploy.sh").write_text(pathlib.Path(STACK, "deploy.sh").read_text())
+(REPO / "units").mkdir(exist_ok=True); (REPO / "units/restart-map.toml").write_text(pathlib.Path(STACK, "units/restart-map.toml").read_text())
 BASE = commit("base", {"readme": "a"})
 DOCS = commit("docs and tests only", {"docs/a.md": "x", "tests/t.py": "y"})                  # deploy.sh restarts nothing for these
 UNIT = commit("a unit file", {"units/stackshot.service.in": "[Service]"})                   # restarts stackshot.service

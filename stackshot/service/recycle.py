@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import os
 import re
 import sys
 import threading
@@ -46,6 +45,7 @@ from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
 from stackshot.service.passes_hooks import hooks as _hooks
 from stackshot.waits import event_waits as _ew
+from stackshot.core import atomic as _atomic
 
 
 def _on_machine(machine: str):
@@ -84,7 +84,7 @@ def _note_recycle(machine: str, started: float) -> None:
         d = {}
     d[machine] = max(float(d.get(machine) or 0), started)
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(d, indent=1) + "\n", encoding="utf-8"); os.replace(tmp, p)
+    tmp = p.with_suffix(".tmp"); _atomic.write_text(p, json.dumps(d, indent=1) + "\n", tmp=tmp)
 
 
 def _held_only_for_recycle(item: dict[str, Any]) -> bool:

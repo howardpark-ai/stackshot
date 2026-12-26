@@ -6,12 +6,14 @@
     shown(member)                                 a member's key as it may be written: an address is cut to the name before its @
     finish_all(config, settings, mine, checkout)  finish every board whose folder holds board_create.PENDING -> how many did not finish
 
-Finishing a board: link, enable and start its three units; append its two front door entries to the config file; restart the front door (only one that runs) and, where the config has a
+Finishing a board: link, enable and start its three units; append its two front door entries to the config file; restart the front door (only one that runs); where the config has a
+`[frontdoor_signin]`, name the board's token check in `board_verify_urls` and restart the sign-in service (only one that runs); and, where the config has a
 `[frontdoor_splitter]`, run `install.sh units` so the splitter serves the board's web address; write the brain record; remove PENDING. Every step can be run again, so a board that failed
 part way is finished by the next run."""
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import os
 import re
@@ -30,10 +32,12 @@ from stackshot.core import brain_records as br
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_config as fc
 from stackshot.core import frontdoor_files as files
+from stackshot.core import frontdoor_signin_config as sc
 from stackshot.core import local_socket
 
 DESTINATION = re.compile(r"[a-z0-9][a-z0-9_-]*")
 DOOR_UNIT = "stackshot-frontdoor.service"
+SIGNIN_UNIT = "stackshot-signin.service"
 ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}")
 
 
@@ -117,21 +121,64 @@ def add_entries(config: Path, name: str, entries: str) -> bool:
     own = tomllib.loads(text)
     if "include" in own and before.backends and not own.get("frontdoor", {}).get("backends"):
         raise JobError(f"the front door's backends are in the file {real} includes, and a list written here would replace all of them: move the list into {real}")
+
+    def check(cfg: dict[str, Any]) -> None:
+        after, now = fc.parse(cfg)
+        if not want <= {b.name for b in after.backends} or set(now) - set(problems):
+            raise JobError(f"the front door would not take the new entries: {'; '.join(sorted(set(now) - set(problems))) or 'not read back'}")
+
+    _replace(real, text.rstrip("\n") + "\n\n" + entries.rstrip("\n") + "\n", check)
+    return True
+
+
+def _replace(real: Path, text: str, check: Callable[[dict[str, Any]], None]) -> None:
+    """Write `text` over `real` in one rename, only when it reads back as a config that `check` passes."""
     fd, part = tempfile.mkstemp(dir=str(real.parent), prefix=".pj-", suffix=".toml")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             os.fchmod(f.fileno(), real.stat().st_mode & 0o777)
-            f.write(text.rstrip("\n") + "\n\n" + entries.rstrip("\n") + "\n")
+            f.write(text)
         try:
-            after, now = fc.parse(_cfg.read(Path(part)))
+            cfg = _cfg.read(Path(part))
         except ValueError as e:
             raise JobError(f"{real} would not be valid with the new entries ({type(e).__name__}): nothing was written") from None
-        if not want <= {b.name for b in after.backends} or set(now) - set(problems):
-            raise JobError(f"the front door would not take the new entries: {'; '.join(sorted(set(now) - set(problems))) or 'not read back'}")
+        check(cfg)
         os.replace(part, real)
     finally:
         if os.path.exists(part):
             os.unlink(part)
+
+
+def add_verify_url(config: Path, name: str, url: str) -> bool:
+    """Name the board's token check in `[frontdoor_signin] board_verify_urls`, so the sign-in service asks that board for a token the first board refuses -> whether it was written (False: the
+    config has no `[frontdoor_signin]`, or the entry is there). The table may be written inline, as a table of its own, or not yet. JobError when it cannot be."""
+    real = Path(os.path.realpath(config))
+    before = sc.parse(_cfg.read(real))[0]
+    want = dict(before.more_boards)
+    if not before.present or want.get(name) == url:
+        return False
+    want[name] = url
+    text = real.read_text(encoding="utf-8")
+    entry = f"{json.dumps(name)} = {json.dumps(url)}"
+    table = re.search(rf"(?m)^[ \t]*\[{sc.TABLE}\.board_verify_urls\][^\n]*$", text)
+    head = re.search(rf"(?m)^[ \t]*\[{sc.TABLE}\][^\n]*$", text)
+    inline = head and re.compile(r"(?m)^([ \t]*board_verify_urls[ \t]*=[ \t]*)\{[^\n]*\}").search(text, head.end())
+    if table:
+        new = f"{text[:table.end()]}\n{entry}{text[table.end():]}"
+    elif inline and not re.search(r"(?m)^[ \t]*\[", text[head.end():inline.start()]):
+        rows = ", ".join(f"{json.dumps(n)} = {json.dumps(u)}" for n, u in want.items())
+        new = f"{text[:inline.start()]}{inline[1]}{{ {rows} }}{text[inline.end():]}"
+    elif head:
+        new = f"{text[:head.end()]}\nboard_verify_urls = {{ {entry} }}{text[head.end():]}"
+    else:
+        raise JobError(f"[{sc.TABLE}] is in a file {real} includes: move the table into {real}")
+
+    def check(cfg: dict[str, Any]) -> None:
+        if dict(sc.parse(cfg)[0].more_boards) != want:
+            raise JobError(f"[{sc.TABLE}] board_verify_urls of {real} would not read back with every board: add {name!r} by hand")
+
+    _replace(real, new, check)
+    access_log.event("signin_board_added", actor="personal-boards", board=name)
     return True
 
 
@@ -160,6 +207,11 @@ def finish(config: Path, home: Path, s: bc.Settings, mine, checkout: Path, say: 
     say(f"  units of {name}: linked, enabled and started")
     add_entries(config, name, bc.edge_text(name, port, home, brain_port, "", True, local_socket.path_of(doc["server"].get("socket"))))
     _run("systemctl", "--user", "try-restart", DOOR_UNIT)
+    # after the front door entry: the sign-in service finds a board's socket in it
+    add_verify_url(config, name, f"http://127.0.0.1:{port}/frontdoor/verify")
+    if sc.parse(_cfg.read(config))[0].present:
+        _run("systemctl", "--user", "try-restart", SIGNIN_UNIT)
+        say(f"  token check of {name}: named in [{sc.TABLE}] board_verify_urls, and the sign-in service restarted where it runs")
     if "frontdoor_splitter" in _cfg.read(config):
         _run(str(checkout / "install.sh"), "units")
     say(f"  front door entry of {name}: in {config}, and the front door restarted where it runs")
