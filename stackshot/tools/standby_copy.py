@@ -300,22 +300,28 @@ def _stands(have: Entry | None, sig: Sig, log: bool) -> bool:
 
 
 def sync(tree: Tree, *, locked: bool, check: Callable[[], None], keep: bool | None = None, only: Callable[[str], bool] | None = None) -> list[str]:
-    """One pass: make the staged copy of `tree` what a scan finds now -> the paths it had to touch. `keep` (by default, under the locks) leaves a staged file whose signature holds; `only` limits the files read."""
+    """One pass: make the staged copy of `tree` what a scan finds now -> the paths it had to touch. `keep` (by default, under the locks) leaves a staged file whose signature holds; `only` limits the files read,
+    and such a pass keeps what is gone from the source (it may be only where it went, which this pass does not read), unless something else now stands at its path."""
     files, dirs = scan(tree, check)
     os.makedirs(tree.dst, mode=0o700, exist_ok=True)
     touched: list[str] = []
-    for rel in [r for r in tree.staged if r not in files]:
+    def gone(rel: str) -> bool:
+        parts = rel.split("/")
+        return only is None or rel in dirs or any("/".join(parts[:i]) in files for i in range(1, len(parts) + 1))
+
+    for rel in [r for r in tree.staged if r not in files and gone(r)]:
         with contextlib.suppress(FileNotFoundError):
             os.remove(os.path.join(tree.dst, rel))
         del tree.staged[rel]
         touched.append(rel)
-    for rel in sorted(tree.dirs - dirs, reverse=True):
+    removed = {r for r in tree.dirs - dirs if gone(r)}
+    for rel in sorted(removed, reverse=True):
         shutil.rmtree(os.path.join(tree.dst, rel), ignore_errors=True)
         touched.append(rel)
     for rel in sorted(dirs - tree.dirs):
         os.makedirs(os.path.join(tree.dst, rel), mode=0o700, exist_ok=True)
         touched.append(rel)
-    tree.dirs = dirs
+    tree.dirs = (tree.dirs - removed) | dirs
     wanted = sorted(r for r in files if only is None or only(r))
     for rel in wanted:
         check()
@@ -364,7 +370,8 @@ def _named_by_others(rel: str) -> bool:
 
 def copy_live(tree: Tree) -> None:
     """The hosted boards' folder. Each board has its own server and locks, which this copy does not take, so it is copied with the server's locks free: every file is whole as it stood at some moment, a file that
-    moves while it is read is read again, and git objects and id counters are read after everything that can name them. It is not one moment of a board."""
+    moves while it is read is read again, and git objects and id counters are read after everything that can name them. A file that left a board since the first copy stays in this one, since where it went may
+    already have been read. It is not one moment of a board."""
     for late in (False, True):
         for _ in range(PASSES):
             sync(tree, locked=False, keep=True, only=lambda rel: _named_by_others(rel) == late, check=lambda: None)

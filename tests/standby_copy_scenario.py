@@ -143,6 +143,20 @@ def child_hooked(hook, argv):
                 seen["n"] += 1; (BOARD / "state/beat.json").write_text("n" * seen["n"])
             return real_sync(tree, **k)
         s.sync = sync
+    elif hook == "boardmoves":                # between the passes over the boards: files and folders change places, then git packs a repo's refs and objects and a file moves to another board
+        passes = []
+
+        def sync(tree, **k):
+            if k.get("only") is not None:
+                passes.append(1)
+                if len(passes) == 1:
+                    (BOARD / "was-file").unlink(); put(BOARD / "was-file/in.json", "inside")
+                    shutil.rmtree(BOARD / "was-dir"); put(BOARD / "was-dir", "now a file")
+                elif len(passes) == 2:
+                    subprocess.run(["git", "-C", str(BOARD / "pages"), "gc", "-q", "--prune=now"], check=True)
+                    (BOARD.parent / "beta").mkdir(exist_ok=True); os.replace(BOARD / "moving.json", BOARD.parent / "beta/moving.json")
+            return real_sync(tree, **k)
+        s.sync = sync
     elif hook == "boardcommit":               # once the locks are free, a board commits while its files are read, and one file moves under one read
         done = set()
 
@@ -882,6 +896,20 @@ def main():
         check("boards: the ref in the copy names an object that is in it", ref == "cd/second" and (repo / ".git/objects" / ref).is_file(), ref)
         check("boards: a file that moved under one read is read again", (d / "settings/boards/alpha/state/moving.json").read_text() == "moved since the first copy")
         check("boards: the id counter is the late one", (repo / "board-data/next-id").read_text() == "41")
+    put(BOARD / "pages/page.md", "a page"); put(BOARD / "moving.json", "moves"); put(BOARD / "was-file", "a file"); put(BOARD / "was-dir/in.json", "inside"); put(BOARD.parent / "beta/own.json", "{}")
+    git("init", "-q", cwd=BOARD / "pages"); git("add", "page.md", cwd=BOARD / "pages")
+    git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "first", cwd=BOARD / "pages")
+    head = git("rev-parse", "HEAD", cwd=BOARD / "pages")
+    d = T / "boards-moves"
+    rc, _, err = standby("--out", str(d), env=env, hook="boardmoves")
+    check("boards: files and folders that change places between passes do not fail the run", rc == 0, err)
+    if rc == 0:
+        got = tree_of(d / "settings/boards")
+        read = subprocess.run(["git", "-C", str(d / "settings/boards/alpha/pages"), "cat-file", "-p", "HEAD:page.md"], capture_output=True, text=True)
+        check("boards: a repo packed between passes still resolves HEAD in the copy", read.stdout == "a page", (head, read.stderr))
+        check("boards: a file moved to another board between passes is in the copy", b"moves" in (got.get("alpha/moving.json"), got.get("beta/moving.json")), sorted(got))
+        check("boards: a file that became a folder, and a folder that became a file, are as they are now", got.get("alpha/was-file/in.json") == b"inside" and got.get("alpha/was-dir") == b"now a file", sorted(got))
+        check("boards: the copy with kept files verifies", s.verify(str(d))[1] == [], s.verify(str(d))[1])
     shutil.rmtree(SECRETS / "boards")
     clean("boards")
 
