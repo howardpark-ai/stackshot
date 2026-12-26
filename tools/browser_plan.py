@@ -28,6 +28,7 @@ FILTERS = {
     "invite_expiry": ("stackshot/web/**", "stackshot/core/**", "tests/invite_expiry_check.py") + COMMON,      # what a person reads at the web sign-in when their invitation has run out, at 390 and 1280 px
     "link_chips": ("stackshot/web/**", "stackshot/model/ref_links.py", "shared/**", "stackshot.example.toml.d/**", "tests/link_chips_check.py") + COMMON,      # the reference-link chips of a decision on the home row, the item page and the side panel, at 390 and 1280 px, light and dark
     "main_user": ("stackshot/web/**", "stackshot/core/**", "stackshot/service/**", "shared/**", "tests/main_user_check.py") + COMMON,
+    "item_flows": ("stackshot/**", "shared/**", "tests/panel_order_check.py", "tests/rendered_line_check.py", "tests/panel_history_check.py", "tests/home_sent_notice_link_check.py") + COMMON,      # what a person does on an item and the home page: the panel, a send, the header
     "pending_buttons": ("stackshot/web/**", "stackshot/service/**", "shared/**", "tests/pending_buttons_check.py") + COMMON,
     "release_stage": ("stackshot/web/**", "stackshot/core/**", "stackshot/audit/busy_hold.py", "shared/**", "tests/release_stage_check.py") + COMMON,      # a Queued for release row's stage, at 390 and 1280 px, light and dark
 }
