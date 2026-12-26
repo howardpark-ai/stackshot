@@ -667,10 +667,10 @@ check("outside the lock the box is asked again as before", not ab.down() and ab.
 # (2) the said write: the box is slow (1 s a call); an unrelated write must not wait for it, and the gate under the lock sends nothing
 fresh(); resetreg(); mode("slow"); setbox(**{**FAST, "cache_seconds": 30, "timeout": 10})
 seen = {}; stored = []
-def stub_update(item_id, said=None, sender="", owner="", status=""):
+def stub_update(call):
     """What update_unlocked does with `said`, run under the lock update_item takes."""
     seen["held"] = LOCK._is_owned(); n0 = ncalls()
-    stored.append(gates.gate_said(said, sender, "home-agent"))
+    stored.append(gates.gate_said(call.said, call.sender, "home-agent"))
     seen["under_lock_calls"] = ncalls() - n0
     return "ok"
 real_unlocked = upd.update_unlocked; upd.update_unlocked = stub_update
