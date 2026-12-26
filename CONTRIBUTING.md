@@ -77,15 +77,15 @@ See [docs/tool-text.md](docs/tool-text.md).
 
 ## The fast lane: copy, colors and docs
 
-See [docs/ci.md](docs/ci.md).
+See [docs/ci-operations.md](docs/ci-operations.md).
 
 ### After the release: the live guard
 
-See [docs/ci.md](docs/ci.md).
+See [docs/ci-operations.md](docs/ci-operations.md).
 
 ## Where CI runs: hosted runners, and our own
 
-See [docs/ci.md](docs/ci.md).
+See [docs/ci-operations.md](docs/ci-operations.md).
 
 ## When the stall pass misfires
 
@@ -93,7 +93,7 @@ See [docs/operations.md](docs/operations.md).
 
 ## GitHub's hourly call budget
 
-See [docs/ci.md](docs/ci.md).
+See [docs/ci-operations.md](docs/ci-operations.md).
 
 ## Where the instance lives
 
@@ -101,8 +101,8 @@ See [docs/operations.md](docs/operations.md).
 
 ## The merge queue's replay cases
 
-See [docs/ci.md](docs/ci.md).
+See [docs/ci-operations.md](docs/ci-operations.md).
 
 ### Running the replay: `run`, `report`, `clean`
 
-See [docs/ci.md](docs/ci.md).
+See [docs/ci-operations.md](docs/ci-operations.md).
