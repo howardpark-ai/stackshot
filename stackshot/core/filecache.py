@@ -12,7 +12,7 @@ The object it returns is shared with every other caller of the same file: a call
 `derived(name, files, token, build)` keeps what is worked out from several files (and from settings, the `token`) the same way: under the stamps of the files, so it is built again only when one was written. The same
 FRESH_NS rule decides what is kept (a coarse clock is the one assumption: a write always moves a file's time by more than FRESH_NS, or its size or inode), and a writer in this process may `drop` it at once.
 
-`read_json_dir(folder)` is for a folder of item files, which holds more files than MAX_FILES keeps and whose readers write into what they get. It keeps each file's parse as bytes (`marshal`), so every call hands out a
+`read_json_dir(folder)` is for a folder of item files (core/store.py `read_items`), which holds more files than MAX_FILES keeps and whose readers write into what they get. It keeps each file's parse as bytes (`marshal`), so every call hands out a
 new object the caller owns, under a stamp that also holds the change time (no program can set it back). It keeps one entry for each file the folder holds now: a removed file leaves at the next call.
 Standard library only: every layer may import it."""
 from __future__ import annotations
@@ -62,16 +62,17 @@ def read_json(path: "str | os.PathLike[str]") -> Any:
     return val
 
 
-def read_json_dir(folder: "str | os.PathLike[str]", skip_status: str = "") -> "list[tuple[str, Any]]":
+def read_json_dir(folder: "str | os.PathLike[str]", skip_status: str = "", failed: "list[str] | None" = None, cached: bool = True) -> "list[tuple[str, Any]]":
     """(path, parsed JSON) of each `*.json` file of a folder, hidden files left out, in the order of the sorted paths; a file that cannot be read or parsed is left out. Each value is the caller's own (see the
     module text). A file written since the last call, by any process, is parsed again. `skip_status`: a file whose top-level "status" is this word is left out too, and a kept one is not even unpacked (it is
-    still looked at, so a change of its status is seen)."""
+    still looked at, so a change of its status is seen). `failed`: a list the paths of the files that could not be read or parsed are appended to. `cached` False: every file is read and parsed, and nothing
+    that is kept is used or changed."""
     key = os.fspath(folder)
     with _LOCK:
-        kept = _DIRS.get(key, {})
+        kept = _DIRS.get(key, {}) if cached else {}
     keep: dict[str, tuple[tuple[int, int, int, int], bytes, Any]] = {}
     out: "list[tuple[str, Any]]" = []
-    for p in sorted(glob.glob(os.path.join(key, "*.json"))):
+    for p in sorted(glob.glob(os.path.join(glob.escape(key), "*.json"))):
         try:
             st = os.stat(p)
             now = (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
@@ -85,14 +86,17 @@ def read_json_dir(folder: "str | os.PathLike[str]", skip_status: str = "") -> "l
                 val = json.load(f)
             status = val.get("status") if isinstance(val, dict) else None
             st = os.stat(p)
-            if (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino) == now and time.time_ns() - max(now[0], now[1]) > FRESH_NS:      # the rule of `read_json`
+            if cached and (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino) == now and time.time_ns() - max(now[0], now[1]) > FRESH_NS:      # the rule of `read_json`
                 keep[p] = (now, marshal.dumps(val), status)
         except Exception:  # noqa: BLE001  — as a page always read the folder: a file that fails is not on it
+            if failed is not None:
+                failed.append(p)
             continue
         if not (skip_status and status == skip_status):
             out.append((p, val))
-    with _LOCK:
-        _DIRS[key] = keep
+    if cached:
+        with _LOCK:
+            _DIRS[key] = keep
     return out
 
 

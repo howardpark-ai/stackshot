@@ -1,6 +1,6 @@
 """store.py: the one store at the bottom layer: where it is (`STORE`, [paths] store), every item file in it, the next item id, and the write of one item file.
 
-What reads an item (`_path`, `_load`) is service/store.py's: it resolves a moved item's old id through github/ghsync and reads the item through model/, both layers above this one, and an import
+`read_items` is the one reader of the whole board: it parses an item file again only when it was written. What reads one item (`_path`, `_load`) is service/store.py's: it resolves a moved item's old id through github/ghsync and reads the item through model/, both layers above this one, and an import
 upward is what tests/layers_scenario.py refuses. `save`, the one writer, is service/writes.py's, with the item lock; the write of the file it ends with is `_write_item` here.
 A suite that points the server at a copy of the store sets `STORE` on this module (`core_store.STORE = ...`), the one place it is read from: the readers in service/store.py and the server's own
 reads (`_store.STORE`) see the same value. `NEXT_ID` is read where this module was imported, as it was when it lived in server.py."""
@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from stackshot.core import config as _cfg
+from stackshot.core import filecache as _filecache
 from stackshot.core import readonly as _ro
 
 STORE = _cfg.path("paths", "store")
@@ -20,6 +21,7 @@ LETTER = str(_cfg.get("ids", "letter") or "s")
 NEXT_ID = STORE / "next-id"
 
 
+_ITEM_REF = re.compile(r"[a-z]\d+")      # <letter folder><file name>: what `read_items` takes for an item
 TEST_KEY = "test"          # metadata.test: an item a proof or a live check made; set at create, never by an update
 _TEST_MARK = re.compile(rb'"test"\s*:\s*true')      # a file with no such bytes is no test item, and is not parsed
 _TEST_SEEN: dict[str, tuple[int, int, bool]] = {}      # path -> (mtime_ns, size, is a test item): a file is parsed once per version
@@ -62,6 +64,30 @@ def _item_files(test: bool = False) -> list[tuple[str, Path]]:
                 continue
             out.append((f"{d.name}{p.stem}", p))
     return sorted(out, key=lambda t: (t[0][0], int(t[0][1:])))
+
+
+def read_items(store: "Path | None" = None, *, test: bool = False, open_only: bool = False, skipped: "list[Path] | None" = None, cached: bool = True) -> "dict[str, dict[str, Any]]":
+    """The items of the store (`STORE`, or the folder `store`) by id, each as its file holds it, in the order of the sorted paths: the reader every read of the whole board takes. A file that was not written since
+    this process last read it is not opened again (core/filecache.py `read_json_dir`); each call gives new objects, the caller's own to change. `test`: the test items too. `open_only`: the files that store
+    status "completed" are left out without being unpacked (the caller still judges the status of the rest: an item of a retired status is open). A file that cannot be read or parsed, or holds no JSON object,
+    is left out; with `skipped` given its path is appended there. `cached` False reads every file: for a reader whose answer decides a write, or that runs under a lock."""
+    out: "dict[str, dict[str, Any]]" = {}
+    bad: list[Path] = []
+    for folder in sorted((STORE if store is None else Path(store)).glob("[a-z]")):
+        failed: list[str] = []
+        for name, item in _filecache.read_json_dir(folder, "completed" if open_only else "", failed, cached):
+            p = Path(name)
+            gid = folder.name + p.stem
+            if not _ITEM_REF.fullmatch(gid):
+                continue
+            if not isinstance(item, dict):
+                bad.append(p)
+            elif test or not is_test(item):
+                out[gid] = item
+        bad.extend(p for p in map(Path, failed) if _ITEM_REF.fullmatch(folder.name + p.stem))
+    if skipped is not None:
+        skipped.extend(sorted(bad))
+    return out
 
 
 def _next_id() -> str:
