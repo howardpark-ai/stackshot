@@ -12,6 +12,7 @@ refused from `request_item.REFUSED_FROM` on and the refusal names the front; bef
   7  nobody              no front agent and no keeper: the request passes
   8  the item            no ask of the person: left out of the request list, and a done close is no `delivered` wait
   9  before the date     skipping the front is delivered and files nothing; the reply warns with the date and the front; the log line is `observed`
+  10 refused and repeat  a send refused for any other reason files nothing; a repeat starts no turn; a repeat and a failed filing each leave a log line
 
     tests/run-suite cross_board_request   -> exit 0 / 1"""
 import datetime, json, logging, os, pathlib, re, sys, threading, time
@@ -70,8 +71,8 @@ SIDE = T / "boards/side-board"
 (T / "store/next-id").write_text("100")
 
 push_log = T / "push.log"
-(T / "fakepush.py").write_text("import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\n"
-                               f"open({str(push_log)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
+(T / "fakepush.py").write_text("import os, sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\n"
+                               f"open({str(push_log)!r}, 'a').write(json.dumps(a + [os.environ.get('ANCHOR_PUSH_KIND', '')]) + '\\n')\nprint('delivered → ' + a[0])\n")
 
 logging.disable(logging.INFO)
 fails, ran = [], []
@@ -229,5 +230,25 @@ fresh(); out = msg("desk-front", ASK)
 check("9 to the front it files the item, with no warning", len(requests()) == 1 and "this is refused" not in out, out)
 
 fresh()
+# 10  a send that is refused files nothing; a repeat starts no turn; what files no new item is logged
+_request_item.REFUSED_FROM = NOW - datetime.timedelta(days=1)
+fresh(); board(back="")
+refused = msg("desk-front", ASK, auth="visitor@example.com")
+check("10 a sender the caller may not use is refused and nothing is filed", "you send under your own name" in refused and not requests() and nobody(), refused)
+fresh(); board(back="")
+first = msg("desk-front", ASK)
+again = msg("desk-front", ASK)
+check("10 a repeat files nothing and starts no turn past the front gate", len(requests()) == 1 and "already records this request" in again and sum(x[-1] == "exempt" for x in got("desk-front")) == 1, (first, again, pushes()))
+check("10 the access log has the repeat", any(r.get("reason") == "repeat" for r in logged()), logged())
+fresh(); board(back="")
+real = _request_item._project_of
+_request_item._project_of = lambda *a, **k: ("", "no project")
+_request_item.stand_in_page, page_was = (lambda: ""), _request_item.stand_in_page
+try:
+    none = msg("desk-front", ASK)
+finally:
+    _request_item._project_of, _request_item.stand_in_page = real, page_was
+check("10 a request that cannot be filed is sent and logged", not requests() and any(r.get("reason") == "not-filed" and r.get("outcome") == "error" for r in logged()), (none, logged()))
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

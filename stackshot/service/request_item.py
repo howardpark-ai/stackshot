@@ -244,6 +244,23 @@ def _reusable(digest: str, now: float) -> str:
     return ""
 
 
+def recorded(to: str, text: str, by: str, board: str) -> bool:
+    """Whether the request `text` that `by` of the `board` board hands to `to` has its item already (`for_handoff` would file none). Never raises."""
+    try:
+        return bool(_reusable(_digest(f"{board}/{by}>{to}", text), time.time()))
+    except Exception as e:  # noqa: BLE001
+        _log(f"repeat check failed for a request from {by} to {to}: {e.__class__.__name__}")
+        return False
+
+
+def _note_filing(outcome: str, by: str, reason: str, detail: dict[str, Any]) -> None:
+    """The access-log line of a request from another board that filed no new item. Never raises."""
+    try:
+        _access.event(EVENT, outcome, actor=by, board=_roster_read.load_roster().board, reason=reason, tool="message", detail=detail)
+    except Exception as e:  # noqa: BLE001
+        _log(f"access line not written: {e.__class__.__name__}")
+
+
 def _next_line(mover: str, said: str) -> str:
     """The one next line: what was asked in a short sentence, then the rewrite request. No message id."""
     return f"{mover}: {said}; {_REWRITE}"
@@ -278,6 +295,8 @@ def for_handoff(to: str, text: str, by: str, message_id: str, idx: dict[str, dic
             project = _project_of(mover, front_ok=True)[0] or (stand_in_page() if stand_in_page() in _anc.registry() else "")
         if not project:
             _log(f"none for message {message_id} from {by} to {name}: {why}")
+            if board:
+                _note_filing("error", by, "not-filed", {"to": name, "from_board": board})
             return "", False
         now = time.time()
         digest = _digest(f"{board}/{by}>{name}" if board else name, text)
@@ -285,6 +304,8 @@ def for_handoff(to: str, text: str, by: str, message_id: str, idx: dict[str, dic
         with _LOCK:
             if gid := _reusable(digest, now):
                 _log(f"message {message_id} from {by} to {name} repeats {_gh.shown(gid)}: none filed")
+                if board:
+                    _note_filing("ok", by, "repeat", {"to": name, "from_board": board, "item": _gh.shown(gid)})
                 return gid, True
             try:
                 gid = _create(title or _TITLE_FALLBACK.format(by=by), by, mover, project, title or f"do what {by} asked", record)
@@ -297,6 +318,8 @@ def for_handoff(to: str, text: str, by: str, message_id: str, idx: dict[str, dic
         return gid, False
     except Exception as e:  # noqa: BLE001  — the message goes either way
         _log(f"FAILED for message {message_id} from {by} to {to}, the message is sent without one: {e.__class__.__name__}: {str(e)[:400]}")
+        if board:
+            _note_filing("error", by, "not-filed", {"to": to, "from_board": board})
         return "", False
 
 

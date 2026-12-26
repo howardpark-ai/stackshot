@@ -967,16 +967,27 @@ def _request_item(to: str, raw: str, sender: str, idx: dict[str, dict[str, Any]]
         return "", ""
 
 
-# The request from another board that this call carries (`_cross_board`): the item line its envelope ends with, and the front agent with no back session whose turn it starts. A send inside the call reads the same.
-_CROSS_LINE: "contextvars.ContextVar[str]" = contextvars.ContextVar("message_cross_line", default="")
+# The request from another board that this call carries (`_cross_board`), filed by `_file_cross` once nothing can refuse the send, and the front agent with no back session whose turn it starts. A send inside the call reads the same.
+_CROSS: "contextvars.ContextVar[dict[str, Any] | None]" = contextvars.ContextVar("message_cross_request", default=None)
 _CROSS_TURN: "contextvars.ContextVar[str]" = contextvars.ContextVar("message_cross_turn", default="")
 
 
-def _cross_board(to: str, raw: str, sender: str, auth: str, origin: str, fyi: bool, question: bool, reply_to: str) -> tuple[str, str, str]:
-    """A hand-off (no fyi, question, reply, done or no-action note, report, and no open item of this board named) from another board's agent: to this board's front desk it files the item (request_item.for_handoff) ->
-    (the envelope's line, the reply's line, the front agent whose turn it starts, "" when none or when its back session takes it); to any other agent or page of this board it raises Refused, or before `request_item.REFUSED_FROM` returns only a reply line that warns of it. ("", "", "") for every
+def _file_cross(cross: dict[str, Any]) -> None:
+    """File the item of a request from another board, once per call: `cross` gets the envelope's `line` and the reply's `said`, both "" when none is filed. Called only where the send has passed every check that can refuse it."""
+    if "line" in cross:
+        return
+    cross["line"] = cross["said"] = ""
+    gid, repeat = _request_item_svc.for_handoff(cross["to"], cross["raw"], cross["by"], _MSG_ID.get(), cross["idx"], board=cross["board"])
+    if gid:
+        cross["line"] = _request_item_svc.envelope_line(gid, repeat)
+        cross["said"] = _request_item_svc.reply_line(gid, repeat, _anc.past_door(cross["to"]))
+
+
+def _cross_board(to: str, raw: str, sender: str, auth: str, origin: str, fyi: bool, question: bool, reply_to: str) -> tuple["dict[str, Any] | None", str, str]:
+    """A hand-off (no fyi, question, reply, done or no-action note, report, and no open item of this board named) from another board's agent: to this board's front desk it is to be filed as an item (`_file_cross`; nothing is filed here) ->
+    (what to file, "", the front agent whose turn it starts, "" when none, when its back session takes it or when the request is already recorded); to any other agent or page of this board it raises Refused, or before `request_item.REFUSED_FROM` returns only a reply line that warns of it. (None, "", "") for every
     other message. A check that cannot be made lets the message through, with one log line."""
-    none = ("", "", "")
+    none = (None, "", "")
     if origin or auth == "server" or fyi or question or reply_to.strip() or not raw or len(raw) > _hooks().msg_max():
         return none
     try:
@@ -1005,14 +1016,11 @@ def _cross_board(to: str, raw: str, sender: str, auth: str, origin: str, fyi: bo
                "the id of the message it answers.")
         if refused:
             raise Refused("cross-board-skips-front", f"Refused: {why}. {how}")
-        return "", f"\nFrom {_request_item_svc.REFUSED_FROM_SAID} this is refused: {why}. {how}", ""
-    gid, repeat = _request_item_svc.for_handoff(target, raw, sender, _MSG_ID.get(), idx, board=board)
-    if not gid:
-        return none
-    mover = _anc.past_door(target)
+        return None, f"\nFrom {_request_item_svc.REFUSED_FROM_SAID} this is refused: {why}. {how}", ""
     roles = _anc.session_roles()
-    turn = target if mover == target and roles.get(_sr._role_name(roles, target), {}).get("role") == "front" else ""
-    return _request_item_svc.envelope_line(gid, repeat), _request_item_svc.reply_line(gid, repeat, mover), turn
+    turn = target if (_anc.past_door(target) == target and roles.get(_sr._role_name(roles, target), {}).get("role") == "front"
+                      and not _request_item_svc.recorded(target, raw, sender, board)) else ""      # a repeat starts no turn past the front gate
+    return {"to": target, "raw": raw, "by": sender, "board": board, "idx": idx}, "", turn
 
 
 def _no_item_line(text: str, sender: str, origin: str, fyi: bool) -> str:
@@ -1590,11 +1598,11 @@ def _message(to: str, text: str, sender: str, auth: str = "", origin: str = "", 
     token = _NOTES.set(notes)
     id_tokens = (_MSG_ID.set("m-" + secrets.token_hex(4)), _REPLY_TO.set((reply_to or "").strip())) if outer else None      # one id for the call, whatever it is passed on through
     cross_tokens = None
-    item_said = ""
+    cross, warned = None, ""
     try:
         if outer and not (no_self and sender == to.strip()):
-            line, item_said, turn = _cross_board(to.strip(), text.strip(), sender.strip(), auth, origin, fyi and not _members.is_member(sender), question, reply_to or "")
-            cross_tokens = (_CROSS_LINE.set(line), _CROSS_TURN.set(turn))
+            cross, warned, turn = _cross_board(to.strip(), text.strip(), sender.strip(), auth, origin, fyi and not _members.is_member(sender), question, reply_to or "")
+            cross_tokens = (_CROSS.set(cross), _CROSS_TURN.set(turn))
         try:
             out = _message_body(to, text, sender, auth, origin, fyi, question, name_items, no_self, reply_to)
         except _AsSwitchedOff:          # nothing was delivered or held: the same call once more, as with the reroute switch off
@@ -1605,10 +1613,13 @@ def _message(to: str, text: str, sender: str, auth: str = "", origin: str = "", 
             finally:
                 _SWITCHES_OFF.reset(off)
         mid = _MSG_ID.get()
-        out += item_said
+        if cross:
+            _file_cross(cross)      # a send that was held never reached the envelope: the call was not refused, so the request is recorded now
+            out += cross["said"]
+        out += warned
     finally:
         if cross_tokens:
-            _CROSS_TURN.reset(cross_tokens[1]); _CROSS_LINE.reset(cross_tokens[0])
+            _CROSS_TURN.reset(cross_tokens[1]); _CROSS.reset(cross_tokens[0])
         _NOTES.reset(token)
         if id_tokens:
             _REPLY_TO.reset(id_tokens[1]); _MSG_ID.reset(id_tokens[0])
@@ -1641,8 +1652,6 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     ref = to                                        # the target as the sender wrote it; push.py hands it to the inbox, which stores the permanent id it resolves to on the line
     to = _sr.delivery(to)                           # step B: a permanent session id addresses its session by the name it has now
     text = _svcstore._shown_ids(raw)
-    if _CROSS_LINE.get():      # the request's item line rides the message, whoever is sent it
-        text = f"{text}\n{_CROSS_LINE.get()}"
     if not sender:
         raise Refused("no-sender", "Refused: sender is required — your own session id (cse_… for a cloud/Cowork session, the transcript UUID for a pane) or your pane name, the same value you pass as sender to the board tools")
     if not to:
@@ -1872,7 +1881,10 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     first_one = _members.first_name()      # an agent-to-agent text names no member of a board of several: it is read by a session that may belong to any of them
     runs_for, works_for = _alone_or(f"for {first_one}", "for this board"), _alone_or(f"working for {first_one}", "working on this board")
     his_word, surface_to = _alone_or(f"{first_one}'s", "a member's"), _alone_or(first_one, "the member the work is for")
-    item_line, item_said = ("", "") if held or origin or fyi or question or reply_to or _REPLY_TO.get() or _CROSS_LINE.get() else _request_item(to, raw, sender, idx)      # `_REPLY_TO`: an answer passed on to another agent is still an answer
+    item_line, item_said = ("", "") if held or origin or fyi or question or reply_to or _REPLY_TO.get() or _CROSS.get() else _request_item(to, raw, sender, idx)      # `_REPLY_TO`: an answer passed on to another agent is still an answer
+    if (cross_ := _CROSS.get()) and not origin:      # another board's request: every refusal but a failed push is behind, so it is filed now and its line rides the message
+        _file_cross(cross_)
+        item_line = cross_["line"]
     if item_line:
         text = f"{text}\n{item_line}"
     envelope = (
