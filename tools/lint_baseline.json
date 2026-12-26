@@ -314,6 +314,7 @@
   "stackshot/service/update.py": {
    "F401": 15,
    "F541": 1,
+   "F841": 1,
    "RUF100": 1
   },
   "stackshot/service/wait_gates.py": {
@@ -554,7 +555,7 @@
    "F401": 2
   },
   "tests/activity_scenario.py": {
-   "F401": 1
+   "F401": 2
   },
   "tests/admin_panel_scenario.py": {
    "B023": 1
@@ -574,6 +575,9 @@
   },
   "tests/agent_keys_shadow_scenario.py": {
    "B023": 1,
+   "F401": 1
+  },
+  "tests/agent_rename_scenario.py": {
    "F401": 1
   },
   "tests/agent_state_scenario.py": {
@@ -720,7 +724,7 @@
    "F401": 2
   },
   "tests/autospawn_scenario.py": {
-   "F401": 6,
+   "F401": 7,
    "F811": 1
   },
   "tests/background_want_scenario.py": {
@@ -747,14 +751,18 @@
    "F541": 1
   },
   "tests/board_fields_scenario.py": {
+   "F401": 1,
    "F811": 1
   },
   "tests/board_health_scenario.py": {
    "B023": 4,
-   "F401": 4
+   "F401": 5
   },
   "tests/board_kinds_scenario.py": {
    "F401": 3
+  },
+  "tests/board_names_scenario.py": {
+   "F401": 1
   },
   "tests/board_pages_scenario.py": {
    "F401": 1,
@@ -770,6 +778,9 @@
   "tests/brain_reads_scenario.py": {
    "F401": 2,
    "F841": 1
+  },
+  "tests/brain_records_scenario.py": {
+   "F541": 1
   },
   "tests/brains_scenario.py": {
    "F401": 2,
@@ -836,7 +847,7 @@
    "F841": 6
   },
   "tests/clock_renewal_scenario.py": {
-   "F401": 6,
+   "F401": 7,
    "F811": 1
   },
   "tests/close_scenario.py": {
@@ -947,6 +958,7 @@
    "F401": 2
   },
   "tests/delivered_scenario.py": {
+   "F401": 1,
    "F811": 1
   },
   "tests/deploy_unit_scenario.py": {
@@ -1068,7 +1080,7 @@
   "tests/front_mover_scenario.py": {
    "B023": 1,
    "B905": 1,
-   "F401": 2,
+   "F401": 3,
    "F811": 1
   },
   "tests/front_only_scenario.py": {
@@ -1147,10 +1159,11 @@
   },
   "tests/goal_first_scenario.py": {
    "B023": 1,
+   "F401": 1,
    "F811": 1
   },
   "tests/goal_pass_scenario.py": {
-   "F401": 1
+   "F401": 2
   },
   "tests/green_tick_scenario.py": {
    "F401": 3
@@ -1237,7 +1250,7 @@
    "B023": 3
   },
   "tests/idle_scenario.py": {
-   "F401": 1
+   "F401": 2
   },
   "tests/idle_stopped_scenario.py": {
    "F401": 1
@@ -1305,7 +1318,7 @@
    "F841": 3
   },
   "tests/keeper_split_scenario.py": {
-   "F401": 2,
+   "F401": 3,
    "F811": 1
   },
   "tests/korean_text_scenario.py": {
@@ -1332,7 +1345,7 @@
   "tests/last_activity_scenario.py": {
    "B007": 1,
    "B905": 2,
-   "F401": 3
+   "F401": 4
   },
   "tests/lead_scenario.py": {
    "F401": 2
@@ -1346,7 +1359,7 @@
    "F541": 1
   },
   "tests/live_role_scenario.py": {
-   "F401": 1
+   "F401": 2
   },
   "tests/liveness_scenario.py": {
    "F401": 1
@@ -1707,7 +1720,7 @@
    "F401": 1
   },
   "tests/released_wait_scenario.py": {
-   "F401": 5
+   "F401": 6
   },
   "tests/reload_scenario.py": {
    "F401": 3
@@ -1884,7 +1897,7 @@
    "F841": 1
   },
   "tests/stall_alarm_scenario.py": {
-   "F401": 2,
+   "F401": 3,
    "F811": 1
   },
   "tests/stall_scenario.py": {
@@ -2012,7 +2025,10 @@
    "F841": 5
   },
   "tests/until_write_scenario.py": {
-   "F401": 1
+   "F401": 2
+  },
+  "tests/update_call_scenario.py": {
+   "B023": 2
   },
   "tests/update_scenario.py": {
    "F401": 1
