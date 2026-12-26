@@ -13,6 +13,8 @@ _env.write(T, _instance.apply(_instance.base_toml()))
 from stackshot.core import config as C  # noqa: E402
 from stackshot.core import config_notes  # noqa: E402,F401
 from stackshot.model import step_commands as SC  # noqa: E402
+from stackshot.core import xlock  # noqa: E402
+from stackshot.service import answer_timeline as AT, ladder as LD, telling as TL  # noqa: E402
 
 fails = []; n = [0]
 def check(name, cond, got=None):
@@ -50,6 +52,17 @@ instance, members = C.CFG.get("instance"), C.CFG.pop("members", None)
 C.CFG["instance"] = {"owner": "Sam Example"}
 reads("items_api", "owner_mover_kind", C.owner_mover_kind, [(UNSET, "sam"), ("", "sam"), ("legacy", "sam"), (" Owner ", "owner"), ("other", "sam"), (5, "sam")])
 C.CFG["instance"], C.CFG["members"] = instance, members
+for key, accessor in (("enabled", LD.ladder_on),):
+    reads("ladder", key, accessor, [(UNSET, False), (True, True), (False, False), (1, False), ("true", False)])
+reads("ladder", "look_minutes", LD.ladder_look, [(UNSET, 30.0), (20, 20.0), (0.5, 0.5), ("7", 7.0), (True, 1.0), (0, 30.0), (-1, 30.0), ("x", 30.0), ([2], 30.0), (float("nan"), 30.0)])
+for key, accessor in (("enabled", AT.enabled), ("second_brain", AT.second_brain)):
+    reads("answer_timeline", key, accessor, [(UNSET, False), (True, True), (False, False), (1, False), ("true", False)])
+reads("presence", "minutes", TL.presence_minutes, [(UNSET, 30.0), (20, 20.0), (0.5, 0.5), ("7", 7.0), (True, 30.0), (0, 30.0), (-1, 30.0), ("x", 30.0), ([2], 30.0), (float("nan"), 30.0)])
+reads("locks", "cross_process", xlock.enabled, [(UNSET, True), (True, True), (False, False), (0, True), ("false", True)])
+def presence_notes(value):
+    return [line for line in C.notes({"presence": {"minutes": value}}) if line.startswith("[presence] minutes")]
+check("notes: [presence] minutes is judged from the config passed in, not the loaded one",
+      [len(presence_notes(v)) for v in ("x", 0, True, 5, "7")] == [1, 1, 1, 0, 0], [presence_notes(v) for v in ("x", 0, True, 5, "7")])
 
 def shell_notes(steps):
     return [line for line in C.notes({"steps": steps}) if line.startswith("[steps] shell_url")]
