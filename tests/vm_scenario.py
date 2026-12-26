@@ -6,7 +6,8 @@ genisoimage, systemctl, nft and ip on PATH. Booting the machine and what its gue
 Covers: the printed plan against tests/vm_plan.golden (UPDATE_GOLDEN=1 rewrites it) and that printing changes nothing; the refusals
 (a host not marked, a name in use, a rebuild without the data disk, a VM this command did not make); create then remove leaves the host
 root as it was; a create that fails half way leaves nothing; only create formats the data disk, on the host, and the guest is told to format nothing; a rebuild replaces the system disk only; a folder copied to another host is adopted there; the seed files, which
-`cloud-init schema` reads too where cloud-init is installed.
+`cloud-init schema` reads too where cloud-init is installed; the disks' and keys' file modes; a rebuild shuts the guest down or refuses; one changing
+command at a time; a record that names another folder, and unreadable host networks, are refused.
 
     tests/run-suite vm   → exit 0 / 1"""
 import fcntl, hashlib, ipaddress, json, os, pathlib, re, shutil, subprocess, sys
@@ -21,6 +22,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[-900:]}" if got is not None else ""))
 
 tmp = pathlib.Path(_scratch.mkdtemp(prefix="vm-")).resolve()
+os.umask(0o022)      # a root shell's usual mask: what the command makes private it has to make so itself
 CREATE = os.path.join(STACK, "vm", "create.py")
 (tmp / "bin").mkdir()
 
@@ -32,16 +34,18 @@ with open(state / "calls", "a") as f: f.write(name + " " + " ".join(args) + "\n"
 if os.environ.get("FAKE_FAILS") == name: sys.exit(9)
 dom, net = lambda n: state / ("dom-" + n), lambda n: state / ("net-" + n)
 if name == "ip": print(os.environ.get("FAKE_ROUTES", "[]"))
+elif name == "mkfs.ext4": (state / "rawmode").write_text(oct(os.stat(args[-1]).st_mode & 0o777))
 elif name == "virt-install": dom(args[args.index("--name") + 1]).write_text("running")
 elif name == "qemu-img": pathlib.Path(args[-1] if args[0] == "convert" else args[-2]).write_text("disk") if args[0] != "resize" else None
 elif name == "genisoimage": pathlib.Path(args[args.index("-output") + 1]).write_text("iso")
 elif name == "virsh":
     verb, n = args[2], args[3]
     if verb == "net-define": net(pathlib.Path(n).read_text().split("<name>")[1].split("<")[0]).write_text("")
-    elif verb in ("dominfo", "domstate", "destroy", "undefine", "start"):
+    elif verb in ("dominfo", "domstate", "destroy", "shutdown", "undefine", "start"):
         if not dom(n).exists(): sys.exit(1)
         if verb == "domstate": print(dom(n).read_text())
         elif verb == "destroy": dom(n).write_text("shut off")
+        elif verb == "shutdown" and not os.environ.get("FAKE_DEAF"): dom(n).write_text("shut off")
         elif verb == "start": dom(n).write_text("running")
         elif verb == "undefine": dom(n).unlink()
     elif verb.startswith("net-"):
@@ -70,7 +74,11 @@ def run(root, *args, **extra):
 
 
 def tree(root):
-    return sorted(str(p.relative_to(root)) for p in root.rglob("*"))
+    return sorted(str(p.relative_to(root)) for p in root.rglob("*") if p != root / "etc/stackshot-vm/lock")     # the command's lock file stays
+
+
+def mode(path):
+    return path.stat().st_mode & 0o777
 
 
 def calls(root):
@@ -143,6 +151,10 @@ check("a network the host is on is blocked too", "11.77.0.0/24" in rules, rules)
 dropin = h / "etc/systemd/system/libvirtd.service.d/stackshot-vm-alice-firewall.conf"
 check("libvirt requires the rules' unit", "Requires=stackshot-vm-alice-firewall.service" in dropin.read_text())
 
+check("both disks are the host user's alone", [mode(vm / f) for f in ("os.qcow2", "data.qcow2")] == [0o600, 0o600], [oct(mode(vm / f)) for f in ("os.qcow2", "data.qcow2")])
+check("... and so is the raw data disk while it is formatted", (tmp / "life-fake/rawmode").read_text() == "0o600", (tmp / "life-fake/rawmode").read_text())
+check("the state folder and the VM's keep the modes the hypervisor walks", (mode(vm.parent), mode(vm)) == (0o755, 0o711))
+
 # 4. the seed
 ud = (vm / "user-data").read_text()
 data = json.loads(ud.split("\n", 1)[1])
@@ -200,8 +212,21 @@ rc, out = run(h, "rebuild", "alice", "--image", str(image), "--apply")
 (vm / "data.qcow2").write_text("the user's files")
 old_cert = (vm / "tls.crt").read_text()
 (vm / "os.qcow2").write_text("used")
+for f in ("os.qcow2", "data.qcow2"): (vm / f).chmod(0o644)
+seen = len(calls(h))
 rc, out = run(h, "rebuild", "alice", "--image", str(image), "--apply")
 check("rebuild succeeds", rc == 0, out)
+check("rebuild shuts the guest down and never destroys it", "shutdown alice" in calls(h)[seen:] and "destroy alice" not in calls(h)[seen:], calls(h)[seen:])
+check("rebuild leaves both disks the host user's alone", (mode(vm / "os.qcow2"), mode(vm / "data.qcow2")) == (0o600, 0o600))
+(vm / "os.qcow2").write_text("used")
+seen = len(calls(h))
+rc, out = run(h, "rebuild", "alice", "--image", str(image), "--shutdown-wait", "1", "--apply", FAKE_DEAF="1")
+check("a guest that does not stop is not rebuilt", rc == 1 and "did not stop" in out and (vm / "os.qcow2").read_text() == "used"
+      and (tmp / "life-fake/dom-alice").read_text() == "running" and "destroy alice" not in calls(h)[seen:], out)
+(tmp / "life-fake/dom-alice").write_text("shut off")
+seen = len(calls(h))
+rc, out = run(h, "rebuild", "alice", "--image", str(image), "--apply", FAKE_DEAF="1")
+check("a guest already off is rebuilt without a shutdown", rc == 0 and "shutdown alice" not in calls(h)[seen:], out)
 check("rebuild formats nothing", formats(h) == made, formats(h))
 check("rebuild makes a new system disk and keeps the data disk and the certificate",
       (vm / "os.qcow2").read_text() == "disk" and (vm / "data.qcow2").read_text() == "the user's files" and (vm / "tls.crt").read_text() == old_cert)
@@ -210,11 +235,32 @@ rc, out = run(h, "rebuild", "alice", "--image", str(image), "--apply")
 check("rebuild without the data disk is refused", rc == 1 and "data disk is missing" in out and (tmp / "life-fake/dom-alice").read_text() == "running", out)
 (vm / "data.aside").rename(vm / "data.qcow2")
 
+with open(h / "etc/stackshot-vm/lock", "a") as lock:     # another command is changing this host
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    held = tree(h)
+    for args in (create("bob"), ["remove", "alice"]):
+        rc, out = run(h, *args, "--apply")
+        check(f"{args[0]} while another command runs here is refused", rc == 1 and "another" in out and tree(h) == held, out)
+    rc, out = run(h, *create("bob"))
+    check("a plan needs no lock", rc == 0, out)
+
 rc, out = run(h, "remove", "alice")
 check("remove without --apply removes nothing", rc == 0 and vm.is_dir(), out)
 rc, out = run(h, "remove", "alice", "--apply")
 check("remove succeeds", rc == 0, out)
 check("remove leaves the host as before", tree(h) == before and not list((tmp / "life-fake").glob("*-*")), tree(h))
+
+# the same modes with the real qemu-img and mkfs, which make their files by the process's mask
+if shutil.which("qemu-img") and shutil.which("mkfs.ext4"):
+    (tmp / "realbin").mkdir()
+    for f in (tmp / "bin").iterdir():
+        if f.name not in ("qemu-img", "mkfs.ext4"): (tmp / "realbin" / f.name).symlink_to(f)
+    h = host("real")
+    rc, out = run(h, *create("alice", "--os-disk", "1", "--data-disk", "1"), "--apply", PATH=f"{tmp / 'realbin'}{os.pathsep}{os.environ['PATH']}")
+    modes = [oct(mode(p)) for p in sorted((h / "var/lib/stackshot-vm/alice").glob("*.qcow2"))]
+    check("with the real qemu-img the disks are the host user's alone", rc == 0 and modes == ["0o600", "0o600"], (modes, out))
+else:
+    print("note: qemu-img is not installed here, so the real disk modes were not checked")
 
 # 5. a create that fails half way
 h = host("half")
@@ -227,6 +273,10 @@ before = tree(h)
 rc, out = run(h, *create("alice"), "--apply", FAKE_FAILS="mkfs.ext4")
 check("a data disk that cannot be formatted fails the create, and no VM is started",
       rc == 1 and "create failed" in out and tree(h) == before and "virt-install" not in calls(h), out)
+
+h = host("blind")
+rc, out = run(h, *create("alice"), "--apply", FAKE_FAILS="ip")
+check("a host whose networks cannot be read gets no VM", rc == 1 and "cannot read the host's networks" in out and "virt-install" not in calls(h), out)
 
 # 6. two VMs on one host share nothing
 h = host("two")
@@ -247,8 +297,11 @@ kept = sorted((p.name, p.read_bytes()) for p in vm.iterdir() if p.name not in ("
 rc, out = run(dst, "adopt", "alice", "--apply", FAKE_FAILS="virt-install")
 check("a failed adopt keeps the folder", rc == 1 and "adopt failed" in out and (vm / "data.qcow2").read_text() == "the user's files"
       and not list((dst / "etc/systemd/system").glob("*.service")), out)
+for f in vm.iterdir(): f.chmod(0o644)      # an archive unpacked any which way
 rc, out = run(dst, "adopt", "alice", "--apply", FAKE_ROUTES='[{"dst": "11.88.0.0/24", "dev": "eth0"}]')
 check("adopt succeeds", rc == 0, out)
+check("adopt makes the disks, the keys and the record the host user's alone",
+      all(mode(vm / f) == 0o600 for f in ("os.qcow2", "data.qcow2", "seed.iso", "tls.key", "relay.key", "user-data", "vm.json")))
 check("adopt formats nothing", not formats(dst), formats(dst))
 rules = (vm / "firewall.nft").read_text()
 check("the rules block the new host's networks, not the old one's", "11.88.0.0/24" in rules and "11.77.0.0/24" not in rules, rules)
@@ -256,6 +309,15 @@ check("adopt leaves the disks, the keys and the record as they came",
       kept == sorted((p.name, p.read_bytes()) for p in vm.iterdir() if p.name not in ("firewall.nft", "network.xml")))
 rc, out = run(dst, "adopt", "alice")
 check("a VM this host has already is refused", rc == 1 and "already" in out, out)
+
+# a record says which VM it is, and has to say its folder's name: every path and every virsh call is made from it
+h = host("renamed")
+run(h, *create("alice"), "--apply")
+shutil.copytree(h / "var/lib/stackshot-vm/alice", h / "var/lib/stackshot-vm/bob")
+for verb in (["remove", "bob"], ["rebuild", "bob", "--image", str(image)], ["adopt", "bob"]):
+    rc, out = run(h, *verb, "--apply")
+    check(f"{verb[0]} of a folder whose record names another VM is refused", rc == 1 and "records the VM alice" in out
+          and (h / "var/lib/stackshot-vm/alice/data.qcow2").is_file() and (tmp / "renamed-fake/dom-alice").read_text() == "running", out)
 
 # 8. the test-VM script's disk checks, which run before it writes anything (a stand-in df answers)
 TESTVM = os.path.join(STACK, "vm", "test", "testvm.sh")

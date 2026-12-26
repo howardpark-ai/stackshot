@@ -6,7 +6,7 @@ write included, and changes nothing.
 
 ```
 sudo vm/create.py create  NAME --image IMG --server IP:PORT --server-name HOST --maint-key KEY.pub [--apply]
-sudo vm/create.py rebuild NAME --image IMG [--apply]
+sudo vm/create.py rebuild NAME --image IMG [--shutdown-wait SECONDS] [--apply]
 sudo vm/create.py remove  NAME [--apply]
 sudo vm/create.py adopt   NAME [--apply]
 ```
@@ -19,6 +19,10 @@ A VM of 4 CPUs, 8 GB and 100 GB is `--cpus 4 --memory 8192 --os-disk 30 --data-d
 
 - Two disks. The system disk is made from the image and can be made again (`rebuild`). The data disk is mounted at `/home` and
   holds the user's state; `rebuild` never writes it and refuses to run without it. `remove` deletes both.
+- The disks and the keys are readable by root alone on the host (mode 600; libvirt hands a running VM's disks to its own account).
+- `rebuild` asks a running guest to shut down and waits (180 seconds, `--shutdown-wait`). A guest that does not stop is left
+  running and nothing is rebuilt; `virsh destroy` cuts it off, losing what it has not written yet, and is yours to run.
+- One command that changes a host runs at a time (`/etc/stackshot-vm/lock`); a second one is refused.
 - The data disk is formatted once, by `create` on the host, before the guest first starts. Nothing formats it after that: the guest
   only mounts it, by its label. A disk without that filesystem is left as it is, cloud-init ends with an error, and `/home` is not
   the data disk until someone repairs or replaces it.
@@ -41,7 +45,8 @@ systemd unit at boot. libvirt requires that unit, so a host whose rules did not 
 | Another VM | refused |
 | IPv6 | refused |
 
-Inwards, one host port is forwarded to the guest's port 8443, for connections from the server's address alone.
+Inwards, one host port is forwarded to the guest's port 8443, for connections from the server's address alone. The rules do not
+filter the host's own outbound traffic: any account on the host can reach every port the guest listens on.
 
 The list of the host's own networks is read at create time. If the host later joins a network with public addresses, remove and
 create the VM again, or add the range to the set in `firewall.nft` and restart the unit.
@@ -156,7 +161,7 @@ On the old host, stop the VM and keep it from starting again, so that two copies
 sudo virsh -c qemu:///system shutdown NAME
 sudo virsh -c qemu:///system domstate NAME          # wait for: shut off
 sudo virsh -c qemu:///system autostart --disable NAME
-sudo tar --sparse -C /var/lib/stackshot-vm -cpf NAME.tar NAME
+sudo sh -c 'umask 077 && tar --sparse -C /var/lib/stackshot-vm -cpf NAME.tar NAME'     # readable by root alone
 ```
 
 The archive holds the VM's keys and the user's files: carry it as a secret and delete it afterwards. On the new host, after its

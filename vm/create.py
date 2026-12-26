@@ -2,12 +2,12 @@
 """vm/create.py — a virtual machine for one user on a libvirt host: create it, rebuild its system disk, remove it, or take in one moved here. Stdlib only.
 
     vm/create.py create  NAME --image FILE --server IP:PORT --maint-key FILE.pub [--apply]
-    vm/create.py rebuild NAME --image FILE [--apply]
+    vm/create.py rebuild NAME --image FILE [--shutdown-wait SECONDS] [--apply]
     vm/create.py remove  NAME [--apply]
     vm/create.py adopt   NAME [--apply]        a VM whose folder was copied here from another host
 
 Without --apply the command prints its plan and changes nothing. docs/user-vm.md says what the host needs and what the guest may reach."""
-import argparse, ipaddress, json, os, re, secrets, shutil, subprocess, sys
+import argparse, fcntl, ipaddress, json, os, re, secrets, shutil, subprocess, sys, time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -89,8 +89,14 @@ def capture(argv):
 def linked_subnets(host_bridge=""):
     """the IPv4 networks the host is directly on, other than this command's own bridges"""
     rc, out = capture(["ip", "-j", "-4", "route", "show", "scope", "link"])
+    try:
+        rows = json.loads(out) if rc == 0 else None
+    except ValueError:
+        rows = None
+    if rows is None:                         # without them the rules would leave the host's own networks open to the guest
+        raise Refused(f"cannot read the host's networks (`ip route` exit {rc})")
     found = []
-    for row in json.loads(out) if rc == 0 and out.strip() else []:
+    for row in rows:
         dst = row.get("dst", "")
         if dst and dst != "default" and not str(row.get("dev", "")).startswith("ssvm"):
             found.append(ipaddress.ip_network(dst, strict=False))
@@ -219,7 +225,7 @@ def dropin(spec):
 
 @dataclass
 class Step:
-    kind: str                 # dir | write | run | require | keys | seed | delete | prune
+    kind: str                 # dir | write | run | require | stop | keys | seed | delete | prune
     what: object              # a path, or an argv
     content: str = ""
     mode: int = 0o644
@@ -232,6 +238,8 @@ class Step:
             return f"run    {' '.join(map(str, self.what))}{note}"
         if self.kind == "require":
             return f"check  {' '.join(self.what)}   [must {f'say {self.content!r}' if self.content else 'fail'}]"
+        if self.kind == "stop":
+            return f"stop   {' '.join(self.what)}   [then wait up to {self.content} s for 'shut off', else refuse]"
         head = {"dir": f"mkdir  {self.what} ({self.mode:o})", "write": f"write  {self.what} ({self.mode:o})",
                 "keys": f"keys   {self.what}: tls.crt, tls.key, relay.key (new, mode 600; kept if present)",
                 "seed": f"write  {self.what}/user-data (600)", "delete": f"delete {self.what}",
@@ -252,6 +260,18 @@ def run_step(step, spec):
         rc, out = capture(step.what)
         if (out.strip() != step.content or rc != 0) if step.content else rc == 0:
             raise Refused(f"check failed: {' '.join(step.what)}")
+        return
+    if step.kind == "stop":                  # the guest writes out what it holds: it is asked to stop, and never cut off
+        state = lambda: capture([*VIRSH, "domstate", spec.name])[1].strip()
+        if state() == "shut off":
+            return
+        subprocess.run(step.what, stdin=subprocess.DEVNULL)
+        end = time.monotonic() + int(step.content)
+        while state() != "shut off":
+            if time.monotonic() >= end:
+                raise Refused(f"{spec.name} did not stop in {step.content} s, so nothing was rebuilt. Stop it from inside, or, accepting the loss "
+                              f"of what it has not written yet, `virsh -c qemu:///system destroy {spec.name}`; then run rebuild again")
+            time.sleep(1)
         return
     path = Path(step.what)
     if step.kind == "dir":
@@ -303,8 +323,13 @@ def disk_steps(spec, directory, image):
         Step("seed", directory, placeholder),
         Step("run", ["genisoimage", "-quiet", "-output", seed, "-volid", "cidata", "-joliet", "-rock",
                      directory / "user-data", directory / "meta-data", directory / "network-config"]),
-        Step("run", ["chmod", "600", seed]),
+        private(osdisk, seed),
     ]
+
+
+def private(*files):
+    """the host user's alone: the disks and the keys, whatever mode they arrived or were made with"""
+    return Step("run", ["chmod", "600", *files])
 
 
 def data_disk_steps(spec, directory):
@@ -314,6 +339,7 @@ def data_disk_steps(spec, directory):
         Step("run", ["qemu-img", "create", "-q", "-f", "raw", raw, f"{spec.data_disk}G"]),
         Step("run", ["mkfs.ext4", "-q", "-F", "-L", DATA_LABEL, "-E", "root_owner=0:0", raw]),
         Step("run", ["qemu-img", "convert", "-f", "raw", "-O", "qcow2", raw, disk]),
+        private(disk),
         Step("delete", raw),
     ]
 
@@ -364,11 +390,11 @@ def undo_adopt_plan(host, spec):
     return [s for s in remove_plan(host, spec) if not (s.kind in ("delete", "prune") and s.what in (host.vm(spec.name), host.state))]
 
 
-def rebuild_plan(host, spec, image):
+def rebuild_plan(host, spec, image, wait):
     return [
-        Step("run", [*VIRSH, "destroy", spec.name], may_fail=True),
-        Step("require", [*VIRSH, "domstate", spec.name], "shut off"),
+        Step("stop", [*VIRSH, "shutdown", spec.name], str(wait)),
         *disk_steps(spec, host.vm(spec.name), image),                # the data disk is in none of these
+        private(host.vm(spec.name) / "data.qcow2"),
         Step("run", [*VIRSH, "start", spec.name]),
     ]
 
@@ -404,9 +430,7 @@ def check_host(host):
         raise Refused(f"this host is not marked as a VM host: {host.mark} does not exist (docs/user-vm.md)")
 
 
-def check_apply(host, tools):
-    if str(host.root) == "/" and os.geteuid() != 0:
-        raise Refused("--apply needs root")
+def check_apply(tools):
     missing = [t for t in tools if not shutil.which(t)]
     if missing:
         raise Refused(f"not installed: {', '.join(missing)}")
@@ -414,9 +438,24 @@ def check_apply(host, tools):
 
 def load(host, name):
     try:
-        return Spec(**json.loads(host.record(name).read_text()))
+        spec = Spec(**json.loads(host.record(name).read_text()))
     except FileNotFoundError:
         raise Refused(f"no VM named {name} was made by this command ({host.record(name)} does not exist)") from None
+    if spec.name != name:                    # every path and every virsh call below is made from the record's name
+        raise Refused(f"{host.record(name)} records the VM {spec.name}, not {name}")
+    return spec
+
+
+def lock_host(host):
+    """one changing command at a time on a host: two could take one name or index, or remove each other's disks. Root's alone, so no
+    other account can hold it"""
+    f = os.fdopen(os.open(host.mark.parent / "lock", os.O_WRONLY | os.O_CREAT, 0o600), "w")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        f.close()
+        raise Refused("another vm command is changing this host; run this again when it has ended") from None
+    return f
 
 
 def new_spec(host, a):
@@ -488,6 +527,8 @@ def parser():
         s.add_argument("--host-root", default="/", help=argparse.SUPPRESS)     # the tests' stand-in for the host's file system
         if verb in ("create", "rebuild"):
             s.add_argument("--image", required=True, help="an Ubuntu cloud image (QCOW2), verified by you")
+        if verb == "rebuild":
+            s.add_argument("--shutdown-wait", type=int, default=180, metavar="SECONDS", help="how long the guest gets to stop (180)")
     c = sub.choices["create"]
     c.add_argument("--server", required=True, metavar="IP:PORT", help="the one address and port the guest may reach besides the internet")
     c.add_argument("--server-name", help="a host name the guest resolves to the server's address")
@@ -509,6 +550,11 @@ def main(argv=None):
             raise Refused("a name is 2 to 32 of a-z, 0-9 and '-', starting with a letter")
         host = Host(a.host_root)
         check_host(host)
+        if a.apply:
+            if str(host.root) == "/" and os.geteuid() != 0:
+                raise Refused("--apply needs root")
+            lock = lock_host(host)           # held until this function returns
+            os.umask(0o077)                  # qemu-img and openssl make their files by it; what others read gets its mode set outright
         tools = ["virsh", "systemctl"]
         if a.verb in ("create", "rebuild"):
             tools += ["qemu-img", "genisoimage"]
@@ -520,10 +566,12 @@ def main(argv=None):
             spec = load(host, a.name)
             if not (host.vm(a.name) / "data.qcow2").is_file():
                 raise Refused(f"the data disk is missing ({host.vm(a.name) / 'data.qcow2'}); a rebuild would start the user on an empty /home")
-            steps = rebuild_plan(host, spec, image_of(a))
+            steps = rebuild_plan(host, spec, image_of(a), a.shutdown_wait)
         elif a.verb == "adopt":
             spec, linked = moved_spec(host, a.name)
-            steps = host_plan(host, spec, linked)
+            d = host.vm(spec.name)
+            steps = [private(*(d / f for f in ("os.qcow2", "data.qcow2", "seed.iso", "tls.key", "relay.key", "vm.json", "user-data") if (d / f).is_file())),
+                     *host_plan(host, spec, linked)]
             tools += ["virt-install", "nft"]
         else:
             spec = load(host, a.name)
@@ -536,7 +584,7 @@ def main(argv=None):
         if not a.apply:
             print("nothing was changed; --apply does it")
             return 0
-        check_apply(host, tools)
+        check_apply(tools)
         if a.verb in ("create", "adopt") and str(host.root) == "/" and Path("/proc/sys/net/ipv4/ip_forward").read_text().strip() != "1":
             raise Refused("IPv4 forwarding is off on this host (docs/user-vm.md)")
         sys.stdout.flush()

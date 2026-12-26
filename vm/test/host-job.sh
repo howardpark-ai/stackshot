@@ -238,10 +238,13 @@ expect ok "before rebuild: the system disk holds its mark" G $ONE 'test -e /var/
 mv /var/lib/stackshot-vm/one/data.qcow2 "$WORK/data.aside"
 refusal "the data disk is missing" "rebuild without the data disk is refused" "${CREATE[@]}" rebuild one --image "$IMAGE" --apply
 mv "$WORK/data.aside" /var/lib/stackshot-vm/one/data.qcow2
+# written and not synced just before the rebuild: it is there afterwards only if the guest was shut down, not cut off
+expect ok "before rebuild: an unsynced write in /home" G $ONE 'echo late | sudo -u member tee ~member/unsynced'
 "${CREATE[@]}" rebuild one --image "$IMAGE" --apply >"$WORK/rebuild.log" 2>&1 && pass "rebuild" || { fail "rebuild"; tail -20 "$WORK/rebuild.log"; }
 wait_guest $ONE
 expect ok "after rebuild: the system disk is new" G $ONE 'test ! -e /var/lib/maint/on-the-system-disk'
 marker "after rebuild: the marker in /home survived, still the member's"
+expect ok "after rebuild: the unsynced write survived" G $ONE 'sudo grep -qx late ~member/unsynced'
 matrix "after rebuild"
 
 remove_guests
