@@ -178,6 +178,45 @@ refused("another git command", shlex.join(["timeout", "10", "git", "-C", "work/a
 refused("shell text in the released-live script", shlex.join(["timeout", "10", "sh", "-c", f"h=$(git -C work/app rev-parse --verify --quiet 'HEAD^{{commit}}'); touch {PWNED}"]))
 (T / "bad.json").write_text('{"checkout": []}', encoding="utf-8")
 refused("everything when the settings file is wrong", wrapped("sala", "sessions", "--json"), conf=T / "bad.json")
+
+# ---- limits: nesting, links that lead out, the size and time of the released-live script
+deep = "[" * 200000
+refused("a request nested too deep", wrapped("python3", "-c", "import sys, json; spec = json.loads(sys.stdin.readline()); exec(sys.stdin.read())"), deep + "\n")
+(T / "deep.json").write_text(deep, encoding="utf-8")
+refused("everything when the settings file is nested too deep", wrapped("sala", "sessions", "--json"), conf=T / "deep.json")
+
+put("outside/sessions.json", "secret\n"); put("outside/key", "secret\n")
+store = BOX / ".local/state/fleet-store"
+(store / "linked-folder").symlink_to(BOX / "outside")
+(store / "c").mkdir(); (store / "c/sessions.json").symlink_to(BOX / "outside/key")
+(store / "d").mkdir(); (store / "d/sessions.json").symlink_to(store / "a/sessions.json")
+prompts = BOX / ".local/state/stackshot/prompts"; put(".local/state/stackshot/prompts/own", "x\n")
+(prompts / "leak").symlink_to(BOX / "outside/key")
+def read(root, *patterns):
+    out = asks(*request(mode="mirror", root=root, patterns=list(patterns), pid_key="", cap=1000))[1]
+    return {k: v[0] for k, v in json.loads(out or "{}").get("files", {}).items()}
+
+got = read("~/.local/state/fleet-store", "*/sessions.json", "*/session-registry.json")
+check("reader: a link or a linked folder that leads out of a listed folder is not read", sorted(got) == ["a/sessions.json", "d/sessions.json"], got)
+got = read("~/.local/state/stackshot/prompts", "*")
+check("reader: a link out of the prompts folder is not read", sorted(got) == ["own"], got)
+
+def batch(n):
+    end = "end-" + "0" * 24
+    rev = "git -C work/app rev-parse --verify --quiet 'HEAD^{commit}'"
+    script = [f"h=$({rev})", "printf " + shlex.quote(f"%s\\n{end} %d\\n") + ' "$h" "$?"']
+    for _ in range(n - 1):
+        script += [rev, "printf " + shlex.quote(f"\\n{end} %d\\n") + ' "$?"']
+    return shlex.join(["timeout", "10", "sh", "-c", "; ".join(script)])
+
+code, out, err = asks(batch(4))
+check("reader: a script of four git reads, the most the server sends, is answered", code == 0 and out.count("end-") == 4, (code, out, err))
+refused("a released-live script of five git reads", batch(5))
+put(".local/bin/git", "#!/bin/sh\nexec sleep 4\n").chmod(0o755)
+code, out, err = asks(batch(4))
+check("reader: the released-live script has one time limit for all its reads", code == 124 and err.startswith("agents reader: refused:"), (code, out, err))
+(BOX / ".local/bin/git").unlink()
+
 check("reader: the program sent with a request never ran", not PWNED.exists())
 check("reader: its copy of the runners status command is the page's", runpy.run_path(str(READER))["status_command"]("~/.config/build-pool") == runners._sh_status())
 
