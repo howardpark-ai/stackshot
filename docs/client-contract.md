@@ -32,6 +32,8 @@ With no flag, a post that names its project, and a read keyed by a project (`get
 A board name the machine does not have is refused with the list of boards, before any call; so is an id of one board with the flag of another, and a board whose token file or address is missing (the refusal names the file). The hook verbs, `mint`, `revoke`,
 `forget`, `list`, `keys` and `released` take no flag. `--board all` is taken by these calls only (`get inbox-waiting`, `get inbox-holds`, `get holds`, `post inbox-hold`, `post inbox-release`, `post agent-state`): it asks every board of the machine, the own board included ([Holds on a session's inbox](inbox-holds.md#every-board)); a board is never named `all`. A 400 or 404 from a machine that holds more than one board says which board the call went to and the flag to name another. Tests: `tests/client_boards_scenario.py`.
 
+A `POST /client/{what}` whose `what` is no write of the server answers 404 `{"error": "no such write: <every write, joined by |>"}`.
+
 ## Reporting a setup run
 
 A machine that provisions itself (a Windows PC at logon and daily) reports how each run ended, so a failed step shows
