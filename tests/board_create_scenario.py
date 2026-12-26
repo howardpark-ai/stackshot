@@ -272,6 +272,24 @@ def part_run():
     check("run: the front door's other brains are named too, from its one backend list", tomllib.loads(text)["behind_frontdoor"]["brains"] == ["lab-brain", "team-brain"], text[-900:])
     check("run: the brain's address has no password and the cap is unset", cfg["brain_db"]["url"] == fake.address(login, login) and pw not in (home / "stackshot.toml").read_text()
           and "spend_cap_usd_per_day" not in cfg["brain_db"] and "# spend_cap_usd_per_day" in (home / "stackshot.toml").read_text(), cfg["brain_db"])
+    from stackshot.core import config as _config
+    from stackshot.tools import board_check as chk
+    check("run: the config gives the board its address, /<name>: without it a signed-in member gets 404 on its pages", cfg.get("web") == {"path_prefix": "lab"} and _config.path_prefix(_config.read(home / "stackshot.toml")) == "/lab", cfg.get("web"))
+    bare = bc.Request("lab", ("alice@example.com",), 8051, "", 0, "personal", no_agent=True)
+    got = tomllib.loads(cli.board_files(plan, bare, tomllib.loads(OWNER_CFG.read_text()), str(MEMBERS))[0])
+    check("run: a --no-agent board's config gives it its address too", got["board"]["agents"] is False and got.get("web") == {"path_prefix": "lab"}, got.get("web"))
+    def address_lines():
+        return [ln for ln in chk.check(home / "stackshot.toml", False, T / "no-units", main_config=T / "no-main.toml")[0] if "path_prefix" in ln]
+    check("run: board check has nothing to say of a new board's address", address_lines() == [], address_lines())
+    made = (home / "stackshot.toml").read_text()
+    (home / "stackshot.toml").write_text(made.replace('path_prefix = "lab"\n', ""))
+    lines = address_lines()
+    check("run: board check fails a board behind the front door with no address: its pages under /<name> answer 404", len(lines) == 1 and lines[0].startswith("FAIL [web] path_prefix:") and "/lab/" in lines[0] and "404" in lines[0], lines)
+    stored = MEMBERS.parent / "board-addresses.json"
+    stored.write_text(json.dumps({"lab": "lab"}))
+    check("run: board check passes a board whose address is stored beside the members file, with no [web] path_prefix", address_lines() == [], address_lines())
+    stored.unlink()
+    (home / "stackshot.toml").write_text(made)
     git = subprocess.run(["git", "-C", str(home / "data"), "log", "--format=%s"], capture_output=True, text=True)
     check("run: the data repository has its first commit", git.stdout.strip() == "stackshot board-create", git)
     unit = (home / "stackshot-board-lab.service").read_text()
