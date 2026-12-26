@@ -980,12 +980,12 @@ def _touch_mcp_record(payload, inp, name, mixed=False):
 # A board write made inside a Code Mode script can be refused, and a script that does not return the answer leaves
 # the agent believing it handed the item back (an item can sit for days that way). The end-of-turn lists therefore say, beside each item, the session's live role on it as the
 # server holds it now (the items row's `roles`): "you are still its mover" is the tell that a hand-back did not land.
-_ROLE_WORDS = {"mover": "you are still its mover", "then": f"it comes to you after {_cfg.owner()} (you are its then)", "needs": "named in its needs"}
+_ROLE_WORDS = {"mover": "you are still its mover", "then": "it comes to you after {owner} (you are its then)", "needs": "named in its needs"}   # {owner} is filled in role_note: owner() reads the member list, and every hook run imports this file
 
 def role_note(it, skip=()):
     """An items row → the session's live roles on it in words, joined with "; " ("you are still its mover; named in its needs"); "" when the server sent none
     (an older server, or a row with no role). `skip` leaves out role keys a text already says in its own words."""
-    return "; ".join(_ROLE_WORDS[r] for r in (it.get("roles") or []) if r in _ROLE_WORDS and r not in skip)
+    return "; ".join(_ROLE_WORDS[r].format(owner=_cfg.owner()) if r == "then" else _ROLE_WORDS[r] for r in (it.get("roles") or []) if r in _ROLE_WORDS and r not in skip)
 
 def still_mover_note(rows):
     """One sentence after a list that names "you are still its mover" for some row: the roles are the server's reading now, so a hand-back the agent thinks it made
