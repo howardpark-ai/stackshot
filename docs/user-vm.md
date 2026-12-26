@@ -205,6 +205,7 @@ vm/test/testvm.sh vm/test/host-job.sh
 |---|---|
 | `TESTVM_CPUS`, `TESTVM_MEM` | the guest's size (4 and `4G`) |
 | `TESTVM_MAX` | how many runs may be up on the machine at once (1) |
+| `TESTVM_ROOT` | the folder the runs' own folders are made and counted in (`/var/tmp`); runs in another folder are not counted |
 | `TESTVM_RESERVE_GIB` | free space to keep on top of the runs' 24 GiB (40) |
 | `TESTVM_KEY` | an operator's private key file, its `.pub` beside it, instead of a key made for the run |
 | `TESTVM_HOLD=FILE` | after the job, stay up until FILE appears, then run `JOB.sh verify` |

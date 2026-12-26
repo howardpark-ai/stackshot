@@ -23,6 +23,7 @@
 # Environment:
 #   TESTVM_CPUS, TESTVM_MEM     the guest's size (4 and 4G)
 #   TESTVM_MAX                  how many runs may be up on this machine at once (1)
+#   TESTVM_ROOT                 the folder the runs' own folders are made and counted in (/var/tmp)
 #   TESTVM_RESERVE_GIB          free space to keep on top of the runs' 24 GiB (40)
 #   TESTVM_KEY                  an operator's private key file, its .pub beside it, instead of a key made for this run
 #   TESTVM_HOLD=FILE            after the job, stay up until FILE appears, then run `JOB.sh verify`
@@ -44,6 +45,7 @@ TOTAL_GIB=24       # one run's folder
 CPUS=${TESTVM_CPUS:-4}
 MEM=${TESTVM_MEM:-4G}
 MAX=${TESTVM_MAX:-1}
+ROOT=${TESTVM_ROOT:-/var/tmp}
 RESERVE_GIB=${TESTVM_RESERVE_GIB:-40}
 refuse() { echo "testvm: refused: $1" >&2; exit 77; }
 free_kib() { df -Pk "$1" 2>/dev/null | awk 'NR==2 && $4 ~ /^[0-9]+$/ {print $4}'; }
@@ -73,11 +75,13 @@ fi
 [ -z "$EXPORT" ] || { [ -d "$(dirname "$EXPORT")" ] && { [ ! -e "$EXPORT" ] || [ -z "$(ls -A "$EXPORT")" ]; }; } \
     || refuse "TESTVM_EXPORT is a new or empty folder in one that exists"
 
-# the lock on /var/tmp makes counting the runs and adding this one a single step
-exec 8</var/tmp
+[ -d "$ROOT" ] || refuse "TESTVM_ROOT is not a folder: $ROOT"
+ROOT=$(realpath -- "$ROOT")
+# the lock on that folder makes counting the runs and adding this one a single step
+exec 8<"$ROOT"
 flock 8
 RUNNING=0
-for other in /var/tmp/stackshot-testvm.*/.lock; do
+for other in "$ROOT"/stackshot-testvm.*/.lock; do
     [ -e "$other" ] || continue
     flock -n "$other" true || RUNNING=$((RUNNING + 1))
 done
@@ -85,7 +89,7 @@ done
 
 BACKING=${TESTVM_BACKING:-}
 if [ -z "$BACKING" ] && grep -qi microsoft /proc/sys/kernel/osrelease; then BACKING=/mnt/c; fi
-ROOMS=(/var/tmp)
+ROOMS=("$ROOT")
 [ -z "$BACKING" ] || ROOMS+=("$BACKING")
 [ -z "$EXPORT" ] || ROOMS+=("$(dirname "$EXPORT")")
 need=$((TOTAL_GIB * (RUNNING + 1) + RESERVE_GIB))
@@ -100,7 +104,7 @@ done
 echo "testvm: disk cap $TOTAL_GIB GiB for the run ($DISK_GIB GiB guest disk, $FILE_GIB GiB a file); free space checked on ${ROOMS[*]}"
 [ -z "$CHECK" ] || exit 0
 
-D=$(mktemp -d /var/tmp/stackshot-testvm.XXXXXX)
+D=$(mktemp -d "$ROOT/stackshot-testvm.XXXXXX")
 exec 9>"$D/.lock"
 flock 9
 exec 8<&-
