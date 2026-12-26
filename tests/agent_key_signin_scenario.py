@@ -231,7 +231,7 @@ for MODE in ("observe", "enforce"):
     # ---- 8 door
     B = lambda n, kind="board": types.SimpleNamespace(name=n, kind=kind, address="", label=n, personal=False)
     door = fp.Door.__new__(fp.Door)
-    door.settings = types.SimpleNamespace(backends=[B("main"), B("second"), B("brain1", "brain")], members_file="", identity_header="x-id")
+    door.settings = types.SimpleNamespace(backends=[B("main"), B("second"), B("brain1", "brain")], members_file="", members={}, identity_header="x-id")
     door.backends = types.SimpleNamespace(by_name={b.name: b for b in door.settings.backends})
     door.members = lambda: (_ for _ in ()).throw(AssertionError("the members file is read for an agent"))
     door.aliases_of = lambda n: ()
