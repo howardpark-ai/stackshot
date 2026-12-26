@@ -76,5 +76,5 @@ These are accepted beside `[auth] allowed_client_redirect_uris` and the board's 
 | Claude Code | `http://localhost/callback`, `http://127.0.0.1/callback` | [its client metadata](https://claude.ai/oauth/claude-code-client-metadata), [MCP in Claude Code](https://code.claude.com/docs/en/mcp) |
 | Cursor | `http://localhost:8787/callback`, `https://www.cursor.com/agents/mcp/oauth/callback` | [Cursor, MCP](https://cursor.com/docs/mcp) |
 
-claude.ai's callback is in the default of `allowed_client_redirect_uris`. ChatGPT's callback of the form `https://chatgpt.com/connector/oauth/<id>`, with an id of its own for each connector, is not added, since taking it would need a wildcard in the path: where an app asks for one, add that exact URI to `allowed_client_redirect_uris`.
+claude.ai's callback is in the default of `allowed_client_redirect_uris`. ChatGPT's callback of the form `https://chatgpt.com/connector/oauth/<id>`, with an id of its own for each connector, is not added, since taking it would need a wildcard in the path: where an app asks for one, add that exact URI to `[auth] allowed_client_redirect_uris` (restart-only). ChatGPT uses the fixed URI of the table where the server says which issuer answered ([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)), which this one does, and shows the URI it will use on the connector's management page.
 

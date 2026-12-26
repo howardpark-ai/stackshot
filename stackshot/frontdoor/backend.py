@@ -106,6 +106,7 @@ class Backends:
     def __init__(self, settings: Settings):
         self.settings = settings
         self.by_name: dict[str, Backend] = {b.name: b for b in settings.backends}
+        self.signed_as: Callable[[str], str] | None = None      # caller -> the identity signed to a board for them; set by the Door
         self.may_read: Callable[[str, str], bool] | None = None      # (backend name, caller) -> whether the caller reaches that backend; set by the Door. A personal brain is refused while none is set
         self._oauth: dict[str, tuple[tuple[str, str, str], ClientCredentialsOAuthProvider]] = {}
         self._health: dict[str, tuple[float, dict[str, Any]]] = {}
@@ -128,7 +129,7 @@ class Backends:
             hdr["authorization"] = "Bearer " + cred["token"]
         if self.settings.identity_secret_file and (caller or b.kind == "board"):      # a job with no caller has no identity to sign: it reaches a shared brain without one (a board still refuses it)
             secret = _config.read_secret(self.settings.identity_secret_file, "identity_secret_file")
-            hdr[_identity.HEADER] = _identity.sign(secret.encode("utf-8"), caller)
+            hdr[_identity.HEADER] = _identity.sign(secret.encode("utf-8"), self.signed_as(caller) if self.signed_as and b.kind == "board" else caller)
         return hdr, auth
 
     def client(self, name: str, caller: str, bound_handshake: bool = False) -> ProxyClient:

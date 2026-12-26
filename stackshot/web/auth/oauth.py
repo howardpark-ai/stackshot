@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import sys
+from urllib.parse import urlsplit
 
 from fastmcp.exceptions import ToolError
 
@@ -20,6 +21,9 @@ from stackshot.core import invites as _invites
 from stackshot.core import members as _members
 from stackshot.web.auth import signin as _signin
 from stackshot.web.auth.signin import _ui_is_board_client
+
+
+APP_KEY = "stackshot_app"      # in a grant's stored token data: the host of the callback address it was made with
 
 
 def _env(key: str) -> str:
@@ -109,6 +113,8 @@ def _auth():
             key = (await self._jti_mapping_store.get(key=self.jwt_issuer.verify_token(got.access_token)["jti"])).upstream_token_id
             held, ttl = await self._upstream_token_store.ttl(key=key)
             held.created_at = code.created_at
+            app = urlsplit(code.redirect_uri).hostname or ""      # where the code was delivered: the server checked it against the allowlist, so a client cannot claim another's
+            held.raw_token_data = {**held.raw_token_data, APP_KEY: app}      # a refresh merges into raw_token_data, so it stays
             await self._upstream_token_store.put(key=key, value=held, ttl=ttl)
             return got
 
@@ -121,7 +127,10 @@ def _auth():
             made = key = None
             try:
                 key = (await self._jti_mapping_store.get(key=self.jwt_issuer.verify_token(token)["jti"])).upstream_token_id
-                made = (await self._upstream_token_store.get(key=key)).created_at
+                held = await self._upstream_token_store.get(key=key)
+                made = held.created_at
+                if app := held.raw_token_data.get(APP_KEY):
+                    got = got.model_copy(update={"claims": {**(got.claims or {}), "app": app}})
             except Exception as e:  # noqa: BLE001  — no time to read (a library that changed): refused below only for an address that has been removed
                 print(f"board sign-in: a grant's time cannot be read: {e.__class__.__name__}", file=sys.stderr, flush=True)
             email = str((got.claims or {}).get("email") or "").strip().lower()
@@ -159,6 +168,8 @@ def _auth():
         base_url=_cfg.CFG["auth"]["base_url"],
         required_scopes=scopes,
         allowed_client_redirect_uris=_redirect_uris(),
+        # consent keeps the refresh token coming; select_account makes Google ask which account, so a browser with one session does not sign in as it unasked
+        extra_authorize_params={"prompt": "consent select_account"},
     )
     from stackshot.web.auth.cimd import _harden_cimd   # retry claude.ai's metadata fetch and serve the last good document when it fails
     mgr = getattr(p, "_cimd_manager", None)
@@ -196,6 +207,15 @@ def _agent() -> str:
         if claims.get("via") == _ident.KEY_VIA and isinstance(claims.get("agent"), str) and isinstance(claims.get("sid"), str):
             name, sid = claims["agent"], claims["sid"]
     return name if name and _keys.still_signed_in(name, sid) else ""
+
+
+def _own_only() -> bool:
+    """Whether the request in hand is of a connection the front door holds to some backends (`behind_door.OWN_KEY`, put by the guard from the signed identity)."""
+    try:
+        from fastmcp.server.dependencies import get_http_request
+        return bool(get_http_request().scope.get(_door.OWN_KEY))
+    except RuntimeError:
+        return False
 
 
 def _who() -> str:
