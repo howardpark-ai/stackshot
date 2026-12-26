@@ -24,6 +24,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import xlock as _xlock
 from stackshot.core.instance import NAME
 from stackshot.fleet.sessions_registry import _session_label
+from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import model_cuts as _cuts
 from stackshot.model.bullet_text import _clip_line
@@ -217,7 +218,7 @@ def stall_background(who: str) -> bool:
     """Is `who` a background agent of some project page (role "back")? A front agent, a keeper and a session with no role are not."""
     try:
         roles = _anc.session_roles()
-        name = _hooks().role_name(roles, who)
+        name = _sr._role_name(roles, who)
         return bool(name) and roles[name].get("role") == "back"
     except Exception:  # noqa: BLE001
         return False

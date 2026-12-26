@@ -168,16 +168,20 @@ check("the checker finds an import of tools/, the command line or audit/ from a 
 check("the checker finds what paths.py imports of the package, the bare package aside", paths_imports(fg) == {"stackshot.web.page"}, paths_imports(fg))
 
 # ---- the hook tables: a converted one holds only what sits above service/
-DOWN_ONLY_TABLES = ("stackshot.service.runner",)
+DOWN_ONLY_TABLES = ("stackshot.service.runner", "stackshot.service.stall_hooks")
 def hook_tables(src, mods):
     """{the module of each table: {field: the areas of the modules its value names}} for every `alias.install(alias.Hooks(...))` of a wiring source"""
     tree = ast.parse(src)
     alias = {a.asname or a.name: f"{n.module}.{a.name}" for n in tree.body if isinstance(n, ast.ImportFrom) and not n.level for a in n.names if f"{n.module}.{a.name}" in mods}
+    # a helper of the wiring that imports a module when a hook runs (`def _x(): from stackshot.audit import y`) reaches that module's area
+    helpers = {d.name: {area_of(f"{n.module}.{a.name}", mods) for n in ast.walk(d) if isinstance(n, ast.ImportFrom) and not n.level for a in n.names if f"{n.module}.{a.name}" in mods}
+               for d in tree.body if isinstance(d, ast.FunctionDef)}
+    areas = lambda v: {a for x in ast.walk(v) if isinstance(x, ast.Name) for a in ([area_of(alias[x.id], mods)] if x.id in alias else helpers.get(x.id, ()))}
     out = {}
     for n in ast.walk(tree):
         f = getattr(n, "func", None)
         if isinstance(n, ast.Call) and isinstance(f, ast.Attribute) and f.attr == "Hooks" and getattr(f.value, "id", None) in alias:
-            out[alias[f.value.id]] = {k.arg: {area_of(alias[x.id], mods) for x in ast.walk(k.value) if isinstance(x, ast.Name) and x.id in alias} for k in n.keywords}
+            out[alias[f.value.id]] = {k.arg: areas(k.value) for k in n.keywords}
     return out
 
 def flat_hooks(fields):
@@ -185,7 +189,8 @@ def flat_hooks(fields):
     return sorted(k for k, areas in fields.items() if not areas or any(a != "web" and a not in UNLAYERED for a in areas))
 
 fake_wiring = ("from stackshot.service import write as _w\nfrom stackshot.web import page as _p\nfrom stackshot.audit import report as _r\nfrom stackshot.model import rules as _m\n"
-               "_w.install(_w.Hooks(up=lambda: _p.f(), out=_late_in(_r, 'f'), down=lambda: _m.f(), side=_late_in(_w, 'f'), mixed=lambda: _p.f(_m.X), none=lambda: 1))\n")
+               "_w.install(_w.Hooks(up=lambda: _p.f(), out=_late_in(_r, 'f'), down=lambda: _m.f(), side=_late_in(_w, 'f'), mixed=lambda: _p.f(_m.X), none=lambda: 1, lazy=lambda: _lazy().f()))\n"
+               "def _lazy():\n    from stackshot.audit import report\n    return report\n")
 ft = hook_tables(fake_wiring, {m: (p, i) for m, (p, i, _) in fake.items()})
 check("the checker finds the hooks of a table that reach down, across, both ways or nowhere, and lets the ones that reach web/ or audit/ be",
       list(ft) == ["stackshot.service.write"] and flat_hooks(ft["stackshot.service.write"]) == ["down", "mixed", "none", "side"], ft)
