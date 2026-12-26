@@ -436,6 +436,7 @@ def broken(verb, fault, path):
     if rc not in (0, 1) or "Traceback" in out: bad.append(f"exit {rc}")
     if rc == 0 and sorted(after) != ends[verb]: bad.append("says it is done, and is not")
     if unguarded(root): bad.append(f"libvirt has it still, without {', '.join(unguarded(root))}")
+    if verb == "remove" and how[:5] == "late-" and where != "systemctl daemon-reload" and rc != 0: bad.append("stopped at what had ended, whatever its command said")
     if (not fault or where.startswith(QUESTIONS) or where in ("virsh", "systemctl")) and (after != before or rc != 1): bad.append("went on without an answer")
     if verb in ("create", "adopt") and rc != 0 and after != before:
         if where[:1] != "@" or not [k for k in changing if k.startswith(("virsh", "virt-install", "systemctl"))]: bad.append("not undone")
