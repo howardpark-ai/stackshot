@@ -154,6 +154,39 @@ class World:
         return p.read_text().splitlines() if p.exists() else []
 
 
+# a pre-push content check that reads the pushed commits from a `git bundle --all` copy, so it sees only what a ref holds; refuses in several lines while ../refuse-push exists
+PRE_PUSH = """#!{python}
+import pathlib, subprocess, sys, tempfile
+if pathlib.Path("../refuse-push").exists():
+    sys.exit("check: REFUSED this push\\ncheck: the reason\\ncheck: what to do")
+for line in sys.stdin:
+    sha = line.split()[1]
+    with tempfile.TemporaryDirectory() as d:
+        subprocess.run(["git", "bundle", "create", "--quiet", d + "/all.bundle", "--all"], check=True)
+        subprocess.run(["git", "clone", "--quiet", "--mirror", d + "/all.bundle", d + "/copy"], check=True)
+        if subprocess.run(["git", "-C", d + "/copy", "rev-list", "--objects", sha], capture_output=True).returncode:
+            sys.exit("check: the pushed commit " + sha + " cannot be read")
+"""
+
+
+def checked_push(world):
+    """A release checkout whose pushes pass a pre-push check."""
+    w = world("checked-push")
+    hook = w.release / ".git/hooks/pre-push"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text(PRE_PUSH.format(python=sys.executable))
+    hook.chmod(0o755)
+    new = w.commit("new")
+    refs = git(w.release, "for-each-ref")
+    for name, args in (("a deploy request", (new, w.good)), ("a rollback request", (w.good, w.good))):
+        r = sh(w.release, sys.executable, "tools/deploy_unit.py", "write", *args)
+        check(f"{name} passes a pre-push check that reads only what refs hold", r.returncode == 0 and git(w.origin, "rev-parse", "refs/stackshot/deploy-request") == r.stdout.strip(), r.stderr)
+    (w.d / "refuse-push").touch()
+    r = sh(w.release, sys.executable, "tools/deploy_unit.py", "write", new, "-")
+    check("a refused push: status 1, and everything the check said is shown", r.returncode == 1 and all(x in r.stderr for x in ("check: REFUSED this push", "check: the reason", "check: what to do")), r.stderr)
+    check("writing a request leaves no local ref behind, refused or not", git(w.release, "for-each-ref") == refs, git(w.release, "for-each-ref"))
+
+
 def judged(world):
     """main's history and main's runs, as the unit judges them."""
     w = world("branch")
@@ -331,6 +364,7 @@ def scenarios(root):
           and w.deploys()[-1] == f"to={fine} rollback= down=stackshot-board-x.service" and w.state("last-good") == "", (r.stdout, w.deploys()))
 
     judged(world)
+    checked_push(world)
 
     w = world("locked")
     (w.d / "state").mkdir()
