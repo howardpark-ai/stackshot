@@ -157,6 +157,8 @@ allow = [
     # event is not rewritten; the SEED goes after Tue Nov 3rd 2026.
     "notices and replies say mover and keeper of record",
     "the server stores it as the keeper of record",
+    # docs/tool-text.md describes this lint and names the retired word to say what it refuses.
+    "`keeper of record` → mover",
 ]
 
 # ---- steward: the router rules a project's notices; a page has a keeper (a front agent) and background agents.
@@ -167,6 +169,8 @@ use = "the router (it rules a project's notices) or the project's keeper or back
 allow = [
     # router.py's RUBRIC names what the router replaced: its first sentence is history inside a prompt, and a prompt is not reworded in a rename.
     "project's steward",
+    # docs/tool-text.md describes this lint and names the retired word to say what it refuses.
+    "`steward` → the router",
 ]
 
 # ---- example-page.sh: the page script is retired; a page is written through the gbrain connector's tools.
@@ -252,6 +256,26 @@ retired = "question or an activity"
 use = "the subject names the work that closes the item, as a task (an English imperative; in Korean, ending in -hagi or a noun task), and the `Goal:` bullet the finished outcome that work reaches"
 allow = []
 
+[[term]]
+retired = "Subject = the finished outcome"
+use = "the subject names the work that closes the item, as a task (an English imperative; in Korean, ending in -hagi or a noun task), and the `Goal:` bullet the finished outcome that work reaches"
+allow = []
+
+[[term]]
+retired = "subject naming the finished outcome"
+use = "the subject names the work that closes the item, as a task (an English imperative; in Korean, ending in -hagi or a noun task), and the `Goal:` bullet the finished outcome that work reaches"
+allow = []
+
+[[term]]
+retired = "Say the finished outcome in a few words"
+use = "the subject names the work that closes the item, as a task (an English imperative; in Korean, ending in -hagi or a noun task), and the `Goal:` bullet the finished outcome that work reaches"
+allow = []
+
+[[term]]
+retired = "a title is the finished outcome"
+use = "the subject names the work that closes the item, as a task (an English imperative; in Korean, ending in -hagi or a noun task), and the `Goal:` bullet the finished outcome that work reaches"
+allow = []
+
 # ---- a title is never cut: the server used to cut a subject over [subject] max_length at a word with " …" after it (the `subject-cut` fix, `fix_long_subject`).
 [[term]]
 retired = "subject-cut"
@@ -302,7 +326,10 @@ allow = []
 [[term]]
 retired = "stuck list"
 use = "nothing: the board and the brief carry no stuck list; a hand-off nobody can take asks the fleet's builder to recover the session (one message) and the item stays with its mover"
-allow = []
+allow = [
+    # docs/tool-text.md lists the words waiting_scenario bans in two tool descriptions.
+    "regex (ladder, stuck list,",
+]
 
 # ---- the stuck state: a hand-off nobody could take was marked stuck on its record, put on a list and raised to the owner with a "Nag again" button.
 # Retired: the ladder's last rung is one message to the fleet's builder (`_recovery_tell` in `service/pane_recovery.py`), the item stays with its mover, and nothing waits on the owner's click.

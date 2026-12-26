@@ -286,10 +286,10 @@ check("the merge queue requires `suites` and not the removed job", 'required = [
 check("the tool-text job still reads the PR body through env and runs the touched gate", "tools/tool_text.py touched" in wf_text and wf["jobs"]["tool-text"]["env"]["PR_BODY"] == "${{ github.event.pull_request.body }}")
 src_tc = pathlib.Path(STACK, "tools/text_check.py").read_text(encoding="utf-8")
 check("text_check.py has no dependency block, no lock and no model or AWS call", "# /// script" not in src_tc and not pathlib.Path(STACK, "tools/text_check.py.lock").exists() and not re.search(r"(?i)boto3|bedrock|invoke_model", src_tc))
-contrib = pathlib.Path(STACK, "CONTRIBUTING.md").read_text(encoding="utf-8"); import _docs; readme = pathlib.Path(STACK, "README.md").read_text(encoding="utf-8") + _docs.pages()
-check("CONTRIBUTING says the reviewer reads the text before merge, that small changes are skipped, and that text_check.py pack is run by hand and by no workflow",
+import _docs; contrib = _docs.page("tool-text"); readme = pathlib.Path(STACK, "README.md").read_text(encoding="utf-8") + _docs.pages()
+check("docs/tool-text.md says the reviewer reads the text before merge, that small changes are skipped, and that text_check.py pack is run by hand and by no workflow",
       "reviewer subagent" in contrib and "Small changes are skipped" in contrib and "text_check.py pack" in contrib and "no workflow runs it" in contrib, None)
-check("CONTRIBUTING, the README and the docs no longer describe a model check job or its variables", not re.search(r"tool-text-model: ignore|configure-aws|The model check", contrib + readme), None)
+check("CONTRIBUTING, the README and the docs no longer describe a model check job or its variables", not re.search(r"tool-text-model: ignore|configure-aws|The model check", pathlib.Path(STACK, "CONTRIBUTING.md").read_text(encoding="utf-8") + readme), None)
 
 print(f"{len(fails)} FAILED of {ran[0]}" if fails else f"ok: text_pack scenario, {ran[0]} checks")
 sys.exit(1 if fails else 0)
