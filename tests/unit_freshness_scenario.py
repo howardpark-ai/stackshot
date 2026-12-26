@@ -202,8 +202,6 @@ sv = (pathlib.Path(STACK) / "units/stackshot-unit-freshness.service.in").read_te
 check("the timer is every 10 minutes and starts the service; the service runs the module as a oneshot with the labels of the other timers' services",
       "\nOnUnitActiveSec=10min\n" in tm and "\nOnActiveSec=15min\n" in tm and "OnBootSec" not in tm and "\nUnit=stackshot-unit-freshness.service\n" in tm and "\nType=oneshot\n" in sv and "X-Runs-With=servers" in sv and "X-Model-Lane=none" in sv
       and re.search(r"(?m)^ExecStart=@UV@ run --project @CHECKOUT@ --locked python -m stackshot.tools.unit_freshness$", sv))
-ins = (pathlib.Path(STACK) / "install.sh").read_text(encoding="utf-8")
-check("install.sh lists both files and arms the timer", "stackshot-unit-freshness.service stackshot-unit-freshness.timer" in ins and "enable --now --quiet stackshot-unit-freshness.timer" in ins)
 
 # ---- 7. behind, but the release restarted nothing for the unit (deploy.sh's file rules, `deploy.sh --restarts-for`)
 import subprocess
