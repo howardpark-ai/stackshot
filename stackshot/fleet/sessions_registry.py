@@ -41,6 +41,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from stackshot.core import board_fields as _bf
 from stackshot.core import filecache as _fc
 from stackshot.core import passmemo as _pm
 from stackshot.core import timing as _timing
@@ -341,6 +342,9 @@ def display_name(x: Any) -> str | None:
         return _text(r.get("name")) or None
     s = _text(x)
     return (_NAMES.get(s) or _NAMES.get(s.lower())) if s else None      # a permanent id the registry does not give now (a read that failed, an empty listing): the name it had when last read
+
+
+_bf.NAME_OF = display_name       # the board's front and back fields follow their session's name (core/board_fields.py)
 
 
 def transcripts(x: Any) -> list[str]:

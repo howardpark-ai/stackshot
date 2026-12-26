@@ -2,7 +2,7 @@
 
 Covers: core/board_fields (parse, the tolerant file read, the cached read); the verb `board-set` (set, clear, the same value again, a dry run, the refusals, the record's other sections kept, the roster file following); the roster's `fields`
 (build_roster, to_json); config_audit's audit_agent, audit_builder and audit_main (a setting still wins, a missing one asks the record, none gives the default); anchors.sole_front through the stored front; a general_<scope> page key
-serving the router's lead step; board_check not calling an empty setting a gap when the record stores it.
+serving the router's lead step; board_check not calling an empty setting a gap when the record stores it; the session id kept beside front and back.
 
     tests/run-suite board_fields        → exit 0 / 1"""
 import json, logging, os, pathlib, re, sys
@@ -352,6 +352,42 @@ e = with_settings({("board", "kind"): "shared"}, lambda: refused(lambda: pv.boar
 check("12: board-set front naming the board's back is refused (400)", e is not None and e.status == 400, e and e.message)
 r = with_settings({("board", "kind"): "shared"}, lambda: pv.agent_add("projects/fore", ONE, True, MAN, by="cli"))
 check("12: a shared board may list a second front", pr.agent_is_front(record()["projects"][r["project"]]["agents"][ONE]) if r.get("project") in record()["projects"] else ONE in REC.read_text(), r)
+
+# 13. front and back keep the session's permanent id: a rename with no alias is followed by every reader, a name another session takes over is not
+from stackshot.fleet import front_door as FD, sessions_registry as SR
+reg_dir = T / "links"; (reg_dir / "a").mkdir(parents=True)
+PF, PB, PO = (f"5e550000-0000-4000-8000-0000000000{i:02d}" for i in (1, 2, 3))
+def registry(rows):
+    (reg_dir / "a/session-registry.json").write_text(json.dumps({"schema": 1, "sessions": {i: {"id": i, "name": n, "state": "live", "aliases": [], "transcripts": []} for i, n in rows.items()}}))
+    SR.reset()
+CF, CB = "home-cos", "home-cos-back"
+C.CFG.setdefault("client", {})["session_links"] = str(reg_dir); registry({PF: CF, PB: CB})
+set_record({}, {"front": CF, "back": CB, "front_agent": {"name": CF, "mandate_line": MAN, "keeper": False}})
+r = pv.board_set("front", CF, by="cli"); pv.board_set("back", CB, by="cli")
+check("13: board-set of the stored name adds the id the record lacked", r["changed"] and record()["board"]["front_id"] == PF and record()["board"]["back_id"] == PB, record()["board"])
+check("13: a reader is given names only", set(BF.fields()) == {"front", "back", "front_agent"}, BF.fields())
+check("13: the same name again changes nothing", not pv.board_set("back", CB, by="cli")["changed"])
+was = REC.read_bytes(); registry({PF: "desk-front", PB: "desk-back"})
+check("13: after a rename with no alias and no write, front and back are the new names", (BF.get(BF.FRONT), FD.door_back(), anchors.front_value()) == ("desk-front", "desk-back", "desk-front") and BF.fields()["front_agent"]["name"] == "desk-front" and REC.read_bytes() == was, BF.fields())
+check("13: the roster publishes the new names and no id", pr._bf.read_file(REC) == BF.fields() and "front_id" not in BF.read_file(REC), BF.read_file(REC))
+C.CFG["client"]["session_links"] = ""; SR.reset(); SR._NAMES.clear()
+check("13: with no registry the stored names stand", (BF.get(BF.FRONT), BF.get(BF.BACK)) == (CF, CB), BF.fields())
+C.CFG["client"]["session_links"] = str(reg_dir); registry({PF: "desk-front", PB: "desk-back", PO: CB})
+check("13: a rename of the session that took the old name does not move the field", pv.board_agent_rename(CB, "other-desk", by="session-rename")["board"] == [] and record()["board"]["back"] == CB and BF.get(BF.BACK) == "desk-back", record()["board"])
+r = pv.board_agent_rename(CB, "desk-back", by="session-rename")
+check("13: the rename of the field's own session is stored with its id", r["board"] == ["back"] and record()["board"]["back"] == "desk-back" and record()["board"]["back_id"] == PB, (r, record()["board"]))
+check("13: a repeat of it changes nothing", pv.board_agent_rename(CB, "desk-back", by="session-rename")["board"] == [])
+e = refused(lambda: pv.board_set("back", PF, by="cli"))
+check("13: board-set back naming the front by its id is refused (400)", e is not None and e.status == 400, e and e.message)
+pv.board_set("front_agent", ""); pv.board_set("back", "")
+check("13: taking a field off takes its id off", set(record()["board"]) == {"front", "front_id"}, record()["board"])
+for what, sec in (("an id with no name", {"back_id": PB}), ("an id that is no text", {"front": CF, "front_id": 3})):
+    try:
+        BF.parse(sec); ok = False
+    except ValueError:
+        ok = True
+    check(f"13: parse refuses {what}", ok)
+C.CFG["client"]["session_links"] = ""; SR.reset()
 
 print(f"board_fields: {len(ran) - len(fails)} of {len(ran)} checks passed")
 sys.exit(1 if fails else 0)
