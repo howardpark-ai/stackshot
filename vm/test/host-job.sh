@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # The job for vm/test/testvm.sh that plays the VM host: libvirt is installed in the throwaway VM, vm/create.py makes two small
 # guests there, and the job checks what they reach, a reboot of the host, a rebuild of a system disk and the removal.
+# Its `verify` step (a held or imported VM of a passed run) makes the two guests again, checks what they reach and removes them.
 # Every address it uses is a stand-in made here. It changes the machine it runs on, so it refuses to run outside the test VM.
 #
 #   vm/test/testvm.sh vm/test/host-job.sh      (on any Linux machine with KVM)
 set -uo pipefail
 [ "$(hostname)" = testvm ] && [ "$(id -u)" = 0 ] || { echo "host-job: run me through vm/test/testvm.sh"; exit 2; }
 PHASE=${1:-1}
-# anything but a phase number would fall through to the second phase, which removes the guests
-[[ "$PHASE" =~ ^[0-9]+$ ]] || { echo "host-job: this job has no verify step"; exit 2; }
+# anything else would fall through to the second phase, which removes the guests
+[[ "$PHASE" =~ ^([0-9]+|verify)$ ]] || { echo "host-job: a phase number or verify, not $PHASE"; exit 2; }
 REPO=/var/tmp/repo
 IMAGE=/var/tmp/image.img
 WORK=/var/tmp/host-job
@@ -24,8 +25,13 @@ FAILED=$WORK/failed
 
 pass() { echo "PASS: $1"; }
 fail() { echo "FAIL: $1"; echo "$1" >>"$FAILED"; }
-expect() { local want=$1 what=$2; shift 2; if "$@" >/dev/null 2>&1; then got=0; else got=1; fi
-    if [ "$want" = ok ] && [ $got = 0 ]; then pass "$what"; elif [ "$want" = no ] && [ $got = 1 ]; then pass "$what"; else fail "$what"; fi; }
+# expect CODE WHAT CMD...: passes on that exit status alone (ok is 0), so a check that did not run cannot pass. A connection the
+# rules drop is 28 from curl and 124 from timeout; a dead SSH session is 255 and an empty port is 7 or 1
+expect() { local want=$1 what=$2 got=0; shift 2; [ "$want" != ok ] || want=0; "$@" >/dev/null 2>&1 || got=$?
+    if [ "$got" = "$want" ]; then pass "$what"; else fail "$what (exit $got, wanted $want)"; return 1; fi; }
+# refusal TEXT WHAT CMD...: the command refuses (exit 1) and gives this reason, not another
+refusal() { local says=$1 what=$2 out got=0; shift 2; out=$("$@" 2>&1) || got=$?
+    if [ $got = 1 ] && grep -qF -- "$says" <<<"$out"; then pass "$what"; else fail "$what (exit $got)"; tail -5 <<<"$out"; fi; }
 get() { curl -gsS -m 6 -o /dev/null "$1"; }
 G() { local ip=$1; shift; ssh -i "$KEY" -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "maint@$ip" "$@"; }
 listen() { systemd-run --quiet --collect --unit="$1" "${@:2}"; }
@@ -33,6 +39,7 @@ listen() { systemd-run --quiet --collect --unit="$1" "${@:2}"; }
 # networks the guests must not reach (and the server's), each a network namespace on a link of its own
 standins() {
     local name net
+    [ ! -e /run/netns/server ] || return 0      # a held VM still has them
     for name in server:198.51.100 lan:192.0.2 overlay:203.0.113 office:11.77.0; do
         net=${name#*:}; name=${name%%:*}
         ip netns add "$name"
@@ -62,33 +69,107 @@ wait_guest() {
 peer_listener() { G $TWO 'sudo systemctl is-active -q peer || sudo systemd-run --quiet --unit=peer python3 -m http.server 8000 --directory /var/empty'; sleep 2; }
 front_listener() { G $ONE 'sudo systemctl is-active -q front || sudo systemd-run --quiet --unit=front --uid=member python3 -m http.server 8443 --directory /var/empty'; sleep 2; }
 
+# the host over IPv6 link-local. libvirt turns IPv6 off on a bridge whose network has no IPv6 address, so it is turned on for
+# this check, and the address has to answer with the rules gone before a refusal under them says anything
+link_local() {
+    local when=$1 br=ssvm1 was addr=''
+    was=$(sysctl -n net.ipv6.conf.$br.disable_ipv6)
+    sysctl -qw net.ipv6.conf.$br.disable_ipv6=0
+    for _ in $(seq 10); do
+        addr=$(ip -6 -o addr show dev $br scope link -tentative | awk 'NR==1 {sub("/.*", "", $4); print $4}')
+        [ -n "$addr" ] && break
+        sleep 1
+    done
+    if [ -z "$addr" ]; then
+        fail "$when: guest refused the host over IPv6 link-local (no address on $br to try)"
+    else
+        local try_it="curl -gsS -m 6 -o /dev/null 'http://[$addr%25lan0]:7000'"
+        nft delete table inet ssvm_one
+        if expect ok "$when: control, with the rules gone the guest reaches the host over IPv6 link-local" G $ONE "$try_it"; then
+            systemctl reload stackshot-vm-one-firewall.service
+            expect 28 "$when: guest refused the host over IPv6 link-local" G $ONE "$try_it"
+        else
+            systemctl reload stackshot-vm-one-firewall.service
+            fail "$when: guest refused the host over IPv6 link-local (not tried, its control failed)"
+        fi
+    fi
+    sysctl -qw net.ipv6.conf.$br.disable_ipv6="$was"
+}
+
+tcp() { timeout 6 bash -c "</dev/tcp/$1/$2"; }
+
 matrix() {
-    local when=$1 g=$ONE main mine
+    local when=$1 g=$ONE main
     main=$(ip -j -4 route show default | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["prefsrc"])')
-    mine=$(ip -j -6 addr show dev ssvm1 scope link | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["addr_info"][0]["local"])')
     for u in http://$SERVER:9999 http://$ONE_GW:7000 http://$main:7000 http://$SERVER_SIDE:7000 http://192.0.2.10:8000 \
              http://203.0.113.10:8000 http://11.77.0.10:8000 http://$TWO:8000 http://$SERVER:8000; do
-        # positive control: the host itself reaches it (but for the one port nothing listens on), so a refusal in the guest is the rules
+        # positive control: the host itself reaches it (but for the one port nothing listens on, where only a drop, not a reset,
+        # passes), so a refusal in the guest is the rules
         [ "$u" = "http://$SERVER:9999" ] || expect ok "$when: control, the host reaches $u" get "$u"
-        expect no "$when: guest refused $u" G $g "curl -gsS -m 6 -o /dev/null $u"
+        expect 28 "$when: guest refused $u" G $g "curl -gsS -m 6 -o /dev/null $u"
     done
-    expect no "$when: guest refused SSH on the host" G $g "timeout 6 bash -c '</dev/tcp/$ONE_GW/22'"
-    expect no "$when: guest refused the second guest's SSH" G $g "timeout 6 bash -c '</dev/tcp/$TWO/22'"
-    expect no "$when: guest refused the host over IPv6 link-local" G $g "curl -gsS -m 6 -o /dev/null 'http://[$mine%lan0]:7000'"
+    expect ok "$when: control, the host reaches SSH on $ONE_GW" tcp $ONE_GW 22
+    expect 124 "$when: guest refused SSH on the host" G $g "timeout 6 bash -c '</dev/tcp/$ONE_GW/22'"
+    expect ok "$when: control, the host reaches the second guest's SSH" tcp $TWO 22
+    expect 124 "$when: guest refused the second guest's SSH" G $g "timeout 6 bash -c '</dev/tcp/$TWO/22'"
+    link_local "$when"
     expect ok "$when: guest reaches the server's one port" G $g "curl -sS -m 6 -o /dev/null http://$SERVER:8443"
     expect ok "$when: guest reaches the server by name" G $g "curl -sS -m 6 -o /dev/null http://server.test:8443"
     expect ok "$when: guest reaches the internet, by name" G $g "curl -sS -m 20 -o /dev/null https://cloud-images.ubuntu.com/"
     front_listener
     expect ok "$when: the server reaches the guest through the forwarded port" ip netns exec server curl -sS -m 6 -o /dev/null http://$SERVER_SIDE:24001
-    expect no "$when: another network refused at the forwarded port" ip netns exec lan curl -sS -m 6 -o /dev/null http://192.0.2.1:24001
-    expect no "$when: another network refused at the guest's address" ip netns exec lan curl -sS -m 6 -o /dev/null http://$g:8443
-    expect no "$when: the second guest refused at the forwarded port" G $TWO "curl -sS -m 6 -o /dev/null http://$TWO_GW:24001"
+    expect ok "$when: control, the other network reaches the host" ip netns exec lan curl -sS -m 6 -o /dev/null http://192.0.2.1:7000
+    # not forwarded for it, so it finds nothing on the host's own port: a reset
+    expect 7 "$when: another network refused at the forwarded port" ip netns exec lan curl -sS -m 6 -o /dev/null http://192.0.2.1:24001
+    expect 28 "$when: another network refused at the guest's address" ip netns exec lan curl -sS -m 6 -o /dev/null http://$g:8443
+    expect ok "$when: control, the second guest reaches the server's one port" G $TWO "curl -sS -m 6 -o /dev/null http://$SERVER:8443"
+    expect 28 "$when: the second guest refused at the forwarded port" G $TWO "curl -sS -m 6 -o /dev/null http://$TWO_GW:24001"
 }
 
 snapshot() {
     { echo '# domains'; virsh -c qemu:///system list --all --name; echo '# networks'; virsh -c qemu:///system net-list --all --name
       echo '# nft tables'; nft list tables | sort; echo '# links'; ip -br link | awk '{print $1}' | grep -v '^v-' | sort
       echo '# units'; find /etc/systemd/system | sort; echo '# state'; find /var/lib/stackshot-vm /var/log/libvirt/qemu 2>/dev/null | sort; }
+}
+
+# the snapshot shows each thing create makes, so two equal snapshots mean something
+sees_one() {
+    local x
+    for x in one ssvm-one 'table inet ssvm_one' ssvm1 /etc/systemd/system/stackshot-vm-one-firewall.service /var/lib/stackshot-vm/one; do
+        grep -qx -- "$x" "$1" || return 1
+    done
+}
+
+# the marker's content and owner, read with sudo: the member's home is closed to the maintenance account
+marker() {
+    local got
+    got=$(G $ONE 'printf "%s %s" "$(sudo cat ~member/marker)" "$(sudo stat -c %U ~member/marker)"' 2>&1)
+    if [ "$got" = "kept member" ]; then pass "$1"; else fail "$1"; echo "host-job: marker and its owner, wanted 'kept member', got: $got"; fi
+}
+
+args=(--image "$IMAGE" --server "$SERVER:8443" --server-name server.test --maint-key "$KEY.pub" --cpus 1 --memory 1024 --os-disk 8 --data-disk 1)
+
+make_guests() {
+    local vm start=$SECONDS
+    for vm in one two; do
+        "${CREATE[@]}" create "$vm" "${args[@]}" --apply >"$WORK/create-$vm.log" 2>&1 && pass "create $vm" || { fail "create $vm"; tail -20 "$WORK/create-$vm.log"; finish; }
+    done
+    refusal "in use" "a name in use is refused" "${CREATE[@]}" create one "${args[@]}"
+    wait_guest $ONE
+    echo "host-job: create to first answer, both guests: $((SECONDS - start)) s (nested, says nothing about a real host)"
+    wait_guest $TWO
+    snapshot >"$WORK/made"
+    expect ok "the snapshot sees what create made" sees_one "$WORK/made"
+}
+
+remove_guests() {
+    local vm
+    for vm in one two; do
+        "${CREATE[@]}" remove "$vm" --apply >"$WORK/remove-$vm.log" 2>&1 && pass "remove $vm" || { fail "remove $vm"; tail -20 "$WORK/remove-$vm.log"; }
+    done
+    snapshot >"$WORK/after"
+    # the drop-in folders are the command's own and go with it; anything else that differs is left over
+    if diff "$WORK/before" "$WORK/after"; then pass "remove leaves the host as before (domains, networks, rules, links, units, disks)"; else fail "remove leaves the host as before"; fi
 }
 
 finish() {
@@ -107,38 +188,43 @@ if [ "$PHASE" = 1 ]; then
     ssh-keygen -q -t ed25519 -N '' -f "$KEY"
     standins
     snapshot >"$WORK/before"
-    args=(--image "$IMAGE" --server "$SERVER:8443" --server-name server.test --maint-key "$KEY.pub" --cpus 1 --memory 1024 --os-disk 8 --data-disk 1)
     expect ok "plan mode runs" "${CREATE[@]}" create one "${args[@]}"
     snapshot >"$WORK/planned"
     expect ok "plan mode changed nothing" diff "$WORK/before" "$WORK/planned"
-    start=$SECONDS
-    for vm in one two; do
-        "${CREATE[@]}" create "$vm" "${args[@]}" --apply >"$WORK/create-$vm.log" 2>&1 && pass "create $vm" || { fail "create $vm"; tail -20 "$WORK/create-$vm.log"; finish; }
-    done
-    expect no "a name in use is refused" "${CREATE[@]}" create one "${args[@]}"
-    wait_guest $ONE
-    echo "host-job: create to first answer, both guests: $((SECONDS - start)) s (nested, says nothing about a real host)"
-    wait_guest $TWO
+    make_guests
     echo "host-job: inner guest domain type: $(virsh -c qemu:///system dumpxml one | grep -o "<domain type='[a-z]*'")"
     for f in user-data network-config; do
         type=cloud-config; [ $f = network-config ] && type=network-config
         expect ok "cloud-init schema: $f" cloud-init schema -t "$type" -c "/var/lib/stackshot-vm/one/$f"
     done
     expect ok "/home is the data disk" G $ONE 'findmnt -no LABEL /home | grep -qx stackshot-home'
-    expect no "the member account has no sudo" G $ONE 'sudo -u member sudo -n true'
+    expect ok "the member account has no sudo" G $ONE 'sudo -u member true && ! sudo -u member sudo -n true'
     expect ok "the member account reads its certificate key and relay key" G $ONE 'sudo -u member cat /etc/stackshot-vm/tls.key /etc/stackshot-vm/relay.key'
     expect ok "the guest holds the certificate the host recorded" test "$(G $ONE cat /etc/stackshot-vm/tls.crt | sha256sum)" = "$(sha256sum </var/lib/stackshot-vm/one/tls.crt)"
-    expect no "the two guests have different certificates" cmp /var/lib/stackshot-vm/one/tls.crt /var/lib/stackshot-vm/two/tls.crt
-    expect ok "marker written in /home" G $ONE 'echo kept | sudo -u member tee ~member/marker; sudo touch /var/lib/maint/on-the-system-disk; sync'
+    expect 1 "the two guests have different certificates" cmp /var/lib/stackshot-vm/one/tls.crt /var/lib/stackshot-vm/two/tls.crt
+    expect ok "marker written in /home" G $ONE 'echo kept | sudo -u member tee ~member/marker && sudo touch /var/lib/maint/on-the-system-disk && sync'
+    marker "the marker reads back as the member's"
     peer_listener
     matrix "first boot"
     nft delete table inet ssvm_one
     expect ok "control: with the rules gone the guest does reach the host" G $ONE "curl -sS -m 6 -o /dev/null http://$ONE_GW:7000"
     systemctl restart stackshot-vm-one-firewall.service
     sleep 3
-    expect no "the rules are back after their unit restarts" G $ONE "curl -sS -m 6 -o /dev/null http://$ONE_GW:7000"
+    expect 28 "the rules are back after their unit restarts" G $ONE "curl -sS -m 6 -o /dev/null http://$ONE_GW:7000"
     sync
     exit 100
+fi
+
+if [ "$PHASE" = verify ]; then
+    rm -f "$FAILED"
+    [ -f "$IMAGE" ] && [ -f "$KEY" ] && [ -f /etc/stackshot-vm/host ] || { fail "verify: this disk holds a passed run's image, key and host mark"; finish; }
+    standins
+    snapshot >"$WORK/before"
+    make_guests
+    peer_listener
+    matrix "verify"
+    remove_guests
+    finish
 fi
 
 standins
@@ -148,19 +234,15 @@ expect ok "after the host's reboot: the rules' unit is active" systemctl is-acti
 peer_listener
 matrix "after reboot"
 
+expect ok "before rebuild: the system disk holds its mark" G $ONE 'test -e /var/lib/maint/on-the-system-disk'
 mv /var/lib/stackshot-vm/one/data.qcow2 "$WORK/data.aside"
-expect no "rebuild without the data disk is refused" "${CREATE[@]}" rebuild one --image "$IMAGE" --apply
+refusal "the data disk is missing" "rebuild without the data disk is refused" "${CREATE[@]}" rebuild one --image "$IMAGE" --apply
 mv "$WORK/data.aside" /var/lib/stackshot-vm/one/data.qcow2
 "${CREATE[@]}" rebuild one --image "$IMAGE" --apply >"$WORK/rebuild.log" 2>&1 && pass "rebuild" || { fail "rebuild"; tail -20 "$WORK/rebuild.log"; }
 wait_guest $ONE
 expect ok "after rebuild: the system disk is new" G $ONE 'test ! -e /var/lib/maint/on-the-system-disk'
-expect ok "after rebuild: the marker in /home survived, still the member's" G $ONE 'test "$(sudo cat ~member/marker)" = kept && test "$(stat -c %U ~member/marker)" = member'
+marker "after rebuild: the marker in /home survived, still the member's"
 matrix "after rebuild"
 
-for vm in one two; do
-    "${CREATE[@]}" remove "$vm" --apply >"$WORK/remove-$vm.log" 2>&1 && pass "remove $vm" || { fail "remove $vm"; tail -20 "$WORK/remove-$vm.log"; }
-done
-snapshot >"$WORK/after"
-# the drop-in folders are the command's own and go with it; anything else that differs is left over
-if diff "$WORK/before" "$WORK/after"; then pass "remove leaves the host as before (domains, networks, rules, links, units, disks)"; else fail "remove leaves the host as before"; fi
+remove_guests
 finish

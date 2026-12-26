@@ -208,7 +208,8 @@ vm/test/testvm.sh vm/test/host-job.sh
 | `TESTVM_EXPORT=DIR` | after a passed job, power off and write `disk.qcow2`, `seed.iso`, `vm.def` and `SHA256SUMS` to DIR |
 | `TESTVM_IMPORT=DIR` | boot such a folder, sizes from `vm.def`, without downloading an image, and run `JOB.sh verify`; needs `TESTVM_KEY` |
 
-`host-job.sh` has no `verify` step, so hold and import are for jobs that have one.
+The `verify` step of `host-job.sh` runs on a held or imported VM of a passed run: it makes the two guests again from the image
+kept on that disk, checks what they reach and removes them.
 
 ### Which firewall applies
 
