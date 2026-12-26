@@ -737,7 +737,7 @@ def sala_shell() -> bool:
 
 def shell_name() -> str:
     """The instance's name for its sala Shell session ([steps] shell_name); "" = none named (the text then says "sala's Shell" alone)."""
-    return str(_cfg.get("steps", "shell_name", default="") or "").strip()
+    return _cfg.STEPS_SHELL_NAME.value()
 
 
 def shell_place() -> str:
@@ -748,7 +748,7 @@ def shell_place() -> str:
 
 def bash_host() -> str:
     """The Linux host a bash command of a step is run on ([steps] bash_host): over ssh from the owner's PowerShell, or where sala's Shell runs; "" when none is named."""
-    return str(_cfg.get("steps", "bash_host", default="") or "").strip()
+    return _cfg.STEPS_BASH_HOST.value()
 
 
 def bash_fix() -> str:
