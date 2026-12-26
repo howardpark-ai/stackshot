@@ -58,7 +58,7 @@ def _route(notice: str, ruling: str, to: str = "", reason: str = "", sender: str
 def _check_target(notice: str, to: str) -> None:
     """ToolError when `to` is neither one of this board's own sessions nor an agent that serves the notice's project. An unknown notice is left to `_route` to refuse."""
     hit = _routing.find(notice)
-    if hit is None or _scope.own(to) or to.casefold() in {a.casefold() for a in _router_live.agents_serving(hit[0])}:
+    if hit is None or _scope.own(to) or (_scope.reach(_scope.CALLER.get()) is None and to.casefold() in {a.casefold() for a in _router_live.agents_serving(hit[0])}):
         return
     raise ToolError(f"Refused: {to} is no agent of this board — to=<the session name of an agent of {hit[0]}>")
 

@@ -9,7 +9,8 @@ What such a caller's machine token may write through the client API is judged in
 
 `restricted(who)` says whether `who` is held to this, and it is the one answer to that: service/member_sources.py asks it too. `who` is the signed-in identity as `oauth._who` answers it, or `machine:<name>`
 for a call a machine token made. Held: a member who is no admin of the instance, an agent signed in by its key and listed as such a member's (`[[members]] agents`), a machine token or a key pass that records such a member,
-and a machine token whose record cannot be read. Not held: the instance's admin and the agents listed as theirs, an agent no member lists, a machine token that records no member or an admin, the server's own
+an agent whose key records such a member (`agent_key_store`, vm/keys.py), and a machine token or a key store that cannot be read. That last kind of agent reaches less than the board's own sessions:
+its member's own alone (`_reach`), itself only when nothing else says which are theirs. Not held: the instance's admin and the agents listed as theirs, an agent no member lists, a machine token that records no member or an admin, the server's own
 sends and a board with auth off.
 
 A service module: imports point down only."""
@@ -35,6 +36,7 @@ from stackshot.model import steps as _st
 from stackshot.projects import project_registry as _pr
 from stackshot.projects import projects as _prj
 from stackshot.projects import roster_read as _roster_read
+from stackshot.service import agent_key_store as _agent_key_store
 from stackshot.service import jobs as _jobs
 
 # the signed-in identity of the tool call in hand (web/middleware.py sets it), for what looks a session up far below the tool
@@ -91,6 +93,15 @@ def _token_member(machine: str) -> str | None:
         return None
 
 
+def _key_member(who: str) -> str | None:
+    """The member the key of the agent `who` records: "" for none, None when the key store cannot be read."""
+    try:
+        return _agent_key_store.member_of(who.removeprefix(AGENT))
+    except _agent_key_store.StoreError as e:
+        print(f"member scope: key store unread: {e}", file=sys.stderr, flush=True)
+        return None
+
+
 def restricted(who: str) -> bool:
     """Whether `who` is held to what is this board's own (the module's docstring)."""
     if not who or who == SERVER:
@@ -104,8 +115,13 @@ def restricted(who: str) -> bool:
         p = _recorded(member)
     elif who.startswith(AGENT):
         p = person(who)
-        if p is None:
-            return False
+        if p is None:      # a board behind a front door lists no `[[members]] agents`: the key says whose the agent is
+            member = _key_member(who)
+            if member is None:
+                return True
+            if not member or member.casefold() in _admin_names():
+                return False
+            p = _recorded(member)
     else:
         if _members.is_instance_admin_email(who):
             return False
@@ -113,21 +129,43 @@ def restricted(who: str) -> bool:
     return p is None or not _runs_instance(p)
 
 
-def own_names() -> frozenset[str]:
-    """The names and aliases of this board's own sessions. A roster that cannot be read gives none, with one line: nothing is then anyone's to reach."""
+def reach(who: str) -> list[str] | None:
+    """For an agent whose key records a member who is held: the writings of that member's own sessions (itself, the agents whose keys record the member, and `_member_sessions`), which
+    is all of the board's it may reach. None for every other caller: no narrower than the board's own."""
+    if not who.startswith(AGENT) or _key_member(who) == "" or not restricted(who):
+        return None
+    mine = [who.removeprefix(AGENT)]
+    if not (member := _key_member(who)):
+        return mine
+    prev = CALLER.set("")      # what `_member_sessions` asks `own` is about the board, not about this caller
+    try:
+        mine += [str(k["agent"]) for k in _agent_key_store.listing() if plain(k.get("member")) == plain(member)]
+        mine += _member_sessions(_recorded(member))
+    except Exception as e:  # noqa: BLE001
+        print(f"member scope: {who} reaches no other session: {e.__class__.__name__}", file=sys.stderr, flush=True)
+    finally:
+        CALLER.reset(prev)
+    return mine
+
+
+def own_names(who: str = "") -> frozenset[str]:
+    """The names and aliases of this board's own sessions; for a caller `reach` narrows (`who`, else the one of the tool call in hand), those of them that are their member's. A roster
+    that cannot be read gives none, with one line: nothing is then anyone's to reach."""
+    mine = reach(who or CALLER.get())
     try:
         roster = _roster_read.load_roster()
-        return frozenset(n for name, e in roster.entries.items() if e.board == roster.board for n in (name, *e.aliases))
+        return frozenset(n for name, e in roster.entries.items() if e.board == roster.board
+                         and (mine is None or any(_same(x, m) for x in (name, *e.aliases) for m in mine)) for n in (name, *e.aliases))
     except Exception as e:  # noqa: BLE001
         print(f"member scope: roster unread: {e.__class__.__name__}", file=sys.stderr, flush=True)
         return frozenset()
 
 
-def own(ref: Any) -> bool:
+def own(ref: Any, who: str = "") -> bool:
     """Whether `ref` (a name, an alias, a transcript id or a permanent id) is one of this board's own sessions. The session registry says whose an id is. An id it
     does not hold is judged by the name the heartbeat gives it, and only while the registry gives that name to no session."""
     ref = str(ref or "").strip()
-    return ref in (names := own_names()) or _own_id(ref, names, _sr._sessions_index())
+    return ref in (names := own_names(who)) or _own_id(ref, names, _sr._sessions_index())
 
 
 def _own_id(ref: str, names: frozenset[str], index: Any) -> bool:
@@ -504,10 +542,14 @@ def _sessions_of(who: str) -> list[str]:
     """The names and ids of the own sessions of the held caller `who`, a signed-in member or an agent by its key: the agent itself, the agents listed as the member's (`[[members]]
     agents`, and the record's `member`), and what each of their machines reports, under its name now or before its last rename."""
     mine = [who.removeprefix(AGENT)] if who.startswith(AGENT) else []
-    p = person(who)
+    return mine + _member_sessions(person(who))
+
+
+def _member_sessions(p: _members.Person | None) -> list[str]:
+    """The sessions that are the member `p`'s by what the board holds: listed as theirs, recorded with them, or reported by a machine of theirs."""
     if p is None:
-        return mine
-    mine += p.agents
+        return []
+    mine = list(p.agents)
     maps = [*(e.get("agents") or {} for e in _pr.entries().values()), *_prj._pending_all().values()]
     mine += [n for agents in maps for n, a in agents.items() if (m := str(a.get("member") or "")) and _members.person_of(m) == p and not _anothers_agent(n, p)]
     for machine in _machines_of(p):

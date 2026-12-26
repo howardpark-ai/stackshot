@@ -3,10 +3,10 @@
   python3 vm/keys.py issue --machine VM --member NAME --agent A --agent B --url URL --bundle DIR
       makes DIR (which must not exist; folder 0700, files 0600) holding what the guest needs and nothing else:
         client.token, client.url      the VM's machine token, recorded with the member (`client mint --member`), and the address the guest calls
-        agent-keys/<agent>.key        one key per agent (`stackshot/tools/agent_keys.py issue`)
+        agent-keys/<agent>.key        one key per agent (`stackshot/tools/agent_keys.py issue`), recorded with the member: it reaches that member's own sessions alone (service/member_scope.py)
       The create step copies DIR into the guest once and deletes it. The host then holds hashes only.
   python3 vm/keys.py revoke --machine VM
-      ends the machine token and both keys. It works from the token's record, so it needs no bundle.
+      ends the machine token and both keys. It works from the server's records, so it needs no bundle.
 
 No token or key is printed. Exit 0, 1 for a refusal or a failure (nothing issued is left signed in), 2 for a bad call."""
 from __future__ import annotations
@@ -68,7 +68,7 @@ def issue(machine: str, member: str, agents: list[str], url: str, bundle: Path) 
             raise Refused(f"{member!r} runs this instance: the token would reach every board")
         _client._write_private(str(bundle / "client.url"), url.rstrip("/") + "\n")
         for a in agents:
-            _client._write_private(str(bundle / "agent-keys" / f"{a}.key"), _store.issue(a) + "\n")
+            _client._write_private(str(bundle / "agent-keys" / f"{a}.key"), _store.issue(a, machine=machine, member=member) + "\n")
     except BaseException:
         shutil.rmtree(bundle, ignore_errors=True)
         if minted:
@@ -77,14 +77,17 @@ def issue(machine: str, member: str, agents: list[str], url: str, bundle: Path) 
 
 
 def revoke(machine: str) -> list[str] | None:
-    """The agents whose keys ended with `machine`'s token; None when `machine` holds no token made here. The keys go first: a failure leaves the record that names them."""
+    """The agents whose keys ended with `machine`'s token; None when nothing made here names `machine`. The keys say which VM they were made for, so a `client mint --rotate` or `revoke`
+    by hand, which drops the token's record of them, loses none. The keys go first: a failure leaves what names them."""
     record = _client._clients().get(machine) or {}
-    if "agents" not in record:
+    agents = list(record.get("agents") or [])
+    agents += [str(k["agent"]) for k in _store.listing() if k.get("member") and k.get("machine") == machine and k["agent"] not in agents]
+    if not agents:
         return None
-    for a in record["agents"]:
+    for a in agents:
         _store.revoke(a)
     _client.revoke(machine)
-    return record["agents"]
+    return agents
 
 
 def main(argv: list[str] | None = None) -> int:

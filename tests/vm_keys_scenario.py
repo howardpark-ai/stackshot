@@ -6,9 +6,9 @@ import json, os, pathlib, socket, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-os.environ.update(STACKSHOT_TEST_BOARD_AUTH="google", STACKSHOT_GOOGLE_CLIENT_ID="client.example.test", STACKSHOT_GOOGLE_CLIENT_SECRET="[masked secret]",
+os.environ.update(STACKSHOT_TEST_BOARD_AUTH="google", STACKSHOT_GOOGLE_CLIENT_ID="client.example.test", STACKSHOT_GOOGLE_CLIENT_SECRET="x" * 8,
                   STACKSHOT_TEST_BOARD_AGENT_KEYS="enforce",
-                  STACKSHOT_PORTAL_TOKEN="[masked secret]" + "t" * 40)      # the front door's own credential on a board (_member_boards: secrets/token)
+                  STACKSHOT_PORTAL_TOKEN="t" * 46)      # the front door's own credential on a board (_member_boards: secrets/token)
 import _member_boards as mb
 
 ran, fails = [], []
@@ -20,7 +20,7 @@ def check(name, cond, got=None):
         fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:600]}" if got is not None else ""))
 
 
-FRONT, BACK, THEIRS = "shop-build", "shop-back", "owner-agent"
+FRONT, BACK, THEIRS, MATE = "shop-build", "shop-back", "owner-agent", "shop-mate"      # MATE: a session of this board that is not the VM member's
 URL = mb.BOARD + "/shop"
 
 with mb.Boards("vmkeys-", instance=True) as b:
@@ -28,8 +28,14 @@ with mb.Boards("vmkeys-", instance=True) as b:
     shop = b.root / "shop"
     # one instance has one fleet view: a session of the owner's is in it beside the member's
     sessions = shop / "fleet/a/sessions.json"
-    held = json.loads(sessions.read_text()); held["00000000-0000-4000-8000-0000000000ff"] = {"name": THEIRS, "machine": "a", "seen": held[mb.BUILD_S]["seen"]}
+    held = json.loads(sessions.read_text())
+    for i, name in enumerate((THEIRS, BACK, MATE)):
+        held[f"00000000-0000-4000-8000-0000000000f{i}"] = {"name": name, "machine": "a", "seen": held[mb.BUILD_S]["seen"]}
     sessions.write_text(json.dumps(held))
+    record = shop / "store/project-record.json"
+    doc = json.loads(record.read_text())
+    next(e for e in doc["projects"].values() if e["page"] == "projects/shopproj")["agents"].update({a: {"mandate_line": "helps"} for a in (BACK, MATE)})
+    record.write_text(json.dumps(doc))
     env = {**os.environ, "STACKSHOT_CONFIG": str(shop / "stackshot.toml"), "STACKSHOT_FLEET_DIR": str(shop / "fleet")}
 
     def keys(*argv):
@@ -149,11 +155,25 @@ with mb.Boards("vmkeys-", instance=True) as b:
     error, text = call(FRONT, "message", {"to": FRONT, "text": "hello", "sender": "main-build"})
     check("key: refused sending as an owner agent's name", error and "signed in as the agent" in text, text[:300])
 
-    # What the server does not refuse today, printed and not failed: a member board behind a front door lists no `[[members]] agents`, so member_scope.restricted does not hold its agents' keys.
-    error, text = call(FRONT, "message", {"to": THEIRS, "text": "hello from the VM", "sender": FRONT})
-    print(f"observed: a key's `message` to an owner session -> {'refused' if error else 'NOT refused'}: {text[:400]}")
+    # ---------------------------------------------------------------- an agent key reaches its member's own agents alone
+    r = post({"to": MATE, "text": "hello", "sender": "zed"})
+    check("control: the other session is this board's, which the member's token may write to", r.status_code == 200, (r.status_code, r.text[:300]))
+    error, text = call(FRONT, "message", {"to": BACK, "text": "hello", "sender": FRONT})
+    check("key: writes to the member's other agent", not error, text[:400])
+    for other in (THEIRS, MATE, "00000000-0000-4000-8000-0000000000f0", "projects/mainsecret"):
+        error, text = call(FRONT, "message", {"to": other, "text": "hello from the VM", "sender": FRONT})
+        check(f"key: refused writing to {other}", error and "queued" not in text, text[:400])
     error, text = call(FRONT, "sessions", {})
-    print(f"observed: a key's `sessions` list -> {'refused' if error else 'answered'}: {text[:900]}")
+    check("key: lists no session but the member's own", not error and BACK in text and MATE not in text and THEIRS not in text, text[:900])
+    error, text = call(FRONT, "update", {"item_id": "a1", "mover": MATE, "sender": FRONT})
+    check("key: refused handing an item to a session that is not the member's", error, text[:400])
+
+    # a `client mint --rotate` of the VM's name by hand drops the token's record of its agents: the keys stay held, and revoke still finds them
+    r = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); from stackshot.fleet import client; client.mint('vm-one', 'zed')", STACK], capture_output=True, text=True, env=env, timeout=120)
+    check("the token is made again by hand", r.returncode == 0 and "agents" not in records()["vm-one"], r.stderr[-400:])
+    error, text = call(FRONT, "message", {"to": THEIRS, "text": "hello again", "sender": FRONT})
+    check("key: still refused after the token's record was replaced", error and "queued" not in text, text[:400])
+    token = (shop / "secrets/client-tokens/vm-one.token").read_text().strip()
 
     # ---------------------------------------------------------------- remove
     rc, out = keys("revoke", "--machine", "vm-one")
