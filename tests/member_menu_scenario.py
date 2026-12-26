@@ -5,10 +5,11 @@ has sala) and the boards `shop` and `barn` behind the same address; zed is on `s
   - a member without sala has the menu on every page they open, each row goes to a page that answers, and each sala screen's row opens a two-line page;
   - the owner, a frame's load, a fragment, a refusal and a signed-out browser get no menu;
   - sala's screens and the shell still refuse that member, and no request of theirs reaches the sessions manager;
+  - Machines and Usage are the admins': no row, no not-set-up page, and each refusal is logged; a board's own admin who does not run the instance gets no Runners and no Machines data either;
   - `/chat` of a member with a personal board of their own is that board's not-set-up chat page (the root address sends them there, the menu's Chat row opens it); on a shared board it is refused as before.
 
     tests/run-suite member_menu        -> exit 0 / 1"""
-import html, json, os, pathlib, re, socket, subprocess, sys, threading, time
+import contextlib, html, json, os, pathlib, re, socket, subprocess, sys, threading, time
 from urllib.parse import urlsplit
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
@@ -18,7 +19,7 @@ from _member_boards import BOARD, HIDDEN, PAGE
 
 fails = []
 VIEWS = {"search", "open", "done", "projects", "canvas"}
-SCREENS = {"chat", "overview", "jobs", "machines", "usage", "shell"}
+SCREENS = {"chat", "overview", "jobs", "shell"}
 GREYED = set()
 
 
@@ -46,17 +47,19 @@ RAIL = """
     chat: '<path d="M4 4h16v12H4z"/>',
     overview: '<rect x="4" y="4" width="6" height="6"/>',
     open: '<path d="M4 6h16"/>',
+    machines: '<path d="M4 4h16v6H4z"/>',
+    usage: '<path d="M4 20h16"/>',
     shell: '<path d="M4 6l4 4-4 4"/>',
   };
   const screens = groupNav("v3-screens", "v3.menu.sessions");
-  const SCREENS = [["chat", "ui.hdr.chat", ""], ["overview", "common.overview", "#overview"]];
+  const SCREENS = [["chat", "ui.hdr.chat", ""], ["overview", "common.overview", "#overview"], ["machines", "common.machines", "#machines"], ["usage", "common.usage", "#usage"]];
   top.append(L.chat);
   const shellRow = el("button", { type: "button", id: "v3-go-shell", class: "v3-nav", label: "common.shell" }, icon(IC.shell));
   const BOARD = [["open", "v3.board.open", ADDR.open, true]];
   const boardNav = groupNav("v3-board-group", "v3.menu.board");
   const searchIc = el("button", { type: "button", id: "v3-nav-search", class: "v3-nav", label: "common.search" }, icon(IC.search));
 """
-WORDS = {"common.search": "Search", "ui.hdr.chat": "Chat", "common.overview": "Overview", "common.shell": "Shell", "v3.board.open": "Open items", "v3.menu.board": "Board", "v3.menu.sessions": "Sessions"}
+WORDS = {"common.search": "Search", "ui.hdr.chat": "Chat", "common.overview": "Overview", "common.shell": "Shell", "v3.board.open": "Open items", "v3.menu.board": "Board", "v3.menu.sessions": "Sessions", "common.machines": "Machines", "common.usage": "Usage"}
 
 
 def the_record():
@@ -66,7 +69,7 @@ def the_record():
     check("the record agrees with its own sha256", sync.verify(pathlib.Path(STACK)) == [], sync.verify(pathlib.Path(STACK)))
     ids = [r["id"] for r in member_menu.rows()]
     check("the record holds the rows of sala's menu in its order, without the admin-only ones",
-          ids == ["search", "chat", "open", "done", "projects", "canvas", "overview", "jobs", "machines", "usage", "shell"], ids)
+          ids == ["search", "chat", "open", "done", "projects", "canvas", "overview", "jobs", "shell"], ids)
     check("a row is stackshot's own page or one of sala's screens", {r["id"] for r in member_menu.rows() if r["kind"] == "screen"} == SCREENS, member_menu.rows())
     # sala's "(in preparation)" marks a row greyed there; a row stackshot has its own page for is a working link here, so its name drops the marker. Every other row is named as the record names it.
     said = {f"menu.{r['id']}": r["label"].removesuffix(" (in preparation)") if r["id"] in VIEWS else r["label"] for r in member_menu.rows()}
@@ -93,7 +96,7 @@ def the_record():
     check("the tool: a record that is not there differs from sala", run() == 1)
     check("the tool: --apply writes it", run("--apply") == 0 and sync.verify(root) == [], sync.verify(root))
     got = {g["id"]: [(r["id"], r["kind"], r["label"]) for r in g["rows"]] for g in sync.load(root)["groups"]}
-    check("the tool: the groups and rows are the rail's", got == {"top": [("search", "view", "Search"), ("chat", "screen", "Chat")], "board": [("open", "view", "Open items")],
+    check("the tool: the groups and rows are the rail's, less Machines and Usage", got == {"top": [("search", "view", "Search"), ("chat", "screen", "Chat")], "board": [("open", "view", "Open items")],
                                                                   "sessions": [("overview", "screen", "Overview"), ("shell", "screen", "Shell")]}, got)
     check("the tool: the written record matches sala", run() == 0)
     rec = root / sync.RECORD
@@ -128,6 +131,63 @@ class Manager:
 
     def __exit__(self, *exc):
         self._stop.set(); self._thread.join(timeout=5); self._sock.close()
+
+
+@contextlib.contextmanager
+def logged():
+    """The (account, page) of each admin-page refusal the server at `/` writes to the access log meanwhile."""
+    from stackshot.core import access_log
+    real, lines = access_log.event, []
+
+    def keep(name, outcome="ok", **kw):
+        if name == "admin_page_refused":
+            lines.append((kw.get("account"), kw.get("tool")))
+        real(name, outcome, **kw)
+
+    access_log.event = keep
+    try:
+        yield lines
+    finally:
+        access_log.event = real
+
+
+def folds(text):
+    """The ids of a page's foldable sections."""
+    return set(re.findall(r'data-fold="([\w-]+)"', text))
+
+
+def board_admin_only(boards):
+    """pia alone on barn: barn's own admin, not an admin of the instance."""
+    print("--- an admin of one board who does not run the instance", flush=True)
+    from stackshot.web.auth import admin as _admin
+    md = "# b · machines: box-a 1.0 · rendered by stackshot\n\n## Machines\nbox\n\n## Anchor hub\nhub\n"
+    got = _admin.board_md_for(md, True, False)
+    check("board.md for that admin: the Anchor hub, not Machines", "## Anchor hub" in got and "Machines" not in got and "machines:" not in got, got)
+    r = boards.send("GET", "/barn/runners.json", "ada", {"accept": "application/json"})
+    check("ada, who runs the instance, reads barn's Runners data", r.status_code == 200, (r.status_code, r.text[:200]))
+    got = folds(boards.get("/barn/items/a2", "ada")[0].text)
+    check("ada's panel on barn has Machines and Runners (so the check below is not vacuous)", {"machines", "runners", "audit-panel"} <= got, sorted(got))
+    was = boards.members.read_text(encoding="utf-8")
+    try:
+        listed = json.loads(was)
+        for key, rec in listed.items():
+            if key != "pia":
+                rec["boards"] = [b for b in rec["boards"] if b != "barn"]
+        boards.members.write_text(json.dumps(listed), encoding="utf-8")
+        r = boards.send("GET", "/barn/receivers.json", "pia", {"accept": "application/json"})
+        check("pia is barn's admin: the Anchor hub's data is not refused", r.status_code != 403, r.status_code)
+        for name in ("runners.json", "versions.json", "versions.ssh.json"):
+            r = boards.send("GET", f"/barn/{name}", "pia", {"accept": "application/json"})
+            check(f"pia /barn/{name}: 403", r.status_code == 403, (r.status_code, r.text[:200]))
+        r = boards.send("GET", "/barn/runners", "pia", PAGE)
+        check("pia /barn/runners: 403, not sent on to /runners", r.status_code == 403, (r.status_code, r.headers.get("location")))
+        r = boards.send("POST", "/barn/runners/switch", "pia", {"origin": BOARD, "content-type": "application/x-www-form-urlencoded"}, content=b"box=box-a&act=off")
+        check("pia POST /barn/runners/switch: 403", r.status_code == 403, (r.status_code, r.text[:200]))
+        r, final, _hops = boards.get("/barn/items/a2", "pia")
+        got = folds(r.text)
+        check("pia /barn/items/a2: the panel has Audit, and no Machines and no Runners", r.status_code == 200 and "audit-panel" in got and not got & {"machines", "runners"}, (r.status_code, final, sorted(got)))
+    finally:
+        boards.members.write_text(was, encoding="utf-8")
 
 
 def pages(boards):
@@ -188,6 +248,15 @@ def pages(boards):
                          ("/not-set-up/canvas", "zed"), ("/not-set-up/nothing", "zed"), ("/barn/not-set-up/chat", "zed")):
         r = send("GET", address, who, PAGE)
         check(f"{who} {address}: refused, with no menu", r.status_code in (403, 404) and menu_of(r.text) is None and "is not set up" not in r.text, (r.status_code, r.text[:200]))
+    with logged() as lines:
+        for who in ("zed", "pia"):
+            for rid in ("machines", "usage"):
+                r = send("GET", f"/not-set-up/{rid}", who, PAGE)
+                check(f"{who} /not-set-up/{rid}: refused, with no menu", r.status_code == 404 and menu_of(r.text) is None and "is not set up" not in r.text, (r.status_code, r.text[:200]))
+    check("each of those refusals is one access-log line", lines == [(w + "@example.invalid", p) for w in ("zed", "pia") for p in ("machines", "usage")], lines)
+    for rid in ("machines", "usage"):
+        r = send("GET", f"/shop/not-set-up/{rid}", "zed", PAGE)
+        check(f"zed /shop/not-set-up/{rid}: refused", r.status_code == 404 and "is not set up" not in r.text, r.status_code)
     out = send("GET", "/not-set-up/chat", None, PAGE)
     check("signed out: the sign-in, not the page", out.status_code == 302 and out.headers.get("location", "").startswith("/ui/login"), (out.status_code, out.headers.get("location")))
 
@@ -346,6 +415,10 @@ def sala_stays_the_owners(boards):
         try:
             addresses = ("/chat", "/s/x", "/overview", "/machines", "/usage", "/jobs", "/jobs/x", "/new", "/side", "/find", "/harness", "/board", "/lane/1", "/sessions", "/sessions/", "/sessions/chat",
                          "/sessions/terminal", "/sessions/tty/", "/sessions/api/list", "/runners", "/audits", "/shop/audits", "/shop/sessions/terminal", "/shop/chat")
+            with logged() as lines:
+                for address in ("/machines", "/usage"):
+                    boards.send("GET", address, "zed", PAGE)
+            check("zed /machines and /usage: each refusal is logged", lines == [("zed@example.invalid", "machines"), ("zed@example.invalid", "usage")], lines)
             for address in addresses:
                 r, final, _hops = boards.get(address, "zed")
                 check(f"zed {address}: still refused ({r.status_code} at {final})", r.status_code in (403, 404) or (r.status_code == 200 and urlsplit(final).path == "/"), (r.status_code, final, r.text[:120]))
@@ -377,6 +450,7 @@ def main():
         pages(boards)
         own_board(boards)
         sala_stays_the_owners(boards)
+        board_admin_only(boards)
     print(f"\n{len(fails)} failed", flush=True)
     return 1 if fails else 0
 
