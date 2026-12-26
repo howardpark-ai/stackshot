@@ -69,10 +69,10 @@ def subject_faults(subject: str, current: str | None = None) -> list[str]:
     (a record from before this rule, kept as it was)."""
     out: list[str] = []
     if not _tl.bare(subject, or_blank=True).strip() and subject != current:
-        out.append("Refused: the subject is empty (once any leading tag is taken off). Say the finished outcome in a few words.")
+        out.append("Refused: the subject is empty (once any leading tag is taken off). Name the work that closes the item in a few words.")
     lim = _subject_max()
     if lim and len(subject) > lim and subject != current:
-        out.append(f"Refused: the subject is {len(subject)} characters and the limit is {lim}. Reword it short (a title is the finished outcome in a few words, not a clipped sentence): "
+        out.append(f"Refused: the subject is {len(subject)} characters and the limit is {lim}. Reword it short (a title names the work in a few words, not a clipped sentence): "
                    "the detail goes in the description bullets (and the project page's timeline).")
     if _ts.ends_cut(subject) and subject != current:
         out.append("Refused: the subject ends in \"...\" or an ellipsis, so it reads as cut. Reword it as a whole short title"
@@ -103,10 +103,10 @@ _KO_DA_NOUNS = ("\uc820\ub2e4", "\ubca0\ub780\ub2e4", "\ud310\ub2e4", "\ud63c\ub
 _TASK_VERBS = frozenset("""accept add adjust align allow always analyse analyze announce answer apply approve archive arrange ask assign attach audit automate avoid back backfill backport bake ban batch benchmark block book bring build
 bump buy cache call cancel cap capture catch caulk change chase check choose clarify clean clear close collapse collect color combine commit compare compile complete compress confirm connect consider
 consolidate containerize convert cook copy correct count cover create cut deactivate deal debounce decide declare declutter decouple dedupe default defer define defrost delay delete deliver deploy deprecate
-descale describe design detect diagnose dim disable disallow discuss dismiss display do document dogfood double draft drop dump duplicate email embed emit enable encrypt end enforce enrol enroll ensure enter
+descale describe design detect diagnose dim disable disallow discuss dismiss display do document dogfood double draft draw drop dump duplicate email embed emit enable encrypt end enforce enrol enroll ensure enter
 escalate estimate evaluate exclude exempt expand expire explain export expose extend extract fail feed fetch file fill filter finalize find finish fit fix flag flatten fold follow force format forward free freeze
-gate gather generate get give grant group guard handle harden have hide highlight hold hook host identify ignore implement import improve include increase index inform initialize inline insert inspect install
-instrument integrate introduce investigate invite isolate issue join keep kill label launch learn leave let limit line link lint list load localize lock log look lower mail maintain make manage map mark mask
+gate gather generate get give grant graph group guard handle harden have hide highlight hold hook host identify ignore implement import improve include increase index inform initialize inline insert inspect install
+instrument integrate introduce investigate invite isolate issue join judge keep kill label launch learn leave let limit line link lint list load localize lock log look lower mail maintain make manage map mark mask
 match measure meet mention merge migrate mirror mock move mow mute name narrow never normalize note notify nudge offer omit onboard only open optimize order organize overhaul package pad page paginate paint
 parameterize parse pass patch pause pay persist phase pick pin ping pipe place plan play please point polish poll populate port post prefer prefetch prep prepare present preserve prevent preview print
 prioritize probe produce profile promote prompt propose protect prove provide provision prune publish pull purge push put qualify query queue quiet quote raise rate reach reactivate read reattach rebalance
@@ -121,7 +121,7 @@ upgrade upload upstream use vacuum validate vendor verify version view visit wai
 _TASK_PREFIXES = ("re-", "un-", "de-", "pre-", "auto-")
 _BEFORE_VERB = frozenset(("also", "please", "just", "then", "now", "first", "again"))      # these and an -ly word may stand before a task's verb
 _RX_SHOULD = re.compile(r"(?<![\w-])(?:should(?:n['’]t)?|must(?:n['’]t)?|ought to|needs? to|has to|have to)(?![\w-])", re.I)
-_RX_STATE = re.compile(r"(?<![\w-])(?:is|are|was|were|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|fails|keeps|gets|goes|does not|doesn['’]t|do not|don['’]t|cannot|can['’]t|won['’]t|has no|have no|no longer \w+s|never \w+s|keep \w+ing)(?![\w-])", re.I)
+_RX_STATE = re.compile(r"(?<![\w-])(?:is|are|was|were|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|fails|keeps|gets|goes|does not|doesn['’]t|do not|don['’]t|cannot|can['’]t|won['’]t|has no|have no|no longer \w+|never \w+s|keep \w+ing|decides|knows|stays|lives|holds|takes|uses|sends|(?:ready|in place)$)(?![\w-])", re.I)
 # after a first word that is also a task verb ("Build fails on the phone"), only forms that cannot go on from that verb as its object
 _RX_AFTER_NOUN = re.compile(r"(?:is|are|was|were|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|doesn['’]t|does not|should|needs to|has to|fails (?:to|on|when|after|with|every|at)|keeps \w+ing)(?![\w-])", re.I)
 _RX_NOT_MAIN = re.compile(r"[,;–—]| - |\b(?:that|which|who|whom|whose|when|where|while|whenever|wherever|if|whether|how|why|what|so|until|after|before|because|unless|as|once|than|to|like)\b", re.I)      # a verb after one of these may not be the title's own
