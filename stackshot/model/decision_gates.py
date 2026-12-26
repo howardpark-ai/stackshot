@@ -655,9 +655,9 @@ def _bare_pronoun(text: str, rx: re.Pattern[str] = _BARE_PRONOUN_RX) -> str:
     return m.group(0) if m else ""
 
 
-def _example(word: str, who: str, eg: str) -> str:
-    """The note's example: the Korean one for a Hangul hit, else the English `eg`."""
-    return _ACTOR_EXAMPLE_KO.format(who=who) if re.search(r"[\uac00-\ud7a3]", word) else eg
+def _example(word: str) -> str:
+    """The note's example: the Korean one for a Hangul hit, else the English one."""
+    return _ACTOR_EXAMPLE_KO if re.search(r"[\uac00-\ud7a3]", word) else _ACTOR_EXAMPLE
 
 
 def _names_rx(names: Any, head: str, tail: str) -> re.Pattern[str] | None:
@@ -666,18 +666,18 @@ def _names_rx(names: Any, head: str, tail: str) -> re.Pattern[str] | None:
     return re.compile(head + r"(?<![A-Za-z0-9_-])(?:" + either + r")(?:" + tail + ")", re.I) if either else None
 
 
-def _option_note(label: str, line: str, who: str, subject: re.Pattern[str] | None, account: re.Pattern[str] | None) -> str:
+def _option_note(label: str, line: str, name: str, who: str, subject: re.Pattern[str] | None, account: re.Pattern[str] | None) -> str:
     """The one note about an option, its label read before its line: a bare pronoun, else the member asked named as the one who acts, else an account named by a person's name; "" for none."""
     texts = [(label, "option"), (line, "the line of option")]
     for text, part in texts:
         if w := _bare_pronoun(text, _OPT_PRONOUN_RX):
-            return f"{part} {{name}} says \u201c{w}\u201d: name who acts, or leave the subject out when it is {who}, e.g. {_example(w, who, _ACTOR_EXAMPLE)}."
+            return f"{part} {name} says \u201c{w}\u201d: name who acts, or leave the subject out when it is {who}, e.g. {_example(w)}."
     for text, part in texts:
         if subject and subject.search(_QUOTED_RX.sub(" ", text)):
-            return f"{part} {{name}} names {who} as the one who acts: {who} reads this card, so say what happens, e.g. \u201cConnect the account\u201d instead of \u201c{who} connects the account\u201d."
+            return f"{part} {name} names {who} as the one who acts: {who} reads this card, so say what happens, e.g. \u201cConnect the account\u201d instead of \u201c{who} connects the account\u201d."
     for text, part in texts:
         if account and "@" not in label + line and account.search(_QUOTED_RX.sub(" ", text)):
-            return f"{part} {{name}} names an account by a person's name: name the service and the sign-in, e.g. \u201cthe ChatGPT account dana@example.com\u201d."
+            return f"{part} {name} names an account by a person's name: name the service and the sign-in, e.g. \u201cthe ChatGPT account dana@example.com\u201d."
     return ""
 
 
@@ -695,11 +695,11 @@ def _actor_note(meta: dict[str, Any], options: bool = True, ask: bool = True) ->
             if not isinstance(o, dict):
                 continue
             label, line = str(o.get("label") or ""), str(o.get("line") or "")
-            if note := _option_note(label, line, who, subject, account):
-                name = f"\u201c{label}\u201d" if label else str(n)      # an empty label: the option's place
-                out.append(f"\n(note: {note.replace('{name}', name)})")
+            name = f"\u201c{label}\u201d" if label else str(n)      # an empty label: the option's place
+            if note := _option_note(label, line, name, who, subject, account):
+                out.append(f"\n(note: {note})")
     if ask:
         w = _bare_pronoun(str(meta.get("ask") or ""))
         if w:
-            ask_out.append(f'\n(note: the ask line says \u201c{w}\u201d: name who acts, or leave the subject out when it is {who}, e.g. {_example(w, who, _ACTOR_EXAMPLE)}.)')
+            ask_out.append(f'\n(note: the ask line says \u201c{w}\u201d: name who acts, or leave the subject out when it is {who}, e.g. {_example(w)}.)')
     return "".join(out[:3] + ask_out)
