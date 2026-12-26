@@ -19,7 +19,6 @@ now = time.time()
                                               "metadata": {"project": "projects/alpha"}}))
 
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
-from stackshot.web import server
 from stackshot.web.board_home import _board_home_slot
 from stackshot.web.routes import board_pages
 from stackshot.web.ui import render as ui_render
