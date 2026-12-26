@@ -40,7 +40,7 @@ class Page(NamedTuple):
 
 
 # THE registry of fragment pages: the route list (`listing`) is drawn from it and from nothing else, and tests/fragment_check.py and tests/fragment_routes_scenario.py read it, so a page cannot be listed unless the
-# checks prove it (a key with no path there fails them) and a page proved there but not here is not listed. Not here on purpose: the join page, the unknown-board 404 and the canvases (never fragments).
+# checks prove it (a key with no path there fails them) and a page proved there but not here is not listed. Not here on purpose: the join page, the unknown-board 404 and a canvas itself (never a fragment; the list of them is one).
 PAGES = (
     Page("home", "/", "shell.page.home"),
     Page("item", _gh.item_page("{id}"), "shell.page.item"),
@@ -49,6 +49,7 @@ PAGES = (
     Page("runners", "/runners", "runners.heading"),
     Page("closed", "/closed", "boards.closed.title"),
     Page("projects", "/projects", "projects.title"),
+    Page("canvases", "/canvas", "canvas.list_title"),
     Page("audits", "/audits", "audit.title"),
     Page("search", "/search", "search.heading"),
     Page("open", "/open", "shell.page.open"),

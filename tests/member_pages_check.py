@@ -53,7 +53,7 @@ LOOK = r"""() => {
 
 # the left menu's rows as that member sees them: (the row, its name, what a tap opens: the end of the page's path, "" for a greyed row)
 MENU = (("search", "Search", "/search"), ("chat", "Chat", "/not-set-up/chat"), ("open", "Open items", "/open"), ("done", "Closed", "/closed"), ("projects", "Projects", "/projects"),
-        ("canvas", "Canvas (in preparation)", ""), ("overview", "Overview", "/not-set-up/overview"), ("jobs", "Scheduled jobs", "/not-set-up/jobs"), ("machines", "Machines", "/not-set-up/machines"),
+        ("canvas", "Canvas", "/canvas"), ("overview", "Overview", "/not-set-up/overview"), ("jobs", "Scheduled jobs", "/not-set-up/jobs"), ("machines", "Machines", "/not-set-up/machines"),
         ("usage", "Usage", "/not-set-up/usage"), ("shell", "Shell", "/not-set-up/shell"))
 # the menu's rows and colors (lightness 0 to 1), whether it and its button are drawn, how far it reaches and where the page starts, what the button lies over, the current row
 MENU_LOOK = r"""() => {
@@ -226,6 +226,16 @@ def walk_menu(boards, browser):
                 check(f"{here}, {rid}: the menu's button lies over nothing", not got["under"], got["under"])
                 wide = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
                 check(f"{here}, {rid}: no sideways scroll", wide <= 0, wide)
+                if rid == "canvas":      # the whole card is the link: pressed at its far corner, away from the title
+                    card = page.locator("li.cvrow")
+                    box = card.bounding_box() if card.count() == 1 else None
+                    check(f"{here}, {rid}: the list has the board's one canvas, a row a finger can hit", bool(box) and box["height"] >= 44, box)
+                    if box:
+                        spot = (box["x"] + box["width"] - 8, box["y"] + box["height"] - 6)
+                        with page.expect_navigation() as opened_one:
+                            page.touchscreen.tap(*spot) if touch else page.mouse.click(*spot)
+                        frame = page.frame_locator("iframe").locator("body").inner_text()
+                        check(f"{here}, {rid}: a tap on the row opens that canvas", opened_one.value.status == 200 and urlsplit(page.url).path.endswith("/canvas/1") and "shop canvas page" in frame, (page.url, frame[:200]))
                 if "/not-set-up/" in to:
                     said = page.locator("#layout > main").inner_text()
                     check(f"{here}, {rid}: the page says it is not set up yet", f"{name} is not set up yet. It comes with your own machine." in said, said[:300])

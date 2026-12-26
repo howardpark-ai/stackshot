@@ -1,7 +1,7 @@
 """canvas_guard.py (web): the isolation headers of everything under /canvas and /mockup, as a pure ASGI wrapper around the HTTP app (docs/canvas.md).
 
 A canvas is a page somebody else wrote, served from the board's own address. What keeps it apart is what the browser is told with the answer, so the telling is not left to a route: every HTTP answer
-whose path (the board's own address in front of it, when it has one, taken off) starts with one of the two prefixes leaves with the headers below, whoever made it: a page, a redirect to the sign-in, a 401, a 404, a 405, the standby's 503 or a 500. Whatever the answer said
+whose path (the board's own address in front of it, when it has one, taken off) starts with one of the two prefixes, the list of canvases at `/canvas` itself excepted (the board's own page), leaves with the headers below, whoever made it: a page, a redirect to the sign-in, a 401, a 404, a 405, the standby's 503 or a 500. Whatever the answer said
 for itself about these headers is replaced.
 
 There are two policies. The shell (a 200 at /canvas/<number> or /canvas/<number>/versions/<id>, the board's own page, holding the frame, with one script of fixed text that the policy names by its hash: web/canvas_bar.py) may frame the board's own origin and nothing else.
@@ -41,10 +41,13 @@ def board_path(path: str) -> str:
 def covers(path: str) -> bool:
     """A canvas or mockup path. With a board address in front of it (any first segment that is no root route, so every name, this board's and any other's, gets the same answer headers), too."""
     parts = path.lstrip("/").split("/")
+    bare = _canvas.PATH.strip("/")      # the list of canvases is the board's own page, not somebody else's: exactly that address is left out
     if parts[0] in PREFIXES:
-        return True
+        return parts != [bare]
     from stackshot.web import ui as _ui
     if not _ui.PREFIX or len(parts) < 2 or parts[1] not in PREFIXES:
+        return False
+    if parts[1:] == [bare]:
         return False
     from stackshot.web.app import BoardAddress      # at the call: app imports this module
     return not BoardAddress._root_segment(parts[0])

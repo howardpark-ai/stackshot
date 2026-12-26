@@ -1,7 +1,7 @@
 """Scenario test: the left menu of a member who has no sala account, and the not-set-up page of sala's screens. The servers are tests/_member_boards.py: the one at `/` (board `main`, run by ada, who
 has sala) and the boards `shop` and `barn` behind the same address; zed is on `shop`, pia on both, neither on `main`.
 
-  - the menu's rows are the pinned record of sala's menu (shared/sala-menu.json), written by tools/sync_sala_menu.py and named in the catalog as sala names them;
+  - the menu's rows are the pinned record of sala's menu (shared/sala-menu.json), written by tools/sync_sala_menu.py and named in the catalog as sala names them (less sala's "(in preparation)" on a row stackshot has a page for);
   - a member without sala has the menu on every page they open, each row goes to a page that answers, and each sala screen's row opens a two-line page;
   - the owner, a frame's load, a fragment, a refusal and a signed-out browser get no menu;
   - sala's screens and the shell still refuse that member, and no request of theirs reaches the sessions manager.
@@ -16,9 +16,9 @@ import _member_boards, _scratch
 from _member_boards import BOARD, HIDDEN, PAGE
 
 fails = []
-VIEWS = {"search", "open", "done", "projects"}
+VIEWS = {"search", "open", "done", "projects", "canvas"}
 SCREENS = {"chat", "overview", "jobs", "machines", "usage", "shell"}
-GREYED = {"canvas"}
+GREYED = set()
 
 
 def check(name, cond, got=None):
@@ -67,7 +67,8 @@ def the_record():
     check("the record holds the rows of sala's menu in its order, without the admin-only ones",
           ids == ["search", "chat", "open", "done", "projects", "canvas", "overview", "jobs", "machines", "usage", "shell"], ids)
     check("a row is stackshot's own page or one of sala's screens", {r["id"] for r in member_menu.rows() if r["kind"] == "screen"} == SCREENS, member_menu.rows())
-    said = {f"menu.{r['id']}": r["label"] for r in member_menu.rows()}
+    # sala's "(in preparation)" marks a row greyed there; a row stackshot has its own page for is a working link here, so its name drops the marker. Every other row is named as the record names it.
+    said = {f"menu.{r['id']}": r["label"].removesuffix(" (in preparation)") if r["id"] in VIEWS else r["label"] for r in member_menu.rows()}
     said.update({f"menu.group.{g['id']}": g["heading"] for g in member_menu.GROUPS if g["heading"]})
     differ = {k: (i18n.EN.get(k), v) for k, v in said.items() if i18n.EN.get(k) != v}
     check("the catalog names every row and heading as the record does", not differ, differ)
@@ -141,7 +142,7 @@ def pages(boards):
             return {}, r
         rows, current = got
         check(f"{who} {address}: the button that opens it is in the page's header, once", r.text.count('<header class="top"><button type="button" class="b ico" id="mm-show" popovertarget="mm"') == 1 and r.text.count('id="mm-show"') == 1)
-        check(f"{who} {address}: a sala screen's row goes to its not-set-up page, Canvas is greyed",
+        check(f"{who} {address}: a sala screen's row goes to its not-set-up page, no row is greyed",
               all(urlsplit(rows.get(i, "")).path.endswith(f"/not-set-up/{i}") for i in SCREENS) and all(rows.get(i) == "" for i in GREYED), rows)
         check(f"{who} {address}: the current row is {here or 'none'}", current == here, current)
         return rows, r
@@ -154,7 +155,7 @@ def pages(boards):
             got = menu_of(r.text)
             check(f"{who} {on}: the {rid} row ({href}) opens a page with the menu", r.status_code == 200 and got is not None and '<header class="top' in r.text, (r.status_code, final, r.text[:200]))
 
-    at = {"/": "", "/shop/": "", "/open?board=shop": "open", "/closed": "done", "/closed?board=shop": "done", "/projects?board=shop": "projects", "/shop/search?q=SHOPWORD": "search",
+    at = {"/": "", "/shop/": "", "/open?board=shop": "open", "/closed": "done", "/closed?board=shop": "done", "/projects?board=shop": "projects", "/canvas?board=shop": "canvas", "/shop/search?q=SHOPWORD": "search",
           "/shop/items/a2": "", "/shop/items/a2/brief": "", "/shop/projects/shopproj": ""}
     for address, here in at.items():
         rows, r = shows_menu(address, here=here)
@@ -163,7 +164,7 @@ def pages(boards):
     rows, _r = shows_menu("/")
     check("zed, on one board: the board's rows name it", all(rows.get(i, "").endswith("?board=shop") for i in VIEWS), rows)
     two, _r = shows_menu("/", who="pia")
-    check("pia, on two boards with none named: Search, Open items and Projects go to `/`, Closed to every board's", [two.get(i) for i in ("search", "open", "projects", "done")] == ["/", "/", "/", "/closed"], two)
+    check("pia, on two boards with none named: Search, Open items, Projects and Canvas go to `/`, Closed to every board's", [two.get(i) for i in ("search", "open", "projects", "canvas", "done")] == ["/", "/", "/", "/", "/closed"], two)
     follows(two, "/", who="pia")
     named, _r = shows_menu("/projects?board=barn", who="pia", here="projects")
     check("pia, on a board's page: the rows name that board", all(named.get(i, "").endswith("?board=barn") for i in VIEWS), named)
@@ -203,7 +204,7 @@ def pages(boards):
 
 
 NO_BOARD = ("/", "/closed", "/not-set-up/chat", "/not-set-up/shell")      # pages of the root that name no board
-ONE_BOARD = ("search", "open", "projects")
+ONE_BOARD = ("search", "open", "projects", "canvas")
 
 
 def own_board(boards):
@@ -233,7 +234,7 @@ def own_board(boards):
     def none_picked(why):
         for address in NO_BOARD:
             rows = menu(address)
-            check(f"pia {address}, {why}: no board is picked", [rows.get(i) for i in (*ONE_BOARD, "done")] == ["/", "/", "/", "/closed"], rows)
+            check(f"pia {address}, {why}: no board is picked", [rows.get(i) for i in (*ONE_BOARD, "done")] == [*("/" for _ in ONE_BOARD), "/closed"], rows)
 
     try:
         _cfg.CFG["board_create"] = {"boards_dir": str(boards.root)}
@@ -249,7 +250,7 @@ def own_board(boards):
         for address in NO_BOARD:
             rows = menu(address)
             want = {i: f"/{i}?board=barn" for i in ONE_BOARD} | {"done": "/closed"}
-            check(f"pia {address}: Search, Open items and Projects name their own board, Closed every board's", {i: rows.get(i) for i in want} == want, rows)
+            check(f"pia {address}: Search, Open items, Projects and Canvas name their own board, Closed every board's", {i: rows.get(i) for i in want} == want, rows)
             for rid in ONE_BOARD:
                 r, final, _hops = boards.get(rows.get(rid) or "/", "pia")
                 got = menu_of(r.text)

@@ -95,7 +95,7 @@ HDR = {"X-Sala-Shell": "1", "Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "cors",
 BOARD_VIEW = ("home", "item")      # the views a shell draws as its board view
 ITEM = _gh.item_path("a1")
 PATHS = {"home": "/", "item": ITEM, "project": "/projects/alpha", "brief": ITEM + "/brief", "runners": "/runners",
-         "closed": "/closed", "projects": "/projects", "audits": "/audits", "search": "/search?q=job", "open": "/open"}
+         "closed": "/closed", "projects": "/projects", "canvases": "/canvas", "audits": "/audits", "search": "/search?q=job", "open": "/open"}
 OPEN_URLS = ["/open", "/open?state=mine", "/open?state=active", "/open?state=release", "/open?state=waiting"]
 OPEN_FULL = {}      # the Open items page as a full page, per address (the stand-in board below serves them, so a tap on a tab is a real navigation)
 FULL, FRAG = {}, {}

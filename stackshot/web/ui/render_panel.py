@@ -11,13 +11,17 @@ from stackshot.web import all_boards_view as _abv, i18n as _i18n, plan_steps as 
 from stackshot.web.ui import attach as _attach, groups as _grp, open_items as _open, search as _search, kit as _ui, explain as _xp, under
 from stackshot.core import config as _cfg, datewords as _datewords
 from stackshot.core import front_pick as _fp
-from stackshot.web.ui.render_state import _fact_time, machine_alerts, machine_columns, n_apart, one_read, proj_key, receiver_state, receiver_type
+from stackshot.web.ui.render_state import _fact_time, machine_alerts, machine_columns, n_apart, one_read, proj_key, receiver_state, receiver_type, shown
 from stackshot.github import ghsync as _gh
 from stackshot.service import machines_panel as _mpanel
 from stackshot.projects import pages as _pgs, projects as _prj
 from stackshot.anchors import receiver_health as _rh
 from stackshot.router import routing as _routing
 from stackshot.web.i18n import t as _t
+from stackshot.web.ui import canvas as _ui_canvas, item_words as _words
+from stackshot.service import canvas as _canvas, translate as _translate
+from stackshot.model.ids import _norm_id
+from fastmcp.exceptions import ToolError
 from stackshot.web.ui.render_text import _update_word, ago, cli_behind, esc, when_words
 from stackshot.web.render import icon_href
 from stackshot.web.ui.render_parts import LIST_ORDER, _num_ok, _run_stale_s
@@ -120,6 +124,41 @@ class PanelMixin:
                 + fold("anchors", _t("routing.sec_anchors"), len(seen), f'<ul class="alist">{alist}</ul>' if alist else f'<p class="empty">{_t("page.none")}</p>')
                 + fold("notices", _t("routing.sec_notices"), len(notes), f'<div class="rwrap"><table class="rlog"><thead><tr><th>{_t("routing.th_when", tz=_cfg.tz_abbr())}</th><th>{_t("routing.th_source")}</th><th>{_t("routing.th_what")}</th><th>{_t("routing.th_for")}</th><th>{_t("routing.th_ruling")}</th><th>{_t("routing.th_reason")}</th></tr></thead><tbody>{rows}</tbody></table></div>' if rows else f'<p class="empty">{_t("routing.nothing")}</p>', open_=False)
                 + (f'<script>(function(){{{_LACT_JS}}})();</script>' if 'data-at="' in items_body else '') + '</main>' + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _COPY_JS + _CARDS_JS + _attach.bundle() + f'<script>{_HOME_JS}</script>' + _ANSWER_JS + _SENDKEY_JS + _BFCACHE_JS + '</body></html>')
+
+    def canvas_row(self, rec) -> str:
+        """One canvas on the list page: number, title and last update, then the item it belongs to; the whole card opens the canvas (kit.py `.cvrow`)."""
+        n = rec["number"]
+        title = _translate.canvas_title(n, rec["title"]) if _i18n.current() == _translate.LANG else rec["title"]
+        item = ""
+        if rec["item"]:
+            try:
+                gid = _norm_id(rec["item"])
+            except ToolError:      # a record whose item is not an id
+                gid = ""
+            if gid:
+                r = self._mids_all().get(gid)
+                item = shown(gid)
+                if r is not None:
+                    with _words.drawing(r):
+                        item += " " + self.bare(_words.tr(r["subject"]))
+        when = self.arrival_when(rec["current"]["modified"])
+        return _ui.row(href=_ui_canvas.address(n), rid=_t("canvas.name", n=n), title=title, age_html=f'<span class="ir-age">{esc(when)}</span>' if when else "",
+                       who_html=esc(item), li_class="cvrow", new_tab=False)
+
+    @one_read()
+    @_timing.timed("draw", cpu=True)
+    def canvases_html(self, chips: str = "") -> str:
+        """The list of the board's canvases (GET /canvas, behind the board's sign-in), the one updated last first (service/canvas.py `listing`)."""
+        e = esc
+        font_css = str(_cfg.get("instance", "font_css") or "")
+        lis = [self.canvas_row(rec) for rec in _canvas.listing()]
+        body = _ui.rows(lis) if lis else f'<p class="empty">{_t("canvas.list_empty")}</p>'
+        return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
+                f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{_t("canvas.list_title")} · {e(self.title)}</title>'
+                f'<link rel="icon" href="{icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{e(font_css)}">' if font_css else "")
+                + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}</style></head>{_frame_open()}{self.page_header(chips=chips)}'
+                f'<h1>{_t("canvas.list_title")}</h1><section id="canvases">{body}</section></main>'
+                + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _BFCACHE_JS + '</body></html>')
 
     @one_read()
     @_timing.timed("draw", cpu=True)

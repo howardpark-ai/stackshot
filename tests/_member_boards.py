@@ -113,7 +113,7 @@ def start_board(name):
         for p in sorted(pathlib.Path(os.environ["STACKSHOT_CONFIG"]).parent.glob("store/a/*.json")):
             _writes.save(f"a{p.stem}", _svcstore._load(f"a{p.stem}"))
     landed.record("a3", time.time() - 2 * D, "done", by=f"{name}-build", project=f"projects/{'mainsecret' if name == 'main' else name + 'proj'}")
-    canvas_write.add(f'<!doctype html><html><head><title>c</title></head><body><a href="{BOARD}/{name}/items/1">{name}#1</a><p>{name} canvas page</p></body></html>', title=f"{name} canvas", session=f"{name}-build")
+    canvas_write.add(f'<!doctype html><html><head><title>c</title></head><body><a href="{BOARD}/{name}/items/a1">{name}#1</a><p>{name} canvas page</p></body></html>', title=f"{name} canvas", session=f"{name}-build")
     return server.mcp.http_app()
 
 

@@ -888,7 +888,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
              "/?item=xyz/1": "/board??item=xyz/1", "/?board=xyz&item=xyz/1": "/board??board=xyz&item=xyz/1", "/?board=xyz&canvas=1": "/board??board=xyz&canvas=1", "/?canvas=1": "/board??canvas=1",
              "/xyz/": "/board?/xyz/", "/xyz/?sent=ok": "/board?/xyz/?sent=ok", "/index.html": "/board?/xyz/", "/xyz/index.html": "/board?/xyz/",
              "/projects/demo": "/board?/xyz/projects/demo", "/xyz/projects/demo/sub": "/board?/xyz/projects/demo/sub", "/projects/demo.html": "/board?/xyz/projects/demo.html",
-             "/xyz/search?q=a": "/board?/xyz/search?q=a", "/xyz/open": "/board?/xyz/open", "/xyz/runners": "/board?/xyz/runners", "/xyz/audits": "/board?/xyz/audits",
+             "/xyz/search?q=a": "/board?/xyz/search?q=a", "/xyz/open": "/board?/xyz/open", "/xyz/canvas": "/board?/xyz/canvas", "/xyz/runners": "/board?/xyz/runners", "/xyz/audits": "/board?/xyz/audits",
              "/xyz/items/board-tmp-box-3": "/board?/xyz/items/board-tmp-box-3",
              # a page another page draws in a frame, opened whole: the page that holds it
              "/xyz/canvas/1/raw?fit=1": "/board?/xyz/canvas/1", "/xyz/canvas/1/versions/20260101T000000.000000Z/raw": "/board?/xyz/canvas/1/versions/20260101T000000.000000Z",
@@ -902,7 +902,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
             check(f"on: {path} {label} is not sent to the frame", not framed(hops) and not got, (r.status_code, hops, got))
     # every GET route of the server is either a page framed above or one listed here with its reason: a new page fails this until it is framed
     framed_routes = {"/", "/index.html", "/items/{key}/brief", "/items/{key}/answer-frame", "/canvas/{n}", "/canvas/{n}/versions/{id}", "/canvas/{n}/raw", "/canvas/{n}/versions/{id}/raw",
-                     "/closed", "/projects", "/open", "/search", "/runners", "/audits", "/{name:path}"}      # the last: an item's page and a project's page, and files
+                     "/canvas", "/closed", "/projects", "/open", "/search", "/runners", "/audits", "/{name:path}"}      # the last: an item's page and a project's page, and files
     unframed = {"the manager's own pages, which have the navigation": ("/overview", "/machines", "/usage", "/new", "/side", "/find", "/harness", "/board", "/jobs", "/jobs/{name}",
                     "/jobs/{name}/on/{machine}", "/lane/{lane}", "/chat", "/chat/{rest:path}", "/s/{name}", "/s/{name:path}", "/sessions", "/sessions/{rest:path}"),
                 "signing in or out, or an invite for someone who is not in yet": ("/ui/login", "/ui/callback", "/ui/logout", "/join", "/app-signin", "/app-signin/{rest:path}", "/app-signin/start"),

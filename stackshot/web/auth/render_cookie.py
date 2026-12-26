@@ -40,7 +40,7 @@ _KEY = r"[A-Za-z0-9_.-]+"
 PAGE_VIEWS = (
     r"/(?:index\.html)?",                                                           # the board home
     r"/boards",                                                                     # my boards
-    r"/(?:closed|projects|search)",                                                 # the lists (closed items, projects, search)
+    r"/(?:closed|projects|search|canvas)",                                          # the lists (closed items, projects, search, canvases)
     r"/items/" + _KEY + r"(?:/brief|/answer-frame)?",                               # an item's page, its brief, its answer frame
     r"/canvas/[1-9][0-9]{0,9}(?:/versions/[0-9]{8}T[0-9]{6}\.[0-9]{6}Z)?(?:/raw|/revision)?",      # a canvas page, a version, its source, its revision
     r"/(?:favicon\.svg|favicon\.ico|robots\.txt|manifest\.webmanifest|icon-192\.png|icon-512\.png|icon-maskable-512\.png|apple-touch-icon\.png)",      # static files
