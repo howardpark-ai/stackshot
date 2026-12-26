@@ -578,8 +578,10 @@ with sync_playwright() as p:
             check(f"{tag}: a numbered step row draws one numbered list with a copy block under each of its two commands, inside the screen, in the code font", sl == [], sl)
             if HSHOTS and (w, scheme) == (360, "light"):
                 pg.evaluate("document.querySelectorAll('header, .conn, #reload, #totop').forEach(e => e.style.display = 'none')"); pg.locator("#task-a-68").screenshot(path=os.path.join(HSHOTS, "step-home-yourmove-360-light.png"))
+                pg.evaluate("document.querySelectorAll('header, .conn, #reload, #totop').forEach(e => e.style.display = '')")      # the checks below need them back
             if HSHOTS and (w, scheme) == (360, "light"):
                 pg.evaluate("document.querySelectorAll('header, .conn, #reload, #totop').forEach(e => e.style.display = 'none')"); pg.locator("#task-a-67").screenshot(path=os.path.join(HSHOTS, "draft-home-yourmove-360-light.png"))
+                pg.evaluate("document.querySelectorAll('header, .conn, #reload, #totop').forEach(e => e.style.display = '')")      # the checks below need them back
             sw, vw, wide = pg.evaluate(WIDE)
             check(f"{tag}: the page is the screen's width with every fold open and every ask form shown", sw == vw == w, (sw, vw, wide))
             rf = pg.evaluate(ROWFIT)
@@ -1602,6 +1604,7 @@ with sync_playwright() as p:
       }
       return {pOpen, vw: document.documentElement.clientWidth, sw: document.documentElement.scrollWidth, coarse: matchMedia('(pointer: coarse)').matches, line: col('var(--line)'), mut: col('var(--mut)'), fg: col('var(--fg)'), ibd: col('var(--ibd)'), accent: col('var(--acc)'), onAcc: col('var(--on-acc)'), btns: out};
     }"""
+    solid = lambda b: b["main"] or b["done"]      # the two accent-filled looks: the composer's Send (.b.main) and the Done chip (.b.done: a step's Done, a decision's Confirm)
     seen_btn = {"n": 0, "pages": set(), "states": set(), "labels": set(), "done_hover": 0, "send": 0, "clip_hover": 0}
     # the composer's Send arrow is drawn 30 px square; its press area is 44 px, so a tap 21.5 px from its middle, on all four sides, still lands on it
     # (a greyed arrow takes no pointer events, and send_js.py reads the press for it: they are turned on while the area is measured)
@@ -1622,7 +1625,6 @@ with sync_playwright() as p:
                     bt = d["btns"]; seen_btn["n"] += len(bt)
                     check(f"{tag}: the page has buttons and the pointer is {'coarse' if touch else 'fine'}", len(bt) >= 1 and d["coarse"] == touch, (len(bt), d["coarse"]))
                     bad = lambda pred: [(b["id"] or b["text"], b["cls"]) for b in bt if not pred(b)]
-                    solid = lambda b: b["main"] or b["done"]      # the two accent-filled looks: the composer's Send (.b.main) and the Done chip (.b.done: a step's Done, a decision's Confirm)
                     flat = lambda b: scheme == "dark" and b["dis"] and not b["attach"] and "on" not in b["cls"].split() and "busy" not in b["cls"].split()      # the dark theme draws a disabled button flat: --dis-bg fill, --dis-fg text, full opacity (the pressed and the busy ones keep their own look)
                     check(f"{tag}: every button has a 1 px solid outline on all four sides", not bad(lambda b: b["attach"] or b["bw"] == ["1px"] * 4 and b["bs"] == ["solid"] * 4), bad(lambda b: b["attach"] or b["bw"] == ["1px"] * 4 and b["bs"] == ["solid"] * 4))
                     clips = [b for b in bt if b["attach"]]
