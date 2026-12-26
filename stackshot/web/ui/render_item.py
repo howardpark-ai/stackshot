@@ -20,12 +20,12 @@ from stackshot.model import actor_names as _actors
 from stackshot.model import (bullet_text as _bt, member_gates as _mgates, model as _model, option_labels as _ol, queued as _queued, said as _said, said_wait as _saidwait, states as _states,
     steps as _steps, title_label as _tl, work as _work)
 from stackshot.web.i18n import t as _t
-from stackshot.model import consent_step as _cstep
+from stackshot.model import consent_step as _cstep, step_commands as _scmd
 from stackshot.web.ui.render_state import (one_read, _vtime, after_of, after_open, answers_of, ask_of, confirmed_at, due_of, id_href, is_held, list_word, mockup_link, needs_kind,
     needs_of, needs_sessions, observers_of, open_ask, open_options, options_of, outcome_of, canvas_line, outcome_ui, parse_ask, proj_key, proj_top, ref_links, rid, same_ref, shown,
     shown_ref, stale_tip, wait_date_of, waits_recycle, wake_of, yesno_options)
 from stackshot.web.ui import item_words as _words
-from stackshot.web.ui.render_text import badge, esc, esc_dq, md_block
+from stackshot.web.ui.render_text import _cmd_blocks, badge, esc, esc_dq, md_block
 from stackshot.web.render import icon_href
 from urllib.parse import quote
 from stackshot.web.ui.render_parts import HISTORY_CAP, HIST_NEXT_CLIP, _KIND_ORDER, _SENT_KEYS, _SENT_SHARED, _card_order, _cards_html, _named_only, _ref_field
@@ -534,8 +534,9 @@ class ItemMixin:
         # his decisions on the board (option picks, Approve/Decline/Yes/No/Done) are drawn among the finished rows by time, as rows of their own: not steps, nothing stored, no position in get
         sl, sl_at = _steps.view_rows(m, closed=done)
         checklist = _steps.drawn_order(sl, self.decision_rows(r, sl), sl_at)      # the open steps in the order of their lines in next
+        boxes = {}
         def cli(x):
-            x = self.pick_step(r, x)
+            row, x = x, self.pick_step(r, x)
             if x["status"] == "decided":
                 return (f'<li class="cl-decided"><span class="cb" aria-hidden="true">✓</span><div class="cl-b"><span class="sr">{_t("item.sr", word=_t("item.step.decided"))}</span><span class="cl-t">{self.md_line(x["text"], r["gid"])}</span>'
                         f'<span class="cl-by"><b>{_t("item.stamp.decided")}</b>{" · " + e(self.when(float(x["at"]))) if x.get("at") else ""}</span></div></li>')
@@ -543,7 +544,10 @@ class ItemMixin:
             nl.text = _actors.drop_opener(nl.text)      # a bare bullet is a step of its own (nextlines) and reads as a sub-step: no mover put in front of it
             st = x["status"]; fmt = self.cmd_step if st == _steps.OPEN else (lambda t_, g_, f_: f_(t_, g_))      # a command block (with Copy) only on a step still to do
             subs = "".join(f"<li class=\"icode\"><div class=\"md\">{self.md_html(s_, r['gid'])}</div></li>" if _ip.is_fence(s_) else f"<li>{fmt(s_, r['gid'], self.md_line)}</li>" for s_ in nl.subs)
-            body = fmt(nl.text, r['gid'], self.md_line) if nl.text else ''
+            box = boxes.get(id(row), "")
+            at = next((i for i, s_ in enumerate(nl.subs) if _scmd.says_below(s_)), None) if box else None      # under the sub-line that says "the command below", else under the step's line
+            if at is not None: subs = "".join(f"<li class=\"icode\"><div class=\"md\">{self.md_html(s_, r['gid'])}</div></li>" if _ip.is_fence(s_) else f"<li>{fmt(s_, r['gid'], self.md_line)}{box if i_ == at else ''}</li>" for i_, s_ in enumerate(nl.subs))
+            body = (fmt(nl.text, r['gid'], self.md_line) if nl.text else '') + (box if at is None else "")
             who = e(_actors.label(shown_ref(str(x.get("by") or "")))); when_ = e(self.when(float(x["at"]))) if x.get("at") else ""
             stamp = " · ".join(b_ for b_ in ((f"<b>{_t('item.stamp.done') if st == _steps.DONE else _t('item.stamp.dropped')}</b>" + (" " + _t("item.by", who=who) if who else "")), when_) if b_)      # the verb opens the byline, done and dropped alike
             word = {_steps.OPEN: _t("item.step.todo"), _steps.DONE: _t("item.step.done"), _steps.DROPPED: _t("item.step.dropped")}[st]
@@ -554,6 +558,15 @@ class ItemMixin:
             return (f'<li class="cl-{st}"><span class="cb" aria-hidden="true">{glyph}</span><div class="cl-b"><span class="sr">{_t("item.sr", word=word)}</span><span class="cl-t">{body}</span>' + tag
                     + (f"<ul>{subs}</ul>" if subs else "") + (f'<span class="cl-by">{stamp}</span>' if st != _steps.OPEN and stamp else "") + "</div></li>")
         opens = [x for x in checklist if x["status"] == _steps.OPEN]; earlier = [x for x in checklist if x["status"] != _steps.OPEN]
+        his_ = [x for x in opens if _steps.is_his(x["text"])]      # a line of theirs that is a command alone is drawn inside the step that runs it, never as a row of its own
+        inside_ = set()
+        for who_ in dict.fromkeys(x["text"].partition(":")[0] for x in his_):      # one person's lines at a time
+            rows_ = [x for x in his_ if x["text"].partition(":")[0] == who_]
+            texts_ = [_steps.strip_owner(x["text"]) for x in rows_]
+            for a_, h_ in _scmd.command_hosts(texts_).items():
+                boxes[id(rows_[h_])] = boxes.get(id(rows_[h_]), "") + _cmd_blocks(_scmd.commands_of(texts_[a_]), context=texts_[h_])
+                inside_.add(id(rows_[a_]))
+        opens = [x for x in opens if id(x) not in inside_]
         if checklist:
             # one list: the open steps always show; of the finished ones only the newest done (or decided) step shows above them, and the rest fold behind one line that opens to one line per step
             newest = next((x for x in reversed(earlier) if x["status"] in (_steps.DONE, "decided")), None)

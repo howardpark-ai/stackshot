@@ -762,7 +762,7 @@ def _refuse_draft(item: dict[str, Any], gid: str, problem: Callable[[], str]) ->
 
 def gate_step(item: dict[str, Any], gid: str = "", prior_description: Any = None, step_set: bool = False) -> None:
     """The step guards (step_commands.py): an item this write leaves his to move (the owner is its mover, it is in your-step or your-call, or its needs hold his decision) has no numbered step and no `! ` line in its description, the
-    Background; an item in state your-step with the owner as the mover carries every shell command he runs in a "<owner>:" line of next, not in its description or its step (the step is a one-line summary):
+    Background; an item in state your-step with the owner as the mover carries every shell command he runs inside the "<owner>:" line of next of the step that runs it, not in its description or its step (the step is a one-line summary):
     a step a write sets (`step_set`) that carries a command is refused, and a step stored with one before keeps the old judgement (the command says where it runs, bash for the host has the ssh form) on a write that leaves it alone; the step does not point
     elsewhere ("see the description"). Refused with one line naming the field and the fix. The caller runs it only for a write that sets the state, step, mover, description or draft. A write that sets the description
     (`prior_description`, the one it replaces) is judged only on the commands it adds or changes. [model] guards = false skips it."""
