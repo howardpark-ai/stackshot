@@ -51,6 +51,7 @@ from stackshot.model.field_gates import _close_reason_max, _fit
 from stackshot.router import routing as _routing
 from stackshot.service import checks as _checks
 from stackshot.service import event_waits as _evwaits
+from stackshot.service import member_scope as _scope
 from stackshot.service import messaging as _messaging
 from stackshot.service import proofs as _proofs
 from stackshot.service import released as _relsvc
@@ -205,10 +206,13 @@ def _watch_anchor_seen(project: str, url: str, since: float) -> str:
 
 def _evw_box_spec(sp: "_ew.Spec") -> "_ew.Spec":
     """A box_online spec with the machine as the fleet names it; ToolError naming the known machines when it is none, and when it is online now (nothing to wait for: the precedent of a pr_merged wait
-    on a pull request already merged)."""
+    on a pull request already merged). A caller who does not run the instance (member_scope.restricted) is given no list of machines."""
     boxes = _evwaits.evw_boxes()
     hit = boxes.get(sp.machine.lower())
     if hit is None:
+        if _scope.restricted(_scope.CALLER.get()):
+            print(f"wait gates: machine names withheld from {_scope.CALLER.get()!r}", file=sys.stderr, flush=True)
+            raise ToolError(f"Refused: box_online names a machine of the fleet and {sp.machine!r} is not one")
         known = sorted({f for f, _r in boxes.values()}, key=str.lower)
         raise ToolError(f"Refused: box_online names a machine of the fleet and {sp.machine!r} is not one" + (f"; the machines are {', '.join(known)}" if known else "; the server knows no machine yet"))
     fleet, rec = hit

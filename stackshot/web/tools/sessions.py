@@ -9,7 +9,7 @@ from stackshot.core import cloud as _cloud, config as _cfg
 from stackshot.fleet import clients as _clients, fleet as _fleet, liveness as _lv, sessions_registry as _sr
 from stackshot.fleet.sessions_registry import _sessions_index
 from stackshot.service import member_scope as _scope, telling as _telling
-from stackshot.web.auth import oauth as _oauth
+from stackshot.web.auth import admin as _admin, oauth as _oauth
 from stackshot.web.tools.text import ZONE, _lead, load_text, _READS
 
 _fleet_names = None      # set by register: the server's own, looked up at each call
@@ -30,7 +30,10 @@ def _machine_states() -> dict[str, str]:
 
 def stackshot_sessions(name: str = "") -> str:
     who = _oauth._who()
-    return _sessions_listing(name.strip().lower(), only=_scope.own_names() if _scope.restricted(who) else None)
+    held = _scope.restricted(who)
+    if held:
+        _admin.log_refusal(who, "sessions")
+    return _sessions_listing(name.strip().lower(), only=_scope.own_names() if held else None)
 
 
 _ROLE_LABEL = {"front": "front agent", "back": "background agent"}
@@ -43,12 +46,12 @@ def _sessions_listing(q: str = "", now: float | None = None, only: frozenset[str
     a retired session nobody's item names is left out, though its identity stays in the view for the board (the owner
     identity apart from presence). On a shared board only that board's own agents are listed (the sessions its project record lists, and the movers of its open items), and the operator is left out; the
     personal board lists the whole fleet. `only` (a member who is no admin of the instance, member_scope): the names of this board's own sessions, and nothing else is
-    listed, on any board: no operator, no cloud mover (no roster says whose it is). `now` is for tests."""
-    states = _machine_states()
+    listed, on any board: no operator, no cloud mover (no roster says whose it is), no "Machines:" block and no machine on a session's row. `now` is for tests."""
+    states = _machine_states() if only is None else {}
     names = _fleet_names()
     shared = only is not None or _cfg.board_kind() != "personal"        # a shared board's agents belong to it alone: it lists no other board's session, only the personal board lists the whole fleet
-    out = ["Machines:"]
-    for L in _fleet.drawn_letters():                  # the fleet's boxes: a retired box's folder is not listed
+    out = ["Machines:"] if only is None else []
+    for L in _fleet.drawn_letters() if only is None else ():      # the fleet's boxes: a retired box's folder is not listed
         st = states.get(L) or "state unknown"
         m = _fleet.read(L, "machine")
         line = f"- {names[L]}: {'online' if st == 'live' else st} · Claude Code {m.get('claude') or '?'}"
@@ -108,7 +111,8 @@ def _sessions_listing(q: str = "", now: float | None = None, only: frozenset[str
             tag = f" · not running (last seen {dt.datetime.fromtimestamp(_clients._ts(v.get('seen')), ZONE):%m-%d %H:%M %Z}; kept as the mover of open items)"
         else:
             continue
-        rows.append((v["name"].lower(), f"- {v['name']} — {v.get('url') or '(no link now)'} · {names.get(v.get('machine', ''), v.get('machine', ''))}{role(v['name'], sid)}{tag}"))
+        box = f" · {names.get(v.get('machine', ''), v.get('machine', ''))}" if only is None else ""
+        rows.append((v["name"].lower(), f"- {v['name']} — {v.get('url') or '(no link now)'}{box}{role(v['name'], sid)}{tag}"))
     out.append(f"Board kind: {_cfg.board_kind()}")
     out.append("Sessions listed: this board's agents only (an agent belongs to one board)" if shared else "Sessions listed: the whole fleet (the personal board's agent acts across boards)")
     out.append(f"Sessions ({len(rows)}):")
