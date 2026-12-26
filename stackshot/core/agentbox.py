@@ -184,7 +184,7 @@ def withheld() -> bool:
 
 
 def _closed() -> BoxError:
-    return BoxError("the agents box is not used for this board: the instance's owner is not one of its members")
+    return BoxError("the agents box is not used for this board: the instance's first member is not one of its members")
 
 
 def _nothing() -> Path:
