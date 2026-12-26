@@ -53,6 +53,11 @@ def first_line(text: Any) -> str:
     return ""
 
 
+def quoted(text: Any) -> str:
+    """A step's first line as a refusal or a write's reply quotes it: the name that opens it as the session's current name, never the stored permanent id (`shown`)."""
+    return first_line(shown(text))
+
+
 def split(text: Any) -> list[str]:
     """The steps of a next text, each as written: nextlines.split, the one rule for what a line of next is (a top-level line with the indented lines, notes and fenced blocks under it)."""
     return _nl.split(text)
@@ -283,7 +288,7 @@ class StepError(ValueError):
 def numbered(steps: list[dict[str, Any]], only: str = "") -> str:
     """The steps one per line with their positions (`2. text`), the first line of each; `only` limits them to one status."""
     order = open_order(steps) if only == OPEN else [i for i, s in enumerate(steps) if not only or s["status"] == only]      # the open steps as their lines stand in next, each with its stored number
-    return "; ".join(f"{i + 1}. {first_line(steps[i]['text'])[:90]}" for i in order)
+    return "; ".join(f"{i + 1}. {quoted(steps[i]['text'])[:90]}" for i in order)
 
 
 def resolve(steps: list[dict[str, Any]], refs: Any, param: str, verb: str = "marked") -> list[int]:
@@ -329,7 +334,7 @@ def resolve(steps: list[dict[str, Any]], refs: Any, param: str, verb: str = "mar
                 raise StepError(f"{param}: {clean(ref)[:90]!r} matches steps {', '.join(str(j + 1) for j in hits)}; pass the position")
             i = hits[0]
         if steps[i]["status"] != OPEN:
-            raise StepError(f"{param}: step {i + 1} is already {steps[i]['status']} ({first_line(steps[i]['text'])[:90]}); only an open step is {verb}")
+            raise StepError(f"{param}: step {i + 1} is already {steps[i]['status']} ({quoted(steps[i]['text'])[:90]}); only an open step is {verb}")
         if i not in out:
             out.append(i)
     return out
@@ -379,11 +384,11 @@ def resolve_reword(steps: list[dict[str, Any]], spec: Any) -> dict[int, str]:
     for i, text in out.items():
         for j, text_j in out.items():
             if j > i and key(text) == key(text_j):
-                raise StepError(f"reword: steps {i + 1} and {j + 1} would both read {first_line(text)[:90]!r}; two open steps never read the same, so mark one of them instead")
+                raise StepError(f"reword: steps {i + 1} and {j + 1} would both read {quoted(text)[:90]!r}; two open steps never read the same, so mark one of them instead")
         for j in open_order(steps):          # against the text every open step holds now, a reworded one's old text included: a swap or a shift of texts ({1: B, 2: A}) is never one call; the first in line order is the one named
             s = steps[j]
             if j != i and key(s["text"]) == key(text):
-                raise StepError(f"reword: step {i + 1} would read the same as open step {j + 1} ({first_line(s['text'])[:90]})" + (
+                raise StepError(f"reword: step {i + 1} would read the same as open step {j + 1} ({quoted(s['text'])[:90]})" + (
                     ", whose own words change in this call too; a swap or a shift of texts between steps is not one reword, so reword them in separate calls with a different text between" if j in out else "; mark one of them instead"))
     return out
 
@@ -411,7 +416,7 @@ def apply(old: list[dict[str, Any]], new_next: str | None, done: list[int], drop
     both = set(done) & set(dropped)
     if both:
         i = min(both)
-        raise StepError(f"step {i + 1} is in both done and dropped ({first_line(old[i]['text'])[:90]}); pick one")
+        raise StepError(f"step {i + 1} is in both done and dropped ({quoted(old[i]['text'])[:90]}); pick one")
     steps = [dict(s) for s in old]
     for idx, st in ((done, DONE), (dropped, DROPPED)):
         for i in idx:
@@ -425,7 +430,7 @@ def apply(old: list[dict[str, Any]], new_next: str | None, done: list[int], drop
         if k in marked:
             listed[k] = listed.get(k, 0) + 1
             if listed[k] > left[k]:           # a copy of the same text that stays open (a duplicate step) may stay in next; the marked step's own line may not
-                clash.append(first_line(c))
+                clash.append(quoted(c))
     if clash:
         raise StepError(f"next still lists {clash[0][:90]!r}, which this call marks done or dropped; next holds the open steps only: take the line out of next")
     if new_next is None:
@@ -445,11 +450,11 @@ def apply(old: list[dict[str, Any]], new_next: str | None, done: list[int], drop
         said_rw = [i for i in gone if reworded and i in reworded]
         if said_rw:
             i = said_rw[0]
-            raise StepError(f"reword gives step {i + 1} the text \"{first_line(steps[i]['text'])[:90]}\", and the next in this call does not list that text: next lists the lines as they read after the reword. "
+            raise StepError(f"reword gives step {i + 1} the text \"{quoted(steps[i]['text'])[:90]}\", and the next in this call does not list that text: next lists the lines as they read after the reword. "
                             "Write the new text in next, or leave next out of the call and the line is changed for you")
         mine = [i for i in gone if own is None or own(str(steps[i].get("writer") or ""))]
         if mine and strict:
-            lost = "; ".join(f"{i + 1}. {first_line(steps[i]['text'])[:90]}" for i in mine)
+            lost = "; ".join(f"{i + 1}. {quoted(steps[i]['text'])[:90]}" for i in mine)
             one = len(mine) == 1
             raise StepError(f"next no longer lists {len(mine)} of your open step{'' if one else 's'} and the call does not say what became of {'it' if one else 'them'}: {lost}. "
                             f"Send the call again with {retry_call([i + 1 for i in mine])} (done if the work was done, dropped if no longer wanted, reword to change the words; a reworded line in next counts as a new step), or keep the line in next; "
