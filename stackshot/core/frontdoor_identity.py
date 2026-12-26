@@ -58,6 +58,8 @@ def barred_of(identity: str | None) -> tuple[str, str] | None:
 # An agent that signed in with its key (service/agent_keys.py `sign_in`) travels the same way, as an identity of its own shape: the sign-in service makes it from a board's answer, the front door lists the one
 # board it names and signs it to that board, and the board checks it against its own key store. It is no member's key and no address, whatever a members file holds, and it is never found in one.
 # The shape is `!agent:<board>:<agent>:<sid>`: the sid is the store's stamp of the key (the key store's stamp), so a key issued again for the same agent is another identity and the old one is refused at once.
+# A key deliberately issued as a member's own agent (`tools/agent_keys.py issue AGENT --member M`) adds `:<member>`: the identity is still the agent's (no member's key, no address); the member is only what the
+# front door checks the personal brain of the agent's board against (frontdoor/provider.py `backends_of`). A release that does not know the fourth part reads such an identity as nobody's.
 AGENT_SIGNIN_EVENT = "agent_key_signin"        # the access-log events of a key sign-in and of a refusal of a key or of a call it makes (one definition for the board, the sign-in service and the front door)
 AGENT_REFUSED_EVENT = "agent_key_refused"
 KEY_PREFIX = "ssk_"                              # an agent key starts with this (the key store's PREFIX)
@@ -68,24 +70,38 @@ AGENT_LABEL = "agent:"      # what `oauth._who` answers for an agent signed in b
 _AGENT_BOARD = r"[a-z][a-z0-9-]{1,31}"           # a board's name (core/board_names.py)
 _AGENT_NAME = r"[A-Za-z0-9][A-Za-z0-9-]{0,60}"   # an agent's name (the key store's NAME)
 _AGENT_SID = r"[0-9]{1,20}"                      # the store's stamp of a key (digits)
-_AGENT_SHAPE = re.compile(rf"{_AGENT_BOARD}:{_AGENT_NAME}:{_AGENT_SID}")
+_AGENT_MEMBER = r"(?![ ])[\x20-\x39\x3b-\x7e]{1,254}(?<![ ])"      # a member's key in the members file: a name or an address, printable ASCII (the sign-in service puts the identity in a header) with no colon
+_AGENT_SHAPE = re.compile(rf"({_AGENT_BOARD}):({_AGENT_NAME}):({_AGENT_SID})(?::({_AGENT_MEMBER}))?")
 
 
-def agent(board: str, name: str, sid: str) -> str:
-    """The identity of the agent `name` signed in by the key the store stamps `sid` on the board `board`; "" when any is not shaped as it should be (nothing is made from a text that could be taken for anything else)."""
-    ok = isinstance(board, str) and isinstance(name, str) and isinstance(sid, str) and _AGENT_SHAPE.fullmatch(f"{board}:{name}:{sid}")
-    return f"{_AGENT}{board}:{name}:{sid}" if ok else ""
+def agent(board: str, name: str, sid: str, member: str = "") -> str:
+    """The identity of the agent `name` signed in by the key the store stamps `sid` on the board `board`, marked as `member`'s own agent when one is named; "" when any is not shaped as it should be
+    (nothing is made from a text that could be taken for anything else)."""
+    if not all(isinstance(v, str) for v in (board, name, sid, member)):
+        return ""
+    text = f"{board}:{name}:{sid}" + (f":{member}" if member else "")
+    return f"{_AGENT}{text}" if _AGENT_SHAPE.fullmatch(text) else ""
+
+
+def member_shaped(member: str) -> bool:
+    """Whether `member` can be named in an agent identity (a member's key: printable ASCII, no colon, no blank end)."""
+    return isinstance(member, str) and re.fullmatch(_AGENT_MEMBER, member) is not None
+
+
+def _agent_parts(identity: str | None) -> re.Match[str] | None:
+    return _AGENT_SHAPE.fullmatch(identity[len(_AGENT):]) if identity and identity.startswith(_AGENT) else None
 
 
 def agent_of(identity: str | None) -> tuple[str, str, str] | None:
     """(board, agent name, sid) of an identity `agent` made; None for every other identity, a member's key included."""
-    if not identity or not identity.startswith(_AGENT):
-        return None
-    rest = identity[len(_AGENT):]
-    if not _AGENT_SHAPE.fullmatch(rest):
-        return None
-    board, name, sid = rest.split(":")
-    return board, name, sid
+    m = _agent_parts(identity)
+    return (m[1], m[2], m[3]) if m else None
+
+
+def agent_member(identity: str | None) -> str:
+    """The member whose own agent the identity is marked as; "" for an unmarked agent and for every identity that is no agent's."""
+    m = _agent_parts(identity)
+    return (m[4] or "") if m else ""
 
 
 def board_shaped(board: str) -> bool:

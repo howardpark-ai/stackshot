@@ -93,8 +93,9 @@ def _auth():
                 got = _keys.sign_in(token, others=_asked_among_others())
                 if got is None:
                     return None
+                marked = {"member": got.member} if got.member else {}      # for the front door only (web/routes/door_verify.py): on this board the agent is the agent, marked or not
                 return AccessToken(token=token, client_id="agent-key", scopes=scopes, expires_at=None,
-                                   claims={"via": _ident.KEY_VIA, "agent": got.agent, "board": got.board, "sid": got.sid})
+                                   claims={"via": _ident.KEY_VIA, "agent": got.agent, "board": got.board, "sid": got.sid, **marked})
             # compared as bytes: compare_digest raises TypeError on text with a non-ASCII character, which any client can send, and the app answered 500 instead of 401
             if machine and len(machine) >= 32 and hmac.compare_digest(token.encode("utf-8", "surrogatepass"), machine.encode("utf-8", "surrogatepass")):
                 return AccessToken(token=token, client_id="mcp-portal", scopes=scopes, expires_at=None,

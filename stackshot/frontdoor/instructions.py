@@ -24,7 +24,7 @@ import time
 
 from stackshot.core import frontdoor_identity as ident
 from stackshot.frontdoor.backend import log
-from stackshot.frontdoor.provider import Door
+from stackshot.frontdoor.provider import Door, caller_of
 
 CACHE_SECONDS = 300.0
 # Ahead of the boards' own texts: a chat app may read only the start of the instructions, and a board's text is written for agent sessions.
@@ -39,7 +39,7 @@ class Instructions:
 
     async def _of(self, name: str, user: str) -> str | None:
         if self.door.backends.by_name[name].personal:
-            log.info("personal brain call: caller=%s brain=%s tool=%s", user, name, "instructions")
+            log.info("personal brain call: caller=%s brain=%s tool=%s", caller_of(user), name, "instructions")
         have = self._cache.get((name, user))
         if have and time.monotonic() - have[0] < CACHE_SECONDS:
             return have[1]

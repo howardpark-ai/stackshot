@@ -358,6 +358,7 @@ class SignedIn:
     agent: str      # the agent's name as the store writes it
     board: str      # this board's name, lower case
     sid: str        # the store's stamp of the key (agent_key_store.stamp)
+    member: str = ""      # the member whose own agent the key is marked as; "" for an unmarked key
 
 
 _KEY_IN = re.compile(rf"(?<![A-Za-z0-9._~+/-]){re.escape(_store.PREFIX)}")      # the prefix where a token could start: at the front, or after a character no bearer token holds (RFC 6750), such as a space, a tab or a quote
@@ -403,7 +404,8 @@ def sign_in(token: Any, *, others: bool = False) -> SignedIn | None:
             _refused(BOARD_NAME, _name(agent))
             return None
         _access.event(SIGNIN_EVENT, "ok", actor=_name(agent), board=board)
-        return SignedIn(agent, board, sid)
+        member = entry.get("member")      # a mark that cannot be written in an identity is no mark: the agent signs in on its board and reaches no brain
+        return SignedIn(agent, board, sid, member if isinstance(member, str) and _ident.member_shaped(member) else "")
     except Exception as e:  # noqa: BLE001 — a key that cannot be checked signs nobody in
         print(f"agent keys: key not checked for a sign-in: {e.__class__.__name__}", file=sys.stderr, flush=True)
         _refused(CHECK_FAILED)
