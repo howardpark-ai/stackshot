@@ -574,6 +574,19 @@ def part_anchor_roster():
     check("11: …and one more after it", got == ["roster fallback: reader_one projects/kilo"], got)
     RD.emit = lines.append
 
+    # ---- 11b. every call of the fallback's path is counted, the ones the roster answers too
+    reads = T / "state/roster-reads.jsonl"
+    reads.unlink(missing_ok=True)
+    silent = lambda line: None
+    for load in (lambda: build(), lambda: build(), lambda: 1 / 0):
+        RD.front_with_fallback("projects/juliet", lambda: [], "reader_counted", load=load, emit=silent)
+    with RD.dry_run():
+        RD.front_with_fallback("projects/juliet", lambda: [], "reader_counted", load=lambda: build(), emit=silent)
+    rows = [json.loads(ln) for ln in reads.read_text(encoding="utf-8").splitlines()] if reads.exists() else []
+    got = [(r["reader"], r["project"], r["fell"], r.get("why", "")) for r in rows]
+    check("11b: each call is one counted line, a fallback marked as one, and a dry run is none",
+          got == [("reader_counted", "projects/juliet", False, "")] * 2 + [("reader_counted", "projects/juliet", True, "ZeroDivisionError")], got)
+
     # ---- 12. the keeper an item's notices fall to
     got, ln = ask(telling.project_keeper, "projects/alpha")
     check("12: an item's keeper is the builder the roster stores, with no line", got == "lab-alpha-new" and not ln, (got, ln))
