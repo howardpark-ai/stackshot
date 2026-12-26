@@ -174,7 +174,7 @@
 #                                 4c-ssh. WHERE deploy.sh RUNS (deploy_run): [release] deploy_ssh unset (the default), or a value naming this box (its own name, short name or a loopback name; a user@ part that is not the user running release.sh keeps the ssh path) = in this checkout, as above. Set to a host (the server runs on another box than release.sh): the deploy, and the rollback, run
 #                                 `ssh -o BatchMode=yes -o ConnectTimeout=15 <host> 'cd ~/stackshot && DEPLOY_TO=<sha> ./deploy.sh'` instead (a rollback inside `flock <that host's deploy lock> env DEPLOY_ROLLBACK=1 ...`, since deploy.sh wants the lock held where it runs),
 #                                 its output in the log and its exit status the deploy's (an ssh that fails is a failed deploy). Then this checkout, which the gate, the live check and the rollback read as the live one, follows (follow_local): git merge --ff-only to the
-#                                 deployed commit (git reset --keep for a rollback), and stackshot-puller.service is restarted when the move touched the puller's files; stackshot.service and the other units are never started here. A checkout with local
+#                                 deployed commit (git reset --keep for a rollback), and stackshot-puller.service and the active stackshot-puller-<board>.service units are restarted when the move touched the puller's files; stackshot.service and the other units are never started here. A checkout with local
 #                                 changes, or one that cannot move, is a failed release (the server is live at the commit, this checkout is not): deploys are paused (deploy.paused) and the red report says so, and `release.sh deploy --resume` goes on once the checkout is clean
 #                                 (a rollback that this checkout could not follow keeps its own red report, with that line added);
 #                                 4c-record. THE SERVER BOX'S COPY OF THE LAST-GOOD RECORD (record_sync, only with [release] deploy_ssh): the server runs on that host and reads ITS OWN <state>/releases/last-good, so the record made here is copied
@@ -1230,7 +1230,7 @@ deploy_request() {
     return $rc
 }
 # follow_local <sha> [rollback]: after a deploy on another box, this checkout (the one release.sh runs in, which the gate and the rollback read as the live one) goes to the same commit: git merge --ff-only, or git reset --keep for
-# a rollback; never the server's units. The puller runs from this checkout: it is restarted only when the move touched its files (asked of `deploy.sh --restarts-for`, units/restart-map.toml, before the move, as the server's deploy does), the rest it reloads on its own. A move that cannot be made (local changes, or the git
+# a rollback; never the server's units. The pullers (the main one and each board's) run from this checkout: they are restarted only when the move touched their files (asked of `deploy.sh --restarts-for`, units/restart-map.toml, before the move, as the server's deploy does), the rest it reloads on its own. A move that cannot be made (local changes, or the git
 # command fails) returns FOLLOW_SKIPPED_RC with its reason as the last line of the output: the server is live at the commit and this checkout, which the gate, the live check and the rollback read as the live one, is not, so the caller pauses
 # the release queue and reports red (a rollback keeps its own red report and adds the line). A puller that cannot be restarted stays a WARNING line and returns 0.
 follow_local() {
@@ -1248,6 +1248,13 @@ follow_local() {
         trace "call systemctl restart"
         if systemctl --user restart stackshot-puller.service >/dev/null 2>&1; then echo "  local: restarted stackshot-puller.service"
         else echo "  WARNING: stackshot-puller.service could not be restarted here: systemctl --user restart stackshot-puller.service"; fi
+        # a board's own puller follows the main one, as on the server (deploy.sh board_puller_units; tests/restart_map_scenario.py holds the two lists together)
+        for u in $({ systemctl --user list-units --type=service --state=active --plain --no-legend 'stackshot-puller-*.service' 2>/dev/null || true; } | awk '$1 ~ /^stackshot-puller-.+\.service$/ {print $1}'); do
+            trace "call systemctl restart"
+            systemctl --user reset-failed "$u" >/dev/null 2>&1 || true
+            if systemctl --user restart "$u" >/dev/null 2>&1; then echo "  local: restarted $u"
+            else echo "  WARNING: $u could not be restarted here: systemctl --user restart $u"; fi
+        done
     fi
     ! grep -qE '^units/stackshot-puller\.service\.in$' <<< "$files" || echo "  local: the puller's unit file changed; ./install.sh puller here installs it"
     return 0
