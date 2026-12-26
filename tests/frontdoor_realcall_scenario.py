@@ -597,7 +597,7 @@ DP = T / "deploy"; DP.mkdir()
 g("init", "-q", "--bare", "-b", "main", str(DP / "origin.git")); g("clone", "-q", str(DP / "origin.git"), str(DP / "box")); BOX = DP / "box"
 (BOX / "units").mkdir(); (BOX / "stackshot/core").mkdir(parents=True)
 (BOX / "stackshot/__init__.py").write_text("")      # a regular package: an editable stackshot in the test environment does not outrank the stub
-shutil.copy(os.path.join(STACK, "deploy.sh"), BOX / "deploy.sh")
+shutil.copy(os.path.join(STACK, "deploy.sh"), BOX / "deploy.sh"); shutil.copy(os.path.join(STACK, "units/restart-map.toml"), BOX / "units")
 (BOX / "stackshot/core/config.py").write_text('import sys\ndef runner_process(): return "inline"\nif sys.argv[1:] == ["get", "server.port"]: print("1")\n')
 (BOX / "units/scope.sh").write_text('server_ctl() { echo "server_ctl $*" >> "$RT_LOG"; }\nxdg_repair() { :; }\nstandby() { false; }\n')
 (BOX / "install.sh").write_text('#!/bin/sh\necho "install.sh $*" >> "$RT_LOG"\n'); (BOX / "install.sh").chmod(0o755)

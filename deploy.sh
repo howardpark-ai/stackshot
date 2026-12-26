@@ -30,7 +30,7 @@
 # after the checkout moves, `python3 -m stackshot.version --write` stores `git describe` in stackshot/_version.txt (not tracked) for the restarts to read.
 # A checkout with no tag shows "untagged-<sha>"; a failed write is a WARNING line and the deploy goes on.
 
-# What restarts, by the files the fast-forward changed:
+# What restarts, by the files the fast-forward changed (the list itself is units/restart-map.toml):
 #   stackshot.service        any module the server imports (every *.py but the hub's, the clients' and the one-off scripts; the paths are the package's, stackshot/<area>/<module>.py),
 #                            its unit, icons/* (their URLs carry a version read at the start, render.py ICON_V), fonts/*
 #                            (the code font's, render.py font_href), shared/* (the shared color tool, read at import by ui/colortool.py), or
@@ -82,41 +82,19 @@
 # removed mode ([units] scope = "system", a legacy [client] value) stops config.py, and so this script, before anything changes.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; cd "$HERE"
-# The restart rules: which units the files named on stdin (one per line) restart. Sets the flags server, minute, hub, puller, door, signin and splitter to 1; the deploy below and
-# `./deploy.sh --restarts-for` (read-only, used by stackshot/tools/unit_freshness.py) both run this one table. A server restart is a restart of stackshot.service and of every board unit.
+# The restart rules: which units the files named on stdin (one per line) restart, as units/restart-map.toml says. Sets the flags server, minute, hub, puller, door, signin and splitter to 1; the deploy below and
+# `./deploy.sh --restarts-for` (read-only, used by stackshot/tools/unit_freshness.py and by release.sh's follow_local) both read that one map. A server restart is a restart of stackshot.service and of every board unit.
 classify_files() {
-    local f
-    while IFS= read -r f; do
-        case "$f" in
-            units/stackshot.service.in|units/stackshot-reload.*) server=1 ;;
-            install.sh) server=1; minute=1 ;;      # it renders the minute unit as well
-            units/stackshot-minute.service.in) minute=1 ;;
-            units/anchor-hub.service.in) hub=1 ;;
-            units/stackshot-puller.service.in) puller=1 ;;
-            units/stackshot-frontdoor.service.in) door=1 ;;
-            units/stackshot-signin.service.in) signin=1 ;;
-            units/stackshot-splitter.*) splitter=1 ;;
-            stackshot/core/frontdoor_splitter_config.py) splitter=1; server=1; minute=1 ;;      # it renders the splitter's Caddyfile (the app-only block), and the splitter has no reload: only a restart takes the new file; the server and the minute runner import it too
-            stackshot/anchors/anchor_hub.py|stackshot/anchors/anchorhub/*|stackshot/fleet/push.py) hub=1 ;;
-            stackshot/anchors/merge_log.py) server=1; minute=1; hub=1 ;;      # the hub writes the merge log and the server reads it: both read the file at their start
-            stackshot/anchors/event_log.py) server=1; minute=1; hub=1 ;;      # the same for the event log (events.jsonl): the hub writes it, the server's last-activity pass reads it
-            pyproject.toml|uv.lock) server=1; minute=1; hub=1 ;;      # the units' pinned dependencies (uv run --project --locked): a new pin takes effect at the restart
-            stackshot/cli.py) server=1; minute=1; hub=1 ;;      # the units start the server and the hub through it (the audit's oneshot reads it fresh)
-            stackshot/web/tools/text/*.md) server=1; minute=1 ;;      # the tools' text files: read once at import by stackshot/web/tools/textfile.py
-            stackshot/web/i18n_catalog.json) server=1; minute=1 ;;      # the pages' copy: read once at import by stackshot/web/i18n_catalog.py
-            stackshot/core/theme.css) server=1; minute=1 ;;      # the pages' colors: read once at import by stackshot/core/theme.py
-            icons/*) server=1; minute=1 ;;             # a new icon is a new ?v= in the manifest and the pages' links, read at the start
-            fonts/*) server=1; minute=1 ;;             # the code font's ?v= is in the pages' stylesheet, read at the start (render.py font_href)
-            shared/*) server=1; minute=1 ;;            # the shared color tool (shared/colortool.js) is read at import and inlined in every page (stackshot/web/ui/colortool.py)
-            stackshot/fleet/puller.py|stackshot/fleet/client.py) puller=1 ;;
-            stackshot/core/config.py|stackshot/core/config_notes.py|stackshot/core/config_audit.py|stackshot/core/config_health.py) server=1; minute=1; hub=1; puller=1 ;;
-            stackshot/core/retired_inputs.py) server=1; minute=1; puller=1 ;;      # client.py imports it: the puller's source
-            stackshot/core/nowindow.py) server=1; minute=1; puller=1 ;;      # the no-window flags: version.py, clients.py, versions.py and the puller import it
-            stackshot/__init__.py|stackshot/__main__.py|stackshot/paths.py) server=1; minute=1; hub=1; puller=1 ;;      # every program finds the checkout's files through it
-            stackshot/anchors/anchors.py|stackshot/projects/project_registry.py|stackshot/projects/projects.py|stackshot/fleet/fleet.py|stackshot/fleet/front_door.py|stackshot/fleet/liveness.py|stackshot/router/routing.py|stackshot/fleet/inbox.py|stackshot/fleet/sessions_registry.py|stackshot/core/interp.py) server=1; minute=1; hub=1 ;;
-            *.py) case "$f" in tests/*|stackshot/projects/rename_page.py|stackshot/anchors/anchor_hub_google_auth.py) ;; *) server=1; minute=1 ;; esac ;;
-        esac
-    done
+    local k flags
+    flags="$(python3 -I -c '
+import fnmatch, sys, tomllib
+with open("units/restart-map.toml", "rb") as f: rules = tomllib.load(f)["rule"]
+for name in sys.stdin.read().split("\n"):
+    for rule in rules:
+        if any(fnmatch.fnmatchcase(name, g) for g in rule["globs"]):
+            print(*rule["units"]); break
+')"
+    for k in $flags; do printf -v "$k" 1; done
 }
 
 if [ "${1:-}" = "--restarts-for" ]; then   # read-only: file names on stdin, one per line; prints the flags the rules set (server, minute, hub, puller, door, signin, splitter), one per line, nothing else

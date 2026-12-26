@@ -1,0 +1,103 @@
+# Which changed file restarts which unit: the one list. deploy.sh reads it (`./deploy.sh --restarts-for` answers from it), and release.sh asks deploy.sh for the
+# release box's own puller. tests/restart_map_scenario.py fails when the two differ.
+#
+# Rules are read in order and the first one with a matching glob decides. A glob is matched against the path from the repository root; `*` matches `/` too.
+# units: server, minute, hub, puller, door, signin, splitter (the door and the sign-in service also restart whenever the server does). [] restarts nothing.
+
+[[rule]]
+globs = ["units/stackshot.service.in", "units/stackshot-reload.*"]
+units = ["server"]
+
+[[rule]]
+globs = ["install.sh"]      # it renders the minute unit as well
+units = ["server", "minute"]
+
+[[rule]]
+globs = ["units/stackshot-minute.service.in"]
+units = ["minute"]
+
+[[rule]]
+globs = ["units/anchor-hub.service.in"]
+units = ["hub"]
+
+[[rule]]
+globs = ["units/stackshot-puller.service.in"]
+units = ["puller"]
+
+[[rule]]
+globs = ["units/stackshot-frontdoor.service.in"]
+units = ["door"]
+
+[[rule]]
+globs = ["units/stackshot-signin.service.in"]
+units = ["signin"]
+
+[[rule]]
+globs = ["units/stackshot-splitter.*"]
+units = ["splitter"]
+
+# it renders the splitter's Caddyfile (the app-only block), and the splitter has no reload: only a restart takes the new file; the server and the minute runner import it too
+[[rule]]
+globs = ["stackshot/core/frontdoor_splitter_config.py"]
+units = ["splitter", "server", "minute"]
+
+[[rule]]
+globs = ["stackshot/anchors/anchor_hub.py", "stackshot/anchors/anchorhub/*", "stackshot/fleet/push.py"]
+units = ["hub"]
+
+# the hub writes the merge log and the event log (events.jsonl) and the server reads them: both read the file at their start
+[[rule]]
+globs = ["stackshot/anchors/merge_log.py", "stackshot/anchors/event_log.py"]
+units = ["server", "minute", "hub"]
+
+# the units' pinned dependencies (uv run --project --locked): a new pin takes effect at the restart
+[[rule]]
+globs = ["pyproject.toml", "uv.lock"]
+units = ["server", "minute", "hub"]
+
+# the units start the server and the hub through it (the audit's oneshot reads it fresh)
+[[rule]]
+globs = ["stackshot/cli.py"]
+units = ["server", "minute", "hub"]
+
+# read once at import: the tools' text files (web/tools/textfile.py), the pages' copy (web/i18n_catalog.py), the pages' colors (core/theme.py)
+[[rule]]
+globs = ["stackshot/web/tools/text/*.md", "stackshot/web/i18n_catalog.json", "stackshot/core/theme.css"]
+units = ["server", "minute"]
+
+# a new icon or code font is a new ?v= in the manifest and the pages' links, read at the start; shared/colortool.js is read at import and inlined in every page
+[[rule]]
+globs = ["icons/*", "fonts/*", "shared/*"]
+units = ["server", "minute"]
+
+[[rule]]
+globs = ["stackshot/fleet/puller.py", "stackshot/fleet/client.py"]
+units = ["puller"]
+
+[[rule]]
+globs = ["stackshot/core/config.py", "stackshot/core/config_notes.py", "stackshot/core/config_audit.py", "stackshot/core/config_health.py"]
+units = ["server", "minute", "hub", "puller"]
+
+# client.py imports retired_inputs.py: the puller's source. version.py, clients.py, versions.py and the puller import nowindow.py
+[[rule]]
+globs = ["stackshot/core/retired_inputs.py", "stackshot/core/nowindow.py"]
+units = ["server", "minute", "puller"]
+
+# every program finds the checkout's files through these
+[[rule]]
+globs = ["stackshot/__init__.py", "stackshot/__main__.py", "stackshot/paths.py"]
+units = ["server", "minute", "hub", "puller"]
+
+[[rule]]
+globs = ["stackshot/anchors/anchors.py", "stackshot/projects/project_registry.py", "stackshot/projects/projects.py", "stackshot/fleet/fleet.py", "stackshot/fleet/front_door.py", "stackshot/fleet/liveness.py", "stackshot/router/routing.py", "stackshot/fleet/inbox.py", "stackshot/fleet/sessions_registry.py", "stackshot/core/interp.py"]
+units = ["server", "minute", "hub"]
+
+# Python no unit imports
+[[rule]]
+globs = ["tests/*", "stackshot/projects/rename_page.py", "stackshot/anchors/anchor_hub_google_auth.py"]
+units = []
+
+# every other module is the server's
+[[rule]]
+globs = ["*.py"]
+units = ["server", "minute"]

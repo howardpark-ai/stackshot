@@ -234,6 +234,7 @@ def g(*a):
     return subprocess.run(["git", "-C", str(rt), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *a], capture_output=True, text=True, timeout=60)
 g("init", "-q")
 (rt / "deploy.sh").write_bytes((pathlib.Path(STACK) / "deploy.sh").read_bytes())
+(rt / "units").mkdir(); (rt / "units/restart-map.toml").write_bytes((pathlib.Path(STACK) / "units/restart-map.toml").read_bytes())
 for rel in ("tests/x.json", "docs/a.md", "stackshot/web/m.py", "stackshot/fleet/puller.py"):
     (rt / rel).parent.mkdir(parents=True, exist_ok=True); (rt / rel).write_text("0\n")
 g("add", "-A"); g("commit", "-q", "-m", "base")
