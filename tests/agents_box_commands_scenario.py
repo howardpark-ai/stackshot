@@ -133,6 +133,9 @@ except runners.RunnersError as e:
     out = str(e)
 check("reader: the powershell form is refused, so the page asks the shell form", out == "ssh exit 127", out)
 
+code = subprocess.run(["ssh", "-o", "BatchMode=yes", "--", "agents-box", "stackshot-reader-ping"], capture_output=True, text=True, timeout=60)
+check("reader: the ping answers one exact line", (code.returncode, code.stdout, code.stderr) == (0, "stackshot-agents-reader 1\n", ""), code)
+
 # ---- what is no read
 def asks(command, stdin="", conf=CONF):
     r = subprocess.run([sys.executable, "-I", str(READER), str(conf)], input=stdin, capture_output=True, text=True, timeout=60,
@@ -152,6 +155,8 @@ def request(**spec):
 RAN.unlink()
 refused("a session with no command (the standby push's form)", "")
 refused("a shell", "bash -i")
+refused("a ping with more after it", f"stackshot-reader-ping; touch {PWNED}")
+refused("another word than the ping", "true")
 refused("a second command after a read", wrapped("sala", "sessions", "--json") + f"; touch {PWNED}")
 refused("shell text in the script", shlex.join(["sh", "-c", f"exec sala sessions --json; touch {PWNED}"]))
 refused("shell text in the PATH line", shlex.join(["sh", "-c", f'PATH="$(touch {PWNED}):$PATH"; export PATH; exec sala sessions --json']))

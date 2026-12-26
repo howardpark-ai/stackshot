@@ -24,6 +24,8 @@ MAX_SECONDS = 120           # the longest one command may run here, whatever it 
 GIT_SECONDS = 10            # the released-live check asks for this much
 MAX_LINE_BYTES = 64 << 20
 MAX_REQUEST = 1 << 20
+PING = "stackshot-reader-ping"          # the question "is this key the reader's?", asked before a key is relied on
+PONG = "stackshot-agents-reader 1"      # its whole answer; the number is that of this contract
 FETCH = "import sys, json; spec = json.loads(sys.stdin.readline()); exec(sys.stdin.read())"      # core/agentbox.py's file reader; the program that comes with it is never run
 
 DEFAULTS = {
@@ -280,6 +282,9 @@ def wrapped(conf: dict, script: str) -> int:
 def answer(conf: dict, command: str) -> int:
     if not command:
         raise Refused("this key gives no shell: it runs a fixed list of reads")
+    if command == PING:
+        sys.stdout.write(PONG + "\n")
+        return 0
     if command == status_command(conf["runners_state_dir"]):
         return status(conf["runners_state_dir"])
     words = shlex.split(command)

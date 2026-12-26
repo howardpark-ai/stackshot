@@ -93,6 +93,8 @@ The settings file names what may be read. Every key is optional; an unknown key,
 
 The released-live check and the runners page start plain `ssh`, not `[agents_box] ssh_options`, so the server account's `~/.ssh/config` has to name this key for that box. The runners page tries its PowerShell form first, is refused, and then asks with the shell form.
 
+The command `stackshot-reader-ping` prints the one line `stackshot-agents-reader 1` and exits 0: what a sign-in check asks to learn that a key reaches the reader and not a shell.
+
 Everything else ends with status 127 and one line on standard error, and runs nothing: a session with no command, a shell, a copy of a file, any other command. That includes three calls of the table above that are not reads: the model call, `op spawn` and the Slack command, and the runners page's Disable and Enable. A server limited to this key makes none of them on that box. The key does read every line of any transcript under `transcripts`, so it is as private as those files. Each request and each refusal goes to the box's syslog under `stackshot-agents-reader`.
 
 The standby copy's push (`[standby_copy] push_key`) is not a read and not this key: it keeps a key of its own, whose forced command is the receiver. This reader refuses it.
