@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from stackshot.core import sala_app_config as _conf
+from stackshot.web import upstream_client as _upstream
 
 COOKIE = "__Host-sala_app"
 VERIFY_PATH = "/app-signin/verify"
@@ -91,9 +92,10 @@ async def _ask(value: str, s: _conf.Settings) -> Verdict:
     if not key:
         print("sala_owner: no usable key_file, so sala is not asked", file=sys.stderr, flush=True)
         return DOWN
-    client = httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=httpx.Timeout(TIMEOUT_SECONDS), verify=_sp._ssl_context(os.environ.get("SSL_CERT_FILE", "")))
     try:
-        req = client.build_request("GET", s.url + VERIFY_PATH, headers={"host": s.host, "cookie": f"{COOKIE}={value}", _sp.KEY_HEADER: key}, extensions={"sni_hostname": s.host})
+        client = _upstream.client(s.url, s.host, _sp._ssl_context(os.environ.get("SSL_CERT_FILE", "")))
+        req = client.build_request("GET", s.url + VERIFY_PATH, headers={"host": s.host, "cookie": f"{COOKIE}={value}", _sp.KEY_HEADER: key},
+                                   timeout=httpx.Timeout(TIMEOUT_SECONDS), extensions={"sni_hostname": s.host})
         resp = await asyncio.wait_for(client.send(req), TIMEOUT_SECONDS)
         if resp.status_code == 401:      # sala's verify marks its refusal `no-store`; the key door's empty 401 does not
             return REFUSED if "no-store" in resp.headers.get("cache-control", "").lower() else NO
@@ -106,8 +108,6 @@ async def _ask(value: str, s: _conf.Settings) -> Verdict:
     except Exception as e:  # noqa: BLE001  (a connection, certificate or timeout failure: the class only)
         print(f"sala_owner: sala's verify did not answer ({e.__class__.__name__})", file=sys.stderr, flush=True)
         return DOWN
-    finally:
-        await client.aclose()
 
 
 async def verify(value: str, settings: _conf.Settings | None = None) -> Verdict:

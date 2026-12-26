@@ -66,6 +66,7 @@ from stackshot.core import readonly as _ro
 from stackshot.core import sessions_proxy_config as _conf
 from stackshot.model.ids import _ITEM_KEY
 from stackshot.web import sala_owner as _sala
+from stackshot.web import upstream_client as _upstream
 from stackshot.web.auth import render_cookie as _render
 from stackshot.web.auth import signin as _signin
 
@@ -513,17 +514,15 @@ async def _pass_on(request: Request, s: _conf.Settings, who: str, path: str) -> 
     streaming = path.rstrip("/").endswith("/stream")      # a live stream has no read limit; every other call has the configured one
     connect = min(s.timeout_seconds, BOARD_CONNECT_SECONDS) if request.url.path == "/board" else s.timeout_seconds
     timeout = httpx.Timeout(s.timeout_seconds, connect=connect, read=None if streaming else s.timeout_seconds)
-    client = httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=timeout, verify=_ssl_context(os.environ.get("SSL_CERT_FILE", "")))
+    client = _upstream.client(s.url, s.host, _ssl_context(os.environ.get("SSL_CERT_FILE", "")))
     try:
-        req = client.build_request(request.method, url, headers=_forward_headers(request, s, who, key), content=body or None, extensions={"sni_hostname": s.host})
+        req = client.build_request(request.method, url, headers=_forward_headers(request, s, who, key), content=body or None, timeout=timeout, extensions={"sni_hostname": s.host})
         resp = await client.send(req, stream=True)
     except Exception as e:  # noqa: BLE001  (a connection, certificate or timeout failure: one sentence, the class only)
-        await client.aclose()
         print(f"sessions_proxy: the sessions manager did not answer ({e.__class__.__name__})", file=sys.stderr, flush=True)
         return _board_without_manager(request) or _text(502, "the sessions manager did not answer")
     if resp.status_code in GATEWAY_DOWN and (home := _board_without_manager(request)):
         await resp.aclose()
-        await client.aclose()
         print(f"sessions_proxy: the sessions manager did not answer ({resp.status_code})", file=sys.stderr, flush=True)
         return home
 
@@ -533,16 +532,14 @@ async def _pass_on(request: Request, s: _conf.Settings, who: str, path: str) -> 
                 yield part
         finally:
             await resp.aclose()
-            await client.aclose()
 
     headers = _answer_headers(resp.headers, s)
     if request.url.path == "/chat" and headers.get("location") == "./" and chat_at_root():      # no chat session set: the manager sends `/chat` to its root, which here is `/`, which would send the browser to `/chat` again
         headers["location"] = "/board"
     if request.method == "HEAD":
         await resp.aclose()
-        await client.aclose()
         return Response(status_code=resp.status_code, headers=headers)
-    return StreamingResponse(_while_it_stands(chunks(), _Account(request, who)), status_code=resp.status_code, headers=headers)
+    return _upstream.Relayed(resp, _while_it_stands(chunks(), _Account(request, who)), status_code=resp.status_code, headers=headers)
 
 
 def _ws_origin_refused(conn: HTTPConnection) -> bool:
