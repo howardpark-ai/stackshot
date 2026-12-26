@@ -203,6 +203,24 @@ check("wait: a wait that has an end gets no default and no mark", "until_server"
 upd(71, clear_wait=True, clear_after=True)
 check("wait: ending the wait drops the server mark", "until_server" not in mt(71), mt(71))
 
+# dropping the last awaited item drops the server's backstop day with it; a day the caller gave stays
+for i, drop in ((76, {"after": []}), (77, {"clear_after": True}), (78, {"after": []})):
+    item(i, needs=[BACK], subject=f"[home] after dropped {i}")
+    upd(i, after=["a70"])
+    if i == 78:
+        updt(i, until=day(5))
+    upd(i, **drop)
+for i, how in ((76, "after=[]"), (77, "clear_after")):
+    check(f"wait: {how} drops the server's backstop day with the last awaited item, and nothing waits", not _WT.stored_until(mt(i)) and not any(k in mt(i) for k in ("after", "until", "wake", "ask_by", "hold", "wait_kind", "until_server")) and not model.waits_stored(mt(i)), mt(i))
+check("wait: a day the caller gave stays when the last awaited item is dropped", day(5) in (mt(78).get("until"), mt(78).get("wake")) and "after" not in mt(78) and "until_server" not in mt(78), mt(78))
+# a day the server took from the caller's wait_basis carries the server's mark, and is the caller's day all the same
+for i, drop in ((690, {"after": []}), (691, {"clear_after": True})):
+    item(i, needs=[BACK], subject=f"[home] basis day {i}")
+    upd(i, after=["a70"], wait_basis=f"vendor reply due {day(20)}")
+    upd(i, **drop)
+for i, how in ((690, "after=[]"), (691, "clear_after")):
+    check(f"wait: {how} keeps the day the caller's wait_basis named, and its reason", day(20) in (mt(i).get("until"), mt(i).get("wake")) and (mt(i).get("wait_basis") or {}).get("wake") == day(20) and "after" not in mt(i), mt(i))
+
 # a time wait with no date: the same server-set backstop day, told; the guard text itself (the strict migration pass) still names the input
 from stackshot.model import model_guards as _mgd
 from stackshot.service import gates as _gates_svc
@@ -871,9 +889,8 @@ check("mark: a write that gives no date keeps the server's mark while the end is
 item(652, needs=[BACK], after=["a70"], wait_kind="item", until=EXP14, until_server=EXP14)
 item(654, needs=[BACK], after=["a70"], wait_kind="item", until=EXP14)      # the same wait with no mark, as main stores it
 updt(652, clear_after=True); updt(654, clear_after=True)
-KEYS652 = ("until", "wake", "ask_by", "wait_kind", "after", "hold", "phase")
-check("mark: clear_after on a server-dated wait after another item leaves the day where main leaves it for the same wait with no mark (a wait on the date alone), not folded anew; the mark stays with the day",
-      {k: mt(652).get(k) for k in KEYS652} == {k: mt(654).get(k) for k in KEYS652} and "after" not in mt(652) and EXP14 in (mt(652).get("until"), mt(652).get("wake")) and mt(652).get("until_server") == EXP14, (mt(652), mt(654)))
+check("mark: clear_after drops the server's day with the wait it backstopped, and its mark", not any(k in mt(652) for k in ("after", "until", "wake", "ask_by", "hold", "wait_kind", "until_server")), mt(652))
+check("mark: clear_after on the same wait with no mark keeps its day, a wait on the date alone", EXP14 in (mt(654).get("until"), mt(654).get("wake")) and not any(k in mt(654) for k in ("after", "wait_kind", "until_server")), mt(654))
 for n_, kw in ((653, dict(after=["a70"])), (655, dict(needs=["external"], next="external: the vendor sends the file", wait_event="the vendor sends the file"))):
     n, letter, r, f = made(subject=f"[home] created {n_}", **kw)
     m = rd(int(n), letter)["metadata"]
