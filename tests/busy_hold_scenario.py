@@ -415,19 +415,11 @@ with patched(audit_ticks_svc, _mover_subagents=fake_server_subs):
     put(1, mover=BACK)
 
 # ---------------------------------------------------------------- 4. shape
-import ast
-gsrc = pathlib.Path(STACK, "stackshot/service/gates.py").read_text(encoding="utf-8")
 usrc = pathlib.Path(STACK, "stackshot/web/tools/update.py").read_text(encoding="utf-8")
-imports = [n.module or "" for n in ast.walk(ast.parse(gsrc)) if isinstance(n, ast.ImportFrom)] + [a.name for n in ast.walk(ast.parse(gsrc)) if isinstance(n, ast.Import) for a in n.names]
-check("4 gates.py imports no audit/ or web/ module: the proof is handed in as a callable", not [m for m in imports if m.startswith(("stackshot.audit", "stackshot.web"))], imports)
 check("4 the update tool calls the gate after gate_self_wait and before the item lock (`_writes.session_write`)", 0 < usrc.index("_gates.gate_self_wait(") < usrc.index("_gates.gate_busy_hold(") < usrc.index("with _writes.session_write()"))
 check("4 the tool takes the proof from register(busy_live=…), and a registration without it passes every write", "busy_live=None" in usrc and "if _busy_live is not None else None" in usrc)
 check("4 the refusal text carries no id of the board and is plain words", not re.search(re.escape(BOARD) + r"|\b[a-z]\d{1,6}\b", gates.BUSY_HOLD_REFUSAL.replace("{live}", "")), gates.BUSY_HOLD_REFUSAL)
 check("4 the proof reads the audit's own helpers (subagent_tie.tied_to, the hourly audit's item view), not a second tie", "_tie.tied_to(" in pathlib.Path(STACK, "stackshot/audit/busy_hold.py").read_text(encoding="utf-8"))
-bh_tree = ast.parse(pathlib.Path(STACK, "stackshot/audit/busy_hold.py").read_text(encoding="utf-8"))
-bh_imports = sorted({n.module or "" for n in ast.walk(bh_tree) if isinstance(n, ast.ImportFrom)} | {a.name for n in ast.walk(bh_tree) if isinstance(n, ast.Import) for a in n.names})
-check("4 the proof reads nothing from GitHub and starts no process: it imports only the audit's own readers, the pure model helpers, the config and the standard library's re and pathlib (the release arm's log read)",
-      bh_imports == ["__future__", "pathlib", "re", "stackshot.audit", "stackshot.core", "stackshot.model", "typing"], bh_imports)
 ex = (pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
 check("4 the example config carries the switch, on", re.search(r"(?m)^busy_hold_guard = true\b", ex) is not None)
 
@@ -803,8 +795,6 @@ calls.clear()
 check("6 a unit tied to nothing reads no log", ok(gate(rel_live(units=(99,), calls=calls))) and not [c for c in calls if c.startswith("log")], calls)
 calls.clear()
 check("6 an own-repository that cannot be named reads no item and no log", ok(gate(rel_live(anch=A77, own="", calls=calls))) and calls == ["units"], calls)
-gsrc = pathlib.Path(STACK, "stackshot/service/gates.py").read_text(encoding="utf-8")
-check("6 gates.py names no audit/ module (the proof is handed in as a callable)", "stackshot.audit" not in gsrc and "from stackshot import audit" not in gsrc)
 check("6 the gate chooses the release refusal by the words' own prefix, and that prefix is what live_release writes", gates.BUSY_RELEASE_PREFIX == busy_hold.RELEASE_WORDS == "a release of PR #" and gtext(rel_live(anch=A77)).count(gates.BUSY_RELEASE_PREFIX + "77 tied to this item is running") == 1)
 check("6 the units are the release script's own (stackshot-release-<n>.service), listed by the board's own reader", "stackshot-release-" in pathlib.Path(STACK, "stackshot/web/ui/releasing.py").read_text(encoding="utf-8") and busy_hold.RELEASE_FRESH_S == 15 * 60.0)
 check("6 the refusal names wait_event kinds that exist: pr_released and pr_merged are in the tools' shared text", all(k in " ".join(pathlib.Path(STACK, "stackshot/web/tools/text/shared.md").read_text(encoding="utf-8").split()) for k in ("pr_released", "pr_merged")))

@@ -13,9 +13,10 @@ What it covers, each as a scenario on the real code:
   4. The beats the board judges staleness by agree with the constants the receivers run on, and the rule itself: a healthy receiver whose last
      check is older than twice its beat is stale (exactly twice is not), a receiver that is down, unknown or stamped in the future is not.
      (The board's card and the receivers endpoint are checked in pilot_scenario and board_pages_scenario.)
+  5. Notion's and Google's receivers together: a notice pushed to either webhook reaches that receiver, whichever loop looks first.
 
     tests/run-suite receiver_reliability      → exit 0 / 1"""
-import sys, os, re, json, time, types, queue, pathlib, threading, logging, subprocess, ssl
+import sys, os, re, io, base64, hmac, hashlib, json, time, types, queue, pathlib, threading, logging, subprocess, ssl
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="rcvrel-")
@@ -185,7 +186,7 @@ check("…the failure names the receiver", any("receiver slack" in r and "status
 # the first pass ends by writing the status, which raises once
 PAGE = "a" * 32
 api_calls: list[str] = []; armed = [False]
-hn = core.Hub(); hn.status["receivers"] = {}; hn.triggers = FastQ(); hn.bindings = {f"notion:{PAGE}": {"sess"}}
+hn = core.Hub(); hn.status["receivers"] = {}; hn.triggers["notion"] = FastQ(); hn.bindings = {f"notion:{PAGE}": {"sess"}}
 def _urlopen(req, timeout=None):
     api_calls.append(req.full_url)
     if armed[0]: hn.stopping.set()          # the pass after the failed one made its call: end the loop after it
@@ -194,7 +195,7 @@ real_urlopen = urllib.request.urlopen; urllib.request.urlopen = _urlopen
 nr.threading = types.SimpleNamespace(Thread=lambda target, daemon=True: types.SimpleNamespace(start=lambda: caught.append(target)))
 try:
     caught.clear(); nr.run(hn); calls = raise_once(hn, "write_status"); n_log = len(records)
-    def _arm(n): armed[0] = True; hn.triggers.put(("notion", PAGE))      # during the pause after the failed pass a webhook event arrives
+    def _arm(n): armed[0] = True; hn.trigger("notion", PAGE)      # during the pause after the failed pass a webhook event arrives
     hn.stopping.wait = StopAfter(hn, 99, on_wait=_arm); n_calls = len(api_calls)
     caught[0]()
 finally: urllib.request.urlopen = real_urlopen
@@ -233,7 +234,7 @@ G.script["drive.changes.watch"] = lambda n: (_ for _ in ()).throw(RuntimeError("
 def start_google(script=None, bindings=None):
     """A new hub with the Gmail anchor bound (or `bindings`) and the Google receiver started on the fake API. Returns (hub, loop target, renewals target)."""
     G.calls.clear(); G.script = {k: v for k, v in G.script.items() if k == "drive.changes.watch"}; G.script.update(script or {})
-    h = core.Hub(); h.status["receivers"] = {}; h.triggers = FastQ(); h.bindings = {"gmail:thread1": {"sess"}} if bindings is None else bindings
+    h = core.Hub(); h.status["receivers"] = {}; h.triggers["google"] = FastQ(); h.bindings = {"gmail:thread1": {"sess"}} if bindings is None else bindings
     caught.clear(); gw.run(h)
     return h, next(t for t in caught if t.__name__ == "loop"), next(t for t in caught if t.__name__ == "renewals")
 def stop_after_health(h):
@@ -248,7 +249,7 @@ gw.HEALTH_RETRY = (0.0, 0.0)           # the scenarios below do not wait
 # the loop guard on Google's loop: the health report raises once; a trigger arrives meanwhile and its poll runs
 h, loop, renew = start_google()
 calls = raise_once(h); n_log = len(records)
-def _gtrigger(n): h.triggers.put(("gmail", EMAIL))
+def _gtrigger(n): h.trigger("gmail", EMAIL)
 h.stopping.wait = StopAfter(h, 99, on_wait=_gtrigger)
 orig_handle = G.handle
 def _handle(key, kw):
@@ -300,11 +301,48 @@ class CountQ(FastQ):
         self.passes += 1
         if self.passes > self.n: self.hub.stopping.set()
         return super().get(block=False)
-h, loop, renew = start_google(); h.triggers = CountQ(h, 4); h.stopping.wait = StopAfter(h, 6); h.write_status = lambda: (_ for _ in ()).throw(OSError("disk full"))
+h, loop, renew = start_google(); h.triggers["google"] = CountQ(h, 4); h.stopping.wait = StopAfter(h, 6); h.write_status = lambda: (_ for _ in ()).throw(OSError("disk full"))
 n_log = len(records); loop()
 check("google: a status write that keeps failing after a source is bound does not repeat the binding every pass (cursor read once at the bind, one start read)",
-      G.calls.count("gmail.users.getProfile") == 2 and h.triggers.passes > 4, (G.calls.count("gmail.users.getProfile"), h.triggers.passes))
+      G.calls.count("gmail.users.getProfile") == 2 and h.triggers["google"].passes > 4, (G.calls.count("gmail.users.getProfile"), h.triggers["google"].passes))
 check("…and the failed write is logged", any("google status write after binding gmail" in r and "disk full" in r for r in records[n_log:]), records[n_log:][:2])
+
+# ---- Notion and Google running together: a pushed notice reaches its own receiver, whichever loop looks first. Both are fed only through their webhooks
+class OnePass:
+    """Stands in for hub.stopping so that a receiver's loop runs one pass and returns."""
+    def __init__(self): self.looks = 0
+    def is_set(self): self.looks += 1; return self.looks > 1
+    def wait(self, seconds=None): return True
+def one_pass(h, loop): h.stopping = OnePass(); loop()
+comments: list[dict] = []
+def _notion_api(req, timeout=None):
+    path = req.full_url.split("/v1", 1)[1]
+    if path.startswith("/databases/"): raise urllib.error.HTTPError(req.full_url, 404, "no database", {}, None)
+    if path.startswith("/comments"): body = {"results": list(comments)}
+    elif path.startswith("/pages/"): body = {"last_edited_time": "2026-01-01T00:00:00.000Z", "properties": {}}
+    elif path == "/users/me": body = {}
+    else: body = {"name": "Bo", "results": []}
+    return io.BytesIO(json.dumps(body).encode())
+def _signed(body, token): return {"X-Notion-Signature": "sha256=" + hmac.new(token.encode(), body, hashlib.sha256).hexdigest()}
+env_text = pathlib.Path(core.ENVF).read_text(); real_oidc = gw.verify_google_oidc
+pathlib.Path(core.ENVF).write_text(env_text + "NOTION_HOOK_TOKEN=fixture-hook-token\n"); gw.verify_google_oidc = lambda token, audience: True; urllib.request.urlopen = _notion_api
+try:
+    for first in ("google", "notion"):
+        h, gloop, _renew = start_google(bindings={f"notion:{PAGE}": {"sess"}, "gmail:thread1": {"sess"}})
+        caught.clear(); nr.run(h); nloop = caught[0]; loops = {"google": gloop, "notion": nloop}
+        notices: list[tuple] = []; h.event = lambda anchor, summary, kind="slack": notices.append((anchor, kind))
+        comments.clear(); h.hooks["/hook/notion"]({}, json.dumps({"verification_token": "fixture-verify"}).encode())
+        for name in loops: one_pass(h, loops[name])      # both take their baseline
+        comments.append({"id": "c1", "created_by": {"id": "bo"}, "created_time": "2026-01-02T00:00:00.000Z", "rich_text": [{"plain_text": "hello"}]})
+        body = json.dumps({"entity": {"type": "comment", "id": "c1"}, "data": {"parent": {"id": PAGE}}}).encode()
+        mail = json.dumps({"message": {"data": base64.b64encode(json.dumps({"emailAddress": EMAIL}).encode()).decode()}}).encode()
+        polls = G.calls.count("gmail.users.history.list")
+        answers = (h.hooks["/hook/notion"](_signed(body, "fixture-verify"), body)[0], h.hooks["/hook/gmail"]({"Authorization": "Bearer x"}, mail)[0])
+        for name in sorted(loops, key=lambda n: n != first): one_pass(h, loops[name])
+        check(f"both receivers, {first} looks first: the pushed Notion comment raises its notice and the pushed mailbox is read",
+              answers == (200, 200) and notices == [(f"notion:{PAGE}", "notion")] and G.calls.count("gmail.users.history.list") == polls + 1, (answers, notices, G.calls.count("gmail.users.history.list") - polls))
+finally:
+    pathlib.Path(core.ENVF).write_text(env_text); gw.verify_google_oidc = real_oidc; urllib.request.urlopen = real_urlopen
 
 # ---- an idle receiver (nothing bound) keeps stamping its beat: never stale in three hours, on a clock that runs ahead 10 minutes per pass
 import datetime as _dt
@@ -322,14 +360,14 @@ class ClockQ(FastQ):
         return super().get(block=False)
 gw.time = types.SimpleNamespace(time=lambda: clock[0], sleep=lambda s: None)
 h, loop, renew = start_google(bindings={}); core._receiver_state(h, "google", True, None); stamp0 = checked_ts(h, "google")
-h.triggers = ClockQ(h, "google", 18); loop()
-check("google, nothing bound: after three hours the receiver is not stale (it stamped its beat on the way), the stamp moved", h.triggers.worst == 0 and checked_ts(h, "google") > stamp0 + 3 * 1800, (h.triggers.worst, checked_ts(h, "google") - stamp0))
+h.triggers["google"] = ClockQ(h, "google", 18); loop()
+check("google, nothing bound: after three hours the receiver is not stale (it stamped its beat on the way), the stamp moved", h.triggers["google"].worst == 0 and checked_ts(h, "google") > stamp0 + 3 * 1800, (h.triggers["google"].worst, checked_ts(h, "google") - stamp0))
 nr.time = types.SimpleNamespace(time=lambda: clock[0], sleep=lambda s: None); urllib.request.urlopen = _urlopen
 try:
     hn2 = core.Hub(); hn2.status["receivers"] = {}; hn2.bindings = {}; caught.clear(); nr.run(hn2); core._receiver_state(hn2, "notion", True, None); stamp0 = checked_ts(hn2, "notion")
-    hn2.triggers = ClockQ(hn2, "notion", 18); armed[0] = False; caught[0]()
+    hn2.triggers["notion"] = ClockQ(hn2, "notion", 18); armed[0] = False; caught[0]()
 finally: urllib.request.urlopen = real_urlopen
-check("notion, nothing bound: after three hours the receiver is not stale, the stamp moved", hn2.triggers.worst == 0 and checked_ts(hn2, "notion") > stamp0 + 3 * 1800, (hn2.triggers.worst, checked_ts(hn2, "notion") - stamp0))
+check("notion, nothing bound: after three hours the receiver is not stale, the stamp moved", hn2.triggers["notion"].worst == 0 and checked_ts(hn2, "notion") > stamp0 + 3 * 1800, (hn2.triggers["notion"].worst, checked_ts(hn2, "notion") - stamp0))
 # …and the same run without the stamp is what the card used to show: the rule at the 3 hours
 check("…(the rule on the start-time stamp alone at three hours: stale, which is what an idle receiver showed before)", rh.stale_age("google", True, stamp0, stamp0 + 3 * 3600) == 3 * 3600)
 core.now_iso = core_now_iso

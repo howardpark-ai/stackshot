@@ -348,13 +348,13 @@ _RULING_SAYS = {"merged": "merged into a digest (nobody is told at once)", "arch
                 "dropped": "dropped (nobody needed it)"}
 
 
-_REPEAT_OF = re.compile(r"\brepeat of (?:notice )?([0-9a-f]{6})\b")
+_REPEAT_OF = re.compile(r"\brepeat of (?:notice )?([0-9a-f]{6}(?:[0-9a-f]{6})?)\b")
 
 
 def _notice_asked(item_id: str) -> str:
-    """The notice id get was asked for, "" when item_id names an item. A notice id is six hex characters (routing.record's token_hex(3)), with
+    """The notice id get was asked for, "" when item_id names an item. A notice id is twelve hex characters (routing.record's token_hex(6); six on an older notice), with
     "notice " before it or not; bare, it is an item id first when the store holds an item of that name (a12345 reads as both)."""
-    m = re.fullmatch(r"(notice[\s:#]*)?([0-9a-f]{6})", str(item_id).strip().lower())
+    m = re.fullmatch(r"(notice[\s:#]*)?([0-9a-f]{6}(?:[0-9a-f]{6})?)", str(item_id).strip().lower())
     if not m:
         return ""
     if not m.group(1):
@@ -374,7 +374,7 @@ def _notice_report(nid: str) -> str:
     hint = str(((tr.get("ruled") or tr.get("last")) or {}).get("key") or "")
     hit = _routing.lookup(nid, hint)
     if hit is None:
-        raise ToolError(f"no notice {nid} in the routing log — a notice id is the six hex characters a message to a project returns (\"notice a1b2c3\"); an item id reads <board name>#<n>"
+        raise ToolError(f"no notice {nid} in the routing log — a notice id is the twelve hex characters a message to a project returns (\"notice a1b2c3d4e5f6\"; six on an older notice); an item id reads <board name>#<n>"
                         + (f" (and the store holds no item {nid})" if _GID.match(nid) else ""))
     key, n = hit
     when = lambda t: _rmod.when_words(dt.datetime.fromtimestamp(float(t), _wttext.ZONE))
@@ -429,7 +429,7 @@ _STALL_FORM = _T.piece("STALL_FORM")
 
 
 def stackshot_get(item_id: Annotated[str, Field(description=_T.param("item_id"))]) -> str:
-    """Read one item by id as shown (<board name>#N, or the older letter-and-number form for an older item). It shows `needs:` (whose move it is: decision, external and the sessions named), `after:` (the items that must close first, each with its state), and `observers:`. It leads with `mover:` (who moves the item now) and `then:` (who takes it after the answer or the wait); History says who created it. `model:` says alive or waiting, the mover and what it waits on (a time, the close of other items, an anchor, an answer relayed to a person, or a fleet event, shown as `a fleet event (<the event>; backstop <day>)`); on a doing item the board lists as waiting it ends with `· the board lists it as waiting until <time> (<why>)` (stored as doing, but its wake is more than an hour away and every open step is dated for that day or later, or its wake carries a wait_basis and is still ahead; a wake kept as a hand-off's backstop, with no wait_basis, is no wait; a date alone is a wait until it), so it is listed as waiting until then. After `next:` a `named in next:` block gives each <board name>#N the next names with its live state (closed with the time and outcome, open with its mover, waiting, or not found), so a status is never relayed from the words of next. The item model is on docs/design. item_id can also be a notice id (the six hex characters a message to a project returns): it then shows who sent the notice and when, its project, a one-line excerpt, the router's ruling with its reason, rule and item, when it was ruled, or that it is still held and when the router rules it."""
+    """Read one item by id as shown (<board name>#N, or the older letter-and-number form for an older item). It shows `needs:` (whose move it is: decision, external and the sessions named), `after:` (the items that must close first, each with its state), and `observers:`. It leads with `mover:` (who moves the item now) and `then:` (who takes it after the answer or the wait); History says who created it. `model:` says alive or waiting, the mover and what it waits on (a time, the close of other items, an anchor, an answer relayed to a person, or a fleet event, shown as `a fleet event (<the event>; backstop <day>)`); on a doing item the board lists as waiting it ends with `· the board lists it as waiting until <time> (<why>)` (stored as doing, but its wake is more than an hour away and every open step is dated for that day or later, or its wake carries a wait_basis and is still ahead; a wake kept as a hand-off's backstop, with no wait_basis, is no wait; a date alone is a wait until it), so it is listed as waiting until then. After `next:` a `named in next:` block gives each <board name>#N the next names with its live state (closed with the time and outcome, open with its mover, waiting, or not found), so a status is never relayed from the words of next. The item model is on docs/design. item_id can also be a notice id (the twelve hex characters a message to a project returns; six on an older notice): it then shows who sent the notice and when, its project, a one-line excerpt, the router's ruling with its reason, rule and item, when it was ruled, or that it is still held and when the router rules it."""
     _oauth._who()
     nid = _notice_asked(item_id)
     if nid:

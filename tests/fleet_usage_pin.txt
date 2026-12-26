@@ -87,8 +87,8 @@ runs on every box.
                                 the reason on stderr and nothing on stdout: no id given (usage; the server's 400 for an empty key),
                                 an id that names no item or is not an item id (404), no token on this machine (401) or a server that
                                 is not reached ([0]). Older ids work.
-  client.py get notice <id>     what the router did with a notice: the six hex characters a send to a project returns ("held for the router — the
-                                router rules notice a1b2c3 …"). Prints the same lines as the get tool for a notice id: sender, when, project, a one-line
+  client.py get notice <id>     what the router did with a notice: the hex id a send to a project returns ("held for the router — the
+                                router rules notice a1b2c3d4e5f6 …"). Prints the same lines as the get tool for a notice id: sender, when, project, a one-line
                                 excerpt, the ruling (passed to whom, merged, archived, held or dropped), reason, rule, item, who ruled it and when; or, for a notice
                                 not ruled yet, that it is still held and when the router rules it. Exit 0 · 1 an id no routing log holds ([404] no notice
                                 <id>), no id given, no token or not reached.
