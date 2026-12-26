@@ -13,10 +13,11 @@
   7  concurrency    a writer saves under the locks, hands out item ids and appends to a log all the while: every copy is one moment of it (the control: an unlocked read of the same files is not)
   8  between        what changes between the first copy and the locks is in the copy: lines added to a log, a log rewritten or replaced, a file changed with the same size and time, files added and removed, a folder
                     for a file; a log is cut at its last newline only while it is being written
-  9  failure        a write error in the staging directory, in the stream (a full device, a reader that leaves) and in --out; a folder that never settles; a file that goes mid-copy; the longest hold; every signal
+  9  hosted boards  a board's folder in the settings folder is copied with the locks free: its own saves never hold them, a ref never names an object the copy lacks, its derived and diagnostic files are left out
+ 10 failure        a write error in the staging directory, in the stream (a full device, a reader that leaves) and in --out; a folder that never settles; a file that goes mid-copy; the longest hold; every signal
                     while a lock is waited for, while the locks are held and while the output is blocked: non-zero, no staging directory, no lock held, nothing partial taken for good; one run at a time; the output's
                     time limit; what a killed run left is removed by a later one, and nothing else is
- 10  extra          --extra and [standby_copy] extra_dirs, copied with the locks free, until two scans match; one that never settles, is not there or overlaps a source fails
+ 11  extra          --extra and [standby_copy] extra_dirs, copied with the locks free, until two scans match; one that never settles, is not there or overlaps a source fails
 
     tests/run-suite standby_copy        -> exit 0 / 1"""
 import ast, errno, fcntl, hashlib, io, json, os, pathlib, pty, re, resource, shutil, signal, socket, subprocess, sys, tarfile, time
@@ -29,11 +30,16 @@ CHILD = len(sys.argv) > 1 and sys.argv[1] == "child"
 T = pathlib.Path(os.environ["COPY_TEST_TMP"] if CHILD else _scratch.mkdtemp(prefix="standbycopytest-"))
 STATE, REPO, SECRETS, RUN = T / "state", T / "repo", T / "secrets", T / "run"
 STORE = REPO / "board-data"
+BOARD = SECRETS / "boards/alpha"      # a hosted board, whose folder lies in the settings folder
 QUEUES = ("queue", "queue-msg")      # the push queues, folders of fleet/push.py's own folder in the state dir
 LONG_AGO = 3600                      # seconds: a time this far back is nothing a run has just written
 
 
 # ---------------------------------------------------------------------------- the child processes
+def put(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True); path.write_text(text, encoding="ascii")
+
+
 def hold_then(tag):
     (T / f"held-{tag}").write_text("1")
 
@@ -131,6 +137,31 @@ def child_hooked(hook, argv):
                 seen["n"] += 1; (STATE / "busy.json").write_text("n" * seen["n"])
             return real_sync(tree, **k)
         s.sync = sync
+    elif hook == "boardbusy":                 # a hosted board's server saves before every pass under the locks: none of them stops it
+        def sync(tree, **k):
+            if k["locked"]:
+                seen["n"] += 1; (BOARD / "state/beat.json").write_text("n" * seen["n"])
+            return real_sync(tree, **k)
+        s.sync = sync
+    elif hook == "boardcommit":               # once the locks are free, a board commits while its files are read, and one file moves under one read
+        done = set()
+
+        def copy(src, dst, **k):
+            released = lock_free("item") and (T / "board-held").exists()
+            if released and src.endswith("alpha/data/.git/refs/heads/main") and "commit" not in done:
+                done.add("commit"); put(BOARD / "data/.git/objects/cd/second", "object two"); put(BOARD / "data/.git/refs/heads/main", "cd/second")
+            if released and src.endswith("alpha/state/moving.json") and "moved" not in done:
+                done.add("moved")
+                return None
+            return real_copy(src, dst, **k)
+        s.copy_file = copy
+
+        def held(*a, **k):
+            (T / "board-held").write_text("1")
+            put(BOARD / "data/.git/refs/heads/main", "ab/first-again"); put(BOARD / "state/moving.json", "moved since the first copy")
+            put(BOARD / "data/.git/objects/ab/first-again", "object one again"); put(BOARD / "data/board-data/next-id", "41")
+            return real_held(*a, **k)
+        s.held_locks = held
     elif hook in ("slowlocked", "signal-locked"):      # a copy under the locks takes long
         def copy(src, dst, **k):
             if k["locked"]:
@@ -303,10 +334,6 @@ def config(name="stackshot.toml", edits=()):
         toml, n = re.subn(pat, new, toml); assert n == 1, pat
     (T / name).write_text(toml, encoding="utf-8")
     return str(T / name)
-
-
-def put(path, text):
-    path.parent.mkdir(parents=True, exist_ok=True); path.write_text(text, encoding="ascii")
 
 
 # what a copy holds, by its path in the output, and what it must not hold; every file left out holds a word of its own, looked for in the whole stream
@@ -824,7 +851,41 @@ def main():
     for name in logs:
         (STATE / name).unlink()
 
-    # ------------------------------------------------------------------ 9 failure
+    # ------------------------------------------------------------------ 9 hosted boards
+    board_config = config("boards.toml")
+    with open(board_config, "a", encoding="utf-8") as f:
+        f.write(f'\n[board_create]\nboards_dir = "{SECRETS / "boards"}"\n')
+    kept = {"stackshot.toml": "board config", "secrets/frontdoor.token": "MARKER-board-token", "data/board-data/next-id": "40", "data/board-data/a/1.json": "{}",
+            "data/.git/HEAD": "ref: refs/heads/main", "data/.git/refs/heads/main": "ab/first", "data/.git/objects/ab/first": "object one", "state/ledger.json": "{}",
+            "state/moving.json": "still", "gbrain/.gbrain/config.json": "{}"}
+    left = ["state/search/index.db", "state/search/index.db-wal", "state/tmp/atomic", "state/site/versions.json", "gbrain/.gbrain/audit/db-disconnect-2026-W01.jsonl"]
+    for rel, text in kept.items():
+        put(BOARD / rel, text)
+    for rel in left:
+        put(BOARD / rel, "NEVERBOARDEND")
+    env = {"STACKSHOT_CONFIG": board_config}
+    d = T / "boards-busy"
+    rc, _, err = standby("--out", str(d), env=env, hook="boardbusy")
+    check("boards: a board that saves all through the run does not keep the locks held", rc == 0, err)
+    if rc == 0:
+        got = tree_of(d)
+        want = {f"settings/boards/alpha/{k}": v.encode() for k, v in kept.items()}
+        check("boards: the board's files are in the copy as they are", all(got.get(k) == v for k, v in want.items()), [k for k, v in want.items() if got.get(k) != v])
+        check("boards: its search index, temporary files, site and the brain's diagnostic log are not", not [k for k in got if got[k] == b"NEVERBOARDEND"], sorted(got))
+        check("boards: it verifies", s.verify(str(d))[1] == [], s.verify(str(d))[1])
+    d = T / "boards-commit"
+    rc, _, err = standby("--out", str(d), env=env, hook="boardcommit")
+    check("boards: a copy taken while a board commits succeeds", rc == 0, err)
+    if rc == 0:
+        repo = d / "settings/boards/alpha/data"
+        ref = (repo / ".git/refs/heads/main").read_text()
+        check("boards: the ref in the copy names an object that is in it", ref == "cd/second" and (repo / ".git/objects" / ref).is_file(), ref)
+        check("boards: a file that moved under one read is read again", (d / "settings/boards/alpha/state/moving.json").read_text() == "moved since the first copy")
+        check("boards: the id counter is the late one", (repo / "board-data/next-id").read_text() == "41")
+    shutil.rmtree(SECRETS / "boards")
+    clean("boards")
+
+    # ------------------------------------------------------------------ 10 failure
     put(STATE / "bulk.json", "b" * 3_000_000)
     rc, out, err = standby(preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (1_000_000, 1_000_000)))
     check("failure: a write error in the staging directory", rc == 1 and os.strerror(errno.EFBIG) in err and not out, (rc, err, out[:80]))
@@ -979,7 +1040,7 @@ def main():
         for x in kept_.values():
             shutil.rmtree(x, ignore_errors=True)
 
-    # ------------------------------------------------------------------ 10 extra directories
+    # ------------------------------------------------------------------ 11 extra directories
     x1, x2 = T / "extra-src", T / "extra-two"
     put(x1 / "col/key.json", "k1"); put(x1 / "col/index.lock", "an extra directory is copied whole"); put(x2 / "t.tmp", "t2")
     d = T / "x1"
