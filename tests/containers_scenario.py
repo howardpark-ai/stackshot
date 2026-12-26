@@ -75,7 +75,7 @@ def text(unit):
     with open(os.path.join(units, unit + ".d", dropins.FILE), encoding="utf-8") as f: return f.read()
 board = text("stackshot-board-demo.service")
 check("a second board's unit runs the server under its own container name", "run.sh stackshot-board-demo server\n" in board and "kill --signal HUP stackshot-board-demo" in board, board)
-check("a stopped service is not a failed unit", "\nSuccessExitStatus=143\n" in board, board)
+check("a stopped service is not a failed unit", "\nSuccessExitStatus=130 143\n" in board, board)
 check("the splitter waits for no ready notice", "\nType=exec\n" in text("stackshot-splitter.service"))
 check("a job keeps its second command", "ExecStartPost=-/usr/bin/timeout 1800 /bin/sh " in text("stackshot-audit.service"))
 r = cli("remove")

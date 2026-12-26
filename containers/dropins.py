@@ -46,7 +46,8 @@ def dropin(unit: str, like: str, checkout: Path = CHECKOUT) -> str:
         if service == "splitter":
             lines += ["Type=exec"]      # Caddy's ready notice does not come out of the container
         lines += ["ExecStart=", f"ExecStart={run} {service}",
-                  "SuccessExitStatus=143"]      # a stopped container exits 143 (ended by SIGTERM), which is no failure
+                  # a stop ends `compose run` with 143 (the container got SIGTERM) or 130 (compose got it first): no failure
+                  "SuccessExitStatus=130 143"]
         if reload:
             lines += ["ExecReload=", f"ExecReload=/usr/bin/env docker -H unix://%t/docker.sock kill --signal HUP {name}"]
     lines += [f"ExecStop=-/usr/bin/env docker -H unix://%t/docker.sock stop -t 30 {name}"]
