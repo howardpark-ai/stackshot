@@ -4,7 +4,7 @@
 
 Covers: below 0010 a board is made and the run says the record was not written; `brains seed` (a dry run writes nothing, --apply writes, a repeat keeps what is there, a destination given is written);
 owners read from the memberships; board-create writes the record; the job is off unless set, makes nothing while a setting is missing, makes and finishes a due personal board (cap, Google client, units,
-front door entries, record), changes nothing on a second run, finishes on the next run a board whose units failed, and will not write a backend list that would replace an included one.
+front door entries, the sign-in service's token check and verify secret, record), changes nothing on a second run, finishes on the next run a board whose units failed, and will not write a backend list that would replace an included one.
 
     tests/run-suite brain_records   -> exit 0 / 1
 Skipped, with the reason printed, where there are no Postgres server binaries (initdb, pg_ctl) or the suite runs as root."""
@@ -52,6 +52,8 @@ for key, val in (("repo", T), ("store", T / "store"), ("markdown", T / "board.md
 DOOR = (f'\n[frontdoor]\nidentity_secret_file = "{T}/identity.key"\nmembers_file = "{MEMBERS}"\n'
         f'[[frontdoor.backends]]\nname = "main"\nkind = "board"\nurl = "http://127.0.0.1:8010/mcp"\ntoken_file = "{T}/main.token"\n'
         f'[[frontdoor.backends]]\nname = "main-brain"\nkind = "brain"\nboard = "main"\nurl = "http://127.0.0.1:3001/mcp"\ntoken_file = "{T}/main-brain.token"\n'
+        f'[frontdoor_signin]\nboard_verify_url = "http://127.0.0.1:8010/frontdoor/verify"\nverify_secret_file = "{T}/verify.key"\n'
+        f'board_verify_urls = {{ old = "http://127.0.0.1:8011/frontdoor/verify" }}\n'
         f'[registry_database]\nhost = "{SOCK}"\nport = {PORT}\npassword_file = "{PWFILE}"\ncache_seconds = 0\n')
 MADE = (f'[board_create]\nboards_dir = "{BOARDS}"\ngbrain_program = "{sys.executable}"\nvoyage_env_file = "{VOYAGE}"\ngoogle_env_file = "{GOOGLE}"\npersonal_port_base = 18100\n'
         f'personal_backup_destination = "operator"\n[board_create.brain_server]\nhost = "127.0.0.1"\nport = 5999\nadmin_user = "admin"\n')
@@ -199,6 +201,16 @@ try:
           and "--user try-restart stackshot-frontdoor.service" in calls, calls)
     backends = {b["name"]: b for b in tomllib.loads(CONFIG.read_text())["frontdoor"]["backends"]}
     check("both front door entries are in the config, the brain's marked personal", {name, f"{name}-brain"} <= set(backends) and backends.get(f"{name}-brain", {}).get("personal") is True and {"main", "main-brain"} <= set(backends), sorted(backends))
+    signin = tomllib.loads(CONFIG.read_text()).get("frontdoor_signin", {})
+    urls = signin.get("board_verify_urls", {})
+    wanted = {"old": "http://127.0.0.1:8011/frontdoor/verify"}
+    for n in made:
+        port = tomllib.loads((BOARDS / n / "stackshot.toml").read_text())["server"]["port"]
+        wanted[n] = f"http://127.0.0.1:{port}/frontdoor/verify"
+    check("the sign-in service is told each new board's token check, and keeps the ones it had", urls == wanted, urls)
+    check("each new board reads the sign-in service's verify secret",
+          all(tomllib.loads((BOARDS / n / "stackshot.toml").read_text())["behind_frontdoor"]["verify_secret_file"] == signin.get("verify_secret_file") for n in made), None)
+    check("the sign-in service is restarted", "--user try-restart stackshot-signin.service" in calls, calls)
     r = records().get(name, {})
     check("its record has the owner, the cap and the destination", bool(bo) and r.get("owners") == [bo.split("@")[0]] and r.get("daily_cap_usd") == 10 and r.get("backup_destination") == "operator", r)
     before, listed = CONFIG.read_bytes(), board_names(); CALLS.write_text("")
@@ -245,6 +257,18 @@ try:
     check("the listing names an owner without an address", "owners" in listed and not ADDRESS.search(listed), sorted(set(ADDRESS.findall(listed))))
 
     from stackshot.core import personal_job as job
+    forms = T / "signin-forms.toml"
+    head = f'[frontdoor_signin]\nboard_verify_url = "http://127.0.0.1:8010/frontdoor/verify"\n'
+    south, east = "http://127.0.0.1:8011/frontdoor/verify", "http://127.0.0.1:8012/frontdoor/verify"
+    for what, body, had in (("no table yet", head, {}),
+                            ("an inline table", head + f'board_verify_urls = {{ south = "{south}" }}  # kept\n[other]\nx = 1\n', {"south": south}),
+                            ("a table of its own", head + f'[frontdoor_signin.board_verify_urls]\nsouth = "{south}"\n', {"south": south})):
+        forms.write_text(body)
+        wrote, again = job.add_verify_url(forms, "east", east), job.add_verify_url(forms, "east", east)
+        got = tomllib.loads(forms.read_text())["frontdoor_signin"].get("board_verify_urls")
+        check(f"board_verify_urls takes a new board: {what}", wrote and not again and got == {**had, "east": east}, forms.read_text())
+    forms.write_text("[server]\nport = 1\n")
+    check("a config with no sign-in service is left alone", not job.add_verify_url(forms, "east", east) and forms.read_text() == "[server]\nport = 1\n")
     inc, base = T / "inc.toml", T / "base.toml"
     base.write_text(DOOR); inc.write_text(f'include = "{base}"\n')
     try:
