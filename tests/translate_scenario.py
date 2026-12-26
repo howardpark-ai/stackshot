@@ -1176,9 +1176,17 @@ t, got, _ = stored_after(model, tries=2)
 check("guard: the first answer is rejected, the second, after feedback naming each name and the listed form, is stored",
       got is not None and LISTED_KO in got and ZED in got and len(seen) == 2 and "rejected because of how it wrote a name" not in seen[0] and f"- {QW} -> {LISTED_KO}" in seen[1] and f"- {ZED}" in seen[1], (got, seen[-1][-300:]))
 check("guard: a place with a possessive (Seoul's) is no person's name", not tr.prepare("Seoul's office opens today and then it closes again.").sent or tr.prepare("Seoul's office opens today and then it closes again.").wrong_names("Seoul's office opens", "x") == {})
-for word in ("Today", "Tonight", "Tomorrow", "Yesterday", "Everyone", "Everybody", "Someone", "Somebody", "Anyone", "Anybody", "Nobody"):
+for word in """She Let How Why What Where When Who Here There That All One None Such Now Then Once
+        Nothing Something Anything Everything Everyone Everybody Someone Somebody Anyone Anybody Nobody
+        Everywhere Somewhere Anywhere Nowhere Elsewhere Whatever Whoever Whichever Whenever Wherever
+        Other Another Each Either Neither Both
+        Today Tonight Tomorrow Yesterday Morning Afternoon Evening Night Midnight Noon
+        Second Minute Moment Hour Day Week Weekend Month Quarter Year Season Spring Summer Autumn Fall Winter Decade Century""".split():
     line = f"{word}'s relay does not keep the connection open."
     check(f"guard: {word}'s is no person's name", tr.prepare(line).wrong_names(line, KO) == {}, tr.prepare(line).wrong_names(line, KO))
+for word in ("Today", "She", "Everyone"):
+    said = tr.prepare(f"{word}'s board decision is recorded on the item.").system()
+    check(f"guard: {word}'s board decision is not told to the model as a person's answer", "own answer on the item" not in said, said[-200:])
 configure()
 
 # ---------------------------------------------------------------- the request to the service
