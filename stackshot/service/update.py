@@ -168,7 +168,7 @@ def _only_drops_sessions(was: dict[str, Any], after: dict[str, Any], after_open:
 
 
 @_faults.collected
-@_shell_links.on_update
+@_shell_links.on_write
 def update_unlocked(call: UpdateArgs) -> str:
     """The update tool; its description is _UPDATE_DESC (+ _WAIT_FORM). The caller checks the identity (_who): the update and
     complete tools do, the client API's recycle-due write is proved by its machine token instead."""
