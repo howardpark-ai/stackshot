@@ -619,7 +619,7 @@ def keep_undo(d: dict, cur_ents: dict, pid: str, *, by: str = "", now: str | Non
     """Write the undo file of a change a verb is about to make to project `pid`'s entry, in the same format `restore` writes and `restore --undo FILE --apply` takes back: the record file as it is now
     (whole), and the entry before and after. Call it inside the record's lock, with `d` = the parts the verb is about to write (projects._read's shape, entries already laid) and `cur_ents` = the
     entries as they are now, before the write; then write the record, then `finish()`. The id rows and marks are the verb's own business and a keeper change touches none.
-    `mode` "record" (a change to many entries at once, keeper_mark's): the undo file holds no entry parts, so `restore --undo` puts the whole file back and refuses once the record was written after."""
+    `mode` "record" (a change to many entries at once): the undo file holds no entry parts, so `restore --undo` puts the whole file back and refuses once the record was written after."""
     stamp = (now or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")).replace("-", "").replace(":", "")
     base = (Path(run_dir).expanduser() if run_dir else default_run_dir()) / stamp
     n = 1

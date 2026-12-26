@@ -639,9 +639,6 @@ def part_project_verbs():
     check("off the server box: migrate_project_record --apply is refused, nothing written", rc == 1 and recsha() == rb and "ssh record-host 'python3 ~/stackshot/stackshot/tools/migrate_project_record.py --apply'" in err, (rc, out[:200], err[:500]))
     rc, out, err = tool_cfg(elsewhere, "stackshot/tools/migrate_project_record.py", "--store", f"{tmp}/store")
     check("off the server box: migrate_project_record --store DIR (a copy) is not refused for being off the server box", "not the server host" not in err, (rc, err[:300]))
-    for mod, name in (("stackshot/projects/keeper_mark.py", "keeper-mark"),):
-        rc, out, err = tool_cfg(elsewhere, mod, "--apply")
-        check(f"off the server box: {name} --apply is refused with the bin/stackshot ssh form, nothing written", rc == 1 and recsha() == rb and f"ssh record-host '~/stackshot/bin/stackshot {name} --apply'" in err, (rc, out[:200], err[:500]))
     rc, out, err = tool_cfg(elsewhere, "stackshot/projects/projects.py", "rename", "projects/alpha", "projects/alpha-new")
     check("off the server box: projects rename is refused with the ssh form, nothing written", rc == 1 and recsha() == rb and "ssh record-host '~/stackshot/bin/stackshot projects rename projects/alpha projects/alpha-new'" in err, (rc, out[:200], err[:500]))
 

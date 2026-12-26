@@ -18,8 +18,7 @@ An entry (every field optional unless said):
                    `role` is the agent's stored role on the project, the one source of its side and of the board roster (core/roster.py): a front agent holds `front`, a background agent `lead` or `builder` (at most one
                    agent of the entry holds each) or no role at all (a plain background agent; the roster reports it as `role-missing` drift and never guesses a role). No writer stores a `front` flag any more.
                    Only the record's own verbs write the role. Not the name-derived `role` the views show (`<name>-<role>`): that one is never stored.
-                   The side an entry is on is read through `agent_is_front`: front exactly when the role is `front`. An entry that stores no role is a background agent. A leftover `front` flag (tools/drop_front_flag.py
-                   removes it) is not read: parse still accepts one that agrees with the role and refuses one that disagrees, and a flag true with no role reads as a background agent.
+                   The side an entry is on is read through `agent_is_front`: front exactly when the role is `front`. An entry that stores no role is a background agent. A leftover `front` flag is not read: parse still accepts one that agrees with the role and refuses one that disagrees, and a flag true with no role reads as a background agent.
     page_keepers   {sub-page key: agent name}: the sub-pages under this project's page that carry a keeper mark of their own (keeper.py). The agent need not be on this project's map, only listed by some
                    project; a name nobody lists, or a key that is no page under the project, is ignored and reported on this project's row (`keeper_problems`), never an error. An empty name hands the
                    page back to the page above it (its keeper follows that page's)

@@ -43,7 +43,6 @@ from stackshot.model import nested_repair as _nested
 from stackshot.model import next_backfill as _nbf
 from stackshot.model import nextlines as _nl
 from stackshot.model import steps as _steps
-from stackshot.model import title_short as _ts
 from stackshot.core import members as _members
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.ids import _norm_id
@@ -467,47 +466,6 @@ def _close_description_repair(apply: bool = False, days: float = 14.0, now: floa
     return out, skipped
 
 
-def _cut_title_repair(apply: bool = False) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    """The one-off repair of the titles an older server stored cut (tools/restore_cut_titles.py runs it): every item, open or closed, whose subject ends in "..." or an ellipsis gets the title its own words
-    give back (title_short.restore: the description's first line when it opens with the very words the cut title kept, else the cut title as far as it was written, whole and with no cut mark, within
-    [subject] max_length). An item whose words give no whole title is left (counted as "no_title"). Dry by default (reads, writes nothing); `apply` saves each repaired item as the server's own quiet save,
-    under the item lock, after reading the file again: an item whose subject changed since the scan is left (counted as `moved`). The old title stays in the item's History; clocks, mover, status and every
-    other field stay as they were. -> (one row per item repaired or to repair: {gid, shown, before, after}, a count per reason an item was left)."""
-    lim = int(_cfg.CFG["subject"].get("max_length", 80) or 0)
-    out: list[dict[str, Any]] = []
-    skipped: dict[str, int] = {}
-    for gid, _p in _item_files():
-        try:
-            with open(_path(gid), encoding="utf-8") as f:
-                it = json.load(f)
-        except (OSError, ValueError):
-            continue
-        before = str(it.get("subject") or "")
-        if not _ts.ends_cut(before):
-            continue
-        after = _ts.restore(before, it.get("description"), None, lim)
-        if not after or _ts.ends_cut(after) or after == before or (lim and len(after) > lim):
-            skipped["no_title"] = skipped.get("no_title", 0) + 1
-            continue
-        row = {"gid": gid, "shown": _gh.shown(gid), "before": before, "after": after}
-        if apply:
-            with _writes.ITEM_LOCK:
-                try:
-                    with open(_path(gid), encoding="utf-8") as f:
-                        it = json.load(f)
-                    if str(it.get("subject") or "") != before:
-                        skipped["moved"] = skipped.get("moved", 0) + 1
-                        continue
-                    it["subject"] = after
-                    _writes.save(gid, it, background=True, ctx=_writes.QUIET)      # a body sync behind the live writes: it writes the title and nothing else
-                except Exception as e:  # noqa: BLE001  — one item never stops the repair
-                    print(f"cut-title repair: {gid} not repaired: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
-                    skipped["failed"] = skipped.get("failed", 0) + 1
-                    continue
-        out.append(row)
-    return out, skipped
-
-
 # ----------------------------------------------------------------------------- the migration onto the item model (migration.py, tools/migrate_model.py)
 # tools/migrate_model.py PLANS (the items, the guards' residue, the cold call's reads); this is where the plan is APPLIED, so the server stays the one writer: POST /client/migrate, the
 # machine token's route like /client/state. Each planned write is a filing edit made under the item lock through `writes.save`, author `migration`, so the History,
@@ -905,10 +863,10 @@ def migrate_send_wake(spec: dict[str, Any], by: str) -> dict[str, Any]:
 def migrate_write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
     """POST /client/migrate (the machine token's, behind migration_gate): `op` = begin | apply | end, and `sender` = the session that runs the pass.
       stamp / unstamp   the stamp pass (tools/stamp_phase.py): metadata.phase and metadata.waits_on written on the open items, and put back; no begin, no hold, nothing else written (_stamp_write_op)
-      retire / unretire the retire pass (tools/retire_fields_report.py --apply / --undo): the stored state words and carry fields taken out of the open items, each moved to its home, and put back (_retire_write_op)
-      until / ununtil   the until pass (tools/until_migrate.py --apply / --undo): the waits stored as wake, ask_by and hold rewritten as `until` (until_pass.py), one History line each, and put back (until_pass.write_op)
+      retire / unretire the retire pass: the stored state words and carry fields taken out of the open items, each moved to its home, and put back (_retire_write_op)
+      until / ununtil   the until pass: the waits stored as wake, ask_by and hold rewritten as `until` (until_pass.py), one History line each, and put back (until_pass.write_op)
       members / unmembers the members pass (tools/members_migrate.py --apply / --undo; its first names, people / unpeople, are read as these for one release): the first person's name stored as `by` on every stored answer with none, open or closed, and on an open item (a decision's mover when it stores none, a `you:` line of its next) where reading it makes no difference, one History line each, and put back (members_pass.write_op)
-      lastact / unlastact the last-activity pass (tools/last_activity_backfill.py --apply / --undo): metadata.last_activity filled from the History for the open items that have none, nothing else written, and put back (last_activity_pass.write_op)
+      lastact / unlastact the last-activity pass: metadata.last_activity filled from the History for the open items that have none, nothing else written, and put back (last_activity_pass.write_op)
       project_id / unproject_id the project-id pass (tools/project_id_report.py --apply / --undo): the permanent id of the item's project stored on every item, open or closed, and put back (_pid_write_op)
       begin   holds the board-wide pause for the pass (for at most an hour, whatever renews it) and says what the server's switches are ({guards, pause, switchover, handoff, held}); the pass stops
               when the guards are off, since it must be judged by them; a second caller's begin while another's pass holds the board is refused

@@ -408,7 +408,7 @@ def handoff_follow(gid: str, before: dict[str, Any] | None, item: dict[str, Any]
 
 
 def handoff_repair(apply: bool = False, now: float | None = None) -> list[dict[str, Any]]:
-    """The one-off repair of the records written before the record followed the mover (tools/handoff_repair.py runs it): every stored item, open or closed, whose OPEN hand-off record
+    """The one-off repair of the records written before the record followed the mover (handoff_repair_pass runs it at every server start): every stored item, open or closed, whose OPEN hand-off record
     names someone other than the item's effective mover (handoff.stale) has the record ended into its history ("handed on, not taken", or why the item has no mover), as handoff_follow
     does on the next save. Nothing is made new: no notice was ever sent to the mover the item holds now, so a fresh record would only show a hand-off that never happened. Dry by default
     (reads, writes nothing); `apply` saves each repaired item as the server's own save, under the item lock. → one row per item: {gid, shown, status, record_to, record_from, record_at,

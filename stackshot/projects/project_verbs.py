@@ -1038,7 +1038,7 @@ def _role_taken(ag: dict, name: str, role: str) -> str:
     return next((n for n, a in ag.items() if n != name and role != pr.FRONT and isinstance(a, dict) and a.get("role") == role), "")
 
 
-# The door's refusal text for a field and the names written to it ("" = none), installed by every entry point that writes a map (the server, tools/project.py, tools/roles_migrate.py) through front_turn.install_door(): this package does not import from service/. Until one does, nothing is refused.
+# The door's refusal text for a field and the names written to it ("" = none), installed by every entry point that writes a map (the server, tools/project.py) through front_turn.install_door(): this package does not import from service/. Until one does, nothing is refused.
 DOOR_REFUSAL: "Callable[[str, list[str]], str]" = lambda field, names: ""
 
 

@@ -1,4 +1,4 @@
-"""retire_passes.py: the retire pass: the stored state words and carry fields taken out of the open items (model/retire_fields.py has the plan and the undo entry; tools/retire_fields_report.py runs it).
+"""retire_passes.py: the retire pass: the stored state words and carry fields taken out of the open items (model/retire_fields.py has the plan and the undo entry).
 
 `_retire_one` works one item out under the item lock and writes it like a stamp (`_stamp_write` of service/stamp.py: nothing else in the file changes, no event on the item); `_unretire_one` puts the keys back;
 `_retire_write_op` is the ops retire and unretire of the migration route (service/migrations.py `migrate_write`). `_retire_reading` is the reading the pass compares before and after, and waits/until_pass.py reads it

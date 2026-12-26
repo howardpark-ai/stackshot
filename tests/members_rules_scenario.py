@@ -340,6 +340,7 @@ would read differently with the name in its place keeps the line and is listed.
   9  gate             refused while [model] migration is off, for a sender or machine outside the lists, for a body naming another key, for an undo entry naming a key the pass does not write
   10 review lows      a closed item that holds a decision is stamped on its answers alone (its mover, stored or not, stays); a plan file edited after the dry run is refused on --apply with nothing written;
                       the unfinished pass of the earlier run folder (`people-run`) is named when the run folder is the default one, and not otherwise
+  11 run folder       stackshot/tools/pass_runs.py: dates for a person, the run folder's lock, which old pass folders are pruned, which undo files are refused or still unfinished
 
     tests/run-suite members_rules        -> exit 0 / 1"""
     import argparse, contextlib, copy, dataclasses, io, json, logging, os, pathlib, re, subprocess, sys, time
@@ -822,6 +823,52 @@ would read differently with the name in its place keeps the line and is listed.
     finally:
         PM.DEFAULT_RUN, PM.EARLIER_RUN = real_default, real_earlier
     CFGM["migration"] = False
+
+    # ---- 11. the run folder helpers (stackshot/tools/pass_runs.py)
+    from stackshot.tools import pass_runs as PR
+    check("11 human_date: weekday, three-letter month, ordinal day with the teens, the time of day when the date has one", [PR.human_date(x) for x in ("2026-11-24", "2026-11-01", "2026-11-12", "2026-11-23", "2026-11-13", "2026-11-11", "2026-11-24T14:30")]
+          == ["Tue Nov 24th", "Sun Nov 1st", "Thu Nov 12th", "Mon Nov 23rd", "Fri Nov 13th", "Wed Nov 11th", "Tue Nov 24th 14:30"] and PR.human_date("not a date") == "not a date", None)
+    check("11 the stamps of a run are Seoul time with the zone named", re.fullmatch(r"[A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2}(st|nd|rd|th) \d\d:\d\d KST", PR.kst_stamp()) is not None, PR.kst_stamp())
+    run_l = T / "run-lock"
+    with PR.run_lock(run_l):
+        try:
+            with PR.run_lock(run_l): second = "taken"
+        except PR.RunLocked:
+            second = "locked"
+    with PR.run_lock(run_l): third = "taken"
+    check("11 a second run on a locked run folder is refused, and the lock is let go at the end", (second, third) == ("locked", "taken"), (second, third))
+    run_p = T / "run-prune"; elsewhere = T / "elsewhere"; elsewhere.mkdir()
+    old_names = [f"2020010{n}-000000-aaaaa{n}" for n in range(1, 9)]
+    for n in old_names: (run_p / n / "items").mkdir(parents=True)
+    (run_p / "notes").mkdir(); (run_p / "20200101-000000-zzzzzz").mkdir(); os.symlink(str(elsewhere), str(run_p / "20190101-000000-bbbbbb"))
+    (run_p / SP.new_pass_id()).mkdir()
+    gone = PR.prune_runs(run_p, T / "store")
+    check("11 the prune removes the pass folders older than 60 days beyond the newest five, and only those", gone == old_names[:4] and (run_p / "notes").is_dir() and (run_p / "20200101-000000-zzzzzz").is_dir()
+          and (run_p / "20190101-000000-bbbbbb").is_symlink() and elsewhere.is_dir(), gone)
+    inside = T / "run-inside"; (inside / "20200101-000000-cccccc").mkdir(parents=True)
+    check("11 a folder that is, holds or lies inside the live store is never removed", PR.prune_runs(inside, inside / "20200101-000000-cccccc", keep=0) == [] and PR.prune_runs(inside, inside, keep=0) == [] and (inside / "20200101-000000-cccccc").is_dir(), None)
+    shape_ok = []
+    for n, body in enumerate(('{"items": [{}]}', '{"items": [1]}', '{"items": [{"item": "g1"}]}', '{"items": [{"item": 5, "before": {}, "after": {}}]}', "[1]", "not json", "[" * 100000)):
+        f = T / f"bad-undo-{n}.json"; f.write_text(body)
+        try:
+            PR.read_undo(f); shape_ok.append(False)
+        except (OSError, ValueError, RecursionError):
+            shape_ok.append(True)
+    check("11 an undo file of the wrong shape, or nested too deep to parse, is refused", shape_ok == [True] * 7, shape_ok)
+    for i in (241, 242, 243): put(i, needs=[BACK], wait_kind="time", until=day(3))
+    put(244, status="completed", needs=[BACK], wait_kind="time", until=day(3))
+    held = {"until": day(3)}; other = {"until": day(9)}
+    def unrecorded(tag, *items):
+        """An undo file left by a run that died, in a run folder of its own; no entry has a result."""
+        f = T / tag / "20200301-000000-dddddd" / "undo.json"; f.parent.mkdir(parents=True)
+        f.write_text(json.dumps({"pass_id": f.parent.name, "store": str(T / "store"), "items": [{"item": g, "shown": BOARD + g[1:], "before": b, "after": a, "result": None} for g, b, a in items]}))
+        return f
+    f1 = unrecorded("run-held", ("g241", held, other))
+    check("11 an entry whose open item still holds the planned before is written as `same`, and the file is finished", PR.unfinished(f1.parent.parent) == [] and [e["result"] for e in json.loads(f1.read_text())["items"]] == ["same"], f1.read_text())
+    f2 = unrecorded("run-others", ("g242", other, held), ("g243", other, {"until": day(7)}), ("g244", held, other), ("g242", held, held), ("g249", held, other), ("../x", held, other))
+    check("11 an item that holds after or anything else, a closed one, one whose after equals its before, one with no file and an id that is no file id stay unresolved",
+          PR.unfinished(f2.parent.parent) == [f2] and [e["result"] for e in json.loads(f2.read_text())["items"]] == [None] * 6, f2.read_text())
+    check("11 an old pass folder with an unfinished undo file is kept by the prune", PR.prune_runs(f2.parent.parent, T / "store", keep=0) == [] and f2.is_file(), None)
 
     print(f"members_migrate: {len(ran) - len(fails)} of {len(ran)} checks passed")
     if fails:
