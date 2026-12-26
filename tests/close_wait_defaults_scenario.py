@@ -606,7 +606,7 @@ check("mark: the audit's stored-wait text marks the server's day, not another", 
 # ================================================================ rule A: the default close's allow list, checked from the tools' signatures
 import inspect
 UPD_P = set(inspect.signature(_wt_update.stackshot_update).parameters)
-UNL_P = set(inspect.signature(_update_svc.update_unlocked).parameters)
+UNL_P = set(inspect.signature(_update_svc._update).parameters)
 CMP_P = set(inspect.signature(_wt_complete.stackshot_complete).parameters)
 ALLOW_ = _update_svc.CLOSE_DEFAULT_ARGS
 check("rule A: the allow list is the close's own fields, his recorded words and the step marks, nothing else", ALLOW_ == {"item_id", "sender", "status", "outcome", "reason", "outcome_text", "description", "superseded_by", "said", "done", "dropped", "happened"}, sorted(ALLOW_))
