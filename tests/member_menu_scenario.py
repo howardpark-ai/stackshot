@@ -4,7 +4,8 @@ has sala) and the boards `shop` and `barn` behind the same address; zed is on `s
   - the menu's rows are the pinned record of sala's menu (shared/sala-menu.json), written by tools/sync_sala_menu.py and named in the catalog as sala names them (less sala's "(in preparation)" on a row stackshot has a page for);
   - a member without sala has the menu on every page they open, each row goes to a page that answers, and each sala screen's row opens a two-line page;
   - the owner, a frame's load, a fragment, a refusal and a signed-out browser get no menu;
-  - sala's screens and the shell still refuse that member, and no request of theirs reaches the sessions manager.
+  - sala's screens and the shell still refuse that member, and no request of theirs reaches the sessions manager;
+  - `/chat` of a member with a personal board of their own is that board's not-set-up chat page (the root address sends them there, the menu's Chat row opens it); on a shared board it is refused as before.
 
     tests/run-suite member_menu        -> exit 0 / 1"""
 import html, json, os, pathlib, re, socket, subprocess, sys, threading, time
@@ -207,6 +208,51 @@ NO_BOARD = ("/", "/closed", "/not-set-up/chat", "/not-set-up/shell")      # page
 ONE_BOARD = ("search", "open", "projects", "canvas")
 
 
+def words_of(text):
+    """What a not-set-up page says under its header."""
+    main = text.split("<main", 1)[-1].split("</main>", 1)[0]
+    return html.unescape(" ".join(re.sub(r"<[^>]+>", " ", main.split("</header>", 1)[-1]).split()))
+
+
+def own_chat(boards, menu):
+    """Called while barn is pia's own personal board and shop is shared: `/chat`, with the sessions manager configured, `chat_at_root` on and off."""
+    from stackshot.core import config as _cfg
+    keyf = boards.root / "main/secrets/proxy.key"
+    keyf.write_text("k" * 40, encoding="utf-8"); keyf.chmod(0o600)
+    had = _cfg.CFG.get("sessions_proxy")
+    with Manager() as manager:
+        try:
+            for at_root in (True, False):
+                _cfg.CFG["sessions_proxy"] = {"url": f"https://127.0.0.1:{manager.port}", "host": "manager.example.invalid", "key_file": str(keyf), "chat_at_root": at_root, "timeout_seconds": 5}
+                on = f"chat_at_root {at_root}"
+                before = manager.calls
+                for method in ("GET", "HEAD"):
+                    r = boards.send(method, "/chat", "pia", PAGE)
+                    check(f"pia {method} /chat, {on}: 302 to their own board's chat, not kept", (r.status_code, r.headers.get("location"), r.headers.get("cache-control")) == (302, "/barn/chat", "no-store"),
+                          (r.status_code, r.headers.get("location")))
+                    r = boards.send(method, "/barn/chat", "pia", PAGE)
+                    check(f"pia {method} /barn/chat, {on}: 200", r.status_code == 200 and "no-store" in r.headers.get("cache-control", ""), (r.status_code, r.headers.get("location")))
+                page = boards.send("GET", "/barn/chat", "pia", PAGE).text
+                check(f"pia /barn/chat, {on}: chat is not set up yet, under the menu with Chat current",
+                      words_of(page) == "Chat Chat is not set up yet. It comes with your own machine." and (menu_of(page) or ({}, ""))[1] == "chat", (words_of(page), menu_of(page)))
+                for address in (*NO_BOARD, "/barn/chat", "/projects?board=shop"):
+                    check(f"pia {address}, {on}: the Chat row opens their own board's chat", menu(address).get("chat") == "/barn/chat", menu(address))
+                for who, address in (("pia", "/shop/chat"), ("zed", "/shop/chat"), ("zed", "/chat"), ("zed", "/barn/chat"), ("pia", "/sessions/chat")):
+                    r, final, _hops = boards.get(address, who)
+                    check(f"{who} {address}, {on}: refused", r.status_code in (403, 404) and "is not set up" not in r.text, (r.status_code, final, r.text[:120]))
+                check(f"no member request reached the sessions manager, {on}", manager.calls == before, manager.calls - before)
+                r = boards.send("GET", "/chat", "ada", PAGE)
+                if at_root:
+                    check(f"ada /chat, {on}: still passed to the sessions manager", manager.calls == before + 1, (r.status_code, manager.calls - before))
+                else:
+                    check(f"ada /chat, {on}: still a 302 to /sessions/chat", (r.status_code, r.headers.get("location")) == (302, "/sessions/chat"), (r.status_code, r.headers.get("location")))
+        finally:
+            if had is None:
+                _cfg.CFG.pop("sessions_proxy", None)
+            else:
+                _cfg.CFG["sessions_proxy"] = had
+
+
 def own_board(boards):
     """pia is on shop and barn. barn is their own personal board once its config says `personal` and the members file lists only pia on it: a page that names no board then opens barn's Search, Open items and
     Projects. Closed stays every board's."""
@@ -218,7 +264,7 @@ def own_board(boards):
     def setup(personal, alone):
         """The boards of `personal` say so in their config; pia is the only member of those of `alone`."""
         for n, f in tomls.items():
-            text, hits = re.subn(r'(?m)^kind = "shared"', f'kind = "{"personal" if n in personal else "shared"}"', was[n])
+            text, hits = re.subn(r'(?m)^kind = "(?:shared|personal)"', f'kind = "{"personal" if n in personal else "shared"}"', was[n])
             assert hits == 1, n
             f.write_text(text, encoding="utf-8")
         listed = json.loads(was_members)
@@ -258,6 +304,7 @@ def own_board(boards):
                       r.status_code == 200 and urlsplit(final).path == f"/barn/{rid}" and got is not None and got[1] == rid, (r.status_code, final, got and got[1]))
         rows = menu("/projects?board=shop")
         check("pia, on another board's page: the rows name that board, not their own", all(rows.get(i, "").endswith("?board=shop") for i in VIEWS), rows)
+        own_chat(boards, menu)
     finally:
         members.write_text(was_members, encoding="utf-8")
         for n, f in tomls.items():
@@ -320,7 +367,7 @@ def sala_stays_the_owners(boards):
 
 
 def main():
-    with _member_boards.Boards("member-menu-", instance=True) as boards:
+    with _member_boards.Boards("member-menu-", instance=True, personal=("barn",)) as boards:
         the_record()
         pages(boards)
         own_board(boards)
