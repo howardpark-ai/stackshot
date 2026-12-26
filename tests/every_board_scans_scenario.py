@@ -83,9 +83,9 @@ Covers (one table row per path and board; a registered board that is skipped by 
         for n in NAMES:
             for s in SCAN_NAMES:
                 check(f"scans: {s} ran for board {n}", (n, s) in rows, got)
-        check("scans: the main board, then each board by name; every scan of a board before the next board", [(n, s) for n, s, _c, _t in got] == [(n, s) for n in NAMES for s in SCAN_NAMES], got)
-        check("scans: each scan ran under its own board's config (main keeps the environment's)", sorted({c for c, _ in seen}) == sorted(CFG.values()) and all(sum(1 for c, _ in seen if c == CFG[n]) == len(SCAN_NAMES) for n in NAMES), seen)
-        check("scans: the three verbs are the rulebook scan --weekly, refusals and catches", {v for _, v in seen} == {"scan --weekly", "refusals", "catches"}, seen)
+        check("scans: the main board, then each board by name; every scan of a board before the next board", [(n, s) for n, s, _c, _t in got] == [(n, s) for n in NAMES for s in SCAN_NAMES] + [("main", "crossings")], got)
+        check("scans: each scan ran under its own board's config (main keeps the environment's)", sorted({c for c, _ in seen}) == sorted(CFG.values()) and all(sum(1 for c, _ in seen if c == CFG[n]) == len(SCAN_NAMES) + (n == "main") for n in NAMES), seen)
+        check("scans: the three verbs are the rulebook scan --weekly, refusals and catches", {v for _, v in seen} == {"scan --weekly", "refusals", "catches", "crossings"}, seen)
         check("scans: a scan that exits 1 or times out is a nonzero row and the next scan and board still ran",
               rows[("beta", "refusals")][0] == 1 and rows[("gamma", "rulebook scan")][0] is None and rows[("gamma", "catches")][0] == 0 and rows[("beta", "catches")][0] == 0, got)
         out, err = io.StringIO(), io.StringIO()
@@ -101,7 +101,7 @@ Covers (one table row per path and board; a registered board that is skipped by 
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc_dry = all_boards.main(["--after-scans", "--dry-run"])
-        check("scans: --dry-run lists every row and runs nothing", rc_dry == 0 and out.getvalue().count("would run") == 3 * len(SCAN_NAMES), out.getvalue())
+        check("scans: --dry-run lists every row and runs nothing", rc_dry == 0 and out.getvalue().count("would run") == 3 * len(SCAN_NAMES) + 1, out.getvalue())
         all_boards.subprocess.run = lambda *a, **k: subprocess.CompletedProcess(a[0], 0, stdout="ok\n", stderr="")
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             rc_ok = all_boards.main(["--after-scans"])

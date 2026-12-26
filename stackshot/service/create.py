@@ -425,7 +425,7 @@ def create_item(
     if brief_txt:
         meta["brief"] = brief_txt
     _timeline.add(meta, _shown_ids(happened_txt), _session_label(by or owner) or by or owner, time.time())
-    fc.call(_gates.gate_metadata, meta, creating=True)
+    fc.call(_gates.gate_metadata, meta, creating=True, sender=by or owner)
     lifted = "" if ask else h.lift_ask(meta, writer=owner, keeper=owner)   # a client without the ask parameter: the ask's form as next's first line
     if lifted and not _writes.question():                  # the ask taken from the first line of next is judged as an ask given as a parameter is (a script's question is not)
         fc.call(_dg._gate_ask_links, meta.get("ask"), meta)
