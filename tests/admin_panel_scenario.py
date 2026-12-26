@@ -8,10 +8,11 @@ Covers:
     no text of them (no machine name, no Audit now button, no receiver card), on the home and on an item page; the page script asks no receivers.json for anyone but the admin;
   * the routes: /runners, /runners.json, /runners/switch, /audits, /audit/status, /audit/now, /receivers.json and /versions.json answer a member who is no admin 403 with the one sentence, no-store, and
     do not run what they feed (no audit cued); board.md is whole for the admin and, for anyone else, has no Machines section, no Anchor hub section and no machines part in its head line (the file and a
-    standby's in-memory render alike); the admin is let in; signed out is the sign-in as before; with the sign-in left to the edge, nobody signed in is the admin of a one-member board and refused on a board of several; someone signed in who is no member is never the admin, while a signed-in sole member is.
+    standby's in-memory render alike); the admin is let in; signed out is the sign-in as before; the MCP `brief` tool
+    gives each caller the head the web gives (a member by address, an agent key as the member it is listed under, an agent no member lists whole, a board with auth off as nobody signed in on the web); with the sign-in left to the edge, nobody signed in is the admin of a one-member board and refused on a board of several; someone signed in who is no member is never the admin, while a signed-in sole member is.
 
     tests/run-suite admin_panel        → exit 0 / 1"""
-import json, logging, os, pathlib, re, sys, time
+import asyncio, json, logging, os, pathlib, re, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
@@ -51,10 +52,10 @@ def check(name, cond, got=None):
 
 from stackshot.core import config as _cfg, members as _members
 from stackshot.audit import audit as _audit_mod
-from stackshot.service import store as _svcstore, writes as _writes
+from stackshot.service import store as _svcstore, telling as _telling, writes as _writes
 from stackshot.web import publish as _web_publish, server
 from stackshot.web.board_home import _board_home_drop
-from stackshot.web.auth import admin as _admin, signin as _signin
+from stackshot.web.auth import admin as _admin, oauth as _oauth, signin as _signin
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
@@ -166,6 +167,13 @@ if True:
               r.text == full and rb.status_code == 200 and "## Machines" not in rb.text and "## Anchor hub" not in rb.text and HEADPART not in rb.text and "## Task board" in rb.text, rb.text[:300])
         _bp._ro.is_read_only = lambda: False; _bp._RO_BOARD["r"] = None
 
+        def web_head(who):
+            text = req("GET", "/board.md", who).text
+            head = text[:text.find("\n## Your move")].rstrip()
+            return re.sub(r"\]\(#task-([a-z])-([1-9]\d*)\)", lambda m: f"]({_telling.notice_link(m.group(1) + m.group(2))})", head)
+
+        WEB = {who: web_head(who) for who in (ADA, BEA)}
+
         # ============================================================ board_md_for: fences, the final newline, the head part
         bm = _admin.board_md_for
         fenced = "# t\n\n## Notes\n\n```\n## Machines\n```\n\nkept line\n\n## Machines\n\n```\n## Other\n```\nhidden line\n\n## Task board\n\nrest\n"
@@ -232,6 +240,61 @@ if True:
         r = req("GET", "/board.md")
         check("... on a board of several nobody signed in reads board.md without the admin's parts", r.status_code == 200 and "## Machines" not in r.text and HEADPART not in r.text, r.status_code)
         _cfg.CFG["auth"]["ui_open"] = False
+
+# ============================================================ the brief tool: the same head as the web's board.md
+import fastmcp.server.dependencies as _deps
+from fastmcp import Client
+from fastmcp.server.auth import AccessToken
+
+async def call_brief():
+    async with Client(server.mcp) as cl:
+        return (await cl.call_tool("brief", {})).content[0].text
+
+def brief(**claims):
+    was = _deps.get_access_token
+    _deps.get_access_token = lambda: AccessToken(token="t", client_id="c", scopes=[], claims=claims)      # oauth._who reads the signed-in claims from here
+    try:
+        return asyncio.run(call_brief())
+    finally:
+        _deps.get_access_token = was
+
+MARKS = ("## Machines", "## Anchor hub", HEADPART, "boxmark-a", "boom")
+
+def whole(text):
+    return all(x in text for x in ("## Machines", "## Anchor hub", HEADPART, "boom"))
+
+def filtered(text):
+    return "## Task board" in text and not [x for x in MARKS if x in text]
+
+got = brief(email=ADA)
+check("brief: the admin gets the head the web gives, whole", whole(got) and WEB[ADA] in got, got[:600])
+got = brief(email=BEA)
+check("brief: a member who is no admin gets the head the web gives, without the admin's parts", filtered(got) and WEB[BEA] in got and "item one" in got, got[:600])
+real_agent = _oauth._agent
+try:
+    for name, member, want, label in (("ada-bot", 0, whole, "an agent listed under the admin gets the head whole"),
+                                      ("bea-bot", 1, filtered, "an agent listed under a member who is no admin gets it without the admin's parts"),
+                                      ("loose-bot", None, whole, "an agent no member lists gets it whole, as before")):
+        if member is not None:
+            _cfg.CFG["members"][member]["agents"] = [name]
+        _oauth._agent = lambda name=name: name      # the key store's own check of the key is agent_keys' suite
+        got = brief(via=_oauth._ident.KEY_VIA, agent=name)
+        check(f"brief: {label}", want(got), got[:600])
+finally:
+    _oauth._agent = real_agent
+    for t in _cfg.CFG["members"]:
+        t.pop("agents", None)
+both = _cfg.CFG["members"]
+try:
+    _signin._auth_mode = lambda: "off"
+    got = brief()
+    check("brief: auth off on a board of several is nobody the board can name, as on the web", filtered(got), got[:600])
+    _cfg.CFG["members"] = both[:1]
+    got = brief()
+    check("brief: auth off on a one-member board reads the head whole", whole(got), got[:600])
+finally:
+    _cfg.CFG["members"] = both
+    _signin._auth_mode = lambda: "google"
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed", flush=True)
 sys.exit(1 if fails else 0)
