@@ -7,7 +7,7 @@ the board rule, sends ONE line to `[crossing_report] to` (default: `[audit] summ
     audit.py crossings [--dry-run] [--force] [--day YYYY-MM-DD]        the same; the audit's unit runs it once a run, under the main board's config (audit/all_boards.py MAIN_SCANS)
 
 What a log line counts as:
-    a request          `cross_board_request` with outcome `ok`: another board's agent filed work here
+    a request          `cross_board_request` with outcome `ok`: another board's agent filed work here; or `observed`: a hand-off that skipped the front, delivered before the request path starts refusing it
     a refusal          `cross_board_request` with outcome `refused`; `board_refused`; and `agent_key_refused` with a reason of the board rule (BOARD_REASONS). Refusals of a key or a sign-in are not counted
     a write let through    `agent_key_shadow`, rule `other-board`, outcome `refused`: `[agent_keys] mode = "observe"` let a write of another board's agent through
 A `message` to another board's agents (`cross-board-message`) is a note, and is not counted.
@@ -70,8 +70,9 @@ def classify(rec: dict[str, Any], board: str) -> tuple[str, str] | None:
     if detail.get("from_board"):
         who += f" of {_word(detail['from_board'])}"
     where = _word(rec.get("board") or board)
-    if event == "cross_board_request" and outcome == "ok":
-        return REQUEST, f"{who} to {_word(detail.get('to'))} on {where}"
+    if event == "cross_board_request" and outcome in ("ok", "observed"):
+        past = ", not through the front" if outcome == "observed" else ""
+        return REQUEST, f"{who} to {_word(detail.get('to'))} on {where}{past}"
     if (event == "cross_board_request" and outcome == "refused") or event == "board_refused" or (event == "agent_key_refused" and reason in BOARD_REASONS):
         return REFUSED, f"{who} on {where} ({_word(reason)})"
     if event == "agent_key_shadow" and outcome == "refused" and reason == "other-board":
