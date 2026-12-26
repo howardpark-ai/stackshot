@@ -24,7 +24,8 @@ from stackshot.web.ui import explain as _xp
 
 _NO_STORE = {"Cache-Control": "no-store"}
 BODY_MAX = 4 * _jobs.VALUE_MAX      # a urlencoded byte is up to three, plus the form's other fields
-_STATUS = {"value": 400, "wall": 403, "store": 503, "read": 503}
+# why a save was refused -> (the status, the words); "read" has no words here: the page that cannot read the record says so itself
+_REFUSED = {"value": (400, "signins.refused.value"), "wall": (403, "signins.refused.wall"), "store": (503, "signins.refused.store"), "read": (503, "")}
 _CSS = ("<style>.signin textarea{display:block;box-sizing:border-box;width:100%;max-width:34rem;margin:4px 0 8px;font:inherit}"
         ".signin{margin:0 0 20px}</style>")
 
@@ -66,8 +67,8 @@ def _draw(who: str, mine: bool, said: str) -> str:
     body = [_CSS, _xp.head(f"<h1>{title}</h1>", _xp.explain("signins", _i18n.t("signins.about"), _i18n.t("signins.title")))]
     if said == "saved":
         body.append(f'<p role="status">{_words("signins.saved")}</p>')
-    elif said in _STATUS and said != "read":
-        body.append(f'<p role="alert">{_words("signins.refused." + said)}</p>')
+    elif _REFUSED.get(said, (0, ""))[1]:
+        body.append(f'<p role="alert">{_words(_REFUSED[said][1])}</p>')
     if walls is None:
         body.append(f'<p role="alert">{_words("signins.refused.read")}</p>')
     else:
@@ -114,7 +115,7 @@ async def save(request: Request) -> Response:
     form = {k: v[0] for k, v in parse_qs(raw.decode("utf-8", "replace"), keep_blank_values=True).items()}
     why = await _timing.in_thread(_jobs.register_sign_in, who, *(form.get(k, "") for k in ("machine", "board", "member", "name", "value")))
     if why:
-        return await _answer(request, who, why, _STATUS[why])
+        return await _answer(request, who, why, _REFUSED[why][0])
     return RedirectResponse("signins?saved=1", status_code=303, headers=_NO_STORE)      # relative: the same page under the board's address and at the root
 
 
