@@ -1,6 +1,6 @@
 """tools/crossing_report.py — the daily line of what crossed a board's boundary, or was refused at it.
 
-Reads the access log of every board of the registry (core/access_log.py: `<paths.state>/access/YYYY-MM.jsonl`) for one calendar day in the instance timezone and, only when that day had a crossing or a refusal of
+Reads the access log of every board of the registry (core/access_log.py: `<paths.state>/access/YYYY-MM.jsonl`) for one calendar day in the instance timezone and, only when that day had a crossing, a request not filed or a refusal of
 the board rule, sends ONE line to `[crossing_report] to` (default: `[audit] summary_to`) as a message that asks nothing (fyi). A day with none sends nothing. It reads the logs and never writes them.
 
     crossing_report.py run [--dry-run] [--force] [--day YYYY-MM-DD]
@@ -8,6 +8,7 @@ the board rule, sends ONE line to `[crossing_report] to` (default: `[audit] summ
 
 What a log line counts as:
     a request          `cross_board_request` with outcome `ok`: another board's agent filed work here; or `observed`: a hand-off that skipped the front, delivered before the request path starts refusing it
+    not filed          `cross_board_request` with outcome `error` (reason `not-filed`): another board's agent asked and no item could be filed
     a refusal          `cross_board_request` with outcome `refused`; `board_refused`; and `agent_key_refused` with a reason of the board rule (BOARD_REASONS). Refusals of a key or a sign-in are not counted
     a write let through    `agent_key_shadow`, rule `other-board`, outcome `refused`: `[agent_keys] mode = "observe"` let a write of another board's agent through
 A `message` to another board's agents (`cross-board-message`) is a note, and is not counted.
@@ -37,7 +38,7 @@ from stackshot.tools.catch_report import _read_sent, _write_sent, deliver_client
 
 SENDER = "stackshot crossing report"
 BOARD_REASONS = ("other-board", "unknown-sender", "wrong-board")      # service/agent_keys.py: the rules that keep an agent on its own board
-REQUEST, REFUSED, LET_THROUGH = "request", "refused", "let through"
+REQUEST, NOT_FILED, REFUSED, LET_THROUGH = "request", "not filed", "refused", "let through"
 SHOWN = 20          # distinct entries the line lists before "+N more"
 Deliver = Callable[[str, str, str], tuple[bool, str]]
 
@@ -63,7 +64,7 @@ def _word(v: Any) -> str:
 
 
 def classify(rec: dict[str, Any], board: str) -> tuple[str, str] | None:
-    """(kind, what the report says) of a log line of `board`, or None when it is no crossing or refusal of the board rule."""
+    """(kind, what the report says) of a log line of `board`, or None when it is no crossing, failed filing or refusal of the board rule."""
     event, outcome, reason = rec.get("event"), rec.get("outcome"), rec.get("reason")
     detail = rec.get("detail") if isinstance(rec.get("detail"), dict) else {}
     who = _word(rec.get("actor"))
@@ -73,6 +74,8 @@ def classify(rec: dict[str, Any], board: str) -> tuple[str, str] | None:
     if event == "cross_board_request" and outcome in ("ok", "observed"):
         past = ", not through the front" if outcome == "observed" else ""
         return REQUEST, f"{who} to {_word(detail.get('to'))} on {where}{past}"
+    if event == "cross_board_request" and outcome == "error":
+        return NOT_FILED, f"{who} to {_word(detail.get('to'))} on {where}"
     if (event == "cross_board_request" and outcome == "refused") or event == "board_refused" or (event == "agent_key_refused" and reason in BOARD_REASONS):
         return REFUSED, f"{who} on {where} ({_word(reason)})"
     if event == "agent_key_shadow" and outcome == "refused" and reason == "other-board":
@@ -81,7 +84,7 @@ def classify(rec: dict[str, Any], board: str) -> tuple[str, str] | None:
 
 
 def collect(day: dt.date, boards: list[Any] | None = None) -> tuple[list[tuple[str, str]], list[str]]:
-    """(the (kind, words) of every crossing and refusal of `day` on every board, the boards whose log could not be read)."""
+    """(the (kind, words) of every crossing, failed filing and refusal of `day` on every board, the boards whose log could not be read)."""
     unread: list[str] = []
     if boards is None:
         boards, skipped = _boards.listing()
@@ -117,7 +120,7 @@ def build(day: dt.date, found: list[tuple[str, str]], unread: list[str]) -> str:
     z = _cfg.tz_abbr(dt.datetime.combine(day, dt.time(12, 0)))
     kinds = collections.Counter(k for k, _ in found)
     counts = [f"{kinds[k]} {one if kinds[k] == 1 else many}" for k, one, many in
-              ((REQUEST, "request", "requests"), (REFUSED, "refusal", "refusals"), (LET_THROUGH, "write let through", "writes let through")) if kinds[k]]
+              ((REQUEST, "request", "requests"), (NOT_FILED, "request not filed", "requests not filed"), (REFUSED, "refusal", "refusals"), (LET_THROUGH, "write let through", "writes let through")) if kinds[k]]
     parts = [f"Cross-board, {day.isoformat()} ({z}): " + (", ".join(counts) or "nothing counted")]
     entries = list(collections.Counter(found).items())
     parts += [f"{kind}: {words}" + (f" x{n}" if n > 1 else "") for (kind, words), n in entries[:SHOWN]]
