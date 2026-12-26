@@ -311,7 +311,7 @@ try:
     at = [said.find(m) for m in ('id="audit-panel"', 'id="anchorhub"', 'id="recycle"')]
     check(f"{label} the kept sections come in the person's order", -1 not in at and at == sorted(at), at)
     if not shutil.which("node"):
-        print("node is not here: the Audit now buttons of the Audits fragment are not run")
+        print("skipped: the Audit now buttons of the Audits fragment (node is not installed)")
     else:
         parts = [p for p in re.findall(r'<script type="text/plain" data-ss-part>(.*?)</script>', frag, re.S) if "audit-now-page" in p]
         for press in ("audit-now-page", "audit-now"):
