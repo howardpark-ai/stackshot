@@ -11,7 +11,7 @@ the database server is not asked, the plan marks those lines `skipped`, and `sec
 A board lives in one folder, `<boards_dir>/<name>`:
 
     board.id                          the board's id, 32 hex digits, made once; the brain's login and database are `brain_` plus it
-    stackshot.toml                    the board's own config (the example's, with this board's paths, port and `[behind_frontdoor]`, `[invites]`, `[brain_db]`)
+    stackshot.toml                    the board's own config (the example's, with this board's paths, port and `[web] path_prefix`, `[behind_frontdoor]`, `[invites]`, `[brain_db]`)
     secrets/brain-db.password         the password of the brain's login (0600); the board's own secrets folder
     data/                             the data repository (git, RULES.md)
     stackshot-board-<name>.service    the unit text of the board's process: written here, never installed, enabled or started
@@ -534,7 +534,7 @@ def edge_text(name: str, port: int, home: Path, brain_port: int, brain_url: str 
             f'token_file = "{home / "secrets" / "frontdoor.token"}"\n\n'
             f'[[frontdoor.backends]]\nname = "{brain_backend_name(name)}"\nkind = "brain"\nboard = "{name}"\nurl = "{brain_url}"\n'
             f'health_url = "{brain_health}"\ntoken_file = "{home / "secrets" / "brain.token"}"\n' + ("personal = true\n" if personal else "") + "\n"
-            f'# The board answers at /{name}/... once its config names it (its name is its web address: nothing else is set) and the edge sends that path to it. '
+            f'# The board answers at /{name}/... when its config names that address ([web] path_prefix, written by board-create) and the edge sends that path to it. '
             f'In the site block, after the check for /mcp (the splitter\'s Caddyfile gets it generated: a re-render, `install.sh units`, and a restart of the splitter apply it; by hand for any other edge):\n'
             f'#   handle /{name}/* {{\n#       reverse_proxy {f"unix/{socket_path}" if socket_path else f"127.0.0.1:{port}"}\n#   }}\n')
 
@@ -772,7 +772,7 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
     where = f"{s.members_file or '(none)'}  (+ its .lock file), each on {name!r} and {brain_backend_name(name)!r}: " + "; ".join(said or req.members)
     lines.append(Line("members", where + (f"  [{problem}]" if problem else ""), UNKNOWN if problem else (NEW if new_members or joins else PRESENT)))
     web_address = choose_address(s, req)
-    lines.append(Line("address", f"{web_address}  (the board's name is the name in its web address: one value, nothing separate is written)", STUB))
+    lines.append(Line("address", f"{web_address}  (the board's name is the name in its web address: written as [web] path_prefix in its config)", STUB))
     lines.append(Line("front door entry", "printed below, not written (add it to the front door's config by hand)", STUB))
     lines.append(Line("front door brain entry", f"printed below as the backend {brain_backend_name(name)!r}, not written: add it to the front door's config by hand", STUB))
     if existing:

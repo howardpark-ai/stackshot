@@ -242,6 +242,10 @@ def static_problems(cfg: dict[str, Any], config: Path, template: dict[str, Any] 
     if agents and state is not None and not _isdir(state / "inbox"):
         bad("inbox", f"{state / 'inbox'} does not exist, so a line pushed to a session of this board has nowhere to wait", "make the folder")
     own = str(_get(cfg, "behind_frontdoor", "board_name") or "")
+    if own and not _config.path_prefix(cfg) and (main_config is None or os.path.realpath(config) != os.path.realpath(main_config)):
+        # the first board (the instance config's) is served at the root address and needs none
+        bad("[web] path_prefix", f"this board is behind the front door and has no address, so its pages under /{own}/ (search, open, projects) answer a signed-in member 404",
+            f'set path_prefix = "{own}" under [web] and restart the board')
     if own and f"{own}-brain" in (_get(cfg, "behind_frontdoor", "brains") or []) and not isinstance(cfg.get("brain_db"), dict):
         # a board attached to an existing brain (`board-create --brain-url`) has no [brain_db], brain unit or spend watcher, and none is asked of it; its token is the one piece it needs and board-create cannot make
         tok = secrets / "brain.token" if secrets else None
