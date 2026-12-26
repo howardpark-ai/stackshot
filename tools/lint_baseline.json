@@ -1,0 +1,2114 @@
+{
+ "select": [
+  "E9",
+  "F",
+  "B",
+  "RUF100"
+ ],
+ "findings": {
+  ".claude/skills/verify-item-phase/extract_stamp.py": {
+   "B905": 1
+  },
+  "stackshot/anchors/anchorhub/github.py": {
+   "B904": 2
+  },
+  "stackshot/audit/audit_checks.py": {
+   "F401": 1
+  },
+  "stackshot/audit/audit_run.py": {
+   "B905": 2,
+   "F401": 1,
+   "F841": 1,
+   "RUF100": 1
+  },
+  "stackshot/audit/busy_tell.py": {
+   "F401": 1
+  },
+  "stackshot/audit/front_step.py": {
+   "B023": 4,
+   "F401": 2
+  },
+  "stackshot/cli.py": {
+   "B020": 1,
+   "B023": 1
+  },
+  "stackshot/core/board_addresses.py": {
+   "B023": 1
+  },
+  "stackshot/core/call_log.py": {
+   "B007": 1
+  },
+  "stackshot/core/check_runs.py": {
+   "B905": 2
+  },
+  "stackshot/core/config.py": {
+   "F401": 3
+  },
+  "stackshot/core/ghbudget.py": {
+   "B904": 1
+  },
+  "stackshot/core/members.py": {
+   "B905": 1
+  },
+  "stackshot/core/roster.py": {
+   "B007": 1
+  },
+  "stackshot/fleet/client.py": {
+   "B905": 2
+  },
+  "stackshot/fleet/clients.py": {
+   "B023": 2
+  },
+  "stackshot/fleet/connectors.py": {
+   "B904": 2
+  },
+  "stackshot/fleet/inbox.py": {
+   "B007": 2
+  },
+  "stackshot/fleet/liveness.py": {
+   "F401": 1
+  },
+  "stackshot/fleet/puller.py": {
+   "B007": 1
+  },
+  "stackshot/fleet/retired_recipient.py": {
+   "B023": 2
+  },
+  "stackshot/fleet/sessions_registry.py": {
+   "F401": 1
+  },
+  "stackshot/frontdoor/app.py": {
+   "B905": 1
+  },
+  "stackshot/frontdoor/backend.py": {
+   "B905": 1
+  },
+  "stackshot/frontdoor/config.py": {
+   "F401": 1
+  },
+  "stackshot/frontdoor/identity.py": {
+   "F401": 3
+  },
+  "stackshot/frontdoor/infer.py": {
+   "B905": 1
+  },
+  "stackshot/frontdoor/instructions.py": {
+   "B905": 1
+  },
+  "stackshot/frontdoor/provider.py": {
+   "B905": 3,
+   "F841": 1
+  },
+  "stackshot/github/ghsync.py": {
+   "B905": 1,
+   "F541": 1
+  },
+  "stackshot/health/route.py": {
+   "B905": 1
+  },
+  "stackshot/health/run.py": {
+   "F401": 1,
+   "RUF100": 1
+  },
+  "stackshot/health/stale_wait_wake.py": {
+   "F401": 1
+  },
+  "stackshot/model/brief_text.py": {
+   "B905": 1
+  },
+  "stackshot/model/bullet_text.py": {
+   "B905": 2
+  },
+  "stackshot/model/decision_gates.py": {
+   "B905": 1
+  },
+  "stackshot/model/field_gates.py": {
+   "B905": 1
+  },
+  "stackshot/model/item_project.py": {
+   "F401": 1
+  },
+  "stackshot/model/list_repair.py": {
+   "B905": 1
+  },
+  "stackshot/model/model_guards.py": {
+   "B023": 2,
+   "B034": 1,
+   "F541": 1,
+   "F841": 1
+  },
+  "stackshot/model/nested_repair.py": {
+   "B905": 1
+  },
+  "stackshot/model/next_backfill.py": {
+   "F401": 1
+  },
+  "stackshot/model/nextlines.py": {
+   "B905": 1
+  },
+  "stackshot/model/option_labels.py": {
+   "B905": 2
+  },
+  "stackshot/model/said.py": {
+   "B904": 1
+  },
+  "stackshot/model/similar.py": {
+   "F401": 1
+  },
+  "stackshot/model/states.py": {
+   "F401": 1
+  },
+  "stackshot/model/step_commands.py": {
+   "B007": 1
+  },
+  "stackshot/model/step_ledger.py": {
+   "B905": 2
+  },
+  "stackshot/model/step_proof.py": {
+   "B904": 1
+  },
+  "stackshot/model/steps.py": {
+   "B023": 2,
+   "B904": 1,
+   "B905": 6
+  },
+  "stackshot/model/work.py": {
+   "B904": 1
+  },
+  "stackshot/projects/move_pages.py": {
+   "B905": 1
+  },
+  "stackshot/projects/pages_mirror.py": {
+   "B904": 2
+  },
+  "stackshot/projects/project_archive.py": {
+   "F401": 1
+  },
+  "stackshot/projects/project_registry.py": {
+   "B007": 1
+  },
+  "stackshot/projects/project_verbs.py": {
+   "B904": 2,
+   "B905": 1,
+   "F541": 1
+  },
+  "stackshot/projects/rename_page.py": {
+   "B023": 2,
+   "B905": 1
+  },
+  "stackshot/registry/brains.py": {
+   "B905": 1
+  },
+  "stackshot/registry/exchange.py": {
+   "B905": 1
+  },
+  "stackshot/registry/jobs.py": {
+   "B905": 3
+  },
+  "stackshot/router/page_debt.py": {
+   "B007": 1,
+   "B905": 1
+  },
+  "stackshot/router/router.py": {
+   "F401": 1
+  },
+  "stackshot/router/router_live.py": {
+   "B007": 3
+  },
+  "stackshot/service/asks.py": {
+   "B904": 1,
+   "B905": 3
+  },
+  "stackshot/service/canvas_page.py": {
+   "B905": 1
+  },
+  "stackshot/service/checks.py": {
+   "B904": 1
+  },
+  "stackshot/service/consent_end.py": {
+   "F401": 1
+  },
+  "stackshot/service/consent_twin.py": {
+   "B007": 1
+  },
+  "stackshot/service/create.py": {
+   "B904": 2,
+   "F401": 1
+  },
+  "stackshot/service/decision_time.py": {
+   "B905": 1
+  },
+  "stackshot/service/event_waits.py": {
+   "B023": 1,
+   "F401": 2,
+   "F841": 2
+  },
+  "stackshot/service/front_turn.py": {
+   "F401": 1
+  },
+  "stackshot/service/gates.py": {
+   "B023": 3,
+   "B904": 8,
+   "F541": 1
+  },
+  "stackshot/service/item_times.py": {
+   "F401": 1
+  },
+  "stackshot/service/member_sources.py": {
+   "F401": 1
+  },
+  "stackshot/service/memo_files.py": {
+   "B904": 1
+  },
+  "stackshot/service/migrations.py": {
+   "F401": 1
+  },
+  "stackshot/service/mover_steps.py": {
+   "F541": 1
+  },
+  "stackshot/service/outside_reads.py": {
+   "B905": 1
+  },
+  "stackshot/service/page_nodes.py": {
+   "B905": 2
+  },
+  "stackshot/service/pane_recovery.py": {
+   "F401": 1
+  },
+  "stackshot/service/project_activity.py": {
+   "B007": 1
+  },
+  "stackshot/service/proofs.py": {
+   "B007": 1,
+   "B904": 2,
+   "F541": 1
+  },
+  "stackshot/service/recheck.py": {
+   "F541": 1
+  },
+  "stackshot/service/recycle.py": {
+   "B007": 2
+  },
+  "stackshot/service/released_live.py": {
+   "B905": 1
+  },
+  "stackshot/service/size_notice.py": {
+   "F401": 1
+  },
+  "stackshot/service/stall_alarm.py": {
+   "B007": 4
+  },
+  "stackshot/service/telling.py": {
+   "F841": 2
+  },
+  "stackshot/service/terminal_prompt.py": {
+   "B904": 1
+  },
+  "stackshot/service/translate.py": {
+   "B023": 2,
+   "B905": 1
+  },
+  "stackshot/service/update.py": {
+   "F401": 15,
+   "F541": 1,
+   "RUF100": 1
+  },
+  "stackshot/service/wait_gates.py": {
+   "B904": 2,
+   "F841": 1
+  },
+  "stackshot/service/wakes.py": {
+   "B023": 1,
+   "B904": 1
+  },
+  "stackshot/service/watching.py": {
+   "F401": 1
+  },
+  "stackshot/tools/archive_empty_projects.py": {
+   "F401": 1
+  },
+  "stackshot/tools/board_check.py": {
+   "B023": 1
+  },
+  "stackshot/tools/drop_front_flag.py": {
+   "B905": 1,
+   "F541": 1
+  },
+  "stackshot/tools/last_activity_backfill.py": {
+   "B007": 1,
+   "B905": 4
+  },
+  "stackshot/tools/members_migrate.py": {
+   "B007": 1,
+   "B905": 3
+  },
+  "stackshot/tools/migrate_model.py": {
+   "B904": 1,
+   "B905": 2,
+   "F401": 2,
+   "F841": 1
+  },
+  "stackshot/tools/migrate_project_record.py": {
+   "F401": 2,
+   "F841": 1
+  },
+  "stackshot/tools/page_agent_report.py": {
+   "F401": 1
+  },
+  "stackshot/tools/project_id_report.py": {
+   "B905": 4
+  },
+  "stackshot/tools/retire_fields_report.py": {
+   "B905": 3,
+   "F541": 1,
+   "F841": 2
+  },
+  "stackshot/tools/roles_migrate.py": {
+   "B905": 1
+  },
+  "stackshot/tools/rulebook_scan.py": {
+   "B007": 1
+  },
+  "stackshot/tools/stamp_phase.py": {
+   "B905": 5,
+   "F841": 1
+  },
+  "stackshot/tools/standby_copy.py": {
+   "B905": 1
+  },
+  "stackshot/tools/until_migrate.py": {
+   "B007": 1,
+   "B905": 4
+  },
+  "stackshot/waits/event_waits.py": {
+   "B904": 1
+  },
+  "stackshot/waits/handoff.py": {
+   "F401": 2
+  },
+  "stackshot/waits/members_pass.py": {
+   "B905": 1
+  },
+  "stackshot/waits/wait_list_write.py": {
+   "B904": 1
+  },
+  "stackshot/web/answers.py": {
+   "B905": 1
+  },
+  "stackshot/web/app.py": {
+   "RUF100": 1
+  },
+  "stackshot/web/auth/cimd.py": {
+   "B008": 1
+  },
+  "stackshot/web/canvas_guard.py": {
+   "F811": 1
+  },
+  "stackshot/web/client_answer.py": {
+   "F401": 1
+  },
+  "stackshot/web/client_item.py": {
+   "B905": 1
+  },
+  "stackshot/web/client_search.py": {
+   "B905": 1
+  },
+  "stackshot/web/home_rows.py": {
+   "B034": 1
+  },
+  "stackshot/web/hosted.py": {
+   "B905": 1
+  },
+  "stackshot/web/legacy_redirect.py": {
+   "F401": 1
+  },
+  "stackshot/web/page_assets.py": {
+   "F401": 1
+  },
+  "stackshot/web/page_notes.py": {
+   "B904": 1
+  },
+  "stackshot/web/render.py": {
+   "B023": 2,
+   "B905": 1,
+   "F401": 1,
+   "F811": 2,
+   "F841": 7
+  },
+  "stackshot/web/routes/answers.py": {
+   "F401": 1
+  },
+  "stackshot/web/routes/board_pages.py": {
+   "F401": 1
+  },
+  "stackshot/web/routes/my_boards.py": {
+   "F401": 1,
+   "F841": 1
+  },
+  "stackshot/web/runners.py": {
+   "B905": 1
+  },
+  "stackshot/web/sala_relay.py": {
+   "B008": 1,
+   "F401": 1
+  },
+  "stackshot/web/server.py": {
+   "F401": 1
+  },
+  "stackshot/web/tools/brief.py": {
+   "B023": 2
+  },
+  "stackshot/web/tools/files.py": {
+   "F401": 1
+  },
+  "stackshot/web/tools/get.py": {
+   "F841": 1
+  },
+  "stackshot/web/tools/route.py": {
+   "B904": 2
+  },
+  "stackshot/web/tools/text.py": {
+   "F401": 1
+  },
+  "stackshot/web/tools/update.py": {
+   "F401": 1
+  },
+  "stackshot/web/ui/colortool.py": {
+   "F401": 1
+  },
+  "stackshot/web/ui/item_words.py": {
+   "B039": 1,
+   "B905": 1
+  },
+  "stackshot/web/ui/releasing.py": {
+   "F401": 1
+  },
+  "stackshot/web/ui/render.py": {
+   "F401": 291,
+   "F811": 1,
+   "F841": 23
+  },
+  "stackshot/web/ui/render_brief.py": {
+   "B023": 2,
+   "F841": 5
+  },
+  "stackshot/web/ui/render_home.py": {
+   "B905": 1,
+   "F541": 1
+  },
+  "stackshot/web/ui/render_item.py": {
+   "B007": 1,
+   "B905": 2,
+   "F401": 1,
+   "F541": 2
+  },
+  "stackshot/web/ui/render_lookup.py": {
+   "F841": 1
+  },
+  "stackshot/web/ui/render_panel.py": {
+   "B905": 1
+  },
+  "stackshot/web/ui/render_state.py": {
+   "B905": 1,
+   "F811": 1,
+   "F841": 1
+  },
+  "stackshot/web/ui/runners.py": {
+   "F401": 1
+  },
+  "stackshot/web/ui/search.py": {
+   "B007": 1,
+   "F401": 1,
+   "F841": 1
+  },
+  "stackshot/web/uiprefs.py": {
+   "B905": 1
+  },
+  "stackshot/web/wiring.py": {
+   "F401": 1
+  },
+  "tests/_colors.py": {
+   "B007": 1
+  },
+  "tests/_create_env.py": {
+   "F401": 3
+  },
+  "tests/_member_boards.py": {
+   "B905": 1
+  },
+  "tests/_release_harness.py": {
+   "B008": 1,
+   "F401": 1,
+   "F841": 1
+  },
+  "tests/_runahead.py": {
+   "B905": 1
+  },
+  "tests/_twobox.py": {
+   "B023": 2
+  },
+  "tests/_write_check_names.py": {
+   "F401": 1,
+   "F841": 1
+  },
+  "tests/account_pages_check.py": {
+   "B905": 3,
+   "F401": 2
+  },
+  "tests/activity_scenario.py": {
+   "F401": 1
+  },
+  "tests/admin_panel_scenario.py": {
+   "B023": 1
+  },
+  "tests/admission_scenario.py": {
+   "B006": 2,
+   "F401": 3,
+   "F811": 1
+  },
+  "tests/agent_due_scenario.py": {
+   "F401": 2
+  },
+  "tests/agent_key_signin_scenario.py": {
+   "B007": 1,
+   "B023": 15,
+   "B905": 1
+  },
+  "tests/agent_keys_shadow_scenario.py": {
+   "B023": 1,
+   "F401": 1
+  },
+  "tests/agent_state_scenario.py": {
+   "F401": 2,
+   "F811": 1
+  },
+  "tests/agent_views_scenario.py": {
+   "B023": 2,
+   "B905": 2,
+   "F401": 3,
+   "F541": 2,
+   "F841": 2
+  },
+  "tests/agents_across_boards_scenario.py": {
+   "F401": 1
+  },
+  "tests/agents_box_scenario.py": {
+   "B905": 1,
+   "F811": 1
+  },
+  "tests/all_boards_check.py": {
+   "B023": 10
+  },
+  "tests/all_boards_paths_scenario.py": {
+   "F401": 3
+  },
+  "tests/all_boards_scenario.py": {
+   "B905": 3,
+   "F401": 1,
+   "F541": 1
+  },
+  "tests/anchor_lists_scenario.py": {
+   "F401": 7
+  },
+  "tests/anchor_lookups_scenario.py": {
+   "B008": 1,
+   "F401": 6,
+   "F541": 2,
+   "F811": 1,
+   "F841": 1
+  },
+  "tests/anchor_signins_scenario.py": {
+   "B023": 1
+  },
+  "tests/anchor_sweep_scenario.py": {
+   "F401": 1
+  },
+  "tests/anchorhub_restart_scenario.py": {
+   "B008": 2,
+   "F401": 1,
+   "F841": 4
+  },
+  "tests/android_session_link_scenario.py": {
+   "F401": 1
+  },
+  "tests/answer_back_check.py": {
+   "F401": 1
+  },
+  "tests/answer_records_scenario.py": {
+   "B023": 4,
+   "F401": 1,
+   "F841": 1
+  },
+  "tests/answer_routes_scenario.py": {
+   "B007": 1,
+   "B023": 2,
+   "B905": 1,
+   "F401": 2,
+   "F811": 3,
+   "F841": 4
+  },
+  "tests/answer_scenario.py": {
+   "B023": 1,
+   "F401": 3,
+   "F811": 1
+  },
+  "tests/app_origin_scenario.py": {
+   "B007": 1,
+   "B023": 4
+  },
+  "tests/app_root_session_scenario.py": {
+   "F401": 1
+  },
+  "tests/app_signin_start_scenario.py": {
+   "F401": 2
+  },
+  "tests/ask_fields_scenario.py": {
+   "F401": 10,
+   "F841": 3
+  },
+  "tests/ask_leaves_scenario.py": {
+   "B905": 5,
+   "F401": 2
+  },
+  "tests/ask_long_link_scenario.py": {
+   "F401": 1,
+   "F541": 1,
+   "F811": 1
+  },
+  "tests/audit_findings_scenario.py": {
+   "F401": 3,
+   "F841": 3
+  },
+  "tests/audit_front_handon_scenario.py": {
+   "F401": 22,
+   "F811": 5
+  },
+  "tests/audit_front_only_scenario.py": {
+   "B007": 2,
+   "F401": 4,
+   "F841": 1
+  },
+  "tests/audit_hourly_scenario.py": {
+   "B905": 4,
+   "F401": 4,
+   "F541": 1
+  },
+  "tests/audit_names_scenario.py": {
+   "F401": 1
+  },
+  "tests/audit_reports_scenario.py": {
+   "B007": 1,
+   "F401": 16,
+   "F541": 1,
+   "F811": 8
+  },
+  "tests/audit_run_scenario.py": {
+   "B008": 2,
+   "B905": 1,
+   "F401": 1,
+   "F811": 5
+  },
+  "tests/audit_runs_scenario.py": {
+   "B007": 2,
+   "B905": 1,
+   "F401": 5,
+   "F841": 2
+  },
+  "tests/audit_stages_scenario.py": {
+   "B905": 2,
+   "F401": 2
+  },
+  "tests/autospawn_scenario.py": {
+   "F401": 6,
+   "F811": 1
+  },
+  "tests/background_want_scenario.py": {
+   "B007": 1
+  },
+  "tests/balance_scenario.py": {
+   "F401": 3,
+   "F811": 1,
+   "F841": 1
+  },
+  "tests/bare_board_id_scenario.py": {
+   "F403": 1
+  },
+  "tests/bare_links_scenario.py": {
+   "B023": 2
+  },
+  "tests/board_address_scenario.py": {
+   "F401": 1,
+   "F841": 1
+  },
+  "tests/board_create_scenario.py": {
+   "B023": 2,
+   "F401": 2,
+   "F541": 1
+  },
+  "tests/board_fields_scenario.py": {
+   "F811": 1
+  },
+  "tests/board_health_scenario.py": {
+   "B023": 4,
+   "F401": 4
+  },
+  "tests/board_kinds_scenario.py": {
+   "F401": 3
+  },
+  "tests/board_pages_scenario.py": {
+   "F401": 1,
+   "F541": 1
+  },
+  "tests/board_paths_table_scenario.py": {
+   "B905": 1,
+   "F401": 1
+  },
+  "tests/board_routes_scenario.py": {
+   "B023": 3
+  },
+  "tests/brain_reads_scenario.py": {
+   "F401": 2,
+   "F841": 1
+  },
+  "tests/brains_scenario.py": {
+   "F401": 2,
+   "F841": 1
+  },
+  "tests/brief_check.py": {
+   "B023": 4,
+   "F401": 1,
+   "F541": 1
+  },
+  "tests/brief_scenario.py": {
+   "B023": 5,
+   "F401": 2,
+   "F841": 1
+  },
+  "tests/builder_by_page_scenario.py": {
+   "F401": 2
+  },
+  "tests/bullets_scenario.py": {
+   "B905": 2,
+   "F401": 2,
+   "F541": 4
+  },
+  "tests/busy_hold_scenario.py": {
+   "F401": 1
+  },
+  "tests/canvas_check.py": {
+   "B023": 9
+  },
+  "tests/canvas_list_scenario.py": {
+   "F401": 1
+  },
+  "tests/cap_words_scenario.py": {
+   "F401": 3,
+   "F811": 1
+  },
+  "tests/check_scenario.py": {
+   "B007": 1,
+   "F401": 2,
+   "F811": 1
+  },
+  "tests/checklist_scenario.py": {
+   "B905": 1,
+   "F401": 3,
+   "F541": 1
+  },
+  "tests/cimd_scenario.py": {
+   "F401": 1
+  },
+  "tests/clean_text_scenario.py": {
+   "F541": 4
+  },
+  "tests/client_items_scenario.py": {
+   "B905": 2,
+   "F401": 11,
+   "F811": 12
+  },
+  "tests/client_reads_scenario.py": {
+   "F401": 2
+  },
+  "tests/client_scenario.py": {
+   "B007": 3,
+   "F401": 5,
+   "F841": 6
+  },
+  "tests/clock_renewal_scenario.py": {
+   "F401": 6,
+   "F811": 1
+  },
+  "tests/close_scenario.py": {
+   "B023": 3,
+   "B905": 1,
+   "F401": 6,
+   "F841": 2
+  },
+  "tests/close_wait_defaults_scenario.py": {
+   "B023": 41,
+   "F401": 18,
+   "F811": 1,
+   "F841": 1
+  },
+  "tests/color_combos_scenario.py": {
+   "B007": 1,
+   "F401": 1,
+   "F601": 1
+  },
+  "tests/color_trial_scenario.py": {
+   "F401": 1
+  },
+  "tests/composer_text_scenario.py": {
+   "F401": 1
+  },
+  "tests/consent_asks_scenario.py": {
+   "B007": 1,
+   "F401": 6,
+   "F541": 1,
+   "F841": 4
+  },
+  "tests/consent_crossing_scenario.py": {
+   "F401": 5,
+   "F841": 1
+  },
+  "tests/contact_scenario.py": {
+   "B023": 5,
+   "F401": 1,
+   "F811": 1
+  },
+  "tests/contract_scenario.py": {
+   "F401": 1,
+   "F811": 1
+  },
+  "tests/create_by_no_date_scenario.py": {
+   "F403": 1
+  },
+  "tests/create_mockup_number_scenario.py": {
+   "F403": 1
+  },
+  "tests/create_one_pass_scenario.py": {
+   "F403": 1
+  },
+  "tests/create_other_board_scenario.py": {
+   "B023": 1,
+   "F403": 1
+  },
+  "tests/create_page_notice_scenario.py": {
+   "F403": 1
+  },
+  "tests/create_replies_scenario.py": {
+   "F401": 1,
+   "F541": 1,
+   "F841": 1
+  },
+  "tests/date_only_wait_scenario.py": {
+   "F401": 2,
+   "F541": 1
+  },
+  "tests/date_waits_scenario.py": {
+   "F401": 48,
+   "F601": 1,
+   "F811": 4,
+   "F841": 10
+  },
+  "tests/date_year_scenario.py": {
+   "B905": 3
+  },
+  "tests/dates_scenario.py": {
+   "F401": 1
+  },
+  "tests/debounce_scenario.py": {
+   "B905": 1,
+   "F401": 1
+  },
+  "tests/decision_ask_form_scenario.py": {
+   "B023": 6,
+   "F401": 3,
+   "F541": 1
+  },
+  "tests/decision_block_check.py": {
+   "F401": 1
+  },
+  "tests/decision_blocks_scenario.py": {
+   "F841": 2
+  },
+  "tests/decision_canvas_scenario.py": {
+   "F401": 6,
+   "F811": 1
+  },
+  "tests/decision_gates_scenario.py": {
+   "F401": 37,
+   "F541": 7,
+   "F811": 5,
+   "F841": 1
+  },
+  "tests/decision_pick_check.py": {
+   "F401": 2
+  },
+  "tests/delivered_scenario.py": {
+   "F811": 1
+  },
+  "tests/deploy_unit_scenario.py": {
+   "F401": 1
+  },
+  "tests/derived_cache_scenario.py": {
+   "F401": 2,
+   "F841": 2
+  },
+  "tests/direct_scenario.py": {
+   "F401": 2,
+   "F841": 2
+  },
+  "tests/down_board_check.py": {
+   "B023": 1
+  },
+  "tests/draft_head_links_scenario.py": {
+   "F401": 32,
+   "F841": 9
+  },
+  "tests/draft_rules_scenario.py": {
+   "F401": 5,
+   "F841": 2
+  },
+  "tests/drive_opener_scenario.py": {
+   "B905": 1
+  },
+  "tests/drop_keeper_scenario.py": {
+   "F401": 1,
+   "F811": 1
+  },
+  "tests/elsewhere_address_note_scenario.py": {
+   "B023": 4,
+   "F403": 1
+  },
+  "tests/embedded_links_check.py": {
+   "F401": 1
+  },
+  "tests/event_wait_scenario.py": {
+   "F401": 1,
+   "F841": 1
+  },
+  "tests/every_board_scans_scenario.py": {
+   "F401": 1,
+   "F841": 1
+  },
+  "tests/explain_check.py": {
+   "B023": 2
+  },
+  "tests/fast_lane_scenario.py": {
+   "B023": 1,
+   "F841": 1
+  },
+  "tests/fewer_wakes_scenario.py": {
+   "B023": 2,
+   "F401": 1,
+   "F811": 1
+  },
+  "tests/fields_boards_scenario.py": {
+   "B905": 1
+  },
+  "tests/filing_held_scenario.py": {
+   "F401": 2
+  },
+  "tests/filing_scenario.py": {
+   "F401": 1
+  },
+  "tests/fix_and_tell_scenario.py": {
+   "F401": 25,
+   "F541": 1,
+   "F811": 1,
+   "F841": 3
+  },
+  "tests/fleet_usage_scenario.py": {
+   "B905": 1
+  },
+  "tests/follow_server_scenario.py": {
+   "F401": 2
+  },
+  "tests/font_slices_check.py": {
+   "B905": 2
+  },
+  "tests/for_you_scenario.py": {
+   "B023": 1,
+   "F401": 2,
+   "F541": 1,
+   "F811": 1
+  },
+  "tests/fragment_check.py": {
+   "F401": 1
+  },
+  "tests/fragment_routes_scenario.py": {
+   "F401": 1
+  },
+  "tests/freeze_scenario.py": {
+   "F541": 1
+  },
+  "tests/front_agent_door_scenario.py": {
+   "B023": 3,
+   "B905": 2,
+   "F401": 7,
+   "F841": 4
+  },
+  "tests/front_agents_scenario.py": {
+   "F401": 6,
+   "F811": 4
+  },
+  "tests/front_behind_door_scenario.py": {
+   "B905": 2,
+   "F402": 1,
+   "F811": 1
+  },
+  "tests/front_hold_scenario.py": {
+   "B007": 1,
+   "F401": 5,
+   "F541": 4,
+   "F811": 1
+  },
+  "tests/front_mover_scenario.py": {
+   "B023": 1,
+   "B905": 1,
+   "F401": 2,
+   "F811": 1
+  },
+  "tests/front_only_scenario.py": {
+   "F401": 7,
+   "F841": 4
+  },
+  "tests/front_quiet_scenario.py": {
+   "B023": 5,
+   "F401": 1,
+   "F811": 1
+  },
+  "tests/front_reroute_scenario.py": {
+   "B905": 1,
+   "F401": 1,
+   "F811": 1
+  },
+  "tests/front_result_turn_scenario.py": {
+   "B007": 6,
+   "F401": 8,
+   "F811": 1
+  },
+  "tests/front_step_move_scenario.py": {
+   "B007": 4,
+   "F401": 1,
+   "F541": 1
+  },
+  "tests/front_turn_scenario.py": {
+   "B905": 1,
+   "F401": 6,
+   "F541": 4,
+   "F811": 5,
+   "F841": 1
+  },
+  "tests/frontdoor_board_scenario.py": {
+   "F401": 3
+  },
+  "tests/frontdoor_brains_scenario.py": {
+   "F401": 1
+  },
+  "tests/frontdoor_checks_scenario.py": {
+   "B006": 1,
+   "F401": 1
+  },
+  "tests/frontdoor_realcall_scenario.py": {
+   "F401": 1
+  },
+  "tests/frontdoor_signin_scenario.py": {
+   "B023": 1,
+   "F401": 2,
+   "F541": 1
+  },
+  "tests/frontdoor_switch_scenario.py": {
+   "F541": 1
+  },
+  "tests/frontdoor_units_scenario.py": {
+   "F401": 1
+  },
+  "tests/gates_scenario.py": {
+   "B023": 5,
+   "F401": 9,
+   "F541": 2,
+   "F811": 2
+  },
+  "tests/github_scenario.py": {
+   "B905": 2,
+   "F401": 4,
+   "F541": 4,
+   "F811": 1,
+   "F841": 2
+  },
+  "tests/glossary_words_scenario.py": {
+   "F401": 1
+  },
+  "tests/gmail_anchor_mailbox_scenario.py": {
+   "F401": 1
+  },
+  "tests/goal_first_scenario.py": {
+   "B023": 1,
+   "F811": 1
+  },
+  "tests/goal_pass_scenario.py": {
+   "F401": 1
+  },
+  "tests/green_tick_scenario.py": {
+   "F401": 3
+  },
+  "tests/groundskeeper_scenario.py": {
+   "F401": 1
+  },
+  "tests/hand_idle_scenario.py": {
+   "B026": 1,
+   "B905": 2,
+   "F401": 2,
+   "F811": 1
+  },
+  "tests/handoff_scenario.py": {
+   "F401": 2,
+   "F811": 1
+  },
+  "tests/handover_rules_scenario.py": {
+   "B023": 3,
+   "B905": 1,
+   "F401": 7,
+   "F811": 3,
+   "F841": 3
+  },
+  "tests/hcard_height_check.py": {
+   "B904": 1,
+   "B905": 3
+  },
+  "tests/header_search_check.py": {
+   "B023": 1
+  },
+  "tests/header_search_scenario.py": {
+   "F401": 4
+  },
+  "tests/held_scenario.py": {
+   "F811": 1
+  },
+  "tests/history_legacy_needs_scenario.py": {
+   "F401": 1
+  },
+  "tests/hold_relay_scenario.py": {
+   "F401": 3,
+   "F541": 1,
+   "F811": 1
+  },
+  "tests/home_brain_probe.py": {
+   "F841": 1
+  },
+  "tests/home_members_scenario.py": {
+   "B905": 1,
+   "F401": 1
+  },
+  "tests/home_rows_scenario.py": {
+   "B007": 5,
+   "F401": 1,
+   "F841": 3
+  },
+  "tests/home_scenario.py": {
+   "B905": 1,
+   "F401": 4
+  },
+  "tests/home_send_folds_check.py": {
+   "F401": 1
+  },
+  "tests/home_sent_notice_link_check.py": {
+   "F401": 2
+  },
+  "tests/home_step_send_check.py": {
+   "F401": 1
+  },
+  "tests/hook_scenario.py": {
+   "F401": 1
+  },
+  "tests/hub_scenario.py": {
+   "F401": 2,
+   "F811": 1
+  },
+  "tests/id_lookups_scenario.py": {
+   "B905": 1,
+   "F401": 2,
+   "F841": 1
+  },
+  "tests/id_named_roundtrip_scenario.py": {
+   "B023": 3
+  },
+  "tests/idle_scenario.py": {
+   "F401": 1
+  },
+  "tests/idle_stopped_scenario.py": {
+   "F401": 1
+  },
+  "tests/inbox_hold_api_scenario.py": {
+   "B023": 2
+  },
+  "tests/inbox_scenario.py": {
+   "F401": 1
+  },
+  "tests/install_scenario.py": {
+   "B905": 1,
+   "F401": 1,
+   "F541": 1
+  },
+  "tests/invites_access_scenario.py": {
+   "B023": 6
+  },
+  "tests/invites_scenario.py": {
+   "F401": 1
+  },
+  "tests/item_address_check.py": {
+   "B023": 13
+  },
+  "tests/item_marks_scenario.py": {
+   "F401": 23,
+   "F841": 6
+  },
+  "tests/item_open_scenario.py": {
+   "B023": 1
+  },
+  "tests/item_page_scenario.py": {
+   "B905": 1,
+   "F401": 2,
+   "F811": 2
+  },
+  "tests/item_project_scenario.py": {
+   "B023": 2,
+   "B905": 1,
+   "F401": 2,
+   "F811": 1
+  },
+  "tests/item_waits_scenario.py": {
+   "B007": 1,
+   "F401": 1,
+   "F541": 1
+  },
+  "tests/item_words_scenario.py": {
+   "B905": 8,
+   "F401": 1,
+   "F541": 2
+  },
+  "tests/keeper_mark_scenario.py": {
+   "B007": 1,
+   "B023": 6,
+   "F401": 17,
+   "F811": 9,
+   "F841": 3
+  },
+  "tests/keeper_marks_scenario.py": {
+   "F401": 2,
+   "F841": 3
+  },
+  "tests/keeper_split_scenario.py": {
+   "F401": 2,
+   "F811": 1
+  },
+  "tests/korean_text_scenario.py": {
+   "B905": 1,
+   "F401": 10,
+   "F541": 3,
+   "F841": 7
+  },
+  "tests/ladder_silence_scenario.py": {
+   "F401": 1,
+   "F811": 1
+  },
+  "tests/landed_scenario.py": {
+   "B007": 2,
+   "F401": 1
+  },
+  "tests/lanes_scenario.py": {
+   "F401": 1,
+   "F541": 3
+  },
+  "tests/last_activity_backfill_scenario.py": {
+   "F401": 1
+  },
+  "tests/last_activity_scenario.py": {
+   "B007": 1,
+   "B905": 2,
+   "F401": 3
+  },
+  "tests/lead_scenario.py": {
+   "F401": 2
+  },
+  "tests/link_chips_check.py": {
+   "B023": 2
+  },
+  "tests/live_line_scenario.py": {
+   "B007": 1,
+   "F401": 1,
+   "F541": 1
+  },
+  "tests/live_role_scenario.py": {
+   "F401": 1
+  },
+  "tests/liveness_scenario.py": {
+   "F401": 1
+  },
+  "tests/locale_pages_scenario.py": {
+   "B007": 1,
+   "B033": 1,
+   "F841": 1
+  },
+  "tests/locale_scenario.py": {
+   "B905": 1
+  },
+  "tests/machine_panels_scenario.py": {
+   "B007": 1,
+   "B905": 1,
+   "F401": 1,
+   "F841": 1
+  },
+  "tests/machines_scenario.py": {
+   "B905": 1,
+   "F401": 3,
+   "F541": 1
+  },
+  "tests/main_user_check.py": {
+   "B905": 1,
+   "F401": 1
+  },
+  "tests/markdown_scenario.py": {
+   "F401": 1
+  },
+  "tests/member_access_scenario.py": {
+   "F401": 2
+  },
+  "tests/member_agents_box_scenario.py": {
+   "F401": 1
+  },
+  "tests/member_client_reads_scenario.py": {
+   "F401": 1
+  },
+  "tests/member_pages_check.py": {
+   "B023": 18
+  },
+  "tests/member_reads_scenario.py": {
+   "F401": 2
+  },
+  "tests/member_sessions_scenario.py": {
+   "B007": 3,
+   "B023": 18,
+   "F401": 1,
+   "F402": 1,
+   "F811": 2
+  },
+  "tests/member_steps_scenario.py": {
+   "B905": 2,
+   "F541": 1
+  },
+  "tests/member_views_no_actor_names_scenario.py": {
+   "F401": 2
+  },
+  "tests/member_walk_scenario.py": {
+   "B007": 1
+  },
+  "tests/members_only_scenario.py": {
+   "B023": 2
+  },
+  "tests/members_rules_scenario.py": {
+   "B023": 2,
+   "F401": 2,
+   "F841": 1
+  },
+  "tests/memo_box_attach_check.py": {
+   "F401": 1
+  },
+  "tests/memo_files_scenario.py": {
+   "B905": 3,
+   "F541": 1
+  },
+  "tests/merge_progress_scenario.py": {
+   "F401": 1
+  },
+  "tests/merge_tools_scenario.py": {
+   "F401": 1
+  },
+  "tests/message_naming_scenario.py": {
+   "F401": 1,
+   "F811": 1
+  },
+  "tests/messaging_names_scenario.py": {
+   "F841": 2
+  },
+  "tests/migration_scenario.py": {
+   "B007": 1,
+   "F401": 4,
+   "F811": 1
+  },
+  "tests/minute_scenario.py": {
+   "B007": 1,
+   "F401": 1,
+   "RUF100": 1
+  },
+  "tests/model_guards_scenario.py": {
+   "B007": 1,
+   "F401": 5,
+   "F841": 1
+  },
+  "tests/model_scenario.py": {
+   "B023": 2,
+   "F401": 11,
+   "F541": 1,
+   "F811": 1
+  },
+  "tests/move_item_details_scenario.py": {
+   "F401": 3,
+   "F841": 1
+  },
+  "tests/move_tools_scenario.py": {
+   "B007": 2,
+   "B023": 3,
+   "F401": 5,
+   "F811": 6,
+   "F841": 2
+  },
+  "tests/mq_replay_run_scenario.py": {
+   "B007": 1
+  },
+  "tests/nested_repair_scenario.py": {
+   "F401": 1
+  },
+  "tests/neutral_install_scenario.py": {
+   "B905": 1,
+   "F401": 1
+  },
+  "tests/next_backfill_scenario.py": {
+   "F401": 4
+  },
+  "tests/next_writes_scenario.py": {
+   "F401": 2,
+   "F841": 2
+  },
+  "tests/notice_holds_scenario.py": {
+   "F401": 1
+  },
+  "tests/notice_scenario.py": {
+   "F401": 1,
+   "F811": 1
+  },
+  "tests/notion_scenario.py": {
+   "B905": 1,
+   "F401": 1
+  },
+  "tests/off_map_scenario.py": {
+   "F401": 2,
+   "F811": 1
+  },
+  "tests/on_agent_row_scenario.py": {
+   "B905": 1
+  },
+  "tests/one_front_scenario.py": {
+   "B023": 1,
+   "F811": 1
+  },
+  "tests/one_list_scenario.py": {
+   "F401": 1
+  },
+  "tests/open_items_scenario.py": {
+   "F401": 1,
+   "F541": 1
+  },
+  "tests/outside_reads_scenario.py": {
+   "F401": 1
+  },
+  "tests/owner_lines_scenario.py": {
+   "B023": 3,
+   "F401": 30,
+   "F811": 1,
+   "F841": 3
+  },
+  "tests/package_layout_scenario.py": {
+   "F401": 1
+  },
+  "tests/page_currency_scenario.py": {
+   "B006": 1,
+   "B007": 1,
+   "F401": 2,
+   "F541": 1,
+   "F811": 1
+  },
+  "tests/page_debt_scenario.py": {
+   "F401": 2,
+   "F541": 1,
+   "F811": 1
+  },
+  "tests/page_io_gbrain_owner_scenario.py": {
+   "F401": 1
+  },
+  "tests/page_sheets_scenario.py": {
+   "F401": 2,
+   "F841": 1
+  },
+  "tests/page_upkeep_scenario.py": {
+   "B023": 3,
+   "F401": 2,
+   "F841": 1
+  },
+  "tests/panel_prefs_scenario.py": {
+   "B007": 1
+  },
+  "tests/pass_memo_scenario.py": {
+   "F401": 1
+  },
+  "tests/pattern_review_scenario.py": {
+   "F401": 2
+  },
+  "tests/pending_buttons_check.py": {
+   "F401": 2
+  },
+  "tests/phone_width_check.py": {
+   "B007": 2,
+   "B023": 19,
+   "B905": 1,
+   "F401": 1
+  },
+  "tests/picker_reader_scenario.py": {
+   "B007": 1,
+   "F401": 16,
+   "F811": 1,
+   "F841": 2
+  },
+  "tests/pilot_scenario.py": {
+   "B023": 7,
+   "B905": 1,
+   "F401": 1,
+   "F541": 2,
+   "F811": 1
+  },
+  "tests/pr_readers_scenario.py": {
+   "F401": 8,
+   "F811": 2,
+   "F841": 2
+  },
+  "tests/prepush_scenario.py": {
+   "B905": 1
+  },
+  "tests/project_record_scenario.py": {
+   "F401": 1
+  },
+  "tests/project_records_scenario.py": {
+   "F401": 3,
+   "F841": 1
+  },
+  "tests/project_verbs_scenario.py": {
+   "B023": 1,
+   "F401": 1,
+   "F841": 2
+  },
+  "tests/projects_picker_scenario.py": {
+   "B007": 3,
+   "F401": 1,
+   "F811": 1
+  },
+  "tests/proof_waits_scenario.py": {
+   "F401": 2
+  },
+  "tests/publish_runs_scenario.py": {
+   "B023": 3
+  },
+  "tests/puller_reload_scenario.py": {
+   "F401": 1
+  },
+  "tests/puller_runs_scenario.py": {
+   "B007": 1,
+   "F401": 1
+  },
+  "tests/question_scenario.py": {
+   "F401": 1,
+   "F811": 2
+  },
+  "tests/queued_behind_scenario.py": {
+   "F401": 1
+  },
+  "tests/quiet_item_checks_scenario.py": {
+   "B007": 2,
+   "F401": 4,
+   "F841": 3
+  },
+  "tests/read_only_scenario.py": {
+   "B007": 1
+  },
+  "tests/rebullet_scenario.py": {
+   "F401": 3
+  },
+  "tests/recheck_scenario.py": {
+   "F541": 1
+  },
+  "tests/recycle_scenario.py": {
+   "F401": 1
+  },
+  "tests/refusal_hints_scenario.py": {
+   "B905": 1,
+   "F401": 2,
+   "F541": 1
+  },
+  "tests/refusal_report_scenario.py": {
+   "B023": 1,
+   "F401": 2,
+   "F541": 1,
+   "F811": 2,
+   "F841": 3
+  },
+  "tests/registry_agents_scenario.py": {
+   "F541": 1
+  },
+  "tests/registry_boards_scenario.py": {
+   "B007": 2,
+   "F401": 1,
+   "F541": 2
+  },
+  "tests/registry_read_scenario.py": {
+   "B023": 3
+  },
+  "tests/registry_reads_scenario.py": {
+   "F401": 1
+  },
+  "tests/registry_write_scenario.py": {
+   "F401": 1
+  },
+  "tests/relay_scenario.py": {
+   "B007": 1,
+   "B905": 4,
+   "F401": 2
+  },
+  "tests/release_config_scenario.py": {
+   "F401": 1
+  },
+  "tests/release_modes_scenario.py": {
+   "F401": 1
+  },
+  "tests/release_queue_scenario.py": {
+   "B905": 1,
+   "F401": 5,
+   "F403": 1
+  },
+  "tests/release_running_scenario.py": {
+   "F403": 1
+  },
+  "tests/release_scenario.py": {
+   "B007": 1,
+   "F403": 1
+  },
+  "tests/release_speed_report_scenario.py": {
+   "B008": 1,
+   "F541": 2
+  },
+  "tests/release_stage_scenario.py": {
+   "F401": 1
+  },
+  "tests/released_wait_scenario.py": {
+   "F401": 5
+  },
+  "tests/reload_scenario.py": {
+   "F401": 3
+  },
+  "tests/rename_scenario.py": {
+   "B023": 1,
+   "F401": 1,
+   "F811": 1
+  },
+  "tests/renamed_agent_old_name_scenario.py": {
+   "F401": 1,
+   "F811": 1
+  },
+  "tests/render_cookie_boards_scenario.py": {
+   "F401": 2,
+   "F841": 1
+  },
+  "tests/requestlog_scenario.py": {
+   "B007": 4,
+   "F401": 1,
+   "F841": 1
+  },
+  "tests/retired_inputs_scenario.py": {
+   "F401": 6,
+   "F841": 1
+  },
+  "tests/retired_recipient_scenario.py": {
+   "F401": 2,
+   "F811": 1
+  },
+  "tests/review_gate_scenario.py": {
+   "F401": 1
+  },
+  "tests/roles_rosters_scenario.py": {
+   "F401": 2
+  },
+  "tests/root_shell_scenario.py": {
+   "F401": 5,
+   "F541": 3,
+   "F841": 1
+  },
+  "tests/roster_lookups_scenario.py": {
+   "F401": 2
+  },
+  "tests/router_live_scenario.py": {
+   "F401": 2,
+   "F811": 1
+  },
+  "tests/router_reads_scenario.py": {
+   "F401": 3,
+   "F811": 2,
+   "F841": 2
+  },
+  "tests/router_scenario.py": {
+   "F401": 3,
+   "F811": 1
+  },
+  "tests/rulebook_scan_scenario.py": {
+   "B023": 1,
+   "F401": 1
+  },
+  "tests/runner_signals_scenario.py": {
+   "F401": 1,
+   "RUF100": 1
+  },
+  "tests/runners_hold_check.py": {
+   "F401": 1
+  },
+  "tests/runners_reads_scenario.py": {
+   "F401": 4
+  },
+  "tests/runners_scenario.py": {
+   "B905": 2,
+   "F541": 1,
+   "F811": 2
+  },
+  "tests/said_lines_scenario.py": {
+   "F401": 8
+  },
+  "tests/sala_owner_scenario.py": {
+   "F401": 2
+  },
+  "tests/scratch_scenario.py": {
+   "F401": 2,
+   "F541": 1
+  },
+  "tests/script_post_kinds_scenario.py": {
+   "B023": 4,
+   "F401": 1,
+   "F811": 1,
+   "F841": 2
+  },
+  "tests/search_reads_scenario.py": {
+   "B905": 1,
+   "F401": 1,
+   "F811": 1,
+   "F841": 2
+  },
+  "tests/self_wait_scenario.py": {
+   "B007": 1,
+   "B023": 6,
+   "F401": 1
+  },
+  "tests/sent_mail_watch_scenario.py": {
+   "F401": 2,
+   "F811": 1
+  },
+  "tests/server_box_scenario.py": {
+   "F401": 1
+  },
+  "tests/server_fixes_scenario.py": {
+   "F401": 3,
+   "F811": 3
+  },
+  "tests/server_socket_scenario.py": {
+   "F401": 1
+  },
+  "tests/server_wraps_scenario.py": {
+   "F401": 12,
+   "F841": 3
+  },
+  "tests/server_write_free_scenario.py": {
+   "F401": 1
+  },
+  "tests/session_identity_scenario.py": {
+   "F401": 8
+  },
+  "tests/session_ids_scenario.py": {
+   "B905": 1,
+   "F401": 2,
+   "F811": 2
+  },
+  "tests/session_names_scenario.py": {
+   "B905": 1
+  },
+  "tests/setup_scenario.py": {
+   "F401": 1
+  },
+  "tests/shared_member_signin_scenario.py": {
+   "B023": 2
+  },
+  "tests/shared_pages_scenario.py": {
+   "F401": 1,
+   "F841": 1
+  },
+  "tests/sign_in_scenario.py": {
+   "F841": 1
+  },
+  "tests/signin_cookies_scenario.py": {
+   "F401": 1
+  },
+  "tests/similar_scenario.py": {
+   "F401": 2
+  },
+  "tests/size_notice_scenario.py": {
+   "F811": 1
+  },
+  "tests/sleeping_scenario.py": {
+   "F401": 1,
+   "F811": 1
+  },
+  "tests/splitter_boards_scenario.py": {
+   "B007": 1
+  },
+  "tests/stale_passes_scenario.py": {
+   "B023": 2,
+   "F401": 15,
+   "F541": 1,
+   "F811": 4,
+   "F841": 4
+  },
+  "tests/stale_wait_wake_scenario.py": {
+   "F401": 4,
+   "F841": 1
+  },
+  "tests/stall_alarm_scenario.py": {
+   "F401": 2,
+   "F811": 1
+  },
+  "tests/stall_scenario.py": {
+   "F401": 1,
+   "F811": 2
+  },
+  "tests/stamp_scenario.py": {
+   "B007": 9,
+   "F401": 25,
+   "F811": 36,
+   "F841": 1
+  },
+  "tests/standby_copy_scenario.py": {
+   "B905": 1
+  },
+  "tests/state_checks_scenario.py": {
+   "F401": 4
+  },
+  "tests/state_scenario.py": {
+   "F401": 4
+  },
+  "tests/step_handover_scenario.py": {
+   "F401": 2,
+   "F541": 1,
+   "F811": 1
+  },
+  "tests/step_notes_scenario.py": {
+   "F841": 1
+  },
+  "tests/step_proof_scenario.py": {
+   "F541": 1,
+   "F811": 1
+  },
+  "tests/step_scenario.py": {
+   "B007": 2,
+   "F401": 3,
+   "F541": 1
+  },
+  "tests/step_shapes_scenario.py": {
+   "B905": 2,
+   "F401": 9,
+   "F541": 1,
+   "F841": 1
+  },
+  "tests/stream_removal_scenario.py": {
+   "B023": 5,
+   "F401": 1
+  },
+  "tests/strip_page_agents_scenario.py": {
+   "F841": 1
+  },
+  "tests/subagent_tie_scenario.py": {
+   "F401": 2,
+   "F541": 1
+  },
+  "tests/successor_scenario.py": {
+   "F401": 3,
+   "F811": 1
+  },
+  "tests/suite_guards_scenario.py": {
+   "F401": 2
+  },
+  "tests/suitemap.py": {
+   "B007": 2
+  },
+  "tests/suitemap_cache_scenario.py": {
+   "B007": 2,
+   "B905": 6,
+   "F401": 2,
+   "F811": 1
+  },
+  "tests/suitemap_scenario.py": {
+   "B007": 1,
+   "B023": 8,
+   "F401": 1
+  },
+  "tests/telling_scenario.py": {
+   "B009": 2,
+   "B023": 3,
+   "B905": 1,
+   "F401": 4,
+   "F811": 1
+  },
+  "tests/text_links_scenario.py": {
+   "B023": 5,
+   "F401": 1
+  },
+  "tests/title_forms_scenario.py": {
+   "F401": 5
+  },
+  "tests/tool_text_scenario.py": {
+   "F401": 1,
+   "F541": 1,
+   "F841": 1
+  },
+  "tests/translate_scenario.py": {
+   "B023": 1
+  },
+  "tests/trim_reports_scenario.py": {
+   "B007": 1,
+   "B905": 1,
+   "F401": 1,
+   "F841": 2
+  },
+  "tests/ui_guards_scenario.py": {
+   "B007": 2,
+   "F401": 1,
+   "F841": 2
+  },
+  "tests/ui_kit_scenario.py": {
+   "B007": 2,
+   "B905": 2,
+   "F401": 2,
+   "F811": 1
+  },
+  "tests/unreadable_scenario.py": {
+   "B023": 1,
+   "B905": 1,
+   "F401": 2,
+   "F811": 1
+  },
+  "tests/until_migrate_scenario.py": {
+   "B905": 1,
+   "F401": 10,
+   "F841": 5
+  },
+  "tests/until_write_scenario.py": {
+   "F401": 1
+  },
+  "tests/update_scenario.py": {
+   "F401": 1
+  },
+  "tests/update_write_scenario.py": {
+   "F541": 1
+  },
+  "tests/version_scenario.py": {
+   "F401": 2
+  },
+  "tests/wait_list_scenario.py": {
+   "F401": 10,
+   "F541": 4,
+   "F811": 1,
+   "F841": 9
+  },
+  "tests/wait_passes_scenario.py": {
+   "B905": 1,
+   "F401": 5,
+   "F541": 4,
+   "F841": 3
+  },
+  "tests/waiting_scenario.py": {
+   "F401": 3,
+   "F811": 2
+  },
+  "tests/wake_taken_scenario.py": {
+   "F401": 1
+  },
+  "tests/wake_waits_scenario.py": {
+   "B905": 1,
+   "F401": 6,
+   "F541": 1,
+   "F811": 2
+  },
+  "tests/watch_rules_scenario.py": {
+   "F401": 16,
+   "F811": 3,
+   "F841": 7
+  },
+  "tests/worded_waits_scenario.py": {
+   "F401": 19,
+   "F541": 1,
+   "F841": 9
+  },
+  "tests/write_check_names_scenario.py": {
+   "F841": 2
+  },
+  "tests/xlock_scenario.py": {
+   "B007": 1,
+   "B023": 14,
+   "F401": 1
+  },
+  "tests/your_move_rows_scenario.py": {
+   "F401": 1,
+   "F841": 3
+  },
+  "tools/browser_lanes.py": {
+   "B007": 2
+  },
+  "tools/clean_text.py": {
+   "B904": 3
+  },
+  "tools/decision_time_report.py": {
+   "F401": 1
+  },
+  "tools/deploy_unit.py": {
+   "B904": 5
+  },
+  "tools/i18n_report.py": {
+   "B905": 1
+  },
+  "tools/live_guard.py": {
+   "B904": 3
+  },
+  "tools/move_item.py": {
+   "B904": 1
+  },
+  "tools/mq_replay_run.py": {
+   "B904": 3
+  },
+  "tools/release_speed_report.py": {
+   "B904": 12,
+   "F401": 1
+  },
+  "tools/retired_terms.py": {
+   "B007": 3
+  },
+  "tools/scrub_step.py": {
+   "B904": 1,
+   "B905": 1
+  },
+  "tools/sweep_queue_runs.py": {
+   "B904": 4
+  },
+  "tools/sync_sala_composer.py": {
+   "B905": 1
+  },
+  "tools/test_trim_report.py": {
+   "B904": 19
+  },
+  "tools/tool_text.py": {
+   "F401": 1
+  }
+ }
+}

@@ -454,6 +454,9 @@ jobs:
             if ! uv lock --script "$f" --check; then echo "stale lock: $f.lock (run: uv lock --script $f)"; fail=1; fi
           done
           exit $fail
+      # THE LINT RATCHET (tools/lint_ratchet.py): fails on a ruff finding that tools/lint_baseline.json does not record, and on a baseline that records more than the base commit's (HEAD^1). The recorded findings stay.
+      - name: no new lint finding
+        run: uv run --locked --only-group tests python tools/lint_ratchet.py check --base HEAD^1
       # The newest map, which the refresh saved to main's cache (a pull request and an entry read main's cache: a cache saved on a merge-queue ref is not readable from anywhere else): the one the selection steps below pick by.
       - name: the suite map
         uses: actions/cache/restore@v4

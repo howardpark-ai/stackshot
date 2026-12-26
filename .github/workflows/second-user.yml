@@ -25,6 +25,7 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.14"
+          ignore-nothing-to-cache: true   # on a hosted runner only the second account runs uv: on the first run of a new uv.lock the action has no cache folder to save, which else fails the job
       - name: a hosted runner has one account, so a second one is made and the first one's home closed
         if: runner.environment == 'github-hosted'
         run: |
