@@ -617,6 +617,7 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
     brains = sorted({b.name for b in _fc.parse(owner_cfg)[0].brains()} | {_bc.brain_backend_name(plan.name)})      # this board has no backend list: it learns which names in the members file are brains from here
     behind.append(f"brains = {toml_list(brains)}                    # the front door's brain backends: never a board of the menu, the list or the all-boards view")
     t += ("\n# --- written by `stackshot board-create` ---\n[behind_frontdoor]\n" + "\n".join(behind) + "\n"
+          f"\n[web]\npath_prefix = {toml_str(plan.name)}                   # the board's pages answer under /{plan.name}/; without it a signed-in member gets 404 there\n"
           f"\n[invites]\nadmins = {toml_list([admin])}\n"
           + ("" if req.brain_url else
              "\n[brain_db]                                        # this board's brain database (the server's own settings are [board_create.brain_server] in the front door's config)\n"

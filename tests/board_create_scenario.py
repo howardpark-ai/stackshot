@@ -282,13 +282,14 @@ def part_run():
         return [ln for ln in chk.check(home / "stackshot.toml", False, T / "no-units", main_config=T / "no-main.toml")[0] if "path_prefix" in ln]
     check("run: board check has nothing to say of a new board's address", address_lines() == [], address_lines())
     made = (home / "stackshot.toml").read_text()
-    (home / "stackshot.toml").write_text(made.replace('path_prefix = "lab"\n', ""))
+    (home / "stackshot.toml").write_text(re.sub(r'(?m)^path_prefix = .*\n', "", made))
     lines = address_lines()
     check("run: board check fails a board behind the front door with no address: its pages under /<name> answer 404", len(lines) == 1 and lines[0].startswith("FAIL [web] path_prefix:") and "/lab/" in lines[0] and "404" in lines[0], lines)
     stored = MEMBERS.parent / "board-addresses.json"
     stored.write_text(json.dumps({"lab": "lab"}))
     check("run: board check passes a board whose address is stored beside the members file, with no [web] path_prefix", address_lines() == [], address_lines())
     stored.unlink()
+    check("run: board check asks the first board, the instance config's own, for no address: it is served at the root", not any("path_prefix" in ln for ln in chk.check(home / "stackshot.toml", False, T / "no-units", main_config=home / "stackshot.toml")[0]))
     (home / "stackshot.toml").write_text(made)
     git = subprocess.run(["git", "-C", str(home / "data"), "log", "--format=%s"], capture_output=True, text=True)
     check("run: the data repository has its first commit", git.stdout.strip() == "stackshot board-create", git)
