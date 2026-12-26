@@ -123,7 +123,7 @@ EPOCH = re.compile(r"\b\d{10}(?:\.\d+)?\b")
 def scrub(v):
     """A result with its clocks and random ids masked (a time in the fixture's own run is never the same twice), so it compares with what main gave."""
     if isinstance(v, float) and v > 1e9: return "<t>"
-    if isinstance(v, str): return re.sub(r"(?<=notice )[0-9a-f]{6}", "<id>", EPOCH.sub("<t>", v))
+    if isinstance(v, str): return re.sub(r"(?<=notice )[0-9a-f]{12}", "<id>", EPOCH.sub("<t>", v))
     if isinstance(v, (list, tuple)): return type(v)(scrub(x) for x in v)
     if isinstance(v, (set, frozenset)): return sorted(scrub(x) for x in v)
     if isinstance(v, dict): return {k: scrub(x) for k, x in v.items()}
@@ -302,7 +302,7 @@ def _keeper_is_self():
         return plain(lambda: [G.front_keeper(FRONT, PROJECT), G.front_keeper(FRONT, PROJECT, True)])
 def _noid(got):
     """A result whose list holds a random six-character notice id: the id masked, the rest as it was."""
-    return (got[0], ["<id>" if re.fullmatch(r"[0-9a-f]{6}", x) else x for x in got[1]], *got[2:]) if got[0] == "ok" else got
+    return (got[0], ["<id>" if re.fullmatch(r"[0-9a-f]{12}", x) else x for x in got[1]], *got[2:]) if got[0] == "ok" else got
 def _close_was():
     G.CLOSE_WAS.item = item("5", mover=BACK); r = [G.held_by(it_closed), G.holder(it_closed), G.held_by(item("6", status="completed", mover=""))]
     G.CLOSE_WAS.item = None; return r + [G.held_by(it_closed)]

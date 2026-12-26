@@ -240,7 +240,7 @@ def touch(path, age_days, now=NOW, text="x"):
     return path
 outside = T / "outside"; secret = touch(outside / "keep.json", 400)
 for f_ in HELD.glob("*"): f_.unlink() if f_.is_file() or f_.is_symlink() else None
-touch(HELD / "aaaaaa.json", 31); touch(HELD / "bbbbbb.json", 29); touch(HELD / "cccccc.json", 30)     # the boundary: 30 days goes, 29 stays
+touch(HELD / "aaaaaa.json", 31); touch(HELD / "bbbbbb.json", 29); touch(HELD / "cccccc.json", 30); touch(HELD / "0123456789ab.json", 31)     # the boundary: 30 days goes, 29 stays; an id of twelve hex as record() mints now
 touch(HELD / "notes.txt", 90); touch(HELD / "AAAAAA.json", 90); touch(HELD / "aaaaaa.json.bak", 90)       # names that are no notice id's: not listed
 os.symlink(secret, HELD / "dddddd.json"); os.utime(HELD / "dddddd.json", (NOW - 90 * DAY,) * 2, follow_symlinks=False)    # a link in place of a text
 (HELD / "sub").mkdir(); touch(HELD / "sub/eeeeee.json", 90)
@@ -250,7 +250,7 @@ for k in (0, 29, 30, 45): touch(ADIR / f"report-{today(NOW - k * DAY)}.json", 0)
 touch(ADIR / "report-2027-99-99.json", 0); touch(ADIR / "report-old.json", 0); touch(ADIR / "notes.txt", 0)
 c = GK.pass_c(NOW, today())
 check("4 held notice texts: 31 and 30 days go, 29 stays; a name that is no notice id, a link, a subfolder's file and another folder's files are not touched",
-      c["held"] == ["aaaaaa.json", "cccccc.json"] and sorted(p.name for p in HELD.iterdir()) == ["AAAAAA.json", "aaaaaa.json.bak", "bbbbbb.json", "dddddd.json", "notes.txt", "sub"]
+      c["held"] == ["0123456789ab.json", "aaaaaa.json", "cccccc.json"] and sorted(p.name for p in HELD.iterdir()) == ["AAAAAA.json", "aaaaaa.json.bak", "bbbbbb.json", "dddddd.json", "notes.txt", "sub"]
       and (HELD / "sub/eeeeee.json").exists() and secret.exists() and (ROUTER / "calls.jsonl").exists() and (ROUTER / "live.jsonl").exists(), (c["held"], sorted(p.name for p in HELD.iterdir())))
 check("4 shadow.jsonl, which nothing writes, goes at 30 days (31 here) and nothing else of the router's folder", c["shadow"] == ["shadow.jsonl"] and not (ROUTER / "shadow.jsonl").exists(), c["shadow"])
 touch(ROUTER / "shadow.jsonl", 29); c = GK.pass_c(NOW, today())
