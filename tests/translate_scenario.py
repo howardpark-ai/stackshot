@@ -1105,6 +1105,22 @@ check("sense: the rules name events and products as kept, and a term is not coin
 reset(); big = put(1, "Plan the FHE School 2027 trip", goal="g " * 500, next=SCHOOL, reason="Lots of words here " * 200)
 fake = Fake(); t = translator(fake); run(t, "a1", big)
 check("sense: the context is bounded", all(len(sy) < len(tr.SYSTEM) + 1_200 + 600 for sy, _ in fake.calls), [len(sy) for sy, _ in fake.calls])
+# an option is read beside its question and the other choices, however long the rest of the item is
+ASK = "Decide: whether to open the parcel today \u00b7 Recommend: Open it now \u00b7 Stakes: kept shut, the count waits \u00b7 By: no date"
+OPTS = [{"label": "Open it now", "line": "Pat opens the parcel today", "recommended": True}, {"label": "Pat holds the parcel", "line": "The parcel stays shut until Friday", "recommended": False}]
+
+
+def sent_context(held, source):
+    reset(); fake = Fake(); t = translator(fake); run(t, "a1", put(1, "Count the parcel stock", goal="g " * 500, **held))
+    return next((sy for sy, us in fake.calls if [x for _, x in sent_lines(us)] == [source]), "")
+
+
+for name, held in (("open", {"ask": ASK, "options": OPTS}), ("answered", {"answers": [{"ask": ASK, "options": OPTS}]})):
+    sy = sent_context(held, "Pat holds the parcel")
+    check(f"sense: an option's label gets its question, its own line and the other choice ({name} decision)", "- the question this choice answers: Decide: whether to open the parcel today" in sy and "- this choice in full: The parcel stays shut until Friday" in sy and "- another choice: Open it now: Pat opens the parcel today" in sy, sy[-900:])
+    sy = sent_context(held, "The parcel stays shut until Friday")
+    check(f"sense: an option's line gets its question and its own label ({name} decision)", "- the question this choice answers: Decide:" in sy and "- this choice's label: Pat holds the parcel" in sy and "- another choice: Open it now:" in sy, sy[-900:])
+check("sense: a string that is no option gets no choice rows", "another choice" not in tr.item_context({"subject": "Count the parcel stock", "metadata": {"ask": ASK, "options": OPTS}}, "Count the parcel stock"))
 # an event name the answer lost is thrown away, as any lost placeholder is
 reset(); one = put(1, "Plan the FHE School 2027 trip", next=SCHOOL)
 fake = Fake(answer=lambda u: "\n".join(f"{n}| {KO} " + re.sub(f"{tr._OPEN}\\d+{tr._CLOSE}", "", x) for n, x in sent_lines(u))); t = translator(fake); run(t, "a1", one)

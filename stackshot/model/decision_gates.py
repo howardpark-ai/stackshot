@@ -601,8 +601,9 @@ def _options_note(meta: dict[str, Any]) -> str:
     return f"\n(note: the ask's Recommend part does not name the recommended option, \u201c{rec}\u201d; name it there so the two agree.)"
 
 
-# Option labels, option lines and the ask line name who acts (the owner, a session's name, a role), never a bare "you" or "I" (an option
-# such as "A: flag, you approve" can be read as the session approving). An option's label and line also say neither "we" nor "us".
+# Option labels, option lines and the ask line never say a bare "you" or "I" (an option such as "A: flag, you approve" can be read as the session
+# approving), and an option's label and line also say neither "we" nor "us". An option says what happens and names who acts only when it is not the
+# member asked, who reads it and takes their own name there for someone else; the ask line names who acts.
 # A note in the reply, never a refusal. English, plus the Korean first-person words (see _KO_PRONOUN_RX); text inside double quotes or backticks is skipped (a person's quoted words).
 _QUOTED_RX = re.compile(r"`[^`]*`|\"[^\"]*\"|\u201c[^\u201d]*\u201d")
 _PRONOUN_TAIL = r"(?:['\u2019](?:ll|re|ve|d|m))?(?![\w/'\u2019-])(?!\.\w)"
@@ -629,6 +630,9 @@ _ROMAN_SEP = r"\s*(?:[,/&-]|and|or|to)\s*"
 _ROMAN_AFTER_RX = re.compile(r"\s*(?:[,/&-]|and\b|or\b|to\b)\s*(?:II|III|IV|V)\b")
 _ROMAN_BEFORE_RX = re.compile(r"\b(?:II|III|IV)" + _ROMAN_SEP + r"$")
 _ACTOR_EXAMPLE = "\u201c{who} unpublishes\u201d instead of \u201cI unpublish\u201d"
+_OPTION_FIX = "say what happens, e.g. {eg}, and name who acts only when it is not {who}"
+_OPTION_EXAMPLE = "\u201cUnpublish\u201d instead of \u201cI unpublish\u201d"
+_OPTION_EXAMPLE_KO = "\u201c\ub9cc\ub4e4\uae30\u201d instead of \u201c\ub0b4\uac00 \ub9cc\ub4e4\uae30\u201d"      # Korean wording: "make it" instead of "I make it"
 _ACTOR_EXAMPLE_KO = "\u201c{who} \ub9cc\ub4e4\uae30\u201d instead of \u201c\ub0b4\uac00 \ub9cc\ub4e4\uae30\u201d"      # Korean wording: "{who} makes it" instead of "I make it"
 
 
@@ -649,9 +653,9 @@ def _bare_pronoun(text: str, rx: re.Pattern[str] = _BARE_PRONOUN_RX) -> str:
     return m.group(0) if m else ""
 
 
-def _example(word: str, who: str, eg: str) -> str:
+def _example(word: str, who: str, eg: str, ko: str = _ACTOR_EXAMPLE_KO) -> str:
     """The note's example: the Korean one for a Hangul hit, else the English `eg`."""
-    return _ACTOR_EXAMPLE_KO.format(who=who) if re.search(r"[\uac00-\ud7a3]", word) else eg
+    return ko.format(who=who) if re.search(r"[\uac00-\ud7a3]", word) else eg
 
 
 def _actor_note(meta: dict[str, Any], options: bool = True, ask: bool = True) -> str:
@@ -671,7 +675,7 @@ def _actor_note(meta: dict[str, Any], options: bool = True, ask: bool = True) ->
                 w, part = _bare_pronoun(line, _OPT_PRONOUN_RX), "the line of option"
             if w:
                 name = f"\u201c{label}\u201d" if label else str(n)      # an empty label: the option's place
-                out.append(f'\n(note: {part} {name} says \u201c{w}\u201d: name who acts, e.g. {_example(w, who, eg)}.)')
+                out.append(f'\n(note: {part} {name} says \u201c{w}\u201d: {_OPTION_FIX.format(who=who, eg=_example(w, who, _OPTION_EXAMPLE, _OPTION_EXAMPLE_KO))}.)')
     if ask:
         w = _bare_pronoun(str(meta.get("ask") or ""))
         if w:

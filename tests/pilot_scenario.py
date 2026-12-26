@@ -1662,14 +1662,14 @@ res = _update_svc._update(g8, priority="p3", sender="home-beta"); check("options
 res = _update_svc._update(g8, options=[dict(OA, label="Acme"), dict(OB, label="Bolt")], sender="home-beta")
 check("options: a Recommend part that does not name the recommended label → a reply note, accepted", "(note: the ask's Recommend part does not name the recommended option, “Acme”" in res and rd(g8)["metadata"]["options"][0]["label"] == "Acme", res)
 res = _update_svc._update(g8, options=[OA, OB], sender="home-beta"); check("options: …naming it ends the note", "(note: the ask's Recommend" not in res, res)
-# option labels and the ask line name who acts; a bare you/I/me/my gets a reply note, never a refusal
+# a bare you/I/me/my in an option label or line or in the ask line gets a reply note, never a refusal; the option note asks what happens, the ask note who acts
 YOU_OPTS = [{"label": "Flag, you approve", "line": "Flag it; Oliver approves it.", "recommended": True}, {"label": "Oliver decides", "line": "Hold until Oliver answers.", "recommended": False}]
 YOU_ASK = "Decide: flag or hold · Recommend: Flag, you approve · Stakes: a day either way · By: no date"
 NAMED_ASK = "Decide: flag or hold · Recommend: Flag, Oliver approves · Stakes: a day either way · By: no date"
 res = mk(needs="decision", ask=NAMED_ASK, options=YOU_OPTS); gy = gid_of(res)
 check("actor: a create whose option label says \"you\" succeeds and the reply notes that label, once",
       "created" in res and rd(gy)["metadata"]["options"][0]["label"] == "Flag, you approve" and res.count("name who acts") == 1
-      and "(note: option “Flag, you approve” says “you”: name who acts" in res, res)
+      and "(note: option “Flag, you approve” says “you”: say what happens" in res, res)
 res = mk(needs="decision", ask=YOU_ASK, options=[dict(YOU_OPTS[0], label="Flag, Oliver approves"), YOU_OPTS[1]]); gy2 = gid_of(res)
 check("actor: …and an ask line that says \"you\" is noted the same way, the item still created",
       "created" in res and rd(gy2)["metadata"]["ask"] == YOU_ASK and "(note: the ask line says “you”: name who acts" in res and "(note: option" not in res, res)
@@ -1691,9 +1691,9 @@ def actor_hits(label, line):
     return _dg._actor_note({"options": opt_pair(label, line)}, ask=False)
 res = actor_hits("I unpublish", "you click Unpublish")
 check("actor: the real case (label \"I unpublish\", line \"you click Unpublish\") is noted once for that option, with an example",
-      res.count("name who acts") == 1 and "option \u201cI unpublish\u201d says \u201cI\u201d" in res and f"\u201c{_own_members.first_name()} unpublishes\u201d instead of \u201cI unpublish\u201d" in res, res)
+      res.count("name who acts") == 1 and "option \u201cI unpublish\u201d says \u201cI\u201d" in res and "\u201cUnpublish\u201d instead of \u201cI unpublish\u201d" in res and f"not {_own_members.first_name()}.)" in res, res)
 res = actor_hits("Pat unpublishes", "you click Unpublish")
-check("actor: a named label with a \"you\" line is noted as the option's line", "the line of option \u201cPat unpublishes\u201d says \u201cyou\u201d: name who acts" in res, res)
+check("actor: a named label with a \"you\" line is noted as the option's line", "the line of option \u201cPat unpublishes\u201d says \u201cyou\u201d: say what happens" in res, res)
 for word in ["I", "I'm", "I'll", "I've", "me", "my", "mine", "myself", "we", "we'll", "our", "ours", "us", "you", "your", "yours", "you'll", "yourself"]:
     lab = actor_hits("Pat ships", f"Ship it, {word} decide later")
     lab2 = actor_hits(f"{word} ship", "Pat ships it")
@@ -1723,13 +1723,13 @@ res = actor_hits("", "you click Unpublish")
 check("actor: an option with an empty label is named by its place, not by empty quotes", "the line of option 1 says \u201cyou\u201d" in res and "\u201c\u201d" not in res, res)
 res = mk(needs="decision", ask=NAMED_ASK, options=opt_pair("Flag", "you approve it, we wait")); gl = gid_of(res)
 check("actor: a create whose option line says \"you\" is created, with the note on that line and no refusal",
-      "created" in res and "Refused" not in res and rd(gl)["metadata"]["options"][0]["line"] == "you approve it, we wait" and "(note: the line of option \u201cFlag\u201d says \u201cyou\u201d: name who acts" in res, res)
+      "created" in res and "Refused" not in res and rd(gl)["metadata"]["options"][0]["line"] == "you approve it, we wait" and "(note: the line of option \u201cFlag\u201d says \u201cyou\u201d: say what happens" in res, res)
 res = _update_svc._update(gl, options=opt_pair("Flag", "Pat approves it"), ask=NAMED_ASK, sender="home-beta")
 check("actor: …and naming who acts in the line ends the note", "name who acts" not in res and "Refused" not in res, res)
 res = _update_svc._update(gl, options=opt_pair("Flag", "we approve it"), ask="Decide: flag or hold \u00b7 Recommend: the slim one \u00b7 Stakes: a day either way \u00b7 By: no date", sender="home-beta")
 check("actor: the Recommend-part note still works beside the actor note",
       "(note: the ask's Recommend part does not name the recommended option" in res and "(note: the line of option" in res and "Refused" not in res, res)
-check("actor: the options parameter, which both tools carry, carries the option rule", "Name who acts in every option, label and line" in _wt_text._T.param("OPTIONS") and "a role" in _wt_text._T.param("OPTIONS"), "")
+check("actor: the options parameter, which both tools carry, carries the option rule", "says what happens" in _wt_text._T.param("OPTIONS") and "name the account" in _wt_text._T.param("OPTIONS") and "a role" in _wt_text._T.param("OPTIONS"), "")
 # Korean first person in an option label or line (and the ask line): the same reply note, never a refusal; whole words only
 for word in ["\ub0b4\uac00", "\uc81c\uac00", "\uc800\ub294", "\uc6b0\ub9ac\uac00", "\uc800\ud76c\uac00", "\ub098\ub294", "\ub098\ub3c4", "\ub098\ub97c", "\ub098\uc758", "\ub098\uc5d0\uac8c", "\uc800\uc5d0\uac8c", "\ub0b4\uac8c", "\uc6b0\ub9ac", "\ub098"]:
     lab = actor_hits("Pat \ub9cc\ub4e4\uae30", f"{word} \ub9cc\ub4e0\ub2e4")
@@ -1737,7 +1737,7 @@ for word in ["\ub0b4\uac00", "\uc81c\uac00", "\uc800\ub294", "\uc6b0\ub9ac\uac00
     check(f"actor ko: \"{word}\" is noted in a line and in a label", "name who acts" in lab and "name who acts" in lab2 and f"says \u201c{word}\u201d" in lab2, (lab, lab2))
 res = actor_hits("\ub0b4\uac00 \ub9cc\ub4e4\uae30", "Pat \ud655\uc778")
 check("actor ko: the real case (label \"\ub0b4\uac00 \ub9cc\ub4e4\uae30\") is noted once, with a Korean example naming the member",
-      res.count("name who acts") == 1 and "option \u201c\ub0b4\uac00 \ub9cc\ub4e4\uae30\u201d says \u201c\ub0b4\uac00\u201d" in res and f"\u201c{_own_members.first_name()} \ub9cc\ub4e4\uae30\u201d instead of \u201c\ub0b4\uac00 \ub9cc\ub4e4\uae30\u201d" in res and "Refused" not in res, res)
+      res.count("name who acts") == 1 and "option \u201c\ub0b4\uac00 \ub9cc\ub4e4\uae30\u201d says \u201c\ub0b4\uac00\u201d" in res and "\u201c\ub9cc\ub4e4\uae30\u201d instead of \u201c\ub0b4\uac00 \ub9cc\ub4e4\uae30\u201d" in res and "Refused" not in res, res)
 check("actor ko: the ask line is read too, the we-words only in an option",
       "the ask line says \u201c\uc81c\uac00\u201d" in _dg._actor_note({"ask": "Decide: \uc81c\uac00 \ud560\uae4c\uc694 · Recommend: \uc608", "options": []})
       and _dg._actor_note({"ask": "Decide: \uc6b0\ub9ac\uac00 \ud560\uae4c\uc694 · Recommend: \uc608", "options": []}) == "" and "says \u201c\uc6b0\ub9ac\uac00\u201d" in actor_hits("Pat \ub9cc\ub4e4\uae30", "\uc6b0\ub9ac\uac00 \ub9cc\ub4e0\ub2e4"), "")

@@ -313,8 +313,10 @@ keeps the stored one; draft_head={} (or "none") removes it, and so does clear_dr
 The alternatives of a decision, one per line: options=[{"label": "Approve", "line": "Approve the schema",
 "recommended": true}, {"label": "Decline", "line": "Wait a week", "recommended": false}]
 ({{OPTIONS_MIN}}-{{OPTIONS_MAX}} entries, exactly one recommended, each line at most {{OPTION_LINE_MAX}} characters).
-A yes/no decision lists Approve and Decline. Name who acts in every option, label and line ({{OWNER}}, a session's name,
-a role), never I, you, we, us or me (nor their Korean words, such as the ones for I, we and me). A label never opens with a lone letter ("B: strip", "Option C"): the board letters
+A yes/no decision lists Approve and Decline. An option, label and line, says what happens ("Connect the ops@example.com
+mailbox", "Leave it unconnected"). Its reader is the one asked: never open it with their name; name who acts
+only when it is someone else (a session, a role). Where two accounts could be meant, name the account. Never I, you, we,
+us or me (nor their Korean words, such as the ones for I, we and me). A label never opens with a lone letter ("B: strip", "Option C"): the board letters
 options itself, except with a mockup linked, where it draws them by name in the order given: name them as the mockup
 does, in its order.
 

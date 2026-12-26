@@ -444,12 +444,30 @@ def event_names(item: dict[str, Any]) -> list[str]:
     return list(dict.fromkeys(n for n in found if " " in n))
 
 
+def _choice_rows(item: dict[str, Any], source: str) -> list[tuple[str, Any]]:
+    """When `source` is the label or the line of an option: the question it answers, the other half of its own choice and every other choice, as context rows. Else none."""
+    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    answers = meta.get("answers") if isinstance(meta.get("answers"), list) else []
+    want = " ".join(source.split())
+    for held in [meta] + [a for a in answers if isinstance(a, dict)]:
+        opts = [o for o in held.get("options") or [] if isinstance(o, dict)] if isinstance(held.get("options"), list) else []
+        labels = _ol.strip_letters([o["label"] if isinstance(o.get("label"), str) else "" for o in opts])
+        lines = [o["line"] if isinstance(o.get("line"), str) else "" for o in opts]
+        for i, (label, line) in enumerate(zip(labels, lines)):
+            if want not in (" ".join(label.split()), " ".join(line.split())):
+                continue
+            own = ("this choice in full", line) if want == " ".join(label.split()) else ("this choice's label", label)
+            others = [("another choice", ": ".join(x for x in (labels[j], lines[j]) if x)) for j in range(len(opts)) if j != i]
+            return [("the question this choice answers", held.get("ask")), own] + others
+    return []
+
+
 def item_context(item: dict[str, Any], source: str) -> str:
-    """The neighbouring text of `source` in its item, for the call to read a phrase in the item's sense and for nothing else: the subject, the goal, then the item's other strings, each cut to CONTEXT_LINE characters, CONTEXT_CHARS in all.
+    """The neighbouring text of `source` in its item, for the call to read a phrase in the item's sense and for nothing else: for an option's label or line its question and the choices beside it first (`_choice_rows`), then the subject, the goal and the item's other strings, each cut to CONTEXT_LINE characters, CONTEXT_CHARS in all.
     Empty when the item has no text but `source`."""
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
     goal = meta.get("goal") if isinstance(meta.get("goal"), str) else (_bullets.goal_of(item["description"]) if isinstance(item.get("description"), str) else "")
-    rows = [("subject", item.get("subject")), ("goal", goal)] + [("text", s) for s in item_strings(item)]
+    rows = _choice_rows(item, source) + [("subject", item.get("subject")), ("goal", goal)] + [("text", s) for s in item_strings(item)]
     out: list[str] = []
     seen = {source.strip()}
     used = 0
