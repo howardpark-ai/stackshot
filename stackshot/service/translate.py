@@ -412,11 +412,22 @@ def item_names(item: dict[str, Any]) -> list[str]:
 _EVENT_VERBS = frozenset("Prepare Book Confirm Plan Register Submit Attend Review Fix Update Write Send Check Decide Pick Ask Find Choose Make Add Set Start Finish Draft Reply Join Visit Cancel".split())
 _EVENT = re.compile(r"(?<![A-Za-z0-9_-])(?:[A-Z][A-Za-z0-9]*(?: [A-Z][A-Za-z0-9]*){0,3} (?:19|20)\d\d|[A-Z]{2,}[A-Za-z0-9]*(?: [A-Z][a-z]+){1,3})(?![A-Za-z0-9_-])")
 _POSSESSED = re.compile(r"(?<![A-Za-z0-9_-])([A-Z][a-z]{2,})(?:'|" + chr(0x2019) + r")s(?![A-Za-z])")        # `Qwerty's`: a capitalized word with an English possessive is taken for a person's name
-_NOT_PERSON = frozenset("""the this that these those there here what when where which who whose it its our your his her their my one monday tuesday wednesday thursday friday saturday sunday january february march april may june july august
- september october november december korea seoul japan china america europe asia africa india london paris tokyo berlin singapore stackshot sala gbrain github slack google claude amazon aws notion""".split())
+# capitalized words that take an 's and are no person: a contraction (`She's`, `Let's`, `Nothing's`), a time (`Today's`, `Week's`), a date, a place or a product
+_NOT_PERSON = frozenset("""the this that these those there here what when where which who whose whom how why it its he she let our your his her their my
+ one all none such other another each either neither both now then once
+ nothing something anything everything everyone everybody someone somebody anyone anybody nobody
+ everywhere somewhere anywhere nowhere elsewhere whatever whoever whichever whenever wherever
+ today tonight tomorrow yesterday morning afternoon evening night midnight noon second minute moment hour day week weekend month quarter year season spring summer autumn fall winter decade century
+ monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december
+ korea seoul japan china america europe asia africa india london paris tokyo berlin singapore stackshot sala gbrain github slack google claude amazon aws notion""".split())
 _PERSON_BOARD = re.compile(r"(?<![A-Za-z0-9_])([A-Z][a-z]+)(?:'|" + chr(0x2019) + r")s board (?:answer|reply|response|decision|choice|pick|vote|call)\b")
 CONTEXT_LINE = 240          # the most of one neighbouring string that goes to the call as context
 CONTEXT_CHARS = 1_200       # the most context of one call
+
+
+def _board_people(text: str) -> list[str]:
+    """The people whose board answer (or decision, vote, ...) `text` speaks of, each once."""
+    return [w for w in dict.fromkeys(_PERSON_BOARD.findall(text)) if w.lower() not in _NOT_PERSON]
 
 
 def event_names(item: dict[str, Any]) -> list[str]:
@@ -472,7 +483,7 @@ class Prepared:
         out = SYSTEM
         if found:
             out += "\n\nRequired Korean spellings of people's names in this message (write exactly this for every occurrence of the name):\n" + "\n".join(f"- {n} -> {ko}" for n, ko in found.items())
-        for who in dict.fromkeys(_PERSON_BOARD.findall(self.request())):
+        for who in _board_people(self.request()):
             out += f"\n\nIn this message \"{who}'s board answer\" is {who}'s own answer on the item, never a board named {who}."
         if any(_cnodes.has_tags(text) for _, text, _ in self.sent):
             out += CANVAS_TAGS
@@ -528,7 +539,7 @@ class Prepared:
                 raise Rejected("the model's own words came with the translation")
             if self.polite and _plain(_unquoted(out, text)):
                 raise Rejected("plain register")
-            for who in _PERSON_BOARD.findall(text):
+            for who in _board_people(text):
                 if re.search(re.escape(who) + r"(?:\uC758|'s)?\s*(?:\uC791\uC5C5 |\uD0DC\uC2A4\uD06C )?(?:\uBCF4\uB4DC|\uAC8C\uC2DC\uD310)", out):
                     raise Rejected("a person's board answer was read as a board named after the person")
             wrong = self.wrong_names(text, out)
