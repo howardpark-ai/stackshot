@@ -65,6 +65,7 @@ Rules:
 - Keep every digit. Write numbers with digits, never as words: an ordinal such as 1st or 2nd keeps its digit too.
 - Keep markdown marks such as ** and [ ] around the words they belong to.
 - Translate what a line means, not word for word. Where a line asks a question, or names what is to be decided, write it as a question a Korean speaker would really ask. For example `What keeps X apart from Y?` asks how far to separate them: X\uC640 Y\uB97C \uC5B4\uB514\uAE4C\uC9C0 \uBD84\uB9AC\uD560\uAE4C\uC694?, not ...\uBD84\uB9AC\uD574 \uB450\uB294 \uAC83\uC740 \uBB34\uC5C7\uC785\uB2C8\uAE4C?.
+- Keep who does what to what, and add no cause, reason or condition the English does not state: `X takes Y out of Z` says that X removes Y from Z, never that Y can be removed because of something.
 - Write plainly and concisely. Every sentence is in \uC874\uB313\uB9D0 (\uD569\uB2C8\uB2E4\uCCB4 or \uD574\uC694\uCCB4, either one, the same one throughout a string), never in \uBC18\uB9D0 or \uD574\uB77C\uCCB4 or \uD574\uCCB4, so no sentence ends in a plain verb form such as -\uB2E4 (apart from -\uB2C8\uB2E4), -\uD574 or -\uC918. A noun-form fragment or a label line is fine.
 - Keep product names and commands in English. A person's name written in Latin letters stays exactly as written: never write it in Hangul, never transliterate it, never guess a Korean spelling for it. The one exception is a name for which this prompt lists a required Korean spelling (below the rules, when there is one): write that spelling for every occurrence of the name.
 - A message may be followed by the context of its item (subject, goal and neighbouring text). It is there only so that you read a phrase in the sense the item gives it: never translate it, never copy it into the answer. "The school site" in an item about an event called FHE School 2027 is the event's site, not a public school. Event, product and program names (FHE School, Examplecon, rump session) stay in the original. A person's board answer ("Dana's board answer") is that person's answer on the item, never a board named after them.
@@ -72,6 +73,27 @@ Rules:
 - Answer with the translation only: no notes, no reasoning, no commentary about register or wording.
 
 Words used here: "live" means released and in real use, not real-time. "item" is a work item on the board. "session" and "agent" are an AI worker. "board" is the task board. "ship" and "land" mean release or merge. "hand-off" is passing work to another worker. "canvas" and "mockup" are both \uCE94\uBC84\uC2A4 (a page a session drew for a decision), never left in English and never written as a loan word of any other spelling. "PR" stays PR."""
+
+# what a string is in its item, told to the model: the same English reads differently as a title, a button and a step. `_STATED` roles take no declarative answer (`restore`)
+ROLES = {
+    "title": "This message is the title of an item that is NOT done yet: it names work still to be done. Write it as that work, in the -\uD558\uAE30 form or a noun phrase naming the work, even when the English reads as a state or a finished result (`The archive is indexed` as such a title asks for the archive to be indexed). Never write that something is, was or has been done, and never end it in -\uB2C8\uB2E4.",
+    "choice": "This message is the label of a button, a choice the reader may pick. Write a short phrase that names the choice (a noun or -\uD558\uAE30 form), never a sentence that states a fact and never ending in -\uB2C8\uB2E4: `No reviewers yet` picks having none for now, it does not report that there are none.",
+    "line": "This message says what happens if the reader picks one option. None of it has happened yet: write it as what will be done, keep the same actor and the same action, and add no cause or reason.",
+    "step": "This message is work still to be taken: never write it as already done.",
+}
+_STATED = ("title", "choice")
+
+
+def item_roles(item: dict[str, Any]) -> dict[str, str]:
+    """{source string: its role, a key of ROLES} for the strings of `item` whose role changes how they read. A completed item's title and steps have none: they may well say what was done."""
+    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    found: list[tuple[Any, str]] = [(s, "choice") for s in _shown_labels(item)] + [(o.get("line"), "line") for o in _all_options(item)]
+    if item.get("status") != "completed":
+        steps = meta.get("steps") if isinstance(meta.get("steps"), list) else []
+        found += [(item.get("subject"), "title"), (meta.get("next"), "step"), (meta.get("step"), "step")]
+        found += [(s.get("text"), "step") for s in steps if isinstance(s, dict) and s.get("status") != "done"]
+    return {s.strip(): role for s, role in found if isinstance(s, str) and s.strip()}
+
 
 CANVAS_TAGS = f"""
 
@@ -476,12 +498,15 @@ class Prepared:
     held: dict[str, str] = field(default_factory=dict)      # {token: the span an author marked to keep as written}: the model never sees a span, only its token
     context: str = ""           # the item's neighbouring text (`item_context`): read for sense, never translated
     events: tuple[str, ...] = ()        # the item's event names, told to the model beside the context
+    role: str = ""              # what the string is in its item, a key of ROLES, or ""
     fixes: dict[str, str] = field(default_factory=dict)         # names the last answer for this string got wrong (`NameRejected`): the retry says so
 
     def system(self) -> str:
         """The instructions of the call: the rules, and the required Korean spelling of each mapped name this field holds."""
         found = _named("\n".join(text for _, text, _ in self.sent), self.mapped)
         out = SYSTEM
+        if self.role:
+            out += "\n\n" + ROLES[self.role]
         if found:
             out += "\n\nRequired Korean spellings of people's names in this message (write exactly this for every occurrence of the name):\n" + "\n".join(f"- {n} -> {ko}" for n, ko in found.items())
         for who in _board_people(self.request()):
@@ -540,6 +565,8 @@ class Prepared:
                 raise Rejected("the model's own words came with the translation")
             if self.polite and _plain(_unquoted(out, text)):
                 raise Rejected("plain register")
+            if self.role in _STATED and out.rstrip(" .!").endswith("\uB2C8\uB2E4"):
+                raise Rejected("a statement where a title or a choice is meant")
             for who in _board_people(text):
                 if re.search(re.escape(who) + r"(?:\uC758|'s)?\s*(?:\uC791\uC5C5 |\uD0DC\uC2A4\uD06C )?(?:\uBCF4\uB4DC|\uAC8C\uC2DC\uD310)", out):
                     raise Rejected("a person's board answer was read as a board named after the person")
@@ -742,13 +769,14 @@ class Translator:
         events = event_names(item)
         names = item_names(item) + events
         labels = short_labels(item)
+        roles = item_roles(item)
         for source in item_strings(item):
             if not wants(source) and source not in labels:
                 continue
-            done = self._source(gid, source, names, context=item_context(item, source), events=tuple(events)) and done
+            done = self._source(gid, source, names, context=item_context(item, source), events=tuple(events), role=roles.get(source, "")) and done
         return done
 
-    def _source(self, gid: str, source: str, names: list[str], put: Callable[[dict[str, Any], str], None] | None = None, *, context: str = "", events: tuple[str, ...] = ()) -> bool:
+    def _source(self, gid: str, source: str, names: list[str], put: Callable[[dict[str, Any], str], None] | None = None, *, context: str = "", events: tuple[str, ...] = (), role: str = "") -> bool:
         """Send one source string unless it is cached or out of tries. False when it failed and has tries left, or could not be saved. `put` stores the answer (default: under the source's own key)."""
         k = key(source)
         have = _read(cache_dir() / f"{gid}.json")
@@ -759,7 +787,7 @@ class Translator:
         if self.unsaved[gid, k] >= MAX_TRIES:
             return False                    # not sent again by this process; after a restart the item is still due
         prepared = (prepare_kept if put is None else prepare)(source, names, names_map())      # a canvas page's text nodes are page text, not item text: a literal `{keep}` there is its own words
-        prepared.context, prepared.events = context, events
+        prepared.context, prepared.events, prepared.role = context, events, role
         prepared.fixes = self.fixes.get((gid, k), {})
         prepared.polite = put is None           # a canvas page's batch of text nodes is not held to the register
         return not prepared.sent or self._string(gid, k, prepared, put)

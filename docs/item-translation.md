@@ -31,6 +31,19 @@ With no `[translate]` section, or `enabled` anything but `true`, no thread start
 
 The Korean is written in polite speech (*jondaenmal*: the -hapnida or the -haeyo style, the same one throughout a string), never in plain speech (*banmal*). The prompt says so, and an answer is checked: when a sentence's last Korean word ends in a plain verb form (-da but not -nida, -jwo, -hae, -ya, -ra, -eo, -ji, -kka), the answer is thrown away and counts as a failed try. A noun fragment or a label line has no verb ending and passes (so does a last word that is the bare word "da" (all), as in an option labelled "both"); a quotation the source itself holds is left out of the check, since a person's words stay as they were said, and a canvas page's text nodes are not checked. The server does not look again at strings cached before the check. `python3 -m stackshot.tools.translate_retranslate_plain` lists the cached strings that fail it (a dry run), and with `--apply` drops them so that the translator makes them again.
 
+## What a string is
+
+The same English reads differently as a title, a button and a step, so the instructions of a call name the role of its string (`item_roles`, `ROLES` in `service/translate.py`):
+
+- the title of an item that is not completed: work still to be done, in the -(ha)gi form, even when the English reads as a state;
+- an option's label: a choice to pick, never a statement of fact;
+- an option's line: what happens if it is picked, with the same actor and action and no added cause;
+- a next step: work not yet done.
+
+An answer that is a formal statement (ending in -nida) for such a title or a label is rejected and counts as a try. A string that was translated before keeps its stored Korean; `stackshot translate --item <id>` makes one item's strings again.
+
+The line above a command box ("Runs on <machine>", "Type at <machine>", "In PowerShell") is no item text: it comes from the string table, in the page's language.
+
 ## People's names
 
 A person's name written in Latin letters stays as written in the Korean text. The prompt says so: never write it in Hangul, never transliterate it, never guess a spelling. When a name has a real Korean spelling that differs from what a model would write, give it in a names file, a JSON object outside the repository, and name the file in the config:

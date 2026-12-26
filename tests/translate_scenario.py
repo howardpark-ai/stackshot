@@ -24,6 +24,7 @@
   23  the model's own words (`Wait, ... as an instruction`, `Let me translate`) never come with a translation: rejected unless the source has them, a try each, parked after three; a cached entry that has them counts as missing
   22  the register: a sentence that ends in a plain verb form (-da, -jwo, -hae and the like) is rejected and a polite one, a noun fragment or a label is taken; a plain answer then a polite one is stored after one failed try; a canvas page's text nodes are not held to it
   24  people's names: kept as written or given by the names file; a required spelling reaches the model and is checked in its answer; one item made again with --item
+  27  the model is told what a string is (a title, a button, an option's line, a step), and a title or a label is never stored as a statement
   25  reference link labels: an open decision is held in English until they are translated, and the watcher picks up those of open items that nobody changed
 
     tests/run-suite translate  -> exit 0 / 1"""
@@ -1218,6 +1219,46 @@ check("chips: ... and leaves a closed one to the backfill", not cache_of("a2"), 
 made = len(fake.calls)
 tr.Watcher(make_model=lambda s: fake).run_once()
 check("chips: ... and after a restart sends nothing again", len(fake.calls) == made, (made, len(fake.calls)))
+
+# ---------------------------------------------------------------- 27  role: the model is told what a string is in its item, and a title or a button label is never stored as a statement
+reset()
+TITLE_EN = "The photo archive on host-a is indexed and searchable"
+DONE_EN = "The mail relay on host-b was moved to the new rack"
+LABEL_EN = "No reviewers on this board yet"
+LINE_EN = "This takes the hosted chat product out of the plan"
+STEP_EN = "Install the new disk in host-a and check that it boots"
+STATEMENT = chr(0xC5C6) + chr(0xC2B5) + chr(0xB2C8) + chr(0xB2E4)     # "there is none", a declarative in -nida
+TASK = chr(0xCC3E) + chr(0xAE30)                                       # a -gi form
+opened = put(1, TITLE_EN, options=[{"label": LABEL_EN, "line": LINE_EN, "recommended": True}], next=STEP_EN)
+closed = put(2, DONE_EN, status="completed")
+
+
+def stated(user):
+    """Answers every line with a statement, the label's and the title's included."""
+    return "\n".join(f"{n}| {KO} {STATEMENT}" for n, _ in sent_lines(user))
+
+
+def system_of(fake, text):
+    return next((system for system, user in fake.calls if any(t == text for _, t in sent_lines(user))), "")
+
+
+fake = Fake(answer=stated)
+t = translator(fake)
+run(t, "a1", opened)
+run(t, "a2", closed)
+have = cache_of("a1").get("strings", {})
+check("role: the title of an open item is asked for as work not yet done", "NOT done yet" in system_of(fake, TITLE_EN), system_of(fake, TITLE_EN)[-600:])
+check("role: an option's label is asked for as a choice", "label of a button" in system_of(fake, LABEL_EN), system_of(fake, LABEL_EN)[-600:])
+check("role: an option's line is asked for as what will happen", "picks one option" in system_of(fake, LINE_EN))
+check("role: a next step is asked for as work still to be taken", "work still to be taken" in system_of(fake, STEP_EN))
+check("role: the title of a completed item has no such instruction", system_of(fake, DONE_EN) != "" and "NOT done yet" not in system_of(fake, DONE_EN))
+check("role: a statement is not stored for an open title or a label", tr.key(TITLE_EN) not in have and tr.key(LABEL_EN) not in have, have)
+check("role: ... and is stored for a line, a step and a completed item's title", tr.key(LINE_EN) in have and tr.key(STEP_EN) in have and tr.key(DONE_EN) in cache_of("a2").get("strings", {}), have)
+fake = Fake(answer=lambda u: "\n".join(f"{n}| {KO} {TASK}" for n, _ in sent_lines(u)))
+run(translator(fake), "a1", opened)
+have = cache_of("a1").get("strings", {})
+check("role: the next try, worded as a task or a choice, is stored", have.get(tr.key(TITLE_EN)) == f"{KO} {TASK}" and have.get(tr.key(LABEL_EN)) == f"{KO} {TASK}", have)
+check("role: the instructions keep who does what and add no cause", "add no cause" in tr.SYSTEM and "takes Y out of Z" in tr.SYSTEM)
 
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)
