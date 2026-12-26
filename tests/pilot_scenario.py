@@ -1691,7 +1691,7 @@ def actor_hits(label, line):
     return _dg._actor_note({"options": opt_pair(label, line)}, ask=False)
 res = actor_hits("I unpublish", "you click Unpublish")
 check("actor: the real case (label \"I unpublish\", line \"you click Unpublish\") is noted once for that option, with an example",
-      res.count("name who acts") == 1 and "option \u201cI unpublish\u201d says \u201cI\u201d" in res and "\u201cUnpublish\u201d instead of \u201cI unpublish\u201d" in res and f"leave the subject out when it is {_own_members.first_name()}" in res, res)
+      res.count("name who acts") == 1 and "option \u201cI unpublish\u201d says \u201cI\u201d" in res and "\u201cweb-builder unpublishes\u201d instead of \u201cI unpublish\u201d" in res and f"leave the subject out when it is {_own_members.first_name()}" in res, res)
 res = actor_hits("Pat unpublishes", "you click Unpublish")
 check("actor: a named label with a \"you\" line is noted as the option's line", "the line of option \u201cPat unpublishes\u201d says \u201cyou\u201d: name who acts" in res, res)
 for word in ["I", "I'm", "I'll", "I've", "me", "my", "mine", "myself", "we", "we'll", "our", "ours", "us", "you", "your", "yours", "you'll", "yourself"]:
@@ -1718,7 +1718,7 @@ res = _dg._actor_note({"options": opt_pair("I a", "you b") + [{"label": "Third: 
 check("actor: the module holds the word-list names", all(hasattr(_dg, n) for n in ("_OPT_PRONOUN_RX", "_ACTOR_EXAMPLE", "_PRONOUN_HEAD", "_PRONOUN_TAIL")), "")
 check("actor: at most three option notes, one per option", res.count("name who acts") == 3, res)
 res = _dg._actor_note({"ask": "Decide: do you ship it", "options": opt_pair("I a", "you b") + [{"label": "Third: me", "line": "x"}, {"label": "Fourth: my", "line": "y"}]})
-check("actor: three option notes fill the cap and the ask-line note still comes after them", res.count("name who acts") == 4 and res.rstrip().endswith("e.g. \u201cUnpublish\u201d instead of \u201cI unpublish\u201d.)") and "the ask line says \u201cyou\u201d" in res.split("\n")[-1], res)
+check("actor: three option notes fill the cap and the ask-line note still comes after them", res.count("name who acts") == 4 and res.rstrip().endswith("e.g. \u201cweb-builder unpublishes\u201d instead of \u201cI unpublish\u201d.)") and "the ask line says \u201cyou\u201d" in res.split("\n")[-1], res)
 res = actor_hits("", "you click Unpublish")
 check("actor: an option with an empty label is named by its place, not by empty quotes", "the line of option 1 says \u201cyou\u201d" in res and "\u201c\u201d" not in res, res)
 res = mk(needs="decision", ask=NAMED_ASK, options=opt_pair("Flag", "you approve it, we wait")); gl = gid_of(res)
@@ -1739,7 +1739,7 @@ for word in ["\ub0b4\uac00", "\uc81c\uac00", "\uc800\ub294", "\uc6b0\ub9ac\uac00
     check(f"actor ko: \"{word}\" is noted in a line and in a label", "name who acts" in lab and "name who acts" in lab2 and f"says \u201c{word}\u201d" in lab2, (lab, lab2))
 res = actor_hits("\ub0b4\uac00 \ub9cc\ub4e4\uae30", "Pat \ud655\uc778")
 check("actor ko: the real case (label \"\ub0b4\uac00 \ub9cc\ub4e4\uae30\") is noted once, with a Korean example that names no subject",
-      res.count("name who acts") == 1 and "option \u201c\ub0b4\uac00 \ub9cc\ub4e4\uae30\u201d says \u201c\ub0b4\uac00\u201d" in res and "\u201c\ub9cc\ub4e4\uae30\u201d instead of \u201c\ub0b4\uac00 \ub9cc\ub4e4\uae30\u201d" in res and "Refused" not in res, res)
+      res.count("name who acts") == 1 and "option \u201c\ub0b4\uac00 \ub9cc\ub4e4\uae30\u201d says \u201c\ub0b4\uac00\u201d" in res and "\u201cweb-builder\uac00 \ub9cc\ub4e4\uae30\u201d instead of \u201c\ub0b4\uac00 \ub9cc\ub4e4\uae30\u201d" in res and "Refused" not in res, res)
 check("actor ko: the ask line is read too, the we-words only in an option",
       "the ask line says \u201c\uc81c\uac00\u201d" in _dg._actor_note({"ask": "Decide: \uc81c\uac00 \ud560\uae4c\uc694 · Recommend: \uc608", "options": []})
       and _dg._actor_note({"ask": "Decide: \uc6b0\ub9ac\uac00 \ud560\uae4c\uc694 · Recommend: \uc608", "options": []}) == "" and "says \u201c\uc6b0\ub9ac\uac00\u201d" in actor_hits("Pat \ub9cc\ub4e4\uae30", "\uc6b0\ub9ac\uac00 \ub9cc\ub4e0\ub2e4"), "")

@@ -629,8 +629,8 @@ _ROMAN_END_RX = re.compile(r"\s*(?:$|[,;:.!?)\]/&\u2013\u2014-]|(?:and|or|to|vs\
 _ROMAN_SEP = r"\s*(?:[,/&-]|and|or|to)\s*"
 _ROMAN_AFTER_RX = re.compile(r"\s*(?:[,/&-]|and\b|or\b|to\b)\s*(?:II|III|IV|V)\b")
 _ROMAN_BEFORE_RX = re.compile(r"\b(?:II|III|IV)" + _ROMAN_SEP + r"$")
-_ACTOR_EXAMPLE = "\u201cUnpublish\u201d instead of \u201cI unpublish\u201d"
-_ACTOR_EXAMPLE_KO = "\u201c\ub9cc\ub4e4\uae30\u201d instead of \u201c\ub0b4\uac00 \ub9cc\ub4e4\uae30\u201d"      # Korean wording: "make it" instead of "I make it"
+_ACTOR_EXAMPLE = "\u201cweb-builder unpublishes\u201d instead of \u201cI unpublish\u201d"
+_ACTOR_EXAMPLE_KO = "\u201cweb-builder\uac00 \ub9cc\ub4e4\uae30\u201d instead of \u201c\ub0b4\uac00 \ub9cc\ub4e4\uae30\u201d"      # Korean wording: "web-builder makes it" instead of "I make it"
 # A name is the subject where it opens a clause and a verb or a colon follows (Korean: a subject particle follows). "Ask <name> first", "<name>'s calendar" and "<name> and Pat" are not.
 _CLAUSE_HEAD = r"(?:^|[.;:!?,(\u2013\u2014]|\b(?:then|and|but|so|or|if|until|when|while|once|after|before|unless)\b)\s*"
 _SUBJECT_TAIL = r"(?:\s*:|\s+(?!(?:and|or)\b)(?-i:[a-z])|\s*(?:\ub2d8)?(?:\uc774|\uac00|\uc740|\ub294|\uaed8\uc11c)(?![\uac00-\ud7a3]))"
