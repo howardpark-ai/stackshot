@@ -1292,7 +1292,7 @@ function holds and why the order does not change what it does. A function whose 
         "stackshot/service/terminal_prompt.py:_terminal_open": (1, "marks every open line that is a terminal question"),
         "stackshot/service/released.py:named_prs": (1, "the open steps' text scanned as a bag for references"),
         "stackshot/service/proofs.py:proof_events": (1, "builds a set of (kind, number, key) the open steps wait on"),
-        "stackshot/audit/audit_run.py:already_satisfied": (1, "a test that some step cites an item"),
+        "stackshot/audit/send_recheck.py:already_satisfied": (1, "a test that some step cites an item"),
         "stackshot/audit/busy_hold.py:work_prs": (1, "a set of numbers"),
         "stackshot/web/ui/releasing.py:step_prs": (1, "a set of numbers"),
         "stackshot/tools/page_agent_report.py:workers": (1, "a set of names"),
