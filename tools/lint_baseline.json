@@ -1376,6 +1376,9 @@
   "tests/member_access_scenario.py": {
    "F401": 2
   },
+  "tests/member_agents_box_scenario.py": {
+   "F401": 1
+  },
   "tests/member_client_reads_scenario.py": {
    "F401": 1
   },
