@@ -9,7 +9,7 @@ root as it was; a create that fails half way leaves nothing; only create formats
 `cloud-init schema` reads too where cloud-init is installed.
 
     tests/run-suite vm   → exit 0 / 1"""
-import hashlib, ipaddress, json, os, pathlib, re, shutil, subprocess, sys
+import fcntl, hashlib, ipaddress, json, os, pathlib, re, shutil, subprocess, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
@@ -266,8 +266,12 @@ df.write_text(f"#!{sys.executable}\nimport os, sys\nfree = os.environ.get('FAKE_
 df.chmod(0o755)
 
 
+RUNS = tmp / "runs"; RUNS.mkdir()      # the script counts the runs in this folder, not the ones up on the machine under test
+
+
 def preflight(tmp_free, drive_free, **settings):
-    env = {**os.environ, "PATH": f"{tmp / 'dfbin'}{os.pathsep}{os.environ['PATH']}", "TESTVM_BACKING": "/srv/drive",
+    env = {**{k: v for k, v in os.environ.items() if not k.startswith("TESTVM_")},
+           "PATH": f"{tmp / 'dfbin'}{os.pathsep}{os.environ['PATH']}", "TESTVM_BACKING": "/srv/drive", "TESTVM_ROOT": str(RUNS),
            "FAKE_FREE_TMP": tmp_free, "FAKE_FREE_BACKING": drive_free, **settings}
     r = subprocess.run(["bash", TESTVM, "--check", "vm/test/host-job.sh"], env=env, capture_output=True, text=True, timeout=60)
     return r.returncode, r.stdout + r.stderr
@@ -275,6 +279,15 @@ def preflight(tmp_free, drive_free, **settings):
 
 rc, out = preflight("500", "500")
 check("test VM: with room, the check passes and names the cap", rc == 0 and "disk cap 24 GiB" in out, out)
+(RUNS / "stackshot-testvm.up").mkdir()
+with open(RUNS / "stackshot-testvm.up" / ".lock", "w") as lock:      # a run holds its folder's lock while it is up
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    rc, out = preflight("500", "500")
+    check("test VM: a run already up is counted and refused", rc == 75 and "1 test VM run(s) up" in out, out)
+    rc, out = preflight("500", "500", TESTVM_MAX="2")
+    check("test VM: a second run is let in when two may be up, and needs its own room", rc == 0, out)
+rc, out = preflight("500", "500")
+check("test VM: a folder whose run is gone is not counted", rc == 0, out)
 rc, out = preflight("500", "1")
 check("test VM: a full drive behind the Linux disk is refused", rc == 77 and "/srv/drive has 1 GiB free" in out, out)
 rc, out = preflight("30", "500")
