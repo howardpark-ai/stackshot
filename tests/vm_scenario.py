@@ -10,7 +10,7 @@ root as it was; a create that fails half way leaves nothing; only create formats
 command at a time; a record that names another folder, and unreadable host networks, are refused.
 
     tests/run-suite vm   → exit 0 / 1"""
-import fcntl, hashlib, ipaddress, json, os, pathlib, re, shutil, subprocess, sys
+import concurrent.futures, fcntl, hashlib, ipaddress, itertools, json, os, pathlib, re, shutil, subprocess, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
@@ -26,33 +26,84 @@ os.umask(0o022)      # a root shell's usual mask: what the command makes private
 CREATE = os.path.join(STACK, "vm", "create.py")
 (tmp / "bin").mkdir()
 
-# one stand-in for every host tool: what virsh knows is a folder of marker files, and each call is logged
-FAKE = f"#!{sys.executable}\n" + r'''
-import os, pathlib, sys
+# one stand-in for every command vm/create.py starts: what virsh and systemctl know is a folder of marker files, and each call is logged.
+# FAKE_FAULT=MODE:WHERE breaks some of them. WHERE is a command ("virsh"), one with its subcommand ("virsh undefine --nvram"), "=N" (the Nth call
+# alone) or "@N" (the Nth and every later one). MODE is fail, hang, or either with "late-" before it: the command does its work first
+REAL = {t: shutil.which(t) for t in ("openssl", "chmod", "test")}      # these do their real work
+FAKE = f"#!{sys.executable} -IS\nREAL = {REAL!r}\n" + r'''
+import os, pathlib, sys, time
 name, args, state = os.path.basename(sys.argv[0]), sys.argv[1:], pathlib.Path(os.environ["FAKE_STATE"])
 with open(state / "calls", "a") as f: f.write(name + " " + " ".join(args) + "\n")
-if os.environ.get("FAKE_FAILS") == name: sys.exit(9)
-dom, net = lambda n: state / ("dom-" + n), lambda n: state / ("net-" + n)
-if name == "ip": print(os.environ.get("FAKE_ROUTES", "[]"))
-elif name == "mkfs.ext4": (state / "rawmode").write_text(oct(os.stat(args[-1]).st_mode & 0o777))
-elif name == "virt-install": dom(args[args.index("--name") + 1]).write_text("running")
-elif name == "qemu-img": pathlib.Path(args[-1] if args[0] == "convert" else args[-2]).write_text("disk") if args[0] != "resize" else None
-elif name == "genisoimage": pathlib.Path(args[args.index("-output") + 1]).write_text("iso")
-elif name == "virsh":
-    verb, n = args[2], args[3]
-    if verb == "net-define": net(pathlib.Path(n).read_text().split("<name>")[1].split("<")[0]).write_text("")
-    elif verb in ("dominfo", "domstate", "destroy", "shutdown", "undefine", "start"):
-        if not dom(n).exists(): sys.exit(1)
-        if verb == "domstate": print(dom(n).read_text())
-        elif verb == "destroy": dom(n).write_text("shut off")
-        elif verb == "shutdown" and not os.environ.get("FAKE_DEAF"): dom(n).write_text("shut off")
-        elif verb == "start": dom(n).write_text("running")
-        elif verb == "undefine": dom(n).unlink()
-    elif verb.startswith("net-"):
-        if not net(n).exists(): sys.exit(1)
-        if verb == "net-undefine": net(n).unlink()
+sub = args[2:3] + [a for a in args[3:] if a[:2] == "--"] if name == "virsh" else args[:1] if name in ("systemctl", "qemu-img") else []
+key, nth = " ".join([name, *sub]), (state / "calls").read_text().count("\n")
+with open(state / "keys", "a") as f: f.write(key + "\n")
+mode, _, where = os.environ.get("FAKE_FAULT", "").partition(":")
+hit = where in (name, key, f"={nth}") or where[:1] == "@" and nth >= int(where[1:]) or os.environ.get("FAKE_FAILS") == name
+
+
+def fault():
+    end, parent = time.monotonic() + 60, os.getppid()
+    while mode.endswith("hang") and os.getppid() == parent and time.monotonic() < end: time.sleep(0.05)     # never outlives its caller
+    sys.exit(9)
+
+
+def listed(kind, active):
+    for f in sorted(state.glob(kind + "-*")):
+        if "--all" in args or f.read_text() == active: print(f.name.split("-", 1)[1])
+    print()
+
+
+def virsh(verb, *rest):
+    if verb == "list": return listed("dom", "running")
+    if verb == "net-list": return listed("net", "active")
+    if verb == "net-define": return (state / ("net-" + pathlib.Path(rest[0]).read_text().split("<name>")[1].split("<")[0])).write_text("inactive") * 0
+    f = state / (("net-" if verb.startswith("net-") else "dom-") + rest[0])
+    if not f.exists(): return 1
+    was, on = f.read_text(), "active" if verb.startswith("net-") else "running"
+    if verb == "domstate": print(was)
+    elif verb in ("start", "net-start"): f.write_text(on)
+    elif verb in ("destroy", "net-destroy"):
+        if was != on: return 1
+        f.write_text("shut off" if on == "running" else "inactive")
+    elif verb == "shutdown" and not os.environ.get("FAKE_DEAF"): f.write_text("shut off")
+    elif verb in ("undefine", "net-undefine") and was != on: f.unlink()      # what is running stays, as libvirt keeps it
+
+
+def systemctl(verb, *rest):
+    units, unit = pathlib.Path(os.environ["FAKE_ROOT"]) / "etc/systemd/system", rest[-1] if rest else ""
+    on = state / ("unit-" + unit)
+    if verb == "daemon-reload": (state / "required").write_text(" ".join(sorted({f.stem for f in units.glob("*.service.d/*.conf")})))
+    elif verb == "show": print("ActiveState=" + ("active" if on.exists() else "inactive") + "\nUnitFileState=" + ("enabled" if on.exists() else ""))
+    elif verb == "enable":
+        if not (units / unit).is_file(): return 1
+        on.write_text("on")
+    elif verb == "disable":
+        if not (units / unit).is_file(): return 1
+        # libvirt stops with a unit it requires, by what systemd read last
+        if unit.removesuffix(".service") in (state / "required").read_text().split(): (state / "libvirt-stopped").write_text("")
+        on.unlink(missing_ok=True)
+
+
+def work():
+    if name in REAL:
+        import subprocess
+        return subprocess.run([REAL[name], *args]).returncode
+    if name == "virsh": return virsh(*args[2:])
+    if name == "systemctl": return systemctl(*args)
+    if name == "ip": print(os.environ.get("FAKE_ROUTES", "[]"))
+    elif name == "mkfs.ext4": (state / "rawmode").write_text(oct(os.stat(args[-1]).st_mode & 0o777))
+    elif name == "virt-install": (state / ("dom-" + args[args.index("--name") + 1])).write_text("running")
+    elif name == "qemu-img" and args[0] != "resize": pathlib.Path(args[-1] if args[0] == "convert" else args[-2]).write_text("disk")
+    elif name == "genisoimage": pathlib.Path(args[args.index("-output") + 1]).write_text("iso")
+
+
+if hit and mode[:5] != "late-": fault()
+code = work()
+if hit: fault()
+sys.exit(code or 0)
 '''
-for tool in ("virsh", "virt-install", "qemu-img", "mkfs.ext4", "genisoimage", "systemctl", "nft", "ip"):
+TOOLS = ("virsh", "virt-install", "qemu-img", "mkfs.ext4", "genisoimage", "systemctl", "nft", "ip", *REAL)
+for tool in TOOLS:
     p = tmp / "bin" / tool
     p.write_text(FAKE); p.chmod(0o755)
 
@@ -67,14 +118,22 @@ def host(name, mark=True):
     return root
 
 
-def run(root, *args, **extra):
-    env = {**os.environ, "PATH": f"{tmp / 'bin'}{os.pathsep}{os.environ['PATH']}", "FAKE_STATE": str(tmp / f"{root.name}-fake"), **extra}
-    r = subprocess.run([sys.executable, CREATE, *args, "--host-root", str(root)], env=env, capture_output=True, text=True, timeout=120)
+def run(root, *args, limit=120, **extra):
+    env = {**os.environ, "PATH": f"{tmp / 'bin'}{os.pathsep}{os.environ['PATH']}", "FAKE_STATE": str(tmp / f"{root.name}-fake"), "FAKE_ROOT": str(root), **extra}
+    try:
+        r = subprocess.run([sys.executable, CREATE, *args, "--host-root", str(root)], env=env, capture_output=True, text=True, timeout=limit)
+    except subprocess.TimeoutExpired:
+        return "hung", f"still running after {limit} s"
     return r.returncode, r.stdout + r.stderr
 
 
 def tree(root):
     return sorted(str(p.relative_to(root)) for p in root.rglob("*") if p != root / "etc/stackshot-vm/lock")     # the command's lock file stays
+
+
+def known(root):
+    """what libvirt and systemd hold: the VMs, the networks and the units that are on"""
+    return {f.name: f.read_text() for f in (tmp / f"{root.name}-fake").iterdir() if f.name.split("-")[0] in ("dom", "net", "unit")}
 
 
 def mode(path):
@@ -96,14 +155,16 @@ def create(name, *more):
             "--maint-key", str(pub), *more]
 
 
+# the commands that only ask; every other one changes the host
+QUESTIONS = ("virsh list", "virsh net-list", "virsh dominfo", "virsh net-info", "virsh domstate", "systemctl show", "ip", "test")
+
 # 1. the plan
 h = host("plan")
 before = tree(h)
 rc, out = run(h, *create("alice"))
 check("plan mode exits 0", rc == 0, out)
 check("plan mode changes nothing on the host", tree(h) == before, tree(h))
-check("plan mode runs no changing command", not [c for c in calls(h).splitlines()
-                                                  if c.split()[0] not in ("virsh", "ip") or c.split()[3:4] not in (["dominfo"], ["net-info"]) and c.split()[0] == "virsh"], calls(h))
+check("plan mode runs no changing command", not known(h) and not [k for k in (tmp / "plan-fake/keys").read_text().splitlines() if not k.startswith(QUESTIONS)], calls(h))
 got = out.replace(str(h), "<root>").replace(str(tmp), "<tmp>")
 # the blocked set comes from the standard library, which differs between Python versions: the golden copy holds a placeholder, and
 # what the set must cover is checked here
@@ -248,7 +309,7 @@ rc, out = run(h, "remove", "alice")
 check("remove without --apply removes nothing", rc == 0 and vm.is_dir(), out)
 rc, out = run(h, "remove", "alice", "--apply")
 check("remove succeeds", rc == 0, out)
-check("remove leaves the host as before", tree(h) == before and not list((tmp / "life-fake").glob("*-*")), tree(h))
+check("remove leaves the host as before", tree(h) == before and not known(h), (tree(h), known(h)))
 
 # the same modes with the real qemu-img and mkfs, which make their files by the process's mask
 if shutil.which("qemu-img") and shutil.which("mkfs.ext4"):
@@ -267,7 +328,7 @@ h = host("half")
 before = tree(h)
 rc, out = run(h, *create("alice"), "--apply", FAKE_FAILS="virt-install")
 check("a failed create says so", rc == 1 and "create failed" in out, out)
-check("... and leaves the host as before", tree(h) == before and not list((tmp / "half-fake").glob("*-*")), tree(h))
+check("... and leaves the host as before", tree(h) == before and not known(h), (tree(h), known(h)))
 h = host("unformatted")
 before = tree(h)
 rc, out = run(h, *create("alice"), "--apply", FAKE_FAILS="mkfs.ext4")
@@ -319,7 +380,98 @@ for verb in (["remove", "bob"], ["rebuild", "bob", "--image", str(image)], ["ado
     check(f"{verb[0]} of a folder whose record names another VM is refused", rc == 1 and "records the VM alice" in out
           and (h / "var/lib/stackshot-vm/alice/data.qcow2").is_file() and (tmp / "renamed-fake/dom-alice").read_text() == "running", out)
 
-# 8. the test-VM script's disk checks, which run before it writes anything (a stand-in df answers)
+# 8. every command vm/create.py starts fails, hangs or is not installed, one at a time and from each point of a run on. Whatever happens:
+# no command hangs or ends in a traceback; a question without an answer changes nothing; as long as libvirt has the guest, its rules,
+# their unit, what makes libvirt require them, its record and its disks are all there; a failed create or adopt is undone, and where the host stops answering
+# half way, what is left can be removed later
+UNIT = "stackshot-vm-alice-firewall.service"
+VM = "var/lib/stackshot-vm/alice"
+fresh, made, moved = host("fresh"), host("made"), host("moved")
+rc, out = run(made, *create("alice"), "--apply")
+check("faults: the VM the cases start from is made", rc == 0, out)
+shutil.copytree(made / VM, moved / VM)
+VERBS = {"create": (fresh, create("alice")), "adopt": (moved, ["adopt", "alice"]), "remove": (made, ["remove", "alice"]),
+         "rebuild": (made, ["rebuild", "alice", "--image", str(image)])}
+for tool in TOOLS:
+    (tmp / f"no-{tool}").mkdir()
+    for other in TOOLS:
+        if other != tool: (tmp / f"no-{tool}" / other).symlink_to(tmp / "bin" / other)
+case_ids = itertools.count()
+
+
+def copy_of(root):
+    new = tmp / f"case{next(case_ids)}"
+    shutil.copytree(root, new); shutil.copytree(tmp / f"{root.name}-fake", tmp / f"{new.name}-fake")
+    for log in ("calls", "keys"): (tmp / f"{new.name}-fake" / log).unlink(missing_ok=True)
+    return new
+
+
+def snapshot(root, verb):
+    """every file with its content, and what libvirt and systemd hold; adopt writes two files of the folder anew"""
+    skip = {root / "etc/stackshot-vm/lock", *((root / VM / f for f in ("firewall.nft", "network.xml")) if verb == "adopt" else ())}
+    return {**{str(p.relative_to(root)): p.read_bytes() if p.is_file() else None for p in root.rglob("*") if p not in skip}, **known(root)}
+
+
+def unguarded(root):
+    """what a guest or a network that libvirt still has lacks"""
+    fake, units, vm = tmp / f"{root.name}-fake", root / "etc/systemd/system", root / VM
+    need = []
+    if (fake / "net-ssvm-alice").exists(): need = [vm / "vm.json"]
+    if (fake / "dom-alice").exists():
+        need = [fake / f"unit-{UNIT}", units / UNIT, *(units / f"{d}.service.d/{UNIT.removesuffix('.service')}.conf" for d in ("libvirtd", "virtqemud")),
+                *(vm / f for f in ("firewall.nft", "vm.json", "os.qcow2", "data.qcow2"))]
+    return [p.name for p in need if not p.exists()] + ["a running libvirt"] * (fake / "libvirt-stopped").exists()
+
+
+def broken(verb, fault, path):
+    """one run with one fault: what is wrong with where it ended"""
+    start, args = VERBS[verb]
+    root = copy_of(start)
+    before = snapshot(root, verb)
+    rc, out = run(root, *args, "--apply", limit=30, PATH=str(path), FAKE_FAULT=fault, STACKSHOT_VM_TOOL_WAIT="3" if "hang" in fault else "")
+    after, how, where = snapshot(root, verb), *(fault.split(":") if fault else ("", ""))
+    keys = tmp / f"{root.name}-fake/keys"
+    changing = [k for k in keys.read_text().splitlines() if not k.startswith(QUESTIONS)] if keys.is_file() else []
+    bad = []
+    if rc not in (0, 1) or "Traceback" in out: bad.append(f"exit {rc}")
+    if rc == 0 and sorted(after) != ends[verb]: bad.append("says it is done, and is not")
+    if unguarded(root): bad.append(f"libvirt has it still, without {', '.join(unguarded(root))}")
+    if (not fault or where.startswith(QUESTIONS) or where in ("virsh", "systemctl")) and (after != before or rc != 1): bad.append("went on without an answer")
+    if verb in ("create", "adopt") and rc != 0 and after != before:
+        if where[:1] != "@" or not [k for k in changing if k.startswith(("virsh", "virt-install", "systemctl"))]: bad.append("not undone")
+        elif verb == "adopt" and "still to do" not in out: bad.append("does not say what is left")
+    if verb == "rebuild":
+        if after.get(f"{VM}/data.qcow2") != before[f"{VM}/data.qcow2"] or "dom-alice" not in after: bad.append("the user's disk or the VM is gone")
+        if where == "virsh shutdown" and how in ("fail", "hang") and after != before: bad.append("rebuilt a guest that was not shut down")
+    # and with the host well again, the next command ends what this one left
+    if rc != 0 and verb != "adopt" and after != before:
+        again, said = run(root, *(args if verb == "rebuild" else ["remove", "alice"]), "--apply", PATH=str(tmp / "bin"))
+        if again != 0 or sorted(snapshot(root, verb)) != ends["rebuild" if verb == "rebuild" else "remove"]: bad.append(f"cannot be put right afterwards: {said[-200:]}")
+    shutil.rmtree(root); shutil.rmtree(tmp / f"{root.name}-fake")
+    return "; ".join(bad) + f" | {out[-300:]}" if bad else ""
+
+
+ends, cases = {}, []
+for verb, (start, args) in VERBS.items():
+    root = copy_of(start)
+    rc, out = run(root, *args, "--apply", PATH=str(tmp / "bin"))
+    check(f"faults: {verb} succeeds without one", rc == 0 and not unguarded(root), out)
+    ends[verb] = sorted(snapshot(root, verb))
+    keys = (tmp / f"{root.name}-fake/keys").read_text().splitlines()
+    for key in dict.fromkeys(keys):
+        cases += [(f"{verb}: `{key}` {how}s", verb, f"{how}:{key}", tmp / "bin")
+                  for how in (("fail", "hang") if key.startswith(QUESTIONS) else ("fail", "hang", "late-fail", "late-hang"))]
+    cases += [(f"{verb}: every {tool} call {how}s", verb, f"{how}:{tool}", tmp / "bin")
+              for tool in dict.fromkeys(k.split()[0] for k in keys if " " in k) for how in ("fail", "hang")]
+    cases += [(f"{verb}: {tool} is not installed", verb, "", tmp / f"no-{tool}") for tool in dict.fromkeys(k.split()[0] for k in keys)]
+    for n, key in enumerate(keys, 1):
+        cases += [(f"{verb}: call {n} (`{key}`) {what}", verb, f"fail:{at}{n}", tmp / "bin") for at, what in (("=", "fails"), ("@", "and every later one fail"))]
+with concurrent.futures.ThreadPoolExecutor(max(4, min(12, os.cpu_count() or 4))) as pool:
+    for (what, *_), bad in zip(cases, pool.map(lambda c: broken(*c[1:]), cases)): check(what, not bad, bad)
+source = pathlib.Path(CREATE).read_text()
+check("vm/create.py starts commands in one place, which knows a failed one from a hung one", len(re.findall(r"subprocess\.\w+\(|os\.(?:system|popen|exec|spawn)", source)) == 1)
+
+# 9. the test-VM script's disk checks, which run before it writes anything (a stand-in df answers)
 TESTVM = os.path.join(STACK, "vm", "test", "testvm.sh")
 (tmp / "dfbin").mkdir()
 df = tmp / "dfbin" / "df"
@@ -331,11 +483,11 @@ df.chmod(0o755)
 RUNS = tmp / "runs"; RUNS.mkdir()      # the script counts the runs in this folder, not the ones up on the machine under test
 
 
-def preflight(tmp_free, drive_free, **settings):
+def preflight(tmp_free, drive_free, check=True, **settings):
     env = {**{k: v for k, v in os.environ.items() if not k.startswith("TESTVM_")},
            "PATH": f"{tmp / 'dfbin'}{os.pathsep}{os.environ['PATH']}", "TESTVM_BACKING": "/srv/drive", "TESTVM_ROOT": str(RUNS),
            "FAKE_FREE_TMP": tmp_free, "FAKE_FREE_BACKING": drive_free, **settings}
-    r = subprocess.run(["bash", TESTVM, "--check", "vm/test/host-job.sh"], env=env, capture_output=True, text=True, timeout=60)
+    r = subprocess.run(["bash", TESTVM, *(["--check"] if check else []), os.path.join(STACK, "vm/test/host-job.sh")], env=env, capture_output=True, text=True, timeout=60)
     return r.returncode, r.stdout + r.stderr
 
 
@@ -379,6 +531,25 @@ check("test VM: an export that does not match its sums is refused", rc == 77 and
 (export / "vm.def").write_text("cpus=2\nmem=2G\ndisk_gib=200\n"); sums()
 rc, out = preflight("500", "500", **imported)
 check("test VM: an imported disk past the cap is refused", rc == 77 and "not within 20 GiB" in out, out)
+
+# a disk `qemu-img` could not read has not been shown to stand alone. Stand-ins: nothing to unpack, no guest, and a qemu-img that answers from its second call on
+(export / "vm.def").write_text("cpus=2\nmem=2G\ndisk_gib=20\n"); sums()
+for f, text in (("apt-get", "exit 0"), ("ssh", "exit 255"), ("qemu-system-x86_64", f"touch '{tmp / 'guest-started'}'"),
+                ("qemu-img", f"[ -e '{tmp / 'asked'}' ] || {{ touch '{tmp / 'asked'}'; exit 1; }}\necho '\"virtual-size\": {20 << 30},'")):
+    (tmp / "dfbin" / f).write_text(f"#!/bin/sh\n{text}\n"); (tmp / "dfbin" / f).chmod(0o755)
+rc, out = preflight("500", "500", check=False, **imported)
+check("test VM: an imported disk that cannot be read is refused, and no guest starts", rc == 77 and "cannot read" in out and not (tmp / "guest-started").exists(), (rc, out))
+check("... and the run's folder is gone", not list(RUNS.glob("stackshot-testvm.*/disk.qcow2")), list(RUNS.iterdir()))
+
+# host-job.sh compares two lists of what the host holds: two that could not be read would be equal
+hostjob = pathlib.Path(STACK, "vm/test/host-job.sh").read_text()
+listing = re.search(r"^fail\(\).*$", hostjob, re.M)[0] + "\n" + re.search(r"^snapshot\(\) .*?^}$", hostjob, re.M | re.S)[0]
+h = host("listed")
+for tool in ("", "virsh", "nft", "ip"):
+    failed = tmp / f"failed-{tool}"
+    env = {**os.environ, "PATH": f"{tmp / 'bin'}{os.pathsep}{os.environ['PATH']}", "FAKE_STATE": str(tmp / "listed-fake"), "FAKE_ROOT": str(h), "FAKE_FAILS": tool, "FAILED": str(failed)}
+    r = subprocess.run(["bash", "-c", f"set -uo pipefail\n{listing}\nsnapshot '{tmp / 'list'}'"], env=env, capture_output=True, text=True, timeout=60)
+    check(f"host job: a list of the host {f'that {tool} did not answer for fails the job' if tool else 'is taken'}", failed.is_file() == bool(tool), (r.returncode, r.stdout, r.stderr))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} passed")
 _scratch.cleanup()
