@@ -5,7 +5,8 @@ The fixture is a your-step item whose own line of next is a command alone, besid
 words are drawn on screen, above the command box, once.
 
 The board has a second language (a ko.json of two box words, so a visitor reads Korean pages). A second item's step is an English sentence with a URL to paste, a third's is a command alone: the sentence reads in English
-with "the value below", the command alone takes the page's words.
+with "the value below", the command alone takes the page's words. A fourth item's step is a numbered list whose second line says "run the command below", with the command on a line of next of its own, as stored by older
+writes: the page shows four steps, the command box inside the second, and no command-only row on the checklist.
 
     tests/run-suite home_step_command_check     -> exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
@@ -55,6 +56,10 @@ ENGLISH = f"Open `{URL}` in a private window and check only one board shows"
 for n, step, listed in (("2", ENGLISH, f"Oliver: {ENGLISH}"), ("3", f"`{COMMAND}`", "")):      # the third has no line of next: its step field is what is drawn
     (T / f"store/a/{n}.json").write_text(json.dumps({"id": n, "subject": f"[home] box words {n}", "description": "- A thing.", "status": "open", "updated": now - 3600, "state_updated": now - 3600,
         "confirmed": now - 3600, "metadata": {"owner": OWNER, "project": "projects/alpha", "state": "your-step", "step": step, "next": listed}}))
+FOUR = ["Open the sign-in page on box-a", "Open the host's shell and run the command below", "Paste the link into the browser", "Press Approve"]
+STEP4 = "\n".join(f"{i}. {t}" for i, t in enumerate(FOUR, 1))
+(T / "store/a/4.json").write_text(json.dumps({"id": "4", "subject": "[home] four steps", "description": "- A thing.", "status": "open", "updated": now - 3600, "state_updated": now - 3600,
+    "confirmed": now - 3600, "metadata": {"owner": OWNER, "project": "projects/alpha", "state": "your-step", "step": STEP4, "owner_step": SERVER, "next": f"{MINE}\n{SERVER}"}}))
 (T / "store/next-id").write_text("20"); (T / "store/anchors.json").write_text("{}")
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
 def git(*a): subprocess.run(["git", "-C", str(T / "store"), *a], check=True, capture_output=True)
@@ -88,6 +93,12 @@ DRAWN = """(sel) => { const b = document.querySelector(sel); if (!b) return null
   const list = b.querySelector('.istepnext') || b, li = list.querySelector('li'), box = list.querySelector('.cmd');
   return {text: list.innerText, items: list.querySelectorAll('li').length, boxes: list.querySelectorAll('.cmd').length,
           words: li ? li.getBoundingClientRect().top : null, box: box && box.checkVisibility() ? box.getBoundingClientRect().top : null}; }"""
+# the top-level numbered entries of the step block, which of them holds the command box, and the checklist rows that are a command and nothing else
+NUMBERED = """(sel) => { const b = document.querySelector(sel); if (!b) return null;
+  const list = b.querySelector('.istepnext') || b;
+  const tops = [...list.querySelectorAll('li')].filter(l => { const up = l.parentElement.closest('li'); return !up || !list.contains(up) || up === list; });
+  const bare = [...document.querySelectorAll('ul.inext > li')].filter(l => { const t = l.querySelector(':scope > .cl-b > .cl-t'); if (!t) return false; const c = t.cloneNode(true); c.querySelectorAll('.cmd').forEach(x => x.remove()); return t.querySelector('.cmd') && !c.textContent.replace(/^\\s*Oliver:/, '').trim(); }).length;
+  return {count: tops.length, boxed: tops.map(l => l.querySelectorAll('.cmd').length), text: list.innerText, bare}; }"""
 try:
     from playwright.sync_api import sync_playwright
     if SHOTS: os.makedirs(SHOTS, exist_ok=True)
@@ -111,6 +122,13 @@ try:
                 if SHOTS: pg.screenshot(path=os.path.join(SHOTS, f"{name}-a{n}-{width}.png"), full_page=True)
                 want = "Open the value below in a private window" if n == "2" else KO_CMD
                 check(f"{name} at {width} px: " + ("an English sentence on a Korean page reads in English" if n == "2" else "a command alone reads in the page's language"), want in text and (n == "3" or KO_VALUE not in text), text[:400])
+            for name, path, sel in (("home", "/", "li#task-a-4 .hnext"), ("item", "/items/a4", ".istepbody")):
+                pg.goto(BASE + path); pg.wait_for_selector(sel)
+                got = pg.evaluate(NUMBERED, sel)
+                if SHOTS: pg.screenshot(path=os.path.join(SHOTS, f"{name}-a4-{width}.png"), full_page=True)
+                check(f"{name} at {width} px: a numbered step with its command on a line of next shows the four steps, no more", bool(got) and got["count"] == 4, got)
+                check(f"{name} at {width} px: ... with the command box inside the step that says to run it", bool(got) and got["boxed"] == [0, 1, 0, 0], got)
+                check(f"{name} at {width} px: ... and no checklist row that is only a command", bool(got) and got["bare"] == 0, got)
             ctx.close()
         br.close()
 finally:
