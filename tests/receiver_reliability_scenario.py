@@ -362,6 +362,26 @@ try:
 finally:
     pathlib.Path(core.ENVF).write_text(env_text); urllib.request.urlopen = real_urlopen
 
+# ---- two receivers save at the same moment: the first save is held in its write while the second one runs
+pathlib.Path(core.WATCHES).unlink(missing_ok=True)
+real_write = core.write_atomic
+held, release = threading.Event(), threading.Event()
+def _held_write(path, text):
+    if path == core.WATCHES and threading.current_thread().name == "first": held.set(); release.wait(10)
+    real_write(path, text)
+core.write_atomic = _held_write
+try:
+    h = core.Hub()
+    first = threading.Thread(target=h.watches.put, args=("notion", {"verification_token": "fixture-handshake"}), name="first", daemon=True)
+    second = threading.Thread(target=h.watches.put, args=(f"gmail:{EMAIL}", {"expires": 1_900_000_000}), daemon=True)
+    first.start(); in_write = held.wait(10)
+    second.start(); second.join(0.5)        # with the lock it is still waiting here; without it, it has written by now
+    release.set(); first.join(10); second.join(10)
+finally: release.set(); core.write_atomic = real_write
+h2 = core.Hub()
+saved = (h2.watches.get("notion"), h2.watches.get(f"gmail:{EMAIL}"))
+check("watch state: two saves at the same moment, and a new Hub reads both", in_write and saved == ({"verification_token": "fixture-handshake"}, {"expires": 1_900_000_000}), (in_write, saved))
+
 # ---- an idle receiver (nothing bound) keeps stamping its beat: never stale in three hours, on a clock that runs ahead 10 minutes per pass
 import datetime as _dt
 clock = [1_800_000_000.0]
