@@ -97,7 +97,7 @@ def _for_you_slack_post(text: str, command: str = "") -> str:
     _FORYOU_SLACK_TIMEOUT the whole process group is killed. → "" when posted, else why not. The scenario suite replaces this function."""
     import shlex
     cmd = command.strip() or str(_cfg.get("for_you", "slack_command") or "").strip()
-    if not cmd:
+    if not cmd or _ab.withheld():      # the command would run on the owner's machine
         return _slack.NO_PATH
     with tempfile.TemporaryFile() as err:
         try:

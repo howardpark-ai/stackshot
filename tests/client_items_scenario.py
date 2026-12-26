@@ -226,7 +226,11 @@ def old_items(key):
                     "roles": roles, **({"role": "agent"} if linked else {})})
     return 200, "application/json", json.dumps({"items": out}, ensure_ascii=False)
 '''
-    _ns = dict(vars(cr)); exec(compile(OLD_SRC, "<the per-read path>", "exec"), _ns); old_items = _ns["old_items"]
+    from stackshot.core.store import _item_files
+    from stackshot.model import item_project as _ip
+    from stackshot.service.store import _legacy_hold, _legacy_needs
+    _ns = {**vars(cr), "_item_files": _item_files, "_ip": _ip, "_legacy_hold": _legacy_hold, "_legacy_needs": _legacy_needs}      # what the per-read path read with
+    exec(compile(OLD_SRC, "<the per-read path>", "exec"), _ns); old_items = _ns["old_items"]
     def reset(): cr._VIEW["v"] = None
     def get_all(keys): return {k: cr._client_items(k) for k in keys}
     def old_all(keys): return {k: old_items(k) for k in keys}

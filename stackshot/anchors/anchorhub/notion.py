@@ -239,7 +239,7 @@ def run(hub: Hub):
         if ent.get("type") == "comment":   # comment events name the parent page in data.parent
             pid = par.get("id", "").replace("-", "")
         elif ent.get("type") in ("page", "block") and par.get("id"): row_parent[pid] = (par["id"].replace("-", ""), par.get("type", ""))   # a row names its database, a subpage its page
-        if pid: hub.triggers.put(("notion", pid))
+        if pid: hub.trigger("notion", pid)
         hub.push.setdefault("notion", {})["last_event"] = now_iso()
         return 200, "ok"
     hub.hooks["/hook/notion"] = hook_notion
@@ -252,9 +252,8 @@ def run(hub: Hub):
         due: dict[str, str] = {}
         try:
             while True:
-                k, pid = hub.triggers.get(timeout=1)
-                if k == "notion": due[pid] = "push"
-                else: hub.triggers.put((k, pid)); break
+                _kind, pid = hub.triggers["notion"].get(timeout=1)
+                due[pid] = "push"
         except queue.Empty: pass
         now = time.time()
         health_due = now - last_health >= HEALTH
