@@ -18,6 +18,8 @@ from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.core import xlock as _xlock
+from stackshot.core.nums import number_or_zero as num
+from stackshot.core import atomic as _atomic
 
 LOCK = _xlock.XLock("health")
 META = "health"
@@ -52,12 +54,7 @@ def _write(st: dict[str, Any]) -> None:
     p = path()
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(st, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
-    os.replace(tmp, p)
-
-
-def num(v: Any) -> float:
-    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
+    _atomic.write_text(p, json.dumps(st, ensure_ascii=False, indent=1, sort_keys=True), tmp=tmp)
 
 
 def episode(st: dict[str, Any], gid: str) -> dict[str, Any] | None:

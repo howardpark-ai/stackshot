@@ -13,7 +13,6 @@ Imports point down only: this module imports the domain, core and the services b
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 import re
 import sys
@@ -53,6 +52,7 @@ from stackshot.service.store import _load, _load_open
 from stackshot.waits import wait_end as _we
 from stackshot.waits import handover as _hv
 from stackshot.waits import watchers as _watch
+from stackshot.core import atomic as _atomic
 
 
 RELEASED_TOLD = "released_told"     # metadata: the PR keys ("owner/repo#n") this item's mover was told are live: a rerun tells nobody twice
@@ -487,7 +487,7 @@ def proof_state_save(**fields: Any) -> None:
     try:
         p = proof_state_path(); p.parent.mkdir(parents=True, exist_ok=True)
         d = {**proof_state(), **fields}
-        tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(d, indent=1) + "\n", encoding="utf-8"); os.replace(tmp, p)
+        tmp = p.with_suffix(".tmp"); _atomic.write_text(p, json.dumps(d, indent=1) + "\n", tmp=tmp)
     except Exception as e:  # noqa: BLE001
         print(f"step proof: state not saved: {e}", file=sys.stderr, flush=True)
 
