@@ -1015,53 +1015,73 @@ def _wait_text(w: "_model.Wait", meta: "dict[str, Any] | None" = None) -> str:
     return {"time": "a time", "anchor": "an anchor event", "item": "another item's close", "relay": f"news only {_owner_display(meta)} relays", "event": "a fleet event", "list": "several things"}.get(w.kind, w.kind)
 
 
-def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str] | None" = None, gid: str = "", after_open: Callable[[dict[str, Any]], Any] | None = None,
-          anchored: Callable[[dict[str, Any]], Any] | None = None, needs: list[str] | None = None, hold: bool | None = None, one_mover: bool = True, until_wait: bool = False, date_given: bool = False, hold_given: bool = False, basis_kept: bool = False,
-          next_text: str | None = None, windows_text: str | None = None, creating: bool = False, defers_text: str | None = None, work_text: str = "",
-          named_open: Callable[[str], str] | None = None, canon: Callable[[str], str] | None = None, old_end_ok: bool = False, date_ends: bool = False, said_in: "list[dict[str, Any]] | None" = None) -> tuple[list[Problem], list[str]]:
-    """(what the item, as the write leaves it, has wrong, the broad wait words its next uses). `item` is the open item after the write (a dict with status, subject, metadata);
-    `touched` the fields the write sets (None: all of them: a create, a report); `needs` and `hold` override what the metadata says (the server's own naming of the writer in
-    needs is not a mover the writer made; a hold the old rule drops silently is still a hold the write set). `next_text`: the lines of next the write itself set, when next is kept by writer and the write left
-    other sessions' lines in place: the text guards on next judge these, not lines another session wrote and this write did not touch (None: all of next). `windows_text`: the same for the Windows-command guard on his next lines, which
-    never rejudges a stored line: an update passes the lines it sets ("" when it leaves next alone, whatever else it judges whole), a create or the report None (all of next). `until_wait`: the wait stands on a stored `until` (a wait on the date alone carries no snooze reason: that guard judges a time wait stated as one). `date_given`, `hold_given`: this write gives the date, and hold=true beside it (the snooze guard judges only a date a write gives to a time wait stated as one). `basis_kept`: the item as stored already holds a time wait (gates.basis_held), whose update keeps a wait_basis sent with a date within the cap instead of dropping it: the snooze refusal then advises the basis. `said_in`: the `said` entries this write carried (gate_said's result), so the snooze refusal can say why none of them is his recorded words; None when the caller does not know. `creating`: the write is a create, whose refusals offer only the fixes a create can make (it takes no state and no clear_mover). `defers_text`, `named_open`, `canon`: the next_defers guard. `defers_text` = the lines of next the write sets ("" when it leaves next alone: a stored line is never rejudged; None, a create or the report, judges all of next);
-    `work_text`: the step status line this write sets (the update tool's `work`, not a done or cleared one), judged with work_wait on an alive item; "" judges none (a create, the report, a write that sets no status line).
-    `named_open("board#N")` → the store id of that item when it exists and is open, else "" (the guard is off without it); `canon(id)` → an id as `after` stores it. A closed item is never judged. `old_end_ok`: an ask_by with no wait_kind counts as the wait's end: the update sets nothing of the wait (the audit's wait-end rule asks the mover for the repair), or it gives the ask_by itself (stored as a date that is read). `date_ends`: this write gives a date that replaces such an old ask_by, and that date is the end."""
-    if item.get("status") == "completed":
-        return [], []
-    m = item.get("metadata") or {}
-    full = touched is None
-    tch = frozenset(touched or ())
-    runs = (lambda *names: full or bool(tch & set(names)))
-    state_run = full or bool(tch & STATE_FIELDS)
-    what = ctx.shown(gid) if gid else "this item"
-    H = _owner_display(m)
-    out: list[Problem] = []
-    flags: list[str] = []
-    add = lambda key, text, field="": out.append(Problem(key, text, field))
-    nds = _wt.needs_of(m) if needs is None else list(needs)
-    held = bool(m.get("hold")) if hold is None else hold
-    nxt = m.get("next") if next_text is None else next_text
-    # ---- the text guards, on the fields the write sets
+@dataclass
+class _Write:
+    """What the rules of `check` judge: the item as the write leaves it (`m` its metadata), check's own arguments, what check read from them, and where a problem goes (`add`)."""
+    item: dict[str, Any]
+    ctx: Ctx
+    m: dict[str, Any]
+    mod: "_model.Model | None"
+    add: Callable[..., None]
+    runs: Callable[..., bool]
+    what: str
+    H: str
+    nds: list[str]
+    held: bool
+    nxt: Any
+    wtext: Any
+    kinds: list[str]
+    project: str
+    drop_hint: str
+    gid: str
+    anchored: Callable[[dict[str, Any]], Any] | None
+    one_mover: bool
+    until_wait: bool
+    date_given: bool
+    hold_given: bool
+    basis_kept: bool
+    defers_text: str | None
+    creating: bool
+    named_open: Callable[[str], str] | None
+    canon: Callable[[str], str] | None
+    work_text: str
+    old_end_ok: bool
+    date_ends: bool
+    said_in: "list[dict[str, Any]] | None"
+    flags: list[str] = field(default_factory=list)      # next_wait's: the broad wait words next uses, when it refuses nothing
+    defer_lines: set[str] = field(default_factory=set)  # next_defers': the lines it refused, which next_wait then leaves alone
+
+
+# ---- the rules: one guard each, its condition with its sentence. `check` runs them in table order, which is the order the problems are told in.
+
+def _alarm_rule(j: _Write) -> None:
+    item, m, add, runs, H, nxt = j.item, j.m, j.add, j.runs, j.H, j.nxt
     for fname, text in (("subject", item.get("subject")), ("ask", m.get("ask")), ("next", nxt)):
         if text and runs(fname):
             w, repl = alarm_in(text)
             if w:
                 add("alarm", f"{fname} uses \"{w}\": {H} reads this, so say what happened in everyday words ({repl or 'a plainer word'}), and write the line again. Put file names, commands and code in backticks.")
+
+
+def _description_rule(j: _Write) -> None:
+    item, m, add, runs = j.item, j.m, j.add, j.runs
     if item.get("description") and runs("description"):
         why_ = description_problem(item.get("description"), m)
         if why_:
             add("description", why_)
+
+
+def _filler_rule(j: _Write) -> None:
+    m, add, runs, nxt = j.m, j.add, j.runs, j.nxt
     for fname, text in (("goal", m.get("goal")), ("next", nxt), ("ask", m.get("ask")), ("wait_event", m.get("wait_event"))):
         if text and runs(fname):
             f_ = filler_in(fname, text)
             if f_:
                 add("filler", f"{fname} holds a placeholder ({f_!r}): write the real {fname}, or leave it out until it is known.", fname)
-    mod = None
-    try:
-        mod = _model.derive(item, ctx.now, after_open, anchored)
-    except Exception:  # noqa: BLE001  — a reading that fails judges nothing
-        mod = None
-    wtext = m.get("next") if windows_text is None else windows_text
+
+
+def _next_windows_rule(j: _Write) -> None:
+    ctx, m, add, runs, wtext = j.ctx, j.m, j.add, j.runs, j.wtext
     if wtext and runs("next"):      # his lines that ask him to run something pass the step's Windows-command check: the same judgement, the same text, naming the next line; only the lines this write sets
         for _line, body in owner_next_lines(wtext, ctx.roster()):
             scoped = ask_to_run(body, ctx.roster())
@@ -1070,11 +1090,20 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
             if why_:
                 add("next_windows", why_)
                 break
-        for _line, body in owner_next_lines(wtext, ctx.roster()):      # …and a value he is told to paste stands alone in backticks, where the board draws it in a copy box
+
+
+def _paste_unboxed_rule(j: _Write) -> None:
+    ctx, m, add, runs, wtext = j.ctx, j.m, j.add, j.runs, j.wtext
+    if wtext and runs("next"):      # a value he is told to paste stands alone in backticks, where the board draws it in a copy box
+        for _line, body in owner_next_lines(wtext, ctx.roster()):
             why_ = _sc.paste_problem(body, "next line", _model.item_name(m))
             if why_:
                 add("paste_unboxed", why_)
                 break
+
+
+def _next_unnamed_rule(j: _Write) -> None:
+    add, runs, H, nxt = j.add, j.runs, j.H, j.nxt
     if nxt and runs("next"):
         stepped = False      # a line with a name stands above: a bare `- ` or numbered line under it is a sub-line of that step
         for line, name in next_openers(nxt):
@@ -1088,12 +1117,17 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
             add("next_unnamed", f"next line {shown_line!r} does not say who takes it" + (f" ({hint})" if hint else "") + f": start every line with `<name>: ` where name is {H}, a session, the project's background agent or the outside party who takes the step "
                                 f"(for example `{H}: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks.")
             break
-        defer_lines: set[str] = set()
+
+
+def _next_defers_rule(j: _Write) -> None:
+    m, add, runs, what, H, nds, nxt, gid, defers_text, creating, named_open, canon = j.m, j.add, j.runs, j.what, j.H, j.nds, j.nxt, j.gid, j.defers_text, j.creating, j.named_open, j.canon
+    if nxt and runs("next"):
+        j.defer_lines = set()
         dtxt = nxt if defers_text is None else defers_text
         if named_open is not None and dtxt:
             bad = unwaited_deferrals(dtxt, m.get("after"), named_open, canon, gid)
             if bad:
-                defer_lines = {ln for ln, _r in bad}
+                j.defer_lines = {ln for ln, _r in bad}
                 ids = list(dict.fromkeys(r for _l, rs in bad for r in rs))
                 dl = bad[0][0]
                 shown_dl = dl if len(dl) <= 90 else dl[:87] + "..."
@@ -1110,16 +1144,25 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
                                        f"(the item then waits for it and its mover, mover=<session> or else the one it has, is told when the last one closes"
                                        + ("" if creating else f"; add supplies=<one line: what {'their' if many else 'its'} output gives this item> to say what it takes from {it_}") + "). "
                                        f"When it only needs a look on a day and not another item's close, until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item, and the board lists it as waiting). " + plain_)
+
+
+def _next_wait_rule(j: _Write) -> None:
+    m, mod, add, runs, nxt = j.m, j.mod, j.add, j.runs, j.nxt
+    if nxt and runs("next"):
         if mod is not None and mod.state == _model.ALIVE:
             hits, broad = wait_lines(nxt, m.get("owner_step"))
-            hits = [h for h in hits if h[0] not in defer_lines]      # a line the new guard refuses is not refused twice
+            hits = [h for h in hits if h[0] not in j.defer_lines]      # a line the new guard refuses is not refused twice
             if hits:
                 line, why = hits[0]
                 shown_line = line if len(line) <= 90 else line[:87] + "..."
                 add("next_wait", f"next line {shown_line!r} reads as a wait ({why}) on an alive item, and next is only the action someone takes now. Either set the wait itself "
                                  f"(until=YYYY-MM-DD with wait_kind=\"time\" and its reason: {_cfg.owner()}'s words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or reword the line as the action someone takes now, or write the action; what happened goes on the page. Put file names, commands and code in backticks.")
             else:
-                flags = broad
+                j.flags = broad
+
+
+def _work_wait_rule(j: _Write) -> None:
+    mod, add, runs, work_text = j.mod, j.add, j.runs, j.work_text
     if work_text and mod is not None and mod.state == _model.ALIVE and runs("work"):      # a step status line that says the item waits: the same refusal and the same way out as a line of next
         wline, wwhy = work_wait(work_text)
         if wline:
@@ -1127,27 +1170,39 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
             add("work_wait", f"work line {shown_w!r} reads as a wait ({wwhy}) on an alive item, and a work line says what is done now. Either set the wait itself "
                              f"(until=YYYY-MM-DD with wait_kind=\"time\" and its reason: {_cfg.owner()}'s words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), "
                              f"or write the work line as what is done now; what happened goes on the page. Put file names, commands and code in backticks.")
-    if not state_run or mod is None:
-        return out, flags
-    # ---- the state invariants
-    kinds = [x.lower() for x in nds if x.lower() in _states._KINDS]
-    project = clean(m.get("project"))
+
+
+def _second_mover_rule(j: _Write) -> None:
+    ctx, add, H, nds, kinds, project, one_mover = j.ctx, j.add, j.H, j.nds, j.kinds, j.project, j.one_mover
     movers = counted_movers(nds, project, ctx)      # a background agent of the project is named into needs by the server itself: never a second mover
     if one_mover and second_mover_in(nds, project, ctx):
         who = ", ".join(ctx.label(x) for x in movers)
         again = f" Here that is the same call with needs=[\"decision\"] and then=\"{who}\"." if "decision" in kinds and len(movers) == 1 else ""
         add("second_mover", f"needs names more than one mover ({'decision plus ' if 'decision' in kinds else ''}{who}): an item has one mover, and a second one in needs is a second mover. "
                             f"Keep needs to the one who moves it now and name who takes it after {H}'s answer or step in then=<session>.{again}")
+
+
+def _decision_hold_rule(j: _Write) -> None:
+    add, H, held, kinds = j.add, j.H, j.held, j.kinds
     if "decision" in kinds and held:
         add("decision_hold", f"needs holds decision together with a park: an item on {H}'s call is on his move, and a park is not. To park the call for a date, hand the item to the session that waits "
                              f"(needs=[<session>]; the ask and options stay on the item as written) and park it with until=YYYY-MM-DD, wait_kind=\"time\", wait_basis=<what it waits for, with its date> and mover={H}: it shows as waiting until the date, "
                              f"and at the date it is his call again, needs decision with its ask, if it had one, and its options, no rewrite. Or keep the item on his move and release the park (clear_hold=true).")
+
+
+def _mover_state_rule(j: _Write) -> None:
+    ctx, m, mod, add, what, H = j.ctx, j.m, j.mod, j.add, j.what, j.H
     if mod.state == _model.ALIVE:
         clash = next((c for c in mod.conflicts if c.startswith("mover=")), "")
         if clash and mod.mover_explicit and not _members.is_member(mod.mover) and _model.owner_state(m, mod.today):
             who_ = ctx.label(mod.mover)
             add("mover_state", f"{what} has {clash}. An item that is {H}'s makes him the mover: leave mover out, or set mover={H}, and name {who_} in then={who_} "
                                f"(his answer or Done hands the item to them). To give the item to {who_} now, take decision out of needs and name a session as mover instead.")
+
+
+def _owner_mover_rule(j: _Write) -> None:
+    m, mod, add, what, H, until_wait, date_given, creating = j.m, j.mod, j.add, j.what, j.H, j.until_wait, j.date_given, j.creating
+    if mod.state == _model.ALIVE:
         gap = owner_mover_gap(m, mod)
         if gap:
             ask_form = "ask=\"Decide: … · Recommend: … · Stakes: … · By: …\""
@@ -1161,15 +1216,23 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
                 fix += (f" A date beside {H} as the mover parks his call only as a time wait: until=YYYY-MM-DD, wait_kind=\"time\", wait_basis=<what it waits for, with its date> and mover={H}, with the session that waits in needs "
                         f"(the ask and options stay on the item and come back as his call at the date; a park of {_wt.cap_days():g} days or less needs his recorded words).")
             add("owner_mover", f"{what} would be left with {H} as its mover but nothing for him to do: {gap}, so his item page shows no Your step and no ask. " + fix)
+
+
+def _mover_rule(j: _Write) -> None:
+    ctx, mod, add, what, H, project = j.ctx, j.mod, j.add, j.what, j.H, j.project
+    if mod.state == _model.ALIVE:
         why = ctx.mover_problem(mod.mover, project)
         if why:
             who = f"its mover, {ctx.label(mod.mover)}, {why}" if mod.mover else "it names no mover (no session in needs, and no project builder or fallback agent)"
             add("mover", f"{what} is alive and {who}. An alive item's mover is {H}, a live session or the project's "
                          f"background agent: set mover=<that name> (or name the session in needs), or, when nothing can move it now, put it in a wait.")
-    elif mod.state == _model.WAITING and mod.wait is not None:
+
+
+def _wait_input_rule(j: _Write) -> None:
+    item, m, mod, add, what, H, drop_hint, anchored, until_wait = j.item, j.m, j.mod, j.add, j.what, j.H, j.drop_hint, j.anchored, j.until_wait
+    if mod.state == _model.WAITING and mod.wait is not None:
         w = mod.wait
         recycle = bool(m.get("recycle"))
-        drop_hint = WAIT_DROP_HINT if clean(m.get("wait_kind")) else ""      # a wait the item stores can be dropped with clear_wait=true; one the fields only read as is changed by the state
         miss: list[str] = []
         if w.kind == "time":
             if not w.until and not recycle:
@@ -1196,11 +1259,23 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
         if miss:
             instead = " To check back on a date instead, send wait_kind=\"none\" with until=<YYYY-MM-DD> and wait_reason." if w.kind == "anchor" else ""
             add("wait_input", f"{what} waits on {_wait_text(w, m)} but its input is missing: " + " ".join(miss) + "." + instead + drop_hint)
+
+
+def _post_wake_rule(j: _Write) -> None:
+    ctx, mod, add, what, H, project, drop_hint = j.ctx, j.mod, j.add, j.what, j.H, j.project, j.drop_hint
+    if mod.state == _model.WAITING and mod.wait is not None:
+        w = mod.wait
         why = ctx.mover_problem(w.mover, project)
         if why:
             who = f"the mover who takes it then, {ctx.label(w.mover)}, {why}" if w.mover else "it names no mover to take it then (no session in needs, and no project builder or fallback agent)"
             add("post_wake", f"{what}'s wait: {who}. Set mover=<{H}, a live session or the project's background agent> "
                              f"(when it is unset, the first session in needs, else the project's builder or fallback agent, takes it)." + drop_hint)
+
+
+def _snooze_rule(j: _Write) -> None:
+    m, mod, add, what, H, until_wait, date_given, hold_given, basis_kept, said_in = j.m, j.mod, j.add, j.what, j.H, j.until_wait, j.date_given, j.hold_given, j.basis_kept, j.said_in
+    if mod.state == _model.WAITING and mod.wait is not None:
+        w = mod.wait
         on_until = until_wait or bool(_wt.stored_until(m))
         stated_time = clean(m.get("wait_kind")).lower() == "time" or hold_given
         wake = "" if on_until and not (stated_time and date_given) else clean(_wt.wake_value(m))      # a wait on a date alone carries its reason as a bare wake did: wait_reason (the self-wait gate). A time wait stated as one (wait_kind=time, or hold=true in this write) carries the basis or his words when this write gives its date, as a hold's wake does, written as wake or as until; a date the server chose (a kind with no date) or one stored earlier is not rejudged
@@ -1226,6 +1301,12 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
                                   "add wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\" (a verifying item's date takes it too, with no park); to only check back on work you keep moving, set no date: " + tail_ + " "
                                   + (f"To keep the park, send the same call again with wait_basis=\"<what the window collects> ends {wake[:10]}\"." if far_ok
                                      else f"A basis stands for a date at most {_wt.BASIS_MAX_WAKE_DAYS} days out, and this date ({wake[:10]}) is further: set a nearer one."))
+
+
+def _no_end_rule(j: _Write) -> None:
+    m, mod, add, what, drop_hint, old_end_ok, date_ends = j.m, j.mod, j.add, j.what, j.drop_hint, j.old_end_ok, j.date_ends
+    if mod.state == _model.WAITING and mod.wait is not None:
+        w = mod.wait
         if w.kind in ("anchor", "item", "relay", "event"):
             unread = bool(clean(m.get("ask_by"))) and not clean(m.get("wait_kind")) and not old_end_ok      # an ask_by with no wait_kind is read by no watcher and by no wake pass
             relay_end = (_wt.stored_until(m) if unread else w.until) or (clean(m.get("wake")) if date_ends else "")
@@ -1233,7 +1314,56 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
             if not end and not delivered_hold(m):
                 add("no_end", f"{what}'s wait on {_wait_text(w, m)} has no end: set until=YYYY-MM-DD, the day it comes back to someone when nothing has arrived"
                               + (" (a backstop date does the same)" if w.kind != "relay" else "") + "." + drop_hint)
-    return out, flags
+
+
+_TEXT_RULES = (_alarm_rule, _description_rule, _filler_rule, _next_windows_rule, _paste_unboxed_rule, _next_unnamed_rule, _next_defers_rule, _next_wait_rule, _work_wait_rule)
+_STATE_RULES = (_second_mover_rule, _decision_hold_rule, _mover_state_rule, _owner_mover_rule, _mover_rule, _wait_input_rule, _post_wake_rule, _snooze_rule, _no_end_rule)
+
+
+def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str] | None" = None, gid: str = "", after_open: Callable[[dict[str, Any]], Any] | None = None,
+          anchored: Callable[[dict[str, Any]], Any] | None = None, needs: list[str] | None = None, hold: bool | None = None, one_mover: bool = True, until_wait: bool = False, date_given: bool = False, hold_given: bool = False, basis_kept: bool = False,
+          next_text: str | None = None, windows_text: str | None = None, creating: bool = False, defers_text: str | None = None, work_text: str = "",
+          named_open: Callable[[str], str] | None = None, canon: Callable[[str], str] | None = None, old_end_ok: bool = False, date_ends: bool = False, said_in: "list[dict[str, Any]] | None" = None) -> tuple[list[Problem], list[str]]:
+    """(what the item, as the write leaves it, has wrong, the broad wait words its next uses). `item` is the open item after the write (a dict with status, subject, metadata);
+    `touched` the fields the write sets (None: all of them: a create, a report); `needs` and `hold` override what the metadata says (the server's own naming of the writer in
+    needs is not a mover the writer made; a hold the old rule drops silently is still a hold the write set). `next_text`: the lines of next the write itself set, when next is kept by writer and the write left
+    other sessions' lines in place: the text guards on next judge these, not lines another session wrote and this write did not touch (None: all of next). `windows_text`: the same for the Windows-command guard on his next lines, which
+    never rejudges a stored line: an update passes the lines it sets ("" when it leaves next alone, whatever else it judges whole), a create or the report None (all of next). `until_wait`: the wait stands on a stored `until` (a wait on the date alone carries no snooze reason: that guard judges a time wait stated as one). `date_given`, `hold_given`: this write gives the date, and hold=true beside it (the snooze guard judges only a date a write gives to a time wait stated as one). `basis_kept`: the item as stored already holds a time wait (gates.basis_held), whose update keeps a wait_basis sent with a date within the cap instead of dropping it: the snooze refusal then advises the basis. `said_in`: the `said` entries this write carried (gate_said's result), so the snooze refusal can say why none of them is his recorded words; None when the caller does not know. `creating`: the write is a create, whose refusals offer only the fixes a create can make (it takes no state and no clear_mover). `defers_text`, `named_open`, `canon`: the next_defers guard. `defers_text` = the lines of next the write sets ("" when it leaves next alone: a stored line is never rejudged; None, a create or the report, judges all of next);
+    `work_text`: the step status line this write sets (the update tool's `work`, not a done or cleared one), judged with work_wait on an alive item; "" judges none (a create, the report, a write that sets no status line).
+    `named_open("board#N")` → the store id of that item when it exists and is open, else "" (the guard is off without it); `canon(id)` → an id as `after` stores it. A closed item is never judged. `old_end_ok`: an ask_by with no wait_kind counts as the wait's end: the update sets nothing of the wait (the audit's wait-end rule asks the mover for the repair), or it gives the ask_by itself (stored as a date that is read). `date_ends`: this write gives a date that replaces such an old ask_by, and that date is the end."""
+    if item.get("status") == "completed":
+        return [], []
+    m = item.get("metadata") or {}
+    full = touched is None
+    tch = frozenset(touched or ())
+    runs = (lambda *names: full or bool(tch & set(names)))
+    state_run = full or bool(tch & STATE_FIELDS)
+    what = ctx.shown(gid) if gid else "this item"
+    H = _owner_display(m)
+    out: list[Problem] = []
+    add = lambda key, text, field="": out.append(Problem(key, text, field))
+    nds = _wt.needs_of(m) if needs is None else list(needs)
+    held = bool(m.get("hold")) if hold is None else hold
+    nxt = m.get("next") if next_text is None else next_text
+    mod = None
+    try:
+        mod = _model.derive(item, ctx.now, after_open, anchored)
+    except Exception:  # noqa: BLE001  — a reading that fails judges nothing
+        mod = None
+    wtext = m.get("next") if windows_text is None else windows_text
+    kinds = [x.lower() for x in nds if x.lower() in _states._KINDS]
+    project = clean(m.get("project"))
+    drop_hint = WAIT_DROP_HINT if clean(m.get("wait_kind")) else ""      # a wait the item stores can be dropped with clear_wait=true; one the fields only read as is changed by the state
+    j = _Write(item=item, ctx=ctx, m=m, mod=mod, add=add, runs=runs, what=what, H=H, nds=nds, held=held, nxt=nxt, wtext=wtext, kinds=kinds, project=project, drop_hint=drop_hint, gid=gid,
+               anchored=anchored, one_mover=one_mover, until_wait=until_wait, date_given=date_given, hold_given=hold_given, basis_kept=basis_kept, defers_text=defers_text, creating=creating,
+               named_open=named_open, canon=canon, work_text=work_text, old_end_ok=old_end_ok, date_ends=date_ends, said_in=said_in)
+    for rule in _TEXT_RULES:      # the text guards, on the fields the write sets
+        rule(j)
+    if not state_run or mod is None:
+        return out, j.flags
+    for rule in _STATE_RULES:     # the state invariants
+        rule(j)
+    return out, j.flags
 
 
 def delivered_hold(m: dict[str, Any]) -> bool:
