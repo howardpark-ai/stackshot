@@ -436,6 +436,10 @@ def update_unlocked(
         meta.pop("after", None)
         if _uw.kind_of(meta) == "item" and not wait_kind.strip() and not clear_wait and was_until and _uw.date_of(meta):
             meta.pop("wait_kind", None)                  # the wait on the item ended with its link; the date it carried stays as a wait on the date alone
+            if _uw.date_of(meta) == mark_was and not (wake or ask_by.strip() or hold):      # unless the date is the backstop the server stored for that wait and the call gives no wait of its own: it goes with the link
+                for k_ in _uw.LEGACY_FIELDS:
+                    meta.pop(k_, None)
+                mark_was = ""
         h.wait_end_sent_back(meta, (_we.ITEM,))          # a wait the server set from the line's words, sent back: the server leaves that line alone
     elif after_set:
         if (got_after := fc.call(_gates.gate_after, after, gid)) is not None:
