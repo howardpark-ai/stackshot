@@ -580,6 +580,20 @@ def old_items(key):
     finally: _rt_client._client_get = _real
     check("the route answers items with the same text as the read", r.status_code == 200 and r.text == cr._client_items("alpha-main")[2] and r.headers["cache-control"] == "no-store", r.text[:200])
     check("…and runs it in a worker thread, so the pages keep answering during a scan", ("items", ) == tuple(w for w, t in seen_threads if "worker" in t.lower() and w == "items") and r2.status_code == 200, seen_threads)
+
+    # ---- 8. a store folder that cannot be listed is a failure of the read, never an empty board
+    def answer(fn):
+        cr._VIEW["v"] = None
+        try: return fn()[2][:200]
+        except OSError: return "raised"
+    real_store = _store.STORE
+    try:
+        for name, broken in (("missing", T / "no-such-store"), ("a file", T / "store/next-id")):
+            _store.STORE = broken
+            got = {"items": answer(lambda: cr._client_items("alpha-main")), "involved": answer(lambda: cr._client_involved("alpha-main")), "test-items": answer(cr._client_test_items)}
+            check(f"a store that is {name}: items, involved and test-items raise, none answers an empty list", set(got.values()) == {"raised"}, got)
+    finally:
+        _store.STORE = real_store; cr._VIEW["v"] = None
     return ran, fails
 
 
