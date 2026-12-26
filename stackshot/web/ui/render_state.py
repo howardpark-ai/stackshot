@@ -113,11 +113,6 @@ def state_words(r):
 def observers_of(r):
     v = (r.get("metadata") or {}).get("observers")
     return [str(x).strip() for x in v if str(x).strip()] if isinstance(v, list) else []
-def answers_of(r):
-    """The owner's answers on an item (metadata.answers): [{ts, kind: decision | comment | step-reply (his note on a step), choice?, text?, via, …}],
-    in the stored order; a comment the owner wrote on the item's GitHub issue has via "github" with its url and comment_id."""
-    v = (r.get("metadata") or {}).get("answers")
-    return [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
 def after_open(r):
     """The items in `after` still open, as the Board sets them on each row (`_after`); [] for a version without it."""
     return list(r.get("_after") or [])

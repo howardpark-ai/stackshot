@@ -28,16 +28,6 @@ _ALWAYS = ((b"x-frame-options", b"SAMEORIGIN"), (b"x-content-type-options", b"no
 _OURS = frozenset((b"content-security-policy", b"content-security-policy-report-only", *(name for name, _ in _ALWAYS)))
 
 
-def board_path(path: str) -> str:
-    """The path as the board's routes see it: with [web] path_prefix (or a stored address) on, the "/<name>" the request came with is taken off, so a canvas at /<name>/canvas/7 is covered as /canvas/7 is.
-    This guard sits outside the board check, which is the layer that takes the name off."""
-    from stackshot.web import ui as _ui
-    pre = _ui.PREFIX
-    if pre and (path == pre or path.startswith(pre + "/")):
-        return path[len(pre):] or "/"
-    return path
-
-
 def covers(path: str) -> bool:
     """A canvas or mockup path. With a board address in front of it (any first segment that is no root route, so every name, this board's and any other's, gets the same answer headers), too."""
     parts = path.lstrip("/").split("/")
