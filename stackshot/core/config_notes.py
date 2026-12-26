@@ -230,10 +230,10 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
     pgs = _c.get("pages", cfg=cfg)
     if isinstance(pgs, dict) and "copy_project_lines" in pgs and not isinstance(pgs["copy_project_lines"], bool):
         out.append(f"[pages] copy_project_lines = {pgs['copy_project_lines']!r} is not true or false, so the copy stays on (true): write copy_project_lines = false to stop writing project lines onto pages")
-    su = _c.get("steps", "shell_url", cfg=cfg)
+    su = _c.STEPS_SHELL_URL.raw(cfg)
     if su is not None and (not isinstance(su, str) or (su.strip() and not _c.shell_url_ok(su.strip()))):
         out.append(f"[steps] shell_url = {su!r} is not an http(s) URL with a host (no user name or password in it, a port from 1 to 65535 if any) or a path starting with \"/\", so no Open shell link is drawn: write shell_url = \"https://shell.example.com/terminal\" or \"/shell\", or remove the key")
-    elif isinstance(su, str) and su.strip() and _c._shell_mode_of(_c.get("steps", "owner_shell", cfg=cfg)) != "sala-shell":
+    elif isinstance(su, str) and su.strip() and _c._shell_mode_of(_c.STEPS_OWNER_SHELL.raw(cfg)) != "sala-shell":
         out.append('[steps] shell_url only applies with owner_shell = "sala-shell", so no Open shell link is drawn: set owner_shell = "sala-shell" or remove shell_url')
     out.extend(_c.released_notes(cfg))
     out.extend(_c.report_notes(cfg))
