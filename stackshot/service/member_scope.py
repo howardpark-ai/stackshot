@@ -498,8 +498,8 @@ def own_lines(who: str, lines: list[dict[str, Any]]) -> list[str]:
 
 
 def may_hold(who: str, key: str) -> bool:
-    """Whether `who` may hold or release the inbox of the session `key` names: one of this board's own sessions, or one they may send as."""
-    return not restricted(who) or own(key) or may_send_as(who, key)
+    """Whether `who` may hold or release the inbox of the session `key` names: a held one, only of a session they may send as, so of no other session of this board."""
+    return not restricted(who) or may_send_as(who, key)
 
 
 def may_send_as(who: str, sender: str) -> bool:

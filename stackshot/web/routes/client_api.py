@@ -701,6 +701,8 @@ async def client_write(request: Request):
     if refused:
         if what in _outside.ACCESS:
             _outside.log_refused(_caller_pass.pass_machine(request.headers.get("authorization", ""))[:len(_caller_pass.MACHINE_PREFIX) + 16], what, 403, "pass")
+        if _caller_pass.held(pm := _caller_pass.pass_machine(request.headers.get("authorization", ""))):
+            _reach.log_client_refusal(_scope.MACHINE + pm[:len(_caller_pass.MACHINE_PREFIX) + 16], "post", what)
         return JSONResponse({"error": _PASS_ONLY_FORM}, status_code=403, headers={"Cache-Control": "no-store"})
     if not machine:
         return PlainTextResponse("unauthorized: a machine token is required (Authorization: Bearer …)", status_code=401)

@@ -429,7 +429,9 @@ for verb in ("inbox-release", "inbox-hold"):
     check(f"member's machine: a refused {verb} changes no hold", held_keys() == set(THEIR_KEYS), held_keys())
     status, out = post("sambox", verb, keys=["sam-laptop", PRIVATE])
     check(f"member's machine: {verb} naming one other session beside its own is refused whole", status == 403 and held_keys() == set(THEIR_KEYS), (status, out, held_keys()))
-for label, keys in (("its own session", [MINE, "sam-laptop"]), ("the board's own session", [OWN[NOTES], NOTES])):
+status, out = post("sambox", "inbox-hold", keys=[OWN[NOTES], NOTES])
+check("member's machine: holds no inbox of the board's own session", status == 403 and held_keys() == set(THEIR_KEYS), (status, out, held_keys()))
+for label, keys in (("its own session", [MINE, "sam-laptop"]),):
     held_ = post("sambox", "inbox-hold", keys=keys)
     check(f"member's machine: holds the inbox of {label}", held_[0] == 200 and set(keys) <= held_keys(), held_)
     lifted = post("sambox", "inbox-release", keys=keys)

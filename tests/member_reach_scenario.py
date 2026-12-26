@@ -35,11 +35,11 @@ def check(name, cond, got=None):
 
 
 from stackshot.core import members as _members
-from stackshot.web import server, member_reach as _reach
+from stackshot.web import server, member_reach as _reach, sala_owner as _sala
 from stackshot.web.auth import admin as _admin, oauth as _oauth, signin as _signin
 from stackshot.web.routes import client_api as _client
 from stackshot.web.ui import render_lookup as _lookup
-from stackshot.service import member_scope as _scope, outside_reads as _outside
+from stackshot.service import caller_pass as _caller_pass, member_scope as _scope, outside_reads as _outside
 
 emails = {p.name: sorted(p.emails)[0] for p in _members.members()}
 ADMIN, MEMBER = emails["Alder"], emails["Birch"]
@@ -113,6 +113,27 @@ for verb in ("handover", "repoint"):
         status, out = _client._client_post("birchbox", verb, {"to": "some-pane", "text": "a1", "sender": "Birch"})
     check(f"member's machine: {verb} is refused, with one log line", status == 403 and err.getvalue().count("member refused:") == 1, (status, out, err.getvalue()))
 
+# a member's key pass on a verb no pass opens, and the sala app's cookie on a route not listed: each refusal leaves its line
+real = _caller_pass.pass_machine, _caller_pass.held, _sala.enabled, _sala.verify
+
+
+async def _says_member(_cookie):
+    return _sala.Verdict("ok", MEMBER)
+
+
+_caller_pass.pass_machine = lambda auth: "pass:fixture" if auth == "Bearer fixture-pass" else ""
+_caller_pass.held = lambda machine: machine == "pass:fixture"
+_sala.enabled, _sala.verify = lambda *a: True, _says_member
+assert "poll" not in _client._PASS_VERBS
+with TestClient(mcp.http_app()) as web:
+    for method, path, headers, line in (("POST", "/client/poll", {"Authorization": "Bearer fixture-pass"}, "post /client/'poll'"),
+                                        ("GET", "/zz-new-page", {"Cookie": f"{_sala.COOKIE}=fixture"}, "GET /zz-new-page")):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            got = web.request(method, path, headers=headers)
+        check(f"member: {method} {path} by key pass or app cookie is refused, with one log line", got.status_code == 403 and err.getvalue().count("member refused:") == 1 and line in err.getvalue(), (got.status_code, got.text, err.getvalue()))
+_caller_pass.pass_machine, _caller_pass.held, _sala.enabled, _sala.verify = real
+
 caller = [""]
 _oauth._who = lambda: caller[0]
 
@@ -145,13 +166,13 @@ check("admin: a message is not refused as a member's", NO_MESSAGE not in text, t
 # ---------------------------------------------------------------- names are plain text for the member
 
 
-class _Page(_lookup.LookupMixin):
-    def _pane_href(self, name): return "/s/somewhere"
-
-
+real_pane_href = _lookup.LookupMixin._pane_href
+_lookup.LookupMixin._pane_href = lambda self, name: "/s/somewhere"
+_Page = _lookup.LookupMixin
 for viewer, want in (("Birch", ""), ("Alder", "/s/somewhere"), ("", "")):
     _lookup._board_home.viewer = lambda v=viewer: v
     check(f"a page for {viewer or 'no one'!r} links a session: {bool(want)}", _Page().sess_href("some-pane") == want, _Page().sess_href("some-pane"))
+_lookup.LookupMixin._pane_href = real_pane_href
 line = "- some-pane · [open](<https://example.org/s/x>) · busy"
 check("the text of board.md for a member keeps the name and drops the link", _admin.without_session_links(line) == "- some-pane · busy", _admin.without_session_links(line))
 

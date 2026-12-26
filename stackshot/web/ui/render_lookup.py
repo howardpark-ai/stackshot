@@ -66,7 +66,7 @@ class LookupMixin:
     # tab, which the installed app's click handler (_APP_HEAD) leaves outside the app window.
     def sess_href(self, name) -> str:
         """The fleet tool's view of the session named `name` ([client] session_view) when it has a live pane and the page's viewer may open it (member_scope.opens_sessions), else ""."""
-        return self._pane_href(name) if _scope.opens_sessions(_board_home.viewer()) else ""
+        return LookupMixin._pane_href(self, name) if _scope.opens_sessions(_board_home.viewer()) else ""
     def _pane_href(self, name) -> str:
         """sess_href before the viewer is asked about: the same for everyone, so what the Board keeps (`_mention_rx`) is built on it."""
         tpl, n = str(_cfg.get("client", "session_view") or ""), str(name or "")

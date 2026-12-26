@@ -60,6 +60,7 @@ from stackshot.web.routes import app_links as _routes_app_links
 from stackshot.web.routes import app_signin_start as _routes_app_signin_start
 from stackshot.web.routes import app_root_calls as _routes_app_root_calls
 from stackshot.web import app_root_session as _app_root
+from stackshot.web import sala_owner as _sala
 from stackshot.web.routes import push_redirects as _routes_push_redirects
 from stackshot.web.routes import ui_api as _routes_ui_api
 from stackshot.web.routes import board_pages as _routes_board_pages
@@ -258,31 +259,36 @@ def _ro_with_banner(resp):
 _custom_route_plain = None      # set by build: the route decorator FastMCP made, which the wrapper below calls
 
 
-def _held_request(request) -> bool:
+async def _held_request(request) -> bool:
     """Whether the request proves a caller who is held (service/member_scope.py `restricted`), by any of the ways a custom route takes one: the board's sign-in cookie, a machine token or a key pass
-    as the bearer, or the front door's signed identity."""
+    as the bearer, the front door's signed identity, or else the sala app's cookie as sala's verify answers it (web/sala_owner.py, kept a minute)."""
     if (email := _signin._ui_email(request)) and _scope.restricted(email):
         return True
     auth = request.headers.get("authorization", "")
     if auth and (machine := _routes_client_api._client_machine(auth) or _caller_pass.pass_machine(auth)) and _scope.restricted(_scope.MACHINE + machine):
         return True
     signed = request.headers.get(_ident.HEADER)
-    return bool(signed and (who := _door.check(signed).who) and _scope.restricted(who))
+    if signed and (who := _door.check(signed).who) and _scope.restricted(who):
+        return True
+    if email or not _sala.enabled() or not (cookie := _sala.cookie_of(request)):
+        return False
+    verdict = await _sala.verify(cookie)
+    return verdict.kind == "ok" and _scope.restricted(verdict.email)
 
 
-def _member_refusal(request, route: str):
+async def _member_refusal(request, route: str):
     """The 403 for a member who is no admin of the instance on a route not opened to them (web/member_reach.py), else None. The log line names the route as declared, never
     the address asked for."""
-    if route in _reach.ROUTES or not _held_request(request):
+    if route in _reach.ROUTES or not await _held_request(request):
         return None
     print(f"member refused: {request.method} {route}", file=sys.stderr, flush=True)
     words = _admin.REFUSED if route == "/audit/now" else "not open to members"      # an admin route keeps the admin guard's sentence
     return PlainTextResponse(words, status_code=403, headers={"Cache-Control": "no-store"})
 
 
-def _log_member_403(request, route: str, resp) -> None:
+async def _log_member_403(request, route: str, resp) -> None:
     """The log line of a 403 a route's own guard gave a member who is no admin of the instance. The client API's one-segment route writes its own (web/routes/client_api.py)."""
-    if resp.status_code == 403 and route != "/client/{what}" and _held_request(request):
+    if resp.status_code == 403 and route != "/client/{what}" and await _held_request(request):
         print(f"member refused: {request.method} {route}", file=sys.stderr, flush=True)
 
 
@@ -297,7 +303,7 @@ def _custom_route_ro(path, methods, **kw):
 
         @functools.wraps(fn)
         async def guarded(request):
-            if refused := _member_refusal(request, route):
+            if refused := await _member_refusal(request, route):
                 return refused
             path = request.url.path
             _timing.page(fn.__name__)
@@ -308,7 +314,7 @@ def _custom_route_ro(path, methods, **kw):
                 try:
                     with _use_viewer(_request_viewer(request)):      # …and the home as the signed-in member's (board_home.viewer)
                         resp = await fn(request)
-                        _log_member_403(request, route, resp)
+                        await _log_member_403(request, route, resp)
                 finally:
                     _i18n.reset_current(tok)
                 with _timing.phase("post"):      # the rewrites of the drawn answer, gzip included
@@ -324,7 +330,7 @@ def _custom_route_ro(path, methods, **kw):
             try:
                 with _use_viewer(_request_viewer(request)):
                     resp = await fn(request)
-                    _log_member_403(request, route, resp)
+                    await _log_member_403(request, route, resp)
             finally:
                 _i18n.reset_current(tok)
             return _gzipped(request, _page_assets.externalize(request, _ui_renewed(request, _ro_with_banner(_android_links(request, _board_menu(request, _member_menu(request, _panel_ordered(request, _fragment(request, resp)))))))))
