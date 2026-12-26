@@ -10,11 +10,20 @@ checkout=$(dirname "$here")
 DOCKER_HOST=${DOCKER_HOST:-unix://${XDG_RUNTIME_DIR:?}/docker.sock}
 export DOCKER_HOST
 
+info=$(docker info --format '{{.ServerVersion}} {{.SecurityOptions}}')
 # under a root daemon the containers would write root's files into the home folder
-case $(docker info --format '{{.SecurityOptions}}') in
+case $info in
     *name=rootless*) ;;
     *) echo "run.sh: not started: the Docker daemon at $DOCKER_HOST is not a rootless one" >&2; exit 2 ;;
 esac
+# before 29.5 a rootless daemon's host network is its own: no host process reaches the services (docs/containers.md)
+version=${info%% *}
+major=${version%%.*}
+minor=${version#*.}
+minor=${minor%%.*}
+if ! { [ "$major" -gt 29 ] || { [ "$major" -eq 29 ] && [ "$minor" -ge 5 ]; }; }; then
+    echo "run.sh: not started: Docker Engine $version at $DOCKER_HOST is older than 29.5" >&2; exit 2
+fi
 
 tag=$(cat "$here/Containerfile" "$checkout/pyproject.toml" "$checkout/uv.lock" | sha256sum | cut -c1-12)
 STACKSHOT_IMAGE=stackshot-app:$tag

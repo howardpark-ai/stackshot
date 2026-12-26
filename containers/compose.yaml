@@ -6,7 +6,8 @@ x-app: &app
   user: "0:0"
   # the services listen and connect on the loopback address, as their units do
   network_mode: host
-  init: true
+  # the user manager drops a caller from another process namespace: with its own, every `systemctl --user` fails
+  pid: host
   working_dir: ${STACKSHOT_CHECKOUT:?set by containers/run.sh}
   environment:
     HOME: ${HOME}
@@ -15,6 +16,8 @@ x-app: &app
     PYTHONDONTWRITEBYTECODE: "1"
     PYTHONUNBUFFERED: "1"
     CAIO_IMPL: linux
+    # where `systemctl --user` looks for the account's user manager (the last mount below)
+    XDG_RUNTIME_DIR: ${XDG_RUNTIME_DIR:?set by the unit}
     # a name with no value is passed on only when the unit has it
     STACKSHOT_CONFIG:
     STACKSHOT_READ_ONLY:
@@ -24,6 +27,9 @@ x-app: &app
     - ${STACKSHOT_CHECKOUT}:${STACKSHOT_CHECKOUT}:ro
     - ${STACKSHOT_PG_DIR:-/var/run/postgresql}:/var/run/postgresql
     - /etc/localtime:/etc/localtime:ro
+    # the socket of the account's systemd user manager: the code asks it which units run. The folder, not the socket,
+    # so a manager that starts again is found
+    - ${XDG_RUNTIME_DIR}/systemd:${XDG_RUNTIME_DIR}/systemd
 
 services:
   server:

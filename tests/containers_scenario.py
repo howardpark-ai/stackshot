@@ -46,6 +46,9 @@ app = compose["server"]
 check("compose: the home folder and the checkout come from the unit that runs it, never from the file",
       app["volumes"][:2] == ["${HOME}:${HOME}", "${STACKSHOT_CHECKOUT}:${STACKSHOT_CHECKOUT}:ro"]
       and app["environment"]["HOME"] == "${HOME}" and app["environment"]["PYTHONPATH"] == "${STACKSHOT_CHECKOUT}", (app["volumes"], app["environment"]))
+check("compose: a container asks the account's own user manager which units run",
+      "${XDG_RUNTIME_DIR}/systemd:${XDG_RUNTIME_DIR}/systemd" in app["volumes"] and app["environment"]["XDG_RUNTIME_DIR"].startswith("${XDG_RUNTIME_DIR:?")
+      and app.get("pid") == "host" and re.search(r"apt-get install [^&]*\bsystemd\b", read("containers", "Containerfile")), (app.get("pid"), app["volumes"], app["environment"]))
 
 on_host = read("docs", "containers.md").split("## Stays on the host")[1].split("##")[0]
 for path in sorted(glob.glob(os.path.join(STACK, "units", "*.service.in"))):
@@ -72,6 +75,7 @@ def text(unit):
     with open(os.path.join(units, unit + ".d", dropins.FILE), encoding="utf-8") as f: return f.read()
 board = text("stackshot-board-demo.service")
 check("a second board's unit runs the server under its own container name", "run.sh stackshot-board-demo server\n" in board and "kill --signal HUP stackshot-board-demo" in board, board)
+check("a stopped service is not a failed unit", "\nSuccessExitStatus=143\n" in board, board)
 check("the splitter waits for no ready notice", "\nType=exec\n" in text("stackshot-splitter.service"))
 check("a job keeps its second command", "ExecStartPost=-/usr/bin/timeout 1800 /bin/sh " in text("stackshot-audit.service"))
 r = cli("remove")
@@ -79,17 +83,22 @@ check("remove: the unit folder is as before", r.returncode == 0 and tree() == be
 
 bin_ = os.path.join(tmp, "bin"); os.makedirs(bin_); log = os.path.join(tmp, "docker.log")
 with open(os.path.join(bin_, "docker"), "w") as f:
-    f.write('#!/bin/sh\necho "$*" >> "$FAKE_LOG"\ncase "$1 $2" in\n  "info --format") echo "[$FAKE_SECURITY]" ;;\n  "image inspect") [ -f "$FAKE_LOG.built" ] ;;\n  build\\ *) : > "$FAKE_LOG.built" ;;\nesac\n')
+    f.write('#!/bin/sh\necho "$*" >> "$FAKE_LOG"\ncase "$1 $2" in\n  "info --format") echo "$FAKE_VERSION [$FAKE_SECURITY]" ;;\n  "image inspect") [ -f "$FAKE_LOG.built" ] ;;\n  build\\ *) : > "$FAKE_LOG.built" ;;\nesac\n')
 os.chmod(os.path.join(bin_, "docker"), 0o755)
 
-def run(security, *args):
-    env = {"PATH": bin_ + os.pathsep + os.environ["PATH"], "HOME": tmp, "XDG_RUNTIME_DIR": tmp, "FAKE_LOG": log, "FAKE_SECURITY": security}
+def run(security, *args, version="29.10.2"):
+    env = {"PATH": bin_ + os.pathsep + os.environ["PATH"], "HOME": tmp, "XDG_RUNTIME_DIR": tmp, "FAKE_LOG": log, "FAKE_SECURITY": security, "FAKE_VERSION": version}
     if os.path.exists(log): os.remove(log)
     r = subprocess.run(["sh", os.path.join(STACK, "containers", "run.sh"), *args], env=env, capture_output=True, text=True)
     with open(log) as f: return r, f.read().splitlines()
 
 r, calls = run("name=seccomp", "stackshot", "server")
 check("run.sh: a daemon that is not rootless is refused", r.returncode == 2 and "rootless" in r.stderr and len(calls) == 1, (r.returncode, calls))
+r, calls = run("name=rootless", "stackshot", "server", version="29.1.3")
+check("run.sh: a rootless daemon older than 29.5 is refused", r.returncode == 2 and "29.5" in r.stderr and len(calls) == 1, (r.returncode, r.stderr, calls))
+r, calls = run("name=rootless", "stackshot", "server", version="29.5.0")
+check("run.sh: 29.5 itself starts", r.returncode == 0 and calls[-1].endswith("--name stackshot server"), (r.stderr, calls))
+os.remove(log + ".built")
 r, calls = run("name=rootless", "stackshot", "server")
 check("run.sh: a missing image is built, then the service runs", r.returncode == 0 and [c for c in calls if c.startswith("build ")] and calls[-1].endswith("run --rm --no-deps -T --name stackshot server"), (r.stderr, calls))
 r, calls = run("name=rootless", "stackshot-audit", "job", "python", "-m", "stackshot.cli", "audit")
