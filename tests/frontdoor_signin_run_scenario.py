@@ -1209,6 +1209,48 @@ def part_frontdoor_signin_run():
         check("log: nothing of a request's query string is in a service's log", marker not in blob and "access_token" not in blob, [ln for ln in blob.splitlines() if marker in ln or "access_token" in ln][:3])
 
 
+    def other_secret_file_checks(procs, ports):
+        """The checks of a config whose second board (barn) reads another verify secret file than the service signs with: the running boards are asked, so their own settings are what counts."""
+        root = T / "probe"; root.mkdir()
+        dead = ports[0]
+        mine = write_secret(root / "verify.key", VERIFY[MAIN])
+        door_toml = (T / "door/stackshot.toml").read_text()
+
+        def config(*more):
+            urls = ", ".join(f'{n} = "{u}"' for n, u in more)
+            (root / "stackshot.toml").write_text(door_toml + f'\n[frontdoor_signin]\nboard_name = "{MAIN}"\nboard_verify_url = "{URL["verify-main"]}"\nverify_secret_file = "{mine}"\naccept_portal_token = true\n'
+                                                 + (f"board_verify_urls = {{ {urls} }}\n" if urls else ""))
+
+        def run(*argv):
+            r = subprocess.run([*argv], env=own_env(T / "door", STACKSHOT_CONFIG=str(root / "stackshot.toml")), cwd=str(T / "door"), capture_output=True, text=True, timeout=120)
+            out = r.stdout + r.stderr
+            check(f"other secret: `{argv[2]} {argv[3]}` shows no secret", not any(v in out for v in (*VERIFY.values(), SECRET, *BEARER.values())))
+            return r.returncode, out
+
+        front = (sys.executable, "-m", "stackshot.frontdoor", "--check")
+        service = (procs["signin-" + MAIN].argv[0], "-m", "stackshot.frontdoor.signin", "--check")
+        live = (procs["signin-" + MAIN].argv[0], "-m", "stackshot.frontdoor.check", "--signin", URL["signin-" + MAIN].rsplit("/", 1)[0], "--board", MAIN)
+        config((SIDE, URL["verify-barn"]))
+        for argv, want in ((front, 2), (service, 2), (live, 1)):
+            rc, out = run(*argv)
+            check(f"other secret: `{argv[2]} {argv[3]}` fails for a second board that reads another verify secret, and names that board only",
+                  rc == want and f"board {SIDE} refused" in out and f"board {MAIN} refused" not in out, (rc, out[-500:]))
+        theirs = ROOT[SIDE] / "verify.key"
+        try:
+            write_secret(theirs, VERIFY[MAIN])      # the board reads it at each request: two files, one value
+            for argv in (front, service, live):
+                rc, out = run(*argv)
+                check(f"other secret: `{argv[2]} {argv[3]}` passes once the two files hold one value", rc == 0 and "refused a request" not in out, (rc, out[-500:]))
+            rc, out = run(*front)
+            check("other secret: a passing --check says which boards took the signature", f"accepted by {MAIN}, {SIDE}" in out, out[-500:])
+        finally:
+            write_secret(theirs, VERIFY[SIDE])
+        config(("ghost", f"http://127.0.0.1:{dead}/frontdoor/verify"))
+        for argv in (front, service):
+            rc, out = run(*argv)
+            check(f"other secret: `{argv[2]} {argv[3]}` does not fail for a board that does not answer, and says it was not compared", rc == 0 and "board ghost: not compared" in out, (rc, out[-500:]))
+
+
     # ------------------------------------------------------------------------------------------------ the run
     PROCS = []
 
@@ -1252,6 +1294,7 @@ def part_frontdoor_signin_run():
                 return
             r = subprocess.run([*procs["signin-main"].argv, "--check"], env=procs["signin-main"].env, cwd=str(ROOT["signin-main"]), capture_output=True, text=True, timeout=120)
             check("setup: the service's own check names the board it asks and no secret", r.returncode == 0 and f":{main_port}/frontdoor/verify" in r.stdout and VERIFY[MAIN] not in r.stdout + r.stderr, (r.returncode, r.stdout[-300:], r.stderr[-300:]))
+            other_secret_file_checks(procs, ports=free_ports(1))
             secret_checks(procs)
             played_proxy_checks()
             refusal_checks()

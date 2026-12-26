@@ -11,7 +11,7 @@ Run it with the project's `server` extra, from the checkout, with the instance's
 A health route or an MCP initialize is not enough: the front door answers both with its board down. So each part is made to do its own work:
 
   door       a tool call on each board asked for, with the identity header naming a member of that board, as the splitter would send it
-  sign-in    /healthz, then its token check: a request with no token is 401, and one with the board's machine token is what the settings say (200, or 403
+  sign-in    /healthz; every board it asks must take a header signed with its verify secret (signin.probe_secret; a board that does not answer is not judged); then its token check: a request with no token is 401, and one with the board's machine token is what the settings say (200, or 403
              when accept_portal_token is off)
   splitter   /healthz (the board behind it); a request that carries the identity header and no token is 401 (a header the client sends is not believed); the
              board's token check path is 404; and a tool call with the board's machine token. With accept_portal_token off that token is refused with 403 by
@@ -210,6 +210,12 @@ def check_signin(s: Setup, base: str, board: _fc.Backend | None, installed: bool
     got = status(base + "/healthz")
     if got != 200:
         raise Failed(f"/healthz answered {got}, not 200")
+    # the service's own GET /verify with no token asks the first board only, so each board is asked for itself
+    if s.signin.present and not _sc.blocking(s.signin):
+        from stackshot.frontdoor import signin as _signin
+        _, refusing, _untold = _signin.probe_secret(s.signin)
+        if refusing:
+            raise Failed("; ".join(refusing))
     if installed:
         from stackshot.core import behind_door_settings
         if not behind_door_settings.settings().verify_file:
