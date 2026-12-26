@@ -215,7 +215,7 @@ def create_item(call: CreateArgs) -> tuple[str, str]:
     is not a front agent) and told to it through the pilot relay, and to no one when the project has none; never to the creator, so a
     burst of filings leaves the creator's own page debts as they were (_owing_note is skipped for the script, so the filing's reply says nothing of the creator's debts either). The mover is told nothing (a front agent mover is never messaged about its item, and no session is named in needs here);
     each session the caller names in needs is told once, as for the tool.
-    `test` True: the item is one a proof or a live check makes (metadata.test, set here and never by an update); no list, count, notice or Slack post of a person's shows it (core/store.is_test)."""
+    `line_writer` = the session the lines of `next` are recorded as written by, when not the creator (a filed request's step is its mover's, so the mover can reword it). `test` True: the item is one a proof or a live check makes (metadata.test, set here and never by an update); no list, count, notice or Slack post of a person's shows it (core/store.is_test)."""
     # The values this write may change before it saves are locals from here on; everything else is read off `call`, which nothing changes.
     subject, description, owner, next, ask, mover = call.subject, call.description, call.owner, call.next, call.ask, call.mover
     h = _hooks()
@@ -352,7 +352,7 @@ def create_item(call: CreateArgs) -> tuple[str, str]:
         next = f"{own_step}: {' '.join(_tl.bare(subject).split())}"      # one line: a second would be a step the checks never read
     n_next = fc.count
     if next:
-        fc.call(h.next_put, meta, next, owner, owner)     # the writer of a create's lines is its creator (a script's filing included: its label is no session)
+        fc.call(h.next_put, meta, next, h.session_id(call.line_writer) if call.line_writer else owner, owner)     # the writer of a create's lines is its creator (a script's filing included: its label is no session), unless the caller names `line_writer`
     next_bad = fc.count > n_next          # the lines were not stored: the check that an open step is left is not judged on their absence
     # With no agent to hold it, an item that opens with a member's step is in their step, as update(step=) would leave it (a create takes no step parameter).
     if not next_bad and _cfg.get("board", "agents") is False and _writes.session_next() and not call.by and not needs_l and not ask and _members.is_member(_steps.opener(next)):
