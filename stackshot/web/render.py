@@ -511,7 +511,7 @@ def link_label(u):
     if "docs.google.com" in h: return {"/document": "Google Doc", "/spreadsheets": "Google Sheet", "/presentation": "Google Slides"}.get(next((k for k in ("/document", "/spreadsheets", "/presentation") if path.startswith(k)), ""), "Google Docs")
     if "drive.google.com" in h: return "Drive"
     if "claude.ai" not in h and mockup_hit(u) == u: return "mockup"   # a fleet tool's mockup page: a plain link, never embedded (its pages share the terminal's address)
-    if "claude.ai" in h: return "session"
+    if h == "claude.ai" and path.startswith(("/code/session_", "/chat/")): return "session"   # the two addresses core/cloud.py gives a session
     if "slack.com" in h: return "Slack"
     return h
 def m_link(text):

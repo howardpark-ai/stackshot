@@ -1119,7 +1119,7 @@ def part_decision_mockup():
         pg = b2.item_html("a33")
         check("4 page: a bare link in the ask is labeled mockup, not the host", f'href="{SALA}"' in pg and f">{HOST}</a>" not in pg and ">mockup ↗</a>" in pg, re.findall(r"<a [^>]*mockup[^>]*>[^<]*</a>", pg))
         check("4 page: a closed item and a lookalike draw no chip", 'class="mockup"' not in b2.item_html("a35") and 'class="mockup"' not in b2.item_html("a34"), None)
-        check("4 label: a lookalike host keeps its host as the label, a claude.ai artifact link its own", r2.link_label(NOT[0]) == f"{HOST}.evil.example" and r2.link_label(ART) == "session" and r2.link_label(SALA) == "mockup"
+        check("4 label: a lookalike host keeps its host as the label, a claude.ai artifact link its own", r2.link_label(NOT[0]) == f"{HOST}.evil.example" and r2.link_label(ART) == "claude.ai" and r2.link_label(SALA) == "mockup"
               and r1.link_label(SALA) == "mockup" and r1.link_label(NOT[10]) != "mockup", None)
         # the host is the instance's alone: a missing, empty or misshaped key means no host and never crashes
         OTHER = "https://other-a.example.invalid/mockup/9"
