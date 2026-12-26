@@ -7,7 +7,8 @@ Covers: the printed plan against tests/vm_plan.golden (UPDATE_GOLDEN=1 rewrites 
 (a host not marked, a name in use, a rebuild without the data disk, a VM this command did not make); create then remove leaves the host
 root as it was; a create that fails half way leaves nothing; only create formats the data disk, on the host, and the guest is told to format nothing; a rebuild replaces the system disk only; a folder copied to another host is adopted there; the seed files, which
 `cloud-init schema` reads too where cloud-init is installed; the disks' and keys' file modes; a rebuild shuts the guest down or refuses; one changing
-command at a time; a record that names another folder, and unreadable host networks, are refused.
+command at a time; a record that names another folder, and unreadable host networks, are refused; every command that is started fails, hangs or is
+missing, one at a time and from each point of a run on (section 8); the test-VM scripts refuse on a question that got no answer.
 
     tests/run-suite vm   → exit 0 / 1"""
 import concurrent.futures, fcntl, hashlib, ipaddress, itertools, json, os, pathlib, re, shutil, subprocess, sys
@@ -29,7 +30,7 @@ CREATE = os.path.join(STACK, "vm", "create.py")
 # one stand-in for every command vm/create.py starts: what virsh and systemctl know is a folder of marker files, and each call is logged.
 # FAKE_FAULT=MODE:WHERE breaks some of them. WHERE is a command ("virsh"), one with its subcommand ("virsh undefine --nvram"), "=N" (the Nth call
 # alone) or "@N" (the Nth and every later one). MODE is fail, hang, or either with "late-" before it: the command does its work first
-REAL = {t: shutil.which(t) for t in ("openssl", "chmod", "test")}      # these do their real work
+REAL = {t: shutil.which(t) for t in ("openssl", "chmod")}      # these do their real work
 FAKE = f"#!{sys.executable} -IS\nREAL = {REAL!r}\n" + r'''
 import os, pathlib, sys, time
 name, args, state = os.path.basename(sys.argv[0]), sys.argv[1:], pathlib.Path(os.environ["FAKE_STATE"])
@@ -60,8 +61,7 @@ def virsh(verb, *rest):
     f = state / (("net-" if verb.startswith("net-") else "dom-") + rest[0])
     if not f.exists(): return 1
     was, on = f.read_text(), "active" if verb.startswith("net-") else "running"
-    if verb == "domstate": print(was)
-    elif verb in ("start", "net-start"): f.write_text(on)
+    if verb in ("start", "net-start"): f.write_text(on)
     elif verb in ("destroy", "net-destroy"):
         if was != on: return 1
         f.write_text("shut off" if on == "running" else "inactive")
@@ -156,7 +156,7 @@ def create(name, *more):
 
 
 # the commands that only ask; every other one changes the host
-QUESTIONS = ("virsh list", "virsh net-list", "virsh dominfo", "virsh net-info", "virsh domstate", "systemctl show", "ip", "test")
+QUESTIONS = ("virsh list", "virsh net-list", "systemctl show", "ip")
 
 # 1. the plan
 h = host("plan")

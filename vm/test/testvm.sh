@@ -146,7 +146,8 @@ if [ -n "$IMPORT" ]; then
     cp --sparse=always "$IMPORT/disk.qcow2" disk.qcow2
     cp "$IMPORT/seed.iso" seed.iso
     # a disk that points at another file would have QEMU read this machine's files into the guest
-    if qemu-img info -f qcow2 --output=json disk.qcow2 | grep -qE '"(backing-filename|data-file)"'; then refuse "the imported disk refers to another file"; fi
+    refers=$(timeout 60 qemu-img info -f qcow2 --output=json disk.qcow2) || refuse "cannot read what the imported disk refers to"
+    if grep -qE '"(backing-filename|data-file)"' <<<"$refers"; then refuse "the imported disk refers to another file"; fi
 else
     # downloads go into an empty folder of their own
     mkdir "$D/img"

@@ -2,7 +2,7 @@
 
 `vm/create.py` makes, rebuilds, removes and takes in a moved virtual machine for one user on a libvirt host. The guest is Ubuntu Server 26.04
 (the official cloud image, set up on first boot by cloud-init). Without `--apply` every command prints its plan, each file it would
-write included, and changes nothing.
+write included, and changes nothing. The plan of a `create` or an `adopt` asks libvirt and systemd what they hold, so it needs both.
 
 ```
 sudo vm/create.py create  NAME --image IMG --server IP:PORT --server-name HOST --maint-key KEY.pub [--apply]
@@ -23,6 +23,7 @@ A VM of 4 CPUs, 8 GB and 100 GB is `--cpus 4 --memory 8192 --os-disk 30 --data-d
 - `rebuild` asks a running guest to shut down and waits (180 seconds, `--shutdown-wait`). A guest that does not stop is left
   running and nothing is rebuilt; `virsh destroy` cuts it off, losing what it has not written yet, and is yours to run.
 - One command that changes a host runs at a time (`/etc/stackshot-vm/lock`); a second one is refused.
+- A command that fails, is missing or does not answer says nothing about the VM ("What a failure means" below).
 - The data disk is formatted once, by `create` on the host, before the guest first starts. Nothing formats it after that: the guest
   only mounts it, by its label. A disk without that filesystem is left as it is, cloud-init ends with an error, and `/home` is not
   the data disk until someone repairs or replaces it.
@@ -91,8 +92,29 @@ Once, by whoever administers the machine.
 6. `sudo stackshot-vm create ...` to read the plan, then the same with `--apply`.
 
 A firewall of the host's own that drops forwarded traffic (ufw, Docker) still drops the guest's: allow the VM's bridge
-(`ssvmN`) there. Restarting `nftables.service` restarts the VM's rules with it; any other command that flushes the whole ruleset
-removes them until `systemctl restart stackshot-vm-NAME-firewall.service`.
+(`ssvmN`) there.
+
+No rules, no network: when the unit with the VM's rules stops, it takes the VM's bridge down first, and it brings the bridge up again after it has
+loaded the rules.
+
+- `systemctl restart nftables.service` restarts the unit with it. The guest is off the network for that moment.
+- `systemctl stop nftables.service` stops the unit too, and libvirt, which requires it. A running guest keeps running, cut off, until
+  `systemctl start stackshot-vm-NAME-firewall.service`.
+- Any other command that flushes the whole ruleset leaves the bridge up **without rules** until `systemctl restart
+  stackshot-vm-NAME-firewall.service`: `nft flush ruleset` by hand, and the first `systemctl start nftables.service` on a host where it
+  was not running, because Ubuntu's `/etc/nftables.conf` begins with a flush.
+
+## What a failure means
+
+Whether a VM, its network or its unit is there is read off the list libvirt gives, or off systemd's answer. A command that exits with an
+error, is not installed, or gives no answer (60 seconds for a question, 5 minutes for a change, an hour for the tools that write a disk)
+is never taken for "it is gone".
+
+| The command | A question gets no answer | A change fails or hangs |
+|---|---|---|
+| `create`, `adopt` | refused, nothing is made | what it made is removed again, `adopt` keeping the folder. If the host stops answering during that, the rest stays together, the rules with the guest and the record with both, and the command prints what is still to do; after a `create`, `remove` does it |
+| `rebuild` | refused; the guest and both disks stay as they are | before the guest is off: the same. After it: the data disk is as it was, and the same `rebuild` starts over |
+| `remove` | refused, nothing is stopped, disabled or deleted | it stops there. The rules go only after libvirt lists neither the VM nor its network, the disks and the record last, so running `remove` again finishes |
 
 ## The firewall rules
 
@@ -193,7 +215,8 @@ No account needs the `libvirt` group and no session needs sudo.
 
 ## Testing it
 
-`tests/run-suite vm` checks the plan, the refusals and the clean-up without a VM. `vm/test/testvm.sh JOB.sh` starts a throwaway
+`tests/run-suite vm` checks the plan, the refusals and the clean-up without a VM, and runs each command once for every way a command it
+starts can fail, hang or be missing. `vm/test/testvm.sh JOB.sh` starts a throwaway
 VM (4 CPUs, 4 GB, 20 GB, no sudo on the machine that runs it), runs one job inside and removes it. `vm/test/host-job.sh` is the
 job that plays the host: two guests, what they reach, a reboot, a rebuild and the removal.
 

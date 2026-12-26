@@ -176,7 +176,9 @@ write  <root>/etc/systemd/system/stackshot-vm-alice-firewall.service (644)
     | Type=oneshot
     | RemainAfterExit=yes
     | ExecStart=/usr/sbin/nft -f <root>/var/lib/stackshot-vm/alice/firewall.nft
+    | ExecStart=-/usr/sbin/ip link set dev ssvm1 up
     | ExecReload=/usr/sbin/nft -f <root>/var/lib/stackshot-vm/alice/firewall.nft
+    | ExecStop=-/usr/sbin/ip link set dev ssvm1 down
     | ExecStop=-/usr/sbin/nft delete table inet ssvm_alice
     | 
     | [Install]

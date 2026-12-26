@@ -56,11 +56,15 @@ class Spec:
     @property
     def bridge(self): return f"ssvm{self.index}"
     @property
-    def network(self): return f"ssvm-{self.name}"
+    def network(self): return network_of(self.name)
     @property
     def table(self): return "ssvm_" + self.name.replace("-", "_")
     @property
-    def unit(self): return f"stackshot-vm-{self.name}-firewall.service"
+    def unit(self): return unit_of(self.name)
+
+
+def network_of(name): return f"ssvm-{name}"
+def unit_of(name): return f"stackshot-vm-{name}-firewall.service"
 
 
 class Host:
@@ -77,24 +81,80 @@ class Host:
     def dropins(self, unit): return [self.units / f"{daemon}.service.d/{unit.removesuffix('.service')}.conf" for daemon in ("libvirtd", "virtqemud")]
 
 
-def capture(argv):
-    """(exit code, stdout) of a read-only probe; a command that is not installed counts as a failed one"""
+# ---- asking and changing the host -------------------------------------------------------------------------------------
+
+# how long a command may take before it counts as hung, in seconds: a question, a change, and the tools that write a whole disk
+ASK, ACT, DISK = 60, 300, 3600
+DISK_TOOLS = ("qemu-img", "genisoimage", "mkfs.ext4")
+TOOL_WAIT = float(os.environ.get("STACKSHOT_VM_TOOL_WAIT") or 0)     # the tests' one wait for all three
+
+
+def call(argv, wait, **how):
+    """the one place a command is started. One that is not installed, or has not ended in time, is refused; the exit code is the caller's to read"""
+    argv = [str(a) for a in argv]
     try:
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=60)
-    except OSError:
-        return 127, ""
-    return r.returncode, r.stdout
+        return subprocess.run(argv, stdin=subprocess.DEVNULL, text=True, errors="replace", timeout=TOOL_WAIT or wait, **how)
+    except subprocess.TimeoutExpired as e:
+        raise Refused(f"no answer in {e.timeout:g} s: {' '.join(argv)}") from None
+    except OSError as e:
+        raise Refused(f"cannot run {' '.join(argv)}: {e.strerror}") from None
+
+
+def ask(argv):
+    """what a command that only reads says about the host. No answer is not a "no": a command that fails, hangs or is missing refuses, so
+    nothing is deleted, disabled or changed on the strength of it"""
+    r = call(argv, ASK, capture_output=True)
+    if r.returncode:
+        raise Refused(f"cannot tell: failed ({r.returncode}): {' '.join(argv)} {r.stderr.strip()[-300:]}".rstrip())
+    return r.stdout
+
+
+def act(argv, **how):
+    """a command that changes the host, done only if it says so"""
+    r = call(argv, DISK if argv[0] in DISK_TOOLS else ACT, **how)
+    if r.returncode:
+        raise Refused(f"failed ({r.returncode}): {' '.join(map(str, argv))} {(r.stderr or '').strip()[-300:]}".rstrip())
+
+
+def listed(*argv):
+    return [line.strip() for line in ask([*VIRSH, *argv, "--name"]).splitlines()]
+
+
+def unit_on(unit):
+    """started, or to be started at boot. systemd answers for a unit it does not know too: it is inactive"""
+    said = dict(line.split("=", 1) for line in ask(["systemctl", "show", "--property=ActiveState,UnitFileState", unit]).splitlines() if "=" in line)
+    if not said.get("ActiveState"):
+        raise Refused(f"cannot tell: systemctl show names no state of {unit}")
+    return said["ActiveState"] not in ("inactive", "failed") or said.get("UnitFileState", "").startswith("enabled")
+
+
+# what a step can depend on. "No" is read off a list libvirt gave, or off systemd's answer, and never off a command that failed
+QUESTIONS = {
+    "the VM {} is defined": lambda n: n in listed("list", "--all"),
+    "the VM {} is running": lambda n: n in listed("list"),
+    "the network {} is defined": lambda n: n in listed("net-list", "--all"),
+    "the network {} is up": lambda n: n in listed("net-list"),
+    "the unit {} is on": unit_on,
+}
+
+
+def holds(question):
+    what, name = question
+    return QUESTIONS[what](name)
+
+
+def here_already(name):
+    """the first thing of this VM's that the host has, in words, or None"""
+    found = (("the VM {} is defined", name), ("the network {} is defined", network_of(name)), ("the unit {} is on", unit_of(name)))
+    return next((q[0].format(q[1]) for q in found if holds(q)), None)
 
 
 def linked_subnets(host_bridge=""):
     """the IPv4 networks the host is directly on, other than this command's own bridges"""
-    rc, out = capture(["ip", "-j", "-4", "route", "show", "scope", "link"])
     try:
-        rows = json.loads(out) if rc == 0 else None
-    except ValueError:
-        rows = None
-    if rows is None:                         # without them the rules would leave the host's own networks open to the guest
-        raise Refused(f"cannot read the host's networks (`ip route` exit {rc})")
+        rows = json.loads(ask(["ip", "-j", "-4", "route", "show", "scope", "link"]))
+    except (Refused, ValueError) as e:       # without them the rules would leave the host's own networks open to the guest
+        raise Refused(f"cannot read the host's networks: {e}") from None
     found = []
     for row in rows:
         dst = row.get("dst", "")
@@ -197,6 +257,8 @@ table inet {spec.table} {{
 
 
 def unit_file(spec, rules):
+    # no rules, no network: whatever stops the unit (stopping nftables.service does, and flushes every rule) takes the guest's bridge down
+    # first. The "-": there is no bridge before the network is made, nor at boot
     return f"""[Unit]
 Description=Firewall rules of the VM {spec.name}
 Before=libvirtd.service virtqemud.service virtnetworkd.service
@@ -208,7 +270,9 @@ ReloadPropagatedFrom=nftables.service
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/sbin/nft -f {rules}
+ExecStart=-/usr/sbin/ip link set dev {spec.bridge} up
 ExecReload=/usr/sbin/nft -f {rules}
+ExecStop=-/usr/sbin/ip link set dev {spec.bridge} down
 ExecStop=-/usr/sbin/nft delete table inet {spec.table}
 
 [Install]
@@ -225,21 +289,24 @@ def dropin(spec):
 
 @dataclass
 class Step:
-    kind: str                 # dir | write | run | require | stop | keys | seed | delete | prune
-    what: object              # a path, or an argv
+    kind: str                 # ask | dir | write | run | end | stop | keys | seed | delete | prune
+    what: object              # a path, an argv, or for ask the questions
     content: str = ""
     mode: int = 0o644
-    when: list = None         # run only if this probe succeeds
-    may_fail: bool = False    # for stopping what may be stopped already
+    when: tuple = None        # a question: run only if it holds; end: what the command is to end
+    may_fail: bool = False    # said, and gone on without: only for what leaves nothing behind
 
     def show(self):
+        when = self.when and self.when[0].format(self.when[1])
+        if self.kind == "ask":
+            return "\n".join(["ask    all of these before anything is changed   [no answer: refuse]", *(f"    | {what.format(name)}?" for what, name in self.what)])
         if self.kind == "run":
-            note = f"   [if: {' '.join(self.when)}]" if self.when else "   [may fail]" if self.may_fail else ""
+            note = f"   [if {when}]" if when else "   [may fail]" if self.may_fail else ""
             return f"run    {' '.join(map(str, self.what))}{note}"
-        if self.kind == "require":
-            return f"check  {' '.join(self.what)}   [must {f'say {self.content!r}' if self.content else 'fail'}]"
+        if self.kind == "end":
+            return f"end    {' '.join(self.what)}   [if {when}; refuse unless that has ended]"
         if self.kind == "stop":
-            return f"stop   {' '.join(self.what)}   [then wait up to {self.content} s for 'shut off', else refuse]"
+            return f"stop   {' '.join(self.what)}   [then wait up to {self.content} s for it to be off, else refuse]"
         head = {"dir": f"mkdir  {self.what} ({self.mode:o})", "write": f"write  {self.what} ({self.mode:o})",
                 "keys": f"keys   {self.what}: tls.crt, tls.key, relay.key (new, mode 600; kept if present)",
                 "seed": f"write  {self.what}/user-data (600)", "delete": f"delete {self.what}",
@@ -248,26 +315,44 @@ class Step:
 
 
 def run_step(step, spec):
-    if step.kind == "run":
-        argv = [str(a) for a in step.what]
-        if step.when and capture(step.when)[0] != 0:
-            return
-        r = subprocess.run(argv, stdin=subprocess.DEVNULL)
-        if r.returncode and not step.may_fail:
-            raise Refused(f"failed ({r.returncode}): {' '.join(argv)}")
+    if step.kind == "ask":
+        for question in step.what:
+            holds(question)
         return
-    if step.kind == "require":               # nothing under a guest is deleted or rewritten until libvirt says it is stopped or gone
-        rc, out = capture(step.what)
-        if (out.strip() != step.content or rc != 0) if step.content else rc == 0:
-            raise Refused(f"check failed: {' '.join(step.what)}")
+    if step.kind == "run":
+        if step.when and not holds(step.when):
+            return
+        try:
+            act(step.what)
+        except Refused as e:
+            if not step.may_fail:
+                raise
+            print(f"went on without it: {e}", file=sys.stderr)
+        return
+    if step.kind == "end":                   # whether it ended is asked of the host: the command's own exit code says neither
+        if not holds(step.when):
+            return
+        why = "the command said it was done"
+        try:
+            act(step.what)
+        except Refused as e:
+            why = e
+        if holds(step.when):
+            raise Refused(f"{step.when[0].format(step.when[1])} still: {why}")
         return
     if step.kind == "stop":                  # the guest writes out what it holds: it is asked to stop, and never cut off
-        state = lambda: capture([*VIRSH, "domstate", spec.name])[1].strip()
-        if state() == "shut off":
+        running = ("the VM {} is running", spec.name)
+        if not holds(("the VM {} is defined", spec.name)):
+            raise Refused(f"libvirt has no VM {spec.name} here, so nothing was rebuilt")
+        if not holds(running):
             return
-        subprocess.run(step.what, stdin=subprocess.DEVNULL)
+        try:
+            act(step.what)
+        except Refused as e:
+            if holds(running):
+                raise Refused(f"{spec.name} was not shut down, so nothing was rebuilt: {e}") from None
         end = time.monotonic() + int(step.content)
-        while state() != "shut off":
+        while holds(running):
             if time.monotonic() >= end:
                 raise Refused(f"{spec.name} did not stop in {step.content} s, so nothing was rebuilt. Stop it from inside, or, accepting the loss "
                               f"of what it has not written yet, `virsh -c qemu:///system destroy {spec.name}`; then run rebuild again")
@@ -282,11 +367,9 @@ def run_step(step, spec):
         write(path, step.content, step.mode)
     elif step.kind == "keys":
         if not (path / "tls.crt").is_file():
-            r = subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
-                                "-days", "3650", "-subj", f"/CN={spec.name}", "-addext", f"subjectAltName=DNS:{spec.name},IP:{spec.guest}",
-                                "-keyout", str(path / "tls.key"), "-out", str(path / "tls.crt")], capture_output=True, text=True)
-            if r.returncode:
-                raise Refused(f"openssl failed: {r.stderr.strip()[-300:]}")
+            act(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
+                 "-days", "3650", "-subj", f"/CN={spec.name}", "-addext", f"subjectAltName=DNS:{spec.name},IP:{spec.guest}",
+                 "-keyout", path / "tls.key", "-out", path / "tls.crt"], capture_output=True)
             (path / "tls.key").chmod(0o600)
             write(path / "relay.key", secrets.token_urlsafe(32) + "\n", 0o600)
     elif step.kind == "seed":
@@ -385,9 +468,9 @@ def host_plan(host, spec, linked):
     return steps
 
 
-def undo_adopt_plan(host, spec):
+def undo_adopt_plan(host, spec, reached):
     """the removal without the folder: a VM that was moved here is never deleted by a failed adopt"""
-    return [s for s in remove_plan(host, spec) if not (s.kind in ("delete", "prune") and s.what in (host.vm(spec.name), host.state))]
+    return [s for s in remove_plan(host, spec, reached) if not (s.kind in ("delete", "prune") and s.what in (host.vm(spec.name), host.state))]
 
 
 def rebuild_plan(host, spec, image, wait):
@@ -399,28 +482,31 @@ def rebuild_plan(host, spec, image, wait):
     ]
 
 
-def remove_plan(host, spec):
-    probe = lambda *a: [*VIRSH, *a]
-    steps = [
-        Step("run", probe("destroy", spec.name), may_fail=True),
-        Step("run", probe("undefine", spec.name, "--nvram"), when=probe("dominfo", spec.name)),
-        Step("require", probe("dominfo", spec.name)),
-        Step("run", probe("net-destroy", spec.network), may_fail=True),
-        Step("run", probe("net-undefine", spec.network), when=probe("net-info", spec.network)),
-    ]
+def remove_plan(host, spec, reached=("virt-install", "virsh", "systemctl")):
+    """The guest ends first, then its network, then the rules. `reached`: the commands a failed create or adopt had started. What it never
+    had made (the guest by virt-install, the network by virsh, the unit by systemctl) its undo neither asks about nor touches"""
+    running, defined = ("the VM {} is running", spec.name), ("the VM {} is defined", spec.name)
+    up, network, on = ("the network {} is up", spec.network), ("the network {} is defined", spec.network), ("the unit {} is on", spec.unit)
+    guest, systemd = [], "systemctl" in reached
+    if "virt-install" in reached:
+        guest += [Step("end", [*VIRSH, "destroy", spec.name], when=running), Step("end", [*VIRSH, "undefine", spec.name, "--nvram"], when=defined)]
+    if "virsh" in reached:
+        guest += [Step("end", [*VIRSH, "net-destroy", spec.network], when=up), Step("end", [*VIRSH, "net-undefine", spec.network], when=network)]
+    asked = [s.when for s in guest] + [on] * systemd
+    steps = [Step("ask", asked)] * bool(asked) + guest
     # the drop-ins go first: while libvirt requires the unit, stopping the unit would stop libvirt
     for f in host.dropins(spec.unit):
         steps += [Step("delete", f), Step("prune", f.parent)]
-    steps += [
-        Step("run", ["systemctl", "daemon-reload"]),
-        Step("run", ["systemctl", "disable", "--now", spec.unit], when=["test", "-f", str(host.units / spec.unit)]),
-        Step("delete", host.units / spec.unit),
-        Step("run", ["systemctl", "daemon-reload"]),
+    if systemd:
+        steps += [Step("run", ["systemctl", "daemon-reload"], when=on), Step("end", ["systemctl", "disable", "--now", spec.unit], when=on)]
+    steps += [Step("delete", host.units / spec.unit)]
+    if systemd:
+        steps += [Step("run", ["systemctl", "daemon-reload"], may_fail=True)]     # the unit is off and its file gone; systemd forgets it at its next reload
+    return steps + [
         Step("delete", host.logs / f"{spec.name}.log"),
         Step("delete", host.vm(spec.name)),                          # disks, keys and the record, last
         Step("prune", host.state),
     ]
-    return steps
 
 
 # ---- refusals ----------------------------------------------------------------------------------------------------------
@@ -459,8 +545,9 @@ def lock_host(host):
 
 
 def new_spec(host, a):
-    if host.vm(a.name).exists() or capture([*VIRSH, "dominfo", a.name])[0] == 0 or capture([*VIRSH, "net-info", f"ssvm-{a.name}"])[0] == 0:
-        raise Refused(f"the name {a.name} is in use")
+    here = f"{host.vm(a.name)} exists" if host.vm(a.name).exists() else here_already(a.name)
+    if here:                                 # a unit that is on would not be started again, so it would not load the new rules
+        raise Refused(f"the name {a.name} is in use: {here}")
     others = [load(host, p.name) for p in sorted(host.state.glob("*")) if (p / "vm.json").is_file()]
     taken = {s.index for s in others}
     index = a.index if a.index is not None else next((i for i in range(1, 255) if i not in taken), None)
@@ -497,8 +584,9 @@ def new_spec(host, a):
 def moved_spec(host, name):
     """the record of a folder copied from another host, checked against what this host holds already"""
     spec = load(host, name)
-    if capture([*VIRSH, "dominfo", name])[0] == 0 or capture([*VIRSH, "net-info", spec.network])[0] == 0:
-        raise Refused(f"{name} is defined on this host already")
+    here = here_already(name)
+    if here:
+        raise Refused(f"{name} is on this host already: {here}")
     missing = [f for f in ("os.qcow2", "data.qcow2", "seed.iso", "tls.crt", "tls.key", "relay.key") if not (host.vm(name) / f).is_file()]
     if missing:
         raise Refused(f"not in {host.vm(name)}: {', '.join(missing)}")
@@ -543,6 +631,19 @@ def parser():
     return p
 
 
+def undo(verb, host, spec, reached):
+    """takes back what a failed create or adopt made. Where the host does not answer, the rest stays together, the rules with the guest and
+    the record with both, and is named; the failure that led here is still the one the command ends with"""
+    left = (remove_plan if verb == "create" else undo_adopt_plan)(host, spec, reached)
+    try:
+        while left:
+            run_step(left[0], spec)
+            left.pop(0)
+    except (Refused, OSError, KeyboardInterrupt) as e:
+        how = f"`remove {spec.name} --apply` does it" if verb == "create" else "do it by hand and adopt again (`remove` would delete the disks too)"
+        print(f"not all of it could be removed: {e}\nstill to do, in this order, once the host answers; {how}:", *(s.show() for s in left), sep="\n", file=sys.stderr)
+
+
 def main(argv=None):
     a = parser().parse_args(argv)
     try:
@@ -556,6 +657,8 @@ def main(argv=None):
             lock = lock_host(host)           # held until this function returns
             os.umask(0o077)                  # qemu-img and openssl make their files by it; what others read gets its mode set outright
         tools = ["virsh", "systemctl"]
+        if a.verb != "remove":
+            tools += ["chmod"]
         if a.verb in ("create", "rebuild"):
             tools += ["qemu-img", "genisoimage"]
         if a.verb == "create":
@@ -588,15 +691,17 @@ def main(argv=None):
         if a.verb in ("create", "adopt") and str(host.root) == "/" and Path("/proc/sys/net/ipv4/ip_forward").read_text().strip() != "1":
             raise Refused("IPv4 forwarding is off on this host (docs/user-vm.md)")
         sys.stdout.flush()
+        started = []
         try:
             for step in steps:
+                started.append(step)
                 run_step(step, spec)
         except (Refused, OSError, KeyboardInterrupt) as e:
-            undo = {"create": remove_plan, "adopt": undo_adopt_plan}.get(a.verb)
-            if undo:
+            if a.verb in ("create", "adopt"):
                 print(f"{a.verb} failed: {e}\nremoving what it made", file=sys.stderr)
-                for step in undo(host, spec):
-                    run_step(step, spec)
+                undo(a.verb, host, spec, {s.what[0] for s in started if s.kind == "run"})
+            elif a.verb == "rebuild" and started[-1].kind != "stop":
+                print(f"{a.name} is off and its system disk is not finished; its data disk is as it was. Run the same rebuild again", file=sys.stderr)
             raise
         print(f"done: {a.verb} {a.name}")
         return 0

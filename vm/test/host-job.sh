@@ -126,10 +126,15 @@ matrix() {
     expect 28 "$when: the second guest refused at the forwarded port" G $TWO "curl -sS -m 6 -o /dev/null http://$TWO_GW:24001"
 }
 
+# snapshot FILE: what the host holds. A list that could not be read fails the job: two of them would compare equal
 snapshot() {
-    { echo '# domains'; virsh -c qemu:///system list --all --name; echo '# networks'; virsh -c qemu:///system net-list --all --name
-      echo '# nft tables'; nft list tables | sort; echo '# links'; ip -br link | awk '{print $1}' | grep -v '^v-' | sort
-      echo '# units'; find /etc/systemd/system | sort; echo '# state'; find /var/lib/stackshot-vm /var/log/libvirt/qemu 2>/dev/null | sort; }
+    { echo '# domains' && timeout 60 virsh -c qemu:///system list --all --name \
+      && echo '# networks' && timeout 60 virsh -c qemu:///system net-list --all --name \
+      && echo '# nft tables' && timeout 60 nft list tables | sort \
+      && echo '# links' && timeout 60 ip -br link | awk '$1 !~ /^v-/ {print $1}' | sort \
+      && echo '# units' && find /etc/systemd/system | sort; } >"$1" || fail "the list of what the host holds could not be read ($1)"
+    # these two folders may not be there
+    { echo '# state'; find /var/lib/stackshot-vm /var/log/libvirt/qemu 2>/dev/null | sort; } >>"$1"
 }
 
 # the snapshot shows each thing create makes, so two equal snapshots mean something
@@ -158,7 +163,7 @@ make_guests() {
     wait_guest $ONE
     echo "host-job: create to first answer, both guests: $((SECONDS - start)) s (nested, says nothing about a real host)"
     wait_guest $TWO
-    snapshot >"$WORK/made"
+    snapshot "$WORK/made"
     expect ok "the snapshot sees what create made" sees_one "$WORK/made"
 }
 
@@ -167,7 +172,7 @@ remove_guests() {
     for vm in one two; do
         "${CREATE[@]}" remove "$vm" --apply >"$WORK/remove-$vm.log" 2>&1 && pass "remove $vm" || { fail "remove $vm"; tail -20 "$WORK/remove-$vm.log"; }
     done
-    snapshot >"$WORK/after"
+    snapshot "$WORK/after"
     # the drop-in folders are the command's own and go with it; anything else that differs is left over
     if diff "$WORK/before" "$WORK/after"; then pass "remove leaves the host as before (domains, networks, rules, links, units, disks)"; else fail "remove leaves the host as before"; fi
 }
@@ -187,9 +192,9 @@ if [ "$PHASE" = 1 ]; then
     mkdir -p /etc/stackshot-vm && touch /etc/stackshot-vm/host
     ssh-keygen -q -t ed25519 -N '' -f "$KEY"
     standins
-    snapshot >"$WORK/before"
+    snapshot "$WORK/before"
     expect ok "plan mode runs" "${CREATE[@]}" create one "${args[@]}"
-    snapshot >"$WORK/planned"
+    snapshot "$WORK/planned"
     expect ok "plan mode changed nothing" diff "$WORK/before" "$WORK/planned"
     make_guests
     echo "host-job: inner guest domain type: $(virsh -c qemu:///system dumpxml one | grep -o "<domain type='[a-z]*'")"
@@ -211,6 +216,17 @@ if [ "$PHASE" = 1 ]; then
     systemctl restart stackshot-vm-one-firewall.service
     sleep 3
     expect 28 "the rules are back after their unit restarts" G $ONE "curl -sS -m 6 -o /dev/null http://$ONE_GW:7000"
+    systemctl restart nftables.service
+    sleep 3
+    expect 28 "the rules are back after nftables.service restarts" G $ONE "curl -sS -m 6 -o /dev/null http://$ONE_GW:7000"
+    # stopped, it has flushed every rule on the host: the guest is off the network until its unit starts again
+    systemctl stop nftables.service
+    expect 1 "control: with nftables.service stopped the rules are gone" nft list table inet ssvm_one
+    expect 255 "with nftables.service stopped the guest is cut off" G $ONE true
+    systemctl start nftables.service
+    systemctl start stackshot-vm-one-firewall.service stackshot-vm-two-firewall.service
+    sleep 3
+    expect 28 "started again, the guest is back and its rules with it" G $ONE "curl -sS -m 6 -o /dev/null http://$ONE_GW:7000"
     sync
     exit 100
 fi
@@ -219,7 +235,7 @@ if [ "$PHASE" = verify ]; then
     rm -f "$FAILED"
     [ -f "$IMAGE" ] && [ -f "$KEY" ] && [ -f /etc/stackshot-vm/host ] || { fail "verify: this disk holds a passed run's image, key and host mark"; finish; }
     standins
-    snapshot >"$WORK/before"
+    snapshot "$WORK/before"
     make_guests
     peer_listener
     matrix "verify"
