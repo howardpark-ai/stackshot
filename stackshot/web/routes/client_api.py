@@ -54,7 +54,7 @@ from stackshot.service import decision_figure as _decision_figure
 from stackshot.service import canvas_migrate as _canvas_migrate
 from stackshot.service import contacts as _contacts
 from stackshot.service import event_waits as _evwaits
-from stackshot.web import stopping as _stopping
+from stackshot.web import member_reach as _reach, stopping as _stopping
 from stackshot.service import foryou as _fy
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_open as _item_open
@@ -270,6 +270,8 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
     verb = _VERBS.get(what) or _Verb(None)
     if verb.fleet_wide or (what == "orphan-handover" and body.get("apply") is True):      # the apply moves items whoever held them; its dry run writes nothing
         return 403, {"error": f"{what} is the whole fleet's to write"}
+    if what in _VERBS and what not in _reach.CLIENT_WRITES:
+        return 403, {"error": _reach.client_refusal(who, "post", what)}
     sender, to, pane = (str(body.get(k) or "").strip() for k in ("sender", "to", "session"))
     if what == "catch":      # here `sender` is who started the turn that was caught; the writer is `pane`
         sender, pane = "", str(body.get("pane") or "").strip()
@@ -870,7 +872,10 @@ async def client_api(request: Request):
     what = str(request.path_params.get("what", ""))
     caller = _scope.CALLER.set(_scope.MACHINE + machine)      # who service/member_scope.py asks about, for the reads further down
     try:
-        resp = await _client_api_read(request, machine, what)
+        if what not in _reach.CLIENT_READS and what not in _outside.READS and _scope.restricted(_scope.CALLER.get()):      # an outside read has its own list of who may (outside_reads._may_read)
+            resp = PlainTextResponse(_reach.client_refusal(_scope.CALLER.get(), "get", what), status_code=403, headers={"Cache-Control": "no-store"})
+        else:
+            resp = await _client_api_read(request, machine, what)
     finally:
         _scope.CALLER.reset(caller)
     if not (resp.status_code == 404 and bytes(resp.body).startswith(_NO_SUCH_READ.encode())):

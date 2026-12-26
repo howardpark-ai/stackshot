@@ -42,7 +42,7 @@ def _sessions_listing(q: str = "", now: float | None = None, only: frozenset[str
     session the fleet tool marks asleep (no process, its pane stays, a message wakes it) is listed as "sleeping" for as long as it is;
     a retired session nobody's item names is left out, though its identity stays in the view for the board (the owner
     identity apart from presence). On a shared board only that board's own agents are listed (the sessions its project record lists, and the movers of its open items), and the operator is left out; the
-    personal board lists the whole fleet. `only` (a member who is no admin of the instance, member_scope): the names of this board's own sessions, and nothing else is
+    personal board lists the whole fleet. `only` (a member who is no admin of the instance, member_scope): the names of this board's own sessions, each with no link, and nothing else is
     listed, on any board: no operator, no cloud mover (no roster says whose it is). `now` is for tests."""
     states = _machine_states()
     names = _fleet_names()
@@ -108,7 +108,8 @@ def _sessions_listing(q: str = "", now: float | None = None, only: frozenset[str
             tag = f" · not running (last seen {dt.datetime.fromtimestamp(_clients._ts(v.get('seen')), ZONE):%m-%d %H:%M %Z}; kept as the mover of open items)"
         else:
             continue
-        rows.append((v["name"].lower(), f"- {v['name']} — {v.get('url') or '(no link now)'} · {names.get(v.get('machine', ''), v.get('machine', ''))}{role(v['name'], sid)}{tag}"))
+        link = "" if only is not None else f" — {v.get('url') or '(no link now)'}"      # a held caller opens no session: the name alone
+        rows.append((v["name"].lower(), f"- {v['name']}{link} · {names.get(v.get('machine', ''), v.get('machine', ''))}{role(v['name'], sid)}{tag}"))
     out.append(f"Board kind: {_cfg.board_kind()}")
     out.append("Sessions listed: this board's agents only (an agent belongs to one board)" if shared else "Sessions listed: the whole fleet (the personal board's agent acts across boards)")
     out.append(f"Sessions ({len(rows)}):")

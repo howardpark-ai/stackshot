@@ -9,7 +9,8 @@ from stackshot.web.ui.render_text import _LINK_OR_CODE, _cmd_blocks, ago, anchor
 from stackshot.core import config as _cfg, datewords as _datewords, members as _members, front_pick as _fp
 from stackshot.fleet import fleet as _fleet, sessions_registry as _sr
 from stackshot.github import ghsync as _gh
-from stackshot.web import home as _home, i18n as _i18n
+from stackshot.web import board_home as _board_home, home as _home, i18n as _i18n
+from stackshot.service import member_scope as _scope
 from stackshot.model import item_project as _iproj, model as _model, said as _said, step_commands as _sc, work as _work
 from stackshot.projects import projects as _prj
 from stackshot.router import routing as _routing
@@ -60,7 +61,10 @@ class LookupMixin:
     # Every place that shows a session name draws it here, inline mentions too; the view is another site, so it opens in a new
     # tab, which the installed app's click handler (_APP_HEAD) leaves outside the app window.
     def sess_href(self, name) -> str:
-        """The fleet tool's view of the session named `name` ([client] session_view) when it has a live pane, else ""."""
+        """The fleet tool's view of the session named `name` ([client] session_view) when it has a live pane and the page's viewer may open it (member_scope.opens_sessions), else ""."""
+        return self._pane_href(name) if _scope.opens_sessions(_board_home.viewer()) else ""
+    def _pane_href(self, name) -> str:
+        """sess_href before the viewer is asked about: the same for everyone, so what the Board keeps (`_mention_rx`) is built on it."""
         tpl, n = str(_cfg.get("client", "session_view") or ""), str(name or "")
         x = self.sess.get("name:" + n) if n else None
         if not tpl or not x or x.get("kind") != "pane" or not _fleet.present(x): return ""
@@ -87,7 +91,7 @@ class LookupMixin:
             mach = set(self.fleet.values())
             self._mids = {r["gid"]: r for r in self.rows}                                      # open, on hold and completed
             self._mnames = {k[5:] for k in self.sess if k.startswith("name:") and k[5:] not in mach
-                            and self.sess_href(k[5:])}   # the names with a live pane (sess_href): each links to its view
+                            and self._pane_href(k[5:])}   # the names with a live pane: each is drawn by sess_html, a link for who may open it
             alt = "".join(re.escape(n) + "|" for n in sorted(self._mnames, key=len, reverse=True))
             self._mrx = re.compile(_MSKIP + r"|(?<![\w-])(?P<m>" + _BOARD_MENTION.replace("<B>", _gh.text_word()) + "|" + alt + r"[a-z]\d+)(?![\w-]|\.\d)", re.S)
         return self._mrx

@@ -15,7 +15,8 @@ from stackshot.core import android_link as _android, config as _cfg, instance as
 from stackshot.core import timing as _timing
 from stackshot.core.instance import NAME
 from stackshot.github import ghsync as _gh
-from stackshot.web import i18n as _i18n, uiprefs as _uiprefs
+from stackshot.web import i18n as _i18n, member_reach as _reach, uiprefs as _uiprefs
+from stackshot.service import member_scope as _scope
 from stackshot.web.compress import gzipped as _gzipped
 from stackshot.web.auth import oauth as _oauth, signin as _signin
 from stackshot.web.auth.signin import _ui_renewed
@@ -257,7 +258,17 @@ def _ro_with_banner(resp):
 _custom_route_plain = None      # set by build: the route decorator FastMCP made, which the wrapper below calls
 
 
+def _member_refusal(request, route: str):
+    """The 403 for a signed-in member who is no admin of the instance on a route not opened to them (web/member_reach.py), else None. The log line names the route as declared, never
+    the address asked for."""
+    if route in _reach.ROUTES or not ((email := _signin._ui_email(request)) and _scope.restricted(email)):
+        return None
+    print(f"member refused: {request.method} {route}", file=sys.stderr, flush=True)
+    return PlainTextResponse("not open to members", status_code=403, headers={"Cache-Control": "no-store"})
+
+
 def _custom_route_ro(path, methods, **kw):
+    route = path
     if _ro.is_read_only():       # on the standby every write method reaches the wrapper and is answered 503 with the sentence, not 405 (route table made once, at start)
         methods = list(dict.fromkeys([*methods, "POST", "PUT", "PATCH", "DELETE"]))
     deco = _custom_route_plain(path, methods=methods, **kw)
@@ -267,6 +278,8 @@ def _custom_route_ro(path, methods, **kw):
 
         @functools.wraps(fn)
         async def guarded(request):
+            if refused := _member_refusal(request, route):
+                return refused
             path = request.url.path
             _timing.page(fn.__name__)
             if not _ro.is_read_only():

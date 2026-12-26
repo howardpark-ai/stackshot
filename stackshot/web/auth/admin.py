@@ -13,6 +13,7 @@ from starlette.responses import PlainTextResponse
 
 from stackshot.core import frontdoor_identity as _ident, members as _members
 from stackshot.web.auth import signin as _signin
+from stackshot.service import member_scope as _scope
 
 REFUSED = "refused: this is for the board's admin"
 
@@ -55,6 +56,20 @@ def guard(request: Request):
 _MD_HIDDEN = ("Machines", "Anchor hub")      # board.md's sections that only the admin reads (the panel's Machines and Anchor hub; it prints no Runners or Audit text)
 _MD_HEAD = re.compile(r" · machines: .*?(?= · rendered by |_?$)", re.M)
 _FENCE = re.compile(r"^ {0,3}(```|~~~)")
+
+
+_MD_SESSION_LINK = re.compile(r" · \[open\]\(<[^>\n]*>\)")
+
+
+def without_session_links(text: str) -> str:
+    """board.md for who may open no session (member_scope): each agent's name stays, the `[open]` link after it goes."""
+    return _MD_SESSION_LINK.sub("", text)
+
+
+def may_open_sessions(request: Request) -> bool:
+    """False for a signed-in member who is held to what is their own (member_scope.restricted)."""
+    email = _signin._ui_email(request)
+    return not (email and _scope.restricted(email))
 
 
 def board_md_for(text: str, admin: bool) -> str:

@@ -164,33 +164,21 @@ def leaks(text, written=""):
     return [h for h in HIDDEN if h in rest]
 
 
-# ---------------------------------------------------------------- a member's recipients
+# ---------------------------------------------------------------- a member's message reaches no session
 NOT_OWN = {"another session by name": PRIVATE, "a heartbeat session by name": OTHER, "its transcript id": FOREIGN[PRIVATE], "a heartbeat transcript id": FOREIGN[OTHER],
-           "a transcript id no list holds": LOCAL, "a cloud session id": CLOUD, "a name that is nobody's": "no-such-pane", "a near miss of a name": PRIVATE[:-1]}
+           "a transcript id no list holds": LOCAL, "a cloud session id": CLOUD, "a name that is nobody's": "no-such-pane", "a near miss of a name": PRIVATE[:-1],
+           "an own session by name": BUILDER, "an own session by transcript id": OWN[BUILDER], "a project of the board": "projects/alpha", "a project no agent keeps": "projects/epsilon"}
+NO_MESSAGE = "a member's message reaches no session"
 for label, who, send in (("member", MEMBER, lambda to: tool(MEMBER, "message", to=to, text="the fixture build is green", sender=SAM)),
                          ("member's machine", "machine:sambox", lambda to: direct("machine:sambox", to, sender=SAM)),
                          ("member's agent key", "agent:sam-helper", lambda to: direct("agent:sam-helper", to, sender="sam-helper"))):
-    said = {}
+    said = set()
     for what, to in NOT_OWN.items():
         ok, text, sent = send(to)
-        check(f"{label}: {what} is refused", not ok, text)
+        check(f"{label}: {what} is refused", not ok and NO_MESSAGE in text, text)
         check(f"{label}: {what}: nothing is pushed", not sent, sent)
-        check(f"{label}: {what}: the refusal names no other session", not leaks(text, to), (leaks(text, to), text))
-        said[to] = text.replace(to, "<ref>")
-    check(f"{label}: another session and a name that is nobody's get one refusal", said[PRIVATE] == said["no-such-pane"] and said[FOREIGN[PRIVATE]] == said["no-such-pane"], said)
-    for what, to in (("an own session by name", BUILDER), ("an own session by transcript id", OWN[BUILDER])):
-        ok, text, sent = send(to)
-        check(f"{label}: {what} is delivered", ok and len(sent) == 1, (text, sent))
-
-ok, text, sent = tool(MEMBER, "message", to="projects/alpha", text="the fixture build is green", sender=SAM)
-check("member: a project of the board reaches one of its agents", ok and len(sent) == 1 and sent[0][0] in (*OWN, *OWN.values()), (text, sent))
-ok, text, sent = tool(MEMBER, "message", to="projects/alpha", text="the fixture build is green", sender=FOREIGN[PRIVATE])      # a write's reply ends with a note for a session no roster lists
-check("member: a page reply gives no name for another session's id", PRIVATE not in text, text)
-ok, text, sent = tool(MEMBER, "message", to="projects/epsilon", text="the fixture build is green", sender=SAM)
-check("member: a project no agent of the board keeps is refused, naming no one", not ok and not sent and not leaks(text), (ok, text, sent))
-for sender in (PRIVATE, FOREIGN[PRIVATE]):
-    ok, text, sent = tool(MEMBER, "message", to=BUILDER, text="the fixture build is green", sender=sender)
-    check(f"member: a sender written as {sender[:12]} is not looked up", not leaks(text + json.dumps(sent), sender), (text, sent))
+        said.add(text)
+    check(f"{label}: every recipient gets one refusal", len(said) == 1, said)
 
 # ---------------------------------------------------------------- the admin and the agents, as before
 for who in (OWNER, "agent:helper", "machine:plainbox", "machine:patbox", "server", ""):
@@ -284,12 +272,10 @@ check("member's agent key: another session's transcript is not looked in", right
 ok, text, _sent = tool("agent:helper", "sessions")
 check("an agent key listed as nobody's: sessions lists what it listed", ok and PRIVATE in text, text)
 
-# ---------------------------------------------------------------- a member sends under their own name alone
-for label, who, good in (("member", MEMBER, (SAM, "sam-helper")), ("member's machine", "machine:sambox", (SAM, "sam-helper")), ("member's agent key", AGENT, ("sam-helper", SAM))):
-    for sender in good:
-        ok, text, sent = direct(who, BUILDER, sender=sender)
-        check(f"{label}: sender {sender!r} is delivered", ok and len(sent) == 1, (text, sent))
-    for sender in ("Pat Example", NOTES, PRIVATE, FOREIGN[PRIVATE], "stackshot", "the owner"):
+# ---------------------------------------------------------------- whatever name a member's call sends under
+AGENT_SENDERS = (SAM, "sam-helper", "Pat Example", NOTES, PRIVATE, FOREIGN[PRIVATE], "stackshot", "the owner")
+for label, who in (("member", MEMBER), ("member's machine", "machine:sambox"), ("member's agent key", AGENT)):
+    for sender in AGENT_SENDERS:
         ok, text, sent = direct(who, BUILDER, sender=sender)
         check(f"{label}: sender {sender[:12]!r} is refused", not ok and not sent, (text, sent))
 for who in (OWNER, "agent:helper", "machine:plainbox", "machine:patbox", "server", ""):
@@ -302,8 +288,6 @@ view = (T / "fleet/a/sessions.json").read_text()
 (T / "fleet/a/sessions.json").write_text(json.dumps({**json.loads(view), NAMESAKE: {"name": BUILDER, "machine": "a", "url": "", "seen": "2099-01-01T00:00:00Z"}}))
 ok, text, sent = direct(MEMBER, NAMESAKE, sender=SAM)
 check("member: an unregistered session under an own name is refused by its id", not ok and not sent, (text, sent))
-ok, text, sent = direct(MEMBER, BUILDER, sender=SAM)
-check("member: the own name is delivered beside such a session, and not to it", ok and len(sent) == 1 and NAMESAKE not in json.dumps(sent), (text, sent))
 ok, text, _sent = tool(MEMBER, "sessions")
 check("member: such a session is not listed beside the own one", ok and text.count(f"- {BUILDER} ") == 1, text)
 (T / "fleet/a/sessions.json").write_text(view)
@@ -366,7 +350,7 @@ from stackshot.fleet import clients as _reports
 MINE = uid(907)
 _reports.register("sambox", {"uuid": MINE, "name": "sam-laptop"})
 ok, text, sent = direct("machine:sambox", BUILDER, sender="sam-laptop")
-check("member's machine: a session it reports under its own name is a sender", ok and len(sent) == 1, (text, sent))
+check("member's machine: a session it reports under its own name sends nothing either", not ok and not sent, (text, sent))
 from stackshot.core import roster as _rosters
 from stackshot.projects import roster_read as _roster_read
 THEIRS = "dock-heron-main"      # an agent the roster places on another board, running nowhere the registry or the heartbeat sees
@@ -395,7 +379,7 @@ ok, text, sent = direct("machine:plainbox", BUILDER, sender="Pat Example")
 check("a token with no member sends under any name it reports, as before", ok and len(sent) == 1, (text, sent))
 for sender in ("sam-laptop", MINE):
     ok, text, sent = direct("machine:sambox", BUILDER, sender=sender)
-    check(f"member's machine: its own session still sends as {sender[:12]!r} beside those reports", ok and len(sent) == 1, (text, sent))
+    check(f"member's machine: nor as {sender[:12]!r} beside those reports", not ok and not sent, (text, sent))
 _roster_read.load_roster = _load
 HELPER = uid(920)      # an agent listed as the member's, in the registry and no agent of the board
 registry = (T / "sala/a/session-registry.json").read_text()
@@ -404,7 +388,7 @@ listed["sessions"][HELPER] = row("sam-helper", HELPER)
 (T / "sala/a/session-registry.json").write_text(json.dumps(listed))
 _reports.register("sambox", {"uuid": HELPER, "name": "sam-helper"})
 ok, text, sent = direct("machine:sambox", BUILDER, sender=HELPER)
-check("member's machine: an agent listed as theirs still sends by its id", ok and len(sent) == 1, (text, sent))
+check("member's machine: nor as an agent listed as theirs", not ok and not sent, (text, sent))
 (T / "sala/a/session-registry.json").write_text(registry)
 
 # ---------------------------------------------------------------- a member's machine takes and holds its own sessions' lines alone

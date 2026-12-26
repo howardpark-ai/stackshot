@@ -1,9 +1,8 @@
 """member_scope.py: which sessions a caller may name.
 
 The fleet's session list, the transcripts on the server box and the push to a session are shared by every board of an instance. A caller who is no admin of the instance reaches
-through this board only the board's own sessions: the agents its roster places on it, written as a name, an alias, a transcript id or a permanent id. A message goes to
-no other (service/messaging.py), a quote is looked up in no other's transcript (service/gates.py), no other is listed (web/tools/sessions.py) and the board does not say
-it holds one (web/routes/door_owns.py). What their machine reads from the server (`GET /client/<read>`, service/client_reads.py) carries this board's own sessions, agents and projects alone. Such a caller also sends only under their own name (`may_send_as`), and an item they write names no other board's session (`foreign`, service/gates.py). A cloud session id (cse_) is in no roster, so it is never one of them.
+through this board only the board's own sessions: the agents its roster places on it, written as a name, an alias, a transcript id or a permanent id. Such a caller sends no message at all (service/messaging.py); a quote is looked up in no other's transcript (service/gates.py), no other is listed (web/tools/sessions.py) and the board does not say
+it holds one (web/routes/door_owns.py). What their machine reads from the server (`GET /client/<read>`, service/client_reads.py) carries this board's own sessions, agents and projects alone. Such a caller writes only under their own name (`may_send_as`), and an item they write names no other board's session (`foreign`, service/gates.py). A cloud session id (cse_) is in no roster, so it is never one of them.
 What such a caller's machine token may write through the client API is judged in web/routes/client_api.py (`_held_refusal`), by the functions here. The pass of a key approved with
 `--member` (service/caller_pass.py) is judged as a machine token of that member, under the name `machine:pass:<fingerprint>`.
 
@@ -58,6 +57,13 @@ def _runs_instance(p: _members.Person) -> bool:
     if any(_members.is_instance_admin_email(e) for e in p.emails):
         return True
     return not p.emails and p.name.casefold() in _admin_names()
+
+
+def opens_sessions(viewer: str) -> bool:
+    """Whether a page drawn for `viewer` (web/board_home.viewer: the member's name, "" for the shared page) may link a session's view: for the instance's admin alone. "" on a board of one member is that member."""
+    ps = _members.members()
+    p = next((p for p in ps if p.name == viewer), None) if viewer else (ps[0] if len(ps) == 1 else None)
+    return p is not None and _runs_instance(p)
 
 
 def plain(name: Any) -> str:

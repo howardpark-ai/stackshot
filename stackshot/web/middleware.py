@@ -29,6 +29,7 @@ from stackshot.service import member_scope as _scope
 from stackshot.service import member_sources as _member_sources
 from stackshot.model.ids import _item_url, item_head, _norm_id
 from stackshot.service.store import _path
+from stackshot.web import member_reach as _reach
 from stackshot.web.auth import oauth as _oauth
 from stackshot.service import tool_access as _tool_access
 
@@ -241,6 +242,8 @@ class _MembersOnly(_MW):
     async def on_call_tool(self, context, call_next):  # type: ignore[override]
         token = _scope.CALLER.set(_oauth._who())      # refuses someone who is no member; the name is what service/member_scope.py asks about further down
         try:
+            if (why := _reach.tool_refusal(str(getattr(context.message, "name", "") or ""))) and _scope.restricted(_scope.CALLER.get()):      # logged by _RefusalLog, outside this one
+                raise ToolError(why)
             return await call_next(context)
         finally:
             _scope.CALLER.reset(token)

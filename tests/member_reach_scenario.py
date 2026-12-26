@@ -1,0 +1,137 @@
+"""Scenario: what a member who is no admin of the instance reaches (web/member_reach.py) is a closed list, and their message reaches no session. Made-up data, a temp folder, no live store, no network.
+
+  * every tool, every HTTP route, every write and every read of /client/{what} the server has is either listed as open to such a member or closed to them; a new one is refused until it is listed;
+  * a tool or route not listed is refused for the member, with one log line, and answered for the admin;
+  * the member's `message` is refused whatever it is addressed to;
+  * an agent's name is plain text on the member's pages.
+
+    tests/run-suite member_reach        -> exit 0 / 1"""
+import asyncio, contextlib, inspect, io, logging, os, pathlib, re, sys
+
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+import _scratch, _instance
+sys.path.insert(0, STACK)
+tmp = _scratch.mkdtemp(prefix="member-reach-"); T = pathlib.Path(tmp)
+toml = _instance.set_person(_instance.base_toml(), "Alder")
+toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
+for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "UTC")):
+    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+toml += '\n[[members]]\nname = "Birch"\nemails = ["birch@example.org"]\n'
+(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+(T / "RULES.md").write_text("# rules\n", encoding="utf-8")
+os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off"); os.environ.pop("STACKSHOT_URL", None)
+for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True)
+(T / "store/projects.json").write_text('{"pages": {}}'); (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
+logging.disable(logging.WARNING)
+fails, ran = [], []
+
+
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond:
+        fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""), flush=True)
+
+
+from stackshot.core import members as _members
+from stackshot.web import server, member_reach as _reach
+from stackshot.web.auth import admin as _admin, oauth as _oauth, signin as _signin
+from stackshot.web.routes import client_api as _client
+from stackshot.web.ui import render_lookup as _lookup
+from stackshot.service import member_scope as _scope, outside_reads as _outside
+
+emails = {p.name: sorted(p.emails)[0] for p in _members.members()}
+ADMIN, MEMBER = emails["Alder"], emails["Birch"]
+check("the fixture: the first member runs the instance and the second is held", not _scope.restricted(ADMIN) and _scope.restricted(MEMBER), (ADMIN, MEMBER))
+
+# ---------------------------------------------------------------- the lists cover what the server has
+mcp = server.mcp
+tools = {t.name for t in asyncio.run(mcp.list_tools())}
+check("every tool is listed in member_reach.TOOLS, or closed to members here", not tools - _reach.TOOLS - {"sessions"}, sorted(tools - _reach.TOOLS))
+check("member_reach.TOOLS names no tool the server lacks", not _reach.TOOLS - tools - {"start", "invite", "sessions"}, sorted(_reach.TOOLS - tools))
+paths = {r.path for r in mcp._additional_http_routes}
+check("every HTTP route is listed in member_reach.ROUTES", not paths - _reach.ROUTES, " ".join(sorted(paths - _reach.ROUTES)))
+writes = {n for n, v in _client._VERBS.items() if not v.fleet_wide}
+check("every write of /client/{what} is fleet-wide or listed in member_reach.CLIENT_WRITES", not writes - _reach.CLIENT_WRITES, sorted(writes - _reach.CLIENT_WRITES))
+src = inspect.getsource(_client._client_api_read)
+reads = set(re.findall(r'what == "([a-z-]+)"', src)) | {n for group in re.findall(r"what in \(([^)]*)\)", src) for n in re.findall(r'"([a-z-]+)"', group)}
+CLOSED_READS = set()      # reads closed to such a member on purpose
+check("the reads of /client/{what} were found in the dispatcher", len(reads) > 15, sorted(reads))
+check("every read of /client/{what} is listed in member_reach.CLIENT_READS, or closed here", not reads - _reach.CLIENT_READS - CLOSED_READS - set(_outside.READS), sorted(reads - _reach.CLIENT_READS))
+
+# ---------------------------------------------------------------- what is not listed is refused
+from starlette.responses import PlainTextResponse
+
+
+@mcp.custom_route("/zz-new-page", methods=["GET"])
+async def zz_new_page(request):
+    return PlainTextResponse("reached")
+
+
+mcp._additional_http_routes.insert(0, mcp._additional_http_routes.pop())      # ahead of the board's catch-all page route
+
+
+@mcp.tool
+def zz_new_tool() -> str:
+    """A tool nobody listed."""
+    return "reached"
+
+
+signed = [""]
+_signin._ui_email = lambda request: signed[0]
+from starlette.testclient import TestClient
+with TestClient(mcp.http_app()) as web:
+    for who, want in ((MEMBER, 403), (ADMIN, 200)):
+        signed[0] = who
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            got = web.get("/zz-new-page")
+        check(f"a route not listed: {who} gets {want}", got.status_code == want, (got.status_code, got.text))
+        check(f"a route not listed: {who}: one log line for a refusal, none otherwise", err.getvalue().count("member refused: GET /zz-new-page") == (want == 403), err.getvalue())
+    signed[0] = ""
+
+caller = [""]
+_oauth._who = lambda: caller[0]
+
+
+def call(who, name, /, **args):
+    caller[0] = who
+    try:
+        return True, asyncio.run(mcp.call_tool(name, args)).content[0].text
+    except Exception as e:      # noqa: BLE001  (the refusal is what is checked)
+        return False, str(e)
+    finally:
+        caller[0] = ""
+
+
+ok, text = call(MEMBER, "zz_new_tool")
+check("a tool not listed is refused for the member", not ok and "not open to a member" in text, text)
+ok, text = call(ADMIN, "zz_new_tool")
+check("a tool not listed answers the admin", ok and text == "reached", text)
+
+# ---------------------------------------------------------------- a member's message
+NO_MESSAGE = "a member's message reaches no session"
+for to in ("some-pane", "projects/alpha", "cse_" + "0a" * 12, "00000000-0000-4000-8000-000000000001", ""):
+    ok, text = call(MEMBER, "message", to=to, text="the fixture build is green", sender="Birch")
+    check(f"member: a message to {to[:16]!r} is refused", not ok and NO_MESSAGE in text and "board item" in text, text)
+ok, text = call(MEMBER, "message", to="some-pane", text="x", sender="Birch", reply_to="m1")
+check("member: a reply is refused", not ok and NO_MESSAGE in text, text)
+ok, text = call(ADMIN, "message", to="some-pane", text="the fixture build is green", sender="builder")
+check("admin: a message is not refused as a member's", NO_MESSAGE not in text, text)
+
+# ---------------------------------------------------------------- names are plain text for the member
+
+
+class _Page(_lookup.LookupMixin):
+    def _pane_href(self, name): return "/s/somewhere"
+
+
+for viewer, want in (("Birch", ""), ("Alder", "/s/somewhere"), ("", "")):
+    _lookup._board_home.viewer = lambda v=viewer: v
+    check(f"a page for {viewer or 'no one'!r} links a session: {bool(want)}", _Page().sess_href("some-pane") == want, _Page().sess_href("some-pane"))
+line = "- some-pane · [open](<https://example.org/s/x>) · busy"
+check("the text of board.md for a member keeps the name and drops the link", _admin.without_session_links(line) == "- some-pane · busy", _admin.without_session_links(line))
+
+print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+print(f"FAIL member_reach: {len(fails)}" if fails else "ok member_reach")
+sys.exit(1 if fails else 0)
