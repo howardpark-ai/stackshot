@@ -13,14 +13,15 @@
   7  concurrency    a writer saves under the locks, hands out item ids and appends to a log all the while: every copy is one moment of it (the control: an unlocked read of the same files is not)
   8  between        what changes between the first copy and the locks is in the copy: lines added to a log, a log rewritten or replaced, a file changed with the same size and time, files added and removed, a folder
                     for a file; a log is cut at its last newline only while it is being written
-  9  hosted boards  a board's folder in the settings folder is copied with the locks free: its own saves never hold them, a ref never names an object the copy lacks, its derived and diagnostic files are left out
+  9  hosted boards  boards whose folder lies in the settings folder go on writing under the locks: every copy is one moment of them and of the server's own folders, whatever was committed, packed, renamed or
+                    moved between its passes; a board's search index, scratch and diagnostic log are left out and never keep the passes going; a burst of saves ends one try, not the run
  10 failure        a write error in the staging directory, in the stream (a full device, a reader that leaves) and in --out; a folder that never settles; a file that goes mid-copy; the longest hold; every signal
                     while a lock is waited for, while the locks are held and while the output is blocked: non-zero, no staging directory, no lock held, nothing partial taken for good; one run at a time; the output's
                     time limit; what a killed run left is removed by a later one, and nothing else is
  11  extra          --extra and [standby_copy] extra_dirs, copied with the locks free, until two scans match; one that never settles, is not there or overlaps a source fails
 
     tests/run-suite standby_copy        -> exit 0 / 1"""
-import ast, errno, fcntl, hashlib, io, json, os, pathlib, pty, re, resource, shutil, signal, socket, subprocess, sys, tarfile, time
+import ast, contextlib, errno, fcntl, hashlib, io, json, os, pathlib, pty, re, resource, shutil, signal, socket, subprocess, sys, tarfile, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -38,6 +39,16 @@ LONG_AGO = 3600                      # seconds: a time this far back is nothing 
 # ---------------------------------------------------------------------------- the child processes
 def put(path, text):
     path.parent.mkdir(parents=True, exist_ok=True); path.write_text(text, encoding="ascii")
+
+
+def git(*args, cwd):
+    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, check=True, env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}).stdout.strip()
+
+
+def commit(repo, text):
+    """A commit as a board's server makes one: the page is written, then the commit, whose message is the page's text."""
+    put(repo / "page.md", text); git("add", "page.md", cwd=repo)
+    git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", text, cwd=repo)
 
 
 def hold_then(tag):
@@ -67,6 +78,16 @@ def child_writer():
             tmp = STATE / "beat.json.tmp"; tmp.write_text(str(g)); os.replace(tmp, STATE / "beat.json")
         (T / "writer-g").write_text(str(g))
         time.sleep(0.006)
+
+
+def child_boardwriter():
+    """A hosted board's server at work: a commit whose branch is packed at once, again and again; `board-n` is the number of the last one done."""
+    n = 1
+    while not (T / "board-stop").exists():
+        n += 1
+        commit(BOARD / "pages", str(n)); git("pack-refs", "--all", "--prune", cwd=BOARD / "pages")
+        (T / "board-n").write_text(str(n))
+        time.sleep(0.6)
 
 
 def child_inverse():
@@ -137,44 +158,51 @@ def child_hooked(hook, argv):
                 seen["n"] += 1; (STATE / "busy.json").write_text("n" * seen["n"])
             return real_sync(tree, **k)
         s.sync = sync
-    elif hook == "boardbusy":                 # a hosted board's server saves before every pass under the locks: none of them stops it
+    elif hook == "boardindex":                # a hosted board writes its search index, its scratch and its diagnostic log before every pass under the locks
         def sync(tree, **k):
             if k["locked"]:
-                seen["n"] += 1; (BOARD / "state/beat.json").write_text("n" * seen["n"])
+                seen["n"] += 1
+                for rel in ("state/search/index.db", "state/tmp/atomic", "state/site/versions.json", f"gbrain/.gbrain/audit/day-{seen['n']}.jsonl"):
+                    put(BOARD / rel, "NEVERBOARDEND" * seen["n"])
             return real_sync(tree, **k)
         s.sync = sync
-    elif hook == "boardmoves":                # between the passes over the boards: files and folders change places, then git packs a repo's refs and objects and a file moves to another board
-        passes = []
+    elif hook == "boardburst":                # a hosted board saves before every pass under the locks, until they have been let go once
+        def held(*a, **k):
+            seen["held"] = seen.get("held", 0) + 1
+            return real_held(*a, **k)
 
         def sync(tree, **k):
-            if k.get("only") is not None:
-                passes.append(1)
-                if len(passes) == 1:
-                    (BOARD / "was-file").unlink(); put(BOARD / "was-file/in.json", "inside")
-                    shutil.rmtree(BOARD / "was-dir"); put(BOARD / "was-dir", "now a file")
-                elif len(passes) == 2:
-                    subprocess.run(["git", "-C", str(BOARD / "pages"), "gc", "-q", "--prune=now"], check=True)
-                    (BOARD.parent / "beta").mkdir(exist_ok=True); os.replace(BOARD / "moving.json", BOARD.parent / "beta/moving.json")
+            if k["locked"] and seen["held"] == 1:
+                seen["n"] += 1; put(BOARD / "state/beat.json", "n" * seen["n"])
             return real_sync(tree, **k)
-        s.sync = sync
-    elif hook == "boardcommit":               # once the locks are free, a board commits while its files are read, and one file moves under one read
-        done = set()
-
-        def copy(src, dst, **k):
-            released = lock_free("item") and (T / "board-held").exists()
-            if released and src.endswith("alpha/data/.git/refs/heads/main") and "commit" not in done:
-                done.add("commit"); put(BOARD / "data/.git/objects/cd/second", "object two"); put(BOARD / "data/.git/refs/heads/main", "cd/second")
-            if released and src.endswith("alpha/state/moving.json") and "moved" not in done:
-                done.add("moved")
-                return None
-            return real_copy(src, dst, **k)
-        s.copy_file = copy
+        s.held_locks, s.sync = held, sync
+    elif hook == "boardmoves":                # between the first copy and the locks, between two passes, and between two tries: commits, packed refs and objects, a renamed branch, files that change places
+        pages, beta = BOARD / "pages", BOARD.parent / "beta"
 
         def held(*a, **k):
-            (T / "board-held").write_text("1")
-            put(BOARD / "data/.git/refs/heads/main", "ab/first-again"); put(BOARD / "state/moving.json", "moved since the first copy")
-            put(BOARD / "data/.git/objects/ab/first-again", "object one again"); put(BOARD / "data/board-data/next-id", "41")
+            seen["held"] = seen.get("held", 0) + 1
+            if seen["held"] == 1:
+                commit(pages, "two"); git("pack-refs", "--all", "--prune", cwd=pages)
+                (BOARD / "was-file").unlink(); put(BOARD / "was-file/in.json", "inside")
+                shutil.rmtree(BOARD / "was-dir"); put(BOARD / "was-dir", "now a file")
+            else:
+                commit(pages, "four"); git("branch", "-m", "renamed", cwd=pages); git("pack-refs", "--all", "--prune", cwd=pages)
+                os.replace(BOARD / "state/to-server.json", STORE / "to-server.json"); os.replace(SECRETS / "to-board.json", BOARD / "state/to-board.json")
             return real_held(*a, **k)
+
+        def sync(tree, **k):
+            if k["locked"] and tree.name == "settings" and seen["n"] < 5:      # five passes: the whole of the first try
+                seen["n"] += 1; put(BOARD / "state/beat.json", "n" * seen["n"])
+                if seen["n"] == 2:
+                    commit(pages, "three"); git("gc", "-q", "--prune=now", cwd=pages); os.replace(BOARD / "moving.json", beta / "moving.json")
+            return real_sync(tree, **k)
+        s.held_locks, s.sync = held, sync
+    elif hook == "boardafter":                # once the locks are let go, an entry moves from a board to the server's own store: added there, then taken off the board
+        @contextlib.contextmanager
+        def held(*a, **k):
+            with real_held(*a, **k) as got:
+                yield got
+            put(STORE / "agent.json", "an agent"); (BOARD / "state/agent.json").unlink()
         s.held_locks = held
     elif hook in ("slowlocked", "signal-locked"):      # a copy under the locks takes long
         def copy(src, dst, **k):
@@ -321,6 +349,7 @@ def lock_files(names):
 if CHILD:
     kind = sys.argv[2]
     if kind == "writer": child_writer()
+    elif kind == "boardwriter": child_boardwriter()
     elif kind == "inverse": child_inverse()
     elif kind == "record": child_record()
     elif kind == "queue": child_queue()
@@ -333,10 +362,6 @@ def check(name, ok, got=None):
     ran.append(name)
     if not ok:
         fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""), flush=True)
-
-
-def git(*args, cwd):
-    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, check=True, env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}).stdout.strip()
 
 
 def config(name="stackshot.toml", edits=()):
@@ -869,48 +894,66 @@ def main():
     board_config = config("boards.toml")
     with open(board_config, "a", encoding="utf-8") as f:
         f.write(f'\n[board_create]\nboards_dir = "{SECRETS / "boards"}"\n')
-    kept = {"stackshot.toml": "board config", "secrets/frontdoor.token": "MARKER-board-token", "data/board-data/next-id": "40", "data/board-data/a/1.json": "{}",
-            "data/.git/HEAD": "ref: refs/heads/main", "data/.git/refs/heads/main": "ab/first", "data/.git/objects/ab/first": "object one", "state/ledger.json": "{}",
-            "state/moving.json": "still", "gbrain/.gbrain/config.json": "{}"}
-    left = ["state/search/index.db", "state/search/index.db-wal", "state/tmp/atomic", "state/site/versions.json", "gbrain/.gbrain/audit/db-disconnect-2026-W01.jsonl"]
-    for rel, text in kept.items():
-        put(BOARD / rel, text)
-    for rel in left:
-        put(BOARD / rel, "NEVERBOARDEND")
     env = {"STACKSHOT_CONFIG": board_config}
-    d = T / "boards-busy"
-    rc, _, err = standby("--out", str(d), env=env, hook="boardbusy")
-    check("boards: a board that saves all through the run does not keep the locks held", rc == 0, err)
+    pages = BOARD / "pages"
+    for rel, text in {"stackshot.toml": "board config", "state/ledger.json": "{}", "state/backup-by-hand.tar.gz": "kept", "state/sub/search/note.json": "below the top", "data/board-data/next-id": "40",
+                      "gbrain/.gbrain/config.json": "{}", "moving.json": "moves", "was-file": "a file", "was-dir/in.json": "inside", "state/to-server.json": "to the server", "state/agent.json": "an agent"}.items():
+        put(BOARD / rel, text)
+    put(BOARD.parent / "beta/own.json", "{}"); put(SECRETS / "to-board.json", "to a board")
+    (STATE / "big.jsonl").unlink()      # ends in half a line, which a copy cuts: the sources and the copy are compared whole here
+    pages.mkdir(); git("init", "-q", cwd=pages); commit(pages, "one")
+    board_left = ("settings/boards/alpha/state/search/", "settings/boards/alpha/state/tmp/", "settings/boards/alpha/state/site/", "settings/boards/alpha/gbrain/.gbrain/audit/")
+
+    def differs(d):
+        """The paths at which a copy is not the sources as they stand now, what is left out aside."""
+        want = {k: v for k, v in sources_now().items() if k not in LEFT_OUT and not k.startswith(board_left)}
+        got = {k: v for k, v in tree_of(d).items() if v is not None and k not in ("manifest.json", "state/linked-file.json")}
+        return sorted(k for k in want.keys() | got.keys() if want.get(k) != got.get(k))
+
+    def repo_of(d):
+        """(what git finds wrong with the board's repository in a copy, the text of the commit at HEAD, whether the work tree is that commit)"""
+        repo = d / "settings/boards/alpha/pages"
+        r = subprocess.run(["git", "-C", str(repo), "fsck", "--full", "--strict"], capture_output=True, text=True)
+        return (r.stdout + r.stderr if r.returncode else ""), git("log", "-1", "--format=%s", cwd=repo), git("status", "--porcelain", cwd=repo) == ""
+
+    d = T / "boards-index"
+    rc, _, err = standby("--out", str(d), env=env, hook="boardindex")
+    check("boards: a search index, scratch, site and diagnostic log written all through the run do not keep the passes going", rc == 0 and manifest_of(d)["lock_attempts_abandoned"]["count"] == 0, (rc, err))
     if rc == 0:
-        got = tree_of(d)
-        want = {f"settings/boards/alpha/{k}": v.encode() for k, v in kept.items()}
-        check("boards: the board's files are in the copy as they are", all(got.get(k) == v for k, v in want.items()), [k for k, v in want.items() if got.get(k) != v])
-        check("boards: its search index, temporary files, site and the brain's diagnostic log are not", not [k for k in got if got[k] == b"NEVERBOARDEND"], sorted(got))
+        check("boards: those are not in the copy, and everything else is", not differs(d) and not [k for k in tree_of(d) if k.startswith(board_left)], differs(d))
         check("boards: it verifies", s.verify(str(d))[1] == [], s.verify(str(d))[1])
-    d = T / "boards-commit"
-    rc, _, err = standby("--out", str(d), env=env, hook="boardcommit")
-    check("boards: a copy taken while a board commits succeeds", rc == 0, err)
+    d = T / "boards-burst"
+    rc, _, err = standby("--out", str(d), env=env, hook="boardburst")
+    check("boards: a burst of saves that outlasts one try's passes ends that try, not the run", rc == 0 and manifest_of(d)["lock_attempts_abandoned"]["count"] == 1 and given_up(err), (rc, err))
     if rc == 0:
-        repo = d / "settings/boards/alpha/data"
-        ref = (repo / ".git/refs/heads/main").read_text()
-        check("boards: the ref in the copy names an object that is in it", ref == "cd/second" and (repo / ".git/objects" / ref).is_file(), ref)
-        check("boards: a file that moved under one read is read again", (d / "settings/boards/alpha/state/moving.json").read_text() == "moved since the first copy")
-        check("boards: the id counter is the late one", (repo / "board-data/next-id").read_text() == "41")
-    put(BOARD / "pages/page.md", "a page"); put(BOARD / "moving.json", "moves"); put(BOARD / "was-file", "a file"); put(BOARD / "was-dir/in.json", "inside"); put(BOARD.parent / "beta/own.json", "{}")
-    git("init", "-q", cwd=BOARD / "pages"); git("add", "page.md", cwd=BOARD / "pages")
-    git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "first", cwd=BOARD / "pages")
-    head = git("rev-parse", "HEAD", cwd=BOARD / "pages")
+        check("boards: the copy of the later try is the folders as they stand", not differs(d), differs(d))
     d = T / "boards-moves"
     rc, _, err = standby("--out", str(d), env=env, hook="boardmoves")
-    check("boards: files and folders that change places between passes do not fail the run", rc == 0, err)
+    check("boards: commits, packing and moves between the passes do not fail the run", rc == 0, err)
     if rc == 0:
-        got = tree_of(d / "settings/boards")
-        read = subprocess.run(["git", "-C", str(d / "settings/boards/alpha/pages"), "cat-file", "-p", "HEAD:page.md"], capture_output=True, text=True)
-        check("boards: a repo packed between passes still resolves HEAD in the copy", read.stdout == "a page", (head, read.stderr))
-        check("boards: a file moved to another board between passes is in the copy", b"moves" in (got.get("alpha/moving.json"), got.get("beta/moving.json")), sorted(got))
-        check("boards: a file that became a folder, and a folder that became a file, are as they are now", got.get("alpha/was-file/in.json") == b"inside" and got.get("alpha/was-dir") == b"now a file", sorted(got))
-        check("boards: the copy with kept files verifies", s.verify(str(d))[1] == [], s.verify(str(d))[1])
+        check("boards: the copy holds each file where it is now, and none where it was", not differs(d), differs(d))
+        check("boards: it verifies after the moves", s.verify(str(d))[1] == [], s.verify(str(d))[1])
+        text = (pages / "page.md").read_text()
+        check("boards: a branch that was committed to and then packed is at its newest commit in the copy", text != "one" and repo_of(d) == ("", text, True), (text, repo_of(d)))
+    d = T / "boards-after"
+    rc, _, err = standby("--out", str(d), env=env, hook="boardafter")
+    got = [k for k, v in tree_of(d).items() if v == b"an agent"] if rc == 0 else None
+    check("boards: an entry that moves from a board to the server once the locks are let go is in the copy, where it was", got == ["settings/boards/alpha/state/agent.json"], (rc, got, err))
+    writer = child("boardwriter")
+    wait_for(lambda: (T / "board-n").exists(), "the board's writer")
+    for i in range(4):
+        d, before = T / f"boards-live{i}", int((T / "board-n").read_text())
+        rc, _, err = standby("--out", str(d), env=env)
+        check(f"boards: copy {i} succeeds while a board commits and packs all the time", rc == 0, err)
+        if rc == 0:
+            bad, at, _ = repo_of(d)
+            page = int((d / "settings/boards/alpha/pages/page.md").read_text() or 0)
+            check(f"boards: copy {i}: its branch is whole, not behind the commit there was before the run, and of one moment with its page", not bad and before <= int(at) and page - int(at) in (0, 1), (bad, before, at, page))
+    (T / "board-stop").write_text("1")
+    check("boards: the writer ran on all the while and ended well", writer.wait(timeout=30) == 0)
     shutil.rmtree(SECRETS / "boards")
+    for path in (STORE / "to-server.json", STORE / "agent.json", SECRETS / "to-board.json"):
+        path.unlink(missing_ok=True)
     clean("boards")
 
     # ------------------------------------------------------------------ 10 failure
