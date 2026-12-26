@@ -571,7 +571,7 @@ bx = dp / "box"; cs = []
 for i in range(1, 5):
     (bx / f"notes{i}.txt").write_text(f"{i}\n")
     if i == 1:   # the real deploy.sh and its stubs are part of the tree from c1 on
-        shutil.copy(os.path.join(STACK, "deploy.sh"), bx / "deploy.sh"); (bx / "units").mkdir()
+        shutil.copy(os.path.join(STACK, "deploy.sh"), bx / "deploy.sh"); (bx / "units").mkdir(); shutil.copy(os.path.join(STACK, "units/restart-map.toml"), bx / "units")
         (bx / "stackshot/core").mkdir(parents=True); (bx / "stackshot/core/config.py").write_text('import sys\nif sys.argv[1:] == ["get", "server.port"]: print("1")\n')
         (bx / "units/scope.sh").write_text('server_ctl() { :; }\nxdg_repair() { :; }\n')
         (bx / "install.sh").write_text("#!/bin/sh\n"); (bx / "install.sh").chmod(0o755)
@@ -1137,7 +1137,7 @@ STUB_SCOPE = 'server_ctl() { echo "server_ctl $*" >> "${RT_LOG:-/dev/null}"; }\n
 def stub_tree(b, template):
     """The files of a throwaway checkout that deploy.sh reads: its own deploy.sh, a config.py stub, the runner's file module (the real one: the heartbeat check reads what the runner writes through it) and a scope.sh and install.sh stub.
     `template`: the minute unit's template is in the tree (a commit from after the unit was added) or not (from before)."""
-    shutil.copy(os.path.join(STACK, "deploy.sh"), b / "deploy.sh"); (b / "units").mkdir(exist_ok=True); (b / "stackshot/core").mkdir(parents=True, exist_ok=True); (b / "stackshot/core/config.py").write_text(STUB_CONFIG)
+    shutil.copy(os.path.join(STACK, "deploy.sh"), b / "deploy.sh"); (b / "units").mkdir(exist_ok=True); shutil.copy(os.path.join(STACK, "units/restart-map.toml"), b / "units"); (b / "stackshot/core").mkdir(parents=True, exist_ok=True); (b / "stackshot/core/config.py").write_text(STUB_CONFIG)
     for pk in ("stackshot", "stackshot/core"): (b / pk / "__init__.py").write_text("")      # a regular package, so a real stackshot installed in the python on PATH (an editable install) never wins over the stub: deploy.sh runs from this folder, which comes first on sys.path
     for m in ("runner_files", "filecache", "readonly", "readonly_backstop", "readonly_standby"): shutil.copy(os.path.join(STACK, f"stackshot/core/{m}.py"), b / f"stackshot/core/{m}.py")
     (b / "units/scope.sh").write_text(STUB_SCOPE)
