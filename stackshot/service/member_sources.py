@@ -16,11 +16,11 @@ import re
 from typing import Any
 
 from stackshot.anchors import anchors as _anc
-from stackshot.core import agentbox as _ab
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.service import member_scope as _scope
 from stackshot.service import released as _released
+from stackshot.service import released_live as _live
 
 PROSE = ("description", "links", "draft", "draft_head", "said", "happened", "brief", "outcome_text")      # no server pass reads a source out of these
 NAMES_SOURCES = ("create", "update", "anchors")      # the tools whose arguments the server reads repositories and pages from
@@ -92,8 +92,7 @@ def refusal(tool: str, args: Any, who: str) -> str:
     if not repos and not ids:
         return ""
     held = [_anc.anchor_id(_anc.split_fragment(str(e.get("url") or ""))[0]) or "" for es in _anc.load().values() for e in es if not restricted(str(e.get("by") or ""))]
-    released = [r for r, co in _cfg.released_repos().items() if not (isinstance(co, _cfg.RemoteCheckout) and _ab.withheld())]      # an ssh entry a withheld board does not use admits no name
-    own = [str(_cfg.get("github", "issues_repo") or ""), _released._own_repo(), *released, *(str(r) for r in _cfg.get("green_pr", "repos") or [])]
+    own = [str(_cfg.get("github", "issues_repo") or ""), _released._own_repo(), *_live.released_named(), *(str(r) for r in _cfg.get("green_pr", "repos") or [])]
     allowed = {_repo(r) for r in own if r} | {_repo(re.split(r"[#@]", a[len("github:"):])[0]) for a in held if a.startswith("github:")}
     if new := sorted(repos - allowed):
         return _say(f"the repository {new[0]}", "An admin of the instance can anchor it first")

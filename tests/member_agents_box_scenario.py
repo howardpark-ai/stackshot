@@ -24,7 +24,7 @@ SID = "00000000-0000-4000-8000-000000000001"
 BOARDS = {"main": "ada", "den": "ada", "barn": "pia", "solo": "ada"}      # board -> the person its items wait on
 MEMBERS = {"ada": ["main", "den"], "pia": ["den", "barn"]}
 ROUNDS = 5
-REPO, DEPLOY = "acme/widgets", "deploy.example.invalid"      # a [released.repos] repository whose live checkout is on another machine
+LOCAL, REPO, DEPLOY = "acme/local", "acme/widgets", "deploy.example.invalid"      # a [released.repos] repository whose live checkout is on another machine
 
 fails = []
 
@@ -54,7 +54,7 @@ def make_config(root, name):
     if name in ("main", "solo"):      # the other boards of the instance take the main one's
         toml = _instance._set(_instance._set(toml, "agents_box", "ssh", f'"{HOST}"'), "agents_box", "control_persist", "0")
     if name in ("main", "solo"):
-        toml += f'\n[released.repos]\n"{REPO}" = {{ checkout = "~/widgets", ssh = "{DEPLOY}" }}\n'
+        toml += f'\n[released.repos]\n"{REPO}" = {{ checkout = "~/widgets", ssh = "{DEPLOY}" }}\n"{LOCAL}" = {{ checkout = "/srv/demo/work" }}\n'
     if name != "solo":
         toml += f'\n[web]\npath_prefix = "{name}"\n' if name != "main" else ""
         toml += f'\n[behind_frontdoor]\nmembers_file = "{root / "members.json"}"\nboard_name = "{name}"\nidentity_secret_file = "{d / "secrets/identity"}"\n'
@@ -119,7 +119,7 @@ def board(name, d, log):
     from stackshot.fleet import clients, liveness, sessions_registry
     from stackshot.model import said
     from stackshot.router import router
-    from stackshot.service import autospawn, checks, foryou_slack, member_sources, messaging, released_live, runner, store, telling, writes
+    from stackshot.service import autospawn, checks, foryou_slack, member_sources, messaging, released, released_live, runner, store, telling, writes
     _env.no_publish()
     telling.tell_woken = telling.tell_own_move = lambda *a, **k: None
     telling.tell_kind = lambda *a, **k: None
@@ -188,11 +188,19 @@ def board(name, d, log):
         member_sources.restricted = lambda who: True      # any member who is no admin of the instance
         return not member_sources.refusal("create", {"subject": f"{REPO}#7"}, "pia@example.invalid")
 
+    def listed():
+        """Which entries the refusal of another repository's pull request names."""
+        try:
+            released.released("https://github.com/acme/other/pull/1")
+        except Exception as e:  # noqa: BLE001
+            return [r for r in (LOCAL, REPO) if r in str(e)]
+
     probes.update({
         "released merges": lambda: sorted(released_live.foreign_prs(REPO)[1]),
         "released live": lambda: released_live.foreign_live(REPO, released_live.foreign_prs(REPO)[0]),
         "release report": report,
         "released name": named,
+        "released refusal": listed,
     })
     out["probes"] = {}
     for label, probe in probes.items():
@@ -260,7 +268,7 @@ for label, p in barn["probes"].items():
     check(f"member board, {label}: no call", p["calls"] == 0, p)
 EMPTY = {"session list": [], "delivered": None, "spawn request": "raised BoxError", "model call": "spawn", "pane registry": False, "pane registered": False, "session links": "",
          "registry check": None, "prompt stamps": [], "transcript lookup": "", "transcript id": False, "transcript read": "raised BoxError", "lane record": False, "lane names": False, "command": "raised BoxError",
-         "released merges": [], "released live": f"the checkout of {REPO} cannot be read", "release report": "unread", "released name": False}
+         "released merges": [], "released live": f"the checkout of {REPO} cannot be read", "release report": "unread", "released name": False, "released refusal": [LOCAL]}
 for label, want in EMPTY.items():
     check(f"member board, {label}: nothing", barn["probes"][label]["got"] == want, barn["probes"][label])
 check("member board, slack post: no Slack path", str(barn["probes"]["slack post"]["got"]).startswith("no Slack path"), barn["probes"]["slack post"])
@@ -271,12 +279,12 @@ for n in ("main", "den", "solo"):
     got = {k: v["got"] for k, v in r["probes"].items()}
     want = {"session list": [MARK], "delivered": {"m1": {"state": "drawn"}}, "spawn request": 0, "model call": "ok", "slack post": "", "pane registry": True, "pane registered": True,
             "session links": f"https://link.example.invalid/{MARK}", "registry check": None, "prompt stamps": [SID], "transcript id": True, "transcript read": 1, "lane record": True, "lane names": True, "command": 0,
-            "released merges": [7], "released live": "", "release report": True, "released name": True}
+            "released merges": [7], "released live": "", "release report": True, "released name": True, "released refusal": [LOCAL, REPO]}
     for label, value in want.items():
         check(f"{n}, {label}: the box's answer", got[label] == value, got[label])
     check(f"{n}, transcript lookup: the box's file", str(got["transcript lookup"]).endswith(f"{SID}.jsonl"), got["transcript lookup"])
     for label, p in r["probes"].items():
-        if label != "released name":      # it reads the table only
+        if label not in ("released name", "released refusal"):      # they read the table only
             check(f"{n}, {label}: asks the box", p["calls"] > 0, p)
     check(f"{n}: its pages ask the box", r["page_calls"] > 0, r["page_calls"])
 for n, r in results.items():

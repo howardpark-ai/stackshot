@@ -302,9 +302,14 @@ def released_foreign(repo: str) -> "Path | _cfg.RemoteCheckout | None":
     return _cfg.released_repos().get(_cfg.canon_repo(repo))
 
 
+def released_named() -> list[str]:
+    """The repositories of [released.repos] this board may name: on a board the agents' box is withheld from, not those of its `ssh` entries (it does not use them)."""
+    return [r for r, co in _cfg.released_repos().items() if not (isinstance(co, _cfg.RemoteCheckout) and _ab.withheld())]
+
+
 def released_foreign_why() -> str:
-    """The repositories [released.repos] lists, for the refusal of a pull request of an unlisted one."""
-    return ", ".join(sorted(_cfg.released_repos())) or "none is configured"
+    """The repositories [released.repos] lists (released_named), for the refusal of a pull request of an unlisted one."""
+    return ", ".join(sorted(released_named())) or "none is configured"
 
 
 def foreign_live(repo: str, sha: str) -> str:
