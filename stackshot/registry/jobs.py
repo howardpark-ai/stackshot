@@ -151,6 +151,13 @@ def _member_name(conn, value: str) -> str:
     return "" if row is None else row[0]
 
 
+def _member_id(conn, value: str) -> int | None:
+    """The id of the member a stored name denotes: the one whose name it is, and only when it is nobody's name, the one who lists it as an alias (after a rename)."""
+    row = conn.execute("SELECT id FROM members WHERE lower(name) = lower(%s) ORDER BY ord LIMIT 1", (value,)).fetchone() or conn.execute(
+        "SELECT m.id FROM members m JOIN member_aliases a ON a.member_id = m.id WHERE lower(a.alias) = lower(%s) ORDER BY m.ord LIMIT 1", (value,)).fetchone()
+    return None if row is None else row[0]
+
+
 class Caller(NamedTuple):
     name: str
     admin: bool
@@ -418,17 +425,19 @@ def walls(conn, address: str) -> list[dict[str, Any]]:
     (a job switched off counts, an archived one does not; a wall whose jobs name none is left out). A wall of a user job is its member's, while that member is on the board, and `member`
     is the name the record holds. A board's operations jobs share one wall on a machine, registered by the board's owner, and `member` is None. The admin gets no other wall than these, and
     a server job has none."""
-    row = conn.execute("SELECT m.name FROM member_emails e JOIN members m ON m.id = e.member_id WHERE e.email = lower(%s)", (address,)).fetchone()
+    row = conn.execute("SELECT member_id FROM member_emails WHERE email = lower(%s)", (address,)).fetchone()
     if row is None:
         return []
-    who = _caller(conn, row[0], (), "reads")
+    me = row[0]      # the address names the member; their own name is not looked up again, where another member's alias could answer for it
+    roles = conn.execute("SELECT board, role FROM member_boards WHERE member_id = %s", (me,)).fetchall()
+    boards, owns = {b for b, _ in roles}, {b for b, role in roles if role == "owner"}
     places = _machines(conn)
     found: dict[tuple[str, str, str], set[str]] = {}
     for name, cls, board, member, sign_ins in conn.execute("SELECT name, class, board, member, sign_ins FROM jobs WHERE class IN ('user', 'operations') AND archived IS NULL").fetchall():
         if cls == "user":
-            mine = board in who.boards and _member_name(conn, member) == who.name
+            mine = board in boards and _member_id(conn, member) == me
         else:
-            mine, member = board in who.owns, ""
+            mine, member = board in owns, ""
         if mine:
             for place in places.get(name, []):
                 found.setdefault((place["machine"], board, member), set()).update(sign_ins)

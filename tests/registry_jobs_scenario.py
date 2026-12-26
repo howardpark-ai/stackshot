@@ -224,6 +224,23 @@ try:
             ("an address no member has gets none", "nobody@example.invalid", [])):
         got = walls(address)
         check(f"walls: {who}", got == want, got)
+    # an earlier member lists a later member's name as an alias: each still gets their own walls alone
+    insert("w-di", "user", board="crew", member="Di", runs_as="crew-agent", sign_ins=["notes"])
+    sql("INSERT INTO job_machines (job, machine, account, enabled) VALUES ('w-di', 'box', 'dev', true)")
+    sql("INSERT INTO member_aliases (member_id, alias, ord) SELECT id, 'Di', 1 FROM members WHERE name = 'Bo'")
+    for who, address, want in (
+            ("the later member gets their own wall, not that of the one who lists their name", "di@example.invalid", [("box", "crew", "Di", ["notes"])]),
+            ("the one who lists the name gets none of that member's", "bo@example.invalid", [("box", "crew", "Bo", ["drive", "gh", "mail"]), ("lab", "crew", "Bo", ["gh", "mail"])])):
+        got = walls(address)
+        check(f"walls: {who}", got == want, got)
+    sql("DELETE FROM jobs WHERE name = 'w-di'")
+    sql("DELETE FROM member_aliases WHERE alias = 'Di'")
+    sql("UPDATE members SET name = 'Robert' WHERE name = 'Bo'")
+    sql("INSERT INTO member_aliases (member_id, alias, ord) SELECT id, 'Bo', 1 FROM members WHERE name = 'Robert'")
+    got = walls("bo@example.invalid")
+    check("walls: a renamed member keeps the walls of the jobs under their old name", [w[:3] for w in got] == [("box", "crew", "Bo"), ("lab", "crew", "Bo")], got)
+    sql("DELETE FROM member_aliases WHERE alias = 'Bo'")
+    sql("UPDATE members SET name = 'Bo' WHERE name = 'Robert'")
 
     fresh()
     before = stored()

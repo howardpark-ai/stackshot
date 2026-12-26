@@ -16,6 +16,7 @@ from stackshot.core import timing as _timing
 from stackshot.service import jobs as _jobs
 from stackshot.web import app_origin as _origin
 from stackshot.web import i18n as _i18n
+from stackshot.web import uiprefs as _uiprefs
 from stackshot.web.auth import render_cookie as _render
 from stackshot.web.auth import signin as _signin
 from stackshot.web.routes import my_boards as _mb
@@ -105,6 +106,9 @@ async def save(request: Request) -> Response:
     who = _signin._ui_person(request)
     if not who:
         return PlainTextResponse("sign in first", status_code=403, headers=_NO_STORE)
+    # a refused save answers with the page, and the server reads a person's language for a GET alone: set here, and kept on the request for what is put around the page
+    request.state.ui_lang = _i18n.norm(_uiprefs.lang_of(who))
+    _i18n.set_current(request.state.ui_lang)      # the server's wrapper puts the language back after the handler
     if not await _origin.from_own_page(request):
         return PlainTextResponse("this form is sent from the board's own page only", status_code=403, headers=_NO_STORE)
     if str(request.headers.get("content-type") or "").split(";")[0].strip().lower() != "application/x-www-form-urlencoded":

@@ -38,6 +38,8 @@ from stackshot.core import config as _cfg
 from stackshot.web import server
 from stackshot.web.auth import signin as _signin
 from stackshot.web.routes import signins as route
+from stackshot.web import app as _app
+from stackshot.web import i18n as _i18n
 from stackshot.service import jobs as svc
 
 _signin._ui_client_id = lambda: "test-client"
@@ -130,6 +132,15 @@ with client:
     for what, headers, status in (("another site's Origin", {"origin": "https://other.example.invalid"}, 403), ("no Origin and no Referer", {"origin": None}, 403), ("a body that is no form", {"content-type": "text/plain"}, 415)):
         p = save("s3cret-forged", headers=headers)
         check(f"a save with {what} is refused and nothing runs", p.status_code == status and stored() is None, p.status_code)
+
+    drawn, real = [], (route._draw, _app._uiprefs.lang_of, _i18n.norm)
+    route._draw = lambda *a: (drawn.append(_i18n.current()), real[0](*a))[1]
+    _app._uiprefs.lang_of, _i18n.norm = (lambda email: "xx" if email == ADA else "en"), (lambda lang: lang)
+    try:
+        show(), save("")
+    finally:
+        route._draw, _app._uiprefs.lang_of, _i18n.norm = real
+    check("the page and a refused save are drawn in the person's language", drawn == ["xx", "xx"], drawn)
 
     CODE.write_text("1")
     log = io.StringIO()
