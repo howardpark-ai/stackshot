@@ -41,6 +41,7 @@ prompt stamps say it, no network, no model call, no message really sent: every n
 
     tests/run-suite audit_front_handon        -> exit 0 / 1"""
 import io, json, logging, os, pathlib, re, subprocess, sys, threading, time
+import _env
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 
 
@@ -95,7 +96,7 @@ def _front_kit(T, U, now0, DESC, MIN):
     from stackshot.fleet import sessions_registry as _fleet_sessions_registry
     from stackshot.core import config as _cfg
     from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
-    _web_publish._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     _fleet_sessions_registry._sessions_index = lambda: {u: {"name": n} for n, u in U.items()}      # the fleet's index: a pane's session id -> its name (the prompt stamps are named by the id)
     _cfg.CFG["audit"]["pattern_review"] = "off"

@@ -8,7 +8,7 @@ has no anchor and the same text as before.
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)"""
 import json, logging, os, pathlib, re, socket, sys, tempfile, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="sentlink-"); T = pathlib.Path(tmp)
 EMAIL = "oliver@example.org"
 with socket.socket() as s:
@@ -57,7 +57,7 @@ from stackshot.web import board_home as _board_home
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.auth import signin as _signin
 from stackshot.service import telling
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 telling.tell_woken = lambda *a, **k: None
 

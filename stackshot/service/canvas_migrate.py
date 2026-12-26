@@ -3,7 +3,7 @@
 A decision made before the field existed names its canvas with a markdown link typed into the ask. `plan(item)` says, for one open decision, what the ask and the field become; `run(dry)` does it for
 every open decision of this board: the canvas must exist on the board, the ask without the link must still be an ask (the Decide part left), and the write is one filing write by the server (the
 migration author): no state, no clock, no mover and no options change, so the ask stays on whose move it was. A link that cannot be taken out cleanly is listed as `manual` and left. Run by
-`client.py decision-canvas [--apply]` (a dry run unless --apply) and read by tools/decision_canvas_migrate.py."""
+`client.py decision-canvas [--apply]` (a dry run unless --apply)."""
 from __future__ import annotations
 
 from typing import Any

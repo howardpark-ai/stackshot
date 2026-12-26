@@ -50,7 +50,7 @@ with nothing filed; eight threads failing one job file one item; over HTTP (401 
 import contextlib, datetime, importlib, io, json, os, re, socket, sys, pathlib, logging, threading, time
 import _stored_roles
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 tmp = _scratch.mkdtemp(prefix="scriptpostkindstest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = ""', f'session_links = "{tmp}/sala"', 1); assert f'session_links = "{tmp}/sala"' in toml   # the fixture registry, never the host's sala store
@@ -153,7 +153,7 @@ from stackshot.web import publish as _web_publish
 from stackshot.web.tools import create as _wt_create
 from stackshot.model import field_gates as _fg
 from stackshot.web.tools import get as _wt_get
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 pushed = []                           # every push to a session the server would make: [to, note]
 _orig_run = subprocess.run
 def _fake_run(cmd, *a, **kw):

@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite item_marks  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_ref_links():
@@ -80,7 +80,7 @@ the ask, never inside the draft. Fixture data, no live store, no network, no ser
     from stackshot.web.tools import update as _wt_update
     from stackshot.service import telling
     from stackshot.web.ui import render as ui_render
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
@@ -348,7 +348,7 @@ is proved with a normal item beside it (the normal item is present, and unchange
     from stackshot.anchors import anchors as _anc
     from stackshot.audit import wait_loops as _wl
     from stackshot.tools import next_report as _nr
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
     jobs = []                                                   # the GitHub mirror's jobs: recorded, never queued
@@ -564,7 +564,7 @@ read is dropped by the next save of that item, on any path. `clear_then` and the
     from stackshot.web import home
     from stackshot.web import publish as _web_publish
     from stackshot.web import page_debts as _web_page_debts
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     SENT = []
     telling.tell_woken = lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag))

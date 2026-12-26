@@ -17,7 +17,7 @@ at 1280 and 390 px, light and dark:
 import json, logging, os, pathlib, re, socket, subprocess, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch
+import _scratch, _env
 tmp = _scratch.mkdtemp(prefix="rlinechk-"); T = pathlib.Path(tmp)       # removed when the process ends, whatever the end (tests/_scratch.py)
 with socket.socket() as s_:
     s_.bind(("127.0.0.1", 0)); PORT = s_.getsockname()[1]
@@ -67,7 +67,7 @@ from stackshot.web.tools import route as _wt_route
 from stackshot.web import app as _wapp
 from stackshot.web.auth import signin as _signin
 import uvicorn
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 COOKIE = _signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600}))
 srv = uvicorn.Server(uvicorn.Config(server.mcp.http_app(), host="127.0.0.1", port=PORT, log_level="critical", lifespan="on"))
 th = threading.Thread(target=srv.run, daemon=True); th.start()

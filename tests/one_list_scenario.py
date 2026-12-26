@@ -49,7 +49,7 @@ from stackshot.web.tools import complete as _wt_complete
 from stackshot.web.tools import create as _wt_create
 from stackshot.web.ui import render as ui_render
 _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture sessions the guards would judge; the write guards have their own suite
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 STK = "projects/example"; DESC = "- Goal: A thing\n- It lives here\n- Done when done"
 def rd(gid): return json.loads(_service_store._path(gid).read_text())

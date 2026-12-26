@@ -7,6 +7,8 @@ write() points the config at the scratch folder `tmp` (repo, store, markdown, br
 settings asked for, writes `tmp/stackshot.toml` and `tmp/RULES.md`, sets STACKSHOT_CONFIG, STACKSHOT_AUTH=off and STACKSHOT_FLEET_DIR=`tmp/fleet`, and drops STACKSHOT_URL.
 It makes no folder under `tmp`. It returns the config text as written. Every replacement must match exactly once. It runs before the suite's first `from stackshot` import.
 
+    _env.no_publish()      a write publishes nothing, whichever module asks (web.publish.PUBLISHER); it imports the web package, so it comes after write()
+
     prefixes=True          prefixes = ["[work] ", "[home] "]
     transcripts=("a", "b") transcripts = ["tmp/a", "tmp/b"]
     person=True            _instance.set_person(): the person is named "Oliver"
@@ -24,6 +26,11 @@ def _sub(toml, pattern, line):
     toml, n = re.subn(pattern, lambda _m: line, toml)
     assert n == 1, pattern
     return toml
+
+
+def no_publish():
+    from stackshot.web import publish
+    publish.PUBLISHER = lambda: None
 
 
 def write(tmp, toml, *, prefixes=False, transcripts=None, person=False, require_marks=True, rulebook=True, home=False):
