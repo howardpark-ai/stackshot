@@ -678,7 +678,6 @@ translations written straight into the cache folder, no network, no model.
     from stackshot.service import foryou as fy  # noqa: E402
     from stackshot.service import translate as tr  # noqa: E402
     from stackshot.web import client_search as cs  # noqa: E402
-    from stackshot.web import i18n  # noqa: E402
     from stackshot.web.tools import notes  # noqa: E402
 
     FAILS = []

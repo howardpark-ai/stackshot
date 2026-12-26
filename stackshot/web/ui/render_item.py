@@ -7,7 +7,7 @@ from stackshot.web.ui.render_js import (_ABOX_JS, _ANSWER_JS, _APP_HEAD, _BFCACH
     _THEME_HEAD, _THEME_JS, _TOTOP_JS)
 from stackshot.web.ui.render_chrome import _FAB_PAIR, _STICK_JS, _abox, _back_to_panel, _frame_open, _send_btn, _step_done_chip, _view
 from stackshot.anchors import anchor_scope as _ascope
-from stackshot.web.ui import attach as _attach, kit as _ui, canvas as _ui_canvas, explain as _xp, panel_timeline as _ptl, under
+from stackshot.web.ui import attach as _attach, kit as _ui, canvas as _ui_canvas, explain as _xp, panel_timeline as _ptl
 from stackshot.core import config as _cfg, legacy_owner as _lo, members as _members
 from stackshot.service import memo_files as _memo_files, watching as _watching
 from stackshot.github import ghsync as _gh
