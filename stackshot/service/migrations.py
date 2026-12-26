@@ -52,9 +52,9 @@ from stackshot.service import answer_handover as _answer_handover
 from stackshot.service import gates as _gates
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
-from stackshot.service import runner as _runner
 from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
+from stackshot.service import wake_event as _wake_event
 from stackshot.service import wakes as _wakes
 from stackshot.service import writes as _writes
 from stackshot.service.passes_hooks import hooks as _hooks
@@ -967,7 +967,7 @@ def migrate_write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
             fired = list(_wakes.wake_pass())
         except Exception as e:  # noqa: BLE001
             print(f"migrate: the wake pass after the pass failed: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
-        _runner.wake()
+        _wake_event.wake()
         rows = [r for r in (spec.get("residue") or []) if isinstance(r, dict) and (r.get("fields") or r.get("kind") == "anchor_seen")]
         detail = migrate_wake(rows) if rows else {}
         if pass_id:

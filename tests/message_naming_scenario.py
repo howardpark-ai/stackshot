@@ -445,7 +445,7 @@ STORES_NOTHING = {"busy_note", "clear_needs", "clear_then", "expected_by", "expe
 # parameters that take the step itself out of the way, so no step is hidden: these writes land without this exception, as before
 TAKES_THE_STEP = {"clear_next", "done", "dropped", "step"}
 import inspect
-named = set(inspect.signature(_update_svc.update_unlocked).parameters) - {"item_id", "needs", "sender", "only_unneeds"}
+named = set(inspect.signature(_update_svc._update).parameters) - {"item_id", "needs", "sender", "only_unneeds"}
 check("633 every parameter of the update is tried beside a removal", named == set(BESIDE), sorted(named ^ set(BESIDE)))
 for n, (name, (extra, value)) in enumerate(sorted(BESIDE.items())):
     i = 400 + 3 * n
