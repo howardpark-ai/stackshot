@@ -1015,7 +1015,7 @@ check("14 (b): ruled passed, `to` lists both recipients, the builder included, n
       and not any(v.endswith(": held") for v in l_b["sent"].values()), (l_b, r_b))
 # a notice an earlier try (before) held for the builder: not delivered again, and the "passed to" line names it, "(held)", so it does not look dropped
 b14h = batch(L41, L43, L47); n14h = b14h[0]["id"]; live.stash(n14h, STASH_B)
-router._append(live.live_path(), {"id": n14h, "ts": time.time(), "project": "projects/zeta", "rule": "audit-owners", "status": "error", "error": "delivery to " + ZP + " failed: down",
+router._append(live.live_path(), {"id": n14h, "ts": time.time(), "project": "projects/zeta", "key": "projects/zeta", "rule": "audit-owners", "status": "error", "error": "delivery to " + ZP + " failed: down",
                                    "split": {ZP: ["a41"], ZL: ["a43", "a47"]}, "sent": {ZL: ZL + ": held"}})
 p14 = len(pushes()); held.take(ZL); live.tick(); g = {x[0]: x[1] for x in pushes()[p14:] if x[0].startswith("work-zeta")}
 l_bh = [x for x in lines() if x.get("id") == n14h][-1]; r_bh = rule_of(n14h, "projects/zeta")
