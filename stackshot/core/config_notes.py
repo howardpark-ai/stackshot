@@ -88,6 +88,21 @@ def _consent_notes(cfg: dict[str, Any] | None) -> list[str]:
     return []
 
 
+def unknown_key_notes(cfg: dict[str, Any] | None) -> list[str]:
+    """One line for each key of a table with typed settings (config.SETTINGS) that no declaration holds: it is read by nothing, so a misspelt key would pass for set."""
+    from stackshot.core import config as _c
+    declared: dict[str, list[str]] = {}
+    for s in _c.SETTINGS:
+        declared.setdefault(s.table, []).append(s.key)
+    out: list[str] = []
+    for table, keys in declared.items():
+        tab = _c.get(table, cfg=cfg)
+        for key in tab if isinstance(tab, dict) else ():
+            if key not in keys and (table, key) not in _c.RETIRED_KEYS:
+                out.append(f"[{table}] {key} is not read by this version, so it is unused: the keys are {', '.join(sorted(keys))}")
+    return out
+
+
 def instance_note(cfg: dict[str, Any] | None = None) -> str:
     """The line that names what a board's own file holds of the instance config's settings (config.Loaded.ignored), "" when it holds none."""
     from stackshot.core import config as _c
@@ -108,6 +123,7 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
     from stackshot.core import config as _c      # at the call: config imports this module, and a patched config.get or config.CFG must reach these reads
     out: list[str] = stall_notes(cfg)
     out += _c.keyword_notes(cfg)
+    out += unknown_key_notes(cfg)
     out += _c.gmail_names_notes(cfg)
     out += _c.path_prefix_notes(cfg)
     if note := instance_note(cfg):
