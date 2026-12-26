@@ -16,7 +16,6 @@ question: set by the question, terminal-prompt and watcher routes around their c
 Imports point down only: this module imports the domain and core and the store's readers beside it (service/store.py), never web/."""
 from __future__ import annotations
 
-import inspect
 import json
 import os
 import sys
@@ -203,9 +202,10 @@ def _own_step(mover: str, needs_l: list[str], next_: str, agent: str, ask: str, 
     return "" if any(v and v not in none for v in given) else name
 
 
+@CreateArgs.flat      # the create tool and every write the server makes itself come through here, with a CreateArgs or the flat call that makes one
 @_shell_links.on_write
 @_faults.collected
-def _create_item(call: CreateArgs) -> tuple[str, str]:
+def create_item(call: CreateArgs) -> tuple[str, str]:
     """Every gate and every write of the create tool, without its identity check (_who: the tool checks it, the client API's
     question write is proved by its machine token instead) -> (the new item's id, the tool's reply). The one place an item is
     created: the tool and `client.py post question` both come through here, so a script cannot file what the tool would refuse.
@@ -514,12 +514,3 @@ def _create_item(call: CreateArgs) -> tuple[str, str]:
                  f"{_gh.shown(gid)} stays as an alias for it, and {_session_label(owner) or 'its mover'} is told the new id)")
     return gid, (f"created {_gh.shown(gid)} — it is being published to the board ({_inst.BOARD_URL}) now.\n" + h.fmt(item) + h.said_note(said_l) + proof_note + asked + h.form_notes(description, next, meta=meta, gid=gid, cmd=True, ext="external" in _needs_kinds(meta)) + desc_note + evw_note + wait_note + machine_note + pr_note + offer_note + title_note
                  + _brief_text.hint(item) + (_brief_text.folded_note(brief_txt) if brief_txt else "") + _language_mix_note(item, goal_judged, gid) + dup_step_note + then_note + similar_note(gid, subject, str(meta.get("project") or ""), description) + told + owing + h.nag("" if call.by else owner) + _ask_page_note.note(gid, item) + _canvas_words_note.note(gid, item) + _elsewhere_address_note.note(gid, item) + _page_marks_note.for_item(gid, item) + _size_notice.note(gid, item, owner))
-
-
-def create_item(*args: Any, **kwargs: Any) -> tuple[str, str]:
-    """The create write (`_create_item`); the create tool and every write the server makes itself come through here, with a CreateArgs or the flat call that makes one."""
-    return _create_item(CreateArgs.of(args, kwargs))
-
-
-create_item.__signature__ = inspect.signature(CreateArgs)      # the write's parameters stay visible to anything that reads them
-
