@@ -44,6 +44,7 @@ tests = [
     "playwright==1.63.0",
     "psycopg[binary]>=3.2,<4",
     "pyyaml",
+    "ruff==0.16.10",    # tools/lint_ratchet.py
 ]
 
 [project.scripts]
@@ -55,6 +56,16 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["stackshot"]
+
+# The lint CI holds the tree to. A finding already there is recorded in tools/lint_baseline.json; a new one fails (tools/lint_ratchet.py).
+[tool.ruff.lint]
+select = ["E9", "F", "B", "RUF100"]
+# codes the tree's `noqa` comments name for rules not selected here: without this RUF100 calls every such comment unused, new ones included
+external = ["BLE001", "E402", "E731", "PLC0415"]
+
+[tool.ruff.lint.per-file-ignores]
+# the release suites share one harness by star import; F403 still flags the import itself
+"tests/**" = ["F405"]
 
 [tool.uv]
 # no release newer than this is resolved: the lock is reproducible, and a new upload is a change someone chose
