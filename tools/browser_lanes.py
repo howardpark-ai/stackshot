@@ -38,6 +38,11 @@ CHECKS = (
     ("invite_expiry_check", "invite_expiry", 15, ("INVITE_EXPIRY_SHOTS", "invite-expiry")),   # the sign-in refusal of an expired invitation
     ("memo_box_attach_check", "memo_box_attach", 15, None),                             # the files of a note in a note box
     ("member_pages_check", "member_pages", 15, ("MEMBER_PAGES_SHOTS", "member-pages")),       # home, Closed, a refusal and the left menu as a member of another board
+    ("panel_order_check", "item_flows", 15, None),                                          # the side panel's section order
+    ("decision_pick_check", "item_flows", 15, None),                                        # answering a decision that lists options
+    ("rendered_line_check", "item_flows", 15, None),                                        # the header's "rendered ... ago" line
+    ("panel_history_check", "item_flows", 15, None),                                        # what the side panel reads from the store
+    ("home_sent_notice_link_check", "item_flows", 15, None),                                # the notice after a move from a home row
 )
 
 

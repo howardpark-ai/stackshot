@@ -49,6 +49,7 @@ jobs:
       release_stage: ${{ steps.plan.outputs.release_stage }}
       memo_box_attach: ${{ steps.plan.outputs.memo_box_attach }}
       member_pages: ${{ steps.plan.outputs.member_pages }}
+      item_flows: ${{ steps.plan.outputs.item_flows }}
     steps:
       - uses: actions/checkout@v4
       - name: the checks the changed paths reach
@@ -112,7 +113,7 @@ jobs:
   light-checks:
     # The other checks, in two parallel lanes of one job. Each runs when the plan asks for it, and after another failed, so the run shows every failure.
     needs: plan
-    if: ${{ github.event_name != 'merge_group' && (needs.plan.outputs.all_boards == 'true' || needs.plan.outputs.answer_frame == 'true' || needs.plan.outputs.brief == 'true' || needs.plan.outputs.canvas == 'true' || needs.plan.outputs.explain == 'true' || needs.plan.outputs.link_chips == 'true' || needs.plan.outputs.main_user == 'true' || needs.plan.outputs.pending_buttons == 'true' || needs.plan.outputs.account_pages == 'true' || needs.plan.outputs.fragment == 'true' || needs.plan.outputs.font_slices == 'true' || needs.plan.outputs.release_stage == 'true' || needs.plan.outputs.invite_expiry == 'true' || needs.plan.outputs.memo_box_attach == 'true' || needs.plan.outputs.member_pages == 'true') }}
+    if: ${{ github.event_name != 'merge_group' && (needs.plan.outputs.all_boards == 'true' || needs.plan.outputs.answer_frame == 'true' || needs.plan.outputs.brief == 'true' || needs.plan.outputs.canvas == 'true' || needs.plan.outputs.explain == 'true' || needs.plan.outputs.link_chips == 'true' || needs.plan.outputs.main_user == 'true' || needs.plan.outputs.pending_buttons == 'true' || needs.plan.outputs.account_pages == 'true' || needs.plan.outputs.fragment == 'true' || needs.plan.outputs.font_slices == 'true' || needs.plan.outputs.release_stage == 'true' || needs.plan.outputs.invite_expiry == 'true' || needs.plan.outputs.memo_box_attach == 'true' || needs.plan.outputs.member_pages == 'true' || needs.plan.outputs.item_flows == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
