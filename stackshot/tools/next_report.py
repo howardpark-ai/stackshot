@@ -56,26 +56,9 @@ PART1_LIVE = 1793928985.0
 RULES = ("N1", "N2", "N3", "N4", "N5", "N6", "N7")
 
 
-def load_all(store: Path | None = None, skipped: list[Path] | None = None) -> dict[str, dict[str, Any]]:
-    """The items of the store by id. A file that cannot be read or parsed, or holds no JSON object, is left out; with `skipped` given (a list) its path is appended there, so a caller that must not miss an item can count them. Without it the behavior is unchanged."""
-    out: dict[str, dict[str, Any]] = {}
-    for p in sorted((store or _cfg.path("paths", "store")).glob("*/*.json")):
-        gid = p.parent.name + p.stem
-        if not re.fullmatch(r"[a-z]\d+", gid):
-            continue
-        try:
-            d = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            if skipped is not None:
-                skipped.append(p)
-            continue
-        if isinstance(d, dict):
-            if _cstore.is_test(d):
-                continue      # a test item is no finding of the audit
-            out[gid] = d
-        elif skipped is not None:
-            skipped.append(p)
-    return out
+def load_all(store: Path | None = None, skipped: list[Path] | None = None, cached: bool = True) -> dict[str, dict[str, Any]]:
+    """The items of the store by id, test items left out (a test item is no finding of the audit): core/store.py `read_items`. A file that cannot be read or parsed, or holds no JSON object, is left out; with `skipped` given (a list) its path is appended there, so a caller that must not miss an item can count them. `cached` False reads every file (a reader whose answer decides a write)."""
+    return _cstore.read_items(store or _cfg.path("paths", "store"), skipped=skipped, cached=cached)
 
 
 def shown(gid: str) -> str:

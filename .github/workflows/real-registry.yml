@@ -1,0 +1,112 @@
+# Every suite on the real registry, once a night on main. The gate runs most suites on the pages-only stub of anchors.registry (tests/run-suite), so a suite whose pages the stub
+# answers wrongly passes there; here STACKSHOT_REGISTRY_STUB=0 gives every suite the real one. Nothing waits for this run. A skipped check fails it as on the gate
+# (SUITE_REQUIRE_TOOLS, tests/suitemap.py). The job `report` opens an issue (or comments on the open one) when it fails, and closes it when a later run is green.
+name: real-registry
+on:
+  schedule:
+    - cron: '41 17 * * *'   # once a night, at minute 41 of hour 17 UTC
+  workflow_dispatch:
+concurrency:
+  group: real-registry
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  shards:
+    name: real registry shard plan
+    runs-on: ${{ fromJSON(vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}
+    timeout-minutes: 15
+    outputs:
+      shard0: ${{ steps.plan.outputs.shard0 }}
+      shard1: ${{ steps.plan.outputs.shard1 }}
+      shard2: ${{ steps.plan.outputs.shard2 }}
+      shard3: ${{ steps.plan.outputs.shard3 }}
+      shard4: ${{ steps.plan.outputs.shard4 }}
+      shard5: ${{ steps.plan.outputs.shard5 }}
+    steps:
+      - name: scratch goes to the runner's temp folder
+        run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.14"
+      - name: the one test environment
+        run: echo "UV_PROJECT_ENVIRONMENT=${XDG_CACHE_HOME:-$HOME/.cache}/stackshot/test-venv" >> "$GITHUB_ENV"
+      # the newest map, for the measured times the plan is balanced by; none (a cache miss) gives the hash plan
+      - name: the suite map
+        uses: actions/cache/restore@v4
+        with:
+          path: .suitemap/map.json
+          key: suitemap-newest
+          restore-keys: suitemap-
+      - name: plan the shards
+        id: plan
+        run: |
+          set -o pipefail   # a failing plan must fail the step, not hide behind tee's exit status
+          uv run --locked --only-group tests python tests/suitemap.py plan --of 6 --map .suitemap/map.json | tee -a "$GITHUB_OUTPUT"
+  run:
+    needs: shards
+    name: real registry shard ${{ matrix.shard }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    runs-on: ${{ fromJSON(vars.HEAVY_RUNNER || '["ubuntu-latest"]') }}
+    timeout-minutes: 120
+    env:
+      SUITE_T: 900
+      CAIO_IMPL: linux
+      SUITE_REQUIRE_TOOLS: 1
+      STACKSHOT_REGISTRY_STUB: "0"
+    steps:
+      - name: scratch goes to the runner's temp folder
+        run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.14"
+      - name: the one test environment
+        run: echo "UV_PROJECT_ENVIRONMENT=${XDG_CACHE_HOME:-$HOME/.cache}/stackshot/test-venv" >> "$GITHUB_ENV"
+      - name: the tools the suites use are on the runner
+        run: |
+          for t in git node psql; do command -v "$t" >/dev/null || { echo "missing on the runner: $t"; exit 1; }; done
+          git --version; node --version; psql --version
+      - name: run this shard's suites
+        env:
+          SHARD: ${{ matrix.shard }}
+          SELECTED: ${{ needs.shards.outputs[format('shard{0}', matrix.shard)] }}
+        run: |
+          case $SELECTED in *[!a-z0-9_\ ]*) echo "the plan holds only names of suites, separated by spaces"; exit 2 ;; esac
+          [ -n "$SELECTED" ] || { echo "shard $SHARD has no suite"; exit 0; }
+          echo "shard $SHARD: $SELECTED"
+          exec uv run --locked --only-group tests python tests/suitemap.py run -T "$SUITE_T" $SELECTED   # exec: a cancel's signal reaches suitemap.py
+  # A failed night is raised as an issue, and closed again by the next green run. It needs `issues: write` and nothing else; every value goes in through env.
+  report:
+    needs: [shards, run]
+    if: ${{ !cancelled() }}
+    name: report a failed night
+    runs-on: ${{ fromJSON(vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}
+    timeout-minutes: 10
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.run_id }}
+      RESULTS: ${{ needs.shards.result }} ${{ needs.run.result }}
+      TITLE: the nightly real-registry run failed
+    steps:
+      - name: open, update or close the issue
+        run: |
+          n=$(gh issue list --repo "$REPO" --state open --search "\"$TITLE\" in:title" --json number,title --jq "[.[] | select(.title == \"$TITLE\")] | first | .number // empty") || n=
+          case $n in *[!0-9]*) n= ;; esac
+          case " $RESULTS " in
+            *" failure "*|*" cancelled "*|*" skipped "*)
+              body="The nightly run of every suite on the real registry did not finish green (shard plan, shards: $RESULTS). Run id: $RUN_ID."
+              if [ -n "$n" ]; then gh issue comment "$n" --repo "$REPO" --body "$body"; else gh issue create --repo "$REPO" --title "$TITLE" --body "$body"; fi
+              exit 1   # the run itself ends red too, so it shows in the Actions list
+              ;;
+            *)
+              if [ -n "$n" ]; then gh issue close "$n" --repo "$REPO" --comment "A night finished green (run id $RUN_ID)."; fi
+              ;;
+          esac

@@ -128,7 +128,7 @@ def _busy_live(gid: str, mover: str) -> str:
     from stackshot.audit import busy_hold as _bh
     from stackshot.tools import next_report as _nr
     from stackshot.web.ui import releasing as _relu
-    what = _bh.live_work(gid, mover, subagents=lambda who: _audit_ticks._mover_subagents(who), items=lambda: _nr.load_all(None), anchored=_rlive.released_anchors, same=_handoff.ho_same, shown=_nr.shown)
+    what = _bh.live_work(gid, mover, subagents=lambda who: _audit_ticks._mover_subagents(who), items=lambda: _nr.load_all(None, cached=False), anchored=_rlive.released_anchors, same=_handoff.ho_same, shown=_nr.shown)
     return what or _bh.live_release(gid, units=_relu.release_units, anchored=_rlive.released_anchors, item=lambda g: _svcstore._load(g), own_repo=_relu.own_repo, canon=_cfg.canon_repo,
                                     step_prs=_relu.step_prs, log=_bh.release_log, now=time.time)
 

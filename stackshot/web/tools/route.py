@@ -45,7 +45,7 @@ def _route(notice: str, ruling: str, to: str = "", reason: str = "", sender: str
     try:
         project, n = _routing.rule(notice, ruling, to, reason, by=_session_label(_session_id(sender)) if sender.strip() else "", member=member)
     except KeyError:
-        raise ToolError(f"Refused: no notice {notice!r} in the routing log — the id is the last word of the notice you received (\"notice a1b2c3\")")
+        raise ToolError(f"Refused: no notice {notice!r} in the routing log — the id is the last word of the notice you received (\"notice a1b2c3d4e5f6\")")
     except ValueError as e:
         raise ToolError(f"Refused: {e}")
     wakes = _router.person_wakes(n) or (_router.person_wakes(n, True) and _router._anchor_busy(project, n, _router.Context()))      # a person's message wakes an item that waits on its anchor on any ruling, a bare laugh or ack only where an open item hangs on the anchor
