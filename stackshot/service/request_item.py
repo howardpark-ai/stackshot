@@ -7,11 +7,16 @@ item's id in the envelope and in the sender's reply. No notice is sent for the n
 `asked_at` is when the person last typed to the sender (the time of their last prompt, copied from the agents box when it is another machine), else the time of the send.
 The same words to the same agent file no second item while the first is open, or for 24 hours after it closes.
 A recipient the roster does not list, a front agent, and an agent of another board get no item: each board is its own server, so this one cannot write there.
-Nothing here ever stops a message: every failure is a log line, and the message goes as it would have.
+Nothing above stops a message: every failure is a log line, and the message goes as it would have.
+
+A hand-off from another board's agent (no listing needed) goes through this board's front desk (`front_desk`): the board's front agent, else its one front agent a person talks to, else the keeper of the page `[front] request_stand_in_page` names. Sent to that agent it files one item, `metadata.request` also naming the asker's
+`board`, moved by the front (its back session where the board has one). Sent to any other agent or project page of this board it is refused from `REFUSED_FROM` on and the refusal names the front (`skipped_front`); before that moment it is delivered, the reply says from when it will be refused and how to send it, and the access log has it as `observed`. Such an item is no ask of the person: `listing` leaves it out and it closes plainly (checks.delivered_hold).
+A board with no front desk refuses nothing.
 
 `listing(done_hours)` is `GET /client/requests`: every open item filed this way and those closed within `done_hours`, newest request first."""
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import re
 import sys
@@ -22,8 +27,10 @@ from typing import Any
 from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
+from stackshot.core import access_log as _access
 from stackshot.core import agentbox as _ab
 from stackshot.core import board_names as _bn
+from stackshot.core import config as _cfg
 from stackshot.core import instance as _inst
 from stackshot.core import roster as _roster_mod
 from stackshot.core.store import _item_files
@@ -32,6 +39,8 @@ from stackshot.model import field_gates as _fg
 from stackshot.model import model as _model
 from stackshot.model import title_label as _tl
 from stackshot.projects import roster_read as _roster_read
+from stackshot.router import router_live as _router_live
+from stackshot.service import agent_keys as _agent_keys
 from stackshot.service import client_reads as _cr
 from stackshot.service import client_words as _words
 from stackshot.service import create as _create_svc
@@ -42,6 +51,9 @@ from stackshot.service import writes as _writes
 from stackshot.waits import stall_alarm as _stall_alarm
 
 KEY = "request"                    # the metadata key of an item filed from a message
+EVENT = "cross_board_request"      # the access-log line of a request filed or refused
+REFUSED_FROM = dt.datetime(2026, 12, 30, tzinfo=dt.timezone(dt.timedelta(hours=9)))      # from this moment a hand-off that skips the front is refused; before it the message goes, with a warning
+REFUSED_FROM_SAID = "Wed Dec 30th 00:00 KST"
 REUSE_CLOSED_S = 24 * 3600         # a repeat of a request answers with its item this long after the item closed
 DONE_HOURS, DONE_HOURS_MAX = 24, 168
 _LOCK = threading.Lock()           # the look for the item and the write that follows are one step
@@ -118,20 +130,83 @@ def _asked_at(sender: str, idx: dict[str, dict[str, Any]], now: float) -> int:
     return int(max(seen, default=now))
 
 
-def _project_of(name: str) -> tuple[str, str]:
-    """(the project key of `name` on this board, "") by the board roster, or ("", why there is none)."""
+def _entry(ros: Any, name: str) -> Any:
+    return ros.entries.get(name) or next((e for e in ros.entries.values() if name in e.aliases), None)
+
+
+def _project_of(name: str, front_ok: bool = False) -> tuple[str, str]:
+    """(the project key of `name` on this board, "") by the board roster, or ("", why there is none). `front_ok`: a front agent takes an item too, filed on a project it is front of."""
     ros = _roster_read.load_roster()
-    entry = ros.entries.get(name) or next((e for e in ros.entries.values() if name in e.aliases), None)
+    entry = _entry(ros, name)
     if entry is None:
         return "", "the board roster does not list it"
-    if entry.front:
+    if entry.front and not front_ok:
         return "", "it is a front agent"
     if entry.board != ros.board:
         return "", f"it is an agent of the {entry.board} board and this server writes the {ros.board} board"
-    mine = sorted((m for m in entry.projects if not m.front), key=lambda m: (_roster_mod.BUILDER not in m.roles, _roster_mod.LEAD not in m.roles, m.project))
+    mine = sorted((m for m in entry.projects if front_ok or not m.front), key=lambda m: (m.front != entry.front, _roster_mod.BUILDER not in m.roles, _roster_mod.LEAD not in m.roles, m.project))
     if not mine:
         return "", "the board roster gives it no project"
     return mine[0].project, ""
+
+
+def _here(ros: Any, name: str) -> str:
+    """The roster name of `name` when it is an agent of this board, else ""."""
+    e = _entry(ros, name) if name else None
+    return e.name if e is not None and e.board == ros.board else ""
+
+
+def stand_in_page() -> str:
+    """`[front] request_stand_in_page`: the page whose keeper takes other boards' requests on a board with no front agent; "" (the default) for none."""
+    v = _cfg.get("front", "request_stand_in_page", default="")
+    return v.strip() if isinstance(v, str) else ""
+
+
+def front_desk() -> str:
+    """The agent of this board that takes other boards' requests: the front agent the board names (`[front] agent`, else its record's `front`); else its only front agent a person talks to (no Slack agent);
+    else the keeper of the stand-in page. Each only when the roster has it on this board; "" for none."""
+    ros = _roster_read.load_roster()
+    if named := _here(ros, _anc.sole_front()):
+        return named
+    users = [n for n, e in ros.entries.items() if e.board == ros.board and e.kind == _roster_mod.USER]
+    if len(users) == 1:
+        return users[0]
+    page = stand_in_page()
+    return _here(ros, _router_live.stand_in(page)) if page else ""
+
+
+def asker_board(sender: str) -> str:
+    """The board of `sender` when it is an agent of another board than this one; "" for a person, a sender no roster lists and an agent of this board."""
+    w = _agent_keys.load_world()
+    if not sender or w.is_person(sender):
+        return ""
+    home = next((b for b in (w.board_of(n.casefold()) for n in (sender, *w.names_of_id(sender))) if b is not None), "")
+    return home if home and home.casefold() != w.board.casefold() else ""
+
+
+def skipped_front(to: str, page: bool) -> str:
+    """For a hand-off from another board to `to` (`page`: a project page key of the registry): the front it should have gone to when `to` is an agent or page of this board and not that front, else ""."""
+    ros = _roster_read.load_roster()
+    desk = front_desk()
+    if not desk:
+        _log(f"no front agent and no keeper of a [front] request_stand_in_page on the {ros.board} board: a request to {to} passes")
+        return ""
+    if page:
+        return desk if ros.board_of_project(to) in (None, ros.board) else ""
+    mine = _here(ros, to)
+    return desk if mine and mine != desk else ""
+
+
+def refusing() -> bool:
+    """Is a hand-off that skips the front refused yet (`REFUSED_FROM`)?"""
+    return dt.datetime.now(dt.timezone.utc) >= REFUSED_FROM
+
+
+def note_skipped(sender: str, board: str, to: str, desk: str, refused: bool) -> None:
+    """The log lines of a hand-off that skips the front: `refused`, or `observed` while it is only warned about."""
+    _log(f"{'refused' if refused else 'warned'}: a request from {sender} of the {board} board to {to} skips the front, {desk}")
+    detail = {"to": to, "front": desk, "from_board": board, **({} if refused else {"refused_from": REFUSED_FROM.date().isoformat()})}
+    _access.event(EVENT, "refused" if refused else "observed", actor=sender, board=_roster_read.load_roster().board, reason="skipped-front", tool="message", detail=detail)
 
 
 def _digest(to: str, text: str) -> str:
@@ -175,7 +250,8 @@ def _next_line(mover: str, said: str) -> str:
 
 
 def _create(subject: str, by: str, mover: str, project: str, said: str, record: dict[str, Any]) -> str:
-    desc = "\n".join((f"- {by} handed this to {mover} by message",
+    asker = f"{by} of the {record['board']} board" if record.get("board") else by
+    desc = "\n".join((f"- {asker} handed this to {mover} by message",
                       "- The request is in the message; the title is the first sentence of it",
                       "- Finished when what was asked is done and the close says what came of it"))
     had = _writes.terminal_row()
@@ -188,30 +264,36 @@ def _create(subject: str, by: str, mover: str, project: str, said: str, record: 
     return gid
 
 
-def for_handoff(to: str, text: str, by: str, message_id: str, idx: dict[str, dict[str, Any]]) -> tuple[str, bool]:
-    """The item for the request `text` that the listed sender `by` hands to `to` -> (its id, was it there already); ("", False) when none is filed. Never raises."""
+def for_handoff(to: str, text: str, by: str, message_id: str, idx: dict[str, dict[str, Any]], board: str = "") -> tuple[str, bool]:
+    """The item for the request `text` that `by` hands to `to` -> (its id, was it there already); ("", False) when none is filed. `board` is the asker's board for a request from another one: `to` is then this board's
+    front desk, which may be a front agent, and the item is moved by it or by its back session. Never raises."""
     try:
         name = str((idx.get(to) or {}).get("name") or to)
         if _anc.same_session(name, by):
             return "", False
         title = _title(text)
-        project, why = _project_of(name)
+        mover = _anc.past_door(name) if board else name
+        project, why = _project_of(name, front_ok=bool(board))
+        if board and not project:      # a board's front on no project: the mover's project, else the stand-in page
+            project = _project_of(mover, front_ok=True)[0] or (stand_in_page() if stand_in_page() in _anc.registry() else "")
         if not project:
             _log(f"none for message {message_id} from {by} to {name}: {why}")
             return "", False
         now = time.time()
-        digest = _digest(name, text)
-        record = {"by": by, "asked_at": _asked_at(by, idx, now), "message": message_id, "to": name, "hash": digest}
+        digest = _digest(f"{board}/{by}>{name}" if board else name, text)
+        record = {"by": by, "asked_at": int(now) if board else _asked_at(by, idx, now), "message": message_id, "to": name, "hash": digest, **({"board": board} if board else {})}
         with _LOCK:
             if gid := _reusable(digest, now):
                 _log(f"message {message_id} from {by} to {name} repeats {_gh.shown(gid)}: none filed")
                 return gid, True
             try:
-                gid = _create(title or _TITLE_FALLBACK.format(by=by), by, name, project, title or f"do what {by} asked", record)
+                gid = _create(title or _TITLE_FALLBACK.format(by=by), by, mover, project, title or f"do what {by} asked", record)
             except ToolError as e:      # a first line the item gates refuse as a title: filed under a plain one
                 _log(f"message {message_id}: the first line was refused as a title ({e.__class__.__name__}: {str(e)[:200]}); filing under a plain one")
-                gid = _create(_TITLE_FALLBACK.format(by=by), by, name, project, f"do what {by} asked", record)
+                gid = _create(_TITLE_FALLBACK.format(by=by), by, mover, project, f"do what {by} asked", record)
         _log(f"{_gh.shown(gid)} filed from message {message_id}: {by} to {name} ({project})")
+        if board:
+            _access.event(EVENT, "ok", actor=by, board=_roster_read.load_roster().board, tool="message", detail={"to": name, "mover": mover, "from_board": board, "item": _gh.shown(gid)})
         return gid, False
     except Exception as e:  # noqa: BLE001  — the message goes either way
         _log(f"FAILED for message {message_id} from {by} to {to}, the message is sent without one: {e.__class__.__name__}: {str(e)[:400]}")
@@ -262,6 +344,8 @@ def listing(done_hours: int = DONE_HOURS, words: _words.Words | None = None) -> 
     words = words or _words.Words()
     rows = []
     for gid, item in _filed():
+        if item["metadata"][KEY].get("board"):      # another board's agent asked, not the person
+            continue
         if item.get("status") != "open" and (_model.is_moved_stub(item) or _closed_at(item) < since):
             continue
         rows.append(_row(gid, item, names, words))

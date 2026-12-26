@@ -967,6 +967,54 @@ def _request_item(to: str, raw: str, sender: str, idx: dict[str, dict[str, Any]]
         return "", ""
 
 
+# The request from another board that this call carries (`_cross_board`): the item line its envelope ends with, and the front agent with no back session whose turn it starts. A send inside the call reads the same.
+_CROSS_LINE: "contextvars.ContextVar[str]" = contextvars.ContextVar("message_cross_line", default="")
+_CROSS_TURN: "contextvars.ContextVar[str]" = contextvars.ContextVar("message_cross_turn", default="")
+
+
+def _cross_board(to: str, raw: str, sender: str, auth: str, origin: str, fyi: bool, question: bool, reply_to: str) -> tuple[str, str, str]:
+    """A hand-off (no fyi, question, reply, done or no-action note, report, and no open item of this board named) from another board's agent: to this board's front desk it files the item (request_item.for_handoff) ->
+    (the envelope's line, the reply's line, the front agent whose turn it starts, "" when none or when its back session takes it); to any other agent or page of this board it raises Refused, or before `request_item.REFUSED_FROM` returns only a reply line that warns of it. ("", "", "") for every
+    other message. A check that cannot be made lets the message through, with one log line."""
+    none = ("", "", "")
+    if origin or auth == "server" or fyi or question or reply_to.strip() or not raw or len(raw) > _hooks().msg_max():
+        return none
+    try:
+        board = _request_item_svc.asker_board(sender)
+        if not board or not _hands_off_unrecorded(raw, _anc.session_roles()) or _only_informs(raw):
+            return none
+        idx = _sr._sessions_index()
+        target = _sr.delivery(_prj.to_key(to))
+        page = bool(re.match(_cfg.page_dirs_re() + "/", target, re.IGNORECASE))
+        target = target.rstrip("/").removesuffix(".md") if page else str((idx.get(target) or {}).get("name") or target)
+        if page and target not in _anc.registry():
+            return none
+        desk = _request_item_svc.skipped_front(target, page)
+        refused = bool(desk) and _request_item_svc.refusing()
+        if desk:
+            _request_item_svc.note_skipped(sender, board, target, desk, refused)
+        elif page or target != _request_item_svc.front_desk():
+            return none
+    except Exception as e:  # noqa: BLE001  — a check that cannot be made never costs a message
+        print(f"request item: another board's request not checked, sent as before: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return none
+    if desk:
+        here = _agent_keys.load_world().board
+        why = f"this hands work to {target} on the {here} board from the {board} board, and another board's request goes through this board's front agent"
+        how = (f"Send it to {desk} (message(to={desk!r}, board={here!r}, …)), which files the item there. A note that asks nothing takes fyi=true, and an answer takes reply_to, "
+               "the id of the message it answers.")
+        if refused:
+            raise Refused("cross-board-skips-front", f"Refused: {why}. {how}")
+        return "", f"\nFrom {_request_item_svc.REFUSED_FROM_SAID} this is refused: {why}. {how}", ""
+    gid, repeat = _request_item_svc.for_handoff(target, raw, sender, _MSG_ID.get(), idx, board=board)
+    if not gid:
+        return none
+    mover = _anc.past_door(target)
+    roles = _anc.session_roles()
+    turn = target if mover == target and roles.get(_sr._role_name(roles, target), {}).get("role") == "front" else ""
+    return _request_item_svc.envelope_line(gid, repeat), _request_item_svc.reply_line(gid, repeat, mover), turn
+
+
 def _no_item_line(text: str, sender: str, origin: str, fyi: bool) -> str:
     """The one line a listed sender's reply ends with (`[front] to_background_senders`) when its message hands work off (no fyi, no done, taken or no-action note) and names no open board item; "" otherwise. Never raises."""
     try:
@@ -1541,7 +1589,12 @@ def _message(to: str, text: str, sender: str, auth: str = "", origin: str = "", 
     notes: list[str] = []
     token = _NOTES.set(notes)
     id_tokens = (_MSG_ID.set("m-" + secrets.token_hex(4)), _REPLY_TO.set((reply_to or "").strip())) if outer else None      # one id for the call, whatever it is passed on through
+    cross_tokens = None
+    item_said = ""
     try:
+        if outer and not (no_self and sender == to.strip()):
+            line, item_said, turn = _cross_board(to.strip(), text.strip(), sender.strip(), auth, origin, fyi and not _members.is_member(sender), question, reply_to or "")
+            cross_tokens = (_CROSS_LINE.set(line), _CROSS_TURN.set(turn))
         try:
             out = _message_body(to, text, sender, auth, origin, fyi, question, name_items, no_self, reply_to)
         except _AsSwitchedOff:          # nothing was delivered or held: the same call once more, as with the reroute switch off
@@ -1552,7 +1605,10 @@ def _message(to: str, text: str, sender: str, auth: str = "", origin: str = "", 
             finally:
                 _SWITCHES_OFF.reset(off)
         mid = _MSG_ID.get()
+        out += item_said
     finally:
+        if cross_tokens:
+            _CROSS_TURN.reset(cross_tokens[1]); _CROSS_LINE.reset(cross_tokens[0])
         _NOTES.reset(token)
         if id_tokens:
             _REPLY_TO.reset(id_tokens[1]); _MSG_ID.reset(id_tokens[0])
@@ -1585,6 +1641,8 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     ref = to                                        # the target as the sender wrote it; push.py hands it to the inbox, which stores the permanent id it resolves to on the line
     to = _sr.delivery(to)                           # step B: a permanent session id addresses its session by the name it has now
     text = _svcstore._shown_ids(raw)
+    if _CROSS_LINE.get():      # the request's item line rides the message, whoever is sent it
+        text = f"{text}\n{_CROSS_LINE.get()}"
     if not sender:
         raise Refused("no-sender", "Refused: sender is required — your own session id (cse_… for a cloud/Cowork session, the transcript UUID for a pane) or your pane name, the same value you pass as sender to the board tools")
     if not to:
@@ -1627,12 +1685,13 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     result_turn_ = False            # the front gate found the message the result of work the front agent handed over: pushed as a line of kind exempt, logged with the mark
     hold_say = False          # a message that could not be rerouted: the reply says why (_Hold.say_why)
     reported: "str | _Hold | _Pass | _Turn | None" = None
+    request_turn_ = bool(_CROSS_TURN.get()) and _CROSS_TURN.get() == to      # another board's request filed for a front agent with no back session: the message is the push for its item, past the front gate
     hold_why = hold_project = hold_tail = hold_kind = ""            # why a message to a front agent that is no fyi is held for its next turn all the same (_gate_front's _Hold), and the kind of refusal that hold replaces
     front_fyi = bool(fyi) and not re.match(_cfg.page_dirs_re() + "/", to) and bool(_front_fyi_name(to, raw, idx))      # an fyi for a front agent is not refused for its missing mark: the front gate below takes it
     if not re.match(_cfg.page_dirs_re() + "/", to):
         _want_for_front(to, idx, sender, auth, bool(origin))      # a want for a background agent when its front agent's project has none, whatever the gate or the fyi path then does with the message
         skip_ = front_fyi and not (not origin and _to_background_sender(sender, idx)) and not _door_back(to, raw, "" if origin else sender)          # an fyi of a sender that sends nothing to front agents is rerouted by the gate like any other message
-        reported = None if skip_ else _gate_front(to, raw, idx, "" if origin else sender, f"{sender} (a script on {origin})" if origin else "", fyi)     # a front agent is given a turn only by what needs the person: the rest is passed to its builder, written onto an item, held, or refused (_gate_front)
+        reported = None if skip_ or request_turn_ else _gate_front(to, raw, idx, "" if origin else sender, f"{sender} (a script on {origin})" if origin else "", fyi)     # a front agent is given a turn only by what needs the person: the rest is passed to its builder, written onto an item, held, or refused (_gate_front)
         if isinstance(reported, _Turn):          # the result of work the front agent handed over, or a listed script's message: delivered below as a turn, past every hold
             result_turn_, script_turn_, reported = not reported.script, reported.script, None
     elif not origin:
@@ -1813,7 +1872,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     first_one = _members.first_name()      # an agent-to-agent text names no member of a board of several: it is read by a session that may belong to any of them
     runs_for, works_for = _alone_or(f"for {first_one}", "for this board"), _alone_or(f"working for {first_one}", "working on this board")
     his_word, surface_to = _alone_or(f"{first_one}'s", "a member's"), _alone_or(first_one, "the member the work is for")
-    item_line, item_said = ("", "") if held or origin or fyi or question or reply_to or _REPLY_TO.get() else _request_item(to, raw, sender, idx)      # `_REPLY_TO`: an answer passed on to another agent is still an answer
+    item_line, item_said = ("", "") if held or origin or fyi or question or reply_to or _REPLY_TO.get() or _CROSS_LINE.get() else _request_item(to, raw, sender, idx)      # `_REPLY_TO`: an answer passed on to another agent is still an answer
     if item_line:
         text = f"{text}\n{item_line}"
     envelope = (
@@ -1836,7 +1895,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
             _router_live.stash(nid, envelope); outcome, err = "held for the router", ""
         else:
             r = subprocess.run([*_interp.resilient(_telling.PUSH), "--from", who, ref, envelope], capture_output=True, text=True, timeout=110,
-                               env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", "ANCHOR_PUSH_DOOR": "open", **({"ANCHOR_PUSH_KIND": "exempt"} if result_turn_ or script_turn_ else {})})      # its own queue and pause (the reboot hook); `ref` = a permanent id stays one, push.py turns it into the address and the inbox keeps the id
+                               env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", "ANCHOR_PUSH_DOOR": "open", **({"ANCHOR_PUSH_KIND": "exempt"} if result_turn_ or script_turn_ or request_turn_ else {})})      # its own queue and pause (the reboot hook); `ref` = a permanent id stays one, push.py turns it into the address and the inbox keeps the id
             outcome = (r.stdout.strip().splitlines() or [""])[-1]
             err = r.stderr.strip().splitlines()[-1] if r.stderr.strip() else ""
     except subprocess.TimeoutExpired:

@@ -1,0 +1,233 @@
+"""Scenario test for a request from one board's agent to another's (service/request_item.py, service/messaging.py `_cross_board`) — two fixture boards, no live store, no network, no server.
+
+A hand-off from another board's agent goes through this board's front desk: sent to it, it files one item that records the asker and the asker's board; sent to any other agent or page of this board it is
+refused from `request_item.REFUSED_FROM` on and the refusal names the front; before it the message goes with a warning. Covers:
+
+  1  to the front        one item, moved by the front's back session, `metadata.request` naming the asker and the asker's board; the back session gets the message and the item id; the same request again files nothing new
+  2  front, no back      the item is moved by the front agent and the message starts its turn
+  3  skipping the front  to another agent, or a project page: refused, the refusal names the front, nothing is sent or filed
+  4  passes              a note (fyi), a question, a reply, a report and a no-action note reach the agent they name; nothing is filed
+  5  same board          a hand-off between this board's agents is sent and files nothing
+  6  no front agent      the keeper of the configured stand-in page takes the request, another agent refuses it
+  7  nobody              no front agent and no keeper: the request passes
+  8  the item            no ask of the person: left out of the request list, and a done close is no `delivered` wait
+  9  before the date     skipping the front is delivered and files nothing; the reply warns with the date and the front; the log line is `observed`
+
+    tests/run-suite cross_board_request   -> exit 0 / 1"""
+import datetime, json, logging, os, pathlib, re, sys, threading, time
+
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+sys.path.insert(0, SCR); sys.path.insert(0, STACK)
+import _scratch, _instance, _stored_roles
+
+tmp = _scratch.mkdtemp(prefix="crossboardrequest-"); T = pathlib.Path(tmp)      # locked while the run lasts, removed when it ends, pass or fail
+for k in ("STACKSHOT_URL", "BOARD_MCP_AUTH"): os.environ.pop(k, None)
+toml = _instance.apply(_instance.base_toml())
+toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
+for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
+                 ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "UTC")):
+    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+toml = _instance.set_person(toml)
+toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
+toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1
+(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+for d in ("store/a", "fleet/a", "state/site", "secrets", "touch", "repo", "brain/projects", "transcripts/-x", "boards/side-board/store", "boards/side-board/state"): (T / d).mkdir(parents=True)
+
+# this board: a front agent, its back session, another agent, and the keeper of the stand-in page. The other board: one agent.
+NAMES = ("desk-front", "desk-back", "builder", "page-keeper", "side-asker")
+ID = {name: f"{d}" * 8 + f"-{d * 4}-4{d * 3}-8{d * 3}-" + d * 12 for name, d in zip(NAMES, "12345")}
+(T / "state/site/favicon.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"/>')
+(T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
+(T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a", "url": "", "seen": "x"} for n, u in ID.items()}))
+
+
+STAND_IN = "projects/example"
+
+
+def page(title, agents, back, **kw):
+    return {"title": title, "name": title, "org": "home", "tags": [], "type": "project", "status": "active", "board": [], "board_row": False, "updated": 1,
+            "mirror": f"https://example.invalid/{title.lower()}", "agents": agents, "back_agents": {k: agents[k] for k in back}, **kw}
+
+
+def pages(front):
+    """This board's pages, with the front agent `desk-front` on them or without one."""
+    desk = {"desk-front": "the point of contact"} if front else {}
+    (T / "store/project-record.json").unlink(missing_ok=True)
+    (T / "store/projects.json").write_text(json.dumps({"pages": {
+        "projects/alpha": page("Alpha", {**desk, "desk-back": "does the desk's work", "builder": "builds the code"}, ("desk-back", "builder"), session="alpha"),
+        STAND_IN: page("Example", {"page-keeper": "keeps the page"}, ("page-keeper",), session="page-keeper", role="mark")}}), encoding="utf-8")
+    _stored_roles.backfill(T / "store")
+
+
+pages(front=True)
+(T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n# Alpha\n\n## Current state\n\nALPHA.\n")
+SIDE = T / "boards/side-board"
+(SIDE / "stackshot.toml").write_text(f'[paths]\nstore = "{SIDE}/store"\nstate = "{SIDE}/state"\n\n[behind_frontdoor]\nboard_name = "side-board"\n', encoding="utf-8")
+(SIDE / "store/project-record.json").write_text(json.dumps({"projects": {"side-page": {"page": "projects/side", "status": "active", "agents": {"side-asker": {"role": "builder", "mandate_line": "asks"}}}}}), encoding="utf-8")
+(SIDE / "state/roles-own.json").write_text(json.dumps({"sessions": {"side-asker": {"role": "builder"}}}), encoding="utf-8")
+(T / "store/next-id").write_text("100")
+
+push_log = T / "push.log"
+(T / "fakepush.py").write_text("import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\n"
+                               f"open({str(push_log)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
+
+logging.disable(logging.INFO)
+fails, ran = [], []
+
+
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
+
+
+import _door      # after STACKSHOT_CONFIG: it imports the config
+from stackshot.core import config as _cfg, filecache as _fc
+from stackshot.fleet import clients as _clients
+from stackshot.waits import held
+from stackshot.projects import project_registry as _registry
+from stackshot.service import agent_keys as _agent_keys, messaging as _messaging, telling
+from stackshot.web import server  # noqa: F401  — installs the save hooks a send and a filing need
+from stackshot.web import publish as _web_publish, page_debts as _page_debts
+from stackshot.service import checks as _checks, request_item as _request_item
+from fastmcp.exceptions import ToolError
+
+_web_publish._publish = lambda: None
+_page_debts._owing_note = lambda debtor: ""
+telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_cfg.CFG.setdefault("board_create", {})["boards_dir"] = str(T / "boards")
+_cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
+for name in NAMES:
+    _clients.register("home-test", {"uuid": ID[name], "name": name})
+    held.mark_client(ID[name], name)
+
+
+def forget():
+    _agent_keys._cache = None
+    _registry._CACHE["sig"] = None
+    _fc.forget()
+
+
+def board(front=True, back="", keeper=True):
+    pages(front)
+    if not keeper:
+        p = T / "store/projects.json"; d = json.loads(p.read_text()); del d["pages"][STAND_IN]; p.write_text(json.dumps(d))
+    _door.front({"request_stand_in_page": STAND_IN, **({"back": back, "agent": "desk-front"} if back else {})})
+    forget()
+
+
+def fresh():
+    end = time.time() + 30
+    while time.time() < end and any(t is not threading.main_thread() and t.is_alive() for t in threading.enumerate()): time.sleep(0.02)
+    for p in held.dir_().glob("*.jsonl"): p.unlink()
+    push_log.unlink(missing_ok=True); _messaging.MSG_LOG.unlink(missing_ok=True)
+    for f in (T / "store").rglob("*.json"):
+        if "subject" in f.read_text(): f.unlink()
+
+
+def msg(to, text, sender="side-asker", **kw):
+    try: return _messaging._message(to, text, sender, **kw)
+    except ToolError as e: return str(e)
+
+
+def pushes(): return [json.loads(l) for l in push_log.read_text().splitlines()] if push_log.exists() else []
+def got(who): return [x for x in pushes() if x[0] in (who, ID[who])]
+def reached(who): return len(got(who)) + held.count(ID[who])
+def nobody(): return all(reached(n) == 0 for n in NAMES)
+def items(): return [d for f in sorted((T / "store").rglob("*.json")) if isinstance(d := json.loads(f.read_text()), dict) and "subject" in d and "metadata" in d]
+def requests(): return [i for i in items() if isinstance(i["metadata"].get("request"), dict)]
+
+
+ASK = "Please add an export button to the weekly page"
+NOW = datetime.datetime.now(datetime.timezone.utc)
+DATE = _request_item.REFUSED_FROM
+check("the refusal starts Wed Dec 30th 2026 00:00 KST", DATE.isoformat() == "2026-12-30T00:00:00+09:00", DATE)
+_request_item.REFUSED_FROM = NOW - datetime.timedelta(days=1)      # sections 1 to 8 run after the date, whenever the suite runs
+
+# ---- 1. to the front, which has a back session
+board(back="desk-back"); fresh(); out = msg("desk-front", ASK)
+rows = requests()
+check("1 one item is filed", len(rows) == 1, (out, items()))
+rec = rows[0]["metadata"]["request"] if rows else {}
+check("1 it records the asker and the asker's board", (rec.get("by"), rec.get("board"), rec.get("to")) == ("side-asker", "side-board", "desk-front"), rec)
+check("1 the back session moves it", bool(rows) and rows[0]["metadata"].get("mover") == "desk-back", rows and rows[0]["metadata"])
+check("1 it is titled by the request's first line, on the board's project", bool(rows) and ASK in rows[0]["subject"] and rows[0]["metadata"].get("project") == "projects/alpha", rows and (rows[0]["subject"], rows[0]["metadata"].get("project")))
+check("1 the back session gets the message with the item id, the front agent nothing", len(got("desk-back")) == 1 and reached("desk-front") == 0 and "request item " in got("desk-back")[0][1], (out, pushes()))
+check("1 the reply names the item", "\nrequest item " in out, out)
+def logged(): return [json.loads(l) for p in (T / "state/access").glob("*.jsonl") for l in p.read_text().splitlines() if '"cross_board_request"' in l]
+
+
+log = logged()
+check("1 the access log has the filing, with no message text", any(r.get("outcome") == "ok" and r.get("actor") == "side-asker" for r in log) and ASK not in json.dumps(log), log)
+again = msg("desk-front", ASK)
+check("1 the same request again files nothing new", len(requests()) == 1 and "already records this request" in again, again)
+
+# ---- 2. a front agent with no back session
+board(); fresh(); out = msg("desk-front", ASK)
+rows = requests()
+check("2 the item is moved by the front agent", len(rows) == 1 and rows[0]["metadata"].get("mover") == "desk-front" and rows[0]["metadata"]["request"].get("board") == "side-board", (out, items()))
+check("2 the message starts the front agent's turn", len(got("desk-front")) == 1 and "request item " in got("desk-front")[0][1], (out, pushes()))
+
+# ---- 3. skipping the front
+for back in ("desk-back", ""):
+    board(back=back)
+    for to in ("builder", "page-keeper", "projects/alpha", *(("desk-back",) if back else ())):
+        fresh(); out = msg(to, ASK)
+        check(f"3 (back={back or 'none'}) a hand-off to {to} is refused and names the front", out.startswith("Refused:") and "message(to='desk-front'" in out, out)
+        check(f"3 (back={back or 'none'}) nothing sent or filed for {to}", nobody() and not items(), (pushes(), items()))
+log = logged()
+check("3 the access log has the refusal, with no message text", any(r.get("outcome") == "refused" and r.get("reason") == "skipped-front" for r in log) and ASK not in json.dumps(log), log)
+
+# ---- 4. what passes as before
+board(back="desk-back")
+for label, text, kw in (("a note", ASK, {"fyi": True}), ("a question", "Which export format does the page take?", {"question": True}), ("a report", "The export is merged.", {}),
+                        ("a no-action note", "The export is on the page, no action needed.", {})):
+    fresh(); out = msg("builder", text, **kw)
+    check(f"4 {label} reaches the agent it names, nothing filed", not out.startswith("Refused") and reached("builder") == 1 and not requests(), (out, pushes()))
+fresh(); asked = msg("side-asker", "Which export format do you use?", "builder", question=True)
+mid = re.search(r"message id (m-[0-9a-f]{8})", asked)
+out = msg("builder", "We use the comma form, please keep it", reply_to=mid.group(1) if mid else "m-missing")
+check("4 a reply reaches the agent it answers, nothing filed", bool(mid) and not out.startswith("Refused") and reached("builder") == 1 and not requests(), (asked, out))
+
+# ---- 5. within this board
+fresh(); out = msg("builder", ASK, "desk-back")
+check("5 a hand-off between this board's agents is sent and files nothing", not out.startswith("Refused") and reached("builder") == 1 and not requests(), (out, pushes()))
+
+# ---- 6. no front agent: the keeper of the configured stand-in page
+board(front=False); fresh(); out = msg("page-keeper", ASK)
+rows = requests()
+check("6 the keeper takes the request: one item it moves, naming the asker's board", len(rows) == 1 and rows[0]["metadata"].get("mover") == "page-keeper" and rows[0]["metadata"]["request"].get("board") == "side-board", (out, items()))
+check("6 the keeper gets the message", reached("page-keeper") == 1, (out, pushes()))
+fresh(); out = msg("builder", ASK)
+check("6 another agent refuses it and names the keeper", out.startswith("Refused:") and "message(to='page-keeper'" in out and nobody() and not items(), out)
+
+# the setting unset: no stand-in, so nothing is refused
+board(front=False); _cfg.CFG["front"].pop("request_stand_in_page"); forget(); fresh(); out = msg("builder", ASK)
+check("6 with no stand-in page set the request passes", not out.startswith("Refused") and reached("builder") == 1 and not requests(), out)
+
+# ---- 7. no front agent and no keeper
+board(front=False, keeper=False); fresh(); out = msg("builder", ASK)
+check("7 the request passes", not out.startswith("Refused") and reached("builder") == 1 and not requests(), out)
+
+# ---- 8. the item is no ask of the person
+board(back="desk-back"); fresh(); msg("desk-front", ASK)
+rows = requests()
+check("8 the request list leaves it out", bool(rows) and _request_item.listing() == {"items": []}, _request_item.listing())
+check("8 a done close is no delivered wait", bool(rows) and _checks.delivered_hold(rows[0], False, "", "done") == "", rows and _checks.delivered_hold(rows[0], False, "", "done"))
+
+# ---- 9. before the date: delivered, warned, logged
+_request_item.REFUSED_FROM = NOW + datetime.timedelta(days=1)
+for p in (T / "state/access").glob("*.jsonl"): p.unlink()
+board(back="desk-back"); fresh(); out = msg("builder", ASK)
+check("9 the message reaches the agent it names, nothing filed", not out.startswith("Refused") and reached("builder") == 1 and not requests(), (out, pushes()))
+check("9 the reply gives the date and how to send it", "From Wed Dec 30th 00:00 KST this is refused" in out and "message(to='desk-front'" in out, out)
+log = logged()
+check("9 the access log has it as observed, with the day and no message text",
+      [(r.get("outcome"), r.get("reason"), (r.get("detail") or {}).get("refused_from")) for r in log] == [("observed", "skipped-front", (NOW + datetime.timedelta(days=1)).date().isoformat())] and ASK not in json.dumps(log), log)
+fresh(); out = msg("desk-front", ASK)
+check("9 to the front it files the item, with no warning", len(requests()) == 1 and "this is refused" not in out, out)
+
+fresh()
+print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+sys.exit(1 if fails else 0)
