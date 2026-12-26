@@ -2,6 +2,7 @@
 
 One record per session NAME (a name is unique across the fleet's machines): {"machine", "epoch", "state", "at"}. `machine` is the name of a machine token, taken from the token of the call, never from a body. `epoch` starts at 1
 and only rises: every change adds 1. `claim` makes a record for a name that has none. A record that exists is changed only by compare-and-set from the machine that owns it (`set`, `rename`: the caller names the epoch it saw).
+`release` drops a record that is still at epoch 1 (claimed, never moved or renamed), by its owner: a claim whose session was never made. A record that has moved is never dropped, so its epoch never starts again.
 There is no lease, no expiry and no takeover. `state` "owned": the owner may start the session and its waiting lines are handed to it alone. "moving": neither is true of any machine, and the lines wait.
 A session with no record is not affected: a fleet that claims none is served as before.
 
@@ -101,10 +102,10 @@ def listing(machine: str) -> tuple[int, dict[str, Any]]:
 
 def change(machine: str, body: dict[str, Any], machines: Collection[str]) -> tuple[int, dict[str, Any]]:
     """(status, body) of `POST /client/owner` from `machine` (the token's). `machines`: the names that hold a token, the only ones a record may be set to.
-    {"op": "claim", "name"} | {"op": "set", "name", "epoch", "to", "state"} | {"op": "rename", "name", "epoch", "new"}. 409 carries the record as it stands."""
+    {"op": "claim", "name"} | {"op": "set", "name", "epoch", "to", "state"} | {"op": "rename", "name", "epoch", "new"} | {"op": "release", "name", "epoch"}. 409 carries the record as it stands."""
     op, name = body.get("op"), _name(body.get("name"))
-    if op not in ("claim", "set", "rename") or not name:
-        return 400, {"error": "op = claim | set | rename, name = the session's name"}
+    if op not in ("claim", "set", "rename", "release") or not name:
+        return 400, {"error": "op = claim | set | rename | release, name = the session's name"}
     to, state, new = body.get("to"), body.get("state", "owned"), _name(body.get("new"))
     if op == "set" and (to not in machines or state not in STATES):
         return 400, {"error": "to = a machine that holds a token, state = " + " | ".join(STATES)}
@@ -130,6 +131,12 @@ def change(machine: str, body: dict[str, Any], machines: Collection[str]) -> tup
         else:
             if rec is None or rec["machine"] != machine or type(body.get("epoch")) is not int or body["epoch"] != rec["epoch"]:
                 return refused(stands)
+            if op == "release":
+                if rec["epoch"] != 1:
+                    return refused(f"{stands}: moved or renamed since it was claimed, so it is not released")
+                del owners[name]
+                _save(owners)
+                return 200, {"ok": True, "name": name, "record": None}
             if op == "set":
                 new, rec = name, {"machine": to, "epoch": rec["epoch"] + 1, "state": state}
             else:

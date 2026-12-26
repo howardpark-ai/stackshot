@@ -118,6 +118,14 @@ with TestClient(app) as c:
     r = post({"op": "rename", "name": "work-b", "epoch": 1, "new": "work-c"})
     check("rename: the record moves to the new name at the next epoch", r.status_code == 200 and rec("work-c")["epoch"] == 2 and rec("work-c")["machine"] == "box-one" and rec("work-b") == {}, (r.text, read().text))
 
+    # ============================================================ release: a claim whose session was never made
+    post({"op": "claim", "name": "work-r"})
+    check("release: not the owner → 409; no epoch → 409", post({"op": "release", "name": "work-r", "epoch": 1}, TWO).status_code == 409 and post({"op": "release", "name": "work-r"}).status_code == 409 and rec("work-r")["epoch"] == 1)
+    r = post({"op": "release", "name": "work-r", "epoch": 1})
+    check("release: the owner drops a record never moved or renamed", r.status_code == 200 and r.json()["record"] is None and rec("work-r") == {}, (r.text, read().text))
+    check("release: a name with no record → 409", post({"op": "release", "name": "work-r", "epoch": 1}).status_code == 409)
+    check("release: a record that moved or was renamed stays (409)", post({"op": "release", "name": "work-c", "epoch": 2}).status_code == 409 and rec("work-c")["epoch"] == 2)
+
     # ============================================================ a member's machine
     r = read(SAM)
     check("member: the records are not read", r.status_code == 403 and "work-a" not in r.text, (r.status_code, r.text))
@@ -141,6 +149,8 @@ with TestClient(app) as c:
         run(["post", "owner", "set", "work-a", "4", "box-two", "moving"]); a = sent[-1][1]
         run(["post", "owner", "rename", "work-a", "4", "work-d"]); b = sent[-1][1]
         check("client.py: set and rename send the epoch as a number", a == {"op": "set", "name": "work-a", "epoch": 4, "to": "box-two", "state": "moving"} and b == {"op": "rename", "name": "work-a", "epoch": 4, "new": "work-d"}, (a, b))
+        run(["post", "owner", "release", "work-a", "1"])
+        check("client.py: release sends the name and the epoch", sent[-1] == ("owner", {"op": "release", "name": "work-a", "epoch": 1}), sent[-1])
         fake(409, {"error": "'work-a' is owned by box-one"})
         rc, out, err = run(["post", "owner", "claim", "work-a"])
         check("client.py: a refusal → exit 3 with the reason", rc == 3 and "owned by box-one" in err and out == "", (rc, out, err))

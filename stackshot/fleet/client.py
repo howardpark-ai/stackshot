@@ -375,9 +375,9 @@ runs on every box.
                                 parsed or re-encoded here). A file that is missing, unreadable, not a regular file or over 1,000,000 bytes is refused here with one line and exit 1, and nothing is sent. Prints the server's answer,
                                 {"ok": true, "machines": N} (or {"ok": true, "kept": "newer"}: a list of an older `written` arrived late and the stored one stays), and exits 0; any other answer prints the server's one-line reason on
                                 stderr and exits 1 (400 a body that does not fit, the last good list stays; 413 a body over the limit), as does a server that is not reached ([0]), no token, or a misuse (usage on stderr). Run it with STACKSHOT_CLIENT_PASS (and, for another board, STACKSHOT_CLIENT_PASS_<BOARD>) unset: the route takes the machine token only.
-  client.py post owner claim <session> | set <session> <epoch> <machine> [owned|moving] | rename <session> <epoch> <new name>
+  client.py post owner claim <session> | set <session> <epoch> <machine> [owned|moving] | rename <session> <epoch> <new name> | release <session> <epoch>
                                 for the fleet manager, when sessions can run on more than one machine: which machine owns a session name (`POST /client/owner`, machine token; `get owners` reads the records).
-                                Only the owner is handed the session's waiting lines. Prints the server's JSON answer and exits 0; 3 when the server refuses (the reason on stderr: another machine owns the
+                                Only the owner is handed the session's waiting lines; `release` drops a claim never moved or renamed (epoch 1). Prints the server's JSON answer and exits 0; 3 when the server refuses (the reason on stderr: another machine owns the
                                 name, the epoch is old); 1 when the server is not reached or cannot read its records; 2 for a form it does not know.
   client.py post consent-verdict <item> --consent <id> --verdict flag|notice --sender <label> [--summary "<one short line>"]
                                 a member who checked a personal source (mail, Drive, a direct message) by hand, because this shared board never reads it, tells the item the verdict: `--consent` is the item id the item's own consent
@@ -2110,7 +2110,7 @@ def machines(argv: list[str], timeout: float = 60.0) -> int:
     return _post_file("machines", "machine list", ["--file", "-"] if argv == ["-"] else argv, MACHINES_USAGE, MACHINES_BODY_MAX, timeout, stdin_ok=True)
 
 
-OWNER_USAGE = "usage: client.py post owner claim <session> | set <session> <epoch> <machine> [owned|moving] | rename <session> <epoch> <new name>"
+OWNER_USAGE = "usage: client.py post owner claim <session> | set <session> <epoch> <machine> [owned|moving] | rename <session> <epoch> <new name> | release <session> <epoch>"
 
 
 def owner(argv: list[str], timeout: float = 20.0) -> int:
@@ -2122,6 +2122,8 @@ def owner(argv: list[str], timeout: float = 20.0) -> int:
         body = {"op": op, "name": rest[0], "epoch": int(rest[1]), "to": rest[2], "state": rest[3] if len(rest) == 4 else "owned"}
     elif op == "rename" and len(rest) == 3 and rest[1].isdigit():
         body = {"op": op, "name": rest[0], "epoch": int(rest[1]), "new": rest[2]}
+    elif op == "release" and len(rest) == 2 and rest[1].isdigit():
+        body = {"op": op, "name": rest[0], "epoch": int(rest[1])}
     else:
         print(OWNER_USAGE, file=sys.stderr); return 2
     status, ans = post("owner", body, timeout)

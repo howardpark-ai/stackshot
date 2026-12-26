@@ -571,7 +571,7 @@ def _token_machines() -> set[str]:
 
 
 def _owner(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    """Which machine may run a session (fleet/owners.py): claim, set or rename one record; the machine is the token's."""
+    """Which machine may run a session (fleet/owners.py): claim, set, rename or release one record; the machine is the token's."""
     return _owners.change(machine, body, _token_machines())
 
 
@@ -638,7 +638,7 @@ _VERBS: dict[str, _Verb] = {
     "setup-result": _Verb(_setup_result),
     _agent_state_svc.VERB: _Verb(lambda m, b: _agent_state_svc.post(m, b), fleet_wide=True, capped=(_agent_state_svc, 400)),   # the fleet's session manager pushes which registered agents are busy and which idle, the whole fleet in one body that replaces the last snapshot (the audit reads it)
     _machines_svc.VERB: _Verb(lambda m, b: _machines_svc.post(m, b), fleet_wide=True, capped=(_machines_svc, 413)),      # the fleet manager posts its machine list; the last good one is kept in the state folder (client.py post machines)
-    _owners.VERB: _Verb(_owner, fleet_wide=True),     # which machine may run a session, moved by the fleet's session manager (client.py post owner claim | set | rename)
+    _owners.VERB: _Verb(_owner, fleet_wide=True),     # which machine may run a session, moved by the fleet's session manager (client.py post owner claim | set | rename | release)
     _canvas_svc.VERB: _Verb(lambda m, b: _canvas_svc.post(m, b), fleet_wide=True, capped=(_canvas_svc, 413)),      # one page of a canvas moved in, off unless [canvas] import is true (service/canvas.py)
     _said_vouch.VERB: _Verb(lambda m, b: _said_vouch.vouch(m, b), listed=False, pass_ok=True),    # sala vouches that a front agent's quote is in a human-typed message of its own transcript (a pass of sala's key only: said_vouch.vouch refuses a machine token)
     _client_answer.VERB: _Verb(lambda m, b: _client_answer.post(m, b), pass_ok=True, capped=(_client_answer, 413)),      # the sala app's tap on a decision card: the owner's answer on an item, the board's own answer path (web/client_answer.py)
