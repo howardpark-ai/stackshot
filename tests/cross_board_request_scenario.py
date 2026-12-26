@@ -90,7 +90,7 @@ from stackshot.waits import held
 from stackshot.projects import project_registry as _registry
 from stackshot.service import agent_keys as _agent_keys, messaging as _messaging, telling
 from stackshot.web import server  # noqa: F401  — installs the save hooks a send and a filing need
-from stackshot.web import publish as _web_publish, page_debts as _page_debts
+from stackshot.web import page_debts as _page_debts
 from stackshot.service import checks as _checks, request_item as _request_item
 from fastmcp.exceptions import ToolError
 
