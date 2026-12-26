@@ -34,13 +34,11 @@ from stackshot.core import config as _cfg
 from stackshot.core import instance as _inst
 from stackshot.core import passmemo as _passmemo
 from stackshot.core import store as _store
-from stackshot.core.store import _item_files
 from stackshot.fleet import fleet as _fleet
 from stackshot.fleet import inbox_holds as _inbox_holds
 from stackshot.fleet import liveness as _lv
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
-from stackshot.model import item_project as _ip
 from stackshot.service import pr_link as _pr_link
 from stackshot.model import model as _model
 from stackshot.model import said_wait as _saidwait   # an alive item whose next line says it waits reads waiting (said_wait.py)
@@ -62,10 +60,11 @@ from stackshot.service import contacts as _contacts
 from stackshot.service import foryou as _fy
 from stackshot.service import gates as _gates
 from stackshot.service import item_read as _item_read
+from stackshot.service.items import open_items as _open_items
 from stackshot.service import member_scope as _scope
 from stackshot.service.passes_hooks import hooks as _hooks
 from stackshot.service.projects import _agent_name, _projects_list
-from stackshot.service.store import _legacy_hold, _legacy_needs, _path
+from stackshot.service.store import _legacy_needs, _path
 from stackshot.waits import dated_wait as _dw
 from stackshot.waits import waiting as _wt
 
@@ -528,17 +527,7 @@ def _items_pass(stamp: frozenset) -> _ItemsView:
             r = canon[who] = frozenset({who, _anc.canonical(who, nm)})
         return r
     entries = []
-    for gid, p in _item_files():
-        try:
-            with open(p, encoding="utf-8") as f:
-                it = json.load(f)
-        except Exception:
-            continue
-        if not isinstance(it, dict):
-            continue
-        _legacy_hold(it); _legacy_needs(it); _ip.read_through(it)
-        if it.get("status") != "open":
-            continue
+    for gid, p, it in _open_items():
         m = it.get("metadata") or {}
         try:
             e = _next_edge(m, now, soon_s)
@@ -659,17 +648,7 @@ def _client_involved(key: str) -> tuple[int, str, str]:
     base = _inst.BOARD_URL.rstrip("/")
     sc = _scope_ctx()
     found: list[tuple[float, dict[str, Any]]] = []
-    for gid, p in _item_files():
-        try:
-            with open(p, encoding="utf-8") as f:
-                it = json.load(f)
-        except Exception:
-            continue
-        if not isinstance(it, dict):
-            continue
-        _legacy_hold(it); _legacy_needs(it); _ip.read_through(it)
-        if it.get("status") != "open":
-            continue
+    for gid, p, it in _open_items():
         m = it.get("metadata") or {}
         contact = _contacts._contact_of(m, lead=True)
         observers = _observers_of(m)
@@ -689,12 +668,7 @@ def _client_test_items() -> tuple[int, str, str]:
     """`test-items`: every item a proof or a live check made (`create` with test=true), open or closed, newest write first, as JSON: {"items": [{shown, subject, status, project, url, updated}]}. The one list that shows them: the home page, the counts, the brief, board.md, `your-move`, `items` and the audit leave them out."""
     base = _inst.BOARD_URL.rstrip("/")
     rows: list[dict[str, Any]] = []
-    for gid, p in _item_files(test=True):
-        try:
-            with open(p, encoding="utf-8") as f:
-                it = json.load(f)
-        except Exception:
-            continue
+    for gid, it in sorted(_store.read_items(test=True).items(), key=lambda t: (t[0][0], int(t[0][1:]))):      # the store's order, by number: items written at one time keep it
         if not _store.is_test(it):
             continue
         rows.append({"shown": _gh.shown(gid), "subject": str(it.get("subject") or ""), "status": str(it.get("status") or ""), "project": str((it.get("metadata") or {}).get("project") or ""),

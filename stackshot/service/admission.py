@@ -172,7 +172,7 @@ def admit(project: str, frm: str = "", tried: "tuple[str, ...] | list[str]" = ()
         out.name, out.override = m, True
         return out
     same = _handoff.ho_same
-    items = items if items is not None else _hooks().next_report_all(None)
+    items = items if items is not None else _hooks().next_report_all(None, cached=False)      # the pick decides who a write gives the item to: every file is read
     load = _loads(items, now, same)
     stamps = _stamps()
     snap = _hooks().audit_mod("agent_state").snapshot() or {}
@@ -208,7 +208,7 @@ def order(project: str, names: "list[str]", items: "dict[str, dict[str, Any]] | 
         now = time.time() if now is None else now
         bl = builders(project)
         same = _handoff.ho_same
-        items = items if items is not None else _hooks().next_report_all(None)
+        items = items if items is not None else _hooks().next_report_all(None, cached=False)      # the pick decides who a write gives the item to: every file is read
         load, stamps = _loads(items, now, same), _stamps()
         pos = {n: i for i, n in enumerate(names)}
 
