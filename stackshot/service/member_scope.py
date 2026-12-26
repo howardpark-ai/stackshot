@@ -41,6 +41,8 @@ from stackshot.service import jobs as _jobs
 
 # the signed-in identity of the tool call in hand (web/middleware.py sets it), for what looks a session up far below the tool
 CALLER: contextvars.ContextVar[str] = contextvars.ContextVar("caller", default="")
+# true for a tool call of a connection the front door holds to some backends (web/middleware.py sets it): the caller is held to this board's own, an admin of the instance included
+OWN_ONLY: contextvars.ContextVar[bool] = contextvars.ContextVar("own_only", default=False)
 SERVER, AGENT, MACHINE = "server", "agent:", "machine:"      # what an identity that is no person's reads (oauth.AGENT_LABEL, service/wait_gates.py, web/routes/client_api.py)
 
 
@@ -106,6 +108,8 @@ def restricted(who: str) -> bool:
     """Whether `who` is held to what is this board's own (the module's docstring)."""
     if not who or who == SERVER:
         return False
+    if OWN_ONLY.get() and who == CALLER.get():      # the caller of this call only: what it asks about another name is answered as ever
+        return True
     if who.startswith(MACHINE):
         member = _token_member(who.removeprefix(MACHINE))
         if member is None:
