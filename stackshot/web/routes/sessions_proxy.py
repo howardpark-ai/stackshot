@@ -462,8 +462,7 @@ async def _gate(request: Request) -> tuple[_conf.Settings, str, Response | None]
     if early is not None:
         return s, "", early
     if not is_owner(who):
-        if request.url.path != "/board":      # root_page sends that one on to the member's own board
-            _admin.log_refusal(who, request.url.path.strip("/").split("/")[0])
+        _admin.log_refusal(who, request.url.path.strip("/").split("/")[0])      # /board too, though root_page then sends the member on to their own board
         return s, "", _text(403, "forbidden")
     if _ro.is_read_only():
         return s, "", _text(503, _ro.REFUSAL)
@@ -583,7 +582,10 @@ async def sessions_socket(ws: WebSocket) -> None:
     if not s.enabled or _ro.is_read_only() or _ws_origin_refused(ws):
         return await refuse()
     who, early = await proven_address(ws, script=True)
-    if early is not None or not is_owner(who):
+    if early is None and not is_owner(who):
+        _admin.log_refusal(who, ws.url.path.strip("/").split("/")[0])
+        return await refuse()
+    if early is not None:
         return await refuse()
     path = _upstream_path(ws)
     key = KEY.get(s.key_file)

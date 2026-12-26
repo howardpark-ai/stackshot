@@ -416,21 +416,23 @@ def sala_stays_the_owners(boards):
             addresses = ("/chat", "/s/x", "/overview", "/machines", "/usage", "/jobs", "/jobs/x", "/new", "/side", "/find", "/harness", "/board", "/lane/1", "/sessions", "/sessions/", "/sessions/chat",
                          "/sessions/terminal", "/sessions/tty/", "/sessions/api/list", "/runners", "/audits", "/shop/audits", "/shop/sessions/terminal", "/shop/chat")
             with logged() as lines:
-                for address in ("/machines", "/usage"):
+                for address in ("/machines", "/usage", "/board"):
                     boards.send("GET", address, "zed", PAGE)
-            check("zed /machines and /usage: each refusal is logged", lines == [("zed@example.invalid", "machines"), ("zed@example.invalid", "usage")], lines)
+            check("zed /machines, /usage and /board: each refusal is logged", lines == [("zed@example.invalid", p) for p in ("machines", "usage", "board")], lines)
             for address in addresses:
                 r, final, _hops = boards.get(address, "zed")
                 check(f"zed {address}: still refused ({r.status_code} at {final})", r.status_code in (403, 404) or (r.status_code == 200 and urlsplit(final).path == "/"), (r.status_code, final, r.text[:120]))
             r = boards.send("POST", "/sessions/api/send", "zed", {"origin": BOARD, "sec-fetch-site": "same-origin", "content-type": "application/json"}, content=b"{}")
             check("zed, a write to the manager: refused", r.status_code in (403, 404), r.status_code)
             closed = None
-            try:
-                with boards._root.websocket_connect("/sessions/tty/ws", headers={"cookie": boards.cookie["zed"], "origin": BOARD}, subprotocols=["tty"]) as ws:
-                    ws.receive_text()
-            except WebSocketDisconnect as e:
-                closed = e.code
+            with logged() as lines:
+                try:
+                    with boards._root.websocket_connect("/sessions/tty/ws", headers={"cookie": boards.cookie["zed"], "origin": BOARD, "host": urlsplit(BOARD).netloc}, subprotocols=["tty"]) as ws:
+                        ws.receive_text()
+                except WebSocketDisconnect as e:
+                    closed = e.code
             check("zed, the terminal's socket: refused", closed == 1008, closed)
+            check("zed, the terminal's socket: the refusal is logged", lines == [("zed@example.invalid", "sessions")], lines)
             check("no request of zed's reached the sessions manager", manager.calls == 0, manager.calls)
             rows = menu_of(boards.get("/", "zed")[0].text)
             check("zed's menu is the same with the manager configured, and names no address of it",
