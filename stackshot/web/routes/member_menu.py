@@ -2,7 +2,8 @@
 
 The menu is for a signed-in member of a board (this one or another) who has no sala account. The sala app's pages are the instance owner's alone (members.is_instance_admin_email, the rule of
 routes/sessions_proxy.py), so that is who has one: the owner keeps sala's menu and gets nothing from here. The rows are sala's (ui/member_menu.py). A row stackshot has a page for goes to it; a row
-that is one of sala's screens goes to `/not-set-up/<row>`, a page of two lines. Nothing here reads a board's items, and nothing here links, proxies or passes on a sala screen or the shell."""
+that is one of sala's screens goes to `/not-set-up/<row>`, a page of two lines. Chat is the exception for a member with a personal board of their own: `/<board>/chat` is that page on their board,
+and the Chat row and `/chat` go there. Nothing here reads a board's items, and nothing here links, proxies or passes on a sala screen or the shell."""
 from __future__ import annotations
 
 import html
@@ -10,7 +11,7 @@ import sys
 from urllib.parse import quote
 
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, Response
+from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 from stackshot.core import behind_door_members as _door_members
 from stackshot.core import boards as _boards
@@ -63,8 +64,15 @@ def _own_board(who: str) -> str:
     return own[0] if len(own) == 1 else ""
 
 
+def _chat_of(board: str) -> str:
+    """The address of a board's chat page."""
+    return "/" + quote(board, safe="") + "/chat"
+
+
 def _href(row: dict, board: str, own: str) -> str:
-    """Where a row goes, "" for one with no page (it is drawn greyed). `board` is `_board`'s; with none, a page drawn for one board only opens the person's `own`."""
+    """Where a row goes, "" for one with no page (it is drawn greyed). `board` is `_board`'s; with none, a page drawn for one board only opens the person's `own`. Chat is always `own`'s."""
+    if row["id"] == "chat" and own:
+        return _chat_of(own)
     if row["kind"] == "screen":
         return _chrome._at(PATH + row["id"])
     if row["id"] not in _VIEWS:
@@ -80,6 +88,8 @@ def _href(row: dict, board: str, own: str) -> str:
 
 def _here(request: Request) -> str:
     """The id of the row the request's page is, "" for a page that is no row's."""
+    if request.url.path == "/chat":
+        return "chat"
     head, _, last = request.url.path.rstrip("/").rpartition("/")
     if head.endswith(PATH.rstrip("/")):
         return last
@@ -98,7 +108,7 @@ def put(request: Request, resp, lang: str):
         if _chrome.LAYOUT not in page or _HEADER not in page:
             return resp
         board = _board(request, who)
-        own = "" if board else _own_board(who)
+        own = _own_board(who)
         with _i18n.use(lang):
             button, menu = _menu.draw(lambda row: _href(row, board, own), _here(request))
         resp.body = page.replace(_chrome.LAYOUT, menu + _chrome.LAYOUT, 1).replace(_HEADER, _HEADER + button, 1).encode("utf-8")
@@ -118,6 +128,25 @@ async def not_set_up(request: Request) -> Response:
     row = next((r for r in _menu.rows() if r["kind"] == "screen" and r["id"] == request.path_params["row"]), None)
     if row is None or not member(request):
         return _mb.refused(request, missing=True, headers=_NO_STORE)
+    return await _soon(request, row)
+
+
+async def chat(request: Request) -> Response | None:
+    """`GET /chat` for a member with a personal board of their own: the root address is a 302 to that board's chat, and that board's own address answers the not-set-up page. None for everyone else and
+    on every other board's address, which answer as they did (routes/push_redirects.py)."""
+    who = member(request)
+    own = _own_board(who) if who else ""
+    if not own:
+        return None
+    if not request.scope.get("board_own_address"):
+        return RedirectResponse(_chat_of(own), status_code=302, headers=_NO_STORE)
+    if own != _links.resolve_board(request):
+        return None
+    return await _soon(request, next(r for r in _menu.rows() if r["id"] == "chat"))
+
+
+async def _soon(request: Request, row: dict) -> Response:
+    """The page that says `row` is not set up yet."""
     mine = bool(_signin._ui_email(request))
 
     def page() -> str:

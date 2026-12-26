@@ -220,6 +220,10 @@ def own_chat(boards, menu):
     keyf = boards.root / "main/secrets/proxy.key"
     keyf.write_text("k" * 40, encoding="utf-8"); keyf.chmod(0o600)
     had = _cfg.CFG.get("sessions_proxy")
+    # barn in the default boards folder, as on a real install, so shop's own server knows whose board it is
+    assert os.environ["HOME"] == os.environ["STACKSHOT_TEST_HOME"], "only ever written under the suite's own HOME"
+    link = pathlib.Path(os.path.expanduser("~/.config/stackshot/boards/barn"))
+    link.parent.mkdir(parents=True, exist_ok=True); link.symlink_to(boards.root / "barn")
     with Manager() as manager:
         try:
             for at_root in (True, False):
@@ -247,6 +251,7 @@ def own_chat(boards, menu):
                 else:
                     check(f"ada /chat, {on}: still a 302 to /sessions/chat", (r.status_code, r.headers.get("location")) == (302, "/sessions/chat"), (r.status_code, r.headers.get("location")))
         finally:
+            link.unlink()
             if had is None:
                 _cfg.CFG.pop("sessions_proxy", None)
             else:
