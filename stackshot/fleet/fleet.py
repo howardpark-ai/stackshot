@@ -180,6 +180,11 @@ def publisher() -> str:
     return "a" if rows is None else _hkey(own_hostname())
 
 
+def has_name(key: str, fleet: dict[str, str]) -> bool:
+    """Whether the machine key is one a person knows it by: it has a fleet name, or the key is this box's hostname (publisher's last key)."""
+    return key in fleet or (bool(key) and key == _hkey(own_hostname()))
+
+
 def machines_order(fleet: dict[str, str] | None = None) -> list[str]:
     """The Machines panel's order, one name per machine: the publisher, then the other fleet machines by letter, one name each
     (a machine that is no fleet machine has no place here: the machine list draws it). The Runners page and the panel's Runners section follow this order."""

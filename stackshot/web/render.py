@@ -1668,14 +1668,17 @@ class Board:
         print(f"# {TITLE}"); print()
         _v = self.versions
         _cc = next((x for x in _v if isinstance(x.get("machines"), dict)), {})   # the per-machine package (the CLI): its version lives on each machine
-        _cols = [PUB] + sorted(x for x in FLEET if x != PUB)
+        from stackshot.web.ui.render_state import machine_columns   # at the call: render_state imports this module
+        _cols = machine_columns(PUB, FLEET, _v, PKG_ORDER, self.mfacts.get(PUB) or {})
         def _mver(L):
             v = (_cc.get("machines") or {}).get(L)
             if not v: return L
             ms = str((_cc.get("machine_state") or {}).get(L, "")); off = ms.startswith("offline")
             return f"{L} {v}" + (" ↑" if cli_behind(v, _cc.get("latest")) else "") + (" (offline)" if off else "")
         _T = self.phase_counts()
-        print(f"_{_T['open']} open · {_T['your_move']} your move · {_T['agents']} on agents · {_T['waiting']} waiting · machines: {' · '.join(_mver(L) for L in _cols + ['c'])} · rendered by stackshot_"); print()
+        _head_cols = _cols + (['c'] if FLEET else [])   # the cloud is listed beside a named fleet only
+        _machines = f" · machines: {' · '.join(_mver(L) for L in _head_cols)}" if _head_cols else ""
+        print(f"_{_T['open']} open · {_T['your_move']} your move · {_T['agents']} on agents · {_T['waiting']} waiting{_machines} · rendered by stackshot_"); print()
         _pk = {x.get("name"): x for x in _v}
         def _cell(name, L):
             v = _pk.get(name) or {}
@@ -1698,9 +1701,11 @@ class Board:
                 wb = r["metadata"].get("wait_basis") or {}
                 print(f"- [{rid_full(r)}](#{anchor(r)}) · {self.titled(r)} — wake {self.when(wake_of(r))} · {_wt.basis_of(r['metadata'])} · set by {wb.get('by') or 'unknown'}")
             print()
-        print("## Machines"); print(); print("| package | " + " | ".join(_cols) + " |"); print("|---|" + "---|" * len(_cols))
-        for name in PKG_ORDER: print(f"| {name} | " + " | ".join(_cell(name, L) for L in _cols) + " |")
-        print()
+        if _cols or rc_line: print("## Machines"); print()     # the recycle line stays under its heading, which a non-admin's copy drops (web/auth/admin.py)
+        if _cols:
+            print("| package | " + " | ".join(_cols) + " |"); print("|---|" + "---|" * len(_cols))
+            for name in PKG_ORDER: print(f"| {name} | " + " | ".join(_cell(name, L) for L in _cols) + " |")
+            print()
         if rc_line: print(rc_line); print()
         _rcv = self.hub_status.get("receivers") or {}
         if _rcv:

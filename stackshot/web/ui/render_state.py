@@ -7,6 +7,7 @@ from stackshot.core import members as _members
 from stackshot.core import passmemo as _passmemo
 from stackshot.core import store as _cstore   # is_test: a test item is read by no list
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
+from stackshot.fleet import fleet as _fleet   # whether a machine has a name (machine_columns)
 from stackshot.fleet import sessions_registry as _sr   # the permanent session id: a stored id is shown as the session's name now, and two forms of one session read as one
 from stackshot.model import states as _states   # an open item's stored state, or the one derived from its fields (states.py)
 from stackshot.model import consent_step as _cstep
@@ -255,6 +256,18 @@ def machine_alerts(m, server=""):
         reload_of_here = str(ck.get("reason") or "").startswith("reload failed") and str(ck.get("to") or "") == here[:12]
         if not reload_of_here: latest.pop(CHECKOUT_WHAT)    # a reload that failed on the code at the box's own commit is true there: the box is at the commit and not running it
     return (s if s and s.get("ok") is False else None), [u for u in latest.values() if u.get("ok") is False]
+
+
+def machine_columns(pub, fleet, versions, packages, facts):
+    """The machines this board has, in column order: the publisher, then the other fleet machines by letter. The publisher is left out when it has
+    no name (fleet.has_name) and nothing to show: no row of `packages` in `versions`, and no failure in its view `facts` (machine_alerts). The one
+    list the Machines panel and board.md's head line and table are drawn from."""
+    others = sorted(x for x in fleet if x != pub)
+    if not _fleet.has_name(pub, fleet):
+        by_name = {v.get("name"): v for v in versions}
+        row = any(v and (not isinstance(v.get("machines"), dict) or v["machines"].get(pub)) for v in (by_name.get(n) for n in packages))
+        if not row and not any(machine_alerts(facts, server_commit())): return others
+    return [pub] + others
 
 
 def waits_recycle(r):

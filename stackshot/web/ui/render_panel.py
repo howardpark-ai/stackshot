@@ -11,7 +11,7 @@ from stackshot.web import all_boards_view as _abv, i18n as _i18n, plan_steps as 
 from stackshot.web.ui import attach as _attach, groups as _grp, open_items as _open, search as _search, kit as _ui, explain as _xp, under
 from stackshot.core import config as _cfg, datewords as _datewords
 from stackshot.core import front_pick as _fp
-from stackshot.web.ui.render_state import _fact_time, machine_alerts, n_apart, one_read, proj_key, receiver_state, receiver_type
+from stackshot.web.ui.render_state import _fact_time, machine_alerts, machine_columns, n_apart, one_read, proj_key, receiver_state, receiver_type
 from stackshot.github import ghsync as _gh
 from stackshot.service import machines_panel as _mpanel
 from stackshot.projects import pages as _pgs, projects as _prj
@@ -316,7 +316,7 @@ class PanelMixin:
         stamp, sess_of = self.stamp, self.sess_of
         _vers = self.versions
         _PKG = {v.get("name"): v for v in _vers}
-        _COLS = [PUB] + sorted(x for x in FLEET if x != PUB)   # the publisher, then the fleet; no cloud column — never a store letter
+        _COLS = machine_columns(PUB, FLEET, _vers, PKG_ORDER, self.mfacts.get(PUB) or {})   # the publisher, then the fleet; no cloud column — never a store letter
         def when_tip(v):
             t = _fact_time(v)
             return f"{ago((now - t).total_seconds())} ({_datewords.numeric_day(t, now)} {t:%H:%M} {_cfg.tz_abbr(t)})" if t else _t("panel.unknown_time")
@@ -504,8 +504,9 @@ class PanelMixin:
             matrix_html = '<div class="matrix">' + "".join(f'<div class="mcol">{c}</div>' for c in _cols) + (f'<div class="mcol">{"".join(_orphans)}</div>' if _orphans else "") + '</div>'
         else:
             matrix_html = ('<div class="matrix">' + "".join(f'<div class="mcol">{fleet_card(L)}</div>' for L in _COLS)
-                           +(f'<div class="mcol">{"".join(_orphans)}</div>' if _orphans else "") + '</div>')
-        return {"machines": _top_fold("machines", f'<h2 class="hdr">{esc(panel_label("machines"))}</h2>', f'\n{self.recycle_html()}{_head}{matrix_html}{_foot}', is_open=True),
+                           +(f'<div class="mcol">{"".join(_orphans)}</div>' if _orphans else "") + '</div>') if _COLS or _orphans else ""
+        _mach = f'{self.recycle_html()}{_head}{matrix_html}{_foot}'
+        return {"machines": _top_fold("machines", f'<h2 class="hdr">{esc(panel_label("machines"))}</h2>', f'\n{_mach}', is_open=True) if _mach else "",   # nothing to list: no section
                 "runners": runners_html(), "anchorhub": receivers_html(),
                 "audit-panel": _top_fold("audit-panel", f'<h2 class="hdr">{esc(panel_label("audit-panel"))}</h2>', self.audit_line() + self.gh_calls_card(), is_open=True),
                 "projects-panel": "" if self.no_board else projects_panel_html()}
