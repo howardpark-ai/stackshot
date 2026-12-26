@@ -10,6 +10,9 @@ A site is one of:
 
 A worded error is taken whatever its class, so a new refusal class cannot go unlisted; a few internal errors are listed with the refusals.
 
+A rule table is a module-level tuple of functions named `..._RULES`, run by one function of the module. A site in one of its rules is keyed as that function's, so moving a rule
+and its wording out into a table changes no key.
+
 A site's wording is its literal parts in source order with `{}` for each computed part, so it reads the same under every Python version."""
 from __future__ import annotations
 
@@ -188,8 +191,24 @@ def _sources(trees: "list[ast.Module]", raisers: "set[str]") -> "set[str]":
     return out.union(*(returns.get(name, set()) for name in out))
 
 
+def _rule_owners(tree: ast.Module) -> "dict[str, str]":
+    """For each rule of a module's `..._RULES` tables, the one function that reads the table."""
+    functions = {f.name: f for f in tree.body if isinstance(f, ast.FunctionDef)}
+    out: dict[str, str] = {}
+    for n in tree.body:
+        if not (isinstance(n, ast.Assign) and isinstance(n.value, ast.Tuple) and all(isinstance(e, ast.Name) and e.id in functions for e in n.value.elts)):
+            continue
+        for table in (t.id for t in n.targets if isinstance(t, ast.Name) and t.id.endswith("_RULES")):
+            owners = [name for name, f in functions.items() if any(isinstance(x, ast.Name) and x.id == table for x in ast.walk(f))]
+            if len(owners) != 1:
+                raise ValueError(f"the rule table {table} must be read by exactly one function, not {owners}")
+            out.update((e.id, owners[0]) for e in n.value.elts)
+    return out
+
+
 def _sites_in(path: str, tree: ast.Module, raisers: "set[str]", sources: "set[str]") -> "list[Site]":
     out: list[Site] = []
+    owners = _rule_owners(tree)
 
     def add(node: ast.AST, scope: "list[str]", kind: str, words: str) -> None:
         out.append(Site(path, ".".join(scope) or "<module>", kind, words, node.lineno, node.end_lineno or node.lineno))
@@ -197,7 +216,7 @@ def _sites_in(path: str, tree: ast.Module, raisers: "set[str]", sources: "set[st
     def walk(node: ast.AST, scope: "list[str]") -> None:
         for ch in ast.iter_child_nodes(node):
             if isinstance(ch, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                walk(ch, scope + [ch.name])
+                walk(ch, scope + [ch.name if scope else owners.get(ch.name, ch.name)])
                 continue
             if isinstance(ch, ast.Raise) and isinstance(ch.exc, ast.Call) and (_name(ch.exc.func) in REFUSALS or _said(ch.exc.args)):
                 add(ch, scope, "raise", " | ".join(wording(a) for a in ch.exc.args))
