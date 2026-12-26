@@ -27,7 +27,9 @@ from stackshot.core import passmemo as _passmemo
 from stackshot.core.store import _item_files
 from stackshot.fleet.sessions_registry import _sessions_index
 from stackshot.model import queued as _queued
+from stackshot.service import audit_ticks as _audit_ticks
 from stackshot.service import handoff as _handoff
+from stackshot.service import item_read as _item_read
 from stackshot.service import ladder as _laddersvc
 from stackshot.service import stall as _stallsvc
 from stackshot.service import stall_alarm as _alarm
@@ -67,13 +69,13 @@ def _stall_pass(now: float | None) -> list[str]:
     idx = _sessions_index()
     keep: dict[str, dict[str, Any]] = {}
     todo: list[tuple[str, str, str, dict[str, Any]]] = []
-    queue = _hooks().queue_map(now, _hooks().next_report_all(None)) if _queued.enabled() else {}      # an item queued behind another of its mover's reads waiting: the ladder leaves it as it leaves a waiting one
+    queue = _audit_ticks._queue_map(now, _hooks().next_report_all(None)) if _queued.enabled() else {}      # an item queued behind another of its mover's reads waiting: the ladder leaves it as it leaves a waiting one
     for gid, _p in _item_files():
         try:
             it = _load_open(gid)
             if it is None:
                 continue
-            if _stall.not_due(it, now, lambda i_: _hooks().after_open(i_.get("metadata") or {})) or gid in queue:
+            if _stall.not_due(it, now, lambda i_: _item_read._after_open(i_.get("metadata") or {})) or gid in queue:
                 continue                 # its work is not due now (the board shows it waiting, or it is the owner's or an outsider's move): no record is kept, so its clock starts when it is due
             old = old_st.get(gid)
             if not ladder_on:
