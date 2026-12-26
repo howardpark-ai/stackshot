@@ -250,6 +250,24 @@ def _anothers_agent(name: str, p: _members.Person | None) -> bool:
         return True
 
 
+def owns_agent(member: str, name: str) -> bool:
+    """Whether `name` is an agent of the member `member`, as a key or a token names them: listed as theirs (`[[members]] agents`), or one this board's record or roster holds and
+    `_anothers_agent` leaves to them. A name the board holds nowhere is nobody's, and so is every name while the record or the roster cannot be read. vm/keys.py and
+    tools/agent_keys.py ask before a key is bound to a member."""
+    p = _recorded(member)
+    if p is None or _members.agent_member(name) not in (None, p) or _anothers_agent(name, p):
+        return False
+    if any(_same(name, a) for a in p.agents):
+        return True
+    try:
+        roster = _roster_read.load_roster()
+        spellings = _spellings(name, roster)
+        return bool(_records_of({s.casefold() for s in spellings}, _pr.entries())) or any(roster.board_of(s) == roster.board for s in spellings)
+    except Exception as e:  # noqa: BLE001
+        print(f"member scope: agents unread: {e.__class__.__name__}", file=sys.stderr, flush=True)
+        return False
+
+
 def _records_of(low: set[str], entries: dict[str, Any]) -> list[dict[str, Any]]:
     """The record entries, listed or pending, of the agents written as one of `low` (case-folded names)."""
     maps = [*(e.get("agents") or {} for e in entries.values()), *_prj._pending_all().values()]

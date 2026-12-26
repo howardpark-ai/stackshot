@@ -1,6 +1,7 @@
 """create.py: the `create` tool: a new board item, its text, parameters and the call into the create service."""
 from __future__ import annotations
 
+import inspect
 from typing import Annotated, Any
 
 from fastmcp.exceptions import ToolError
@@ -9,6 +10,7 @@ from pydantic import Field
 from stackshot.model import model as _model
 from stackshot.model import step_split as _step_split
 from stackshot.service import create as _create_svc, gates as _gates, job_alert as _job_alert, released_live as _rlive, wait_fixes as _wait_fixes, writes as _writes
+from stackshot.service.create_args import CreateArgs
 from stackshot.waits import browser_wait as _browser_wait, wait_list_write as _wlw, waiting as _wt
 from stackshot.web import glossary_line as _glossary
 from stackshot.web.auth import oauth as _oauth
@@ -109,54 +111,18 @@ def stackshot_create(
         for phrase_ in _wlw.event_phrases(waits):      # …and those of every event line of a list
             _evwait_preread("event", phrase_)
         with _writes.session_write():
-            reply = _create(subject=subject, description=description, project=project, owner=owner, next=next, needs=needs, priority=priority, due=due, anchors=anchors, request_id=request_id, owner_name=owner_name, ask=ask, options=options, agent=agent, observers=observers, after=after, said=said, check=check, goal=goal, mover=mover, then=then, wait_kind=wait_kind, wait_anchor=wait_anchor, wait_event=wait_event, ask_by=ask_by, until=until, draft=draft, links=links, canvas=canvas, draft_head=draft_head, brief=brief, happened=happened, step_proof=step_proof, contact=contact, fixes=fixes, waits=waits, wait_mode=wait_mode, test=test, wait_reason=wait_reason) + fix_note + gloss_note + note + _off_map_note(owner, project)
+            reply = _create(CreateArgs.from_names(locals())) + fix_note + gloss_note + note + _off_map_note(owner, project)
     return reply + _job_alert.create_line(subject, description, who)      # after the write and outside its locks: a read of every board's files
 
 
-def _create(
-    subject: str,
-    description: str,
-    project: str,
-    owner: str,
-    next: str = "",
-    needs: list[str] | str = "",
-    priority: str = "",
-    due: str = "",
-    anchors: list[str] | None = None,
-    request_id: str = "",
-    owner_name: str = "",
-    ask: str = "",
-    options: list[dict[str, Any]] | str | None = None,
-    agent: str = "",
-    observers: list[str] | str = "",
-    after: list[str] | str = "",
-    said: list[dict[str, Any]] | str | None = None,
-    check: str = "",
-    goal: str = "",
-    mover: str = "",
-    then: str = "",
-    wait_kind: str = "",
-    wait_anchor: str = "",
-    wait_event: str = "",
-    ask_by: str = "",
-    draft: str = "",
-    links: list[dict[str, str]] | str | None = None,
-    canvas: int | str | None = None,
-    draft_head: dict[str, Any] | str | None = None,
-    brief: str = "",
-    happened: str = "",
-    step_proof: list[dict[str, Any]] | str | None = None,
-    contact: str = "",
-    fixes: "list[tuple[str, str, str]] | None" = None,
-    until: str = "",
-    waits: list[dict[str, Any]] | str | None = None,
-    wait_mode: str = "",
-    test: bool = False,
-    wait_reason: str = "",
-) -> str:
+def _create(*args: Any, **kwargs: Any) -> str:
     """The create tool without its identity check (_who): the reply text of service/create.py's create_item."""
-    gid_, reply_ = _create_svc.create_item(subject=subject, description=description, project=project, owner=owner, next=next, needs=needs, priority=priority, due=due, anchors=anchors, request_id=request_id, owner_name=owner_name, ask=ask, options=options, agent=agent, observers=observers, after=after, said=said, check=check, goal=goal, mover=mover, then=then, wait_kind=wait_kind, wait_anchor=wait_anchor, wait_event=wait_event, ask_by=ask_by, until=until, draft=draft, links=links, canvas=canvas, draft_head=draft_head, brief=brief, happened=happened, step_proof=step_proof, contact=contact, fixes=fixes, waits=waits, wait_mode=wait_mode, test=test, wait_reason=wait_reason)
-    return reply_ + (_wait_fixes._dated_step_after(gid_) if gid_ and not test else "")      # a step of his that names a time ahead is parked until shortly before it (the server's own park, service/wait_fixes)
+    call = CreateArgs.of(args, kwargs)
+    gid_, reply_ = _create_svc.create_item(call)
+    return reply_ + (_wait_fixes._dated_step_after(gid_) if gid_ and not call.test else "")      # a step of his that names a time ahead is parked until shortly before it (the server's own park, service/wait_fixes)
+
+
+_create.__signature__ = inspect.signature(CreateArgs)      # the write's parameters stay visible to anything that reads them
 
 
 def register(mcp, *, evwait_preread, sender_not_owner) -> None:

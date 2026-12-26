@@ -2,7 +2,7 @@
 member has no seat. The keys are issued with the command the create step runs, on `shop`'s config, and every request below carries only what the bundle holds.
 
     tests/run-suite vm_keys        -> exit 0 / 1"""
-import json, os, pathlib, socket, subprocess, sys, time
+import json, os, pathlib, shutil, socket, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -21,6 +21,7 @@ def check(name, cond, got=None):
 
 
 FRONT, BACK, THEIRS, MATE = "shop-build", "shop-back", "owner-agent", "shop-mate"      # MATE: a session of this board that is not the VM member's
+PIAS, ADAS, NEW = "shop-pia", ("shop-ada-build", "shop-ada-back"), "shop-new"      # another member's agent, the admin's two, a name the board has nowhere
 URL = mb.BOARD + "/shop"
 
 with mb.Boards("vmkeys-", instance=True) as b:
@@ -34,8 +35,16 @@ with mb.Boards("vmkeys-", instance=True) as b:
     sessions.write_text(json.dumps(held))
     record = shop / "store/project-record.json"
     doc = json.loads(record.read_text())
-    next(e for e in doc["projects"].values() if e["page"] == "projects/shopproj")["agents"].update({a: {"mandate_line": "helps"} for a in (BACK, MATE)})
+    agents_of = next(e for e in doc["projects"].values() if e["page"] == "projects/shopproj")["agents"]
+    agents_of.update({a: {"mandate_line": "helps"} for a in (BACK, MATE, PIAS, *ADAS)})
+    for a, m in ((FRONT, "zed"), (BACK, "zed"), (PIAS, "pia"), *((x, "ada") for x in ADAS)):      # whose each agent is, as `post project-agent` from a member's machine writes it
+        agents_of[a]["member"] = m
     record.write_text(json.dumps(doc))
+
+    def whose(agent, member):
+        d = json.loads(record.read_text())
+        next(e for e in d["projects"].values() if e["page"] == "projects/shopproj")["agents"][agent]["member"] = member
+        record.write_text(json.dumps(d))
     env = {**os.environ, "STACKSHOT_CONFIG": str(shop / "stackshot.toml"), "STACKSHOT_FLEET_DIR": str(shop / "fleet")}
 
     def keys(*argv):
@@ -57,10 +66,14 @@ with mb.Boards("vmkeys-", instance=True) as b:
         except FileNotFoundError: return []
 
     # ---------------------------------------------------------------- refusals leave nothing behind
-    for name, kw in (("no member of this board", {"member": "nobody"}), ("the instance's admin", {"member": "ada"}), ("one agent twice", {"agents": (FRONT, FRONT.upper())}),
-                     ("another board's session", {"agents": (FRONT, THEIRS)}), ("this box's name", {"machine": socket.gethostname()}), ("a path as an agent", {"agents": (FRONT, "../x")})):
+    for name, kw in (("no member of this board", {"member": "nobody"}), ("the instance's admin", {"member": "ada", "agents": ADAS}), ("one agent twice", {"agents": (FRONT, FRONT.upper())}),
+                     ("another board's session", {"agents": (FRONT, THEIRS)}), ("this box's name", {"machine": socket.gethostname()}), ("a path as an agent", {"agents": (FRONT, "../x")}),
+                     ("another person's agent of this board", {"agents": (FRONT, PIAS)}), ("another person's agent, named first", {"agents": (PIAS, FRONT)}),
+                     ("an agent recorded with nobody", {"agents": (FRONT, MATE)}), ("a name the board has nowhere", {"agents": (FRONT, NEW)})):
         rc, out = issue(b.root / "refused", **kw)
         check(f"refused: {name}", rc == 1 and not (b.root / "refused").exists() and not records() and not key_holders(), (rc, out, list(records()), key_holders()))
+        if records():      # a probe that got through: end it, so the next one is judged alone
+            keys("revoke", "--machine", "vm-one"); shutil.rmtree(b.root / "refused", ignore_errors=True)
     (b.root / "there").mkdir()
     rc, out = issue(b.root / "there")
     check("refused: a bundle folder that exists, which is left alone", rc == 1 and (b.root / "there").is_dir() and not records(), (rc, out))
@@ -185,6 +198,26 @@ with mb.Boards("vmkeys-", instance=True) as b:
         session_id, identity = session[a]
         r, out = rpc("shop", identity, "tools/call", {"name": "get", "arguments": {"item_id": "a1"}}, session_id)
         check(f"key of {a}: refused after revoke, the identity the door already holds", "SHOPWORD" not in r.text, (r.status_code, r.text[:200]))
+
+
+    # ---------------------------------------------------------------- a new key for an agent whose key records a member (`tools/agent_keys.py issue`)
+    def reissue(agent):
+        r = subprocess.run([sys.executable, os.path.join(STACK, "stackshot/tools/agent_keys.py"), "issue", agent], capture_output=True, text=True, env=env, timeout=120)
+        return r.returncode, r.stdout.strip(), r.stderr
+
+    def entry(agent):
+        return json.loads((shop / "state/agent-keys.json").read_text())["keys"][agent]
+
+    rc, out = issue(b.root / "again")
+    check("issue again after revoke", rc == 0, (rc, out))
+    before = entry(BACK)
+    whose(BACK, "pia")
+    rc, new, err = reissue(BACK)
+    check("a new key is refused once the agent is another person's", rc == 1 and not new and entry(BACK) == before, (rc, err))
+    whose(BACK, "zed")
+    rc, new, err = reissue(BACK)
+    check("control: a new key for the member's own agent keeps the member", rc == 0 and new and entry(BACK)["member"] == "zed" and entry(BACK)["sha256"] != before["sha256"], (rc, err))
+    check("revoke again", keys("revoke", "--machine", "vm-one")[0] == 0 and not key_holders(), key_holders())
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

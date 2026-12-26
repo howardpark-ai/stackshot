@@ -13,11 +13,11 @@ from pydantic import Field
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg, instance as _inst
 from stackshot.core import passmemo as _passmemo
-from stackshot.core.store import _item_files
 from stackshot.github import ghsync as _gh
 from stackshot.model import item_project as _ip, model as _model, progress as _progress, steps as _steps
 from stackshot.service import item_read as _item_read, item_times as _item_times, member_scope as _scope, telling as _telling
-from stackshot.service.store import _legacy_hold, _load
+from stackshot.service.items import item_rows, open_items
+from stackshot.service.store import _legacy_hold
 from stackshot.waits import watchers as _watch
 from stackshot.web import render as _rmod, whatschanged as _wc
 from stackshot.web.auth import admin as _admin, oauth as _oauth
@@ -71,9 +71,7 @@ def _completed_text(spec: str) -> str:
     now = time.time()
     start = _since(spec, now)
     rows: list[tuple[float, str]] = []
-    for gid, p in _item_files():
-        with open(p, encoding="utf-8") as f:
-            it = json.load(f)
+    for gid, _p, it in item_rows():
         if it.get("status") != "completed":
             continue
         try:
@@ -110,12 +108,9 @@ def _world_waits_text() -> str:
     stuck: list[str] = []
     unwoken: list[str] = []
     sc = _anc.scope_ctx()
-    for gid, _p in _item_files():
+    for gid, _p, it in open_items():
         try:
-            it = _load(gid)
             m = it.get("metadata") or {}
-            if it.get("status") != "open":
-                continue
             kind = _watch.stored_kind(m)
             if kind == "relay":
                 rows.append((_model.clean(_watch.relay_day(m)) or "9999", _watch.world_line(_gh.shown(gid), _anc.group_title(it, sc), m)))
@@ -179,9 +174,7 @@ def _stackshot_brief_body() -> str:
     if handed:
         head = (head + "\n\n" if head else "") + handed
     mine, held = [], []
-    for gid, p in _item_files():
-        with open(p, encoding="utf-8") as f:
-            it = json.load(f)
+    for gid, _p, it in item_rows(open_only=True):
         _legacy_hold(it); _ip.read_through(it)
         if it.get("status") == "open":
             it["gid"] = gid; (held if _is_parked(it) else mine).append(_get.fmt_timed(it, brief=True))

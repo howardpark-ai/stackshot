@@ -25,7 +25,7 @@ no live store, no network).
      since (identical to the whole walk, checked against it at every step, a rename and a rewritten history included); the same HEAD asks git nothing.
   3  the page times of a brain (pages.git_times): the walk of every commit is made once per HEAD; a new commit is read on the next call.
 
-Part `item_reads` - the readers of the whole board (core/store.read_items, behind next_report.load_all, model_guard_report.load_all and service/items.open_items) - made-up data in a temp store.
+Part `item_reads` - the readers of the whole board (core/store.read_items, behind next_report.load_all, model_guard_report.load_all, service/items and the brief tool) - made-up data in a temp store.
 
   1  the same results as each reader's own walk gave, over a board with test items, legacy items, files that cannot be read, stray names and links
   2  two reads with no write between open no item file; a write by any process is seen at the next read; each caller gets its own objects; cached=False reads every file
@@ -645,6 +645,38 @@ def part_item_reads():
         check("cached=False reads every file of the board, whatever is kept", opens(lambda: NR.load_all(None, cached=False)) == every, opens(lambda: NR.load_all(None, cached=False)))
         check("…and gives the same items", NR.load_all(None, cached=False) == old_load_all())
         check("…and keeps nothing of its own: the next cached read opens as before", opens(NR.load_all) == BAD, opens(NR.load_all))
+
+        # the brief tool: the completed list, the waits on news and the open items in full
+        (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20)
+        from stackshot.web import server      # installs the item readers' hooks
+        from stackshot.web.tools import brief as BR
+        class _Mcp:
+            def tool(self, **_kw): return lambda f: f
+        BR.register(_Mcp(), handoff_brief=lambda: "", is_parked=lambda it: bool((it.get("metadata") or {}).get("hold")))
+        def failure(fn):
+            try: fn()
+            except Exception as e: return type(e).__name__
+            return ""
+        READS = {"the brief": BR.stackshot_brief, "the completed list": lambda: BR.stackshot_brief(completed_since="3650d")}
+        for name, fn in READS.items():
+            check(f"{name} fails over an item file it cannot read, not answering with part of the board", failure(fn) in ("JSONDecodeError", "UnicodeDecodeError", "IsADirectoryError"), failure(fn))
+        for bad in ("13", "14", "15", "16"): (T / "store/a" / f"{bad}.json").unlink()
+        (T / "store/a/9.json").rmdir()
+        now = time.time()
+        put("a4", "completed", outcome="done"); put("g3", "completed", outcome="done"); put("a18", wait_kind="relay", wait_event="news from a supplier")
+        for ref in ("a4", "g3"):
+            f = T / "store" / ref[0] / f"{ref[1:]}.json"; f.write_text(json.dumps({**json.loads(f.read_text()), "updated": now}))
+        time.sleep(0.3)
+        def listed(text): return re.findall(r"^\[?([a-z]\d+) \[open", text, re.M)
+        def rows(text): return re.findall(r"^(\S+) home ·", text, re.M)
+        first = READS["the brief"](); done = READS["the completed list"]()
+        check("the brief lists the open items in the store's order, parked ones after", listed(first) == ["a1", "a2", "a12", "a17", "a18", "b7", "a3"], listed(first))
+        check("the completed list holds the completed items", rows(done) == ["a4", BR._gh.shown("g3")], done)
+        check("the waits on news name the relay wait", "Waiting on the world (1;" in first and "a18" in first.split("Waiting on the world", 1)[1].split("\n", 2)[1], first[:600])
+        check("a second completed list opens no item file", opens(READS["the completed list"]) == [], opens(READS["the completed list"]))
+        check("a second brief opens no item file", opens(READS["the brief"]) == [], opens(READS["the brief"]))
+        put("a2", "completed", outcome="done")
+        check("an item closed between two briefs leaves the open list", "a2" not in listed(READS["the brief"]()), listed(READS["the brief"]()))
     except Exception:
         import traceback; traceback.print_exc(); fails.append("scenario raised")
 
