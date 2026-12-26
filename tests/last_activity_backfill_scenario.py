@@ -1,9 +1,9 @@
 """Scenario test for the last-activity backfill: `metadata.last_activity` filled for the open items that have no record, from their History (stackshot/model/last_activity_pass.py, the ops lastact and unlastact of the
-migration route in the server, tools/last_activity_backfill.py) — fixture data in a throwaway git store, no live store written, no network, no server socket.
+migration route in the server) — fixture data in a throwaway git store, no live store written, no network, no server socket.
 
 An item nobody has touched since the record shipped carries none, so its On agent row can say nothing about it. The pass works the newest visible activity out of the History the store's git holds (every version of the
 item's file replayed through the function a save goes through) and the hub's logs of pull request events, and writes `metadata.last_activity` and nothing else. It is the until pass's shape: one item at a time under the
-item lock, an undo file and a backup written before the first write, a refused class for a History that cannot be read.
+item lock, an answer that names each record before and after, a refused class for a History that cannot be read.
 
   1  replay          the pure half: a step marked by a real write, a state change by a real write, a bookkeeping save that changes nothing visible, a merge recorded, the creation; the version's time is the record's time
   2  dry run         the route's dry run changes no file and no commit, answers the record each item would get, the kind and the words, and `same` for an item that has one
@@ -13,19 +13,17 @@ item lock, an undo file and a backup written before the first write, a refused c
   6  lock            the write is made with the item lock held, and an item locked by another writer makes the pass wait
   7  idempotent      a second pass answers `same` for every item it filled and rewrites no file
   8  events          the hub's logged events tied to an item can be the newest signal; a line stamped ahead of the clock is dropped
-  9  script          tools/last_activity_backfill.py: --apply plans first, backs up every touched file byte for byte and writes the undo file before the first write, ends 3 for the refused items; a second apply writes nothing;
-                     --undo puts the records back (the key goes when it had none) and keeps one a later save changed; twice is a no-op; the dry run over a copy writes nothing live
+  9  undo            the route's unlastact puts the records back (the key goes when it had none) and keeps one a later save changed; twice is a no-op
   15 logs            the hub's logs, or the anchors that tie them, cannot be read: the dry run warns and the real pass refuses
-  16 anchors         `mprog_svc._merge_tied` reports an anchors-read error as a problem of the answer (the live passes still tie the rest); the ties come back as a problem, the route refuses, apply writes nothing
-  17 plan read twice the plan read twice is the same plan; --apply reads it twice, right before the write
-  18 dry run exit 1 a dry run whose second pass on the copy would still change something exits 1 (a refusal in the History is exit 0)
+  16 anchors         `mprog_svc._merge_tied` reports an anchors-read error as a problem of the answer (the live passes still tie the rest); the ties come back as a problem and the route refuses
+  17 plan read twice the plan read twice is the same plan
   19 renames         the store's log is made with --no-renames: a moved file shows under both names, and the new one holds only its own History
   20 delete, re-add  an item file git saw deleted and added back is refused (the deleting commit holds no version of it)
-  21 undo closed     --undo leaves an item closed since the pass alone and names it
+  21 undo closed     unlastact leaves an item closed since the pass alone and names it
   10 gate            refused while [model] migration is off, for a sender or machine outside the lists, for a body naming another key, for an undo entry naming a key the pass does not write
 
     tests/run-suite last_activity_backfill        -> exit 0 / 1"""
-import argparse, contextlib, io, json, logging, os, pathlib, re, subprocess, sys, threading, time
+import json, logging, os, pathlib, re, subprocess, sys, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="lactfill-"); T = pathlib.Path(tmp)
@@ -70,7 +68,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
 
 sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
-from stackshot.web import server, wiring; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.service import writes; from stackshot.model import last_activity as LA, last_activity_pass as LP, progress as PROG; from stackshot.tools import last_activity_backfill as BF; from stackshot.tools import until_migrate as UM; from stackshot.tools import stamp_phase as SP
+from stackshot.web import server, wiring; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.service import writes; from stackshot.model import last_activity as LA, last_activity_pass as LP, progress as PROG
 from stackshot.web.routes import client_api as _rt_client
 from stackshot.service import merge_progress as mprog_svc
 from stackshot.service import stamp as stamp_svc
@@ -259,7 +257,7 @@ th = threading.Thread(target=runner); th.start(); th.join(0.5)
 waited = not done
 writes.ITEM_LOCK.release(); th.join(10)
 check("6 an item locked by another writer makes the pass wait, then it reads the item as the writer left it", waited and done and done[0]["action"] == "would_set", (waited, done))
-(T / "store/g/24.json").unlink()      # the script section below plans over every open item of the store
+(T / "store/g/24.json").unlink()      # the sections below plan over every open item of the store
 
 # ---- 7. idempotent
 snap1 = snapshot()
@@ -289,69 +287,31 @@ mprog_svc._merge_tied = orig_tied
 r19b = LP.one(HOST, "g19", dry=True, tied={}, now=now0)
 check("8 …without the tie the record is the History's alone (created 8 hours ago)", (r19b["kind"], r19b["what"], r19b["at"]) == ("state_change", "created", now0 - 8 * HR), r19b)
 
-# ---- 9. the script
-class DirectApp:
-    """The live server's route, called in this process (what LiveApplier does over HTTP)."""
-    def __init__(self): self.log = []
-    def call(self, body):
-        self.log.append(body["op"] + ("-dry" if body.get("dry") else ""))
-        return _rt_client._client_post("box-a", "migrate", {**body, "sender": SENDER})
+# ---- 9. the undo
 def reset():
     """Every fixture item as the History left it (no record on the ones the pass filled), the file on disk as its last commit."""
     for i in (11, 12, 13, 14, 16, 19, 20, 22):
         d = json.loads(orig_bytes[i]); write_file(i, {k: v for k, v in d.items() if k != "id"})
+def fill():
+    """The real pass over every open item: the entries an unlastact takes, one per record it set."""
+    return [{"item": r["item"], "before": r["before"], "after": r["after"]} for r in call(op="lastact", items=[f"g{i}" for i in OPEN])[1]["results"] if r["action"] == "set"]
+def by_item(d): return {int(r["item"].split("#")[1]): r["action"] for r in d["results"]}
 reset()
 snapS0 = snapshot()
-RUN = pathlib.Path(_scratch.mkdtemp(prefix="lactfill-run-"))
-args = argparse.Namespace(sender=SENDER, run_dir=str(RUN), undo="", plan="", allow_changed_plan=False)
-def cli(fn, app=None, **kw):
-    out, err = io.StringIO(), io.StringIO()
-    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        rc = fn(argparse.Namespace(**{**vars(args), **kw}), app or DirectApp())
-    try: return rc, json.loads(out.getvalue()), err.getvalue()
-    except ValueError: return rc, out.getvalue(), err.getvalue()
-app = DirectApp()
-orig_write = SP.write_atomic; seen_undo = []
-def spy(path, obj):
-    if str(path).endswith("undo.json") and not seen_undo and not any(r.get("result") for r in obj["items"]):
-        seen_undo.append((len([f for f in snapshot() if snapshot()[f] != snapS0[f]]), len(obj["items"])))      # files already written when the undo file first lands
-    return orig_write(path, obj)
-SP.write_atomic = spy
-rc1, out1, err1 = cli(BF.apply, app=app)
-SP.write_atomic = orig_write
-undo_file = pathlib.Path(out1["undo"]) if isinstance(out1, dict) else pathlib.Path("/nonexistent")
-check("9 apply asks for the plan first (a dry call), writes the undo file, names the refused class before it writes, and ends with the left-over exit code (3, not a failure)",
-      rc1 == BF.EXIT_LEFT_OVER == 3 and app.log[0] == "lastact-dry" and "lastact" in app.log and undo_file.is_file() and "refused class" in err1 and BOARD + "17" in err1 and BOARD + "18" in err1
-      and set(out1["refused_in_the_plan"]) == {BOARD + "17", BOARD + "18"} and out1["results"] == {"set": 8}, (rc1, out1, err1[-600:]))
-check("9 …the undo file is written whole before the first file changes", seen_undo and seen_undo[0][0] == 0 and seen_undo[0][1] == 8, seen_undo)
-bk = pathlib.Path(out1["backup"]) if isinstance(out1, dict) else pathlib.Path("/nonexistent")
-check("9 …the backup holds every touched file byte for byte as it was, and only those", sorted(p.name for p in bk.glob("*.json")) == sorted(f"g{i}.json" for i in (11, 12, 13, 14, 16, 19, 20, 22))
-      and all((bk / f"g{i}.json").read_bytes() == snapS0[f"{i}.json"] for i in (11, 12, 13, 14, 16, 19, 20, 22)), sorted(p.name for p in bk.glob("*")))
-uj = json.loads(undo_file.read_text()) if undo_file.is_file() else {"items": []}
-check("9 …the undo file names each item with its record before and after and the real result", {"pass_id", "by", "when", "store", "backup", "items"} <= set(uj) and all({"item", "before", "after", "sha256_before", "result"} <= set(e) and e["result"] == "set" for e in uj["items"]), uj["items"][:1])
-check("9 the files the script wrote differ from the History's only in last_activity, byte for byte", all(canon(bytes_of(i)) == canon(snapS0[f"{i}.json"]) for i in (11, 12, 13, 14, 16, 19, 20, 22)), None)
-rc2, out2, _e = cli(BF.apply)
-check("9 a second apply writes nothing", rc2 == 3 and out2["filled"] == 0 and set(out2["left_over"]) == {BOARD + "17", BOARD + "18"}, (rc2, out2))
+entries = fill()
 # a later save changes the record of one item (the event pass wrote a newer one): the undo keeps it
 newer_rec = {"at": now0 - 1 * MIN, "kind": "ci_result", "what": "CI passing again on PR 5"}
 d14 = raw(14); d14["metadata"]["last_activity"] = newer_rec; write_file(14, without(d14, "id"))
-rc3, out3, _e = cli(BF.undo, undo=str(undo_file))
-back = all(rec_of(i) is None for i in (11, 12, 13, 19, 20, 22)) and rec_of(16) == FUTURE
-check("9 --undo puts the records back value for value on the items still as the pass left them (the key goes when it had none, the old value returns when it had one) and keeps the one a later write changed",
-      rc3 == 0 and back and out3["results"] == {"set": 7, "kept": 1} and out3["kept_because_a_later_save_changed_them"] == [BOARD + "14"] and rec_of(14) == newer_rec, (rc3, out3, [rec_of(i) for i in (11, 16, 14)]))
+st_, d_ = call(op="unlastact", items=entries)
+check("9 unlastact puts the records back value for value on the items still as the pass left them (the key goes when it had none, the old value returns when it had one) and keeps the one a later write changed",
+      len(entries) == 8 and st_ == 200 and by_item(d_) == {**{i: "set" for i in (11, 12, 13, 16, 19, 20, 22)}, 14: "kept"} and all(rec_of(i) is None for i in (11, 12, 13, 19, 20, 22)) and rec_of(16) == FUTURE and rec_of(14) == newer_rec,
+      (st_, d_, [rec_of(i) for i in (11, 16, 14)]))
 check("9 …every other byte is back too: the files of the undone items are what they were before the pass, byte for byte", all(bytes_of(i) == snapS0[f"{i}.json"] for i in (11, 12, 13, 16, 19, 20, 22)), [i for i in (11, 12, 13, 16, 19, 20, 22) if bytes_of(i) != snapS0[f"{i}.json"]])
-rc4, out4, e4 = cli(BF.undo, undo=str(undo_file))
-check("9 …undo twice is a no-op (the file is marked undone and says so)", rc4 == 0 and "already put back" in e4 and rec_of(14) == newer_rec, (rc4, out4, e4))
-check("9 --apply and --undo need --sender", subprocess.run([sys.executable, os.path.join(STACK, "stackshot/tools/last_activity_backfill.py"), "--apply"], capture_output=True, text=True).returncode != 0
-      and subprocess.run([sys.executable, os.path.join(STACK, "stackshot/tools/last_activity_backfill.py"), "--undo", "x.json"], capture_output=True, text=True).returncode != 0, None)
-rc5, o5, e5 = cli(BF.undo, undo=str(RUN / "no-such" / "undo.json"))
-check("9 an undo file that is none is a clean error and creates nothing", rc5 == 1 and "cannot use" in e5 and not (RUN / "no-such").exists(), (rc5, e5))
+snapU = snapshot()
+st_, d_ = call(op="unlastact", items=entries)
+check("9 …undo twice is a no-op", st_ == 200 and by_item(d_) == {**{i: "same" for i in (11, 12, 13, 16, 19, 20, 22)}, 14: "kept"} and snapshot() == snapU, (st_, d_))
 CFGM["migration"] = False
-reset(); snapD = snapshot(); HD = head()
-p = subprocess.run([sys.executable, os.path.join(STACK, "stackshot/tools/last_activity_backfill.py"), "--store", str(T / "store")], capture_output=True, text=True, env={**os.environ, "STACKSHOT_CONFIG": f"{tmp}/stackshot.toml"})
-check("9 the dry run over a copy writes nothing live (no file, no commit), prints the record each item would get and the totals, names the refused class, and exits 0", p.returncode == 0 and snapshot() == snapD and head() == HD
-      and "step_done: step 1 done" in p.stdout and "items the pass would write: 8 of" in p.stdout and "a second pass: " in p.stdout and "refused class" in p.stdout and "does not read as JSON" in p.stdout and "ahead of the clock" in p.stdout
-      and "with a record already (left as they are): 1" in p.stdout, (p.returncode, p.stdout[-1400:], p.stderr[-600:]))
+reset(); snapD = snapshot()
 
 # ---- 10. the gate
 CFGM["migration"] = False
@@ -372,34 +332,8 @@ st_, d_ = call(op="lastact", items=["g11"])
 check("10 …a fill needs no begin and holds nothing", st_ == 200 and d_["results"][0]["action"] == "set" and not _watch.holding(), (st_, d_))
 CFGM["migration"] = False
 
-# ---- 11. a partial apply, then --undo: a batch whose answer was lost after the server wrote it
-CFGM["migration"] = True
-reset(); snapP = snapshot()
-class LossyApp(DirectApp):
-    """The route, but the answer of the second real batch is lost after the server has written it (a connection that dropped)."""
-    def __init__(self): super().__init__(); self.real = 0
-    def call(self, body):
-        st, d = super().call(body)
-        if body["op"] == "lastact" and not body.get("dry"):
-            self.real += 1
-            if self.real == 2: return 0, "connection lost"
-        return st, d
-orig_chunks = SP.chunks; SP.chunks = lambda xs, n=3: orig_chunks(xs, 3)      # eight items to fill, three to a batch: the second batch is the lost one
-RUN2 = pathlib.Path(_scratch.mkdtemp(prefix="lactfill-run2-"))
-try: rcL, outL, errL = cli(BF.apply, app=LossyApp(), run_dir=str(RUN2))
-finally: SP.chunks = orig_chunks
-undoL = pathlib.Path(outL["undo"]) if isinstance(outL, dict) else pathlib.Path("/nonexistent")
-ujL = json.loads(undoL.read_text()) if undoL.is_file() else {"items": []}
-filled = (11, 12, 13, 14, 16, 19, 20, 22)
-check("11 a batch with a lost answer: the apply ends 1, names the unanswered batch, and the undo file keeps no result for its three entries (the other five are final)",
-      rcL == 1 and "no answer that says what it wrote" in errL and sorted(str(e["result"]) for e in ujL["items"]) == ["None"] * 3 + ["set"] * 5 and outL["results"] == {"set": 5, "batch unanswered": 3}, (rcL, errL[-400:], [e["result"] for e in ujL["items"]]))
-check("11 …the server did write all eight (the lost answer came after the write)", all(bytes_of(i) != snapP[f"{i}.json"] for i in filled) and all(rec_of(i) is not None for i in filled), None)
-rcU, outU, errU = cli(BF.undo, undo=str(undoL))
-check("11 --undo takes the three entries with no result from the server's pass record and puts all eight items back", rcU == 0 and "taken from the server's pass record" in errU and outU["results"] == {"set": 8}
-      and "put them back from their planned values" not in errU, (rcU, outU, errU[-500:]))
-check("11 …every item is byte for byte as it was before the apply, and the file is marked undone", all(bytes_of(i) == snapP[f"{i}.json"] for i in filled) and json.loads(undoL.read_text()).get("undone"), [i for i in filled if bytes_of(i) != snapP[f"{i}.json"]])
-
 # ---- 12. the `moved` path: a writer that takes no lock lands between the read and the replace
+CFGM["migration"] = True
 reset(); snapM = snapshot(); writer = {}; HM = head()
 orig_sw2 = stamp_svc._stamp_write
 def racing_write(p_, raw_, h0_, edits_):
@@ -414,16 +348,6 @@ check("12 a write that lands between the read and the replace: the item is `move
       and "last_activity" not in mt(11) and not list((T / "store/g").glob(".*tmp")) and head() == HM, (r_m["action"], r_m["why"], bytes_of(11) == writer["bytes"], head() == HM))
 r_m2 = LP.one(HOST, "g11")
 check("12 …the next run fills it from its History and keeps the writer's text", r_m2["action"] == "set" and rec_of(11) is not None and raw(11)["description"] == "- Edited by a writer that takes no lock", r_m2)
-reset(); writer.clear()
-RUN3 = pathlib.Path(_scratch.mkdtemp(prefix="lactfill-run3-"))
-stamp_svc._stamp_write = racing_write
-try: rcM, outM, errM = cli(BF.apply, run_dir=str(RUN3))
-finally: stamp_svc._stamp_write = orig_sw2
-check("12 through the script: seven filled, the one moved is named to run again and its entry is `moved`, the exit is 3 (not a failure), and the writer's file stands", rcM == 3 and outM["results"] == {"set": 7, "moved": 1} and outM["moved_run_again_for_these"] == [BOARD + "11"]
-      and bytes_of(11) == writer["bytes"] and [e["result"] for e in json.loads(pathlib.Path(outM["undo"]).read_text())["items"]].count("moved") == 1, (rcM, outM))
-rcM2, outM2, _e = cli(BF.apply, run_dir=str(RUN3))
-check("12 …and the next apply fills it (one set), keeping the writer's text", outM2["results"] == {"set": 1}, outM2)
-check("12 …the record is there and the writer's description is kept", rec_of(11) is not None and raw(11)["description"] == "- Edited by a writer that takes no lock", None)
 
 # ---- 13. a store that is a subdirectory of the repository (as the live board-data is)
 T2 = pathlib.Path(_scratch.mkdtemp(prefix="lactfill-sub-"))
@@ -451,67 +375,23 @@ check("13 …and the pass over the subdirectory store gives the record the flat 
 deeper = LP.store_log(T2 / "board-data" / "g")
 check("13 a folder one level deeper reads the same way (its prefix is longer), and a folder that does not exist is a problem, not an empty History", deeper[1] == "" and list(deeper[0]) == ["11.json"] and LP.store_log(T2 / "no-such-folder")[1] != "", (deeper[1], list(deeper[0])))
 
-# ---- 14. the plan compares the times
-rowA = {"item": BOARD + "1", "action": "would_set", "class": "", "at": 100.0, "kind": "comment"}
-check("14 the plan's signature carries each item's time and kind: a different time or kind is a different plan; a refused row has none", BF.signature([rowA]) != BF.signature([{**rowA, "at": 101.0}]) and BF.signature([rowA]) != BF.signature([{**rowA, "kind": "pr_merged"}])
-      and BF.signature([rowA]) == BF.signature([{**rowA, "action": "set"}]) and BF.signature([{**rowA, "action": "refused", "class": "unreadable_history", "at": 1.0}]) == BF.signature([{**rowA, "action": "refused", "class": "unreadable_history", "at": 2.0}]), None)
-check("14 …except a time that is `now` (clamped), which moves with the clock by itself", BF.signature([{**rowA, "clamped": True, "at": 5.0}]) == BF.signature([{**rowA, "clamped": True, "at": 9.0}]) and BF.signature([{**rowA, "clamped": True}]) != BF.signature([rowA]), None)
+# ---- 14. a time that is `now`
 check("14 the pass marks a record that is `now` as clamped (the version ten minutes ahead) and no other", dry[20]["clamped"] is True and all(dry[i]["clamped"] is False for i in (11, 12, 13, 14, 16, 19, 22)), {i: dry[i].get("clamped") for i in dry})
-reset(); snapQ = snapshot()
-mprog_svc._merge_tied = lambda rows, now: [(r, f"{r['repo']}#{r['n']}", {"g19": "anchored"}) for r in rows if r["n"] == 9]
-st_, d_ = call(op="lastact", items=[f"g{i}" for i in OPEN], dry=True)
-planf = T / "lactfill-plan.json"; planf.write_text(json.dumps(d_["results"], default=str), encoding="utf-8")
-RUN4 = pathlib.Path(_scratch.mkdtemp(prefix="lactfill-run4-"))
-rcP, outP, errP = cli(BF.apply, run_dir=str(RUN4), plan=str(planf))
-check("14 an apply whose plan is the dry run's goes ahead (the version a little ahead of the clock is `now` in both and does not make the plan differ)", rcP == 3 and outP["results"] == {"set": 8} and rec_of(19)["at"] == newer, (rcP, errP[-300:]))
-reset(); snapQ = snapshot()
-elog_before = ELOG.path().read_text(encoding="utf-8")
-with open(ELOG.path(), "a", encoding="utf-8") as f_: f_.write(json.dumps({"ts": now0 - 2 * MIN, "repo": "owner/repo", "n": 9, "kind": "comment", "refs": []}) + "\n")      # an event lands after the dry run: item 19's time is now another
-rcQ, outQ, errQ = cli(BF.apply, run_dir=str(RUN4), plan=str(planf))
-check("14 an event that arrived after the dry run changes an item's time: the apply says the times differ and writes nothing (no file, no new pass folder)", rcQ == 1 and "times they would get" in errQ and snapshot() == snapQ
-      and len([x for x in RUN4.iterdir() if UM.PASS_DIR_RX.fullmatch(x.name)]) == 1, (rcQ, errQ[-400:]))
-rcQ2, outQ2, errQ2 = cli(BF.apply, run_dir=str(RUN4), plan=str(planf), allow_changed_plan=True)
-check("14 …and --allow-changed-plan applies it, with the newer time", rcQ2 == 3 and rec_of(19)["at"] == now0 - 2 * MIN, (rcQ2, errQ2[-300:], rec_of(19)))
-ELOG.path().write_text(elog_before, encoding="utf-8"); mprog_svc._merge_tied = orig_tied; reset()
 
 # ---- 15. the hub's logs cannot be read: the dry run warns and the real pass refuses
 snapT = snapshot()
 orig_read = MLOG.read
 def broken_read(*a, **k): raise RuntimeError("the log cannot be read")
 MLOG.read = broken_read
-RUN5 = pathlib.Path(_scratch.mkdtemp(prefix="lactfill-run5-"))
 try:
     tied_x, why_x = LP.ties(HOST, now0)
     st_dry, d_dry = call(op="lastact", items=["g11"], dry=True)
     st_real, d_real = call(op="lastact", items=["g11"], pass_id="20260101-000000-abcdea")
-    rcT, outT, errT = cli(BF.apply, run_dir=str(RUN5))
 finally: MLOG.read = orig_read
 check("15 a log that cannot be read is not swallowed: the ties come back empty with the reason", tied_x == {} and "merge log was not read" in why_x and "RuntimeError" in why_x, (tied_x, why_x))
 check("15 the route's dry run still answers, with `ties_problem` set; the real pass is refused whole (400) and writes nothing", st_dry == 200 and "merge log" in d_dry["ties_problem"] and d_dry["results"][0]["action"] == "would_set"
       and st_real == 400 and "could not be read" in d_real["error"] and snapshot() == snapT, (st_dry, d_dry.get("ties_problem"), st_real, d_real))
-check("15 --apply refuses before it backs anything up or writes: exit 1, the reason named, no pass folder, no file changed", rcT == 1 and "plan is refused" in errT and "merge log" in errT and snapshot() == snapT
-      and not [x for x in RUN5.iterdir() if UM.PASS_DIR_RX.fullmatch(x.name)], (rcT, errT[-400:]))
 check("15 …and with the logs readable again the same call is served", call(op="lastact", items=["g11"], dry=True)[1].get("ties_problem") is None, None)
-wrap = T / "lactfill-dry-wrapper.py"
-wrap.write_text(f"""import importlib.abc, importlib.util, sys
-sys.path.insert(0, {STACK!r})
-class Patch(importlib.abc.MetaPathFinder):      # the dry run loads the pass module after it has switched to its copy; this makes its ties read fail when it does
-    def find_spec(self, name, path, target=None):
-        if name != "stackshot.model.last_activity_pass": return None
-        sys.meta_path.remove(self)
-        spec = importlib.util.find_spec(name); load = spec.loader.exec_module
-        def exec_module(mod):
-            load(mod); mod.ties = lambda S, now: ({{}}, 'forced for the test')
-        spec.loader.exec_module = exec_module
-        return spec
-sys.meta_path.insert(0, Patch())
-from stackshot.tools import last_activity_backfill as BF
-sys.exit(BF.main(['--store', {str(T / 'store')!r}]))
-""", encoding="utf-8")
-CFGM["migration"] = False
-pw = subprocess.run([sys.executable, str(wrap)], capture_output=True, text=True, env={**os.environ, "STACKSHOT_CONFIG": f"{tmp}/stackshot.toml"})
-check("15 the dry run prints the warning in its summary (and at the top) and says --apply refuses; it still reads the History and writes nothing", pw.returncode == 0 and pw.stdout.count("WARNING") == 2 and "forced for the test" in pw.stdout and "--apply refuses until" in pw.stdout
-      and "items the pass would write: 8 of" in pw.stdout and snapshot() == snapT, (pw.returncode, pw.stdout[-900:], pw.stderr[-500:]))
 
 # ---- 16. the anchors cannot be read: reported as a ties problem, so the real pass refuses
 CFGM["migration"] = True
@@ -522,7 +402,6 @@ sample = [{"ts": now0 - HR, "repo": "owner/repo", "n": 9, "kind": "comment", "re
 # go on from, with no ties by anchor: now the answer carries the problem)
 for label, owner_, attr, raises in (("the anchors file", _anc, "load", True), ("the pages made from the anchors", _mtie, "repo_pages", False)):
     keep = getattr(owner_, attr)
-    RUNA = pathlib.Path(_scratch.mkdtemp(prefix="lactfill-runa-"))
     setattr(owner_, attr, broken)
     try:
         try: res_tied, raised = mprog_svc._merge_tied(sample, now0), False
@@ -530,57 +409,20 @@ for label, owner_, attr, raises in (("the anchors file", _anc, "load", True), ("
         tied_a, why_a = LP.ties(HOST, now0)
         st_dry, d_dry = call(op="lastact", items=["g11"], dry=True)
         st_real, d_real = call(op="lastact", items=["g11"], pass_id="20260101-000000-abcdeb")
-        rcA, outA, errA = cli(BF.apply, run_dir=str(RUNA))
     finally: setattr(owner_, attr, keep)
     check(f"16 {label} cannot be read: `_merge_tied` " + ("raises (as it always did)" if raises else "still answers (the live passes tie the rest) and says why in its answer's `problem`"),
           raised if raises else (not raised and isinstance(res_tied, list) and len(res_tied) == 1 and "anchors could not be read" in getattr(res_tied, "problem", "")), (raised, res_tied, getattr(res_tied, "problem", None)))
     check(f"16 …the ties come back empty with the reason (a ties problem), {label}", tied_a == {} and why_a != "" and ("anchors could not be read" in why_a or "could not be tied" in why_a) and "RuntimeError" in why_a, (tied_a, why_a))
     check(f"16 …the route's dry run still answers with `ties_problem` set; the real pass is refused whole (400) and writes nothing, {label}", st_dry == 200 and d_dry["ties_problem"] and d_dry["results"][0]["action"] == "would_set"
           and st_real == 400 and "could not be read" in d_real["error"] and snapshot() == snapA, (st_dry, d_dry.get("ties_problem"), st_real, d_real))
-    check(f"16 …--apply refuses before it backs anything up or writes: exit 1, no pass folder, no file changed, {label}", rcA == 1 and "plan is refused" in errA and snapshot() == snapA
-          and not [x for x in RUNA.iterdir() if UM.PASS_DIR_RX.fullmatch(x.name)], (rcA, errA[-400:]))
 check("16 with the anchors readable `_merge_tied` has no problem, and the same call is served", getattr(mprog_svc._merge_tied(sample, now0), "problem", None) == "" and call(op="lastact", items=["g11"], dry=True)[1].get("ties_problem") is None, None)
 
 # ---- 17. the plan read twice is the same plan
 reset(); snapR = snapshot()
 plan_a = call(op="lastact", items=[f"g{i}" for i in OPEN], dry=True)[1]["results"]
 plan_b = call(op="lastact", items=[f"g{i}" for i in OPEN], dry=True)[1]["results"]
-check("17 the plan read twice is the same plan: the same signature (items, times, kinds, refused ones), the same action and words for every item, and no file written", len(plan_a) == len(OPEN) and BF.signature(plan_a) == BF.signature(plan_b)
-      and [(r["item"], r["action"], r.get("kind"), r.get("what")) for r in plan_a] == [(r["item"], r["action"], r.get("kind"), r.get("what")) for r in plan_b] and snapshot() == snapR, (BF.signature(plan_a), BF.signature(plan_b)))
-RUN7 = pathlib.Path(_scratch.mkdtemp(prefix="lactfill-run7-"))
-app7 = DirectApp()
-rc7, out7, err7 = cli(BF.apply, app=app7, run_dir=str(RUN7))
-check("17 --apply reads the plan twice before its first write (two dry calls, then the writes), and the two readings agree so it writes", rc7 == 3 and app7.log[:2] == ["lastact-dry", "lastact-dry"] and "lastact" in app7.log[2:] and "differ" not in err7 and "changed while" not in err7
-      and out7["results"] == {"set": 8}, (rc7, app7.log, err7[-300:]))
-
-# ---- 18. a dry run that cannot end clean exits 1
-reset(); snapX = snapshot()
-wrap2 = T / "lactfill-dry-wrapper2.py"
-wrap2.write_text(f"""import importlib.abc, importlib.util, sys
-sys.path.insert(0, {STACK!r})
-class Patch(importlib.abc.MetaPathFinder):      # the dry run loads the pass module after it has switched to its copy; this makes the third pass over each item (its second pass on the copy) still write
-    def find_spec(self, name, path, target=None):
-        if name != "stackshot.model.last_activity_pass": return None
-        sys.meta_path.remove(self)
-        spec = importlib.util.find_spec(name); load = spec.loader.exec_module
-        def exec_module(mod):
-            load(mod); real = mod.one; calls = {{}}
-            def one(S, gid, **kw):
-                r = real(S, gid, **kw); calls[gid] = calls.get(gid, 0) + 1
-                return {{**r, "action": "set"}} if calls[gid] == 3 else r
-            mod.one = one
-        spec.loader.exec_module = exec_module
-        return spec
-sys.meta_path.insert(0, Patch())
-from stackshot.tools import last_activity_backfill as BF
-sys.exit(BF.main(['--store', {str(T / 'store')!r}]))
-""", encoding="utf-8")
-CFGM["migration"] = False
-px = subprocess.run([sys.executable, str(wrap2)], capture_output=True, text=True, env={**os.environ, "STACKSHOT_CONFIG": f"{tmp}/stackshot.toml"})
-check("18 a dry run whose second pass on the copy would still change something exits 1 (it still prints its summary and writes nothing live)", px.returncode == 1 and "a second pass: " in px.stdout and "set " in px.stdout.split("a second pass: ")[-1].split("\n")[0]
-      and snapshot() == snapX, (px.returncode, px.stdout[-500:], px.stderr[-500:]))
-pn = subprocess.run([sys.executable, os.path.join(STACK, "stackshot/tools/last_activity_backfill.py"), "--store", str(T / "store")], capture_output=True, text=True, env={**os.environ, "STACKSHOT_CONFIG": f"{tmp}/stackshot.toml"})
-check("18 …while the same dry run with refused items in the store (two of them) and a pass that settles exits 0: a refusal is not a failure of the dry run", pn.returncode == 0 and "refused: 2" in pn.stdout, (pn.returncode, pn.stdout[-400:]))
+def seen(plan): return [(r["item"], r["action"], r.get("kind"), r.get("what"), None if r.get("clamped") else r.get("at")) for r in plan]
+check("17 the plan read twice is the same plan: the same action, kind, words and time for every item (a time that is `now` moves with the clock), and no file written", len(plan_a) == len(OPEN) and seen(plan_a) == seen(plan_b) and snapshot() == snapR, (seen(plan_a), seen(plan_b)))
 
 # ---- 19. the store's log is made with --no-renames: a moved file is not hidden
 T3 = pathlib.Path(_scratch.mkdtemp(prefix="lactfill-mv-"))
@@ -615,19 +457,16 @@ snap25 = bytes_of(25); st25, d25 = call(op="lastact", items=["g25"])
 check("20 …and the real pass writes nothing for it", st25 == 200 and d25["results"][0]["action"] == "refused" and bytes_of(25) == snap25, d25)
 (T / "store/g/25.json").unlink()      # the sections below plan over every open item of the store
 
-# ---- 21. --undo leaves an item closed since the pass alone
-reset(); snapC = snapshot()
-RUN8 = pathlib.Path(_scratch.mkdtemp(prefix="lactfill-run8-"))
-rc8, out8, err8 = cli(BF.apply, run_dir=str(RUN8))
-undo8 = pathlib.Path(out8["undo"]) if isinstance(out8, dict) else pathlib.Path("/nonexistent")
+# ---- 21. the undo leaves an item closed since the pass alone
+reset()
+entries = fill()
 d12c = raw(12); d12c["status"] = "completed"; write_file(12, without(d12c, "id"))      # a session closed it after the pass
 closed_bytes = bytes_of(12)
-rc9, out9, err9 = cli(BF.undo, undo=str(undo8))
-check("21 --undo puts back the seven open items and leaves the closed one alone: its file is byte for byte as it was when it was closed, the record stays, and the answer names it", rc9 == 0 and out9["results"] == {"set": 7, "kept": 1}
-      and out9["kept_because_closed_since_the_pass"] == [BOARD + "12"] and out9["kept_because_a_later_save_changed_them"] == [] and bytes_of(12) == closed_bytes and rec_of(12) is not None
-      and all(rec_of(i) is None for i in (11, 13, 19, 20, 22)) and rec_of(16) == FUTURE, (rc9, out9, err9[-300:]))
-st_c, d_c = call(op="unlastact", items=[{"item": "g12", "before": {"last_activity": None}, "after": {"last_activity": rec_of(12)}}])
-check("21 …the route says why: kept, `it was closed since the pass`, and the file is untouched", d_c["results"][0]["action"] == "kept" and "closed since the pass" in d_c["results"][0]["why"] and bytes_of(12) == closed_bytes, d_c)
+st_, d_ = call(op="unlastact", items=entries)
+check("21 unlastact puts back the seven open items and leaves the closed one alone: its file is byte for byte as it was when it was closed, the record stays", st_ == 200 and by_item(d_) == {**{i: "set" for i in (11, 13, 14, 16, 19, 20, 22)}, 12: "kept"}
+      and bytes_of(12) == closed_bytes and rec_of(12) is not None and all(rec_of(i) is None for i in (11, 13, 14, 19, 20, 22)) and rec_of(16) == FUTURE, (st_, d_))
+why12 = next((r["why"] for r in d_["results"] if r["item"] == BOARD + "12"), "")
+check("21 …the route says why: `it was closed since the pass`", "closed since the pass" in why12, d_)
 CFGM["migration"] = False
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")

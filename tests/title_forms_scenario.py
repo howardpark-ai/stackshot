@@ -355,19 +355,15 @@ An item's group (work, home, ops: the scope of the board row its page rolls up t
 
 
 def part_title_short():
-    """Scenario test for "an item's stored title is never cut" — the pure rules (model/title_short.py), the repair of titles an older server stored cut (service/migrations._cut_title_repair and
-tools/restore_cut_titles.py), and the write gate's text. Fixture data, the tools called in-process, no live store, no network.
+    """Scenario test for "an item's stored title is never cut" — the pure rules (model/title_short.py), and the write gate's text. Fixture data, the tools called in-process, no live store, no network.
 
   1  the rules: what a cut looks like (`...` or the ellipsis character at the end, a closing quote or bracket after it allowed; dots inside a title are none); the same text without its cut and its dangling
      tail; a long text said short in whole clauses (a sentence end first, a question's mark kept) with no cut mark, within the limit; the title an item's own words give back (the description's first line when
      it opens with the very words the cut title kept, a leading tag kept, else the cut title as far as it was written; "" when only a tag is left)
   2  the write gate: a subject over the limit, or one ending cut, is refused with the ask to reword it short; the stored text sent back is not refused; a whole title is stored byte for byte
-  3  the repair: a dry run lists each item stored cut (open and closed) with the title it would give and writes nothing; the apply writes the new titles and nothing else of the item; an item whose words give
-     no title is left and counted; a second run finds none; an item whose subject changed since the scan is left (moved)
-  4  the tool: neither or both of --store and --live is exit 1; --live --apply is refused while the service may be running (a fake systemctl), and writes nothing
 
     tests/run-suite title_forms        -> exit 0 / 1"""
-    import json, logging, os, pathlib, re, stat, subprocess, sys, time
+    import json, logging, os, pathlib, re, sys, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="titleshorttest-"); T = pathlib.Path(tmp)
@@ -400,7 +396,7 @@ tools/restore_cut_titles.py), and the write gate's text. Fixture data, the tools
     from stackshot.web import server  # noqa: F401
     from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, create as _wt_create, update as _wt_update
-    from stackshot.service import migrations as MG, store as _service_store
+    from stackshot.service import store as _service_store
     from stackshot.core import config as _cfg, call_log as CL
     from stackshot.model import title_short as TS
     from stackshot.tools import refusal_report as RR
@@ -469,55 +465,9 @@ tools/restore_cut_titles.py), and the write gate's text. Fixture data, the tools
     CUT_STORED = f"[home] Measure the export run before and after the queue change lands on {ELL}"
     item(2, subject=CUT_STORED)
     r1 = upd(2, subject=CUT_STORED); r2 = upd(2, description=DESC + "\n- one more fact")
-    check("2 an item stored cut: an update that sends the stored subject back, or leaves subject out, is not refused (the repair and the title audit put it right)", not isinstance(r1, ToolError) and not isinstance(r2, ToolError) and rd(2)["subject"] == CUT_STORED, (r1, r2))
+    check("2 an item stored cut: an update that sends the stored subject back, or leaves subject out, is not refused (the title audit puts it right)", not isinstance(r1, ToolError) and not isinstance(r2, ToolError) and rd(2)["subject"] == CUT_STORED, (r1, r2))
     check("2 the refusal report names a cut subject apart from a long one, and has a hint for each", CL.kind_of(str(rcut)) == "a subject that ends cut" and CL.kind_of(f"Refused: the subject is {len(LONG)} characters and the limit is 80. Reword it") == "a subject over its limit"
           and "a subject that ends cut" in RR.HINTS, (CL.kind_of(str(rcut)), None))
-
-    # ================================================================ 3. the repair
-    GOAL_DESC = "- Goal: Make the export finish before the queue change lands on every box, today\n- Lives in the export unit"
-    item(10, subject=f"[home] Make the export finish before the queue change lands on every {ELL}", desc=GOAL_DESC)
-    item(11, subject=f"[home] Move the nightly backup to the second disk and then check that the restore {ELL}", desc="- Goal: Backups survive a disk loss\n- Lives in the backup unit")
-    item(12, subject=f"[home] Closed item whose title was cut by the older server long before it was {ELL}", desc="- Goal: nothing to do with it", status="completed")
-    item(13, subject=f"[home] {ELL}", desc="- Goal: a thing")
-    item(14, subject="[home] a whole title")
-    item(15, subject="[home] dots... inside a title")
-    before = {i: (T / f"store/a/{i}.json").read_text() for i in (10, 11, 12, 13, 14, 15)}
-    rows, skipped = MG._cut_title_repair(apply=False)
-    got = {r["gid"]: r for r in rows}
-    check("3 dry run: it lists the items stored cut, open and closed, with the title each would get", sorted(got) == ["a10", "a11", "a12", "a2"] and got["a10"]["after"] == "[home] Make the export finish before the queue change lands on every box, today"
-          and all(not TS.ends_cut(r["after"]) and len(r["after"]) <= LIM and r["after"].startswith("[home] ") for r in rows) and got["a10"]["shown"].endswith("10"), rows)
-    check("3 dry run: a title its own words give nothing for is left and counted; a whole title and dots inside one are not candidates", skipped == {"no_title": 1} and "a13" not in got and "a14" not in got and "a15" not in got, (skipped, sorted(got)))
-    check("3 dry run: nothing was written", all((T / f"store/a/{i}.json").read_text() == before[i] for i in before), None)
-    rows2, skipped2 = MG._cut_title_repair(apply=True)
-    check("3 apply: the same rows are written", [r["gid"] for r in rows2] == [r["gid"] for r in rows] and skipped2 == skipped, (rows2, skipped2))
-    check("3 apply: the new titles are stored, whole and within the limit", rd(10)["subject"] == got["a10"]["after"] and rd(11)["subject"] == got["a11"]["after"] and rd(12)["subject"] == got["a12"]["after"]
-          and all(not TS.ends_cut(rd(i)["subject"]) and len(rd(i)["subject"]) <= LIM for i in (10, 11, 12)), [rd(i)["subject"] for i in (10, 11, 12)])
-    def stripped(i): return {k: v for k, v in json.loads(before[i]).items() if k != "subject"}
-    KEEP = ("description", "status", "mover", "next", "outcome", "outcome_text", "project", "kind")
-    check("3 apply: the content of an item is unchanged (description, status, mover, next, outcome); a save's own clocks and stamps are the only additions",
-          all({k: rd(i).get(k) for k in KEEP} == {k: stripped(i).get(k) for k in KEEP} for i in (10, 11, 12)), [rd(i) for i in (10, 12)])
-    check("3 apply: the items it left are exactly as they were (no words, a whole title, dots inside a title)", all((T / f"store/a/{i}.json").read_text() == before[i] for i in (13, 14, 15)), None)
-    rows3, skipped3 = MG._cut_title_repair(apply=True)
-    check("3 a second run finds nothing more to write (the item with no words is counted again)", rows3 == [] and skipped3 == {"no_title": 1}, (rows3, skipped3))
-
-    # ================================================================ 4. the tool
-    TOOL = str(pathlib.Path(STACK, "stackshot", "tools", "restore_cut_titles.py"))
-    def fake_systemctl(d, state):
-        (T / d).mkdir(exist_ok=True); sp = T / d / "systemctl"
-        sp.write_text('#!/bin/sh\n[ "$2" = show ] && [ "$3" = -p ] && [ "$4" = ActiveState ] && [ "$5" = --value ] && [ "$6" = stackshot.service ] || exit 9\n' f'echo "{state}"\n'); sp.chmod(sp.stat().st_mode | stat.S_IXUSR)
-    fake_systemctl("bin-active", "active")
-    def tool(*args):
-        env = dict(os.environ, PATH=str(T / "bin-active") + os.pathsep + os.environ.get("PATH", ""), STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
-        return subprocess.run([sys.executable, TOOL, *args], capture_output=True, text=True, timeout=600, env=env)
-    item(20, subject=f"[home] Make the export finish before the queue change lands on every {ELL}", desc=GOAL_DESC)
-    b20 = (T / "store/a/20.json").read_text()
-    r = tool()
-    check("4 tool: neither --store nor --live is exit 1", r.returncode == 1 and "exactly one of" in r.stderr, (r.returncode, r.stderr[:200]))
-    r = tool("--live", "--apply")
-    check("4 tool: --live --apply while the service is active is refused (exit 1, says why) and writes nothing", r.returncode == 1 and "refused while the stackshot server may be running" in r.stderr and (T / "store/a/20.json").read_text() == b20, (r.returncode, r.stderr[:300]))
-    r = tool("--live")
-    check("4 tool: a dry run while the service is active is allowed: it lists the title it would give and writes nothing", r.returncode == 0 and "would reword the title" in r.stdout and "dry run: nothing was written" in r.stdout
-          and "lands on every box, today" in r.stdout and (T / "store/a/20.json").read_text() == b20, (r.returncode, r.stdout[-400:], r.stderr[-300:]))
 
     print(("ok" if not fails else "FAILED") + f": title short scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
 

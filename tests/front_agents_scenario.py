@@ -652,7 +652,6 @@ def part_live_registry():
   3  roster silent    the roster lists no front for the project: no front, and no line
   4  they agree       roster and page list name the same front: the same answer for both kinds of registry, no line
   5  they differ      roster and page list name different fronts for one project: the live registry gets the roster's, a copy its page's
-  6  keeper-mark      the dry run's before/after pair (plain dicts) is read for "has a front, and who" by the roster, as the server does, with no fallback line; a front the pending change lists still counts
   7  audit pass       the page-agents read of several gap pages builds the roster once
   8  router           Context.has_front of a project the roster lists no front for says no, with no line
 
@@ -699,8 +698,6 @@ def part_live_registry():
     from stackshot.web import server  # noqa: F401  — installs the item readers' hooks
     from stackshot.anchors import anchors as A
     from stackshot.core import roster as R
-    from stackshot.projects import keeper_mark as KM
-    from stackshot.router import router_live as RL
     from stackshot.projects import roster_read as RD
     from stackshot.service import telling as TL
     from stackshot.tools import page_agent_report as PAR
@@ -759,14 +756,6 @@ def part_live_registry():
     got = (A.has_front("projects/yew", live), A.has_front("projects/yew", plain), A.fallback_main("projects/yew", live), A.fallback_main("projects/yew", plain))
     check("5: roster and page name different fronts: the live registry gets the roster's, a copy its page's", got == (True, True, "lab-yew-desk", "lab-yew-page"), got)
     check("5: …and no fallback line", take() == [])
-
-    # ---- 6. the keeper-mark dry run reads the front from the roster, what the change moves from its own registries
-    got = (KM._class("projects/oak", plain), KM._class("projects/fir", plain), KM._recipient("projects/oak", plain), KM._stand_in("projects/yew", plain))
-    check("6: a project the roster gives a front is a front in the dry run, though its page lists none; one with no front in either is not",
-          got[:2] == ("front agents", "background agents only") and got[2] == TL.page_keeper("projects/oak", live) and got[3] == RL.stand_in("projects/yew"), (got, TL.page_keeper("projects/oak", live)))
-    check("6: …and the dry run writes no fallback line", take() == [])
-    pending = dict(plain); pending["projects/fir"] = {**plain["projects/fir"], "agents": {"lab-fir-new": "talks to the member"}, "back_agents": {}}
-    check("6: a front the pending change lists on the page still counts where the roster lists none", KM._class("projects/fir", pending) == "front agents", KM._class("projects/fir", pending))
 
     # ---- 7. one roster build for the audit's pass, however many gap pages it holds
     import time

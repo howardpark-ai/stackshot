@@ -1,5 +1,5 @@
 """Scenario test for the retire pass: the stored state words and their carry fields taken out of the open items (retire_fields.py, retire_svc._retire_one / _unretire_one, the retire and unretire ops of the
-migration route, tools/retire_fields_report.py) — fixture data, no live store written, no network, no server socket.
+migration route) — fixture data, no live store written, no network, no server socket.
 
 An open item once stored one of seven state words and the fields a state carried (party, chase, end, proof, supplies, step). The readers already derive the word from the item's other fields, and the carry fields
 already have homes (party → wait_event, chase → ask_by, end → wake). The pass moves the values to those homes and drops the old keys; the server refuses (and leaves as it is) an item whose phase, kind of wait or
@@ -14,10 +14,9 @@ mover would read differently. The pass is the stamp pass's shape: one item at a 
   7  refused_when_it_changes an item whose reading would change is refused and left byte for byte
   8  undo_roundtrip          apply then undo gives the same values in every file (a restored key goes last in the file); twice is a no-op; a key a later save changed is `kept`
   9  gate                    refused with [model] migration off, for a sender or a machine outside the lists, for a body naming another key, for an undo entry naming a key the pass does not write
-  10 script                  tools/retire_fields_report.py: --apply asks for the plan first and writes the undo file before the first write; --undo puts the files back; the dry run over a copy writes nothing and exits 0
 
     tests/run-suite retire_fields        → exit 0 / 1"""
-import argparse, contextlib, copy, io, json, logging, os, pathlib, re, subprocess, sys, time
+import copy, json, logging, os, pathlib, re, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="retire-"); T = pathlib.Path(tmp)
@@ -63,7 +62,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
 
 sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
-from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.waits import waiting as W; from stackshot.model import model as _model; from stackshot.model import retire_fields as RF; from stackshot.tools import retire_fields_report as RR; from stackshot.tools import stamp_phase as SP
+from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.waits import waiting as W; from stackshot.model import model as _model; from stackshot.model import retire_fields as RF; from stackshot.tools import stamp_phase as SP
 from stackshot.web.routes import client_api as _rt_client
 from stackshot.service import client_reads as client_reads_svc
 from stackshot.service import agents as _agents
@@ -268,58 +267,6 @@ check("9 …an unknown item and a malformed id are refused one by one", st_ == 2
 st_, d_ = call(op="retire", items=["g41"])
 check("9 …a retire needs no begin and holds nothing", st_ == 200 and d_["results"][0]["action"] == "set" and "state" not in mt(41) and not _watch.holding(), (st_, d_))
 CFGM["migration"] = False
-
-# ---- 10. the script
-class DirectApp:
-    """The live server's route, called in this process (what LiveApplier does over HTTP)."""
-    def __init__(self): self.log = []
-    def call(self, body):
-        self.log.append(body["op"] + ("-dry" if body.get("dry") else ""))
-        return _rt_client._client_post("box-a", "migrate", {**body, "sender": SENDER})
-CFGM["migration"] = True
-RUN = pathlib.Path(_scratch.mkdtemp(prefix="retire-run-"))
-args = argparse.Namespace(sender=SENDER, run_dir=str(RUN), undo="")
-for i, _w, m in CASES:
-    put(i, **m)
-put(11, needs=[BACK], state="your-step", step="Run the thing once", mover=OWN, next=f"{OWN}: run the thing once")
-put(12, needs=[BACK], state="doing", step="a step on a doing item")
-put(13, needs=[BACK], state="doing", proof="a proof on a doing item")
-put(14, needs=[BACK], state="blocked", after=["g31"], supplies="its output feeds the build", description="- A thing\n- Needs: its output feeds the build the guides match\n- Done when done")
-put(41, needs=["external"], state="outside")
-os.remove(T / "store/g/21.json")
-snapS0 = snapshot()
-def cli(fn, app=None, **kw):
-    out, err = io.StringIO(), io.StringIO()
-    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        rc = fn(argparse.Namespace(**{**vars(args), **kw}), app or DirectApp())
-    try: return rc, json.loads(out.getvalue())
-    except ValueError: return rc, out.getvalue()
-app = DirectApp()
-orig_write = SP.write_atomic
-seen_undo = []
-def spy(path, obj):
-    if str(path).endswith("undo.json") and not seen_undo and not any(r.get("result") for r in obj["items"]):
-        seen_undo.append((len([f for f in snapshot() if snapshot()[f] != snapS0[f]]), len(obj["items"])))      # files already written when the undo file first lands
-    return orig_write(path, obj)
-SP.write_atomic = spy
-rc1, out1 = cli(RR.apply, app=app)
-SP.write_atomic = orig_write
-undo_file = pathlib.Path(out1["undo"]) if isinstance(out1, dict) else pathlib.Path("/nonexistent")
-check("10 apply asks for the plan first (a dry call), writes the undo file, ends well", rc1 == 0 and app.log[0] == "retire-dry" and "retire" in app.log and undo_file.is_file() and out1["results"].get("set") == 9, (rc1, out1, app.log))
-check("10 …the undo file is written whole before the first file changes", seen_undo and seen_undo[0][0] == 0 and seen_undo[0][1] == 9, seen_undo)
-uj = json.loads(undo_file.read_text()) if undo_file.is_file() else {"items": []}
-check("10 …it names each item with its keys before and after and the real result", {"pass_id", "by", "when", "store", "items"} <= set(uj) and all({"item", "before", "after", "sha256_before", "result"} <= set(e) and e["result"] == "set" for e in uj["items"]), uj["items"][:1])
-rc2, out2 = cli(RR.apply)
-check("10 a second apply retires nothing", rc2 == 0 and out2 == {"retired": 0}, (rc2, out2))
-rc3, out3 = cli(RR.undo, undo=str(undo_file))
-check("10 --undo puts every file back value for value", rc3 == 0 and same_values(snapshot(), snapS0) and out3["results"] == {"set": 9}, (rc3, out3))
-rc4, out4 = cli(RR.undo, undo=str(undo_file))
-check("10 …twice is a no-op", rc4 == 0 and same_values(snapshot(), snapS0) and set(out4["results"]) == {"same"}, (rc4, out4))
-check("10 --apply and --undo need --sender", subprocess.run([sys.executable, os.path.join(STACK, "stackshot/tools/retire_fields_report.py"), "--apply"], capture_output=True, text=True).returncode != 0 and subprocess.run([sys.executable, os.path.join(STACK, "stackshot/tools/retire_fields_report.py"), "--undo", "x.json"], capture_output=True, text=True).returncode != 0, None)
-CFGM["migration"] = False
-snapD = snapshot()
-p = subprocess.run([sys.executable, os.path.join(STACK, "stackshot/tools/retire_fields_report.py"), "--store", str(T / "store")], capture_output=True, text=True, env={**os.environ, "STACKSHOT_CONFIG": f"{tmp}/stackshot.toml"})
-check("10 the dry run over a copy writes nothing live, prints the totals and exits 0", p.returncode == 0 and snapshot() == snapD and "items the pass would write" in p.stdout and "items whose phase, kind of wait, list or mover would change: 0" in p.stdout, (p.returncode, p.stdout[-600:], p.stderr[-600:]))
 
 print(f"ok: retire fields scenario, {len(ran)} checks" if not fails else f"FAILED: {len(fails)} of {len(ran)}")
 sys.exit(1 if fails else 0)

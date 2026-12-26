@@ -746,7 +746,7 @@ Covers (the settings are read from a file with a `[front]` table; the record and
   3. agent_role: a background entry that already names the front agent (listed before `back` was set) is refused a `lead` or `builder` role; another agent takes one.
   4. board_set: the front agent as the board's builder or audit agent is refused, as its `front` it is stored, the back session is stored as builder.
   5. No `back`: none of it is refused.
-  6. The command line installs the hook; every importer of the page verbs that names a guarded verb installs it too (agent_rename included), and roles_migrate installs it for a writer it is handed as well as for its own.
+  6. The command line installs the hook; every importer of the page verbs that names a guarded verb installs it too (agent_rename included).
   7. agent_rename: a background entry renamed to the front agent's name is refused, and so is a rename that carries the board's builder or audit agent field onto it; any other rename, and a front entry, go through.
   8. A hand edit of a page's `agents:` block (a write through the brain tools, not through the verbs) is not read: the registry row, the entry derived from the page and the project's listing carry none of it.
 
@@ -889,13 +889,6 @@ Covers (the settings are read from a file with a `[front]` table; the record and
     bare()
     e = refused(lambda: _cli.run(cli_ns(cmd="board-set", name=FRONT)))
     check("6 tools/project.py board-set builder = the front agent is refused from a bare process", door_text(e), e and e.message)
-    bare()
-    from stackshot.tools import roles_migrate as _rm
-    _rm.apply([])                                   # no rows: it takes the default writer
-    check("6 roles_migrate installs the hook when it takes its default writer", pv.DOOR_REFUSAL == _front_turn.door_refusal)
-    bare()
-    _rm.apply([], write=lambda *a, **k: None)       # a writer handed in: the verbs it calls (or a later default) still need the hook
-    check("6 roles_migrate installs the hook when it is handed a writer", pv.DOOR_REFUSAL == _front_turn.door_refusal)
 
     # ---- 7. every module that imports project_verbs and names one of the four guarded verbs installs the hook (or is the server's service/projects.py, which does)
     PKG = pathlib.Path(STACK) / "stackshot"
@@ -908,7 +901,7 @@ Covers (the settings are read from a file with a `[front]` table; the record and
         importers.append(f.relative_to(PKG).as_posix())
         if GUARDED.search(src) and "install_door()" not in src and f.name != "front_turn.py": bare_ones.append(f.relative_to(PKG).as_posix())
     check("7 every importer of project_verbs that names a guarded verb installs the door hook", not bare_ones, bare_ones)
-    check("7 the scan found the command line and the server importers", {"tools/project.py", "tools/roles_migrate.py", "service/projects.py"} <= set(importers), importers)
+    check("7 the scan found the command line and the server importers", {"tools/project.py", "service/projects.py"} <= set(importers), importers)
 
     # ---- 8. agent_rename, on two board shapes: `[front] agent` set, and the front named only by the board's record
     def tried(fn):
