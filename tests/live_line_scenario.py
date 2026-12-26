@@ -99,7 +99,7 @@ from stackshot.anchors import merge_log as _mlog
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from fastmcp.exceptions import ToolError
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 released_svc._OWN_REPO[:] = [REPO]
 rlive_svc.HERE = T / "repo"
 PUSHLOG = T / "push.log"

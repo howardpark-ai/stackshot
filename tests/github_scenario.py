@@ -67,6 +67,7 @@ the user's notifications; `gh api /rate_limit` works for any accepted token. Wha
 import calendar, contextlib, hashlib, html, io, json, logging, os, pathlib, re, subprocess, sys, tempfile, threading, time, types
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
+import _env
 BID_A = 9164
 BID_B = 9165
 
@@ -201,7 +202,7 @@ def part_repo_id():
     from stackshot.web.tools import create as _wt_create
     from stackshot.service import telling
     from stackshot.web.ui import render as ui_render
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _wt.cap_needs_owner = lambda: False
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
@@ -866,7 +867,7 @@ from stackshot.service import telling
 from stackshot.core import instance as _core_instance
 from stackshot.core import members as _own_members
 from stackshot.web.ui import render as ui_render
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _wt.cap_needs_owner = lambda: False     # this scenario sets waits far ahead; the cap on a session's wake has its own scenario (waiting)
 _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
 telling.tell_woken = lambda *a, **k: None            # no push.py

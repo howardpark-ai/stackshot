@@ -35,6 +35,7 @@ A worked example that the server refuses teaches the wrong call. Each example be
 
     tests/run-suite tool_text        -> exit 0 / 1"""
 import copy, datetime as dt, importlib, json, logging, os, pathlib, re, subprocess, sys, tempfile, textwrap, time
+import _env
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, os.path.join(STACK, "tools")); sys.path.insert(0, STACK); sys.path.insert(0, SCR)
 
@@ -510,8 +511,8 @@ one
     check("no text file names a machine placeholder or sala (a fresh install reads them)", not [n for n, t in text_all.items() if re.search(r"box-[a-d]\b|salamander|\bsala\b", t, re.I)], [n for n, t in text_all.items() if re.search(r"box-[a-d]\b|salamander|\bsala\b", t, re.I)])
     check("every text file ends with one newline and has no trailing space on a line (a space at an edge is a `lead` or `trail` flag)", all(t.endswith("\n") and not t.endswith("\n\n") and not re.search(r"[ \t]+$", t, re.M) for t in text_all.values()), [n for n, t in text_all.items() if not t.endswith("\n") or t.endswith("\n\n") or re.search(r"[ \t]+$", t, re.M)])
 
-    DEPLOY = pathlib.Path(STACK, "deploy.sh").read_text(encoding="utf-8")
-    check("deploy.sh restarts the server for a change of a text file (the files are read at import)", re.search(r"^\s*stackshot/web/tools/text/\*\.md\) server=1(?:; minute=1)? ;;", DEPLOY, re.M) is not None)
+    restarts = subprocess.run(["bash", "deploy.sh", "--restarts-for"], cwd=STACK, input="stackshot/web/tools/text/get.md\n", capture_output=True, text=True).stdout.split()
+    check("deploy.sh restarts the server for a change of a text file (the files are read at import)", "server" in restarts, restarts)
     check("release.sh names the text files in session_need (nothing: the snapshot carries the notice), apart from the docs", "stackshot/web/tools/text/*.md)" in pathlib.Path(STACK, "release.sh").read_text(encoding="utf-8"))
 
     import shutil; shutil.rmtree(T, ignore_errors=True); tt.cleanup()
@@ -603,7 +604,7 @@ def part_examples():
     from stackshot.web.tools import route as _wt_route
     from stackshot.web.tools import text as _wt_text
     from stackshot.web.tools import update as _wt_update
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
     def _no_claude(*a, **k): raise AssertionError("the real model was called")
     R.run_call = _no_claude

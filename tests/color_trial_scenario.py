@@ -71,7 +71,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
 LIB = pathlib.Path(STACK, "shared", "colortool.js").read_text(encoding="utf-8")
-SRCT = {p: pathlib.Path(STACK, p).read_text(encoding="utf-8") for p in ("stackshot/web/ui/colortool.py", "stackshot/web/ui/render.py", "stackshot/web/ui/render_chrome.py", "stackshot/web/ui/render_brief.py", "stackshot/web/ui/render_css.py", "stackshot/web/ui/render_js.py", "deploy.sh")}
+SRCT = {p: pathlib.Path(STACK, p).read_text(encoding="utf-8") for p in ("stackshot/web/ui/colortool.py", "stackshot/web/ui/render.py", "stackshot/web/ui/render_chrome.py", "stackshot/web/ui/render_brief.py", "stackshot/web/ui/render_css.py", "stackshot/web/ui/render_js.py")}
 m_css = re.search(r"var CSS = \[(.*?)\]\.join\('\\n'\);", LIB, re.S)
 CSS_LIB = "\n".join(re.findall(r"'((?:[^'\\]|\\.)*)'", m_css.group(1))) if m_css else ""
 
@@ -88,7 +88,8 @@ check("its header says it is the shared source, that another app pins a verbatim
 check("the file defines window.ColorTool with version, applyStored, init, remount and engine, and nothing else on window", re.search(r"window\.ColorTool = \{\s*version: VERSION,\s*applyStored:.*?init:.*?remount:.*?engine:", LIB, re.S) is not None and LIB[len(hdr):].count("window.ColorTool") == 1)
 check("stackshot inlines the file's text, whole and unchanged, and nothing of the tool is written in ui/colortool.py (it reads the file)", ct.LIB == LIB and ct.LIB in ct.HEAD and "shared" in SRCT["stackshot/web/ui/colortool.py"] and "colortool.js" in SRCT["stackshot/web/ui/colortool.py"]
       and "applyStored" not in SRCT["stackshot/web/ui/colortool.py"].split('"""', 2)[2].replace("ColorTool.applyStored(window.stackshotColors)", ""), None)
-check("deploy.sh restarts the server for a change under shared/ (the file is read at import)", re.search(r"^\s*shared/\*\) server=1(?:; minute=1)? ;;", SRCT["deploy.sh"], re.M) is not None)
+check("deploy.sh restarts the server for a change under shared/ (the file is read at import)",
+      "server" in subprocess.run(["bash", "deploy.sh", "--restarts-for"], cwd=STACK, input="shared/colortool.js\n", capture_output=True, text=True).stdout.split(), None)
 
 # ---- 2. the markup on every page
 check("the page set is the board's: home, an item page, a project page, Projects, Closed (two pages), Search (with and without a query), Runners", len(PAGES) == 9 and all(len(p) > 5000 for p in PAGES.values()), {k: len(v) for k, v in PAGES.items()})

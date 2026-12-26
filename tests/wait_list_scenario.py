@@ -58,6 +58,7 @@ stored line (waits/wait_list.py), judges the new ones as their single waits are 
 import dataclasses, datetime, datetime as dt, html, json, logging, os, pathlib, re, subprocess, sys, time, zoneinfo
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _midnight
+import _env
 sys.path.insert(0, STACK)
 _midnight.wait_out("Asia/Dubai")      # a local midnight inside the run would move the "today" and "tomorrow" the checks of the write part read: start on the far side of one that is close (the parts start after this and wait the same way)
 
@@ -133,7 +134,7 @@ def part_list():
     from stackshot.service import migrations as migsvc
     from stackshot.service import wakes as wakes_svc, watching as watching_svc, event_waits as evwaits_svc
     from stackshot.service import telling
-    _web_publish._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     SENT: list[tuple[str, str, str, str]] = []
     telling.tell_woken = lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag))
@@ -800,7 +801,7 @@ def part_display():
     from stackshot.web.tools import notes as _notes_tool
     from stackshot.service import item_read as _item_read
     from stackshot.web import publish as _web_publish
-    _web_publish._publish = lambda: None
+    _env.no_publish()
     b = render.Board(str(T / "store"), now=NOW)
     plain = lambda h: re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", h))).strip()
     def row(g): r = next(x for x in b.rows if x["gid"] == g); return r, b.mod_of(r)
@@ -1027,7 +1028,7 @@ def part_write():
     from stackshot.web.tools import brief as _wt_brief
     from stackshot.web.tools import update as _wt_update
     from stackshot.service import telling
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.front_sender = lambda who: False
     from stackshot.waits import wait_list as WL, wait_list_write as WLW, event_waits as EW

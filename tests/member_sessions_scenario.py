@@ -10,7 +10,7 @@ Tools are called through the server, with the signed-in identity stood in for.
     tests/run-suite member_sessions        -> exit 0 / 1"""
 import asyncio, datetime, io, json, logging, os, pathlib, re, shutil, subprocess, sys, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 
 tmp = _scratch.mkdtemp(prefix="membersessions-"); T = pathlib.Path(tmp)
 OWNER, MEMBER = "owner@example.test", "second@example.test"
@@ -110,7 +110,7 @@ from stackshot.web.auth import oauth as _oauth
 from stackshot.web.routes import door_owns as _door_owns
 from stackshot.service import messaging as _messaging
 from stackshot.core import config as _cfg
-_web_publish._publish = lambda: None
+_env.no_publish()
 pushed = []      # every push to a session the server would make: [to, note]
 _orig_run = subprocess.run
 
@@ -721,7 +721,7 @@ check("a token with no member: a script's item is filed as before", status == 20
 
 # a session a page lists and the roster does not give this board (stood in for by taking it out of the board's own names)
 every_name = _scope.own_names
-_scope.own_names = lambda: every_name() - {NOTES}
+_scope.own_names = lambda who="": every_name(who) - {NOTES}
 try:
     status, out = code("sambox", "handover", sender=SAM, **SCRIPTS["handover"])
     check("member's machine: nothing is handed to a session that is not the board's", status == 403, (status, out))
@@ -1087,7 +1087,7 @@ check("a token with no member retires its own, under its own label", status == 2
 
 # ---------------------------------------------------------------- a refusal names no agent the board's own list leaves out
 every_name, fetches = _scope.own_names, _held.can_fetch
-_scope.own_names = lambda: every_name() - {BUILDER}
+_scope.own_names = lambda who="": every_name(who) - {BUILDER}
 _held.can_fetch = lambda target, now=None: True          # a front agent whose next turn can be handed a held line: the reply then says why it was held
 try:
     for label, text in (("an unmarked message", "the fixture build is green"), ("a mark below the first line", f"the fixture build is green\n[for Pat] {PHRASE}"),

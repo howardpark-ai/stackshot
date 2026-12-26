@@ -104,7 +104,7 @@ from stackshot.web import publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.projects import project_registry as _projects_registry
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 def reg(): return json.loads((T / "store/projects.json").read_text())["pages"]
 def idfile(): return json.loads((T / "store/project-record.json").read_text())
 def pj(): return json.loads((T / "state/projects.json").read_text())

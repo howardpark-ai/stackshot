@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite board_kinds  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_board_kind():
@@ -118,7 +118,7 @@ Covered:
     from stackshot.web import publish as _web_publish
     from stackshot.web.tools import route as _wt_route
     from stackshot.web.tools import anchors as _wt_anchors
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     stored = lambda: [e["url"] for e in json.loads((main_root / "store/anchors.json").read_text()).get("projects/alpha", [])]
 
 

@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite audit_findings  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_mover_load():
@@ -377,7 +377,7 @@ board's open items sat red, the band the activity line paints for an age over an
     from starlette.testclient import TestClient
     from stackshot.web import publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     with TestClient(server.mcp.http_app()) as c:
         r = c.get("/audit/status")
         check("11 GET /audit/status carries red_minutes, one entry per board", r.status_code == 200 and len(r.json().get("red_minutes", {}).get("boards", {})) == 2, r.text[:300])
@@ -481,7 +481,7 @@ Every rule that a guard decides is a probe that returns whether the rule held, r
         from stackshot.audit import folded_open as FO
     except ImportError:
         FO = None
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     telling.PUSH = [sys.executable, "-c", "pass"]
     class _Clock:
         t = None

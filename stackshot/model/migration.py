@@ -44,6 +44,7 @@ from stackshot.model import model_guards as _mg
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.model import states as _states
 from stackshot.waits import waiting as _wt
+from stackshot.core.text import one_line as clean
 
 # the metadata fields a planned write may set or drop (the server's route refuses any other), split by status: an open item takes the model's fields and never an outcome, a closed one only its
 # outcome. `needs` follows a mover swap (the one session that moves the item now).
@@ -69,10 +70,6 @@ MID_PASS_PATHS = (
 def refuse(shown: str, why: str) -> dict[str, Any]:
     """The answer for one write the route refuses."""
     return {"item": shown, "action": "refused", "why": why}
-
-
-def clean(v: Any) -> str:
-    return " ".join(str(v or "").split())
 
 
 def shown(gid: str) -> str:

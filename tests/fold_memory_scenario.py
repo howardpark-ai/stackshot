@@ -23,7 +23,7 @@ Covers:
 import json, logging, os, pathlib, re, shutil, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch
+import _scratch, _env
 tmp = _scratch.mkdtemp(prefix="fmem-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 MINA = "mina@example.org"
@@ -70,7 +70,7 @@ from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.ui import render as r2
 from starlette.testclient import TestClient
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 search.sync(__import__("stackshot.web.render", fromlist=["_"]).Board(str(T / "store")))
 
 PAGES = [("home", "/"), ("item", "/items/a1"), ("project", "/projects/alpha"), ("projects", "/projects"), ("closed", "/closed"), ("audits", "/audits"), ("search", "/search?q=item")]

@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite project_records  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_project_activity():
@@ -382,7 +382,7 @@ the order of an agents map surviving a rewrite of the file.
     from fastmcp.exceptions import ToolError
     from stackshot.web import publish as _web_publish
     from stackshot.service import gates as _gates
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     p.cmd_registry(quiet=True)
     ids = {k: e["id"] for k, e in reg().items()}
     A, A_SUB, Z, G = (ids[k] for k in ("projects/alpha", "projects/alpha/sub", "projects/zeta", "projects/gamma"))

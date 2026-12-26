@@ -41,6 +41,7 @@ from stackshot.model import option_labels as _ol
 from stackshot.service import canvas as _canvas
 from stackshot.service import page_nodes as _cnodes
 from stackshot.service import translate_spend as _spend
+from stackshot.core import atomic as _atomic
 
 LANG = "ko"
 DEFAULT_MODEL = "global.anthropic.claude-haiku-5-5"
@@ -700,8 +701,7 @@ def _read(path: Path) -> dict[str, Any]:
 
 def _write(path: Path, value: Any) -> None:
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(value, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, path)
+    _atomic.write_text(path, json.dumps(value, ensure_ascii=False, indent=1), tmp=tmp)
 
 
 @contextlib.contextmanager

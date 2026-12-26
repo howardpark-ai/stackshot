@@ -1,4 +1,4 @@
-"""last_activity_pass.py: the data change that fills `metadata.last_activity` for the open items that have no record yet (tools/last_activity_backfill.py runs it).
+"""last_activity_pass.py: the data change that fills `metadata.last_activity` for the open items that have no record yet (the ops lastact and unlastact of POST /client/migrate run it).
 
 The record (last_activity.py) is stamped by every save and by the hub's event pass from the day it shipped, so an item nobody has touched since carries none and its On agent row can say nothing about it. This pass
 works the record out from what the item's History already holds, with the same kinds of signal and the same newest-wins rule, and stores it. It writes `metadata.last_activity` and nothing else: no clock, no mover, no
@@ -37,6 +37,7 @@ from stackshot.model import activity as _activity
 from stackshot.model import ids as _ids
 from stackshot.model import migration as _mig
 from stackshot.model import last_activity as _la
+from stackshot.core import proc as _proc
 
 KEY = _la.FIELD                       # the one key the pass writes
 ENTRY_KEYS = frozenset({KEY})         # what an undo entry's before and after may name
@@ -67,7 +68,7 @@ _LOG_LOCK = threading.Lock()
 
 
 def _git(store: Path, *args: str, inp: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(["git", "-C", str(store), *args], input=inp, capture_output=True, timeout=GIT_TIMEOUT_S)
+    return _proc.git(store, *args, input=inp, timeout=GIT_TIMEOUT_S)
 
 
 def store_log(store: Path) -> tuple[dict[str, list[tuple[str, int, str]]], str]:

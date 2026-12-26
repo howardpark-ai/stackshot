@@ -31,6 +31,7 @@ from stackshot.service import telling as _telling
 from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.waits import admission as _rule
 from stackshot.waits import stall as _stall
+from stackshot.core import atomic as _atomic
 
 FILE = "admission.json"
 _LOCK = threading.Lock()
@@ -93,8 +94,7 @@ def stamp(name: str, at: float) -> None:
             p = path()
             p.parent.mkdir(parents=True, exist_ok=True)
             tmp = p.with_name(f".{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-            tmp.write_text(json.dumps({"assigned": keep}), encoding="utf-8")
-            os.replace(tmp, p)
+            _atomic.write_text(p, json.dumps({"assigned": keep}), tmp=tmp)
     except OSError:
         pass
 

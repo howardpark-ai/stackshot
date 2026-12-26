@@ -12,7 +12,6 @@ from __future__ import annotations
 import json
 import os
 import sys
-import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -32,6 +31,7 @@ from stackshot.router import page_debt as _page_debt
 from stackshot.web import render as _rmod
 from stackshot.service import gates as _gates
 from stackshot.fleet.sessions_registry import _same_sess, _sessions_index
+from stackshot.core import atomic as _atomic
 
 _HERE = _paths.ROOT
 
@@ -201,17 +201,7 @@ def _owed_load() -> dict[str, dict[str, dict[str, Any]]]:
 def _owed_save(d: dict[str, dict[str, dict[str, Any]]]) -> None:
     with _OWED_LOCK:
         path = _owed_path()
-        fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))     # a temporary file of its own, as the request map's
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(d, f)
-            os.replace(tmp, path)
-        except BaseException:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            raise
+        _atomic.write_fresh(path, json.dumps(d), prefix=f".{path.name}.", suffix=".tmp")     # a temporary file of its own, as the request map's
 
 
 def _session_id(value: str) -> str:

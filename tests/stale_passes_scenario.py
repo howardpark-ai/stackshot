@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite stale_passes  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_stale_feed():
@@ -105,7 +105,7 @@ injected clock, snapshot and sender; no network, no message really sent.
     from stackshot.waits import stall as ST, handoff as HO
     from stackshot.audit import hourly_log as HL
     from stackshot.model import last_activity as LA, activity as ACT
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.PUSH = [sys.executable, "-c", "pass"]
     class _Clock:
@@ -394,7 +394,7 @@ The records are copies of real shapes with generic names: a calendar wait to del
     from stackshot.audit import stale_waits as sw
     from stackshot.audit import stale_waits_boards as swb
     from stackshot.service import stale_wait_close as swc
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda gid, owner, note, tag="wake", result=None: None
 
@@ -754,7 +754,7 @@ fake clock, no live store, no network, no message really sent.
         from stackshot.audit import stale_wake as SW
     except ImportError:
         SW = None
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     telling.PUSH = [sys.executable, "-c", "pass"]
     class _Clock:
         t = None

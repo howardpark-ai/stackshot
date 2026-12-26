@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite pr_readers  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_pr_link():
@@ -55,7 +55,7 @@ GitHub is a fake client; the scratch folder is the suite's own (tests/_scratch.p
     from stackshot.service import store as _service_store
     from stackshot.core import config as _cfg
     from stackshot.web import publish as _web_publish
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _cfg.CFG["model"] = {}; _cfg.CFG["stall"] = {}; _cfg.CFG["check"] = {"github_minutes": 0}; _cfg.CFG["green_pr"] = {"repos": ["acme/widgets"], "minutes": 30}
     _cfg.CFG.setdefault("fleet", {})["operator_session"] = "home-fleet"
     _cfg.CFG.setdefault("github", {})["issues_letter"] = "a"
@@ -441,7 +441,7 @@ read, the step proof's sweep): one request in a window instead of three, the nex
     from stackshot.service import event_waits as evwaits_svc
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import route as _wt_route
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _wt.cap_needs_owner = lambda: False
     _web_page_debts._owing_note = lambda debtor: ""
     released_svc._OWN_REPO[:] = ["example-owner/stackshot"]
