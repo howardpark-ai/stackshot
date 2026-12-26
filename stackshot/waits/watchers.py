@@ -446,7 +446,7 @@ def read_ended(text: Any) -> str:
 
 
 def is_watcher_ask(ask: Any) -> bool:
-    """Is this ask one of the two above (they carry no Recommend, Stakes or By, so the ask shape of render.parse_ask does not read them: the ask check lets them stand)."""
+    """Is this ask one of the two above (they carry no Recommend, Stakes or By, so the ask shape of ask_shape.parse_ask does not read them: the ask check lets them stand)."""
     t = str(ask or "")
     return t.startswith(_ASK_HEAD) and _OPT_MARK in t and " · Recommend: " not in t
 
