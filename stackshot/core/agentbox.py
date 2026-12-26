@@ -60,6 +60,7 @@ from typing import Any, Iterable, Sequence
 
 from stackshot.core import config as _cfg
 from stackshot.core import passmemo as _pm
+from stackshot.core import proc as _proc
 from stackshot.core import xlock as _xlock
 from stackshot.core.lines import newline_lines
 
@@ -452,7 +453,7 @@ def run(cmd: Sequence[str], *, input: str | None = None, timeout: float | None =
     limit = float(timeout) if timeout else _num("timeout", TIMEOUT)
     h = host()
     if not h:
-        return subprocess.run([str(c) for c in cmd], capture_output=True, text=True, timeout=limit, input=input, stdin=None if input is not None else subprocess.DEVNULL)
+        return _proc.run([str(c) for c in cmd], text=True, timeout=limit, input=input, stdin=None if input is not None else subprocess.DEVNULL)
     if withheld():
         raise _closed()
     if _locked():
@@ -463,7 +464,7 @@ def run(cmd: Sequence[str], *, input: str | None = None, timeout: float | None =
     if not slots.acquire(timeout=limit):       # local queueing behind this process's other calls, not a sign that the box is silent: it does not count the box as down
         raise _err(f"no free ssh slot within {limit:g} s ({_SLOTS[0]} calls to the agents box are running)")
     try:
-        r = subprocess.run(full, capture_output=True, text=True, timeout=limit + 5, input=input, stdin=None if input is not None else subprocess.DEVNULL)
+        r = _proc.run(full, text=True, timeout=limit + 5, input=input, stdin=None if input is not None else subprocess.DEVNULL)
     except subprocess.TimeoutExpired as e:
         raise _down_err(f"no answer from the agents box within {limit:g} s") from e
     except OSError as e:

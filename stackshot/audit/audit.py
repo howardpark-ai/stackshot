@@ -76,6 +76,7 @@ REGISTRY_ENV = "STACKSHOT_AUDIT_REGISTRY"      # "1" in the environment of a run
 HERE = _paths.ROOT
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.core import interp as _interp  # noqa: E402  — a missing interpreter (its uv environment deleted) never stops a delivery
+from stackshot.core import proc as _proc  # noqa: E402
 
 FINDINGS_LOG = "findings-log.jsonl"   # <audit state>/findings-log.jsonl: audit_run.log_findings appends to it, audit_overview reads it
 RUNNING_MAX = 2 * 3600            # s: an unfinished record older than this is a crashed run
@@ -217,8 +218,8 @@ def _push(agent: str, text: str) -> tuple[bool, str]:
     """One line to the agent through push.py (the message source, as the wake pass sends). → (delivered, push.py's answer:
     its last stdout line, and its last stderr line when there is one)."""
     try:
-        r = subprocess.run([*_interp.resilient(PUSH), "--from", "stackshot audit", agent, text], capture_output=True, text=True, timeout=110,
-                           env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg"})
+        r = _proc.run([*_interp.resilient(PUSH), "--from", "stackshot audit", agent, text], text=True, timeout=110,
+                      env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg"})
         out = (r.stdout.strip().splitlines() or [""])[-1]
         err = (r.stderr.strip().splitlines() or [""])[-1]
     except subprocess.TimeoutExpired:

@@ -32,11 +32,12 @@ import datetime as dt
 import json
 import os
 import re
-import subprocess
 import sys
 import time
 from pathlib import Path
 from typing import Any
+
+from stackshot.core import proc as _proc
 
 HERE = Path(__file__).resolve().parents[2]
 DEFAULT_REPORTS = Path.home() / ".local" / "share" / "stackshot-runs" / "migration-dryrun"
@@ -113,7 +114,7 @@ def sample_of(ids: list[str], n: int) -> list[str]:
 def gh_read(repo: str, number: int) -> tuple[dict[str, Any], list[str]]:
     """The close facts of an issue and its last comments, by `gh api` (read only). ({}, []) when it could not be read."""
     def api(path: str) -> Any:
-        r = subprocess.run(["gh", "api", path], capture_output=True, text=True, timeout=60)
+        r = _proc.run(["gh", "api", path], text=True, timeout=60)
         if r.returncode != 0:
             raise RuntimeError(r.stderr.strip()[:160] or f"gh exit {r.returncode}")
         return json.loads(r.stdout)

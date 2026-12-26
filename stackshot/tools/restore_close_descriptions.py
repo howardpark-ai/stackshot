@@ -34,6 +34,8 @@ import sys
 import tomllib
 from pathlib import Path
 
+from stackshot.core import proc as _proc
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -57,7 +59,7 @@ def service_running() -> bool | None:
     `deactivating` and the other in-between states, where a server may still hold the store (`is-active` answers non-zero for those too, so the state itself is read); None when
     systemd cannot say (no systemctl, no answer, or a state that is none of these): the caller treats that as running."""
     try:
-        r = subprocess.run(["systemctl", "--user", "show", "-p", "ActiveState", "--value", "stackshot.service"], timeout=15, check=False, capture_output=True, text=True)
+        r = _proc.run(["systemctl", "--user", "show", "-p", "ActiveState", "--value", "stackshot.service"], timeout=15, check=False, text=True)
     except (OSError, subprocess.TimeoutExpired):
         return None
     if r.returncode != 0:
