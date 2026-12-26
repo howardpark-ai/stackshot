@@ -2417,6 +2417,7 @@
   "service/released_live.py::released_live_base::Refused: no last-good commit is recorded ({}), so no merge can be read as passed and live; nothing written": [],
   "service/released_live.py::released_live_base::Refused: the checkout's HEAD cannot be read, so no merge can be read as live; nothing written": [],
   "service/released_live.py::where::no host is known for {}": [],
+  "service/released_live.py::where::this board reads no checkout over ssh": [],
   "service/repoint.py::repoint::from and to = two session names": [],
   "service/repoint.py::repoint::no project page lists {} as an agent in use: name one that is listed": [],
   "service/repoint.py::repoint::{} and {} are one session": [],
