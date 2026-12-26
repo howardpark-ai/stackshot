@@ -21,6 +21,8 @@ A commit with an empty tree and no parent, whose message is exactly:
     rollback <full commit id, or ->
     nonce <32 hex digits>
 
+While it pushes the request, `write` holds it with a local ref under `refs/stackshot/request-push/`, removed afterwards: a pre-push content check may read a `git bundle --all` copy, which holds only what a ref reaches. When git refuses, `write` shows everything it said.
+
 `target` is the commit to deploy. `rollback` is where the unit goes back to when that deploy fails; when it equals `target` and the checkout is at another commit, the unit goes back to it at once, with `deploy.sh`'s rollback, which refuses a commit that is not older.
 
 The unit fetches the ref and main itself. It refuses, and records as refused:
