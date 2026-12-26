@@ -734,8 +734,8 @@ check("client.py's help names both verbs and which steps count", "client.py rele
       and '"release PR #N", "release #N", or "release" before the PR\'s URL' in client.__doc__)
 check("…and says a repository other than this one is read only when [released.repos] lists it, in the help and in the usage a wrong call prints",
       "[released.repos]" in client.__doc__ and "ancestor of that repository's checkout HEAD" in client.__doc__ and "[released.repos]" in client.RELEASED_USAGE)
-rel = pathlib.Path(STACK, "release.sh").read_text(encoding="utf-8")
-check("release.sh's help says what it does once main's full run passed, and which steps count",
+rel = pathlib.Path(STACK, "docs", "release.md").read_text(encoding="utf-8")
+check("the release page says what it does once main's full run passed, and which steps count",
       "`client.py released --pr <url> --sha <merge>`" in rel and "PR #N is live; its step is ticked; the item's other open steps remain" in rel and "do the step after it and close the item" not in rel and "pre-release" in rel and '"release PR #N", "release #N", or "release" before its URL' in rel
       and "--project projects/example" not in rel)
 check("the update/create check text says exactly which steps count", "`release PR #<n>`, `release #<n>`, or `release` before the PR's URL" in _wt_text._CHECK_FORM
