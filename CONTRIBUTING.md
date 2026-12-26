@@ -449,7 +449,8 @@ Everything on the host that uses `gh` or the server's `ghsync.token()` spends on
 The code carries no instance: `stackshot.example.toml` holds the defaults, and an instance's own `stackshot.toml` lives
 with its data (the owner's, kept in his config repo), found through `$STACKSHOT_CONFIG` or
 `~/.config/stackshot/stackshot.toml` (see `stackshot/core/config.py`). Secrets are under `<paths.secrets>`, never in either repo. Units
-are rendered from `units/*.in` by `install.sh` for whatever checkout path and user runs them.
+are rendered from `units/*.in` by `install.sh` for whatever checkout path and user runs them. A new timer pair is its two
+templates and one row of `TIMERS` in `install.sh`; `tests/install_scenario.py` fails when the table and `units/*.timer.in` disagree.
 
 On the server box, `~/.config/stackshot/stackshot.toml` is the live instance. A `stackshot/web/server.py` run outside the production checkout
 (`~/stackshot`, `PRODUCTION_CHECKOUT` in stackshot/web/server.py) without `$STACKSHOT_CONFIG` is refused before it reads the store; run it only

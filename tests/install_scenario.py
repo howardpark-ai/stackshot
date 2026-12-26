@@ -925,6 +925,44 @@ r = subprocess.run([os.path.join(STACK, "install.sh")], capture_output=True, tex
 check("no verb: the usage text, exit 2", r.returncode == 2 and "--start" in r.stdout and "account_id" in r.stdout and "set -euo" not in r.stdout, r.stdout[-300:])
 check("the usage text explains the user manager and lingering", "systemctl --user" in r.stdout and "enable-linger" in r.stdout, r.stdout[-300:])
 
+# ---- the timer pairs as a whole: which are installed, armed, removed and left alone by --restart, written out in order, and held against the templates in units/
+PAIRS = ["audit", "standby-push", "pages-mirror", "memo-files-clean", "personal-boards", "unit-freshness", "health", "stale-waits"]
+def pair(n): return [f"stackshot-{n}.service", f"stackshot-{n}.timer"]
+on = conf("pairs-on.toml", audit="true", push="standby.example", mirror=(f"{tmp}/mirror-src", f"{tmp}/mirror-co"), runner="inline")
+pathlib.Path(on).write_text(pathlib.Path(on).read_text() + "\n[board_create]\npersonal_job = true\n")
+off = conf("pairs-off.toml", audit="false", push="", mirror=("", ""), runner="inline")
+TH = {**UENV, "HOME": str(T / "uhome-pairs")}; tdir = T / "uhome-pairs/.config/systemd/user"
+def writes(calls): return [c for c in calls if not c.startswith("--user show")]      # without the reads (the standby question, the user manager check)
+def said(out, what): return [l.strip() for l in out.splitlines() if what in l and ".timer, " in l]
+installed = ["stackshot-puller.service"] + [u for n in PAIRS for u in pair(n)]
+ARMED = [c for n in PAIRS for c in (f"--user enable --now --quiet stackshot-{n}.timer", f"--user restart stackshot-{n}.timer")]
+ENABLED = ["--user daemon-reload", "--user enable --quiet stackshot.service stackshot-reload.path"]
+rc, rnames, out = render(on, env=TH)
+check("pairs: render lists them in this order", rc == 0 and rnames == BASE + installed, rnames)
+rc, out, calls = units(on, env=TH)
+files = sorted(p.name for p in tdir.iterdir() if p.is_file())
+check("pairs, all wanted: exactly these unit files", rc == 0 and files == sorted(BASE + installed), (rc, files, out[-500:]))
+check("pairs, all wanted: exactly these systemctl calls, in order", writes(calls) == ENABLED + ARMED + ["--user enable --quiet stackshot-puller.service"], writes(calls))
+templates = {p.name[:-len(".in")] for p in pathlib.Path(STACK, "units").glob("*.timer.in")}
+check("pairs: every timer template of units/ is installed when everything is wanted, and no other timer (the table of install.sh and units/ agree)",
+      templates == {f for f in files if f.endswith(".timer")}, (sorted(templates), files))
+check("pairs: every timer template has its service template", all(pathlib.Path(STACK, "units", t[:-len(".timer")] + ".service.in").is_file() for t in templates), sorted(templates))
+for u in installed: (tdir / u).write_text("stale\n")
+rc, out, calls = units(on, "--restart", env=TH)
+check("pairs, --restart with every file changed: each timer re-armed once, no pair's service restarted", rc == 0 and [c for c in calls if c.startswith("--user restart ")]
+      == [f"--user restart stackshot-{n}.timer" for n in PAIRS] + ["--user restart stackshot-puller.service"], (writes(calls), out[-500:]))
+rc, out, calls = units(off, env={**TH, "STACKSHOT_READ_ONLY": "1"})
+WHY = {"audit": "[audit] enabled is not true", "standby-push": "[standby_copy] push_to is empty", "pages-mirror": "[pages] mirror_source or mirror_checkout is empty", "personal-boards": "[board_create] personal_job is not true"}
+def line(n, what): return f"stackshot-{n}.timer, stackshot-{n}.service: {what} ({WHY.get(n, 'STACKSHOT_READ_ONLY=1')})"
+check("pairs, none wanted: each installed pair disabled, its files removed, said in this order", rc == 0 and said(out, "disabled and removed") == [line(n, "disabled and removed") for n in PAIRS]
+      and not any((tdir / u).exists() for n in PAIRS for u in pair(n)), (said(out, ":"), out[-500:]))
+check("pairs, none wanted: exactly these systemctl calls, in order (a failed state cleared for each but the audit's)", writes(calls) ==
+      [c for n in PAIRS for c in [f"--user disable --now --quiet stackshot-{n}.timer"] + ([] if n == "audit" else [f"--user reset-failed stackshot-{n}.service"])]
+      + ENABLED + ["--user enable --quiet stackshot-puller.service"], writes(calls))
+rc, out, calls = units(off, env={**TH, "STACKSHOT_READ_ONLY": "1"})
+check("pairs, none wanted and none installed: each said skipped but the personal boards', and no call for any", rc == 0
+      and said(out, ":") == [line(n, "skipped") for n in PAIRS if n != "personal-boards"] and not any(n in c for c in calls for n in PAIRS), (said(out, ":"), writes(calls)))
+
 shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": install scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""))
 sys.exit(1 if fails else 0)
