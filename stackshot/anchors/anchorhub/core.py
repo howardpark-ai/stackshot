@@ -195,10 +195,22 @@ def read_env() -> dict:
     if not os.path.exists(ENVF): return {}
     return dict(l.split("=", 1) for l in open(ENVF).read().splitlines() if "=" in l and not l.startswith("#"))
 
-def watches_load():
-    try: return json.load(open(WATCHES))
-    except Exception: return {}
-def watches_save(w): json.dump(w, open(WATCHES, "w"), indent=1)
+class Watches:
+    """The push channels and handshake tokens of the receivers (watches.json). A Hub holds one, and it is the file's only writer:
+    put() changes one key and saves the whole state under the lock, so no receiver's save drops what another one saved."""
+    def __init__(self):
+        try:
+            with open(WATCHES, encoding="utf-8") as f: self._all = json.load(f)
+        except Exception: self._all = {}
+        self._lock = threading.Lock()
+
+    def get(self, key: str) -> dict:
+        with self._lock: return self._all.get(key, {})
+
+    def put(self, key: str, value: dict):
+        with self._lock:
+            self._all[key] = value
+            write_atomic(WATCHES, json.dumps(self._all, indent=1))
 
 
 @dataclass
@@ -437,6 +449,7 @@ class Hub:
         self.board_bindings: dict[str, dict[str, set[str]]] = {}   # another board's part, by the board's name
         self.pending: dict[tuple, dict] = {}   # (anchor, session) → {first, count, label, last: the newest Event}; (anchor, session, board) for a binding of another board
         self.lock = threading.Lock()
+        self.watches = Watches()
         self.stopping = threading.Event()      # set when a clean stop begins: the receivers' loops end then, and not before
         self._status_io = threading.Lock()     # one status.json write at a time (its text is made and replaced inside it, so the newest text is the file's)
         self.savers: dict[str, object] = {}    # receiver → fn() returning its read position
