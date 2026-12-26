@@ -220,6 +220,13 @@ for i, drop in ((76, {"after": []}), (77, {"clear_after": True}), (78, {"after":
 for i, how in ((76, "after=[]"), (77, "clear_after")):
     check(f"wait: {how} drops the server's backstop day with the last awaited item, and nothing waits", not _WT.stored_until(mt(i)) and not any(k in mt(i) for k in ("after", "until", "wake", "ask_by", "hold", "wait_kind", "until_server")) and not model.waits_stored(mt(i)), mt(i))
 check("wait: a day the caller gave stays when the last awaited item is dropped", day(5) in (mt(78).get("until"), mt(78).get("wake")) and "after" not in mt(78) and "until_server" not in mt(78), mt(78))
+# a day the server took from the caller's wait_basis carries the server's mark, and is the caller's day all the same
+for i, drop in ((690, {"after": []}), (691, {"clear_after": True})):
+    item(i, needs=[BACK], subject=f"[home] basis day {i}")
+    upd(i, after=["a70"], wait_basis=f"vendor reply due {day(20)}")
+    upd(i, **drop)
+for i, how in ((690, "after=[]"), (691, "clear_after")):
+    check(f"wait: {how} keeps the day the caller's wait_basis named, and its reason", day(20) in (mt(i).get("until"), mt(i).get("wake")) and (mt(i).get("wait_basis") or {}).get("wake") == day(20) and "after" not in mt(i), mt(i))
 
 # a time wait with no date: the same server-set backstop day, told; the guard text itself (the strict migration pass) still names the input
 from stackshot.model import model_guards as _mgd
