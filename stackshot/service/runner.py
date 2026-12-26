@@ -1,21 +1,21 @@
 """runner.py: the minute tick table and the background threads.
 
 The clocks that end a wait and move work along run in one thread, `core/runner.py`'s `Runner` (one thread, one lock, paced rounds; its own docstring says how a round runs). This module holds what
-the server builds around it: the table (`ticks()`: which tick runs, in which order, in which group, at which pace, under which gate), the one runner of the process and its status, the wake event
-that `update` sets when a wake or a hold changes, the fleet publish step, the watchdog that tells the builder once when a round stops completing, the periodic publish loop, and `start()`, which
+the server builds around it: the table (`ticks()`: which tick runs, in which order, in which group, at which pace, under which gate), the one runner of the process and its status,
+the fleet publish step, the watchdog that tells the builder once when a round stops completing, the periodic publish loop, and `start()`, which
 starts the three threads the server keeps for them (the runner's, the publish loop's and the watchdog's).
 
 The order of the table is the order of the work: (1) the events that end a wait, then the phase sweep (the stored phase brought up to the clock), (2) the balancer (an item not started or queued for ten
 minutes moves before the hand-off tick would remind its mover) and the hand-off tick, (3) the answers, (4) the fleet's clocks, the wait-loop walk (a ring of items that wait on each other, once a minute) and the held job failures past their grace period (service/job_alert.py); then the ten-minute set: (5) the filing pass, the dates pass, the wake
 catch-up, the silence tick, the archive tick and the anchor sweep (anchors/anchor_sweep.py: the anchors that have ended are removed). `board=True` marks a tick that reads items: it is skipped while the migration's pass holds the board.
 
-The wake pass, the anchor pass, the wake catch-up, the wake wait and the event waits are imported from service/wakes.py and service/event_waits.py, the hand-off tick from service/handoff.py, the clients' tick and the inbox flag from service/fleet_events.py and the stall pass from service/stall_tick.py,
-and called directly. What stays in server.py is the other tick functions (the phase sweep, the done check, the step proof, the answers, the registry sync, the page-debt fallback) and the publish; the balancer and the filing, dates, silence and
-archive passes are service/audit_ticks.py's. The table calls each of them through `Hooks`, which web/wiring.py fills once with `install` (web/server.py calls it at its import) (this module cannot import server.py: the surface sits above it). A hook is looked
-up when its tick runs, so a suite that replaces the function on its owner module is the one called; a suite that replaces a name of this module (`WAKE_EVENT`, `RUNNER`, `fleet_stamp`, `watchdog`) sets it here, and
-one that replaces a wake, event-wait, hand-off or stall function sets it on the module that holds it.
+Every tick is a function of a module beside this one or below it, imported and called directly: the wake passes and event waits (service/wakes.py, service/event_waits.py), the hand-off tick (service/handoff.py), the clients' tick and the inbox flag
+(service/fleet_events.py), the stall pass (service/stall_tick.py), the phase sweep (service/stamp.py), the answers (service/answer.py), the page-debt fallback (service/page_debt.py), the balancer and the filing, dates, silence and archive passes
+(service/audit_ticks.py) and the registry sync (projects/project_registry.py). Each is named on its module when its tick runs, so a suite that replaces it there is the one called; a suite that replaces a name of this module (`RUNNER`,
+`fleet_stamp`, `watchdog`) sets it here. The publish is the one thing above this layer: web/wiring.py fills it into `Hooks` once with `install` (web/server.py calls it at its import), and tests/layers_scenario.py keeps the table to what is above.
+The event that wakes the loop is service/wake_event.py's.
 
-The runner's signals to and from a process that does not share its memory are files (core/runner_files.py, in `<paths.state>/minute/`): `wake()` sets the event and also writes the wake file (a runner in another process ends its wait on it), the runner
+The runner's signals to and from a process that does not share its memory are files (core/runner_files.py, in `<paths.state>/minute/`): `wake_event.wake()` sets the event and also writes the wake file (a runner in another process ends its wait on it), the runner
 writes its status file (heartbeat, tick, pass count: `beat`), `status()` and `watchdog()` read that file when this process has no runner of its own, and `record_server_start()` keeps the server's start for the inbox flag. In the server with its own runner nothing reads a file back
 (a process's own files are skipped) and the behavior is what it was.
 
@@ -40,8 +40,11 @@ from stackshot.core import runner as _minute
 from stackshot.core import runner_files as _files
 from stackshot.fleet import fleet as _fl
 from stackshot.projects import pages as _pages
+from stackshot.projects import project_registry as _project_registry
 from stackshot.router import routing as _routing
+from stackshot.service import answer as _answer
 from stackshot.service import audit_notice as _notice
+from stackshot.service import audit_ticks as _audit_ticks
 from stackshot.service import autospawn as _autospawn
 from stackshot.service import checks as _checks
 from stackshot.service import event_waits as _evwaits
@@ -50,25 +53,18 @@ from stackshot.service import handoff as _handoff
 from stackshot.service import proofs as _proofs
 from stackshot.service import green_tick as _greentick
 from stackshot.service import job_alert as _jobalert
+from stackshot.service import page_debt as _page_debt
 from stackshot.service import stall_tick as _stalltick
+from stackshot.service import stamp as _stamp
 from stackshot.service import telling as _telling
+from stackshot.service.wake_event import WAKE_EVENT
 from stackshot.service import wakes as _wakes
 from stackshot.waits import watchers as _watch
 
 
 @dataclass(frozen=True)
 class Hooks:
-    """What the minute set still reaches in server.py: the tick functions and the publish, in the names they have there without the leading underscore. web/wiring.py builds one and gives it to `install`."""
-    phase_tick: Callable[[], Any]  # stamp._phase_tick
-    balance_tick: Callable[[], Any]  # service.audit_ticks._balance_tick
-    answer_tick: Callable[[], Any]  # service.answer._answer_tick
-    roles_sync_safe: Callable[[], Any]  # server._roles_sync_safe
-    pilot_fallback_tick: Callable[[], Any]  # service/page_debt.py _pilot_fallback_tick
-    loop_tick: Callable[[], Any]  # service.audit_ticks._loop_tick
-    filing_tick: Callable[[], Any]  # service.audit_ticks._filing_tick
-    dates_tick: Callable[[], Any]  # service.audit_ticks._dates_tick
-    silence_tick: Callable[[], Any]  # service.audit_ticks._silence_tick
-    archive_tick: Callable[[], Any]  # service.audit_ticks._archive_tick
+    """What the minute set reaches above this layer: the publish of web/publish.py, in its names there without the leading underscore. web/wiring.py builds one and gives it to `install`."""
     publish: Callable[[], Any]  # web.publish._publish
     publish_now: Callable[..., Any]  # web.publish._publish_now
     publish_every: Callable[[], float]  # web.publish._publish_every
@@ -78,7 +74,7 @@ _hooks_: Hooks | None = None
 
 
 def install(hooks: Hooks) -> None:
-    """Server.py gives the minute set what it still reaches there (once, at its import)."""
+    """The server gives the minute set what it reaches in web/ (once, at its import)."""
     global _hooks_
     _hooks_ = hooks
 
@@ -91,7 +87,6 @@ def _hooks() -> Hooks:
 
 RUNNER: "list[_minute.Runner]" = []        # the running runner (at most one), for the status
 MINUTE_STAMP: "list[float | None]" = [None]    # the fleet stamp at the last look, for the runner's publish step
-WAKE_EVENT = threading.Event()     # set by update when a wake or a hold changes: the minute loop recomputes its next wake at once
 RUNNER_STALL = [False]     # True while a stall episode is told: set when the builder is messaged, cleared by the first look that finds the runner current again
 WATCHDOG_EVERY = 60.0      # seconds between the watchdog's looks
 MODE: list[str] = [""]             # "inline" or "unit": what `start()` read from [runner] process ("" before a start); the setting is restart-only, so this is the one reading
@@ -99,12 +94,6 @@ ABSENT: list[str] = [""]           # why this process has no runner of its own, 
 WAITING: list[bool] = [False]      # True while an inline server has no runner because another process held the lock at its start: the watchdog's looks retry the lock (`retry_lock`) until it is had
 _RETRY = threading.Lock()          # one start of the runner at a time, from `start` or from a retry: never two
 STARTED: list[float | None] = [None]   # when `start()` ran (the wall clock): a process that has no runner of its own waits this long for another one's first heartbeat before the watchdog tells the builder
-
-
-def wake() -> None:
-    """Wake the minute loop at once: the event (this process's runner) and the wake file (a runner in another process). The file is written first, so a runner that takes the line as it wakes on the event does not find a newer one."""
-    _files.wake()
-    WAKE_EVENT.set()
 
 
 def _beat(snapshot: dict[str, Any]) -> None:
@@ -138,28 +127,28 @@ def ticks() -> "list[_minute.Tick]":
     return [
         T("wake_pass", lambda: _wakes.minute_wake_pass(), "settle", "event"),
         T("anchor_pass", lambda: _wakes.minute_anchor_pass(), "settle", "event"),
-        T("phase_sweep", lambda: _hooks().phase_tick(), "settle", board=True),
+        T("phase_sweep", lambda: _stamp._phase_tick(), "settle", board=True),
         T("evwait_tick", lambda: _evwaits.evwait_tick(), "settle", board=True),
         T("check_tick", lambda: _checks.check_tick(), "settle", board=True),
         T("proof_tick", lambda: _proofs.proof_tick(), "settle", board=True),
-        T("balance_tick", lambda: _hooks().balance_tick(), "handoff", board=True),
+        T("balance_tick", lambda: _audit_ticks._balance_tick(), "handoff", board=True),
         T("handoff_tick", lambda: _handoff.handoff_tick(), "handoff", board=True),
-        T("answer_tick", lambda: _hooks().answer_tick(), "answers", board=True),
-        T("roles_sync_safe", lambda: _hooks().roles_sync_safe(), "fleet"),
+        T("answer_tick", lambda: _answer._answer_tick(), "answers", board=True),
+        T("roles_sync_safe", lambda: _project_registry._roles_sync_safe(), "fleet"),
         T("clients_tick", lambda: _fleetev.clients_tick(), "fleet"),
-        T("pilot_fallback_tick", lambda: _hooks().pilot_fallback_tick(), "fleet", board=True),
+        T("pilot_fallback_tick", lambda: _page_debt._pilot_fallback_tick(), "fleet", board=True),
         T("stall_tick", lambda: _stalltick.stall_tick(), "fleet", board=True),
         T("autospawn_tick", lambda: _autospawn.autospawn_tick(), "fleet", board=True),
         T("green_tick", lambda: _greentick.green_tick(), "fleet", board=True),
         T("handback_tick", lambda: _telling.handback_tick(), "fleet", board=True),
-        T("loop_tick", lambda: _hooks().loop_tick(), "fleet", board=True),
+        T("loop_tick", lambda: _audit_ticks._loop_tick(), "fleet", board=True),
         T("jobalert_tick", lambda: _jobalert.jobalert_tick(), "fleet", board=True),
         T("fleet_publish", lambda: fleet_publish(), "fleet"),
-        T("filing_tick", lambda: _hooks().filing_tick(), "tenmin", "tenmin", board=True),
-        T("dates_tick", lambda: _hooks().dates_tick(), "tenmin", "tenmin", board=True),
+        T("filing_tick", lambda: _audit_ticks._filing_tick(), "tenmin", "tenmin", board=True),
+        T("dates_tick", lambda: _audit_ticks._dates_tick(), "tenmin", "tenmin", board=True),
         T("wake_catchup", lambda: _wakes.minute_wake_catchup(), "tenmin", "tenmin", board=True),
-        T("silence_tick", lambda: _hooks().silence_tick(), "tenmin", "tenmin", board=True),
-        T("archive_tick", lambda: _hooks().archive_tick(), "tenmin", "tenmin", board=True),
+        T("silence_tick", lambda: _audit_ticks._silence_tick(), "tenmin", "tenmin", board=True),
+        T("archive_tick", lambda: _audit_ticks._archive_tick(), "tenmin", "tenmin", board=True),
         T("anchor_sweep", lambda: _anchor_sweep.sweep_tick() and _hooks().publish(), "tenmin", "tenmin", board=True),
     ]
 

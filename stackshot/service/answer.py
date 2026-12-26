@@ -49,10 +49,10 @@ from stackshot.service import item_read as _item_read
 from stackshot.service import memo_files as _memo
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import pane_recovery as _pane_recovery
-from stackshot.service import runner as _runner
 from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
 from stackshot.service import wait_gates as _wait_gates
+from stackshot.service import wake_event as _wake_event
 from stackshot.service import wakes as _wakes
 from stackshot.service import writes as _writes
 from stackshot.service.save_hooks import hooks as _hooks
@@ -564,7 +564,7 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
         if recs:
             _memo.commit(gid, recs)      # the note is saved: its files move from pending to the item
         if parked or until or (kind == "decision" and eff["do"] == "wait"):
-            _runner.wake()                     # the minute loop takes the new wake in (the event, and the wake file for a runner in another process)
+            _wake_event.wake()                     # the minute loop takes the new wake in (the event, and the wake file for a runner in another process)
         if kind == "decision" and not stepped and not asks and not eff["do"]:      # his call is recorded: the items that wait on it with item_answered are told once both locks are let go (_release_dropped)
             drop.append(ANSWERED)
         if kind == "decision" and eff["do"] == "drop":      # the items that waited on this one are released after both locks are let go (_release_dropped): a release tells the waiters

@@ -19,6 +19,8 @@ ALLOWED_TODAY is the measured list of what points the wrong way today, keyed by 
 structure change that removes it; an entry whose import is gone must be deleted (or its count lowered), so the list only shrinks. The packages named in
 CONTRIBUTING.md's first principle must be exactly the ones in LAYERS and UNLAYERED below.
 A literal relative `import_module(".render", "stackshot.web")` is resolved against its literal package argument.
+It also reads the hook tables web/wiring.py fills (`_x.install(_x.Hooks(field=...))`). A table in DOWN_ONLY_TABLES carries only what its module cannot import: every field reaches web/ or a package outside the layers, never
+service/, the domain or core (those are imported and called). A table is added to the list when its last flat field is gone, and never leaves it.
 Not seen: an import whose argument is not a literal string (a name, a format), a relative import_module whose package is not a literal, and a name reached by
 attribute from a module that imported it.
 
@@ -168,6 +170,29 @@ check("the checker finds an import of tools/, the command line or audit/ from a 
 
 check("the checker finds what paths.py imports of the package, the bare package aside", paths_imports(fg) == {"stackshot.web.page"}, paths_imports(fg))
 
+# ---- the hook tables: a converted one holds only what sits above service/
+DOWN_ONLY_TABLES = ("stackshot.service.runner",)
+def hook_tables(src, mods):
+    """{the module of each table: {field: the areas of the modules its value names}} for every `alias.install(alias.Hooks(...))` of a wiring source"""
+    tree = ast.parse(src)
+    alias = {a.asname or a.name: f"{n.module}.{a.name}" for n in tree.body if isinstance(n, ast.ImportFrom) and not n.level for a in n.names if f"{n.module}.{a.name}" in mods}
+    out = {}
+    for n in ast.walk(tree):
+        f = getattr(n, "func", None)
+        if isinstance(n, ast.Call) and isinstance(f, ast.Attribute) and f.attr == "Hooks" and getattr(f.value, "id", None) in alias:
+            out[alias[f.value.id]] = {k.arg: {area_of(alias[x.id], mods) for x in ast.walk(k.value) if isinstance(x, ast.Name) and x.id in alias} for k in n.keywords}
+    return out
+
+def flat_hooks(fields):
+    """the fields whose value names no module above service/, or one at or below it"""
+    return sorted(k for k, areas in fields.items() if not areas or any(a != "web" and a not in UNLAYERED for a in areas))
+
+fake_wiring = ("from stackshot.service import write as _w\nfrom stackshot.web import page as _p\nfrom stackshot.audit import report as _r\nfrom stackshot.model import rules as _m\n"
+               "_w.install(_w.Hooks(up=lambda: _p.f(), out=_late_in(_r, 'f'), down=lambda: _m.f(), side=_late_in(_w, 'f'), mixed=lambda: _p.f(_m.X), none=lambda: 1))\n")
+ft = hook_tables(fake_wiring, {m: (p, i) for m, (p, i, _) in fake.items()})
+check("the checker finds the hooks of a table that reach down, across, both ways or nowhere, and lets the ones that reach web/ or audit/ be",
+      list(ft) == ["stackshot.service.write"] and flat_hooks(ft["stackshot.service.write"]) == ["down", "mixed", "none", "side"], ft)
+
 # ---- the package
 sources = {}
 for m, (path, init) in module_map(STACK).items():
@@ -197,6 +222,10 @@ check("ALLOWED_TODAY is exactly what the scan finds today (every entry names the
       {k: len(v) for k, v in found.items()} == {k: v[0] for k, v in ALLOWED_TODAY.items()} and all(v[1] for v in ALLOWED_TODAY.values()), sorted(set(found) ^ set(ALLOWED_TODAY)))
 o = outward(g)
 check("core/, the domain packages and service/ import nothing of audit/, tools/, the command line or a root module (paths.py aside)", not o, o)
+
+tables = hook_tables(sources["stackshot.web.wiring"][2], real_mods)
+for t in DOWN_ONLY_TABLES:
+    check(f"{t}: its hook table is filled by web/wiring.py and every field reaches above service/ (import what sits lower and call it)", tables.get(t) and not flat_hooks(tables[t]), (sorted(tables), flat_hooks(tables.get(t, {}))))
 
 pi = paths_imports(g)
 check("paths.py, the one root module every layer may import, imports nothing of the package but the bare package", not pi, sorted(pi))
