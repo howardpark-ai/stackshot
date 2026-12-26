@@ -72,7 +72,7 @@ def _ask_weight(flat: str, hits: dict[str, int]) -> str:
 
 
 def _ask_fault(ask: str) -> tuple[str, str]:
-    """Why an ask is not in the form (the first test of web/render.parse_ask it fails, in plain words) and the ask the writer can send instead → (why, the ask): the writer's own parts joined as the form
+    """Why an ask is not in the form (the first test of model/ask_shape.parse_ask it fails, in plain words) and the ask the writer can send instead → (why, the ask): the writer's own parts joined as the form
     wants them when all four are there in order, within the length and not empty, else a valid ask to copy the shape from."""
     mx = int(_hooks().ask_max())
     t = str(ask or "")
