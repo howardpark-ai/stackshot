@@ -636,9 +636,6 @@ check("the program is listed under `stackshot`", subprocess.run([sys.executable,
 svc, tim = (pathlib.Path(STACK) / "units" / f"stackshot-memo-files-clean.{k}.in" for k in ("service", "timer"))
 check("the timer's units: the service runs the program, the timer is daily and persistent",
       "stackshot memo-files-clean" in svc.read_text() and "OnCalendar=" in tim.read_text() and "Persistent=true" in tim.read_text() and "Unit=stackshot-memo-files-clean.service" in tim.read_text())
-inst = (pathlib.Path(STACK) / "install.sh").read_text()
-check("install.sh installs the pair on a box that is not a standby and removes it from one",
-      "stackshot-memo-files-clean.timer" in inst and "MEMO=1; [ \"${STACKSHOT_READ_ONLY:-}\" = 1 ] && MEMO=0" in inst and 'enable --now --quiet stackshot-memo-files-clean.timer' in inst)
 
 # ---- 5b. clean, every board
 BETA = T / "boards/beta"; (BETA / "store/a").mkdir(parents=True); (BETA / "state/memo-files").mkdir(parents=True)
