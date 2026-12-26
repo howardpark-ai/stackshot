@@ -610,8 +610,11 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
     t = write_members(t, None, [])                           # the board's people are the members the front door's file lists for it: the example's member names nobody
     t = re.sub(r"(?m)^\[\[machines_panel\.packages\]\].*\n(?:(?!\[).+\n)*", "", t)      # a package row reads this server's own programs: no new member's page shows them
     door = owner_cfg.get("frontdoor") or {}
+    # a board the job makes is asked by the sign-in service at once (personal_job.add_verify_url), so it reads that service's own secret; else its own, which the owner lines up by hand
+    signin = owner_cfg.get("frontdoor_signin") or {}
+    verify = (str(signin.get("verify_secret_file") or "") if req.by_job else "") or str(plan.home / 'secrets' / _bc.VERIFY_KEY)
     behind = [f"members_file = {toml_str(members_file)}", f"board_name = {toml_str(plan.name)}",
-              f"verify_secret_file = {toml_str(str(plan.home / 'secrets' / _bc.VERIFY_KEY))}"]
+              f"verify_secret_file = {toml_str(verify)}"]
     if door.get("identity_secret_file"):
         behind.insert(0, f"identity_secret_file = {toml_str(str(door['identity_secret_file']))}")
     from stackshot.core import frontdoor_config as _fc
@@ -1606,7 +1609,6 @@ PROGRAMS = {
     "versions": ("stackshot.fleet.versions", "installed vs latest, for the Machines panel"),
     "pages": ("stackshot.projects.pages", "the project-page half of the board"),
     "translate": ("stackshot.service.translate", "translate --backfill (the items already on the board into Korean) or --item ID (one item again), when [translate] is on (needs the server extra)"),
-    "keeper-mark": ("stackshot.projects.keeper_mark", "the one-time pass that puts the keeper mark on every live project of the record"),
     "projects": ("stackshot.projects.projects", "the project record"),
     "rename-page": ("stackshot.projects.rename_page", "move gbrain pages to new slugs (server box only)"),
     "anchors": ("stackshot.anchors.anchors", "project anchors"),

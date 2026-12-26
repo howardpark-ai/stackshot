@@ -13,7 +13,7 @@ Fixture items in a temporary board (its own config, store and state; nothing of 
     tests/run-suite freeze        → exit 0 / 1"""
 import contextlib, io, json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
 tmp = _scratch.mkdtemp(prefix="freeze-"); T = pathlib.Path(tmp)       # locked while the suite runs, removed when it ends, pass or fail (tests/_scratch.py)
 def mk_toml(root):
@@ -73,7 +73,7 @@ from stackshot.web import publish as _web_publish
 from stackshot.web.tools import create as _wt_create
 from stackshot.model import model as MODEL
 import freeze as F
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 telling.tell_woken = lambda gid, owner, note, tag="wake": None
 _wakes_svc.wake_notify = lambda *a, **k: []
 _watching_svc.watch_tell = lambda *a, **k: None

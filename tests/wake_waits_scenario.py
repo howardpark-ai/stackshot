@@ -6,7 +6,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
 import os, sys
 import _stored_roles
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_wake_basis():
@@ -92,7 +92,7 @@ get and the wire `list` all read it, and derive (the guards, the router) is unch
     from stackshot.service import mover_steps as _mover_steps
     from stackshot.service import owner_words as _owner_words
     from stackshot.web.ui import render as ui_render
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     ST = T / "state/waiting.json"
     ST.parent.mkdir(parents=True, exist_ok=True); ST.write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
@@ -336,7 +336,7 @@ wake moves the item (watching.watch_fire, the one place every watched wait turns
     from stackshot.service import telling
     from stackshot.anchors import anchors as _anc
     from stackshot.core import config as _cfg
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     SENT: list[tuple[str, str, str, str]] = []
     telling.tell_woken = lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag))

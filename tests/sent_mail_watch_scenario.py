@@ -23,7 +23,7 @@ import json, logging, os, pathlib, re, subprocess, sys, threading, time
 import _stored_roles
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="sentmail-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
@@ -111,7 +111,7 @@ from stackshot.web import page_debts as _web_page_debts
 from stackshot.web import answers as answers_mod
 from stackshot.notify import foryou_rows as _fy
 from stackshot.service import telling
-_web_publish._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 
 # the REAL telling path, with only the push script replaced by one that logs what it was asked to deliver (the front gate and the roles are the real ones)

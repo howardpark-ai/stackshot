@@ -67,7 +67,7 @@ from stackshot.web.tools import brief as _wt_brief
 from stackshot.web.tools import update as _wt_update
 from stackshot.service import telling
 from stackshot.audit import audit_checks as AC
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 telling.front_sender = lambda who: False
 BACK = "team-back"

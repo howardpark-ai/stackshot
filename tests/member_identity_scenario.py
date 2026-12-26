@@ -12,7 +12,7 @@ store, no network, no server process; the tools are called through the server's 
 import asyncio, datetime, json, logging, os, pathlib, re, subprocess, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 
 tmp = _scratch.mkdtemp(prefix="memberidentity-"); T = pathlib.Path(tmp)
 toml = _instance.drop_members(_instance.apply(_instance.base_toml()))
@@ -65,7 +65,7 @@ from stackshot.core import config as _cfg, members as _members
 from stackshot.service import agent_keys as ak, messaging as _messaging, tool_access as _acc
 from stackshot.fleet import push as _push
 from fastmcp.exceptions import ToolError
-_web_publish._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 
 WHO = [""]
 _oauth._who = lambda: WHO[0]

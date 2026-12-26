@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite merge_tools  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_generated_conflict():
@@ -512,7 +512,7 @@ that does not answer, or an answer with no time, never fails the notice: it give
     from stackshot.service import checks as checks_svc, proofs as proofs_svc, released as released_svc, released_live as rlive_svc, event_waits as evwaits_svc, stall as stall_svc, telling
     from stackshot.web import publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     released_svc._OWN_REPO[:] = [REPO]
     rlive_svc.HERE = T / "repo"
     telling.tell_woken = lambda *a, **k: None

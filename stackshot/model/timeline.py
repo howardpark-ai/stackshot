@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from stackshot.core.text import one_line
+
 KEY = "timeline"                              # the item's metadata key
 MAX = 160                                     # the characters one sentence may hold
 _WHAT = f"one sentence, at most {MAX} characters, on what happened and why, in the language he reads"
@@ -16,9 +18,7 @@ ALSO = " This call also needs happened=<" + _WHAT + ">; add it beside the brief.
 HINT = "\n(hint: a done mark or a close takes happened=<" + _WHAT + ">; the item's timeline shows it to him. Nothing was refused.)"
 
 
-def clean(text: Any) -> str:
-    """The sentence as stored: one line, its runs of space made one."""
-    return " ".join(str(text or "").split())
+clean = one_line      # the sentence as stored (its name here: gates.py cleans `happened=` with `timeline.clean`)
 
 
 def entries(meta: dict[str, Any] | None) -> list[dict[str, Any]]:

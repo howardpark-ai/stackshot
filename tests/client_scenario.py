@@ -43,6 +43,7 @@ The two parts set up two different instances (a base config with a fleet of sess
 
     tests/run-suite client        -> exit 0 / 1"""
 import contextlib as _cl, os, subprocess, sys
+import _env
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 PARTS = ("client", "caller_keys")
 
@@ -118,7 +119,7 @@ def part_client():
     wk_ = lambda m: _WT.wake_value(m)
     ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
     from stackshot.core import store as _core_store
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     check("a valid token names its machine", _rt_client._client_machine("Bearer " + tok) == "box-far" and _rt_client._client_machine("bearer " + mine) == me)
     check("a replaced token is dead", _rt_client._client_machine("Bearer " + old) == "")
     for bad in ("", "Bearer ", "Bearer short", "Basic " + tok, tok, "Bearer " + tok + "x"):
@@ -1356,7 +1357,7 @@ def part_caller_keys():
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     from cryptography.hazmat.primitives import serialization
     # client_api imports `_publish` by name, so it needs the stub too: the real one starts a 5-second timer that rebuilds store/projects.json from the brain pages, and the rows this part wrote by hand change under its later checks
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = _client_api_mod._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
 

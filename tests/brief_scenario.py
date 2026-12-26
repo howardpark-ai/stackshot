@@ -29,7 +29,7 @@ Fixture data, no live store, no network, no server socket.
 import hashlib, html.parser, json, logging, os, pathlib, re, shutil, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _page_files, _scratch, _instance
+import _page_files, _scratch, _instance, _env
 sys.path.insert(0, STACK)
 _made = []      # the scratch folder of the part this process runs, removed in the finally of _run_part (and by _scratch at exit, whatever ends the process)
 
@@ -199,7 +199,7 @@ def part_brief():
     from stackshot.core import config as _cfg, members as _members
     from stackshot.model import ids as _ids
     from starlette.testclient import TestClient
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
     delivered = []
@@ -795,7 +795,7 @@ def part_item_brief():
     from stackshot.service import update as _update_svc, telling
     from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
     from stackshot.web.tools import create as _wt_create, get as _wt_get, update as _wt_update
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
     H = "asked about the export, because it needs a call"

@@ -32,6 +32,7 @@ from stackshot.model import queued as _queued
 from stackshot.model import step_commands as _sc
 from stackshot.model import steps as _steps
 from stackshot.waits import waiting as _wt
+from stackshot.core.nums import float_or_zero as _num
 
 YOUR_MOVE, AGENTS, WAITING = "your-move", "agents", "waiting"
 LISTS = (YOUR_MOVE, AGENTS, WAITING)
@@ -121,13 +122,6 @@ def watcher_word(english: str) -> str:
 def age_class(seconds: float) -> str:
     """"red" past five days, "amber" past two, "" before: the nag of the Your move list, a colour and nothing else."""
     return "red" if seconds > RED_S else "amber" if seconds > AMBER_S else ""
-
-
-def _num(v: Any) -> float:
-    try:
-        return float(v or 0)
-    except (TypeError, ValueError):
-        return 0.0
 
 
 def since(item: dict[str, Any], mod: "_model.Model", same: Callable[[Any, Any], bool] = lambda a, b: _model.clean(a).lower() == _model.clean(b).lower()) -> float:

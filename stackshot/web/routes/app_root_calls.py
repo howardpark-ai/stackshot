@@ -9,7 +9,7 @@ Unlike the sign-in and update calls (web/routes/app_passthrough.py), these two c
   * the route table below is the whole list. A request is passed on only when its path is, byte for byte, a key of TABLE and its method is the one listed; every other address under `/api/` (and the
     bare `/api`) is a 404 and nothing is sent, so no lookalike reaches a listener path nobody listed;
   * the request goes on through the relay (web/sala_relay.py): the body streamed both ways and never held, a Content-Length above the cap is a 413 before the listener is contacted, a body that is longer
-    than it said is cut at the cap; the key header is the relay's own, `X-Forwarded-User` is the proven address, and no cookie, authorization or Origin goes on;
+    than it said is cut at the cap; the key header is the relay's own, `X-Forwarded-User` is the proven address, `X-Forwarded-For` the caller's (`sessions_proxy.forwarded_for`), and no cookie, authorization or Origin goes on;
   * a write with no Origin is accepted (the app sends none); an Origin that is present must be this server's own host, else 403 (a cross-site browser's POST), checked before sala is asked.
 With no `[sala_app]` table every path here is a 404. The routes are always registered, so a change of the table needs no restart.
 """
@@ -61,7 +61,7 @@ async def root_call(request: Request) -> Response:
         return _text(503, _ro.REFUSAL)
     if not who.isprintable():
         return _text(403, "forbidden")
-    return await _relay.relay(request, door.upstream, _relay.Route(carve_out=True, headers=((_sp.USER_HEADER, who),)), s)
+    return await _relay.relay(request, door.upstream, _relay.Route(carve_out=True, headers=((_sp.USER_HEADER, who), *_sp.forwarded_for(request))), s)
 
 
 def register(mcp: Any) -> None:

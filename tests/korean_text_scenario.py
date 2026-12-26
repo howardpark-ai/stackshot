@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite korean_text  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_translate_retranslate_plain():
@@ -223,7 +223,7 @@ the translator with a fake model that puts two Hangul syllables before every lin
     from stackshot.web.ui import item_words                              # noqa: E402
     from stackshot.service import translate as tr, answer as answer_svc, telling, landed as landed_svc   # noqa: E402
     from stackshot.web import board_home, home_rows, search, render as web_render   # noqa: E402
-    web_publish._publish = wt_anchors._publish = wt_route._publish = lambda: None
+    _env.no_publish()
     page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
     answer_svc._answer_deliver = lambda *a, **k: []

@@ -20,7 +20,7 @@ the page-debt calls out.
     tests/run-suite page_debt        -> exit 0 / 1"""
 import json, os, re, sys, time, pathlib, tempfile, logging, subprocess, datetime as dt
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="pagedebttest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
@@ -115,7 +115,7 @@ from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.tools import text as _wt_text
 from stackshot.service import telling
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None; telling.PUSH = [sys.executable, str(T / "fakepush.py")]; _pdebts._page_ts = lambda key: 0.0
+_env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]; _pdebts._page_ts = lambda key: 0.0
 _cfg.CFG.setdefault("pilot", {})["writer_owes_page"] = True
 ZONE = _cfg.tz()
 DAY = lambda h, m=0, d=16: dt.datetime(2026, 10, d, h, m, tzinfo=ZONE).timestamp()
