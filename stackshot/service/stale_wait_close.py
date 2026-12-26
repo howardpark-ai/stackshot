@@ -23,6 +23,7 @@ from stackshot.core import members as _members
 from stackshot.model.ids import _norm_id
 from stackshot.service import store as _store
 from stackshot.waits import waiting as _wt
+from stackshot.core.text import one_line
 
 MODES = ("off", "report", "close")
 DEFAULT_MODE = "report"
@@ -44,7 +45,7 @@ def keeper() -> str:
 
 
 def _text(body: dict[str, Any], key: str, limit: int) -> str:
-    return " ".join(str(body.get(key) or "").split())[:limit]
+    return one_line(body.get(key))[:limit]
 
 
 def close_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:

@@ -9,6 +9,7 @@ from stackshot.github import ghsync as _gh
 from stackshot.model import steps as _steps
 from stackshot.model.bullet_text import _clip_line
 from stackshot.service import gates as _gates
+from stackshot.core.text import one_line
 
 
 CLOSE_REASON_DEFAULT = "closed with every step done (set by the server)"
@@ -58,7 +59,7 @@ def _close_default(gid: str, item_was: dict[str, Any], keeper: str, done: Any, d
     open_ix = [i + 1 for i in _steps.open_order(steps) if i not in marked]
     many = len(open_ix) > 1
     open_words = f"step{'s' if many else ''} {', '.join(str(i) for i in open_ix[:8])}{' and more' if len(open_ix) > 8 else ''} {'are' if many else 'is'} still open"
-    chk = " ".join(str(m.get("check") or "").split())
+    chk = one_line(m.get("check"))
     if chk:
         return outcome, reason, outcome_text, "", (f"Nothing is written and the item stays open: the server fills in {', '.join(wrote)} only on a close that leaves nothing behind, and "
                                                    + "; ".join([f"the item's done check ({_clip_line(chk, 60)}) has not passed", *([open_words] if open_ix else [])]) + f". Pass {', '.join(wrote)} yourself"), []

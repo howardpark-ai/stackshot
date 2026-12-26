@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 
 from stackshot.core import config as _cfg  # noqa: E402
+from stackshot.core import atomic as _atomic
 
 HOUR = 3600.0
 DEFAULT_WRITES = 250        # writes an hour ([github] hourly_budget)
@@ -161,8 +162,7 @@ def _save(p: Path, d: dict[str, Any]) -> None:
     out: dict[str, Any] = {k: [tenth(t) for t in d[k][-keep[k]:]] for k in (WRITE, READ)}
     by = d.get(BY) or {}
     out[BY] = {k: {c: [tenth(t) for t in v[-keep[k]:]] for c, v in (by.get(k) or {}).items() if v} for k in (WRITE, READ)}
-    tmp.write_text(json.dumps(out) + "\n", encoding="utf-8")
-    os.replace(tmp, p)
+    _atomic.write_text(p, json.dumps(out) + "\n", tmp=tmp)
 
 
 def _txn(now: float, fn: Callable[[dict[str, Any]], Any], save: bool) -> Any:
