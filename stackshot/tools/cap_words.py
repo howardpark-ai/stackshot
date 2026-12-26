@@ -46,6 +46,8 @@ from stackshot.github import ghsync as _gh  # noqa: E402
 from stackshot.model import member_gates as _mgates  # noqa: E402
 from stackshot.waits import waiting as _wt  # noqa: E402
 from stackshot.model import title_label as _tl  # noqa: E402
+from stackshot.core import proc as _proc
+from stackshot.core.text import one_line
 
 A_ITEMS: tuple[int, ...] = ()      # the items --a-item names (the owner's own park)
 B_ITEMS: tuple[int, ...] = ()      # the items --b-item names (an agent's park to a real-world date)
@@ -89,8 +91,7 @@ def first_commit(n: int, a: dict[str, Any]) -> str:
     repo = _cfg.path("paths", "repo")
     key = str(a.get("ts"))
     try:
-        r = subprocess.run(["git", "-C", str(repo), "log", "--reverse", "--format=%h", f"-S{key}", "--", f"board-data/g/{n}.json"],
-                           capture_output=True, text=True, timeout=60)
+        r = _proc.git(repo, "log", "--reverse", "--format=%h", f"-S{key}", "--", f"board-data/g/{n}.json", text=True, timeout=60)
         return (r.stdout.split() or [""])[0]
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -141,7 +142,7 @@ def plan_a(n: int, use: str, now: float) -> dict[str, Any]:
             pairing[id(a)] = _wt.entry_pairs(item, a.get("ts"), now, prior)
             ok, why = pairing[id(a)]
             mark += f", pairs with the current wake or park ({why})" if ok else f", but STALE: {why}"
-        L.append(f"  entry {a.get('ts')} {local_time(a.get('ts') or 0)} · {a.get('kind')} via {a.get('via')} · {mark} · “{' '.join(str(a.get('text') or a.get('choice') or '').split())[:300]}”")
+        L.append(f"  entry {a.get('ts')} {local_time(a.get('ts') or 0)} · {a.get('kind')} via {a.get('via')} · {mark} · “{one_line(a.get('text') or a.get('choice'))[:300]}”")
     if not entries:
         L.append("  no answers or comments of his are stored on the item")
     co = m.get("cap_ok") if isinstance(m.get("cap_ok"), dict) else {}

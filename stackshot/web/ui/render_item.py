@@ -30,6 +30,7 @@ from urllib.parse import quote
 from stackshot.web.ui.render_parts import HISTORY_CAP, HIST_NEXT_CLIP, _KIND_ORDER, _SENT_KEYS, _SENT_SHARED, _card_order, _cards_html, _named_only, _ref_field
 from stackshot.core import timing as _timing
 from stackshot.core import proc as _proc
+from stackshot.core.text import one_line as _one_line
 
 
 class ItemMixin:
@@ -257,7 +258,7 @@ class ItemMixin:
                     rl = _gh.refile_line(pm, m)        # "Refile itself": the server moved it to its owner's project
                     ev.append(("project", e(rl) if rl else _t("item.log.project", old=e(proj(prev)), new=f"<b>{e(proj(v))}</b>")))
                 if prev.get("subject") != v.get("subject"): ev.append(("edit", _t("item.log.subject_edited", old=e(_tl.bare(prev.get('subject'))))))
-                who_ = shown_ref(" ".join(str(v.get("written_by") or "").split()))
+                who_ = shown_ref(_one_line(v.get("written_by")))
                 for te in _work.tag_events(pm, m):          # a step's status line set, moved or cleared: folded under the step's one line (below), not a line of its own
                     g = groups.get(te["key"])
                     if g is None or g["closed"]:
@@ -299,7 +300,7 @@ class ItemMixin:
                     except (TypeError, ValueError): at = None
                     said = self.comment_said(r, a)
                     ev.append(("comment", said, at, _members.recorded_by(a)))
-            who = shown_ref(" ".join(str(v.get("written_by") or "").split()))          # the revision's author (model.py: every save records it); older revisions carry none
+            who = shown_ref(_one_line(v.get("written_by")))          # the revision's author (model.py: every save records it); older revisions carry none
             chg = [x for x in ev if x[0] != "comment"]
             if not merge:                                                    # one entry per change, as before (item_events)
                 out += [(vi, j, {"ts": (x[2] if len(x) > 2 and x[2] else ts), "kind": x[0], "html": x[1], "who": who, "what": _ip.plain(x[1]), "comment": x[0] == "comment"}) for j, x in enumerate(ev)]
@@ -400,7 +401,7 @@ class ItemMixin:
             except (TypeError, ValueError): continue
             drawn = self.files_html(r["gid"], a.get("files"))
             if at and drawn:
-                words = "" if a.get("kind") == "decision" else " ".join(str(a.get("text") or "").split())
+                words = "" if a.get("kind") == "decision" else _one_line(a.get("text"))
                 out.append((at, _ptl.Raw(f'{esc(_members.recorded_by(a))}: ' + (esc(words) + " " if words else "") + drawn)))
         return out
 

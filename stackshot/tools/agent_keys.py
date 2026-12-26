@@ -6,6 +6,8 @@
 
 The launcher puts the permanent id of the session the key is for in the environment variable `STACKSHOT_KEY_SESSION`; without it `issue` asks the sessions registry, which may be behind.
 
+An agent whose key records a member (vm/keys.py) gets a new key only while it is still that member's (`member_scope.owns_agent`).
+
 The key is shown once, by `issue`; the store keeps only its hash (service/agent_key_store.py), so a lost key is replaced by a new `issue`. The key signs its agent in on this board (`Authorization: Bearer <key>`) only when `[agent_keys] mode` is `observe` or `enforce`; a new `issue` ends the old key's sign-in at once. Every other line goes to stderr. This is not an MCP tool and no route
 reaches it: a session can neither issue nor read a key. Exit 0 · 1 for a store that cannot be read or written · 2 for a bad call."""
 from __future__ import annotations
@@ -33,6 +35,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2 if e.code else 0
     try:
         if a.cmd == "issue":
+            if (member := _store.member_of(a.agent)):      # the new key keeps the member, so the agent must still be theirs
+                from stackshot.service import member_scope as _scope
+                if not _scope.owns_agent(member, a.agent.strip()):
+                    print(f"agent_keys: the key of {a.agent.strip()} records the member {member}, and the agent is not theirs on this board: no key was issued. List it as theirs again, or revoke the key first (the next one records no member)", file=sys.stderr)
+                    return 1
             key = _store.issue(a.agent, session=_os.environ.get("STACKSHOT_KEY_SESSION"))
             print(f"agent_keys: issued a key for {a.agent.strip()}; it replaces any earlier one (and ends its sign-in) and is shown only now; it signs in only with [agent_keys] mode = observe or enforce", file=sys.stderr)
             print(key)

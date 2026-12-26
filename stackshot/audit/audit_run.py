@@ -107,6 +107,8 @@ from stackshot.audit import folded_open as _fo  # noqa: E402
 from stackshot.audit.audit_checks import (CHECKS_CODE, FIX, _clip, _f, _hours, _item_view, _label, _no_session, _norm, _num, _stamp,  # noqa: E402,F401
                           PROOF_MAX, PATTERN_BRIEF, PATTERN_DEDUPE_DAYS, PATTERN_LOG_DAYS, PATTERN_MAX, PATTERN_WINDOW_H, check_ask_missing, check_stale, check_stuck_elsewhere, drafted_recently, field_findings,
                           goal_sig, goal_view, group_patterns, idle_pass, log_row, parse_drafts, pattern_prompt, pick_patterns, proof_wait_findings)
+from stackshot.core import atomic as _atomic
+from stackshot.core.text import one_line
 
 RUBRIC = HERE / "audit_rubric.txt"
 SENDER = _cfg.AUDIT_SENDER
@@ -474,7 +476,7 @@ def suspects(items: dict[str, dict[str, Any]], now: float, env: Env, judged: dic
                 if len(gs) == 1 and gs[0] != gid and items[gs[0]].get("status") == "completed":
                     ev.setdefault("next-done", f"open step cites {_gh.id_prefix()}#{n}, which is closed: {_clip(_steps.first_line(s['text']), 120)}")
         kinds = [k.lower() for k in _states.kinds_of(meta)]
-        ask = " ".join(str(meta.get("ask") or "").split())
+        ask = one_line(meta.get("ask"))
         if not parked:
             if "decision" in kinds and ask:
                 his = [s for s in _steps.open_in_line_order(view) if _steps.is_his(s["text"], unnamed_is_his=False)]
@@ -532,7 +534,7 @@ def stored_wait_text(item: dict[str, Any]) -> str:
     fields already carry that wait; a reader who sees only the steps takes the item to lack it. "none" when the item stores no wait."""
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
     until, kind = _clip(_wt.until_of(meta), 40), _wt.kind_of(meta)
-    wake = _clip(" ".join(str(meta.get("wake") or "").split()), 40)
+    wake = _clip(one_line(meta.get("wake")), 40)
     hold = meta.get("hold")
     parts: list[str] = []
     if until:
@@ -946,8 +948,7 @@ def write_record(rec: dict[str, Any], t0: float) -> None:
     """Atomic: a reader never sees half a record."""
     p = _record_path(t0)
     tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, p)
+    _atomic.write_text(p, json.dumps(rec, ensure_ascii=False, indent=1), tmp=tmp)
 
 
 def start_record(now: float) -> dict[str, Any]:
@@ -1386,8 +1387,7 @@ def prune_log(now: float) -> None:
         return
     rows = read_log(now - PATTERN_LOG_DAYS * 86400)
     tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
-    os.replace(tmp, p)
+    _atomic.write_text(p, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), tmp=tmp)
 
 
 def review_since(hist: list[dict[str, Any]], now: float) -> float:
@@ -2139,8 +2139,7 @@ def write_pass_record(p: Path, rec: dict[str, Any]) -> None:
     except Exception as e:  # noqa: BLE001
         print(f"audit: findings log not kept for {p.name}: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
     tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, p)
+    _atomic.write_text(p, json.dumps(rec, ensure_ascii=False, indent=1), tmp=tmp)
 
 
 def filing_pass(*, now: float | None = None, items: dict[str, dict[str, Any]] | None = None, anchors: dict[str, Any] | None = None, store: Path | None = None,

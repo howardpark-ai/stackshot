@@ -18,6 +18,7 @@ from stackshot.model import step_proof as _sp
 from stackshot.model import steps as _steps
 from stackshot.waits import handoff as _ho
 from stackshot.waits import self_wait as _sw
+from stackshot.core.text import one_line
 
 LINE_MAX = 150                      # the sentence is kept under timeline.MAX (160)
 
@@ -75,7 +76,7 @@ def take_pending() -> str:
 
 
 def _clip(text: str, room: int) -> str:
-    text = " ".join(str(text or "").split())
+    text = one_line(text)
     return text if len(text) <= room else text[: max(room - 3, 0)].rstrip() + "..."
 
 

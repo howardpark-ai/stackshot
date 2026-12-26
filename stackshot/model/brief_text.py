@@ -18,6 +18,7 @@ from typing import Any
 
 from stackshot.model import draft as _draft
 from stackshot.model.needs import _needs_of
+from stackshot.core.text import one_line
 
 MAX = 2000                                    # the characters a brief may hold
 NONE = ("none", "clear", "-")                 # a whole value of these clears the field (brief="" is the default and means "not passed")
@@ -229,7 +230,7 @@ def _owner_next(item: dict[str, Any] | None) -> tuple[str, ...]:
 
 
 def _step_text(item: dict[str, Any] | None) -> str:
-    return " ".join(str(((item or {}).get("metadata") or {}).get("step") or "").split())
+    return one_line(((item or {}).get("metadata") or {}).get("step"))
 
 
 def stale(item: dict[str, Any], was: dict[str, Any] | None, touched: bool) -> bool:

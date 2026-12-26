@@ -9,7 +9,6 @@ so the suite that puts a spy in its place sets it here."""
 from __future__ import annotations
 
 import json
-import os
 import re
 from pathlib import Path
 from typing import Any
@@ -24,6 +23,7 @@ from stackshot.service import memo_files as _memo_files
 from stackshot.web import render as _rmod
 from stackshot.core import instance as _inst
 from stackshot.web.auth.signin import _ui_key
+from stackshot.core import atomic as _atomic
 
 
 # ----------------------------------------------------------------------------- the owner answers an item from its page
@@ -168,4 +168,4 @@ def _answers_load() -> dict[str, dict[str, Any]]:
 
 def _answers_save(d: dict[str, dict[str, Any]]) -> None:
     p = _answers_path(); p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(f".{p.name}.tmp"); tmp.write_text(json.dumps(d, indent=1) + "\n", encoding="utf-8"); os.replace(tmp, p)
+    tmp = p.with_name(f".{p.name}.tmp"); _atomic.write_text(p, json.dumps(d, indent=1) + "\n", tmp=tmp)

@@ -33,6 +33,7 @@ from stackshot.service import writes as _writes
 from stackshot.service.save_hooks import hooks as _save_hooks
 from stackshot.service.update_hooks import _hooks
 from stackshot.waits import handoff as _ho
+from stackshot.core.text import one_line
 
 
 RETIRED_NOTE = ("\n(note: expected_by and expected_reason are no longer kept: a doing item carries no expected time and shows how long it has run. "
@@ -126,7 +127,7 @@ def _dropped_line_shown(text: str) -> str:
     """One old description line as the dropped-lines note shows it: whole when it is at most _DROPPED_NOTE_LINE_MAX characters, else cut at a word before that limit. A cut never falls inside a
     link or a naked URL (the address is the fact the writer would want back): it runs on to the end of the link, unless that is past _DROPPED_NOTE_LINK_MAX, where the line is cut plainly. A cut
     line ends with an ellipsis."""
-    t = " ".join(str(text or "").split())
+    t = one_line(text)
     if len(t) <= _DROPPED_NOTE_LINE_MAX:
         return t
     spans = [m.span() for rx in (RX_MD_LINK, RX_NAKED_URL) for m in rx.finditer(t)]

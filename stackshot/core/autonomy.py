@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from stackshot.core import filecache
+from stackshot.core.text import one_line
 
 LEVELS = ("auto", "when-told", "ask-first", "hand-on")
 FALLBACK = "hand-on"        # the most careful level: nothing is permitted by default
@@ -78,7 +79,7 @@ def _load(p: Path | None = None) -> tuple[dict[str, Any] | None, str]:
 
 def _name(person: Any) -> str:
     """The name a table is kept under for what the caller wrote: the member's name when `person` is a name or alias of one, else the text as given."""
-    text = " ".join(str(person or "").split())
+    text = one_line(person)
     try:
         from stackshot.core import members
         found = members.person_of(text)

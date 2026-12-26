@@ -8,7 +8,7 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
 import builtins
 import functools
 import io
-import json, os, sys, glob, datetime, re, subprocess, hashlib, html as H
+import json, os, sys, glob, datetime, re, hashlib, html as H
 from pathlib import Path
 from urllib.parse import quote
 from stackshot import paths as _paths
@@ -695,6 +695,8 @@ def outcome_of(r):
     return str(m.get("outcome") or ""), str(m.get("reason") or ""), str(m.get("superseded_by") or "")
 from stackshot.anchors.anchors import KINDS as _KIND     # an anchor id's prefix → its type; the one table, shared with anchor-hub
 from stackshot.anchors import anchors as _anc   # roles.json's live flag per session (roles_live)
+from stackshot.core import proc as _proc
+from stackshot.core.text import one_line
 _KIND_ORDER = ["Slack", "Notion", "Gmail", "Drive", "GitHub", "Link"]
 # The board as an installed app (Chrome "Install page as app", display standalone). The manifest (/manifest.webmanifest,
 # served by server.py) is fetched with credentials: Chrome fetches a manifest without cookies unless the link says
@@ -1252,7 +1254,7 @@ class Board:
         d = self.data_dir; rel = os.path.relpath(r["_path"], d)
         legacy = _lo.name_from_owner(_cfg.owner())     # an old commit keeps the old needs value for good: it reads as `decision`, as the live store now holds it
         def git(*args, inp=None):
-            return subprocess.run(["git", "-C", d, *args], input=inp, capture_output=True, timeout=10)
+            return _proc.git(d, *args, input=inp, timeout=10)
         try:
             got = _ihist.commits(d, rel)              # git log --follow, kept per item with the HEAD it was read at (item_history.py)
             if got is None: return []
@@ -1430,7 +1432,7 @@ class Board:
                         try: at = float(a.get("ts") or 0) or None
                         except (TypeError, ValueError): at = None
                         ev.append(("comment", f"{e(_members.recorded_by(a))} commented {where}: “{e(t)}”", at, _members.recorded_by(a)))
-            who = shown_ref(" ".join(str(v.get("written_by") or "").split()))          # the revision's author (model.py: every save records it); older revisions carry none
+            who = shown_ref(one_line(v.get("written_by")))          # the revision's author (model.py: every save records it); older revisions carry none
             chg = [x for x in ev if x[0] != "comment"]
             if not merge:                                                    # one entry per change, as before (item_events)
                 out += [(vi, j, {"ts": (x[2] if len(x) > 2 and x[2] else ts), "kind": x[0], "html": x[1], "who": who, "what": _ip.plain(x[1]), "comment": x[0] == "comment"}) for j, x in enumerate(ev)]
