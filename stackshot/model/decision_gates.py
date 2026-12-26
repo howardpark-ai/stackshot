@@ -22,12 +22,12 @@ from stackshot.model import owner_steps as _hs
 from stackshot.model import steps as _steps
 from stackshot.model.needs import _needs_kinds
 from stackshot.waits import watchers as _watch
-from stackshot.web import render as _rmod
+from stackshot.model import ask_shape as _ask
 from stackshot.core import members as _members
 from stackshot.model.bullet_text import _clip_line
 
-_OPT_FORM = (f'options=[{{"label": "<a short name>", "line": "<one sentence, at most {_rmod.OPTION_LINE_MAX} characters>", "recommended": true}}, '
-             f'{{"label": …, "line": …, "recommended": false}}, …] ({_rmod.OPTIONS_MIN}–{_rmod.OPTIONS_MAX} entries, exactly one recommended)')
+_OPT_FORM = (f'options=[{{"label": "<a short name>", "line": "<one sentence, at most {_ask.OPTION_LINE_MAX} characters>", "recommended": true}}, '
+             f'{{"label": …, "line": …, "recommended": false}}, …] ({_ask.OPTIONS_MIN}–{_ask.OPTIONS_MAX} entries, exactly one recommended)')
 _OPT_RELAUNCH = (" If this tool shows no options parameter, this session's cached tool list predates it: claude.ai refreshes it on its own "
                  "within about a day, and a relaunch does not. Meanwhile call mcp__stackshot__update if you have it (or mcp__stackshot__create), "
                  "else write through the Portal connector: portal_codemode_execute with codemode.stackshot_update({item_id, options, ask}) (or codemode.stackshot_create).")
@@ -67,7 +67,7 @@ def _gate_open_question(meta: dict[str, Any]) -> None:
         return
     raise ToolError(f"Refused: this ask lists no options and its Decide part is an open question (\u201c{_clip_line(decide, 90)}\u201d). "
                     f"The item page would show Yes / No under it, which cannot answer it. "
-                    f"Give {_rmod.OPTIONS_MIN}\u2013{_rmod.OPTIONS_MAX} options, each an answer {_mgates.asked_word(meta)} could pick, exactly one recommended, and name the recommended option's label in the ask's Recommend part: {_OPT_FORM}. "
+                    f"Give {_ask.OPTIONS_MIN}\u2013{_ask.OPTIONS_MAX} options, each an answer {_mgates.asked_word(meta)} could pick, exactly one recommended, and name the recommended option's label in the ask's Recommend part: {_OPT_FORM}. "
                     "Or reword the Decide part as a yes/no (pass ask=\u201cDecide: whether to \u2026 \u00b7 Recommend: yes or no \u00b7 Stakes: \u2026 \u00b7 By: \u2026\u201d on the update) with a Recommend part that answers yes or no." + _OPT_RELAUNCH)
 
 
@@ -101,30 +101,30 @@ _MD_LINK_RX = re.compile(r"\[[^\]]*\]\([^)]*\)|`[^`\n]*`")      # a markdown lin
 
 def _gate_mockup(meta: dict[str, Any], description: str) -> None:
     """Refuse a needs=decision item whose description, next or options name a mockup link (a claude.ai artifact page a /mockup/<n> page or the board's /canvas/<n> page) while its ask names none."""
-    if "decision" not in _needs_kinds(meta) or _rmod.mockup_hit(meta.get("ask")) or _cf.current(meta):      # the canvas field is the decision's page: drawn on its own line under the question
+    if "decision" not in _needs_kinds(meta) or _ask.mockup_hit(meta.get("ask")) or _cf.current(meta):      # the canvas field is the decision's page: drawn on its own line under the question
         return
     opts = " ".join(f'{o.get("label") or ""} {o.get("line") or ""}' for o in meta.get("options") or [] if isinstance(o, dict))
     for where, text in (("description", description), ("next", str(meta.get("next") or "")), ("options", opts)):
-        hit = _rmod.mockup_hit(text)
+        hit = _ask.mockup_hit(text)
         if hit:
             board_canvas = _cf.first_link(hit)
             if board_canvas:      # the board's own canvas: its field, never a link in the ask
                 raise ToolError(f"Refused: this needs=decision item links canvas {board_canvas[1]} in its {where}. Pass canvas={board_canvas[1]} (the board draws it on its own line right under the question) and keep the link out of the ask.")
             raise ToolError(f"Refused: this needs=decision item links a mockup ({hit}) in its {where} but not in its ask. "
                             f"Put {_MOCKUP_ASK} in the ask's Decide part, so {_mgates.asked_word(meta)} opens the design from the question he answers: "
-                            f"ask=\"Decide: <what to decide> {_MOCKUP_ASK} \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 {_rmod.ASK_MAX} chars; the link's address counts toward that limit, so keep the words short).")
+                            f"ask=\"Decide: <what to decide> {_MOCKUP_ASK} \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 {_ask.ASK_MAX} chars; the link's address counts toward that limit, so keep the words short).")
     for where, text in (("ask", str(meta.get("ask") or "")), *(("description", description), ("next", str(meta.get("next") or "")), ("options", opts))):
         m = _MOCKUP_WORD_RX.search(_MD_LINK_RX.sub(" ", text))
         if m:
             kind, num = m.group(1).lower(), m.group(2)
             if kind == "canvas":      # a canvas of the board is named by its field, never by a link or a number in words
                 raise ToolError(f"Refused: this needs=decision item names canvas {num} in its {where} in words. Pass canvas={num} (the board draws \"Canvas {num} · <title>\" on its own line right under the question) and take the words out of the {where}.")
-            base = _rmod.board_canvas_base()
+            base = _ask.board_canvas_base()
             link = f"https://{base}/canvas/{num}" if kind == "canvas" and base else "<the mockup link>"
             form = "the board's own address of that canvas" if link != "<the mockup link>" else "the page's own URL, the address of the mockup or artifact page, not its number"
             raise ToolError(f"Refused: this needs=decision item names {kind} {num} in its {where} in words, with no link in its ask. {_mgates.asked_word(meta).capitalize()} cannot open a number: "
                             f"put the link itself in the ask's Decide part ({form}), {_MOCKUP_ASK.replace('<the mockup link>', link)}, so he opens the design from the question he answers: "
-                            f"ask=\"Decide: <what to decide> {_MOCKUP_ASK.replace('<the mockup link>', link)} \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 {_rmod.ASK_MAX} chars; the link's address counts toward that limit, so keep the words short).")
+                            f"ask=\"Decide: <what to decide> {_MOCKUP_ASK.replace('<the mockup link>', link)} \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 {_ask.ASK_MAX} chars; the link's address counts toward that limit, so keep the words short).")
 
 
 # ----------------------------------------------------------------------------- a decision's link is a short decision page
@@ -344,7 +344,7 @@ def _one_decision_kind(meta: dict[str, Any], description: str) -> tuple[str, str
     ask = str(meta.get("ask") or "")
     if not ask.strip():
         return "", ""
-    pa = _rmod.parse_ask(ask) or {}
+    pa = _ask.parse_ask(ask) or {}
     decide, rec = pa.get("decide", ask), pa.get("recommend", "")
     if len(re.findall(r"\bDecide:", ask)) > 1 or len(re.findall(r"\bRecommend:", ask)) > 1:
         return "many", "has more than one Decide or Recommend part, so it asks several decisions"
@@ -466,7 +466,7 @@ def _gate_design_link(meta: dict[str, Any]) -> None:
     art = "an" if noun[0] in "aeiou" or noun.startswith("rfc") else "a"      # an rfc, an options page
     raise ToolError(f"Refused: this ask names {art} {noun} to approve or pick but carries no link to it. Link the {noun} in the ask: a page {_mgates.asked_word(meta)} can open, not a path on a machine or a summary "
                     f"(a page in the project's brain or a doc; a link only in the description does not count). Put {shape} in the Decide part, with a short link text so the whole ask stays "
-                    f"within {_rmod.ASK_MAX} characters: ask=\"Decide: whether to approve the {noun} {shape} · Recommend: … · Stakes: … · By: …\".")
+                    f"within {_ask.ASK_MAX} characters: ask=\"Decide: whether to approve the {noun} {shape} · Recommend: … · Stakes: … · By: …\".")
 
 
 # ----------------------------------------------------------------------------- his own step is not a decision
@@ -531,7 +531,7 @@ _yes_no_options = _ar.yes_no_options
 def _own_action_lines(meta: dict[str, Any]) -> list[str]:
     """The `<owner>:` lines of next a session wrote: the server's own step for an ask or a your-step is left out."""
     mine = {_steps.owner_key(_hs.recorded(meta))}
-    pa = _rmod.parse_ask(str(meta.get("ask") or ""))
+    pa = _ask.parse_ask(str(meta.get("ask") or ""))
     if pa:
         mine.add(_steps.owner_key(_hs.line_of(pa["decide"], meta)))
     return [ln for ln in _nl.split(meta.get("next")) if _hs.is_named(ln) and _steps.owner_key(ln) not in mine]
@@ -557,7 +557,7 @@ def _own_action_ask(meta: dict[str, Any], next_only: bool = False) -> str:
     if opts and not yes_no and not go:              # options that name alternatives: a real choice
         return ""
     ask = str(meta.get("ask") or "")
-    pa = _rmod.parse_ask(ask)
+    pa = _ask.parse_ask(ask)
     decide = pa["decide"] if pa else ask
     if _OWN_ALT_RX.search(decide):                   # an alternative or an open question anywhere: a real choice
         return ""
