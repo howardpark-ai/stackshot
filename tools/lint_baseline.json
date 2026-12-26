@@ -216,7 +216,7 @@
    "F401": 1
   },
   "stackshot/router/router_live.py": {
-   "B007": 3
+   "B007": 2
   },
   "stackshot/service/asks.py": {
    "B904": 1,
@@ -404,9 +404,6 @@
   "stackshot/web/auth/cimd.py": {
    "B008": 1
   },
-  "stackshot/web/canvas_guard.py": {
-   "F811": 1
-  },
   "stackshot/web/client_answer.py": {
    "F401": 1
   },
@@ -512,7 +509,6 @@
   },
   "stackshot/web/ui/render_state.py": {
    "F401": 9,
-   "F811": 1,
    "F841": 1
   },
   "stackshot/web/ui/runners.py": {
@@ -1246,6 +1242,9 @@
   "tests/idle_stopped_scenario.py": {
    "F401": 1
   },
+  "tests/import_rules_scenario.py": {
+   "F401": 1
+  },
   "tests/inbox_hold_api_scenario.py": {
    "B023": 2
   },
@@ -1638,6 +1637,9 @@
   },
   "tests/rebullet_scenario.py": {
    "F401": 3
+  },
+  "tests/receiver_reliability_scenario.py": {
+   "B023": 1
   },
   "tests/recheck_scenario.py": {
    "F541": 1
