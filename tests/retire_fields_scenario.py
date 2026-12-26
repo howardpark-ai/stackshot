@@ -18,7 +18,7 @@ mover would read differently. The pass is the stamp pass's shape: one item at a 
     tests/run-suite retire_fields        → exit 0 / 1"""
 import copy, json, logging, os, pathlib, re, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="retire-"); T = pathlib.Path(tmp)
 
 
@@ -74,7 +74,7 @@ from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import migrations as migsvc
 from stackshot.service import telling
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 telling.tell_woken = lambda gid, owner, note, tag="wake": None
 telling.front_sender = lambda who: False

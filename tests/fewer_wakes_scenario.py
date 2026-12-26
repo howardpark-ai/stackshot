@@ -32,7 +32,7 @@ BID_A = 9162
 BID_B = 9163
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="fewwakes-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
@@ -124,7 +124,7 @@ from stackshot.web.tools import text as _wt_text
 from stackshot.service import telling
 from stackshot.service import writes
 from stackshot.anchors.anchorhub import core
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None; telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
 _web_page_debts._owing_note = lambda debtor: ""
 PRESENT = [True]    # a front agent Oliver is typing to now: the gate sends its close line (the held case is in front_quiet_scenario)
 _real_verdict = telling.front_verdict

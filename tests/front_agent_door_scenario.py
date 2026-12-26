@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite front_agent_door  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_front_door():
@@ -115,7 +115,7 @@ Covers:
     def stamp(who, minutes_ago):
         p = stamp_file(who); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(f"{time.time() - minutes_ago * 60:.0f}\n")
     def unstamp(who): stamp_file(who).unlink(missing_ok=True)
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None; telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+    _env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
     _web_page_debts._owing_note = lambda debtor: ""
     _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
     OWNER = _cfg.owner()
@@ -419,7 +419,7 @@ Covers (the settings are read from a file with a `[front]` table, the roster fro
     from stackshot.web.tools import update as _wt_update
     from stackshot.service import request_item as _ri
     from fastmcp.exceptions import ToolError
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
 
     def load_fixture_roster():
@@ -1064,7 +1064,7 @@ A board with `[front] agent` and the board's `back` field sends what is for the 
     def stamp(who, minutes_ago):
         p = stamp_file(who); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(f"{time.time() - minutes_ago * 60:.0f}\n")
     def unstamp(who): stamp_file(who).unlink(missing_ok=True)
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None; telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+    _env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
     _web_page_debts._owing_note = lambda debtor: ""
     _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
     OWNER = _cfg.owner()

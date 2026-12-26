@@ -11,7 +11,7 @@ phrase, a step that names no pull request and a script's write pass); the audit 
 import json, os, re, sys, pathlib, subprocess, time, logging
 import _stored_roles
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 tmp = _scratch.mkdtemp(prefix="stephandovertest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
@@ -115,7 +115,7 @@ fixtures()
 logging.disable(logging.INFO)
 def rd(i): return json.loads((T / f"store/a/{i}.json").read_text())
 def raw(i): return (T / f"store/a/{i}.json").read_text()
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 released_svc._OWN_REPO[:] = [REPO]
 rlive_svc.HERE = T / "repo"
 GH = {key(11): ("merged", "")}

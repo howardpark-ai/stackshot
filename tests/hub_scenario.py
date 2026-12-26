@@ -114,7 +114,7 @@ from stackshot.web.tools import sessions as _wt_sessions
 from stackshot.service import telling
 from stackshot.projects import project_registry as _projects_registry
 _cfg.CFG.setdefault("model", {})["guards"] = False      # this suite files items under owners the fleet does not know (the note is what it tests); the write guards have their own suite: model_guards
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 def create(project, owner, **kw): return _wt_create.stackshot_create(subject="[home] a thing", description="- Goal: A thing\n- It lives here\n- Done when done", project=project, sender=owner, **{"next": f"{owner}: carry on", **kw})
 r = create("ops/example-hub", "falcon-anchors"); fold1 = r.split()[1]
 check("create: an agent of the hub, on a folded page: no note", "(note:" not in r, r)

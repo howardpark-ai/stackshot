@@ -69,7 +69,7 @@ from stackshot.web.tools import get as _wt_get
 from stackshot.web.tools import update as _wt_update
 from stackshot.service import telling
 sh = _gh.shown
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 told = []                                              # every notice the server would send: recorded, never sent
 telling.tell_woken = lambda *a, **k: told.append((a, k))

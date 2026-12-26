@@ -19,7 +19,7 @@ A board of two members (member-a, member-b), items whose checklist holds an open
 import json, logging, os, pathlib, re, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="member-steps-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
@@ -130,7 +130,7 @@ from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, update as _wt_update
 from stackshot.web.auth import signin as _signin
 
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 told = []      # (item, the line, how it was sent)
 telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, note, "woken"))

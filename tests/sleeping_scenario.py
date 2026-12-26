@@ -15,7 +15,7 @@ the grace, refused a message after dead_after, and forgotten after the horizon. 
     tests/run-suite sleeping      → exit 0 / 1"""
 import contextlib, datetime as dt, io, json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="sleepingtest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
@@ -53,7 +53,7 @@ from stackshot.core import config as cfg
 from stackshot.service import telling
 from stackshot.web import publish as _web_publish
 from fastmcp.exceptions import ToolError
-_web_publish._publish = lambda: None
+_env.no_publish()
 check("the view is the fleet directory the readers use", cl.VIEW == fl.FLEET_DIR, (cl.VIEW, fl.FLEET_DIR))
 
 HOST = "host-a"

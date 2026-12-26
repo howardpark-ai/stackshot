@@ -19,7 +19,7 @@ send_log: POST /items/<n>/send-report):
 import json, logging, os, pathlib, re, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="app-origin-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"            # the board's own address ([auth] base_url): the Host every request below carries
@@ -81,7 +81,7 @@ from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 from stackshot.web.auth import signin as _signin
 from stackshot.service import telling
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 telling.tell_woken = lambda *a, **k: None
 

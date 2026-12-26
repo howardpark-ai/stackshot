@@ -30,7 +30,7 @@ Covers:
 import datetime as dt, html as _html, json, logging, os, pathlib, re, shutil, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _page_files, _scratch, _instance
+import _page_files, _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="localepages-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 MINA, NOOR = "mina@example.org", "noor@example.org"
@@ -88,7 +88,7 @@ from stackshot.router import routing
 from stackshot.service import foryou, landed as ld
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import complete as _wt_complete
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 EN = i18n.EN
 LOC = T / "locales"
 MARK = lambda v: f"[x:{v}]"

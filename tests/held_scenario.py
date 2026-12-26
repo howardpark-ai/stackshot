@@ -31,7 +31,7 @@ Covers (held.py is the store and the decision; telling.hold_notice and router_li
 import asyncio, datetime, importlib, inspect, json, logging, os, pathlib, re, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="held-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
@@ -104,7 +104,7 @@ from stackshot.web.tools import get as _wt_get
 from stackshot.web.tools import message as _wt_message
 from stackshot.service import telling
 from stackshot.service import handoff as handoff_svc
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None; telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
 # A marked pass or message starts a front agent's turn only while he is talking with it (or asked it about the item). That is staged as front_hold does: the CLI's registry row of the front agent's pane on this box,
 # and the prompt hook's stamp of his last message to it (`present(True)`); the gate's own function reads them. tests/front_turn_scenario.py covers the gate itself. Off by default: a marked pass or message is then not delivered to it (archived, sent to the builder, or refused), never held.
 handoff_svc.CLI_SESSIONS = T / "cli"; (T / "cli").mkdir()

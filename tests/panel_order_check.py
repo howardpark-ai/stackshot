@@ -18,7 +18,7 @@ cookie) on a free local port from fixture data (no live store, no network) and d
 import json, logging, os, pathlib, re, socket, subprocess, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch
+import _scratch, _env
 tmp = _scratch.mkdtemp(prefix="porderchk-"); T = pathlib.Path(tmp)
 with socket.socket() as s_:
     s_.bind(("127.0.0.1", 0)); PORT = s_.getsockname()[1]
@@ -59,7 +59,7 @@ from stackshot.web import publish as _web_publish
 from stackshot.web import app as _wapp
 from stackshot.web.auth import signin as _signin
 import uvicorn
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 DEFAULT = list(up.PANEL_SECTIONS); LAB = {"machines": "Machines", "runners": "Runners", "anchorhub": "Anchor hub", "audit-panel": "Audit", "projects-panel": "Projects"}
 COOKIE = _signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600}))
 srv = uvicorn.Server(uvicorn.Config(server.mcp.http_app(), host="127.0.0.1", port=PORT, log_level="critical", lifespan="on"))

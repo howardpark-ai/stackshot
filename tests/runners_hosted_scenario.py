@@ -10,7 +10,7 @@ the page and /runners.json over HTTP in-process, on the standby copy (read-only)
     tests/run-suite runners_hosted         → exit 0 / 1"""
 import datetime as dt, json, os, re, sys, pathlib, logging, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _page_files, _scratch, _instance
+import _page_files, _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="runnershosted-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -159,7 +159,7 @@ from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.web import publish as _web_publish
 from stackshot.core import readonly as _ro
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 from starlette.testclient import TestClient
 H.LIVE = True
 def settle(limit=10):

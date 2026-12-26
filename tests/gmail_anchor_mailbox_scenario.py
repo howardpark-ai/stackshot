@@ -41,7 +41,7 @@
     tests/run-suite gmail_anchor_mailbox        → exit 0 / 1"""
 import json, logging, os, pathlib, queue, re, sys, time, types
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="gmail-mbx-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), keywords=True)
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -208,7 +208,7 @@ from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import text as _wt_text
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 def anchors(**kw): return _wt_anchors._anchors("projects/alpha", who="you@example.com", **kw)
 def stored(): return [e["url"] for e in json.loads((T / "store/anchors.json").read_text()).get("projects/alpha", [])]

@@ -12,7 +12,7 @@ dropped, the rest readdressed or returned, one journal line each, the queue file
     tests/run-suite retired_recipient        → exit 0 / 1"""
 import io, json, os, re, sys, time, pathlib, logging, contextlib
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="retiredrecipienttest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
@@ -69,7 +69,7 @@ from stackshot.service import messaging as _messaging
 from stackshot.service import telling
 from stackshot.web import publish as _web_publish
 from fastmcp.exceptions import ToolError
-_web_publish._publish = lambda: None
+_env.no_publish()
 (T / "fakepush.py").write_text("import sys\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nprint('delivered → ' + a[0])\n")
 telling.PUSH = [sys.executable, str(T / "fakepush.py")]          # the relay's own push is a recorder: no pane
 _sr.TTL = 0                         # the directory is looked at on every call: the test rewrites files at once

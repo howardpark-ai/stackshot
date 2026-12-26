@@ -91,6 +91,7 @@ store, no network, no server socket.
 
     tests/run-suite decision_gates        -> exit 0 / 1"""
 import json, logging, os, pathlib, re, subprocess, sys, time, datetime as dt
+import _env
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 
 
@@ -207,7 +208,7 @@ def part_lettered_alternatives():
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import text as _wt_text
     from stackshot.web.tools import update as _wt_update
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     DESC = "- Goal: The side panel's left line\n- It lives in the board's stylesheet\n- Done when the line is picked"
     ASKB = lambda decide, rec="yes": f"Decide: {decide} · Recommend: {rec} · Stakes: the panel looks different · By: no date"
     LABELS = [{"label": "Full height", "line": "Full height, as now.", "recommended": True}, {"label": "Below cards", "line": "Starts below the cards.", "recommended": False}]
@@ -438,7 +439,7 @@ def part_decision_stance():
     from stackshot.web.tools import create as _wt_create
     from stackshot.service import telling
     from stackshot.service import writes
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
@@ -599,7 +600,7 @@ def part_open_question_ask():
     from stackshot.service import telling
     from stackshot.service import writes
     from stackshot.web.ui import render as r2
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
@@ -763,7 +764,7 @@ def part_own_step_decision():
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import text as _wt_text
     from stackshot.web.tools import update as _wt_update
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     O = _own_members.first_name()
     DESC = "- Goal: The release of the fruit sorter\n- It lives in the sorter repo\n- Done when the release is out"
     YESNO = [{"label": "Yes", "line": "The step is done.", "recommended": True}, {"label": "No", "line": "The step is not done yet.", "recommended": False}]
@@ -951,7 +952,7 @@ def part_decision_mockup():
     from stackshot.web.tools import create as _wt_create
     from stackshot.service import telling
     from stackshot.web.ui import render as r2
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)

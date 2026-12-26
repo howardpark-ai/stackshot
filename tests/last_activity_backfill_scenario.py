@@ -25,7 +25,7 @@ item lock, an answer that names each record before and after, a refused class fo
     tests/run-suite last_activity_backfill        -> exit 0 / 1"""
 import json, logging, os, pathlib, re, subprocess, sys, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="lactfill-"); T = pathlib.Path(tmp)
 
 
@@ -82,7 +82,7 @@ from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import telling
 from stackshot.anchors import event_log as ELOG, merge_log as MLOG
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 telling.tell_woken = lambda gid, owner, note, tag="wake": None
 telling.front_sender = lambda who: False

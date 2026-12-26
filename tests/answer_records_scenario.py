@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite answer_records  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_answer_author():
@@ -114,7 +114,7 @@ person on the list, the route passes the signed-in person to the answer path, an
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, update as _wt_update
     from stackshot.web.auth import signin as _signin
     from stackshot.web.ui import render as ui_render
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []
     telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
@@ -305,7 +305,7 @@ a stale form's question and a GitHub comment are marked; the answer frame shows 
     from stackshot.model import note_read, ask_read
     from stackshot.web.ui import render, answer_frame as ui_frame
 
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []
     telling.tell_woken = lambda gid, sid, note, tag="wake": told.append((gid, sid, note))
@@ -594,7 +594,7 @@ brain, never on a page of a brain marked shared unless `[answer_timeline] second
     from stackshot.router import page_debt as pd
     from stackshot.web import publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     told = []
     telling.tell_woken = lambda gid, owner, note, tag="wake", **kw: told.append((gid, owner, note, tag))
     telling.page_keeper = lambda project: "keeper-session"

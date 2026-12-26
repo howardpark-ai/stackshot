@@ -20,7 +20,7 @@ import ast, asyncio, html, json, logging, os, pathlib, re, subprocess, sys, time
 from urllib.parse import quote
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _page_files, _scratch, _instance
+import _page_files, _scratch, _instance, _env
 sys.path.insert(0, STACK)
 MODE = os.environ.get("BOARD_ADDRESS_MODE", "prefix")
 PRE = "/bd" if MODE in ("prefix", "ro") else ""      # "ro": the prefix on, in a read-only standby copy (a child of the prefix run)
@@ -93,7 +93,7 @@ from stackshot.web.answers import _answer_token
 from stackshot.web.auth import signin as _signin
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _cfg.CFG["members"] = [{"name": "member-a", "emails": [ADA]}]      # the board's one member; BEA is signed in to the host and is on no list of this board's (the same to this process as a member of another board)
 from stackshot.web import uiprefs as _uiprefs
 if MODE != "ro": _uiprefs.set_frame_origins(ADA, [PARENT])      # the answer frame is the member's own setting

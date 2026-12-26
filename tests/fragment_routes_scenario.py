@@ -20,7 +20,7 @@ Covers:
 import hashlib, json, logging, os, pathlib, re, shutil, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 MODE = os.environ.get("FRAGMENT_ROUTES_MODE", "prefix")
 PRE = "/bd" if MODE == "prefix" else ""
@@ -76,7 +76,7 @@ from stackshot.audit import audit as _audit, audit_overview as _ov
 from stackshot.web import runners as _runners
 from stackshot.github import ghsync as _gh
 
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _cfg.CFG["members"] = [{"name": "member-a", "emails": [ADA]}]      # the board's one member; BEA is signed in to the host and is on no list of this board's
 _signin._ui_client_id = lambda: "test-client"
 _signin._auth_mode = lambda: "google"

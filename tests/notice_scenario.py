@@ -12,7 +12,7 @@ projects' files and the live log's hint.
 import json, os, re, sys, time, pathlib, logging, datetime as dt
 BID_A = 9156
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="noticetest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
@@ -76,7 +76,7 @@ from stackshot.web.tools import get as _wt_get
 from stackshot.service import telling
 from stackshot.fleet import client
 from fastmcp.exceptions import ToolError
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None; telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
 CMD = [sys.executable, str(T / "fake_claude.py")]
 _cfg.CFG["router"] = {"command": CMD, "timeout_seconds": 20}
 def answer(rows): return json.dumps([{"id": i, "ruling": r, "target": t, "reason": reason, "for_owner": False} for i, r, t, reason in rows])
