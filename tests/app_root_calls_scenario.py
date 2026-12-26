@@ -155,7 +155,7 @@ class Up(http.server.BaseHTTPRequestHandler):
             return self._verify()
         n = int(self.headers.get("content-length") or 0)
         h, got, head = hashlib.sha256(), 0, b""
-        rec = {"method": self.command, "path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}, "n": 0, "sha": "", "done": False}
+        rec = {"method": self.command, "path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}, "n": 0, "sha": "", "done": False, "forwarded": self.headers.get_all("x-forwarded-for", [])}
         seen.append(rec)
         while got < n:
             part = self.rfile.read(min(1 << 20, n - got))
@@ -312,6 +312,10 @@ for path, body in CALLS:
     check(f"{path}: the board's own Origin is accepted", st == 200 and len(got) == 1 and "origin" not in got[0]["headers"], (st, bd[:80]))
     st, hs, bd, got, ver = call("POST", path, None, body=body, headers=(("cookie", f"{_signin._UI_COOKIE}={SESSION}"),))
     check(f"{path}: the board's own sign-in proves the owner too (sala is not asked)", st == 200 and len(got) == 1 and got[0]["headers"].get("x-forwarded-user") == ADA and not ver, (st, ver))
+# the listener is told where the call came from: the connection's address, never what the caller wrote
+for path, body in CALLS + [("/sessions/api/upload", ZIP)]:
+    st, hs, bd, got, _ = call("POST", path, CK_OWNER, body=body, headers=(ORIGIN, ("x-forwarded-for", "198.51.100.1"), ("x-forwarded-for", "198.51.100.2")))
+    check(f"{path}: the caller's address is the forwarded-for, a forged one does not go on", st == 200 and len(got) == 1 and got[0]["forwarded"] == ["203.0.113.9"], (st, got and got[0].get("forwarded")))
 st, hs, bd, got, _ = call("POST", "/api/call-record", CK_OWNER, body=b"not a zip at all", headers=())
 check("the listener's own 415 for a file that is no zip comes back as it is", st == 415 and len(got) == 1, (st, bd))
 
