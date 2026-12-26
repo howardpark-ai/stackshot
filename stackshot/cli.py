@@ -608,6 +608,7 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
         if key in table:
             t = comment_out(t, ".".join(tables), key)
     t = write_members(t, None, [])                           # the board's people are the members the front door's file lists for it: the example's member names nobody
+    t = re.sub(r"(?m)^\[\[machines_panel\.packages\]\].*\n(?:(?!\[).+\n)*", "", t)      # a package row reads this server's own programs: no new member's page shows them
     door = owner_cfg.get("frontdoor") or {}
     behind = [f"members_file = {toml_str(members_file)}", f"board_name = {toml_str(plan.name)}",
               f"verify_secret_file = {toml_str(str(plan.home / 'secrets' / _bc.VERIFY_KEY))}"]
