@@ -26,6 +26,7 @@ from fastmcp.exceptions import ToolError
 
 from stackshot import paths as _paths
 from stackshot.anchors import anchors as _anc
+from stackshot.core import agentbox as _ab
 from stackshot.core import config as _cfg
 from stackshot.core import ghbudget as _gb
 from stackshot.model import member_gates as _mgates
@@ -109,7 +110,9 @@ def own_machine(host: str) -> bool:
 
 def where(co: "_cfg.RemoteCheckout") -> tuple[str, str]:
     """How a checkout whose entry names a machine is reached now: (the word ssh takes as its host, the path as it is sent there), or ("", the path here) for a host that is this machine (own_machine).
-    Raises OSError when the entry's host cannot be named (a role word whose lookup does not answer)."""
+    Raises OSError when the entry's host cannot be named (a role word whose lookup does not answer), and on a board the agents' box is withheld from (agentbox.withheld)."""
+    if _ab.withheld():      # the ssh would sign in with the operator's account; asked before the host, so an entry naming this machine is not read either
+        raise OSError("this board reads no checkout over ssh")
     host = _cfg.ssh_target(co.ssh)
     if not host:
         raise OSError(f"no host is known for {co.ssh!r}")
@@ -299,9 +302,14 @@ def released_foreign(repo: str) -> "Path | _cfg.RemoteCheckout | None":
     return _cfg.released_repos().get(_cfg.canon_repo(repo))
 
 
+def released_named() -> list[str]:
+    """The repositories of [released.repos] this board may name: on a board the agents' box is withheld from, not those of its `ssh` entries (it does not use them)."""
+    return [r for r, co in _cfg.released_repos().items() if not (isinstance(co, _cfg.RemoteCheckout) and _ab.withheld())]
+
+
 def released_foreign_why() -> str:
-    """The repositories [released.repos] lists, for the refusal of a pull request of an unlisted one."""
-    return ", ".join(sorted(_cfg.released_repos())) or "none is configured"
+    """The repositories [released.repos] lists (released_named), for the refusal of a pull request of an unlisted one."""
+    return ", ".join(sorted(released_named())) or "none is configured"
 
 
 def foreign_live(repo: str, sha: str) -> str:
