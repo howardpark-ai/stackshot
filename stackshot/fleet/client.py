@@ -636,7 +636,7 @@ import os as _os, sys as _sys
 if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py): the checkout must be importable
     _here = _os.path.dirname(_os.path.abspath(__file__))
     _sys.path[:] = [_os.path.dirname(_os.path.dirname(_here))] + [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
-import datetime, getpass, glob, hashlib, json, os, re, secrets, socket, stat, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+import datetime, getpass, glob, hashlib, json, os, re, secrets, shlex, socket, stat, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 from stackshot.core import config as _cfg
 from stackshot.core import local_socket as _local
@@ -692,6 +692,27 @@ def mint(machine: str, member: str = "", operations: bool = False, jobs_only: bo
         _write_private(TOKEN, tok + "\n")
         _write_private(URLF, f"http://{_cfg.get('server', 'host') or '127.0.0.1'}:{_cfg.get('server', 'port') or 8020}\n")
     return path
+
+
+def setup_mint(name: str, rotate: str, named: str, member: str, operations: str) -> None:
+    """`stackshot client mint` (cli.py cmd_client_mint runs this in a process of its own, so every argument is text; "1" is yes): `mint` behind that command's refusals. `named` is the
+    STACKSHOT_CONFIG prefix of a command it prints. Prints one JSON line: {"refused": <path>} for a name that has a token and no rotate, else {"path", "rotated"}."""
+    name, rotating, marking = name.strip(), rotate == "1", operations == "1"
+    path = os.path.join(TOKENS, name + ".token")
+    had = name in _clients() or os.path.isfile(path)
+    if _clients().get(name, {}).get("jobs_only"):    # that command takes no --jobs-only: name the one that does
+        sys.exit(f"{name} has a jobs-only token, which `stackshot client mint` does not re-mint: run `{named}python3 {shlex.quote(__file__)} mint {name} --jobs-only` "
+                 f"(give --member and --operations again, a re-mint keeps neither), or `{named}stackshot client revoke {name}` first")
+    if had and not rotating:
+        print(json.dumps({"refused": path})); return
+    entry = _clients().get(name, {})
+    whose, marked = entry.get("member", ""), bool(entry.get("operations"))
+    if whose and not member:    # a new token keeps no member unless it is named
+        sys.exit(f"{name}'s token records the member {whose}: run it again with --rotate --member {shlex.quote(whose)}" + (" --operations" if marked else ""))
+    if marked and not marking:    # nor the operations mark unless it is asked for
+        sys.exit(f"{name}'s token has the operations mark: run it again with --rotate --member {shlex.quote(member)} --operations (to drop the mark, `{named}stackshot client revoke {shlex.quote(name)}` first)")
+    try: print(json.dumps({"path": mint(name, member, marking), "rotated": had}))
+    except ValueError as e: print(e, file=sys.stderr); sys.exit(1)
 
 
 WRITE_USAGE = {"mint": "usage: client.py mint <machine> [--member <member> [--operations]] [--jobs-only]",
