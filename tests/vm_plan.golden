@@ -75,15 +75,6 @@ write  <root>/var/lib/stackshot-vm/alice/user-data (600)
     |    ]
     |   }
     |  ],
-    |  "fs_setup": [
-    |   {
-    |    "device": "/dev/disk/by-id/virtio-stackshot-data",
-    |    "filesystem": "ext4",
-    |    "label": "stackshot-home",
-    |    "partition": "none",
-    |    "overwrite": false
-    |   }
-    |  ],
     |  "mounts": [
     |   [
     |    "LABEL=stackshot-home",
@@ -125,7 +116,10 @@ write  <root>/var/lib/stackshot-vm/alice/user-data (600)
     | }
 run    genisoimage -quiet -output <root>/var/lib/stackshot-vm/alice/seed.iso -volid cidata -joliet -rock <root>/var/lib/stackshot-vm/alice/user-data <root>/var/lib/stackshot-vm/alice/meta-data <root>/var/lib/stackshot-vm/alice/network-config
 run    chmod 600 <root>/var/lib/stackshot-vm/alice/seed.iso
-run    qemu-img create -q -f qcow2 <root>/var/lib/stackshot-vm/alice/data.qcow2 20G
+run    qemu-img create -q -f raw <root>/var/lib/stackshot-vm/alice/data.raw 20G
+run    mkfs.ext4 -q -F -L stackshot-home -E root_owner=0:0 <root>/var/lib/stackshot-vm/alice/data.raw
+run    qemu-img convert -f raw -O qcow2 <root>/var/lib/stackshot-vm/alice/data.raw <root>/var/lib/stackshot-vm/alice/data.qcow2
+delete <root>/var/lib/stackshot-vm/alice/data.raw
 write  <root>/var/lib/stackshot-vm/alice/firewall.nft (600)
     | table inet ssvm_alice
     | delete table inet ssvm_alice

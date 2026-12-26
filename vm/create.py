@@ -115,9 +115,9 @@ def user_data(spec, cert, key, relay_key):
             {"name": MAINT, "uid": str(MAINT_UID), "homedir": f"/var/lib/{MAINT}", "shell": "/bin/bash", "lock_passwd": True,
              "sudo": "ALL=(ALL) NOPASSWD:ALL", "ssh_authorized_keys": [spec.maint_key]},
         ],
-        # overwrite false: a data disk that already has a filesystem is mounted as it is, never formatted again
-        "fs_setup": [{"device": f"/dev/disk/by-id/virtio-{DATA_SERIAL}", "filesystem": "ext4", "label": DATA_LABEL,
-                      "partition": "none", "overwrite": False}],
+        # the guest only mounts the data disk, and never gets fs_setup: cloud-init runs it again on every new system disk, and with
+        # partition "none" it formats over an existing filesystem whatever "overwrite" says.
+        # No nofail: a disk that cannot be mounted fails the boot
         "mounts": [[f"LABEL={DATA_LABEL}", "/home", "ext4", "defaults", "0", "2"]],
         "write_files": files,
     }
@@ -307,6 +307,17 @@ def disk_steps(spec, directory, image):
     ]
 
 
+def data_disk_steps(spec, directory):
+    """the blank data disk, formatted here and nowhere else: by create, in a folder it has just made"""
+    raw, disk = directory / "data.raw", directory / "data.qcow2"
+    return [
+        Step("run", ["qemu-img", "create", "-q", "-f", "raw", raw, f"{spec.data_disk}G"]),
+        Step("run", ["mkfs.ext4", "-q", "-F", "-L", DATA_LABEL, "-E", "root_owner=0:0", raw]),
+        Step("run", ["qemu-img", "convert", "-f", "raw", "-O", "qcow2", raw, disk]),
+        Step("delete", raw),
+    ]
+
+
 def create_plan(host, spec, image, linked):
     d = host.vm(spec.name)
     return [
@@ -315,7 +326,7 @@ def create_plan(host, spec, image, linked):
         Step("write", host.record(spec.name), json.dumps(asdict(spec), indent=1) + "\n", 0o600),
         Step("keys", d),
         *disk_steps(spec, d, image),
-        Step("run", ["qemu-img", "create", "-q", "-f", "qcow2", d / "data.qcow2", f"{spec.data_disk}G"]),
+        *data_disk_steps(spec, d),
         *host_plan(host, spec, linked),
     ]
 
@@ -504,7 +515,7 @@ def main(argv=None):
         if a.verb == "create":
             spec, linked = new_spec(host, a)
             steps = create_plan(host, spec, image_of(a), linked)
-            tools += ["virt-install", "openssl", "nft"]
+            tools += ["virt-install", "openssl", "nft", "mkfs.ext4"]
         elif a.verb == "rebuild":
             spec = load(host, a.name)
             if not (host.vm(a.name) / "data.qcow2").is_file():

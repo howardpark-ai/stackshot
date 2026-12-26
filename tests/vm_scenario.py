@@ -5,7 +5,7 @@ genisoimage, systemctl, nft and ip on PATH. Booting the machine and what its gue
 
 Covers: the printed plan against tests/vm_plan.golden (UPDATE_GOLDEN=1 rewrites it) and that printing changes nothing; the refusals
 (a host not marked, a name in use, a rebuild without the data disk, a VM this command did not make); create then remove leaves the host
-root as it was; a create that fails half way leaves nothing; a rebuild replaces the system disk only; a folder copied to another host is adopted there; the seed files, which
+root as it was; a create that fails half way leaves nothing; only create formats the data disk, on the host, and the guest is told to format nothing; a rebuild replaces the system disk only; a folder copied to another host is adopted there; the seed files, which
 `cloud-init schema` reads too where cloud-init is installed.
 
     tests/run-suite vm   → exit 0 / 1"""
@@ -150,7 +150,7 @@ users = {u["name"]: u for u in data["users"]}
 check("user-data is cloud-config", ud.startswith("#cloud-config\n"))
 check("the member has no sudo and no SSH key; the maintenance account has both",
       not {"sudo", "ssh_authorized_keys"} & set(users["member"]) and users["maint"]["ssh_authorized_keys"] == ["ssh-ed25519 AAAAexample operator"])
-# cloud-init formats a whole disk whatever fs_setup says, on every new system disk, so the guest is given nothing to format with
+# cloud-init runs fs_setup again on every new system disk, and there it can format over a filesystem even with overwrite false
 check("the guest is told to format nothing", not {"fs_setup", "disk_setup"} & set(data) and "mkfs" not in ud, ud)
 check("/home is the data disk, and a disk without that filesystem fails the boot", data["mounts"] == [["LABEL=stackshot-home", "/home", "ext4", "defaults", "0", "2"]])
 # the same, asked of cloud-init itself where it is installed: its disk module reads this user-data over a disk that holds the user's
