@@ -48,7 +48,7 @@ elif name == "virsh":
         if not net(n).exists(): sys.exit(1)
         if verb == "net-undefine": net(n).unlink()
 '''
-for tool in ("virsh", "virt-install", "qemu-img", "genisoimage", "systemctl", "nft", "ip"):
+for tool in ("virsh", "virt-install", "qemu-img", "mkfs.ext4", "genisoimage", "systemctl", "nft", "ip"):
     p = tmp / "bin" / tool
     p.write_text(FAKE); p.chmod(0o755)
 
@@ -76,6 +76,11 @@ def tree(root):
 def calls(root):
     f = tmp / f"{root.name}-fake" / "calls"
     return f.read_text() if f.is_file() else ""
+
+
+def formats(root):
+    """the host's mkfs calls so far: the one thing in this command that formats"""
+    return [c for c in calls(root).splitlines() if c.split()[0].startswith("mk")]
 
 
 def create(name, *more):
@@ -145,7 +150,45 @@ users = {u["name"]: u for u in data["users"]}
 check("user-data is cloud-config", ud.startswith("#cloud-config\n"))
 check("the member has no sudo and no SSH key; the maintenance account has both",
       not {"sudo", "ssh_authorized_keys"} & set(users["member"]) and users["maint"]["ssh_authorized_keys"] == ["ssh-ed25519 AAAAexample operator"])
-check("the data disk is never formatted over", data["fs_setup"][0]["overwrite"] is False and data["mounts"][0][1] == "/home")
+# cloud-init formats a whole disk whatever fs_setup says, on every new system disk, so the guest is given nothing to format with
+check("the guest is told to format nothing", not {"fs_setup", "disk_setup"} & set(data) and "mkfs" not in ud, ud)
+check("/home is the data disk, and a disk without that filesystem fails the boot", data["mounts"] == [["LABEL=stackshot-home", "/home", "ext4", "defaults", "0", "2"]])
+# the same, asked of cloud-init itself where it is installed: its disk module reads this user-data over a disk that holds the user's
+# filesystem, with every command it would run recorded instead of run
+PROBE = r'''
+import json, sys
+from cloudinit import subp
+from cloudinit.config import cc_disk_setup
+ran = []
+def fake(cmd, *a, **k):
+    ran.append([str(c) for c in cmd])
+    if cmd[0] == "lsblk": return 'NAME="vdb" TYPE="disk" FSTYPE="ext4" LABEL="stackshot-home"\n', ""
+    if cmd[0] == "blkid": return '/dev/vdb: LABEL="stackshot-home" UUID="u" TYPE="ext4"\n', ""
+    return "", ""
+subp.subp, subp.which = fake, lambda name: "/usr/sbin/" + name
+cc_disk_setup.assert_and_settle_device = lambda device: None
+class Cloud:
+    device_name_to_device = staticmethod(lambda name: None)
+cc_disk_setup.handle("disk_setup", json.loads(open(sys.argv[1]).read().split("\n", 1)[1]), Cloud(), [])
+print(json.dumps([c for c in ran if c[0].rsplit("/", 1)[-1].startswith(("mk", "wipefs", "sfdisk", "sgdisk"))]))
+'''
+SYSTEM_PYTHON = "/usr/bin/python3"
+if os.path.exists(SYSTEM_PYTHON) and subprocess.run([SYSTEM_PYTHON, "-c", "import cloudinit.config.cc_disk_setup"], capture_output=True, timeout=120).returncode == 0:
+    r = subprocess.run([SYSTEM_PYTHON, "-c", PROBE, str(vm / "user-data")], capture_output=True, text=True, timeout=120)
+    check("cloud-init formats nothing on a data disk that has a filesystem", r.returncode == 0 and r.stdout.strip() == "[]", r.stdout + r.stderr)
+else:
+    print("note: cloud-init is not installed here, so its disk module was not run")
+
+# the one format: on the host, by create, of a blank file it has just made
+made = formats(h)
+check("create formats the data disk once, with the label the guest mounts",
+      made == [f"mkfs.ext4 -q -F -L stackshot-home -E root_owner=0:0 {vm / 'data.raw'}"] and not (vm / "data.raw").exists(), made)
+if shutil.which("mkfs.ext4") and shutil.which("blkid") and made:
+    blank = tmp / "blank.raw"
+    with open(blank, "wb") as f: f.truncate(64 << 20)
+    r = subprocess.run(["mkfs.ext4", *made[0].split()[1:-1], str(blank)], capture_output=True, text=True, timeout=120)
+    seen = subprocess.run(["blkid", "-p", "-o", "export", str(blank)], capture_output=True, text=True, timeout=120).stdout
+    check("those mkfs arguments make the filesystem on a blank disk", r.returncode == 0 and {"LABEL=stackshot-home", "TYPE=ext4"} <= set(seen.split()), r.stderr + seen)
 if shutil.which("cloud-init"):
     for name, kind in (("user-data", "cloud-config"), ("network-config", "network-config")):
         r = subprocess.run(["cloud-init", "schema", "-t", kind, "-c", str(vm / name)], capture_output=True, text=True, timeout=120)
@@ -159,6 +202,7 @@ old_cert = (vm / "tls.crt").read_text()
 (vm / "os.qcow2").write_text("used")
 rc, out = run(h, "rebuild", "alice", "--image", str(image), "--apply")
 check("rebuild succeeds", rc == 0, out)
+check("rebuild formats nothing", formats(h) == made, formats(h))
 check("rebuild makes a new system disk and keeps the data disk and the certificate",
       (vm / "os.qcow2").read_text() == "disk" and (vm / "data.qcow2").read_text() == "the user's files" and (vm / "tls.crt").read_text() == old_cert)
 (vm / "data.qcow2").rename(vm / "data.aside")
@@ -178,6 +222,11 @@ before = tree(h)
 rc, out = run(h, *create("alice"), "--apply", FAKE_FAILS="virt-install")
 check("a failed create says so", rc == 1 and "create failed" in out, out)
 check("... and leaves the host as before", tree(h) == before and not list((tmp / "half-fake").glob("*-*")), tree(h))
+h = host("unformatted")
+before = tree(h)
+rc, out = run(h, *create("alice"), "--apply", FAKE_FAILS="mkfs.ext4")
+check("a data disk that cannot be formatted fails the create, and no VM is started",
+      rc == 1 and "create failed" in out and tree(h) == before and "virt-install" not in calls(h), out)
 
 # 6. two VMs on one host share nothing
 h = host("two")
@@ -200,6 +249,7 @@ check("a failed adopt keeps the folder", rc == 1 and "adopt failed" in out and (
       and not list((dst / "etc/systemd/system").glob("*.service")), out)
 rc, out = run(dst, "adopt", "alice", "--apply", FAKE_ROUTES='[{"dst": "11.88.0.0/24", "dev": "eth0"}]')
 check("adopt succeeds", rc == 0, out)
+check("adopt formats nothing", not formats(dst), formats(dst))
 rules = (vm / "firewall.nft").read_text()
 check("the rules block the new host's networks, not the old one's", "11.88.0.0/24" in rules and "11.77.0.0/24" not in rules, rules)
 check("adopt leaves the disks, the keys and the record as they came",
