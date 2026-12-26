@@ -226,7 +226,7 @@ def run(hub: Hub):
                 hub.event(f"drive:{t}", {"title": f"\"{aname}\"", "who": who.get("displayName") or "someone", "text": text,
                                          "url": f.get("webViewLink") or f"https://drive.google.com/open?id={fid}", "ts": c.get("time")}, kind="drive")
         a["page"] = r.get("nextPageToken") or r.get("newStartPageToken") or a["page"]
-        if r.get("nextPageToken"): hub.triggers.put(("drive", a["email"]))      # more pages than one poll reads (after a downtime): go on from this one at once, as Gmail does
+        if r.get("nextPageToken"): hub.trigger("drive", a["email"])      # more pages than one poll reads (after a downtime): go on from this one at once, as Gmail does
 
     def folder_name(a, fid):
         try: n = a["drive"].files().get(fileId=fid, fields="name", supportsAllDrives=True).execute()["name"]
@@ -447,7 +447,7 @@ def run(hub: Hub):
         a["split"], a["sent"] = waiting[-SPLIT_KEEP:], sent[-SENT_KEEP:]
         try: again = backfill() or again
         except Exception as e: log.warning("gmail %s: backfill of a new query anchor: %s", a["email"], str(e)[:120])      # the history cursor is already moved; the backfill is tried again at the next poll
-        if again: hub.triggers.put(("gmail", a["email"]))
+        if again: hub.trigger("gmail", a["email"])
 
     watches = {}
     try: watches = json.load(open(WATCHES))
@@ -494,7 +494,7 @@ def run(hub: Hub):
         for a in accounts:
             w = watches.get("drive:" + a["email"], {})
             if cid and cid == w.get("channel") and tok and hmac.compare_digest(tok, w.get("secret", "")):
-                if state != "sync": hub.triggers.put(("drive", a["email"]))
+                if state != "sync": hub.trigger("drive", a["email"])
                 return 200, "ok"
         return 401, "unknown channel"
     def hook_gmail(h, body):
@@ -505,7 +505,7 @@ def run(hub: Hub):
         try: data = json.loads(base64.b64decode(json.loads(body)["message"]["data"]))
         except Exception: return 400, "bad body"
         for a in accounts:
-            if a["email"] == data.get("emailAddress"): hub.triggers.put(("gmail", a["email"])); return 200, f"ok {a['email']}"   # the log names the mailbox
+            if a["email"] == data.get("emailAddress"): hub.trigger("gmail", a["email"]); return 200, f"ok {a['email']}"   # the log names the mailbox
         return 200, f"ignored {data.get('emailAddress')}"
     hub.hooks["/hook/drive"], hub.hooks["/hook/gmail"] = hook_drive, hook_gmail
 
@@ -553,7 +553,7 @@ def run(hub: Hub):
         state["first"] = False                          # a kind bound from here on is new, whatever was saved: its saved cursor is as old as the last time it was read
         due: set[tuple[str, str]] = set()
         try:
-            while True: due.add(hub.triggers.get(timeout=1))
+            while True: due.add(hub.triggers["google"].get(timeout=1))
         except queue.Empty: pass
         now = time.time()
         health_due = now - last_health >= HEALTH
