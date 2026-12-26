@@ -22,6 +22,7 @@ MENU_DOCK_PX = 1100      # below it the menu would leave the page too narrow bes
 _MENU_PX, _GAP_PX, _BODY_SIDE_PX = 216, 16, 16
 _HEADINGS = {"board": "menu.group.board", "sessions": "menu.group.sessions"}
 # A row's name in the catalog, by the row's id in the record: written out, so the catalog's check finds each key asked for (tests/locale_scenario.py)
+# The name is sala's, but for a row stackshot has a page for, which drops sala's "(in preparation)" (the mark of a row greyed there)
 _NAMES = {"search": "menu.search", "chat": "menu.chat", "open": "menu.open", "done": "menu.done", "projects": "menu.projects", "canvas": "menu.canvas",
           "overview": "menu.overview", "jobs": "menu.jobs", "machines": "menu.machines", "usage": "menu.usage", "shell": "menu.shell"}
 _STRIP_BELOW_PX = _ITEM_PIN_STRIP_PX + _MENU_PX + _GAP_PX - _BODY_SIDE_PX      # the item page's two columns need this width once the menu takes its own

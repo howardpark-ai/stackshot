@@ -217,7 +217,7 @@ KOR = {
     "menu.open": "\uc5f4\ub9b0 \ud56d\ubaa9",   # Open items
     "menu.done": "\uc644\ub8cc",   # Closed
     "menu.projects": "\ud504\ub85c\uc81d\ud2b8",   # Projects
-    "menu.canvas": "\uce94\ubc84\uc2a4 (\uc900\ube44 \uc911)",   # Canvas (in preparation)
+    "menu.canvas": "\uce94\ubc84\uc2a4",   # Canvas
     "menu.group.sessions": "\uc138\uc158",   # Sessions
     "menu.overview": "\uac1c\uc694",   # Overview
     "menu.jobs": "\uc608\uc57d \uc791\uc5c5",   # Scheduled jobs

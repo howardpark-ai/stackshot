@@ -1,7 +1,7 @@
 """Scenario test: the left menu of a member who has no sala account, and the not-set-up page of sala's screens. The servers are tests/_member_boards.py: the one at `/` (board `main`, run by ada, who
 has sala) and the boards `shop` and `barn` behind the same address; zed is on `shop`, pia on both, neither on `main`.
 
-  - the menu's rows are the pinned record of sala's menu (shared/sala-menu.json), written by tools/sync_sala_menu.py and named in the catalog as sala names them;
+  - the menu's rows are the pinned record of sala's menu (shared/sala-menu.json), written by tools/sync_sala_menu.py and named in the catalog as sala names them (less sala's "(in preparation)" on a row stackshot has a page for);
   - a member without sala has the menu on every page they open, each row goes to a page that answers, and each sala screen's row opens a two-line page;
   - the owner, a frame's load, a fragment, a refusal and a signed-out browser get no menu;
   - sala's screens and the shell still refuse that member, and no request of theirs reaches the sessions manager.
@@ -67,7 +67,8 @@ def the_record():
     check("the record holds the rows of sala's menu in its order, without the admin-only ones",
           ids == ["search", "chat", "open", "done", "projects", "canvas", "overview", "jobs", "machines", "usage", "shell"], ids)
     check("a row is stackshot's own page or one of sala's screens", {r["id"] for r in member_menu.rows() if r["kind"] == "screen"} == SCREENS, member_menu.rows())
-    said = {f"menu.{r['id']}": r["label"] for r in member_menu.rows()}
+    # sala's "(in preparation)" marks a row greyed there; a row stackshot has its own page for is a working link here, so its name drops the marker. Every other row is named as the record names it.
+    said = {f"menu.{r['id']}": r["label"].removesuffix(" (in preparation)") if r["id"] in VIEWS else r["label"] for r in member_menu.rows()}
     said.update({f"menu.group.{g['id']}": g["heading"] for g in member_menu.GROUPS if g["heading"]})
     differ = {k: (i18n.EN.get(k), v) for k, v in said.items() if i18n.EN.get(k) != v}
     check("the catalog names every row and heading as the record does", not differ, differ)

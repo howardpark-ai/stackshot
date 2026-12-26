@@ -53,7 +53,7 @@ LOOK = r"""() => {
 
 # the left menu's rows as that member sees them: (the row, its name, what a tap opens: the end of the page's path, "" for a greyed row)
 MENU = (("search", "Search", "/search"), ("chat", "Chat", "/not-set-up/chat"), ("open", "Open items", "/open"), ("done", "Closed", "/closed"), ("projects", "Projects", "/projects"),
-        ("canvas", "Canvas (in preparation)", "/canvas"), ("overview", "Overview", "/not-set-up/overview"), ("jobs", "Scheduled jobs", "/not-set-up/jobs"), ("machines", "Machines", "/not-set-up/machines"),
+        ("canvas", "Canvas", "/canvas"), ("overview", "Overview", "/not-set-up/overview"), ("jobs", "Scheduled jobs", "/not-set-up/jobs"), ("machines", "Machines", "/not-set-up/machines"),
         ("usage", "Usage", "/not-set-up/usage"), ("shell", "Shell", "/not-set-up/shell"))
 # the menu's rows and colors (lightness 0 to 1), whether it and its button are drawn, how far it reaches and where the page starts, what the button lies over, the current row
 MENU_LOOK = r"""() => {
