@@ -40,7 +40,7 @@ def main(argv: list[str]) -> int:
         if signin_settings.present and not _sc.blocking(signin_settings):      # the same config runs the sign-in service: every board it asks must take its signature
             from stackshot.frontdoor import signin as _signin
             accepted, refusing, untold = _signin.probe_secret(signin_settings)
-            bad += refusing
+            bad += refusing.values()
             for line in untold:
                 print(f"note: {line}", file=sys.stderr)
         if bad:

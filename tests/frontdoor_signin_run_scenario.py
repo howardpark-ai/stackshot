@@ -1235,6 +1235,17 @@ def part_frontdoor_signin_run():
             rc, out = run(*argv)
             check(f"other secret: `{argv[2]} {argv[3]}` fails for a second board that reads another verify secret, and names that board only",
                   rc == want and f"board {SIDE} refused" in out and f"board {MAIN} refused" not in out, (rc, out[-500:]))
+        # --installed judges a deploy: a refusal fails only for a board that took the signature before it
+        judged = ("import sys; from stackshot.frontdoor import check as c\n"
+                  "try: print(c.check_signin(c.Setup(), sys.argv[1], None, True))\n"
+                  "except c.Failed as e: print(e); sys.exit(1)")
+        for before, want in (("", 0), (MAIN, 0), (f"{MAIN} {SIDE}", 1)):
+            r = subprocess.run([live[0], "-c", judged, live[4]], env=own_env(T / "door", STACKSHOT_CONFIG=str(root / "stackshot.toml"), DEPLOY_SIGNIN_ACCEPTED_BEFORE=before),
+                               cwd=str(T / "door"), capture_output=True, text=True, timeout=120)
+            check(f"other secret: --installed with {before!r} accepted before the deploy exits {want}",
+                  r.returncode == want and f"board {SIDE} refused" in r.stdout and ("WARNING" in r.stdout) == (want == 0), (r.returncode, r.stdout[-500:], r.stderr[-500:]))
+        rc, out = run(service[0], "-m", "stackshot.frontdoor.signin", "--accepted-boards")
+        check("other secret: --accepted-boards names only the boards that took the signature", rc == 0 and out.split() == [MAIN], (rc, out[-500:]))
         theirs = ROOT[SIDE] / "verify.key"
         try:
             write_secret(theirs, VERIFY[MAIN])      # the board reads it at each request: two files, one value
