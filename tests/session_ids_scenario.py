@@ -311,6 +311,24 @@ check("write: a rename of the session leaves the stored item as it is", hashlib.
 check("write: after the rename every screen shows the new name", "home-sparrow-notes" in _wt_get.stackshot_get(gw) and "home-sparrow-docs" not in _wt_get.stackshot_get(gw), _wt_get.stackshot_get(gw))
 put_registry(); put_fleet(FLEET)
 
+# ---- 4c. a refusal on done, dropped or reword names a session by its name, never by the stored permanent id
+from stackshot.web.tools import update as _wt_update
+gq = create("home-sparrow-docs", next="home-sparrow-docs: keep the list\nsite-builder: build it").split()[1]
+def refusal(**kw):
+    try:
+        return "" + _wt_update.stackshot_update(gq, **kw)
+    except Exception as e:  # noqa: BLE001
+        return str(e)
+NAMED = [("no such step", {"done": [9]}), ("no such text", {"dropped": ["nothing reads so"]}), ("done and dropped at once", {"done": [1], "dropped": [1]}),
+         ("done and reworded at once", {"done": [1], "reword": {1: "home-sparrow-docs: keep the whole list"}}), ("a reword onto another step", {"reword": {1: f"{S['eng']}: build it"}}),
+         ("a close over another session's step", {"status": "completed", "outcome": "done", "reason": "r", "outcome_text": "- done", "done": [2]})]
+for what, kw in NAMED:
+    r = refusal(sender="site-builder" if "status" in kw else "home-sparrow-docs", **kw)
+    check(f"refusal, {what}: it names the sessions, not their ids", "Refused" in r and not any(x in r for x in S.values()) and ("site-builder" in r or "home-sparrow-docs" in r), r)
+check("…and nothing was written", [x["status"] for x in meta(gq).get("steps", [])] in ([], ["open", "open"]) and item(gq)["status"] == "open", meta(gq))
+r = refusal(sender="home-sparrow-docs", done=[1])
+check("the reply that says which step was marked names the session too", "step 1 done: home-sparrow-docs: keep the list" in r and not any(x in r for x in S.values()), r)
+
 # ---- 5. a fresh start left the owner pointing at a finished transcript
 gt = create("home-sparrow-docs").split()[1]; it = item(gt); it["metadata"]["owner"] = it["metadata"]["mover"] = Tr["main_a"]; writes.save(gt, it)       # an old item: owner stored as the first transcript of home-sparrow-main
 check("old transcript owner: shown as the session's name", "mover: home-sparrow-main" in _wt_get.stackshot_get(gt), _wt_get.stackshot_get(gt))
