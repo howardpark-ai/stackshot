@@ -2,13 +2,14 @@
 
   python3 stackshot/tools/agent_keys.py issue AGENT      prints the new key on stdout, alone, and nothing else there; any earlier key of AGENT stops working
   python3 stackshot/tools/agent_keys.py issue AGENT --member MEMBER
-                                                         the same, and marks the key as MEMBER's own agent: at the front door it also reaches this board's personal brain while the members file lists MEMBER, and nobody else, for it
+                                                         the same, and marks the key as MEMBER's own agent: at the front door it also reads and writes pages of this board's personal brain while the members file lists MEMBER, and nobody else, for it
   python3 stackshot/tools/agent_keys.py revoke AGENT     removes AGENT's key (revoking an agent with none is fine)
   python3 stackshot/tools/agent_keys.py list             the agents that hold a key: name, board, created, issuing machine (never a key or a hash)
 
 `--member` is off unless named. It is refused (exit 2) unless the front door's config (the `[frontdoor]` table of this config, else of the home instance's) has a `personal = true` brain with `board = "<this board>"` whose only member in the
 members file is MEMBER, written as the file writes it (printable ASCII, no colon). The mark is what each `issue` says: a key issued again without `--member` has no mark, whatever the key before it had (said on stderr). The front door checks
-the members file again at each call, so taking the member off the brain ends the key's reach into it at once.
+the members file again at each call, so taking the member off the brain ends the key's reach into it at once. It also wants MEMBER on this board, joined (where the board invited them) and the key newer than any removal; this tool
+does not check those, so a key may be marked before MEMBER joins and reaches the brain only from then on. The agent gets the brain's read and page-write tools only: no delete, secret, settings or admin tool.
 
 The launcher puts the permanent id of the session the key is for in the environment variable `STACKSHOT_KEY_SESSION`; without it `issue` asks the sessions registry, which may be behind.
 

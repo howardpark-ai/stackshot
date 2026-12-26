@@ -871,6 +871,16 @@ BOARDS = {"main": FD.Board("main"), "second": FD.Board("second")}
 MEMBERS = {"pat": ["main", "second", "pat-brain", "pat-second"], "sam": ["sam-brain"]}
 WITHOUT_PAT = {"sam": ["sam-brain"]}
 TWO = {**MEMBERS, "sam": ["sam-brain", "pat-brain"]}
+JOINED = {"by": "sam", "at": "2000-01-01T00:00:00+09:00", "google_sub": "made-up-account"}      # `invited` of an entry the board wrote and an account has joined
+def pat_as(invited=JOINED, boards=MEMBERS["pat"]): return {**MEMBERS, "pat": {"boards": boards, "invited": invited}}
+CLASSES = {"a delete": ("delete_page", "remove_link"), "a secret read": ("reveal_secret", "storage_get"), "a setting": ("set_memory_settings",),
+           "an admin tool": ("sources_add", "purge_deleted_pages"), "a tool nobody has classified": ("brand_new_tool",)}      # what a brain offers beyond reading and editing pages
+OTHERS_OF_PAT = [t for tools in CLASSES.values() for t in tools]
+def stand_in(name):
+    def f(slug: str = "") -> str: return f"{name} ran"
+    f.__name__ = name
+    return f
+for name in (*OTHERS_OF_PAT, "edit_page", "append_page"): PAT.mcp.add_tool(stand_in(name))
 doors, real_boards_dir = [], agent_keys_tool.__dict__.get("_boards") and agent_keys_tool._boards.boards_dir
 keep_said = Keep(); was = fbackend.log.level
 try:
@@ -887,7 +897,7 @@ try:
         agent_keys_tool._boards.boards_dir = lambda: HOME / "boards"
     _cfg.CFG["frontdoor"] = door.cfg["frontdoor"]
     rc, KEY, err = tool(["issue", "home-front", "--member", "pat"])
-    check("member: the tool marks a key for the one member of the board's personal brain", rc == 0 and ks.is_key(KEY) and (ks.entry_for_key(KEY) or {}).get("member") == "pat" and "pat's own agent" in err, (rc, err))
+    check("member: the tool marks a key for the one member of the board's personal brain", rc == 0 and ak.is_key(KEY) and (ks.entry_for_key(KEY) or {}).get("member") == "pat" and "pat's own agent" in err, (rc, err))
     MARKED = KEY if rc == 0 else ks.issue("home-front")
     def refused_issue(what, member, *words):
         before = ks._load().get("home-front")
@@ -910,7 +920,7 @@ try:
         "[[frontdoor.backends]]\n" + "".join(f"{k} = {json.dumps(v)}\n" for k, v in b.items()) for b in fd["backends"])
     (HOME / "stackshot.toml").write_text(text, encoding="utf-8")
     rc, k2, err = tool(["issue", "home-front", "--member", "pat"])
-    check("member: a hosted board's tool reads the home instance's [frontdoor]", rc == 0 and ks.is_key(k2) and (ks.entry_for_key(k2) or {}).get("member") == "pat", (rc, err))
+    check("member: a hosted board's tool reads the home instance's [frontdoor]", rc == 0 and ak.is_key(k2) and (ks.entry_for_key(k2) or {}).get("member") == "pat", (rc, err))
     MARKED = k2 if rc == 0 else MARKED
 
     # sign-in: the member travels from the key to the identity, and the agent is still no member on its board
@@ -944,6 +954,47 @@ try:
             put_members(MEMBERS)
             check("member: with the file right again it reads again", await tried(c, "get_page", {"slug": "notes/made-up"}) == "a made-up page")
 
+    async def classes():
+        put_members(MEMBERS)
+        async with door.client(AGM) as c:
+            names = {t.name for t in await c.list_tools()}
+            check("member: an agent is offered the page tools of the brain and no other of its tools", {"get_page", "put_page", "search", "edit_page", "append_page"} <= names and not names & {*OTHERS_OF_PAT, "tag"}, sorted(names))
+            n = len(PAT.calls)
+            for what, tools in CLASSES.items():
+                for t in tools:
+                    e = await FD.refusal(c, t, {"slug": "notes/made-up"})
+                    check(f"member: {what} (`{t}`) is refused to the agent and never reaches the brain", e is not None and "not offered" in e and len(PAT.calls) == n, (e, PAT.calls[n:]))
+            for name, switch in (("put_page", "force"), ("put_page", "allow_empty"), ("put_page", "allow_shrink"), ("put_page", "drop_timeline"), ("put_page", "rename_from"),
+                                 ("get_page", "include_deleted"), ("get_page", "include_quarantined")):
+                e = await FD.refusal(c, name, {"slug": "notes/made-up", **({"content": ""} if name == "put_page" else {}), switch: True})
+                check(f"member: `{name}` with `{switch}` set is refused to the agent and never reaches the brain", e is not None and "agent key" in e and switch in e and len(PAT.calls) == n and PAT.pages["notes/made-up"] == "a made-up page", (e, PAT.calls[n:]))
+            check("member: a page tool still runs with no switch set", await tried(c, "edit_page", {"slug": "notes/made-up"}) == "edit_page ran")
+        async with door.client("pat") as c:
+            names = {t.name for t in await c.list_tools()}
+            check("member: the member's own connection keeps every tool the brain lists", set(OTHERS_OF_PAT) <= names, sorted(names))
+
+    async def membership():
+        put_members(MEMBERS)
+        async with door.client(AGM) as c:
+            await c.list_tools()
+            for what, members, served in (
+                    ("a joined invitation", pat_as(), True),
+                    ("an invitation nobody has joined", pat_as({**JOINED, "google_sub": ""}), False),
+                    ("an invitation that cannot be read", pat_as("yes"), False),
+                    ("a cut-off from before the key was issued", pat_as({**JOINED, "cut_off": "2000-01-01T00:00:00+09:00"}), True),
+                    ("a removal after the key was issued, though joined again", pat_as({**JOINED, "cut_off": "2099-01-01T00:00:00+09:00"}), False),
+                    ("a cut-off that cannot be read", pat_as({**JOINED, "cut_off": "soon"}), False),
+                    ("a member removed from their last board", pat_as({**JOINED, "google_sub": "", "cut_off": "2099-01-01T00:00:00+09:00"}, []), False),
+                    ("a member taken off the board while their brain is still listed", {**MEMBERS, "pat": ["second", "pat-brain"]}, False)):
+                put_members(members)
+                n = len(PAT.calls)
+                if served:
+                    got = await tried(c, "get_page", {"slug": "notes/made-up"})
+                    check(f"member: with {what}, the agent reads its member's brain", got == "a made-up page", got)
+                else:
+                    e = await FD.refusal(c, "get_page", {"slug": "notes/made-up"})
+                    check(f"member: with {what}, the next call of the connected agent is refused", e is not None and len(PAT.calls) == n, (e, PAT.calls[n:]))
+
     async def nothing(who, identity, d, brain):
         async with d.client(identity) as c:
             names = {t.name for t in await c.list_tools()}
@@ -952,7 +1003,14 @@ try:
             check(f"member: {who} is offered its board and no brain, and a brain call is refused", "brief" in names and not names & {"get_page", "put_page", "search"} and all(e) and len(brain.calls) == n and "notes/never" not in brain.pages, (sorted(names), e))
 
     asyncio.run(marked())
-    got = [m for m in said if m.startswith("personal brain call:") and "tool=put_page" in m]
+    asyncio.run(classes())
+    rows = [r for r in raw_lines() if r.get("reason") == "agent_argument"]
+    check("member: a refused switch is a line of the access log, the agent its actor", rows and (rows[0]["actor"], rows[0]["outcome"], rows[0].get("tool")) == ("agent:home-front", "refused", "put_page"), rows[:1])
+    asyncio.run(membership())
+    put_members(pat_as({**JOINED, "google_sub": ""}))
+    asyncio.run(nothing("a key whose member is invited and has not joined", AGM, door, PAT))
+    put_members(MEMBERS)
+    got =[m for m in said if m.startswith("personal brain call:") and "tool=put_page" in m]
     check("member: the agent's brain calls are logged as a person's are, with the agent as the caller", "personal brain call: caller=agent:home-front brain=pat-brain tool=put_page" in got and not any("!agent" in m for m in said), got)
     rows = [r for r in raw_lines() if r.get("tool") == "put_page" and r.get("outcome") == "ok"]
     check("member: the access log names the agent as the actor, never its identity", rows and rows[-1]["actor"] == "agent:home-front" and "!agent" not in json.dumps(raw_lines()), rows[-1:])
@@ -964,6 +1022,9 @@ try:
     asyncio.run(nothing("an unmarked key", AGU, door, PAT))
     asyncio.run(nothing("a key marked for another member", signed_identity(key_marked("sam")), door, PAT))
     check("member: a key marked for another member is not served that member's brain of another board", not SAM.calls, SAM.calls)
+    put_members({**MEMBERS, "sam": ["main", "sam-brain"]})
+    asyncio.run(nothing("a key marked for another member of the same board", signed_identity(key_marked("sam")), door, PAT))
+    put_members(MEMBERS)
     asyncio.run(nothing("a marked key on a board whose brain is shared", signed_identity(key_marked("pat")), shared, SHARED))
 
     # the page it wrote is noted to the board under the agent's name, never as the member or the whole identity

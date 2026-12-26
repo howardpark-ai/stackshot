@@ -70,7 +70,7 @@ class Brain:
     def __init__(self, name):
         self.name, self.token = name, f"BRAINTOK-{name}-0123456789abcdef"
         self.pages, self.calls, self.seen = {}, [], []
-        m = FastMCP("brain-" + name)
+        m = self.mcp = FastMCP("brain-" + name)      # `mcp`: a suite adds tools of its own to one brain
         pages = self.pages
 
         @m.tool

@@ -17,6 +17,8 @@ A FastMCP `Provider` lists the tools of the caller's own backends and hands out 
     the answer a name that does not exist gets, and a board of the caller's own with no brain for the caller is answered as that (`no_brain_here`), from the caller's boards and brains alone. A server-side call of a backend carries a caller (`Backends.client`); with none it reaches a shared brain only.
   * A tool that is not in the caller's list is not offered: a brain credential limited to read and write lists no admin tool, so the call is refused as one
     the connection does not have (`app.py` maps the NotFoundError FastMCP raises for it).
+  * A marked agent is offered less than its member: only the brain tools in AGENT_BRAIN_TOOLS (a list of what is allowed, so a tool a brain gains later is refused), and no call with a switch in
+    AGENT_REFUSED_ARGS set. Its member has to be on the board, joined and not removed (`core/invites.py` `agent_member_in`).
 
 The backend of a call travels in a `ContextVar` that `DoorTool.run` sets for the length of the call; the client factory the proxy tool is built with reads it,
 so two concurrent calls of one session, or of two, never share a backend or a caller.
@@ -37,7 +39,7 @@ from fastmcp.server.providers.proxy import ProxyTool
 from mcp.shared.exceptions import MCPError
 
 from stackshot.core import access_log as _access, board_addresses as _addresses, board_names as _names
-from stackshot.core import frontdoor_identity as _ident
+from stackshot.core import frontdoor_identity as _ident, invites as _invites
 from stackshot.core.frontdoor_config import Settings, agent_backends
 from stackshot.core.frontdoor_identity import NOT_MEMBER_CODE
 from stackshot.frontdoor import config as _config, infer as _infer, page_notice as _notice
@@ -52,6 +54,14 @@ BOARD_PARAM = {"type": "string", "title": "Board",
                "description": "The board this call is for, by its name (the name in its web address, or one of its aliases). Optional when you are on only one board. When you are on several it is still optional if the call names its board itself: an item id written <board>#N, a bare id in one board's form, or a `to` that only one of your boards has; otherwise required (the refusal names the boards and the fix). A board that does not answer, or an item id and a `to` of different boards, make it required too. An item id written <board>#N of another of your boards wins over this on get and get_file; a write is refused."}
 BRAIN_PARAM = {"type": "string", "title": "Board",
                "description": "The board whose brain this call is for, by its name (the name in its web address). Optional when you are on only one brain; required when you are on several (the refusal names them)."}
+
+
+# What an agent key may do in its member's personal brain: read pages, and add to or edit them. Named one by one, so a delete, a secret or stored-file read, a setting, an admin or source tool and a tool the brain gains later
+# are neither listed nor run for an agent.
+AGENT_BRAIN_TOOLS = frozenset("get_page fetch list_pages search query search_exact resolve_slugs get_tags get_links get_backlinks get_timeline traverse_graph get_write_request "
+                              "put_page edit_page append_page add_tag add_link add_timeline_entry".split())
+# The switches of those tools that take content away, write past the revision check, or read what was deleted or set aside: refused from an agent when set.
+AGENT_REFUSED_ARGS = ("force", "allow_empty", "allow_shrink", "drop_timeline", "rename_from", "include_deleted", "include_quarantined")
 
 
 # The text a client shows for each refusal. A refusal is a ToolError: the connection stays usable and the other boards are unaffected.
@@ -124,6 +134,10 @@ def not_offered(tool: str) -> str:
             f"admin-scoped tools are not part of it).")
 
 
+def agent_may_not(tool: str, switches: list[str]) -> str:
+    return f"tool '{tool}' with {', '.join(switches)} is not offered to an agent key: an agent reads pages and adds to or edits them. Call it without."
+
+
 def not_on_board(tool: str, board: str, others: list[str]) -> str:
     return (f"board '{board}' does not offer the tool '{tool}', so the call was not made. Of your boards, it is offered by: {', '.join(others)}. "
             f"To use it there, pass board={_infer.quoted(others)}.")
@@ -186,9 +200,12 @@ class Door:
             boards, brains = agent_backends(self.settings, agent[0], self.name_of)
             on = [b.name for b in boards]
             member = _ident.agent_member(user)
-            if member and on and brains:      # a key marked as a member's own agent: that board's personal brain too, while the file lists that member and nobody else for it (read at each call)
+            if member and on and brains:      # a key marked as a member's own agent: that board's personal brain too, while that member is in (on the board, joined, not removed) and the file lists them and nobody else for it (read at each call)
                 members = self.members()
-                on += [b.name for b in brains if self._sole(b.name, member, members)]
+                if set(on) & set(members.get(member, [])) and _invites.agent_member_in(self.settings.members_file, member, int(agent[2]) / 1000):
+                    on += [b.name for b in brains if self._sole(b.name, member, members)]
+                else:
+                    log.warning("agent %s of board %s: the member its key is marked for is not a joined member of the board, or the key is older than their removal: no personal brain", agent[1], agent[0])
             return [b.name for b in self.settings.backends if b.name in on]
         members = self.members()
         mine = members.get(user, []) if user and not _ident.barred_of(user) else []
@@ -357,6 +374,9 @@ class DoorTool(ProxyTool):
             door.refused_call(user, self.name, asked, False, absent=True)
             others = [door.name_of(n) for n in door.boards_of(user) if n in self._on]
             raise ToolError(not_on_board(self.name, door.name_of(name), others))
+        if self._brain is not None and _ident.agent_of(user) and (switches := [k for k in AGENT_REFUSED_ARGS if args.get(k)]):      # which tools an agent gets is decided at the listing; their switches here
+            _access.call(actor_of(user), door.name_of(name), self.name, "refused", "agent_argument")
+            raise ToolError(agent_may_not(self.name, switches))
         note = None
         if self._brain is not None:
             try:
@@ -479,6 +499,8 @@ class DoorProvider(Provider):
             if len({tuple(sorted(t.name for t in ok[n])) for n in brains}) > 1:
                 log.warning("the tool sets of the brains differ: %s; the list is the first answering brain's", {n: sorted(t.name for t in ok[n]) for n in brains})
             for t in ok[brain]:
+                if _ident.agent_of(user) and t.name not in AGENT_BRAIN_TOOLS:
+                    continue
                 if t.name in out:
                     log.warning("brain tool %s has the name of a board tool, so it is not offered", t.name)
                     continue
