@@ -7,6 +7,9 @@
 - `units/stackshot-deploy.service.in`: a oneshot unit that runs `tools/deploy_unit.py` with no arguments. `./install.sh` does not install it.
 - `[release] deploy_request = true`: `release.sh` asks the unit for each deploy and rollback. It needs `[release] deploy_ssh`.
 - `refs/stackshot/deploy-request` on origin: the one thing the unit is told.
+- Two optional system units on the server, installed by root there (not part of this repository), with a polkit rule that lets the deploying login `start` them without `sudo`:
+  - `[release] deploy_request_unit`: a unit that starts `stackshot-deploy.service` in the login's user manager and ends as it does. `release.sh` starts it in place of the user unit.
+  - `[release] deploy_checkout_unit`: a unit that brings other checkouts on the server up to date. `release.sh` starts it after a forward deploy that succeeded. A failure is warned of in the release log and a message, and the deploy stays live. It is not started after a rollback.
 
 ## The request
 
@@ -58,6 +61,8 @@ With `deploy_request` on (`<id>` is the request's commit id, `<n>` a number of s
     cd ~/stackshot && exec timeout -k 2 <n> python3 stackshot/core/release_running.py put <n>
 
 The last one carries the running-release notice on its standard input. A key restricted to these three is enough for the releases of this repository.
+
+With `deploy_request_unit` set, the first command is `systemctl --no-ask-password start <that unit>` instead. With `deploy_checkout_unit` set there is one more, `systemctl --no-ask-password start <that unit>`, and a restricted key has to allow it too. A value that is not a plain `*.service` name stops `release.sh` before any step.
 
 With it off, `release.sh` runs `deploy.sh` with its settings in the command line, a `sh -c` script that copies the last-good record, and `python3 -I -` with `tools/board_health.py` on its standard input. These cannot be narrowed to fixed commands.
 

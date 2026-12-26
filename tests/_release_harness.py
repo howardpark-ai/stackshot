@@ -470,6 +470,7 @@ CONFIG = ('import os, sys\nif sys.argv[1:] == ["state", "releases"]: print(os.en
           'if os.environ.get("RT_DEPLOY_SSH_CFG") != "missing":\n'                  # [release] deploy_ssh: RT_DEPLOY_SSH (unset = ""); RT_DEPLOY_SSH_CFG = missing (a config.py that predates the key)
           ' def release_deploy_ssh():\n  return os.environ.get("RT_DEPLOY_SSH", "")\n'
           'def release_deploy_request(): return os.environ.get("RT_DEPLOY_REQUEST") == "on"\n'   # [release] deploy_request: RT_DEPLOY_REQUEST = on; unset = off
+          'def release_deploy_units(): return (os.environ.get("RT_REQUEST_UNIT", ""), os.environ.get("RT_CHECKOUT_UNIT", ""))\n'   # [release] deploy_request_unit, deploy_checkout_unit; unset = ""
           'if os.environ.get("RT_WARM_CFG") != "missing":\n'                        # [release] suitemap_warm_cmd, as words: RT_WARM (unset = none); RT_WARM_CFG = crash (the call raises) | missing (a config.py that predates the key)
           ' def release_suitemap_warm():\n  if os.environ.get("RT_WARM_CFG") == "crash": raise RuntimeError("config unreadable")\n  return os.environ.get("RT_WARM", "").split()\n')
 CLIENT = ('import os, sys\nif sys.argv[1:2] == ["released"]:\n r = os.environ["RT_DIR"] + "/remote/releases/last-good"; open(os.environ["RT_DIR"] + "/remote_at_released", "a").write((open(r).read().strip() if os.path.isfile(r) else "-") + "\\n")\n'   # the server box's record at the moment it is asked
@@ -630,7 +631,7 @@ MAX_POLLS = 200   # a scenario that waits main's run out to the default RELEASE_
 
 # the release queue's scenarios: systemctl answers is-active from RT_ACTIVE (the PRs whose release unit runs), systemd-run starts nothing and writes down the PR it was asked to
 # start (and start:<pr> in the order log); RT_START_FAIL: that PR's start fails. Never the host's systemd
-SYSTEMCTL = ('#!/bin/sh\necho "$*" >> "$RT_DIR/systemctl.log"\n[ "${3:-}" != stackshot-deploy.service ] || exit 0\n[ "${1:-} ${2:-}" != "--user restart" ] || exit "${RT_RESTART_RC:-0}"\nfor a; do u=$a; done\nq=0; case " $* " in *" --quiet "*) q=1 ;; esac\n'
+SYSTEMCTL = ('#!/bin/sh\necho "$*" >> "$RT_DIR/systemctl.log"\n[ "${3:-}" != stackshot-deploy.service ] || exit 0\ncase "$*" in "--no-ask-password start example-deploy.service") exit 0 ;; "--no-ask-password start example-checkout.service") [ -z "${RT_CHECKOUT_RC:-}" ] || echo "Job for example-checkout.service failed." >&2; exit "${RT_CHECKOUT_RC:-0}" ;; esac\n[ "${1:-} ${2:-}" != "--user restart" ] || exit "${RT_RESTART_RC:-0}"\nfor a; do u=$a; done\nq=0; case " $* " in *" --quiet "*) q=1 ;; esac\n'
              'for p in ${RT_ACTIVE:-}; do [ "$u" = "stackshot-release-$p.service" ] && { [ $q = 1 ] || echo active; exit 0; }; done\n[ $q = 1 ] || echo inactive; exit 3\n')
 # The review's own unit (release.sh codex_review_start): `systemd-run --user --quiet --collect --unit salamander-codex-review-<pr>-<epoch> -p StandardOutput=append:<log> ... --setenv=K=V ... <salamander> codex-review <repo> <pr>`.
 # Its argument line is written to sysrun.log, one line per call. RT_SYSRUN = ok (the default) | fail (no user manager: exit 1, nothing started) | timeout, kill (below). On ok the stand-in starts the command detached, as a transient unit would: its own session,
@@ -773,6 +774,7 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
     if env.get("killtee"): shutil.copy(shutil.which("tee"), d / "bin/tee")   # RT_KILLTEE: the log's tee is the scenario's own copy of the real one, so the stub that ends it finds it by its executable, never by name
     (d / "bin/warmcmd").write_text(WARMCMD); (d / "bin/warmcmd").chmod(0o755)   # what [release] suitemap_warm_cmd names (RT_WARM)
     real = env.pop("real_config", False)   # the real core/config.py and what it reads (see REAL_CONFIG_FILES), with a TOML file of this scenario's: [release] deploy_ssh = the deploy_ssh value, [hosts] lookup = where-is (a role's host)
+    release_toml = env.pop("release_toml", "")   # real_config only: more lines of that file's [release] table
     no_agentbox = env.pop("no_agentbox", False)   # real_config only: core/agentbox.py is not in the checkout, so `from stackshot.core import agentbox` fails
     remote_hold = env.pop("remote_hold", False)   # the lock on the far side (remote/releases/deploy.lock, the state folder a login there sees) is held by this process, as another deploy's would be, until the run ends
     nosal = env.pop("nosalamander", False)   # no `salamander` on PATH at all (the host's own is taken off it too); else the stub above answers, exit 3 (no file) unless RT_SALAMANDER says otherwise
@@ -784,7 +786,7 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
     if real:
         for rel in REAL_CONFIG_FILES: shutil.copy(os.path.join(STACK, rel), box / rel)
         if no_agentbox: (box / "stackshot/core/agentbox.py").unlink()
-        (d / "stackshot.toml").write_text(f'[paths]\nstate = "{d}"\n[release]\ndeploy_ssh = "{env.get("deploy_ssh", "")}"\n[hosts]\nlookup = "{d}/bin/where-is {{role}}"\n')
+        (d / "stackshot.toml").write_text(f'[paths]\nstate = "{d}"\n[release]\ndeploy_ssh = "{env.get("deploy_ssh", "")}"\n{release_toml}[hosts]\nlookup = "{d}/bin/where-is {{role}}"\n')
         (d / "bin/where-is").write_text(f'#!/bin/sh\ncase "$1" in box) echo {socket.gethostname()} ;; far) echo deploy-host ;; *) exit 1 ;; esac\n'); (d / "bin/where-is").chmod(0o755)
     other = env.pop("other", None)   # another repository's release.toml (@DIR@ = the scenario's folder; "" = no file): a folder of its own beside the engine, released with --repo
     frozen = env.pop("frozen", None)   # the folder (under the scenario's) of the engine to run instead of box/: the copy a unit was given

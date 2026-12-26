@@ -768,6 +768,19 @@ def release_deploy_request() -> bool:
     return v is True or str(v).strip().lower() == "true"
 
 
+def release_deploy_units() -> tuple[str, str]:
+    """[release] deploy_request_unit and deploy_checkout_unit (both default ""): system units on the deploy_ssh box that release.sh starts with `systemctl --no-ask-password start`, the first to ask for a deploy or a
+    rollback (instead of the login's own stackshot-deploy.service), the second after a deploy that succeeded. Read only with deploy_request on. A value that is not a plain *.service name raises ValueError."""
+    out = []
+    for key in ("deploy_request_unit", "deploy_checkout_unit"):
+        v = get("release", key)
+        v = "" if v is None else v
+        if v != "" and not (isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_.@:][A-Za-z0-9_.@:-]*\.service", v)):
+            raise ValueError(f"[release] {key} = {v!r} is not a unit name: a plain name ending in .service, with no leading '-', space or slash")
+        out.append(v)
+    return out[0], out[1]
+
+
 def release_suitemap_warm() -> list[str]:
     """[release] suitemap_warm_cmd: the command, as words, that release.sh starts (detached, never waited for) after it deploys a merge: run in a checkout of the merge commit, it builds the
     suite picker's index of that commit where picks are made (see tests/suitemap.py warm), so the first pick after the merge loads it. "" (the default) = nothing is started. Never able to fail or delay a release."""

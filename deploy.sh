@@ -130,6 +130,7 @@ DRY=0; [ "${1:-}" = "--dry-run" ] && DRY=1
 ROLLBACK=""; [ "${DEPLOY_ROLLBACK:-}" = 1 ] && ROLLBACK=1            # only exactly 1 turns it on
 FROM="${DEPLOY_ROLLED_BACK_FROM:-}"                                   # set by the rolling-back step for the good tree's deploy.sh to finish with
 G="git"
+MAIN_REF=refs/remotes/origin/main   # the full name: the fetch brings tags, and a tag named origin/main would win over the short name
 UV="$(command -v uv || echo "$HOME/.local/bin/uv")"     # a transient unit (release.sh) has no ~/.local/bin on its PATH
 python3 stackshot/core/config.py check || exit 1; . "$HERE/units/scope.sh"      # server_ctl (systemctl --user), xdg_repair
 if [ -n "$($G status --porcelain --untracked-files=no)" ]; then echo "deploy refused: the production checkout has local changes ($HERE); work happens on a branch in a worktree, not here" >&2; exit 1; fi
@@ -147,12 +148,12 @@ if ! fetch_main; then       # no remote, or a remote without main: say which, no
     url="$($G remote get-url origin 2>/dev/null | sed -E 's#//[^/@]*@#//#' || true)"   # never a credential that sits in the URL
     echo "deploy refused: cannot fetch main from origin (${url:-no origin remote})" >&2; exit 1
 fi
-OLD="$($G rev-parse HEAD)"; NEW="$($G rev-parse origin/main)"; target="origin/main"
+OLD="$($G rev-parse HEAD)"; NEW="$($G rev-parse "$MAIN_REF")"; target="origin/main"
 if [ -n "$ROLLBACK" ] && [ -z "${DEPLOY_TO:-}" ]; then echo "deploy refused: DEPLOY_ROLLBACK needs DEPLOY_TO=<the commit to go back to>" >&2; exit 1; fi
 if [ -n "${DEPLOY_TO:-}" ]; then
     if ! $G cat-file -e "$DEPLOY_TO^{commit}" 2>/dev/null; then echo "deploy refused: DEPLOY_TO=$DEPLOY_TO is not a commit this checkout knows" >&2; exit 1; fi
     NEW="$($G rev-parse "$DEPLOY_TO^{commit}")"; target="$(git rev-parse --short "$NEW") (DEPLOY_TO)"
-    if ! $G merge-base --is-ancestor "$NEW" origin/main; then echo "deploy refused: DEPLOY_TO=$DEPLOY_TO is not on origin/main" >&2; exit 1; fi
+    if ! $G merge-base --is-ancestor "$NEW" "$MAIN_REF"; then echo "deploy refused: DEPLOY_TO=$DEPLOY_TO is not on origin/main" >&2; exit 1; fi
     if [ -n "$FROM" ]; then   # the second step: the checkout was reset to NEW by the script that came before this one (the commit's own deploy.sh)
         if [ "$OLD" != "$NEW" ] || ! $G cat-file -e "$FROM^{commit}" 2>/dev/null || ! $G merge-base --is-ancestor "$NEW" "$FROM"; then
             echo "deploy refused: DEPLOY_ROLLED_BACK_FROM=$FROM does not fit a checkout at $NEW" >&2; exit 1
@@ -179,7 +180,7 @@ PYEOF
 )" || { echo "deploy refused: cannot tell whether an untracked file stands where the target commit tracks a path (git failed), and a reset could overwrite one" >&2; exit 1; }
             if [ -n "$clash" ]; then echo "deploy refused: an untracked file stands where the target commit tracks a path, and a reset would overwrite it: $clash" >&2; exit 1; fi
         fi
-        if ! $G merge-base --is-ancestor "$OLD" origin/main; then echo "deploy refused: a rollback starts from a commit on origin/main, and $OLD is not" >&2; exit 1; fi
+        if ! $G merge-base --is-ancestor "$OLD" "$MAIN_REF"; then echo "deploy refused: a rollback starts from a commit on origin/main, and $OLD is not" >&2; exit 1; fi
         if [ "$OLD" != "$NEW" ] && ! $G merge-base --is-ancestor "$NEW" "$OLD"; then
             echo "deploy refused: DEPLOY_ROLLBACK=1 but $target is not older than HEAD ($OLD)" >&2; exit 1
         fi

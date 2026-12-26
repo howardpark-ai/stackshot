@@ -189,7 +189,7 @@
 #                                 RELEASE_RUNNING_LIMIT s (20), and the command there after that less the connect and 2 s. The sends before the end run beside the release and never delay it; a send that fails never fails it (a line in
 #                                 <state>/releases/running-publish.log, said once; a last word that fails is a line in the release log). Unset (one box): no process, no ssh, no file;
 #                                 4c-unit. [release] deploy_request (default off, needs deploy_ssh; docs/deploy-unit.md): the deploy and the rollback are not run over ssh from here. The target and the rollback commit are written to the deploy
-#                                 request ref, stackshot-deploy.service on that box is started and its result read back; the unit asks GitHub whether main's run passed on the target, writes the last-good record there and asks the boards, and a deploy waits for main's tests.
+#                                 request ref, stackshot-deploy.service on that box is started (or the system unit [release] deploy_request_unit names) and its result read back; the unit asks GitHub whether main's run passed on the target, writes the last-good record there and asks the boards, and a deploy waits for main's tests.
 #                                 THE REPOSITORY'S SWITCHES for 4c-ssh to 4c-running, in release.toml's [deploy] (deploy_switches): ssh = "" = this repository has no server box, whatever the host file's deploy_ssh says, so the release takes the one-box path;
 #                                 last_good_copy = false = no copy of the record (4c-record); running_notice = false = the server box is not told (4c-running). A missing key, and a file that cannot be read, leave each on;
 #                                 4e. THE PICKER'S INDEX (suitemap_warm_start, `--warm`): right after a deploy (not after a release that found its merge already live), [release] suitemap_warm_cmd is started on the deployed
@@ -375,6 +375,16 @@ SSH_ON=true; RECORD_ON=true; RUNNING_ON=true
 # [release] deploy_request (default off; docs/deploy-unit.md): the deploy and the rollback on that box are asked of its stackshot-deploy.service through the deploy request ref, never run from here
 DEPLOY_REQUEST=""
 [ -z "$DEPLOY_SSH" ] || [ ! -f tools/deploy_unit.py ] || DEPLOY_REQUEST="$(python3 -c 'from stackshot.core import config; print("on" if getattr(config, "release_deploy_request", lambda: False)() else "")' 2>/dev/null)" || DEPLOY_REQUEST=""
+# [release] deploy_request_unit and deploy_checkout_unit: system units of that box to start instead of the login's own unit, and after a deploy. A name that cannot be used stops the release here, before any step
+REQUEST_FLAG="--user"; REQUEST_UNIT="stackshot-deploy.service"; CHECKOUT_UNIT=""
+if [ -n "$DEPLOY_REQUEST" ]; then
+    units="$(python3 -c 'import sys
+from stackshot.core import config
+try: print(*getattr(config, "release_deploy_units", lambda: ("", ""))(), sep="\n")
+except ValueError as e: sys.exit(str(e))')" || { echo "release refused: a unit named under [release] cannot be used; nothing was done" >&2; exit 1; }
+    { read -r unit || true; read -r CHECKOUT_UNIT || true; } <<<"$units"
+    [ -z "$unit" ] || { REQUEST_FLAG="--no-ask-password"; REQUEST_UNIT="$unit"; }
+fi
 WAIT_CHECKS="${RELEASE_WAIT_CHECKS:-3000}"   # seconds a PR's checks may stay pending (50 min); the knob lets the tests prove the give-up on a short cap, one scenario pins this default
 ORPHAN_QUEUED="${RELEASE_ORPHAN_QUEUED:-1800}"   # seconds a workflow run may stay `queued` with an empty job list before the wait for the PR's checks replaces it, or the wait for the merge queue fails on it (30 min): GitHub can leave such a run for days, and it cannot be cancelled or rerun; the knob lets the tests prove it on a short cap, one scenario pins this default
 orphan_done=" "   # ids of the runs already replaced in this release (a replaced run stays listed as queued: it never counts again, even while it is still the newest of its workflow)
@@ -1190,10 +1200,11 @@ deploy_run() {
     follow_local "$sha" "$rb"
 }
 # deploy_request <sha> [rollback]: deploy_run with [release] deploy_request on. The request (target, rollback) is written to the ref, the unit on the deploy box is started
-# and its result read back; the output and the status are deploy.sh's, as over plain ssh. The two ssh commands are fixed but for the request id (docs/deploy-unit.md).
+# and its result read back; the output and the status are deploy.sh's, as over plain ssh. After a forward deploy that succeeded, CHECKOUT_UNIT (when named) is started too: its failure is
+# warned of and changes nothing. The ssh commands are fixed but for the request id and the unit names (docs/deploy-unit.md).
 deploy_request() {
     trace "fn deploy_request"
-    local sha="$1" back live went id said rc=0
+    local sha="$1" back live went id said co rc=0
     if [ -n "${2:-}" ]; then back="$sha"
     else   # where the unit goes back to when the deploy fails: the last-good commit when the live history has it, else the live commit (deploy_fail_rollback's rule); the unit refuses one without its own script
         live="$(git rev-parse HEAD)"; back="$live"
@@ -1204,13 +1215,17 @@ deploy_request() {
         fi
     fi
     id="$(python3 tools/deploy_unit.py write "$sha" "$back")" || { echo "deploy refused: the deploy request could not be written"; return 1; }
-    echo "deploy request ${id:0:7} written; starting stackshot-deploy.service on $DEPLOY_SSH ([release] deploy_request)"
+    echo "deploy request ${id:0:7} written; starting $REQUEST_UNIT on $DEPLOY_SSH ([release] deploy_request)"
     trace "call deploy request${2:+ rollback}"
-    said="$(ssh -o BatchMode=yes -o ConnectTimeout=15 "$DEPLOY_SSH" "systemctl --user start stackshot-deploy.service" </dev/null 2>&1)" || [ -z "$said" ] || echo "$said"
+    said="$(ssh -o BatchMode=yes -o ConnectTimeout=15 "$DEPLOY_SSH" "systemctl $REQUEST_FLAG start $REQUEST_UNIT" </dev/null 2>&1)" || [ -z "$said" ] || echo "$said"
     said="$(ssh -o BatchMode=yes -o ConnectTimeout=15 "$DEPLOY_SSH" "cd ~/stackshot && python3 tools/deploy_unit.py result $id" </dev/null 2>&1)" || rc=$?
     went="$(sed -n 's/^deploy failed: .*; rolled back to \([0-9a-f]\{12\}\)$/\1/p' <<<"$said" | tail -1)"
     # the unit can go back further than this checkout is (to last-good): follow it, whatever the caller does next, so this checkout is never ahead of the server. The unit's words stay last
     if [ -n "$went" ] && [[ "$(git rev-parse HEAD)" != "$went"* ]] && git merge-base --is-ancestor "$went" HEAD; then follow_local "$went" rollback || true; fi
+    if [ $rc -eq 0 ] && [ -z "${2:-}" ] && [ -n "$CHECKOUT_UNIT" ] && ! co="$(ssh -o BatchMode=yes -o ConnectTimeout=15 "$DEPLOY_SSH" "systemctl --no-ask-password start $CHECKOUT_UNIT" </dev/null 2>&1)"; then
+        echo "WARNING: $CHECKOUT_UNIT FAILED on $DEPLOY_SSH ($(tail -1 <<<"$co")); the deploy stays live. There: systemctl status $CHECKOUT_UNIT"
+        tell "[release] PR #${pr:-?}: $CHECKOUT_UNIT FAILED on $DEPLOY_SSH; the deploy stays live · there: systemctl status $CHECKOUT_UNIT"
+    fi
     [ -z "$said" ] || echo "$said"
     return $rc
 }
@@ -1783,7 +1798,7 @@ merges_between() {   # $1..$2 on main's line: $merges_n of them, $merges_arr as 
 rollback_by_hand() {   # $1 = the commit to go back to: the command that does by hand what deploy_run <sha> rollback does here, quoted to be pasted into a shell
     local cmd=./deploy.sh q="'\\''" w words=""
     if never_rollback "$1"; then no_rollback_words "$1"; return 0; fi
-    if [ -n "$DEPLOY_REQUEST" ]; then printf '%s' "by hand, in $HERE: python3 tools/deploy_unit.py write $1 $1 && ssh $(printf '%q' "$DEPLOY_SSH") 'systemctl --user start stackshot-deploy.service'"; return 0; fi
+    if [ -n "$DEPLOY_REQUEST" ]; then printf '%s' "by hand, in $HERE: python3 tools/deploy_unit.py write $1 $1 && ssh $(printf '%q' "$DEPLOY_SSH") 'systemctl $REQUEST_FLAG start $REQUEST_UNIT'"; return 0; fi
     [ -z "$ROLLBACK_CMD" ] || cmd="bash -c '${ROLLBACK_CMD//\'/$q}'"
     for w in "${DEPLOY_ENV[@]}"; do words+="$(printf '%q' "$w") "; done
     printf '%s' "by hand, in $HERE: flock $LOCK_FILE env ${words}DEPLOY_ROLLBACK=1 DEPLOY_TO=$1 $cmd"
