@@ -132,6 +132,13 @@ with TestClient(app) as c:
     r = post({"op": "claim", "name": "work-s"}, SAM)
     check("member: nothing is written", r.status_code == 403 and rec("work-s") == {}, (r.status_code, r.text))
 
+    # ============================================================ what `set` refuses as a target
+    post({"op": "claim", "name": "work-t"})
+    before = rec("work-t")
+    for label, target in (("an empty list", []), ("an empty object", {}), ("a member's machine", "box-sam")):
+        r = post({"op": "set", "name": "work-t", "epoch": 1, "to": target})
+        check(f"set to {label}: refused (400), the record stays", r.status_code == 400 and rec("work-t") == before and before.get("machine") == "box-one", (r.status_code, r.text, rec("work-t")))
+
     # ============================================================ client.py
     def run(argv, who=None):
         out, err = io.StringIO(), io.StringIO()

@@ -101,14 +101,14 @@ def listing(machine: str) -> tuple[int, dict[str, Any]]:
 
 
 def change(machine: str, body: dict[str, Any], machines: Collection[str]) -> tuple[int, dict[str, Any]]:
-    """(status, body) of `POST /client/owner` from `machine` (the token's). `machines`: the names that hold a token, the only ones a record may be set to.
+    """(status, body) of `POST /client/owner` from `machine` (the token's). `machines`: the only names a record may be set to (they hold a token and are not a member's).
     {"op": "claim", "name"} | {"op": "set", "name", "epoch", "to", "state"} | {"op": "rename", "name", "epoch", "new"} | {"op": "release", "name", "epoch"}. 409 carries the record as it stands."""
     op, name = body.get("op"), _name(body.get("name"))
     if op not in ("claim", "set", "rename", "release") or not name:
         return 400, {"error": "op = claim | set | rename | release, name = the session's name"}
     to, state, new = body.get("to"), body.get("state", "owned"), _name(body.get("new"))
-    if op == "set" and (to not in machines or state not in STATES):
-        return 400, {"error": "to = a machine that holds a token, state = " + " | ".join(STATES)}
+    if op == "set" and (not isinstance(to, str) or to not in machines or state not in STATES):
+        return 400, {"error": "to = a machine that holds a token and is not a member's, state = " + " | ".join(STATES)}
     if op == "rename" and (not new or new == name):
         return 400, {"error": "new = the session's new name"}
     with _locked():

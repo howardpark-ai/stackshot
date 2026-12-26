@@ -561,10 +561,10 @@ def _drain(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
 
 
 def _token_machines() -> set[str]:
-    """The machines that hold an ordinary token: the names a session's owner record may be set to."""
+    """The machines that hold an ordinary token and are not held as a member's: the names a session's owner record may be set to. A member's machine may write no record, so one set to it could never leave it."""
     try:
         d = json.loads(Path(_CLIENTS).read_text(encoding="utf-8"))
-        return {str(n) for n, v in d.items() if isinstance(v, dict) and not v.get("jobs_only")}
+        return {str(n) for n, v in d.items() if isinstance(v, dict) and not v.get("jobs_only") and not _holds_machine(str(n))}
     except Exception:       # no readable clients file: no name is one
         return set()
 
