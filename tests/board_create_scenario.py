@@ -1251,7 +1251,7 @@ def part_psql():
             check("psql: prepare makes the vector extension, twice", sup("SELECT extname FROM pg_extension WHERE extname = 'vector'").stdout.strip() == "vector")
             srv.drop(c, c)
         else:
-            print("note: this server has no pgvector; prepare is covered by the stand-in only")
+            print("skipped: the pgvector prepare check (this server has no pgvector); the stand-in covers it")
             e = raised(srv.prepare, "no_such_db")
             check("psql: prepare on a missing database is a BrainServerError", isinstance(e, bc.BrainServerError), e)
 

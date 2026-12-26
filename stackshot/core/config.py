@@ -660,7 +660,10 @@ def board_check_mode() -> str:
     """[board_check] mode: the end-of-turn board check (pages.py check). "block" = a turn that
     did real work while its session owns open items it did not touch is asked once, at its Stop, to update or confirm them or
     to say `Board: no change, <reason>`; "note" = the same question kept for the next prompt instead of holding the turn (the later phase); "off" (the default) = never. Any other value reads as "off"."""
-    v = str(get("board_check", "mode") or "off").strip().lower()
+    return BOARD_CHECK_MODE.value()
+
+
+def _board_check_of(v: str) -> str:
     return v if v in ("off", "block", "note") else "off"
 
 
@@ -702,14 +705,14 @@ def model_queued_behind() -> bool:
 def registry_audit_send() -> bool:
     """[registry_audit] send: whether the daily run sends the project registry check's findings (tools/registry_report.py) to the agents they are for, one message per agent a day. False (the default, and the
     reading of any value that is not the boolean true): the findings are on the run record and `audit.py registry` prints them, nobody is messaged."""
-    return get("registry_audit", "send") is True
+    return REGISTRY_AUDIT_SEND.value()
 
 
 def registry_keeper_debts() -> bool:
     """[registry_audit] keeper_debts: whether the project registry check also reports the keeper-mark debts (keeper-not-listed, keeper-two-marks, keeper-retired, keeper-not-derived, keeper-page-ignored for a sub-page mark:
     tools/registry_report.py). False (the default, and the reading of any value that is not the boolean true): the check reports none of them, so nobody who edits a page is told of a mark's problem
     before the mark is put on projects on purpose (the stage that sets marks turns it on)."""
-    return get("registry_audit", "keeper_debts") is True
+    return REGISTRY_KEEPER_DEBTS.value()
 
 
 _REPORT_SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*")
@@ -920,8 +923,8 @@ class Setting(Generic[_V]):
     default: _V
     read: Callable[[Any, _V], _V]      # (the value as written, None when unset; the default) -> the value
 
-    def raw(self) -> Any:
-        return get(self.table, self.key)
+    def raw(self, cfg: dict[str, Any] | None = None) -> Any:
+        return get(self.table, self.key, cfg=cfg)
 
     def value(self) -> _V:
         return self.read(self.raw(), self.default)
@@ -959,6 +962,10 @@ def _days(v: Any, default: float) -> float:
     return n if n > 0 else default
 
 
+def _true(v: Any, default: bool) -> bool:
+    return default if v is None else v is True
+
+
 RUNNER_PROCESSES = ("inline", "unit")
 
 
@@ -973,7 +980,17 @@ WAIT_GUARD_MAX_CALLS = Setting("wait_guard", "max_calls", 30, _count)           
 WAIT_GUARD_TIMEOUT = Setting("wait_guard", "timeout_seconds", 30.0, _seconds)        # one call, before the write goes through unjudged
 WAIT_GUARD_MODEL = Setting("wait_guard", "model", "", _text)
 FRESHNESS = tuple(Setting("freshness", k, days, _days) for k, days in (("call_days", 1.0), ("agent_days", 1.0), ("external_days", 3.0)))
-SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_GUARD_MAX_CALLS, WAIT_GUARD_TIMEOUT, WAIT_GUARD_MODEL, *FRESHNESS)
+STEPS_OWNER_SHELL = Setting("steps", "owner_shell", "", lambda v, _: _shell_mode_of(v))
+STEPS_BASH_HOST = Setting("steps", "bash_host", "", _text)
+STEPS_SHELL_NAME = Setting("steps", "shell_name", "", _text)
+STEPS_SHELL_URL = Setting("steps", "shell_url", "", lambda v, _: _shell_url_of(v))
+REGISTRY_AUDIT_SEND = Setting("registry_audit", "send", False, _true)
+REGISTRY_KEEPER_DEBTS = Setting("registry_audit", "keeper_debts", False, _true)
+BOARD_CHECK_MODE = Setting("board_check", "mode", "off", lambda v, default: _board_check_of(_text(v, default).lower()))
+ITEMS_API_OWNER_MOVER_KIND = Setting("items_api", "owner_mover_kind", "legacy", lambda v, default: _text(v, default).lower())
+SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_GUARD_MAX_CALLS, WAIT_GUARD_TIMEOUT, WAIT_GUARD_MODEL, *FRESHNESS,
+                                      STEPS_OWNER_SHELL, STEPS_BASH_HOST, STEPS_SHELL_NAME, STEPS_SHELL_URL, REGISTRY_AUDIT_SEND, REGISTRY_KEEPER_DEBTS,
+                                      BOARD_CHECK_MODE, ITEMS_API_OWNER_MOVER_KIND)
 RETIRED_KEYS = (("runner", "enabled"),)      # in a declared table, no longer read, and told so by a note of its own
 
 
@@ -1107,7 +1124,7 @@ OWNER_KIND = "owner"          # the generic word for the owner's mover kind (the
 def owner_mover_kind() -> str:
     """The `mover.kind` the items API emits for an item that is the owner's move: [items_api] owner_mover_kind. "legacy" (the default) is a legacy owner label that stays supported: the
     owner's first name in lower case ([instance] owner; "owner" when the instance names no one), the word a reader of the API may match exactly; "owner" is the generic word."""
-    if str(get("items_api", "owner_mover_kind", default="legacy") or "").strip().lower() == OWNER_KIND:
+    if ITEMS_API_OWNER_MOVER_KIND.value() == OWNER_KIND:
         return OWNER_KIND
     name = owner().lower()
     words = re.findall(r"[^\W_]+", name) if name != "the owner" else []      # the placeholder names no one
@@ -1116,7 +1133,7 @@ def owner_mover_kind() -> str:
 
 def owner_shell_mode() -> str:
     """Where the owner runs the commands of a board step ([steps] owner_shell): "powershell" (also written pwsh), "sala-shell" (also sala_shell, salashell), or "" for anything else (no place is asked for)."""
-    return _shell_mode_of(get("steps", "owner_shell", default=""))
+    return STEPS_OWNER_SHELL.value()
 
 
 def _shell_mode_of(v: Any) -> str:
@@ -1147,7 +1164,10 @@ def shell_url_ok(v: Any) -> bool:
 
 def shell_url() -> str:
     """[steps] shell_url: the page that opens the owner's shell, which a command's box links to as "Open shell"; "" when it is unset or is not an http(s) URL or a path starting with "/" (notes() says so)."""
-    v = get("steps", "shell_url", default="")
+    return STEPS_SHELL_URL.value()
+
+
+def _shell_url_of(v: Any) -> str:
     v = v.strip() if isinstance(v, str) else ""
     return v if shell_url_ok(v) else ""
 
