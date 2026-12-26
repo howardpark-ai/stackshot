@@ -32,6 +32,7 @@ _ATOM = frozenset(("img", "wbr"))      # inline and empty: a token too. `br` end
 _BOLD = frozenset(("b", "strong"))      # what a label that opens a block is written in (`_labelled`)
 _TOKEN = re.compile(chr(0x27E6) + r"([+=-])(\d+)" + chr(0x27E7))      # +n opens the n-th tag of a unit, -n closes it, =n is something kept as written
 MAX_UNIT = 4_000      # a longer run is not joined: its text nodes are translated one by one
+MARKER_CHARS = 16      # the longest word of a marker before a bold label (`_marker`)
 _ATTR = re.compile(r"""([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]*)))?""")
 
 
@@ -325,10 +326,20 @@ def _balanced(run: list[tuple[str, int, int, str]]) -> list[list[tuple[str, int,
 
 def _labelled(text: str, run: list[tuple[str, int, int, str]]) -> list[list[tuple[str, int, int, str]]]:
     """`run` cut after a bold label that opens it, so the label and what follows are translated apart: joined, a translation can carry words over the label's end (`<b>Later, (4)</b> More ...`). The label is a `b` or
-    `strong` that opens the run, and plain text follows it. The cut is made when that text starts with an enclosed number, or when the label ends in `.`, `:`, `!`, `?` or an enclosed number and the text starts
-    with a capital letter. A bold first word alone is no sign: `<b>Ask</b> Dana first.` stays one sentence."""
-    first = next((i for i, item in enumerate(run) if item[0] not in ("space", "atom")), None)
-    if first is None or run[first][0] != "open" or run[first][3] not in _BOLD:
+    `strong` that opens the run, or follows only markers (`_marker`: an option letter, a chip), and plain text follows it. The cut is made when that text starts with an enclosed number, or when the label ends in `.`,
+    `:`, `!`, `?` or an enclosed number and the text starts with a capital letter, or a label of two words or more has that text right against its closing tag (`_abuts`) and it starts with a capital letter. A bold first word alone is no sign: `<b>Ask</b> Dana first.` stays one sentence. The markers are then pieces of their own. A lone
+    capital letter is cut off too when the text after the label merely starts with a capital: alone it is never sent, so it stays as written."""
+    def ahead(i: int) -> int:
+        return next((j for j in range(i, len(run)) if run[j][0] not in ("space", "atom")), len(run))
+
+    first = ahead(0)
+    markers: list[str] = []
+    cuts = [0]      # where each marker's piece ends
+    while (word := _marker(text, run[first:first + 3])) is not None:
+        markers.append(word)
+        cuts.append(first + 3)
+        first = ahead(first + 3)
+    if first == len(run) or run[first][0] != "open" or run[first][3] not in _BOLD:
         return [run]
     depth, end = 0, first
     for end in range(first, len(run)):
@@ -340,9 +351,29 @@ def _labelled(text: str, run: list[tuple[str, int, int, str]]) -> list[list[tupl
     head = collapse(text[after[1]:after[2]])[:1] if after and after[0] == "text" else ""
     last = collapse(text[inner[-1][1]:inner[-1][2]])[-1:] if inner else ""
     numbered = lambda c: bool(c) and unicodedata.category(c) == "No"
-    if numbered(head) or (head.isupper() and (numbered(last) or last in tuple(".:!?"))):
-        return [run[:end + 1], run[end + 1:]]
-    return [run]
+    if numbered(head) or (head.isupper() and (numbered(last) or last in tuple(".:!?") or _abuts(text, run, first, end))):
+        cuts.append(end + 1)
+    elif not (head.isupper() and any(len(m) == 1 and m.isupper() for m in markers)):
+        return [run]
+    return [run[a:b] for a, b in zip(cuts, cuts[1:] + [len(run)])]
+
+
+def _abuts(text: str, run: list[tuple[str, int, int, str]], first: int, end: int) -> bool:
+    """Is the label from `first` to `end` two words or more, with no white space on either side of where it closes before the text? An option card is written so (`<b>Both later</b>Neither`); a sentence has a space
+    (`<b>Talk to</b> Dana`), and a split word has a one-word label (`<b>i</b>Phone`)."""
+    words = "".join(_html.unescape(text[a:b]) for kind, a, b, _ in run[first + 1:end] if kind in ("text", "space"))
+    if len(words.split()) < 2 or words[-1:].isspace():
+        return False
+    kind, a, b, _ = run[end + 1]
+    return kind == "text" and not _html.unescape(text[a:b])[:1].isspace()
+
+
+def _marker(text: str, items: list[tuple[str, int, int, str]]) -> str | None:
+    """The word of a marker, when `items` are one: a `span` that holds one word of at most MARKER_CHARS characters (an option letter or number, a "Recommended" chip) and nothing else."""
+    if [item[0] for item in items] != ["open", "text", "close"] or items[0][3] != "span":
+        return None
+    word = collapse(text[items[1][1]:items[1][2]])
+    return word if len(word) <= MARKER_CHARS and " " not in word else None
 
 
 def units(text: str) -> list[Unit]:
