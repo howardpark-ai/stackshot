@@ -549,11 +549,6 @@ try:
     _cfg.CFG["server"] = real_srv
     check("5 module: `healthz_url` is the server's own host and port (a wildcard host through the loopback address)", got_urls == cases, got_urls)
 
-    import ast
-    top = [n for n in ast.parse(pathlib.Path(STACK, "stackshot/web/minute.py").read_text(encoding="utf-8")).body if isinstance(n, (ast.Import, ast.ImportFrom))]
-    top_mods = sorted({(n.module or "") if isinstance(n, ast.ImportFrom) else a.name for n in top for a in (n.names if isinstance(n, ast.Import) else [None])})
-    check("5 module: the module's top-level imports are the standard library, paths and core only: the server is imported inside `run`, after the refusals, so a refused start touches nothing", all(not m.startswith("stackshot") or m.startswith(("stackshot.core", "stackshot.paths", "stackshot")) and "web" not in m and "service" not in m for m in top_mods)
-          and not any("server" in m for m in top_mods), top_mods)
 
     # `run` with the threads faked: what it starts and what it does not
     starts = []

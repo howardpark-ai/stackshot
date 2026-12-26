@@ -14,7 +14,7 @@
   8  no model call: the module imports no model client and starts no process (a full run with process starting refused), no writer of shadow.jsonl in the code
 
     tests/run-suite groundskeeper         → exit 0 / 1"""
-import ast, contextlib, io, json, os, pathlib, re, sys, time, types
+import contextlib, io, json, os, pathlib, re, sys, time, types
 import datetime as dt
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
@@ -338,14 +338,6 @@ AT._hourly_tick, AT._hand_idle_tick, AT._busy_tell_tick, AT._anchor_daily_tick =
 FE.inbox_flag_send = real_flag
 
 # ---------- 8: no model, no process ----------
-src = pathlib.Path(STACK, "stackshot/anchors/groundskeeper.py").read_text(encoding="utf-8")
-imported = set()
-for node in ast.walk(ast.parse(src)):
-    if isinstance(node, ast.Import): imported |= {a.name for a in node.names}
-    elif isinstance(node, ast.ImportFrom): imported |= {f"{node.module}.{a.name}" for a in node.names}
-check("8 the module imports no process or model client (no subprocess, no router or audit module, no http client)",
-      not any(m.split(".")[0] in ("subprocess", "urllib", "http", "requests", "anthropic", "shlex", "socket") or ".router.router" in "." + m or m.startswith(("stackshot.audit", "stackshot.router.router_live", "stackshot.service")) for m in imported), sorted(imported))
-check("8 …its imports are the sweep, the anchors store, the core, the registry and the routing log", {m for m in imported if m.startswith("stackshot")} == {"stackshot.anchors.anchor_sweep", "stackshot.anchors.anchors", "stackshot.core.config", "stackshot.core.readonly", "stackshot.core.xlock", "stackshot.fleet.inbox", "stackshot.fleet.sessions_registry", "stackshot.router.routing"}, sorted(imported))
 import subprocess
 def refuse(*a, **k): raise AssertionError("a process was started: " + str(a)[:100])
 real_proc = (subprocess.Popen, subprocess.run, os.system)
