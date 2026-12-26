@@ -11,7 +11,7 @@ tests/brief_scenario.py; this is what only a browser shows of a link clicked ins
     CANVAS_SHOTS=<folder> also saves screenshots there."""
 import base64, hashlib, json, logging, os, pathlib, re, socket, ssl, subprocess, sys, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="canvaslinkschk-"); T = pathlib.Path(tmp)
 SHOTS = os.environ.get("CANVAS_SHOTS", "")
 EMAIL = "oliver@example.org"
@@ -62,7 +62,7 @@ import uvicorn
 from stackshot.web import server
 from stackshot.web.auth import signin as _signin
 from stackshot.service import canvas as _canvas
-_signin._auth_mode = lambda: "oauth"
+_env.sign_in("oauth")
 
 PAGE = ('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>links</title><body><p>Pick a way out.</p>'
         f'<p><a id="abs" href="{BOARD}/items/2">absolute item link</a></p><p><a id="rel" href="/items/2">relative item link</a></p>'

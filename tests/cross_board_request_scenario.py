@@ -19,7 +19,7 @@ import datetime, json, logging, os, pathlib, re, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 
 tmp = _scratch.mkdtemp(prefix="crossboardrequest-"); T = pathlib.Path(tmp)      # locked while the run lasts, removed when it ends, pass or fail
 for k in ("STACKSHOT_URL", "BOARD_MCP_AUTH"): os.environ.pop(k, None)
@@ -94,7 +94,7 @@ from stackshot.web import publish as _web_publish, page_debts as _page_debts
 from stackshot.service import checks as _checks, request_item as _request_item
 from fastmcp.exceptions import ToolError
 
-_web_publish._publish = lambda: None
+_env.no_publish()
 _page_debts._owing_note = lambda debtor: ""
 telling.PUSH = [sys.executable, str(T / "fakepush.py")]
 _cfg.CFG.setdefault("board_create", {})["boards_dir"] = str(T / "boards")

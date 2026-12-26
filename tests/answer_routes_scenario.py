@@ -1498,9 +1498,9 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
         # ---- 2. nobody has set an origin: the page does not exist, whatever the config still holds
         before = others()
         check("with no person's setting every response of the board says only its own origin may frame it", all(f == OURS for _, _, f in before), before)
-        real_mode = _signin._auth_mode
+        restore_mode = _env.sign_in("off")
         for mode in ("off", "oauth"):
-            _signin._auth_mode = lambda: mode
+            _env.sign_in(mode)
             for who, ck, hd in (("signed in", ME, NAV), ("not signed in, a page load", None, NAV), ("not signed in, a script's request", None, {"Sec-Fetch-Mode": "cors"})):
                 for key in ("a1", "a999", "zz!"):
                     a, b = get(f"/items/{key}/answer-frame?lang=en", cookie=ck, headers=hd), get(f"/items/{key}/answer-framz?lang=en", cookie=ck, headers=hd)
@@ -1510,7 +1510,7 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
                           (a.status_code, b.status_code, strip(a), strip(b), a.text[:200]))
             a, b = post("/items/a1/answer-frame", {}), post("/items/a1/answer-framz", {})
             check(f"no setting, auth {mode}: a POST to the address is refused as to any address that only a GET may reach", (a.status_code, a.content, framing(a)) == (b.status_code, b.content, framing(b)) and a.status_code == 405, (a.status_code, b.status_code))
-        _signin._auth_mode = real_mode
+        restore_mode()
         _cfg.CFG.setdefault("ui", {})["answer_frame_origins"] = [PARENT, PARENT2]      # a leftover key of an older config: ignored
         for who, ck in (("signed in", ME), ("not signed in", None)):
             a, b = get("/items/a1/answer-frame", cookie=ck, headers=NAV), get("/items/a1/answer-framz", cookie=ck, headers=NAV)
@@ -1593,8 +1593,9 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
             norm = lambda r, key: re.sub(r'data-drawn="[0-9.]+"', 'data-drawn="T"', r.text).replace(f'"/items/{key}"', '"/items/K"').replace(f'data-item="{key}"', 'data-item="K"')
             callers = [("no cookie", None, None), ("a forged cookie", "forged.cookie", None), ("an expired one", cookie_for(EMAIL, -5), None), ("an address not on the board", cookie_for("eve@example.org"), None),
                        ("a bearer token", None, {"Authorization": "Bearer some-session-token"}), ("a page load", None, NAV), ("a script's request", None, {"Sec-Fetch-Mode": "cors"})]
+            restore_mode = _env.sign_in("off")
             for mode, ui_open in (("off", False), ("off", True), ("oauth", False), ("oauth", True)):
-                _signin._auth_mode = lambda: mode; _cfg.CFG["auth"]["ui_open"] = ui_open
+                _env.sign_in(mode); _cfg.CFG["auth"]["ui_open"] = ui_open
                 for who, ck, hd in callers:
                     a, gone = get("/items/a1/answer-frame?was=x&since=0", cookie=ck, headers=hd), get("/items/a999/answer-frame?was=x&since=0", cookie=ck, headers=hd)
                     ref = get("/items/a1/answer-framz?was=x&since=0", cookie=ck, headers=hd)
@@ -1604,7 +1605,7 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
                           (a.status_code, gone.status_code, ref.status_code, framing(a)))
             check("a request with no board session reads nothing of the store", _bad_reads == [], _bad_reads)
         finally:
-            ui_render.Board = real_board; rt_frame._item_gid = real_route_gid; _signin._auth_mode = real_mode; _cfg.CFG["auth"]["ui_open"] = False
+            ui_render.Board = real_board; rt_frame._item_gid = real_route_gid; restore_mode(); _cfg.CFG["auth"]["ui_open"] = False
 
         # ---- 7. the states, first load
         for key, want, why in (("a3", "closed", "on an agent"), ("a4", "closed", "closed without a question"), ("a18", "closed", "closed with its question still stored"), ("a9", "closed", "a step: nothing to pick"), ("a10", "closed", "on hold"),

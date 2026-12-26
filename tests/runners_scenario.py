@@ -515,11 +515,11 @@ with _page_files.whole(TestClient(server.mcp.http_app())) as c:
     h = ui_render.Board(str(T / "store")).render({"html"})["html"]
     hd = h[h.find('<header class="top">'):h.find("</header>")]
     check("the board's header no longer links /runners (the panel's Runners cards link it, and there is no separate link)", '<header class="top">' in h and "/runners" not in hd and "Runners page" not in h, hd[:400])
-    real_mode, _signin._auth_mode = _signin._auth_mode, (lambda: "google"); _cfg.CFG["auth"]["ui_open"] = False
+    restore_mode = _env.sign_in("google"); _cfg.CFG["auth"]["ui_open"] = False
     r1, r2 = c.get("/runners", follow_redirects=False), c.get("/runners.json", follow_redirects=False)
     check("[auth] ui_open = false: both ask for the board's sign-in first, as the other pages do", r1.status_code == 302 and r1.headers["location"] == "/ui/login?next=%2Frunners"
           and r2.status_code == 302 and r2.headers["location"] == "/ui/login?next=%2Frunners.json", (r1.status_code, r1.headers.get("location"), r2.status_code))
-    _signin._auth_mode = real_mode; _cfg.CFG["auth"]["ui_open"] = True
+    restore_mode(); _cfg.CFG["auth"]["ui_open"] = True
 
 # ---- 7b. the machine comes from the runner's name; the labels are only the fallback
 def rl(name, *labels, online=True): return {"id": sum(map(ord, name)), "name": name, "status": "online" if online else "offline", "busy": False,
@@ -1441,8 +1441,8 @@ try:
     EMAIL = "oliver@example.org"; BOARD12 = _core_instance.BOARD_URL
     COOKIE = _signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600}))
     SAME = {"Origin": BOARD12}; JSONH = {"Origin": BOARD12, "Accept": "application/json"}
-    allowed_was = _cfg.CFG["members"][0].get("emails"); ui_open_was = _cfg.CFG["auth"].get("ui_open"); real_mode = _signin._auth_mode
-    _cfg.CFG["members"][0]["emails"] = [EMAIL]; _cfg.CFG["auth"]["ui_open"] = False; _signin._auth_mode = lambda: "google"
+    allowed_was = _cfg.CFG["members"][0].get("emails"); ui_open_was = _cfg.CFG["auth"].get("ui_open")
+    _cfg.CFG["members"][0]["emails"] = [EMAIL]; _cfg.CFG["auth"]["ui_open"] = False; restore_mode = _env.sign_in("google")
     CFGR["switch_timeout_s"] = 60
     try:
         with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD12)) as c:
@@ -1529,7 +1529,7 @@ try:
             check("no switch_script: the token maker is None (no button on the page); a press from an old page is refused with the sentence, nothing runs", _rt_ui._runners_token_maker(None) is None and r.status_code == 502 and "not set up" in r.text and ncalls() == n0, (r.status_code, r.text))
             CFGR["switch_script"] = str(FAKE)
         # the board open (auth off, as in the other suites): the switch still needs a real signed-in address, as /answer does, so an anonymous viewer is refused and no button is drawn
-        _cfg.CFG["auth"]["ui_open"] = True; _signin._auth_mode = lambda: "off"
+        _cfg.CFG["auth"]["ui_open"] = True; _env.sign_in("off")
         with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD12)) as c:
             n0 = ncalls()
             r = c.post("/runners/switch", data={"box": "box-b", "act": "off", "token": _rt_ui._runners_switch_token("", "box-b")}, headers=JSONH)
@@ -1539,7 +1539,7 @@ try:
             h = get_settled(c, "/runners").text
             check("…and the open board's page draws no Disable / Enable button", "/runners/switch" not in h and not forms(row(h, "box-b")), len(h))
     finally:
-        _signin._auth_mode = real_mode
+        restore_mode()
         if allowed_was is None: _cfg.CFG["members"][0].pop("emails", None)
         else: _cfg.CFG["members"][0]["emails"] = allowed_was
         if ui_open_was is None: _cfg.CFG["auth"].pop("ui_open", None)

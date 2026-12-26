@@ -261,7 +261,6 @@ GET /audit/status (405 for any other method on /audit/now, the board's sign-in i
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import route as _wt_route
     from stackshot.audit import audit as _audit_mod
-    from stackshot.web.auth import signin as _signin
     from stackshot.service import writes
     _env.no_publish()
     from starlette.testclient import TestClient
@@ -300,12 +299,12 @@ GET /audit/status (405 for any other method on /audit/now, the board's sign-in i
               r.status_code == 200 and r.json().get("autospawn", {}).get("lines") == [] and r.json()["autospawn"].get("builders") == [] and r.json()["autospawn"].get("error") == "RuntimeError"
               and "secret" not in r.text and "enabled" in r.json()["autospawn"] and "runner" in r.json() and "card" in r.json(), (r.status_code, r.text[:300]))
         check("POST /audit/status is not a route: 405", c.post("/audit/status").status_code == 405)
-        real_mode, _signin._auth_mode = _signin._auth_mode, (lambda: "google"); config.CFG["auth"]["ui_open"] = False
+        restore_mode = _env.sign_in("google"); config.CFG["auth"]["ui_open"] = False
         r1, r2 = c.post("/audit/now", follow_redirects=False), c.get("/audit/status", follow_redirects=False)
         check("[auth] ui_open = false: both ask for the board's sign-in first, as the board and the item pages do",
               r1.status_code == 302 and r1.headers["location"].startswith("/ui/login") and r2.status_code == 302 and r2.headers["location"] == "/ui/login?next=%2Faudit%2Fstatus" and calls == [],
               (r1.status_code, r1.headers.get("location"), r2.status_code, r2.headers.get("location")))
-        _signin._auth_mode = real_mode; config.CFG["auth"]["ui_open"] = True
+        restore_mode(); config.CFG["auth"]["ui_open"] = True
 
     # ---- 8. the audit's own writes and a bare confirm do not move an item's activity clock (activity.py; its full table is tests/activity_scenario.py)
     from stackshot.model import activity

@@ -97,7 +97,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     def get(path, headers=None):
         c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, cookie)
         return c.get(path, headers=headers or {}, follow_redirects=False)
-    mode = _signin._auth_mode; _signin._auth_mode = lambda: "oauth"
+    restore_mode = _env.sign_in("oauth")
     rng = random.Random(2156)
     ids = rng.sample(range(1, N_ITEMS + 1), N_TIMED + N_SAME)
     timed, same = ids[:N_TIMED], ids[N_TIMED:]
@@ -125,7 +125,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
         finally: ui_render.Board.PANEL_READS_LOG = False
         check(new == old, f"item a{i}: the panel's HTML is not the one drawn with the History read")
     check(get("/items/a2/brief", PANEL).text.count("<article") == 1, "the panel is not one article")
-    _signin._auth_mode = mode
+    restore_mode()
 
 for f in fails: print("FAIL " + f)
 print("ok: panel history check" if not fails else "FAILED: panel history check"); sys.stdout.flush(); os._exit(1 if fails else 0)
