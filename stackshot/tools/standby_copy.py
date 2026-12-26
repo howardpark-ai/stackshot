@@ -11,7 +11,7 @@ How the picture is made, in order:
   2. the locks: the publish lock, the project record's lock, the store locks (LOCKS, in the order of core/xlock.py), the push queue's and the item id counter's. No others: a writer with a lock of its own that is not taken here (the inbox, the client rows, the caller keys, the held list, the GitHub budget file and the like)
      writes each record whole, a temporary file renamed over the old one, so a copy of it is consistent without its lock;
   3. under them, every file that is new, changed or recently written is copied again, pass after pass, until a whole pass finds nothing to do. A `*.log` or `*.jsonl` file is appended to all the time, so it
-     is read again under the locks; one written within 2 s before that read, or changing during it, is cut after its last newline, any other is kept whole. When PASSES passes all found something, the locks are
+     is read again under the locks; one written within 2 s before that read, or changing during it, is cut after its last newline, any other is kept whole. When PASSES passes all found something, or the hold reaches its longest, the locks are
      let go and steps 1 to 3 are done again, TRIES times in all: the hosted boards in the settings folder have servers and locks of their own, so they go on writing meanwhile;
   4. the locks are let go; the extra directories are copied (each until a scan before and a scan after its copy match), the files are hashed and the output is written.
 
@@ -81,7 +81,7 @@ MAX_HOLD = 5.0                    # seconds the locks may be held, from the publ
 OUTPUT_TIMEOUT = 600.0            # seconds to write the output
 JOURNAL_SOCKETS = "/run/systemd/journal/"          # a standard output connected to a socket there is the journal
 PASSES = 5                        # passes under the locks in one try; then they are let go, so that the server's writes get through
-TRIES = 6                         # tries before a folder counts as never settling
+TRIES = 6                         # tries before a copy that does not settle, or outlasts the longest hold, fails
 EXTRA_TRIES = 6
 RACY_NS = 2_000_000_000           # a file written this shortly before the first copy read it is copied again under the locks, whatever its size and times say; a log written this shortly ago may be mid-line
 LOG_WHOLE_BELOW = 1 << 20         # a log this small is copied whole again under the locks; a larger one gets the lines written since the first copy
@@ -96,7 +96,7 @@ class CopyError(Exception):
 
 
 class Unsettled(CopyError):
-    """Something changed in every pass of one try."""
+    """One try did not end: something changed in every pass, or the copy under the locks reached the longest hold."""
 
 
 class Refused(CopyError):
@@ -830,7 +830,7 @@ def take(out_dir: str | None, extras: list[str], lock_timeout: float, max_hold: 
 
                     def check(stop_at: float = stop_at) -> None:
                         if time.monotonic() >= stop_at:
-                            raise CopyError(f"the copy under the locks did not finish within {max_hold:g} s of the first lock{_gave_up(abandoned)}")
+                            raise Unsettled(f"the copy under the locks did not finish within {max_hold:g} s of the first lock")
                     next(t for t in trees if t.name == "store").staged.pop("next-id", None)      # rewritten in place: always read again under its lock
                     settle(trees, check)
                     for t in trees:
@@ -947,7 +947,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", metavar="DIR", help="write the tree into DIR (not there yet, or empty) instead of a tar stream")
     ap.add_argument("--extra", metavar="DIR", action="append", default=[], help="a further directory to copy, written outside the locks; may be given again; [standby_copy] extra_dirs adds to it")
     ap.add_argument("--lock-timeout", metavar="SECONDS", type=_seconds, default=LOCK_TIMEOUT, help=f"fail when the locks are not all free within this time (default {LOCK_TIMEOUT:g})")
-    ap.add_argument("--max-hold", metavar="SECONDS", type=_seconds, default=MAX_HOLD, help=f"fail when the locks would be held longer than this, counted from the first one (default {MAX_HOLD:g})")
+    ap.add_argument("--max-hold", metavar="SECONDS", type=_seconds, default=MAX_HOLD, help=f"let the locks go and try again when they would be held longer than this, counted from the first one; fail after {TRIES} tries (default {MAX_HOLD:g})")
     ap.add_argument("--output-timeout", metavar="SECONDS", type=_seconds, default=OUTPUT_TIMEOUT, help=f"fail when the output is not written within this time (default {OUTPUT_TIMEOUT:g})")
     ap.add_argument("--verify", metavar="DIR", help="check the copy in DIR against its manifest; exit 1 on a changed, missing or extra file; the entries the copy left out are named")
     a = ap.parse_args(argv)

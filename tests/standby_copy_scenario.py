@@ -9,7 +9,7 @@
                     empty folder or runtime directory fails; a time limit that is not a finite number above 0 is a usage error
   6  the locks      every lock the package makes is one the command takes, in the order of core/xlock.py, with the push queues'; each one held by another process fails the run in its time, naming it, with nothing
                     written and the others free; every one is held all through the copy under the locks; a lock file that cannot be opened fails the run; one wait for all after the publish lock, inside the longest
-                    hold, the attempts given up measured; a short hold is waited out; a holder that takes two locks the other way round is let through
+                    hold, the attempts given up measured and a copy that outlasts it tried again; a short hold is waited out; a holder that takes two locks the other way round is let through
   7  concurrency    a writer saves under the locks, hands out item ids and appends to a log all the while: every copy is one moment of it (the control: an unlocked read of the same files is not)
   8  between        what changes between the first copy and the locks is in the copy: lines added to a log, a log rewritten or replaced, a file changed with the same size and time, files added and removed, a folder
                     for a file; a log is cut at its last newline only while it is being written
@@ -222,6 +222,12 @@ def child_hooked(hook, argv):
                 Dying()                       # dies here: its __del__ runs before the next line
             return real_commit(*a, **k)
         s._commit = commit
+    elif hook == "slowonce":                  # one copy under the locks takes longer than the longest hold, once
+        def copy(src, dst, **k):
+            if k["locked"] and not seen["n"]:
+                seen["n"] = 1; time.sleep(2.5)
+            return real_copy(src, dst, **k)
+        s.copy_file = copy
     elif hook == "slowscan":                  # every stat of a scan under the locks takes long: the hold must end the scan, not wait for its end
         real_settle, real_stat, on = s.settle, os.stat, {"on": False, "n": 0}
 
@@ -232,7 +238,10 @@ def child_hooked(hook, argv):
 
         def settle(trees, check):
             on["on"] = True
-            return real_settle(trees, check)
+            try:
+                return real_settle(trees, check)
+            finally:
+                on["on"] = False
         s.settle = settle; os.stat = stat
     elif hook in ("extra-once", "extra-always", "extra-locks"):
         def copy(src, dst, **k):
@@ -822,7 +831,8 @@ def main():
     rc, _, err = standby("--max-hold", "1.8", hook="latehold")
     check("hold: (the control: the long step alone fits in 1.8 s)", rc == 0, (rc, err))
     rc, err = late_release(["--max-hold", "1.8"], "wake", 1.0, hook="latehold")
-    check("hold: the longest hold is counted from the publish lock, the wait for the others included", rc == 1 and "did not finish within 1.8 s of the first lock" in err, (rc, err))
+    took = given_up(err)
+    check("hold: the longest hold is counted from the publish lock, the wait for the others included", rc == 0 and took and took[0] == 1 and 1800 <= took[2] <= 2450, (rc, err))
     rc, err = late_release(["--out", str(T / "late")], "item", 2.5)
     m = manifest_of(T / "late") if rc == 0 else {}
     gone_by = m.get("lock_attempts_abandoned") or {}
@@ -982,12 +992,18 @@ def main():
     d = T / "vanish"
     rc, _, err = standby("--out", str(d), hook="vanish")
     check("failure: a file that goes mid-copy is simply not in a settled picture", rc == 0 and not (d / "state/vanishing.json").exists() and s.verify(str(d))[1] == [], (rc, err))
+    d = T / "slow-once"
+    rc, _, err = standby("--max-hold", "2", "--out", str(d), hook="slowonce")
+    m = manifest_of(d) if rc == 0 else {}
+    gone_by = m.get("lock_attempts_abandoned") or {}
+    check("hold: a copy that reaches the longest hold lets the locks go and is tried again", rc == 0 and gone_by.get("count") == 1 and 2000 <= gone_by.get("longest_ms", 0) <= 3500 and m["lock_hold_ms"] < 2000 and s.verify(str(d))[1] == [], (rc, err, gone_by))
     rc, out, err = standby("--max-hold", "0.1", hook="slowlocked")
-    check("failure: the copy under the locks takes longer than it may", rc == 1 and "did not finish within" in err and not out, (rc, err))
+    took = given_up(err)
+    check("failure: a copy under the locks that always takes longer than it may fails after every try, each hold its own", rc == 1 and "did not finish within" in err and took and took[0] == s.TRIES and took[2] <= 1000 and not out, (rc, err))
     clean("failure: longest hold")
     rc, out, err = standby("--max-hold", "0.5", hook="slowscan")
     stats = int((T / "slowscan-stats").read_text()) if (T / "slowscan-stats").exists() else 0
-    check("failure: a scan under the locks that outlasts the longest hold stops at it, with the locks let go", rc == 1 and "did not finish within 0.5 s of the first lock" in err and not out and stats <= 8, (rc, err, stats))
+    check("failure: a scan under the locks that outlasts the longest hold stops at it, with the locks let go", rc == 1 and "did not finish within 0.5 s of the first lock" in err and not out and stats <= 8 * s.TRIES, (rc, err, stats))
     check("the longest hold defaults to 5 s", s.MAX_HOLD == 5.0, s.MAX_HOLD)
     clean("failure: slow scan")
     rc, out, err = standby(hook="boom")
