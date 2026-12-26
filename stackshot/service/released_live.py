@@ -5,6 +5,7 @@ The release settle (service/released.py) and the step proofs (service/proofs.py)
 else). They are read here, kept by commit (`proof_git`: a commit never changes, so a pass with the same commits costs no git call), and shared by the two passes and the event waits.
 
 What it still reaches in server.py comes through `Hooks` in service/checks_hooks.py, looked up when it runs. A suite that replaces a function of this module sets it here.
+The pull-request key of a URL (`_pr_key`, `_PR_URL`) and this checkout's own repository (`_own_repo`, the list `_OWN_REPO` a suite seeds) live here, below the settle and the proofs that read them.
 
 Imports point down only: this module imports the domain, core and the services beside it, never web/ and never audit/."""
 from __future__ import annotations
@@ -35,6 +36,10 @@ from stackshot.model.ids import _norm_id
 from stackshot.service import writes as _writes
 from stackshot.service.checks_hooks import hooks as _hooks
 from stackshot.waits import handover as _hv
+from stackshot.core import proc as _proc
+from stackshot.service import item_read as _item_read
+from stackshot.model import holders as _holders
+from stackshot.fleet import sessions_registry as _sr
 
 
 RELEASED_MERGE = re.compile(r"^Merge pull request #(\d+) from ")
@@ -46,7 +51,7 @@ def released_anchors() -> dict[str, set[str]]:
     out: dict[str, set[str]] = {}
     for entries in _anc.load().values():
         for e in entries:
-            k = _hooks().pr_key(str(e.get("url") or ""))
+            k = _pr_key(str(e.get("url") or ""))
             if k:
                 for g in [*(e.get("items") or []), *(e.get("linked") or [])]:
                     try:
@@ -57,6 +62,38 @@ def released_anchors() -> dict[str, set[str]]:
 
 
 HERE = _paths.ROOT      # this checkout: a suite or a one-off tool that points the reads at another checkout sets it here
+
+
+# ----------------------------------------------------------------------------- pull-request keys
+_PR_URL = re.compile(r"https?://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)", re.I)
+
+
+def _pr_key(url: str) -> str:
+    """A GitHub pull request URL → "owner/repo#n" (lower-cased; /files, a query or a fragment after it ignored), or "". The repo goes through
+    [github.moved] (config.canon_repo), so an old-owner URL and a new-owner URL of one pull request give the same key."""
+    m = _PR_URL.search(url or "")
+    return f"{_cfg.canon_repo(m.group(1))}#{m.group(2)}" if m else ""
+
+
+_OWN_REPO: list[str] = []
+
+
+def _own_repo() -> str:
+    """This checkout's GitHub repository, "owner/repo" lower-cased, from its origin remote as release.sh reads it (read once
+    per process); "" when there is none or git cannot say, and then no release result of it goes log-only."""
+    if not _OWN_REPO:
+        try:
+            url = _proc.git(HERE, "remote", "get-url", "origin", text=True, timeout=10).stdout.strip()
+        except Exception:  # noqa: BLE001
+            url = ""
+        m = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url)
+        _OWN_REPO.append(m.group(1).lower() if m else "")
+    return _OWN_REPO[0]
+
+
+def own_repo() -> str:
+    """`_own_repo` for another service: the repository a bare "PR #n" live line of this board is read as."""
+    return _own_repo()
 
 
 SSH_CONNECT = 5          # seconds ssh is given to reach the machine of a checkout that is on another one
@@ -426,17 +463,17 @@ def merged_time(repo: str, n: int, commit_time: float, read: bool = True, caller
 
 def released_skip(it: dict[str, Any], meta: dict[str, Any], mover: str) -> str:
     """Why an item that names the release is left alone ("" when it is not): on hold, or its needs name a decision or a session other than its mover."""
-    if _hooks().is_held(it) or _hooks().hold_flag(it) or _hooks().date_parked(it):
+    if _holders._is_held(it) or _holders._hold_flag(it) or _item_read._date_parked(it):
         return "parked"
     if _hooks().rmod_needs_kind(it) == "call":
         return f"its needs name a decision: it waits on {_mgates.asked_member(meta)}"
-    return _hv.skip_reason(meta, mover, lambda a, b: _hooks().same_sess(a, b) or _hooks().session_id(a) == _hooks().session_id(b), _session_label, _mgates.asked_member(meta))
+    return _hv.skip_reason(meta, mover, lambda a, b: _sr._same_sess(a, b) or _hooks().session_id(a) == _hooks().session_id(b), _session_label, _mgates.asked_member(meta))
 
 
 def pr_shown(key: str) -> str:
     """A pull request as the notices name it: "PR #4" for this repository's, "PR owner/repo#4" for another's (a bare number would read as ours)."""
     repo, _, n = str(key).rpartition("#")
-    return f"PR #{n}" if repo == _cfg.canon_repo(_hooks().own_repo()) or not repo else f"PR {key}"
+    return f"PR #{n}" if repo == _cfg.canon_repo(_own_repo()) or not repo else f"PR {key}"
 
 
 PROOF_GIT: dict[tuple, Any] = {}      # git answers by commit: {("prs", sha): the merges of that commit, ("live", good, head, merge sha): why not live}; a commit never changes, so a pass with the same commits costs no git call

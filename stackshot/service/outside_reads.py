@@ -48,7 +48,7 @@ from stackshot.service import decision_time as _decision_time
 from stackshot.service import member_scope as _scope
 from stackshot.service import messaging as _messaging
 from stackshot.service import pr_link as _pr_link
-from stackshot.service import released as _released
+from stackshot.service import released_live as _rlive
 
 READS = ("keys-list", "events", "message-log", "routing-log", "delivery", "brains", "boards", "item-ids", "panel-status", "item-lock", "autonomy")
 WRITES = ("keys-approve", "client-mint", "delivery-points")
@@ -195,7 +195,7 @@ def _store() -> Path:
 def _delivery(key: str) -> dict[str, Any]:
     """The finished items' figures (service/decision_time.py) of the last `key` days, each with its live lines, what ties it to pull requests and its public-safe name."""
     store = _store()
-    rows, left = _decision_time.collect(store, time.time(), _days(key), _released.own_repo())      # a bare "PR #n" live line is this checkout's, as in tools/decision_time_report.py
+    rows, left = _decision_time.collect(store, time.time(), _days(key), _rlive.own_repo())      # a bare "PR #n" live line is this checkout's, as in tools/decision_time_report.py
     anchored: dict[str, set[str]] = {}
     for entries in json.loads((store / "anchors.json").read_text(encoding="utf-8")).values():
         for e in entries:

@@ -92,7 +92,7 @@ cfg(guards=False, watchers=True, pause=False)
 def sent(tag=None): return [x for x in SENT if tag is None or x[3] == tag]
 def reset(): SENT.clear()
 REPO = "example-owner/stackshot"
-released_svc._OWN_REPO[:] = [REPO]
+rlive_svc._OWN_REPO[:] = [REPO]
 PR = lambda n: f"{REPO}#{n}"
 
 # ================================================================ the pure half

@@ -433,7 +433,7 @@ read, the step proof's sweep): one request in a window instead of three, the nex
 
     # ---- 5. the server's three callers on one pull request, through their own paths
     from stackshot.web import server
-    from stackshot.service import wait_gates as wait_gates_svc, released as released_svc
+    from stackshot.service import wait_gates as wait_gates_svc
     from stackshot.waits import waiting as _wt
     from stackshot.web import publish as _web_publish
     from stackshot.web import page_debts as _web_page_debts
@@ -444,7 +444,7 @@ read, the step proof's sweep): one request in a window instead of three, the nex
     _env.no_publish()
     _wt.cap_needs_owner = lambda: False
     _web_page_debts._owing_note = lambda debtor: ""
-    released_svc._OWN_REPO[:] = ["example-owner/stackshot"]
+    rlive_svc._OWN_REPO[:] = ["example-owner/stackshot"]
     rlive_svc.HERE = T / "repo"
     def gid(i): return f"a{i}"
     def put_item(i, nxt, **meta):

@@ -81,7 +81,7 @@ it cannot it asks the mover a specific question; a wait for an event no type rep
     logging.disable(logging.INFO)
     from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.audit import audit_checks as AC; from stackshot.audit import audit_run as AR; from stackshot.model import model as MODEL; from stackshot.waits import server_fixes as SF; from stackshot.waits import wait_end as WE; from stackshot.core import config as CFG; from stackshot.waits import watchers as WATCH
     from stackshot.service import wait_fixes as _wait_fixes_svc
-    from stackshot.service import wait_gates as wait_gates_svc, released as released_svc
+    from stackshot.service import wait_gates as wait_gates_svc, released_live as rlive_svc
     from stackshot.service import update as _update_svc
     from stackshot.web.tools import update as _wt_update
     from stackshot.core import instance as _core_instance
@@ -99,7 +99,7 @@ it cannot it asks the mover a specific question; a wait for an event no type rep
     _web_page_debts._owing_note = lambda debtor: ""
     telling.front_sender = lambda who: False
     wait_gates_svc._evwait_preread = lambda kind, phrase: None                       # no GitHub call
-    released_svc._own_repo = lambda: "acme/widgets"
+    rlive_svc._own_repo = lambda: "acme/widgets"
     BOXES = {"hp-box": ("hp-box", {}), "hp-up": ("hp-up", {"puller": time.time()})}
     evwaits_svc.evw_boxes = lambda: dict(BOXES)
     from stackshot.fleet import liveness as LV

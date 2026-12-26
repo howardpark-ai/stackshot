@@ -558,7 +558,7 @@ read is dropped by the next save of that item, on any path. `clear_then` and the
     from stackshot.service import event_waits as evwaits_svc
     from stackshot.service import telling
     from stackshot.service import answer_handover as handover_svc
-    from stackshot.service import wait_gates as wait_gates_svc, released as released_svc
+    from stackshot.service import wait_gates as wait_gates_svc, released_live as rlive_svc
     from stackshot.service import wait_fixes as _wait_fixes_svc
     from stackshot.fleet import liveness as LV
     from stackshot.web import home
@@ -569,7 +569,7 @@ read is dropped by the next save of that item, on any path. `clear_then` and the
     SENT = []
     telling.tell_woken = lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag))
     telling.front_sender = lambda who: False
-    released_svc._own_repo = lambda: "acme/widgets"
+    rlive_svc._own_repo = lambda: "acme/widgets"
     wait_gates_svc._evwait_preread = lambda kind, phrase: None
     evwaits_svc.evw_boxes = lambda: {}
     LV.puller_online = lambda rec: bool(rec)

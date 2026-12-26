@@ -129,7 +129,7 @@ from stackshot.web.tools import route as _wt_route
 from stackshot.web.tools import text as _wt_text
 from stackshot.service import telling
 _env.no_publish()
-released_svc._OWN_REPO[:] = [REPO]                       # this checkout's origin, as the fixture's repository
+rlive_svc._OWN_REPO[:] = [REPO]                       # this checkout's origin, as the fixture's repository
 rlive_svc.HERE = T / "repo"
 check("the last-good path is release.sh's ($LOGDIR/last-good, LOGDIR = config.py state releases)", _cfg.state("releases", "last-good") == LAST_GOOD)
 # the delivery path is the real one: tell_woken → the front gate → push.py (a fake that logs what it was asked to send)
@@ -345,13 +345,13 @@ for name, own, table, pr, sha in (("its own origin was not read", "", None, surl
                                   ("the released repository's entry is ignored (a relative checkout path)", REPO, {SIB: {"checkout": "sib"}}, surl(99), SIBM[7]),
                                   ("[released.repos] is not a table", REPO, [SIB], surl(99), SIBM[7]),
                                   ("its origin reads wrong but its checkout knows the merge", "example-owner/wrong", None, url(99), M[41])):
-    released_svc._OWN_REPO[:] = [own]
+    rlive_svc._OWN_REPO[:] = [own]
     if table is not None: _cfg.CFG["released"] = {"repos": table}
     try:
         said = refusal(pr, sha)
         check(f"a refusal the release has to show, with no item tied to the PR: {name}", old(said), said)
     finally:
-        released_svc._OWN_REPO[:] = [REPO]; _cfg.CFG.pop("released", None)
+        rlive_svc._OWN_REPO[:] = [REPO]; _cfg.CFG.pop("released", None)
 check("…nothing written by any of them", not fsame(f0))
 def anchor(pr, items):
     a = json.loads((T / "store/anchors.json").read_text())
@@ -367,13 +367,13 @@ for name, setup, own, table, pr, sha in (("no [released.repos] entry, an item an
                                          ("a wrong origin whose checkout does not hold the merge, a step naming the PR's URL", by_step, "example-owner/wrong", None, url(77), "ab" * 20),
                                          ("an entry that names the wrong repository, a description naming the PR's URL", by_description, REPO, {SIB + "-typo": {"checkout": str(SC)}}, surl(7), SIBM[7]),
                                          ("no entry, a step whose stored proof is the PR's release", by_proof, REPO, None, surl(7), SIBM[7])):
-    fixtures(); setup(); released_svc._OWN_REPO[:] = [own]
+    fixtures(); setup(); rlive_svc._OWN_REPO[:] = [own]
     if table is not None: _cfg.CFG["released"] = {"repos": table}
     try:
         said = refusal(pr, sha)
         check(f"a board with something to settle is shown: {name}", old(said), said)
     finally:
-        released_svc._OWN_REPO[:] = [REPO]; _cfg.CFG.pop("released", None)
+        rlive_svc._OWN_REPO[:] = [REPO]; _cfg.CFG.pop("released", None)
 fixtures(); item(50, f"home-builder: release PR {surl(7)}", status="completed", outcome="done", reason="earlier"); anchor(surl(7), ["a50"]); anchor(surl(7), [])
 said = refusal(surl(7), SIBM[7])
 check("a board with nothing to settle (only a closed item and a project-wide anchor name the PR) says it does not release that repository", said.startswith("Refused: this board does not release " + SIB), said)

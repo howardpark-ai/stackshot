@@ -22,6 +22,7 @@ from stackshot.waits import waiting as _wt
 from stackshot.model import queued as _queued
 from stackshot.model import holders as _holders
 from stackshot.waits import handoff as _ho
+from stackshot.waits import wait_end as _wait_end
 from stackshot.service import runner as _runner
 from stackshot.service import wake_event as _wake_event
 from stackshot.service import wakes as _wakes
@@ -36,7 +37,6 @@ from stackshot.service import stall_hooks as _stall_hooks
 from stackshot.service import checks as _checks
 from stackshot.service import released_live as _rlive
 from stackshot.service import proofs as _proofs
-from stackshot.service import released as _relsvc
 from stackshot.service import checks_hooks as _checks_hooks
 from stackshot.service import fleet_events as _fleetev
 from stackshot.service import github_events as _github_events
@@ -301,7 +301,7 @@ def install_late() -> None:
         merge_tied=_late_in(_merge_progress, "_merge_tied"),
         model_of=_late_in(_item_read, "_model_of"),
         old_wait_off=_late_in(_item_read, "_old_wait_off"),
-        own_repo=_late_in(_relsvc, "_own_repo"),
+        own_repo=_late_in(_rlive, "_own_repo"),
         publish=_late_in(_pubmod, "_publish"),
         rmod_confirmed_at=lambda *a, **k: _rmod.confirmed_at(*a, **k),
         rmod_needs_kind=lambda *a, **k: _rmod.needs_kind(*a, **k),
@@ -359,24 +359,12 @@ def install_late() -> None:
         zone=lambda: _wttext.ZONE,
     ))
 
-    # What the done check, the release settle and the step proofs still reach outside service/ (service/checks.py, service/released_live.py, service/released.py and service/proofs.py): this checkout's repository and
-    # the pull-request key, the hold readers of the item model, the publish, the session ids and rosters, the write gates' field limits, the renderer's answer for whose move it is and the mark of a wait the server set
-    # back. A hook leaves this table when the area that holds it moves under service/.
+    # What the done check, the release settle and the step proofs reach above the service layer (service/checks.py, service/released_live.py, service/released.py and service/proofs.py call what sits lower
+    # themselves): the publish, the session ids and the renderer's answer for whose move it is.
     _checks_hooks.install(_checks_hooks.Hooks(
-        date_parked=_late_in(_item_read, "_date_parked"),
-        hold_flag=_late_in(_holders, "_hold_flag"),
-        is_held=_late_in(_holders, "_is_held"),
-        own_repo=_late_in(_relsvc, "_own_repo"),
-        pr_key=_late_in(_relsvc, "_pr_key"),
-        pr_url=lambda: _relsvc._PR_URL,
         publish=_late_in(_pubmod, "_publish"),
         rmod_needs_kind=lambda *a, **k: _rmod.needs_kind(*a, **k),
-        role_name=_late_in(_sr, "_role_name"),
-        same_sess=_late_in(_sr, "_same_sess"),
-        session_down=_late_in(_pane_recovery, "_session_down"),
         session_id=_late_in(_pdebts, "_session_id"),
-        session_roster=_late_in(_agents, "_session_roster"),
-        wait_end_sent_back=_late_in(_wait_fixes, "_wait_end_sent_back"),
     ))
 
     # What the page-debt call, the migrations, the fleet events, the client reads and the recycle bookkeeping still reach on this module (service/page_debt.py, service/migrations.py, service/fleet_events.py,
@@ -530,7 +518,7 @@ def install_late() -> None:
         model_page=_MODEL_PAGE,
         open_item_named=_late_in(_item_read, "_open_item_named"),
         outcomes=OUTCOMES,
-        own_repo=_late_in(_relsvc, "_own_repo"),
+        own_repo=_late_in(_rlive, "_own_repo"),
         owner_quote_on=_late_in(_owner_words, "_owner_quote_on"),
         owner_words_on=_late_in(_owner_words, "_owner_words_on"),
         parse_wake=lambda *a, **k: _wakes.parse_wake(*a, **k),
@@ -610,7 +598,7 @@ def install_late() -> None:
         store_ref=_late_in(_sr, "_store_ref"),
         switchover_on=_late_in(_item_read, "_switchover_on"),
         update=_late_in(_update_svc, "_update"),
-        wait_end_sent_back=_late_in(_wait_fixes, "_wait_end_sent_back"),
+        wait_end_sent_back=_late_in(_wait_end, "sent_back"),
         wake_at=lambda *a, **k: _wakes.wake_at(*a, **k),
         wake_event_set=lambda: _wake_event.wake(),
         wake_park_line=_late_in(_wait_fixes, "_wake_park_line"),
