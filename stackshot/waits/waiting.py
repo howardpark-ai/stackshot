@@ -26,6 +26,7 @@ from stackshot.core import members as _members
 from stackshot.model import option_labels as _option_labels
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.core import proc as _proc
+from stackshot.core.text import one_line
 
 
 def _same(a: str, b: str) -> bool:
@@ -117,7 +118,7 @@ _WAIT_KINDS = ("time", "anchor", "item", "relay", "event", "list")      # the st
 
 def stored_until(m: dict[str, Any]) -> str:
     """The `until` an item stores (the one date its wait ends on: YYYY-MM-DD, or YYYY-MM-DDTHH:MM, read as a wake is), on one line; "" when it stores none. An open item with one is waiting."""
-    return " ".join(str(m.get("until") or "").split())
+    return one_line(m.get("until"))
 
 
 def wake_value(m: dict[str, Any]) -> Any:
@@ -134,7 +135,7 @@ def list_holds(m: dict[str, Any]) -> bool:
 def kind_of(m: dict[str, Any]) -> str:
     """The kind of wait an item stores: its wait_kind when it is one of the six (a stored `list` only while the list holds: one that does not is ignored, as the model ignores it, and the
     item reads as the date alone); with none, "time" when it stores an `until` (a wait on the date alone); else ""."""
-    k = " ".join(str(m.get("wait_kind") or "").split()).lower()
+    k = one_line(m.get("wait_kind")).lower()
     if k in _WAIT_KINDS and not (k == "list" and not list_holds(m)):
         return k
     return "time" if stored_until(m) else ""
@@ -146,8 +147,8 @@ def until_of(m: dict[str, Any]) -> str:
     su = stored_until(m)
     if su:
         return su
-    k = " ".join(str(m.get("wait_kind") or "").split()).lower()
-    wake, ask = " ".join(str(m.get("wake") or "").split()), " ".join(str(m.get("ask_by") or "").split())
+    k = one_line(m.get("wait_kind")).lower()
+    wake, ask = one_line(m.get("wake")), one_line(m.get("ask_by"))
     if k == "time":
         return wake
     if k == "relay":
@@ -249,7 +250,7 @@ def basis_of(m: dict[str, Any]) -> str:
     wv = wake_value(m)
     if not isinstance(v, dict) or not wv or v.get("wake") != wv:
         return ""
-    return " ".join(str(v.get("text") or "").split())
+    return one_line(v.get("text"))
 
 
 def reason_of(m: dict[str, Any]) -> str:
@@ -258,7 +259,7 @@ def reason_of(m: dict[str, Any]) -> str:
     wv = wake_value(m)
     if not isinstance(v, dict) or not wv or v.get("wake") != wv:
         return ""
-    return " ".join(str(v.get("text") or "").split())
+    return one_line(v.get("text"))
 
 
 def cap_words(m: dict[str, Any], wait: str = "wake") -> bool:
@@ -457,10 +458,10 @@ def answer_words(a: Any) -> str:
     """His words in a stored answer entry: what he typed (`text`); for a button he pressed (a board decision with no text) the option and its line, "<choice>: <choice_line>" (or the one of them there is)."""
     if not isinstance(a, dict):
         return ""
-    text = " ".join(str(a.get("text") or "").split())
+    text = one_line(a.get("text"))
     if text:
         return text
-    pick, line = (" ".join(str(a.get(k) or "").split()) for k in ("choice", "choice_line"))
+    pick, line = (one_line(a.get(k)) for k in ("choice", "choice_line"))
     return f"{pick}: {line}" if pick and line else pick or line
 
 
@@ -468,7 +469,7 @@ def answer_shown(a: Any) -> list[str]:
     """Every way an answer reads on the item's page, as one line each (whitespace folded): his words alone (answer_words), the page's "<option> — <note>" and its ASCII twin "<option> - <note>" (the option as the box shows it, "B · <label>" when lettered, or the label), and a button's "<option>: <line>"."""
     if not isinstance(a, dict):
         return []
-    f = lambda k: " ".join(str(a.get(k) or "").split())
+    f = lambda k: one_line(a.get(k))
     text, pick, line, letter = f("text"), f("choice"), f("choice_line"), f("letter")
     picks = [p for p in dict.fromkeys((pick, _option_labels.pick_words(pick, letter))) if p]
     return [w for w in dict.fromkeys([answer_words(a)] + [f"{p}{d}{text}" for p in picks if text for d in (" \u2014 ", " - ")] + [f"{p}: {line}" for p in picks if line]) if w]
@@ -480,12 +481,12 @@ def answer_parks(a: Any) -> bool:
     "Approve and ship on Mar 3rd" or "Go: start next week" is no park, as typed words with a date alone never were."""
     if not isinstance(a, dict):
         return False
-    if " ".join(str(a.get("text") or "").split()):
+    if one_line(a.get("text")):
         return park_words(a.get("text"))
     s = answer_words(a)
     if not s:
         return False
-    label = " ".join(str(a.get("choice") or "").split())
+    label = one_line(a.get("choice"))
     return park_words(s) or (bool(_WAIT_RX.search(label)) and not _NEG_WAIT_RX.search(label))
 
 

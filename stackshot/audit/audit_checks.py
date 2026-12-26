@@ -59,6 +59,8 @@ from stackshot.anchors import anchors as _anc  # noqa: E402
 from stackshot.waits import waiting as _wt  # noqa: E402
 from stackshot.github import ghsync as _gh  # noqa: E402
 from stackshot.audit import pr_ended as _pe  # noqa: E402
+from stackshot.core.text import one_line
+from stackshot.core.nums import float_or_zero as _f
 
 
 CHECKS_CODE = ("stale", "ask-missing", "next rules", "board checks")      # the categories of the checks that read item fields (stuck-elsewhere, and the filing kinds of board checks, are the filing pass's, stale the dates pass's)
@@ -166,7 +168,7 @@ def check_unread(meta: dict[str, Any], rec: Any, now: float) -> str:
     """The evidence line of a check-unread finding, "" when there is none: the item's done check (metadata.check) has not been readable by the server's minute pass for UNREAD_MIN_S and over UNREAD_MIN_N passes (a kind it does
     not know, a source it cannot read, an error, a delivered check that sala reads as unknown for good). Without this the item stays open with nobody told. `rec` is the pass's record of the item; one kept for another check text
     (the check was changed since) says nothing."""
-    check = " ".join(str(meta.get("check") or "").split())
+    check = one_line(meta.get("check"))
     if not check or not isinstance(rec, dict) or not rec.get("unread") or rec.get("check") != check:
         return ""
     since, n = _f(rec.get("since")), int(_f(rec.get("n")))
@@ -175,15 +177,8 @@ def check_unread(meta: dict[str, Any], rec: Any, now: float) -> str:
     return f"the done check `{check}` has not been readable for {_span(now - since)} over {n} passes, so the server cannot close the item on it: {_clip(str(rec['unread']), 260)}"
 
 
-def _f(v: Any) -> float:
-    try:
-        return float(v or 0)
-    except (TypeError, ValueError):
-        return 0.0
-
-
 def _clip(text: Any, n: int = 160) -> str:
-    t = " ".join(str(text or "").split())
+    t = one_line(text)
     return t if len(t) <= n else t[: n - 1] + "…"
 
 
@@ -262,7 +257,7 @@ def check_stale(item: dict[str, Any], meta: dict[str, Any], mover: str, after_op
 
 
 def check_ask_missing(meta: dict[str, Any]) -> str:
-    if "decision" in [k.lower() for k in _states.kinds_of(meta)] and not " ".join(str(meta.get("ask") or "").split()):
+    if "decision" in [k.lower() for k in _states.kinds_of(meta)] and not one_line(meta.get("ask")):
         return f"needs a decision from {_cfg.owner()} and carries no ask"
     return ""
 

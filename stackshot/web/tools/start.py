@@ -22,6 +22,7 @@ from stackshot.web.auth import oauth as _oauth
 from stackshot.web.tools.text import load_text, _READS
 from stackshot.web.ui.render import Board
 from stackshot.web.ui.render_state import due_of, open_ask
+from stackshot.core.text import one_line
 
 log = logging.getLogger("stackshot.start")
 _T = load_text("start")
@@ -41,7 +42,7 @@ if _cfg.get("board", "agents") is False:
 
 
 def _clip(text: object) -> str:
-    line = " ".join(str(text or "").split())
+    line = one_line(text)
     return line if len(line) <= LINE_MAX else line[:LINE_MAX - 1] + "…"
 
 
