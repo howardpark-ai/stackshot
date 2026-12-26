@@ -344,6 +344,24 @@ try:
 finally:
     pathlib.Path(core.ENVF).write_text(env_text); gw.verify_google_oidc = real_oidc; urllib.request.urlopen = real_urlopen
 
+# ---- the watch state has two writers: a Google watch saved after Notion's handshake keeps the handshake's token, and a new Hub reads both
+pathlib.Path(core.ENVF).write_text(env_text + "GMAIL_PUBSUB_TOPIC=fixture-topic\n"); urllib.request.urlopen = _notion_api
+pathlib.Path(core.WATCHES).unlink(missing_ok=True)
+try:
+    h, gloop, _renew = start_google({"gmail.users.watch": lambda n: {"expiration": "1900000000000"}})
+    caught.clear(); nr.run(h)
+    h.hooks["/hook/notion"]({}, json.dumps({"verification_token": "fixture-handshake"}).encode())
+    one_pass(h, gloop)                      # the Gmail anchor is new: the receiver registers its watch and saves it
+    saved = json.load(open(core.WATCHES))
+    check("watch state: the Gmail watch saved after Notion's handshake keeps the handshake's token",
+          saved.get("notion") == {"verification_token": "fixture-handshake"} and saved.get(f"gmail:{EMAIL}") == {"expires": 1_900_000_000}, saved)
+    h2 = core.Hub(); h2.status["receivers"] = {}; caught.clear(); nr.run(h2)
+    ping = b'{"entity": {}}'
+    answer = h2.hooks["/hook/notion"](_signed(ping, "fixture-handshake"), ping)
+    check("…and a new Hub still accepts Notion's signed push", answer[0] == 200, answer)
+finally:
+    pathlib.Path(core.ENVF).write_text(env_text); urllib.request.urlopen = real_urlopen
+
 # ---- an idle receiver (nothing bound) keeps stamping its beat: never stale in three hours, on a clock that runs ahead 10 minutes per pass
 import datetime as _dt
 clock = [1_800_000_000.0]
