@@ -17,6 +17,7 @@ These pages hold the detail behind the [README](../README.md). Each page starts 
 - [Tool text](tool-text.md): The gates on the text that tools show to a model.
 - [Layout and dependencies](layout.md): Where code goes, the dependencies and the generated files.
 - [Operating a live instance](operations.md): When the stall pass misfires, and where the instance's data lives.
+- [Shell style](shell-style.md): How new and changed lines of the shell scripts are written.
 - [The deploy unit](deploy-unit.md): The fixed systemd unit that deploys the commit a deploy request ref names (off by default), the request format, its records and the commands a release runs on the server over ssh.
 - [Principles](principles.md): The goals stackshot is built to, each with its why where one is recorded and the test that checks it (or `no test yet`).
 - [Which paths run for every board](board-paths.md): The one table of the code paths that run once for every board of a machine and the paths that are the main board's only, each with its reason, and the test that keeps it true.

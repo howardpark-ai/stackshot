@@ -3,6 +3,22 @@
 `main` is production: the services on the server box run from a checkout of `main`, and `deploy.sh` there is how a merge
 becomes live. Nobody commits to `main` directly; nobody works in the production checkout.
 
+## In brief
+
+- A change starts on a branch in its own worktree, named `<kind>/<short-topic>`, and reaches `main` through a pull request.
+- A PR title is `type(scope): subject`.
+- Commit messages, branch names, PR titles and PR bodies carry none of the instance owner's data, no attribution lines and no
+  session links. Turn the hooks on once per clone with `git config core.hooksPath .githooks`.
+- Run the suites that cover what you changed (`tests/run-suite <name>`), then, before the push:
+
+  ```
+  tools/prepush --title "<PR title>" --body-file <file holding the PR body>
+  ```
+
+- A merged pull request is released with `release.sh <pr>` on the server box: [docs/release.md](docs/release.md).
+
+The sections below name the page that holds each rule in full.
+
 ## The branch model
 
 See [docs/branch-model.md](docs/branch-model.md).
