@@ -66,7 +66,7 @@ if CHILD:
     child(sys.argv[2]); sys.exit(0)
 
 from stackshot.web import server                          # noqa: E402,F401  (the wiring: hooks, and the routes)
-from stackshot.service import runner as runner_svc, fleet_events as fleetev      # noqa: E402
+from stackshot.service import runner as runner_svc, fleet_events as fleetev, wake_event      # noqa: E402
 from stackshot.waits import watchers as W                 # noqa: E402
 
 KIDS = []
@@ -172,7 +172,7 @@ try:
     rn3.start()
     try:
         eventually(lambda: len(seen3) == 1, 3.0); time.sleep(0.3)
-        t0 = time.time(); runner_svc.wake()
+        t0 = time.time(); wake_event.wake()
         check("1 wake: a wake of this process (`runner.wake()`) ends the wait at once, by the event", eventually(lambda: len(seen3) == 2, 3.0) and time.time() - t0 < 0.8, (len(seen3), time.time() - t0))
         check("1 wake: …and it wrote the wake file too", F.wake_stamp() is not None and F.wake_stamp().split()[1] == str(os.getpid()), F.wake_stamp())
         time.sleep(2.3)
@@ -184,8 +184,8 @@ try:
     import inspect
     from stackshot.web import wiring as _wiring
     from stackshot.service import answer as _answer, migrations as _migrations
-    check("1 wake: update's hook, the answer and the migration's end call `runner.wake()`, and nothing sets the event bare",
-          all("WAKE_EVENT.set()" not in inspect.getsource(m) for m in (_wiring, _answer, _migrations)) and all("_runner.wake()" in inspect.getsource(m) for m in (_wiring, _answer, _migrations)))
+    check("1 wake: update's hook, the answer and the migration's end call `wake_event.wake()`, and nothing sets the event bare",
+          all("WAKE_EVENT.set()" not in inspect.getsource(m) for m in (_wiring, _answer, _migrations)) and all("_wake_event.wake()" in inspect.getsource(m) for m in (_wiring, _answer, _migrations)))
 
     # ---- 2. the hold file
     clear_files(); W.release()
@@ -419,7 +419,7 @@ try:
     try:
         check("7 standby: the read-only mode is on for this check", _ro.is_read_only() is True)
         runner_svc.WAKE_EVENT.clear()
-        runner_svc.wake()
+        wake_event.wake()
         W.hold("demo-pass", 600.0, begin=True)
         held_here, holder_here, event_set = W.holding(), W.holder(), runner_svc.WAKE_EVENT.is_set()
         W.release()
