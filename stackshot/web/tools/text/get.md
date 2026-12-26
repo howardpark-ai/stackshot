@@ -25,8 +25,8 @@ description edit are not. The ETA is read only in the form `ETA HH:MM` (24-hour,
 optional colon after ETA) on the newest work line. A `health:` line is a step of the board health check (every 30 minutes, over every board): it woke or handed on an item whose session mover had made no progress for an hour or had not answered a wake for half an hour, or raised it as a decision after another hour with no move; it is the server's record and no write by the mover.
 
 ## param item_id
-An item id (<board name>#N, and the old single-board id form still reads; a bare number N or #N is read as <board name>#N; <letter><n> for an older item), or a notice id: the six hex
-characters a message to a project returns ("notice a1b2c3"), which shows the router's ruling of that notice.
+An item id (<board name>#N, and the old single-board id form still reads; a bare number N or #N is read as <board name>#N; <letter><n> for an older item), or a notice id: the twelve hex
+characters a message to a project returns ("notice a1b2c3d4e5f6"; six on an older notice), which shows the router's ruling of that notice.
 
 ## description get
 Read one item by id as shown (<board name>#N, or the older letter-and-number form for an older item). It shows `needs:`
@@ -62,7 +62,7 @@ step is done or dropped a `checklist:` block lists every step with its position 
 when: the positions `update` takes in done=[…] and dropped=[…]. What a write recorded with `said` shows as one line
 each: `Acked-by:`, `Suggested-by:`, `Reported-by:` or `Done-by:` (a pasted result that proves a step, not his words)
 with the session, the time, checked or unchecked, and the quote. A `brief:` block is the item's brief (the text its mover wrote for deciding; the field, not the `brief` tool), printed as stored (its Answer: part is the mover's reply to his latest note). A `check:` line is the done check the server runs itself and what its last pass read; on an item that came from a request the mover has finished it reads `delivered <session> <message id>` and the delivery state read for that message (waiting, answered, unknown or drawn): the item stays open until the reply that carried the result is drawn on the person's screen, then the server closes it. The item model is on docs/design. item_id can also be
-a notice id, the six hex characters a message to a project returns ("notice a1b2c3"): get then shows the notice
+a notice id, the twelve hex characters a message to a project returns ("notice a1b2c3d4e5f6"; six on an older notice): get then shows the notice
 instead of an item, with its `sender:`, `sent:` and `project:`, a `text:` excerpt, the router's `ruling:`
 (passed to whom, merged, archived, held or dropped) with its `reason:`, its `rule:` (a code rule or the router's call) and
 who it was `ruled by:`, the `item:` it went onto and when it was `ruled:`; a repeat dropped by the rule in code also

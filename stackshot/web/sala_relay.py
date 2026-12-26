@@ -13,6 +13,7 @@ The relay does the part every such route shares:
   * bodies are never held: the request body is handed to the upstream chunk by chunk as it arrives and counted. A Content-Length above the cap is 413 before the listener is even
     contacted; a body that turns out longer than the cap (or than the length it declared) is cut there, the upstream connection is dropped and the answer is 413. The answer's body is
     streamed back the same way, with its own Content-Length kept (it is passed as it came, still encoded);
+  * the connection to the listener is reused, on a client that keeps no cookie and nothing else of a request (web/upstream_client.py);
   * timeouts: `connect_timeout_seconds` and `read_timeout_seconds` of the table, no limit on the total time of a body that keeps moving;
   * `Set-Cookie` of the answer is dropped except for the cookie names the route lists in `Route.set_cookies` (byte for byte, every attribute kept). The relay passes none by default.
 Cookie values and the key are never logged: a failure logs one line with the class of the error only.
@@ -26,10 +27,11 @@ from typing import Any, AsyncIterator
 from urllib.parse import urlsplit
 
 from starlette.requests import Request
-from starlette.responses import PlainTextResponse, Response, StreamingResponse
+from starlette.responses import PlainTextResponse, Response
 
 from stackshot.core import readonly as _ro
 from stackshot.core import sala_app_config as _conf
+from stackshot.web import upstream_client as _upstream
 from stackshot.web.routes import sessions_proxy as _sp
 
 METHODS = ("GET", "HEAD", "POST")
@@ -150,12 +152,11 @@ async def relay(request: Request, path: str, route: Route = Route(), settings: _
     import httpx2 as httpx      # installed with the `server` extra, as the front door needs it
     url = s.url + path + (("?" + request.url.query) if request.url.query else "")
     timeout = httpx.Timeout(connect=s.connect_timeout_seconds, read=s.read_timeout_seconds, write=s.read_timeout_seconds, pool=s.connect_timeout_seconds)
-    client = httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=timeout, verify=_sp._ssl_context(os.environ.get("SSL_CERT_FILE", "")))
+    client = _upstream.client(s.url, s.host, _sp._ssl_context(os.environ.get("SSL_CERT_FILE", "")))
     try:
-        req = client.build_request(request.method, url, headers=headers, content=body, extensions={"sni_hostname": s.host})
+        req = client.build_request(request.method, url, headers=headers, content=body, timeout=timeout, extensions={"sni_hostname": s.host})
         resp = await client.send(req, stream=True)
     except BaseException as e:  # noqa: BLE001  (a connection, certificate, timeout or cut-body failure: one sentence, the class only)
-        await client.aclose()
         if body is not None and body.cut:
             return _text(413, _CHUNK_LIMIT_MESSAGE)
         if not isinstance(e, Exception):
@@ -169,16 +170,14 @@ async def relay(request: Request, path: str, route: Route = Route(), settings: _
                 yield part
         finally:
             await resp.aclose()
-            await client.aclose()
 
     raw = list(resp.headers.raw)
     out = [(k, v) for k, v in raw if k.decode("latin-1").lower() not in _DROP_ANSWER]
     cookies = _allowed_cookies(raw, route.set_cookies)
     if request.method == "HEAD":
         await resp.aclose()
-        await client.aclose()
         answer: Response = Response(status_code=resp.status_code)
     else:
-        answer = StreamingResponse(chunks(), status_code=resp.status_code)
+        answer = _upstream.Relayed(resp, chunks(), status_code=resp.status_code)
     answer.raw_headers = out + cookies
     return answer

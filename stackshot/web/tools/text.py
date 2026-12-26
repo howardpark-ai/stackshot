@@ -140,7 +140,7 @@ def load_text(name: str, values: dict[str, str] | None = None, *, late: tuple[st
 # A piece used by one tool's description only is not bound here (the description's own file places it).
 _NEEDS_FORM = _T.piece("NEEDS_FORM")      # the sessions whose move it is now (needs), who hears only a close (observers), and the items that must close first (after)
 
-_ASK_NONE = ("none", "clear", "-")      # the words that clear an ask; the ask's own form is in the renderer (render.ASK_RE / parse_ask)
+_ASK_NONE = ("none", "clear", "-")      # the words that clear an ask; the ask's own form is in the renderer (model/ask_shape.py ASK_RE / parse_ask)
 
 _ANCHOR_SHAPES = _T.piece("ANCHOR_SHAPES")
 
