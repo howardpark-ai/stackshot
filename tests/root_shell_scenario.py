@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite root_shell  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_my_boards():
@@ -132,7 +132,7 @@ title = "Extra room"
     from stackshot.web.routes import join as _join, my_boards as _mb
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _ab.TIMEOUT_SECONDS = 60.0      # these checks are about what the pages draw: a slow machine must not turn a board's rows into "slow" (tests/all_boards_scenario.py covers that)
     _signin._ui_client_id = lambda: "test-client"      # the sign-in's own registration at the server is a network call this suite never makes
     _signin._auth_mode = lambda: "google"      # the sign-in is asked for, as on the live host (the environment's "off" is for the server's own OAuth, which this suite never starts)
@@ -779,7 +779,7 @@ token_file = "{tmp}/secrets/main-token"
     from stackshot.audit import audit as _audit, audit_overview as _ov
     from stackshot.web import runners as _runners
 
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _ab.TIMEOUT_SECONDS = 60.0      # these checks are about what the pages draw: a slow machine must not turn a board's rows into "slow" (tests/all_boards_scenario.py covers that)
     _signin._ui_client_id = lambda: "test-client"
     _signin._auth_mode = lambda: "google"
@@ -1314,7 +1314,7 @@ token_file = "{tmp}/secrets/main-token"
     from stackshot.audit import audit as _audit, audit_overview as _ov
     from stackshot.web import runners as _runners
 
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _signin._ui_client_id = lambda: "test-client"
     _signin._auth_mode = lambda: "google"
     with _writes.ITEM_LOCK:

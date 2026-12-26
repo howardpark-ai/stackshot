@@ -35,7 +35,6 @@ stackshot/service/tool_access.py
 stackshot/tools/registry_*.py
 stackshot/tools/agent_keys.py
 stackshot/tools/members_migrate.py
-stackshot/tools/roles_migrate.py
 tools/registry_provision.py
 
 # the server account: what runs as it, and what installs, deploys and releases it

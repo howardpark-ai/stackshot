@@ -83,6 +83,11 @@ units = ["server", "minute", "hub", "puller"]
 globs = ["stackshot/core/retired_inputs.py", "stackshot/core/nowindow.py"]
 units = ["server", "minute", "puller"]
 
+# shared helpers the hub imports at its start, through the modules that write files and flatten lines
+[[rule]]
+globs = ["stackshot/core/atomic.py", "stackshot/core/text.py"]
+units = ["server", "minute", "hub"]
+
 # every program finds the checkout's files through these
 [[rule]]
 globs = ["stackshot/__init__.py", "stackshot/__main__.py", "stackshot/paths.py"]

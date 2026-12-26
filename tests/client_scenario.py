@@ -43,6 +43,7 @@ The two parts set up two different instances (a base config with a fleet of sess
 
     tests/run-suite client        -> exit 0 / 1"""
 import contextlib as _cl, os, subprocess, sys
+import _env
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 PARTS = ("client", "caller_keys")
 
@@ -118,7 +119,7 @@ def part_client():
     wk_ = lambda m: _WT.wake_value(m)
     ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
     from stackshot.core import store as _core_store
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     check("a valid token names its machine", _rt_client._client_machine("Bearer " + tok) == "box-far" and _rt_client._client_machine("bearer " + mine) == me)
     check("a replaced token is dead", _rt_client._client_machine("Bearer " + old) == "")
     for bad in ("", "Bearer ", "Bearer short", "Basic " + tok, tok, "Bearer " + tok + "x"):
@@ -1003,12 +1004,12 @@ def part_client():
 
     # the writes of /client/{what} are the table web/routes/client_api.py `_VERBS`: what the route and the held-caller check read off it is pinned here
     def _named(flag): return [n for n, v in _rt_client._VERBS.items() if getattr(v, flag)]
-    _listed = ("message handover held inbox-hold inbox-release project-agent project-agent-mandate project-agent-rename project-agent-retire project-agent-move project project-list question question-close "
-               "terminal-prompt job-gap job catch anchor-add item-open item-sync job-failed job-ok cap-words state rebullet bare-board-id register seen poll ack drain recycled recycle-due released sweep-released "
-               "sweep-step-proof page-debt backfill-contact repoint event setup-result agent-state machines canvas-import answer may-sign-in").split()
-    _unlisted = "keys-approve client-mint delivery-points consent-verdict consent-twin consent-stop consent-twin-end stale-wait-close migrate orphan-handover decision-canvas said-vouch".split()
-    check("client_post: the table holds these writes, and the 404 names the listed ones in this order", _named("listed") == _listed and set(_rt_client._VERBS) == set(_listed) | set(_unlisted)
-          and _rt_client._client_post("home", "no-such-write", {})[1] == {"error": "no such write: " + " | ".join(_listed)}, list(_rt_client._VERBS))
+    _verbs = ("keys-approve client-mint delivery-points message handover held inbox-hold inbox-release project-agent project-agent-mandate project-agent-rename project-agent-retire project-agent-move "
+              "project project-list question question-close terminal-prompt job-gap job catch anchor-add consent-verdict consent-twin consent-stop consent-twin-end item-open item-sync job-failed job-ok "
+              "stale-wait-close cap-words state rebullet bare-board-id migrate register seen poll ack drain recycled recycle-due released sweep-released sweep-step-proof page-debt orphan-handover "
+              "backfill-contact decision-canvas repoint event setup-result agent-state machines canvas-import said-vouch answer may-sign-in").split()
+    check("client_post: the table holds these writes, and the 404 names every one in this order", list(_rt_client._VERBS) == _verbs
+          and _rt_client._client_post("home", "no-such-write", {})[1] == {"error": "no such write: " + " | ".join(_verbs)}, list(_rt_client._VERBS))
     check("client_post: the writes a pass opens", _rt_client._PASS_VERBS == ("project-agent", "project-agent-rename", "project-agent-retire", "project-agent-move", "said-vouch", "answer", "may-sign-in"), _rt_client._PASS_VERBS)
     check("client_post: the writes no member's machine calls", sorted(_named("fleet_wide")) == sorted(("agent-state", "machines", "released", "sweep-released", "sweep-step-proof", "page-debt", "backfill-contact",
           "decision-canvas", "stale-wait-close", "cap-words", "item-sync", "canvas-import")), _named("fleet_wide"))
@@ -1356,7 +1357,7 @@ def part_caller_keys():
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     from cryptography.hazmat.primitives import serialization
     # client_api imports `_publish` by name, so it needs the stub too: the real one starts a 5-second timer that rebuilds store/projects.json from the brain pages, and the rows this part wrote by hand change under its later checks
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = _client_api_mod._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
 

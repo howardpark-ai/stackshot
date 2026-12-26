@@ -1,13 +1,25 @@
-"""items.py: the open items of the board, in the form service/store.py `_load` gives one item, read through the store's cached reader (core/store.py `read_items`): a closed item is not unpacked, and a file that
-was not written is not opened again. For reads that answer a question only. What writes an item reads that one file with `_load`, under the item lock."""
+"""items.py: reads of the board's items through the store's cached reader (core/store.py `read_items`): a file that was not written is not opened again. `open_items` gives the open ones in the form service/store.py
+`_load` gives one item; `item_rows` gives each as its file holds it, and fails where a file cannot be read. For reads that answer a question only. What writes an item reads that one file with `_load`, under the item lock."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
 from stackshot.core import store as _store
 from stackshot.model import item_project as _ip
 from stackshot.service.store import _legacy_hold, _legacy_needs
+
+
+def item_rows(open_only: bool = False) -> list[tuple[str, Path, Any]]:
+    """(gid, path, value) of every item file, test items left out, in the store's order (`_item_files`), each value as the file holds it (no old form read as the current one). `open_only`: the items that store
+    status "completed" are not unpacked. A file that cannot be read or parsed raises, and a store that cannot be listed raises OSError: for a reader that must not answer with part of the board."""
+    bad: list[Path] = []
+    held: dict[str, Any] = _store.read_items(open_only=open_only, must_list=True, skipped=bad)
+    for p in bad:                                # left out by the shared reader: read here, so it fails in its own words (a file that holds no object is passed on as it is)
+        with open(p, encoding="utf-8") as f:
+            held[p.parent.name + p.stem] = json.load(f)
+    return [(gid, _store.STORE / gid[0] / f"{gid[1:]}.json", held[gid]) for gid in sorted(held, key=lambda g: (g[0], int(g[1:])))]
 
 
 def open_items() -> list[tuple[str, Path, dict[str, Any]]]:

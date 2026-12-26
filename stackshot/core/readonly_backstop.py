@@ -2,8 +2,7 @@
 
 On the standby, an audit hook refuses any file write under the instance's own directories (store, repo, brain, state ...) and every
 git command that writes. install_backstop() is called once, by web/server.py. The switch itself lives in readonly.py and is read there
-at each call (`readonly._RO`), so a test that sets it through readonly._reload_for_test() is honored here. readonly re-exports
-everything below, so `readonly.install_backstop` still works; the one exception is `_HOOKED`, a flag that changes: read it here.
+at each call (`readonly._RO`), so a test that sets it through readonly._reload_for_test() is honored here.
 """
 from __future__ import annotations
 
@@ -11,6 +10,8 @@ import os
 import sys
 from pathlib import Path
 from typing import Any
+
+from stackshot.core import readonly as _ro
 
 _ROOTS: list[str] = []
 _HOOKED = False
@@ -44,7 +45,6 @@ def _is_write_open(mode: Any, flags: Any) -> bool:
 
 
 def _hook(event: str, args: tuple) -> None:
-    from stackshot.core import readonly as _ro      # at the call, not at load: readonly imports this module at its foot; the switch is read there, so a test that sets it is honored
     if not _ro._RO:
         return
     if event == "open":
@@ -89,7 +89,6 @@ def install_backstop(roots: list[Path | str]) -> None:
     An audit hook cannot be removed again, which suits a mode that lasts until the next restart; nothing is installed on the live
     instance. Safe to call more than once: the roots are added, the hook is installed once."""
     global _HOOKED
-    from stackshot.core import readonly as _ro
     if not _ro._RO:
         return
     for r in roots:

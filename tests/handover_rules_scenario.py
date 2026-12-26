@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite handover_rules  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 import _stored_roles
 
 
@@ -214,7 +214,7 @@ same path as the project they belong to; the refusals of a front-only project na
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
     from stackshot.service import telling
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []
     telling.tell_woken = lambda gid, owner, note, tag="wake", **k: told.append((gid, owner, note, tag))
@@ -571,7 +571,7 @@ no model call.
     from stackshot.service import stall as stall_svc, stall_tick as stalltick_svc
     from stackshot.web.tools import get as _wt_get
     from stackshot.service import telling
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     # the record follows the mover (handoff.stale): checked after every save of the run, the stall pass's moves and raises included
     _real_save = writes.save
     INV_BAD = []; INV_SAVES = [0]
@@ -977,7 +977,7 @@ Covers:
         (T / f"cli/{os.getpid()}-{who}.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": ID[who], "name": who, "status": "idle",
                                                                       "startedAt": int((time.time() - 7200) * 1000), "statusUpdatedAt": int(time.time() * 1000), "updatedAt": int(time.time() * 1000)}))
         held.mark_client(ID[who], who)
-    _web_publish._publish = lambda: None; telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+    _env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
     _web_page_debts._owing_note = lambda debtor: ""
     _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
 

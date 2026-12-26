@@ -1,4 +1,4 @@
-"""Home step-buttons check (a manual check, CONTRIBUTING.md; not in the suite loop: CI's runner has no browser). Starts the server in-process on 127.0.0.1 with a temporary
+"""Home step-buttons check (CONTRIBUTING.md; not in the suite loop, it needs a browser: CI runs it in the home-look job of browser.yml). Starts the server in-process on 127.0.0.1 with a temporary
 config and fixture data (no live store, no network), signs a browser in with the board's cookie, and loads the home page in Chromium:
 
   - a "your step" row's Done is enabled once the page script has shown the form, with the box empty (Done finishes the step with or without a note), and stays enabled after a note
@@ -11,7 +11,7 @@ config and fixture data (no live store, no network), signs a browser in with the
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)"""
 import json, logging, os, pathlib, re, socket, sys, tempfile, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="stepsend-"); T = pathlib.Path(tmp)
 EMAIL = "oliver@example.org"
 with socket.socket() as s:
@@ -58,7 +58,7 @@ from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.auth import signin as _signin
 from stackshot.service import telling
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 telling.tell_woken = lambda *a, **k: None
 def rd(i): return json.loads((T / f"store/a/{i}.json").read_text())
@@ -81,10 +81,10 @@ STATE = """() => { const q = (s) => document.querySelector(s), v = (f) => !!f &&
   const st = q('li#task-a-2 form.hstep'), dc = q('li#task-a-1 form[data-cards]');
   return {step: st && {shown: v(st), dis: st.querySelector('button[value=done]').disabled, note: st.querySelector('button[value=note]').disabled}, dec: dc && {shown: v(dc), dis: dc.querySelector('button[name=act]').disabled}}; }"""
 BOX = """() => { const t = document.getElementById('astep-a2'), r = t.getBoundingClientRect(), f = t.form, b = f.querySelector('button[value=note]').getBoundingClientRect(), fr = f.getBoundingClientRect(), cap = 0.4 * window.innerHeight;
-  return {h: r.height, top: r.top, formTop: fr.top, gap: b.bottom - r.bottom, over: t.scrollHeight > t.clientHeight, rows: t.rows, grip: !!f.querySelector('.rsz'), cap: cap, sh: t.scrollHeight, ch: t.clientHeight, sty: t.getAttribute('style'), fs: getComputedStyle(t).fieldSizing, lh: getComputedStyle(t).lineHeight, pad: getComputedStyle(t).paddingTop, fonts: document.fonts.status}; }"""
+  return {h: r.height, top: r.top + window.scrollY, formTop: fr.top + window.scrollY, sy: window.scrollY, vh: window.innerHeight, gap: b.bottom - r.bottom, over: t.scrollHeight > t.clientHeight, rows: t.rows, grip: !!f.querySelector('.rsz'), cap: cap, sh: t.scrollHeight, ch: t.clientHeight, sty: t.getAttribute('style'), fs: getComputedStyle(t).fieldSizing, lh: getComputedStyle(t).lineHeight, pad: getComputedStyle(t).paddingTop, fonts: document.fonts.status}; }"""
 def grow_checks(pg, how):
     """The step row's note box, one row as sala's composer: one line high at rest (22px line, 4px above and below: 30px), a line more for each typed line up to 40% of the window's height, then it scrolls inside; one line again once cleared or after the form resets (a send);
-    the form's top, the box's top and the arrow's offset from the text's bottom edge stay put while it changes height."""
+    the form's top and the box's top (page positions) and the arrow's offset from the text's bottom edge stay put while it changes height; the page scrolls no further than the browser needs to keep the growing box's bottom in view."""
     pg.wait_for_selector("#astep-a2", state="visible"); pg.fill("#astep-a2", ""); pg.wait_for_timeout(100)      # at rest = empty: the checks before this one leave two lines of spaces in the box
     r0 =pg.evaluate(BOX)
     check(f"{how}: step note box has rows=1, no resize grip, and rests one line high (30px)", r0["rows"] == 1 and not r0["grip"] and abs(r0["h"] - 30) <= 1, r0)
@@ -95,6 +95,7 @@ def grow_checks(pg, how):
     pg.fill("#astep-a2", "\n".join(f"line {i}" for i in range(60))); pg.wait_for_timeout(100); r12 = pg.evaluate(BOX)
     check(f"{how}: sixty lines stop at the cap (40% of the window's height) and scroll inside the box", abs(r12["h"] - r12["cap"]) <= 2 and r12["over"], r12)
     check(f"{how}: the form's top, the box's top and the arrow's offset from the text's bottom do not move as it grows", all(abs(r[k] - r0[k]) <= 1 for r in (r1, r3, r12) for k in ("top", "formTop", "gap")), (r0, r3, r12))
+    check(f"{how}: the page scrolls only forward, and only as far as the grown box's bottom needs", all(-1 <= r["sy"] - r0["sy"] <= max(0, r["top"] + r["h"] - r0["sy"] - r["vh"]) + 1 for r in (r1, r3, r12)), (r0, r3, r12))
     pg.fill("#astep-a2", ""); pg.wait_for_timeout(100); rc = pg.evaluate(BOX)
     check(f"{how}: clearing the box brings it back to one line", abs(rc["h"] - r0["h"]) <= 1 and not rc["over"], rc)
     pg.fill("#astep-a2", "one\ntwo\nthree"); pg.wait_for_timeout(100)

@@ -9,8 +9,8 @@ process is that copy, and what a copy may not do:
   ReadOnlyError       raised by guard() and by the backstop; a PermissionError, so code that tolerates an unwritable disk tolerates it too
   guard(what)         called at the top of a write: raises ReadOnlyError on the standby, does nothing on the live instance
 
-The rest of what a copy does lives in two modules of its own, so an edit to one picks only the suites that read it, and both are
-re-exported here (`readonly.banner`, `readonly.install_backstop` ...):
+The rest of what a copy does lives in two modules of its own, so an edit to one picks only the suites that read it. Both import
+this one and this one imports neither, so a caller names the module that holds what it calls:
 
   readonly_backstop.py   install_backstop(): an audit hook that refuses any file write under the instance's own directories
                          (store, repo, brain, state ...) and every git command that writes
@@ -60,9 +60,3 @@ def guard(what: str = "") -> None:
     """Raise ReadOnlyError on the standby; the first line of every function that writes the store or sends something out."""
     if _RO:
         raise ReadOnlyError(what)
-
-
-# What moved out, so an edit to one part does not run every suite that reads the switch. Still reachable as readonly.<name>.
-# The modules below import this one at the call, never at load, so this line at the foot is the only place the two meet.
-from stackshot.core.readonly_backstop import (_ROOTS, _WRITE_EVENTS, _GIT_WRITE, _under, _is_write_open, _hook, install_backstop)  # noqa: E402,F401
-from stackshot.core.readonly_standby import (MARKER, data_as_of, data_age, healthz_line, healthz_json, banner, with_banner, STANDBY_HOOK_BODY, standby_hook_server)  # noqa: E402,F401

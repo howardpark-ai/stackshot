@@ -62,6 +62,7 @@ through the router; that path is covered in tests/router_live_scenario.py.
     tests/run-suite front_only        -> exit 0 / 1"""
 import json, os, re, socket, subprocess, sys, pathlib, time, logging
 import _stored_roles
+import _env
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 
 # The three parts set up three different instances (an example config with HOME in the scratch folder; a base config with the owner and the marks changed), and the code under test reads its config
@@ -250,7 +251,7 @@ def part_roster():
     check("6 on every fixture project front_only agrees with the hand-off builder test", all(a == b for a, b in rows.values()), rows)
     check("6 the fixture holds both kinds of project", {a for a, _ in rows.values()} == {True, False}, rows)
 
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     nm = A.names()
     roles = A.session_roles()
     fp = lambda sender, key, project: _holders._front_handover_ok(sender, key, project)
@@ -355,7 +356,7 @@ def part_ladder():
     from stackshot.service import stall as stall_svc, stall_tick as stalltick_svc
     from stackshot.web.tools import get as _wt_get
     from stackshot.service import telling
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     # the record follows the mover (handoff.stale): checked after every save of the run, the stall pass's moves and raises included
     _real_save = writes.save
     INV_BAD = []; INV_SAVES = [0]
@@ -621,7 +622,7 @@ def part_project():
     from stackshot.anchors import anchors as _anc
     from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
     from stackshot.model import ids as _model_ids
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     OWN = _own_members.first_name()
     # every push to a session the server would make goes to a recorder: [session id, text]

@@ -1349,6 +1349,19 @@ over MCP and on its timer, while a publish command beside it is refused; `stacks
     check("a standby on another box: the standby's refusal, as before", r.returncode != 0 and "read-only standby" in r.stderr and "not the server host" not in r.stderr, (r.returncode, r.stderr[-600:]))
     check("a standby on another box wrote nothing", changed(before, snapshot(w)) == [], changed(before, snapshot(w))[:20])
 
+    # ---- the commit the boxes follow is recorded on the server host only. The checkout read here is the case's own, on a commit its origin/main holds: the
+    #      one running the suite is off main on a pull request and on main at night, so the renders above meet the record only there
+    def advertise(serving):
+        code = ("from stackshot.fleet import clients\nfrom stackshot.web import publish\n" + ("publish.serving()\n" if serving else "")
+                + f"clients.CHECKOUT = {str(w / 'repo')!r}\nprint(clients.checkout_commit())\n")
+        return python(w, ["-c", code])
+    head = git(w / "repo", "rev-parse", "HEAD"); record = w / "state/clients/advertised-commit"
+    r = advertise(serving=False)
+    check("other box: a command reads the commit the boxes follow", r.returncode == 0 and r.stdout.strip() == head, (r.stdout, r.stderr[-600:]))
+    check("other box: reading that commit wrote nothing", changed(before, snapshot(w)) == [], changed(before, snapshot(w))[:20])
+    r = advertise(serving=True)
+    check("a serving process records that commit, whatever deploy_ssh calls its box", r.returncode == 0 and record.is_file() and record.read_text() == head + "\n", (r.stdout, r.stderr[-600:]))
+
     # ============================================================= 2. the other refusals
     for name, settings, says, absent in (
             ("box-true", {"deploy_ssh": OTHER, "box": True}, (f"the server runs on {OTHER}", f"`ssh {OTHER} '~/stackshot/bin/stackshot publish bump'`"), ()),

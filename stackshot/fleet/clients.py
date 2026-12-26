@@ -63,6 +63,7 @@ from typing import Any
 
 from stackshot import paths as _paths
 from stackshot.core import access_log as _access
+from stackshot.core import behind_door_log as _door
 from stackshot.core.nowindow import quiet as _quiet
 from stackshot.core import agentbox as _ab
 from stackshot.core import config as _cfg
@@ -186,11 +187,13 @@ def _advertise() -> str:
     if rc == 0:
         if _COMMIT["good"] != v:
             _COMMIT["good"] = v
-            try:
-                DIR.mkdir(parents=True, exist_ok=True)
-                _advertised_file().write_text(v + "\n", encoding="utf-8")
-            except OSError:
-                pass
+            # the record is the server's memory: a command on another box (publish.py render, brief) only reads
+            if _door.is_serving() or not _cfg.publish_host_refusal([]):
+                try:
+                    DIR.mkdir(parents=True, exist_ok=True)
+                    _advertised_file().write_text(v + "\n", encoding="utf-8")
+                except OSError:
+                    pass
         _COMMIT["held"] = ""
         return v
     if not _COMMIT["good"]:
