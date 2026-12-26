@@ -2552,8 +2552,8 @@ def _usage() -> str:
     """The module's usage text with the member the sentence is about named (@MEMBER@: the name on a board of one member, "the item's member" on a board of several; @FIRST@: ", <name>" on a board of one, nothing on several) and, when the owner runs steps in PowerShell or in sala's Shell ([steps] owner_shell), where a command runs (@WHERE@)."""
     alone = len(_members.members()) == 1
     mode = _cfg.owner_shell_mode()
-    host = str(_cfg.get("steps", "bash_host", default="") or "").strip()
-    name = str(_cfg.get("steps", "shell_name", default="") or "").strip()
+    host = _cfg.STEPS_BASH_HOST.value()
+    name = _cfg.STEPS_SHELL_NAME.value()
     never = "never a `! ` line, the pane form, which the server refuses"
     if mode == "sala-shell":
         place = "sala's Shell" + (f" (the session `{name}`)" if name else "")
