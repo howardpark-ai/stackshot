@@ -18,7 +18,7 @@ from stackshot.github import ghsync as _gh
 from stackshot.web import i18n as _i18n, member_reach as _reach, uiprefs as _uiprefs
 from stackshot.service import member_scope as _scope
 from stackshot.web.compress import gzipped as _gzipped
-from stackshot.web.auth import oauth as _oauth, signin as _signin
+from stackshot.web.auth import admin as _admin, oauth as _oauth, signin as _signin
 from stackshot.web.auth.signin import _ui_renewed
 from stackshot.web.auth import render_cookie as _render_cookie
 from stackshot.web.ui import search as _ui_search
@@ -264,7 +264,14 @@ def _member_refusal(request, route: str):
     if route in _reach.ROUTES or not ((email := _signin._ui_email(request)) and _scope.restricted(email)):
         return None
     print(f"member refused: {request.method} {route}", file=sys.stderr, flush=True)
-    return PlainTextResponse("not open to members", status_code=403, headers={"Cache-Control": "no-store"})
+    words = _admin.REFUSED if route == "/audit/now" else "not open to members"      # an admin route keeps the admin guard's sentence
+    return PlainTextResponse(words, status_code=403, headers={"Cache-Control": "no-store"})
+
+
+def _log_member_403(request, route: str, resp) -> None:
+    """The log line of a 403 a route's own guard gave a signed-in member who is no admin of the instance."""
+    if resp.status_code == 403 and (email := _signin._ui_email(request)) and _scope.restricted(email):
+        print(f"member refused: {request.method} {route}", file=sys.stderr, flush=True)
 
 
 def _custom_route_ro(path, methods, **kw):
@@ -289,6 +296,7 @@ def _custom_route_ro(path, methods, **kw):
                 try:
                     with _use_viewer(_request_viewer(request)):      # …and the home as the signed-in member's (board_home.viewer)
                         resp = await fn(request)
+                        _log_member_403(request, route, resp)
                 finally:
                     _i18n.reset_current(tok)
                 with _timing.phase("post"):      # the rewrites of the drawn answer, gzip included
@@ -304,6 +312,7 @@ def _custom_route_ro(path, methods, **kw):
             try:
                 with _use_viewer(_request_viewer(request)):
                     resp = await fn(request)
+                    _log_member_403(request, route, resp)
             finally:
                 _i18n.reset_current(tok)
             return _gzipped(request, _page_assets.externalize(request, _ui_renewed(request, _ro_with_banner(_android_links(request, _board_menu(request, _member_menu(request, _panel_ordered(request, _fragment(request, resp)))))))))

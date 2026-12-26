@@ -564,6 +564,8 @@ async def sessions_socket(ws: WebSocket) -> None:
         return await refuse()
     who, early = await proven_address(ws, script=True)
     if early is not None or not is_owner(who):
+        if who:
+            print("sessions socket refused: not an instance admin", file=sys.stderr, flush=True)
         return await refuse()
     path = _upstream_path(ws)
     key = KEY.get(s.key_file)

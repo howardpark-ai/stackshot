@@ -691,7 +691,7 @@ for verb in ("handover", "anchor-add"):
     status, out = code("patbox", verb, sender=PRIVATE, **SCRIPTS[verb])
     check(f"an admin's token: {verb} under any sender, as before", status == 200, (status, out))
 status, out = code("sambox", "handover", sender=SAM, **SCRIPTS["handover"])
-check("member's machine: a hand-over under their own name is recorded", status == 200, (status, out))
+check("member's machine: a hand-over is refused under their own name too", status == 403, (status, out))
 # what a script names is what the member may name
 status, out = code("sambox", "anchor-add", sender=SAM, project="alpha", add=["https://github.com/example-org/private-repo/pull/2"])
 check("member's machine: an anchor of a repository the board does not have is refused", status in (400, 403) and "private-repo" in json.dumps(out), (status, out))
@@ -720,7 +720,7 @@ finally:
 status, out = code("plainbox", "repoint", **{"from": BUILDER, "to": NOTES})
 check("a token with no member repoints as before", status == 200, (status, out))
 status, out = code("sambox", "repoint", **{"from": "sam-laptop", "to": NOTES})
-check("member's machine: its own session's open items still go to one of the board's", status == 200, (status, out))
+check("member's machine: its own session's open items are repointed to none either", status == 403, (status, out))
 
 mandate = {"project": "projects/alpha", "name": NOTES, "mandate": "keeps the fixture notes tidy", "sender": OWN["home-sparrow-main"]}
 status, out = code("sambox2", "project-agent-mandate", **mandate)
@@ -1203,7 +1203,7 @@ for apply in (True, False):
     status, out = code("sambox", "repoint", **{"from": BUILDER, "to": NOTES, "apply": apply})
     check(f"member's machine: no repoint from a session that is not its own (apply={apply})", status == 403 and whole() == before, (status, out))
 status, out = code("sambox", "repoint", **{"from": "sam-laptop", "to": NOTES, "apply": True})
-check("member's machine: repoints its own session", status == 200 and meta(1202).get("mover") != "sam-laptop", (status, out, meta(1202)))
+check("member's machine: repoints its own session neither", status == 403 and whole() == before, (status, out, meta(1202)))
 status, out = code("plainbox", "repoint", **{"from": BUILDER, "to": NOTES, "apply": True})
 check("a token with no member repoints any session, as before", status == 200 and meta(1201).get("mover") != BUILDER, (status, out, meta(1201)))
 

@@ -13,9 +13,9 @@ TOOLS = frozenset({
 # The writes and reads of /client/{what} for a member's machine token or key pass. A write that is the whole fleet's is refused by its own flag and is not listed.
 CLIENT_WRITES = frozenset({
     "ack", "anchor-add", "answer", "bare-board-id", "catch", "client-mint", "consent-stop", "consent-twin", "consent-twin-end", "consent-verdict",
-    "delivery-points", "drain", "event", "handover", "held", "inbox-hold", "inbox-release", "item-open", "job", "job-failed", "job-gap", "job-ok",
+    "delivery-points", "drain", "event", "held", "inbox-hold", "inbox-release", "item-open", "job", "job-failed", "job-gap", "job-ok",
     "keys-approve", "may-sign-in", "message", "migrate", "orphan-handover", "poll", "project", "project-agent", "project-agent-mandate", "project-agent-move",
-    "project-agent-rename", "project-agent-retire", "project-list", "question", "question-close", "rebullet", "recycle-due", "recycled", "register", "repoint",
+    "project-agent-rename", "project-agent-retire", "project-list", "question", "question-close", "rebullet", "recycle-due", "recycled", "register",
     "said-vouch", "seen", "setup-result", "state", "terminal-prompt",
 })
 CLIENT_READS = frozenset({
@@ -28,7 +28,7 @@ CLIENT_READS = frozenset({
 # the templates as they are declared (custom_route). The routes that serve sessions answer to their own guards; they are listed so that those give the refusal.
 ROUTES: frozenset[str] = frozenset({
     "/", "/.well-known/assetlinks.json", "/answer-tokens", "/api", "/api/{rest:path}", "/app-signin", "/app-signin/start", "/app-signin/{rest:path}", "/app-update",
-    "/app-update/{rest:path}", "/audit/now", "/audit/status", "/audits", "/board", "/boards", "/canvas", "/canvas/{n}", "/canvas/{n}/raw", "/canvas/{n}/revision",
+    "/app-update/{rest:path}", "/audit/status", "/audits", "/board", "/boards", "/canvas", "/canvas/{n}", "/canvas/{n}/raw", "/canvas/{n}/revision",
     "/canvas/{n}/versions/{id}", "/canvas/{n}/versions/{id}/raw", "/chat", "/client/canvases/{n}", "/client/colors/combos", "/client/colors/combos/delete",
     "/client/for-you/seen", "/client/items/{key}", "/client/items/{key}/files/{id}/{name}", "/client/{what}", "/closed", "/colors/combos", "/colors/combos/delete",
     "/drive", "/find", "/for-you/seen", "/fragment-routes.json", "/frontdoor/home-rows", "/frontdoor/owns", "/frontdoor/page-written", "/frontdoor/search",
@@ -41,10 +41,12 @@ ROUTES: frozenset[str] = frozenset({
 })
 
 
-def client_refusal(who: str, method: str, what: str) -> str:
-    """The sentence for a client write or read not listed here, after its one log line. `who` is `machine:<name>`; the name asked for is clipped and quoted, so it cannot write a second line."""
+CLIENT_CLOSED = "Refused: this call is not open to a member who is no admin of the instance."
+
+
+def log_client_refusal(who: str, method: str, what: str) -> None:
+    """The one log line of a refused client write or read. `who` is `machine:<name>`; the name asked for is clipped and quoted, so it cannot write a second line."""
     print(f"member refused: {method} /client/{what[:60]!r} by {who!r}", file=sys.stderr, flush=True)
-    return "Refused: this call is not open to a member who is no admin of the instance."
 
 
 def tool_refusal(name: str) -> str:

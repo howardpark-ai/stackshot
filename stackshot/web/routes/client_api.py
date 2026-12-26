@@ -271,18 +271,14 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
     if verb.fleet_wide or (what == "orphan-handover" and body.get("apply") is True):      # the apply moves items whoever held them; its dry run writes nothing
         return 403, {"error": f"{what} is the whole fleet's to write"}
     if what in _VERBS and what not in _reach.CLIENT_WRITES:
-        return 403, {"error": _reach.client_refusal(who, "post", what)}
-    sender, to, pane = (str(body.get(k) or "").strip() for k in ("sender", "to", "session"))
+        return 403, {"error": _reach.CLIENT_CLOSED}
+    sender, pane = (str(body.get(k) or "").strip() for k in ("sender", "session"))
     if what == "catch":      # here `sender` is who started the turn that was caught; the writer is `pane`
         sender, pane = "", str(body.get("pane") or "").strip()
     if what == "terminal-prompt" and sender:     # the label is only written on the item, so whatever a held caller sends is replaced; its `session` is what is judged
         sender = body["sender"] = _PROMPT_LABEL
     if not verb.own_sender and sender and sender not in verb.labels and not _scope.may_send_as(who, sender):
         return 403, {"error": "sender = your own name, an agent listed as yours or a session this machine reports"}
-    if what in ("handover", "repoint") and to and not _scope.own(to):
-        return 403, {"error": "to = a session of this board"}
-    if what == "repoint" and (frm := str(body.get("from") or "").strip()) and not _scope.may_prompt(who, frm):
-        return 403, {"error": "from = a session of your own"}
     if what == "catch" and pane and (not _scope.may_send_as(who, pane) or pane.startswith("cse_")):      # a catch's pane is a terminal's, never a cloud id
         return 403, {"error": "pane = a session of your own"}
     if what == "terminal-prompt" and pane and not _scope.may_prompt(who, pane):
@@ -316,6 +312,8 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
     held_as = _scope.CALLER.set(who)
     try:
         refused = _held_refusal(who, machine, what, body)
+        if refused and refused[0] == 403:
+            _reach.log_client_refusal(who, "post", what)
         if refused and what in _outside.ACCESS:
             _outside.log_refused(machine, what, refused[0], "held_member")
         return refused or _client_verb(machine, what, body)
@@ -873,9 +871,11 @@ async def client_api(request: Request):
     caller = _scope.CALLER.set(_scope.MACHINE + machine)      # who service/member_scope.py asks about, for the reads further down
     try:
         if what not in _reach.CLIENT_READS and what not in _outside.READS and _scope.restricted(_scope.CALLER.get()):      # an outside read has its own list of who may (outside_reads._may_read)
-            resp = PlainTextResponse(_reach.client_refusal(_scope.CALLER.get(), "get", what), status_code=403, headers={"Cache-Control": "no-store"})
+            resp = PlainTextResponse(_reach.CLIENT_CLOSED, status_code=403, headers={"Cache-Control": "no-store"})
         else:
             resp = await _client_api_read(request, machine, what)
+        if resp.status_code == 403 and _scope.restricted(_scope.CALLER.get()):
+            _reach.log_client_refusal(_scope.CALLER.get(), "get", what)
     finally:
         _scope.CALLER.reset(caller)
     if not (resp.status_code == 404 and bytes(resp.body).startswith(_NO_SUCH_READ.encode())):

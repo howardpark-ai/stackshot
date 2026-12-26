@@ -7,7 +7,6 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.router import router as _router
-from stackshot.router import router_live as _router_live
 from stackshot.router import routing as _routing
 from stackshot.service import member_scope as _scope
 from stackshot.service.store import _load
@@ -55,14 +54,6 @@ def _route(notice: str, ruling: str, to: str = "", reason: str = "", sender: str
             + _route_released(rel))
 
 
-def _check_target(notice: str, to: str) -> None:
-    """ToolError when `to` is neither one of this board's own sessions nor an agent that serves the notice's project. An unknown notice is left to `_route` to refuse."""
-    hit = _routing.find(notice)
-    if hit is None or _scope.own(to) or to.casefold() in {a.casefold() for a in _router_live.agents_serving(hit[0])}:
-        return
-    raise ToolError(f"Refused: {to} is no agent of this board — to=<the session name of an agent of {hit[0]}>")
-
-
 def _check_ruler(who: str, notice: str) -> None:
     """ToolError when the held caller `who` rules a notice that was not delivered to a session of their own: neither where it was first sent nor where a ruling passed it. An unknown
     notice is left to `_route` to refuse."""
@@ -79,9 +70,9 @@ def stackshot_route(notice: str, ruling: str, to: str = "", reason: str = "", se
     who = _oauth._who()
     member = ""
     if _scope.restricted(who):      # an admin rules any notice, to any target
+        if to.strip() or ruling.strip().lower() == "passed":      # passing a notice on starts a turn in the session named
+            raise ToolError("Refused: a member passes no notice to a session. Put it on a board item instead: the one it concerns, or a new one.")
         _check_ruler(who, notice)
-        if to.strip():
-            _check_target(notice, to.strip())
         p = _scope.person(who)
         member = p.name if p else who
     return _route(notice, ruling, to, reason, sender, member)

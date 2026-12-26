@@ -33,6 +33,10 @@ class LookupMixin:
         try: return str((self.sess_of(who) or {}).get("name") or who)
         except Exception: return str(who)
     def sess_of(self, owner, owner_name=""):
+        """`_sess_row`, without the session's address for a viewer who may open no session (member_scope.opens_sessions)."""
+        x = self._sess_row(owner, owner_name)
+        return {**x, "url": ""} if x and x.get("url") and not _scope.opens_sessions(_board_home.viewer()) else x
+    def _sess_row(self, owner, owner_name=""):
         """Resolve an item's owner (session id, or a legacy name) to {id, kind, name, url, machine}."""
         o = str(owner or "")
         if not o: return None

@@ -6,7 +6,7 @@
   * an agent's name is plain text on the member's pages.
 
     tests/run-suite member_reach        -> exit 0 / 1"""
-import asyncio, contextlib, inspect, io, logging, os, pathlib, re, sys
+import asyncio, contextlib, inspect, io, json, logging, os, pathlib, re, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
@@ -50,9 +50,11 @@ tools = {t.name for t in asyncio.run(mcp.list_tools())}
 check("every tool is listed in member_reach.TOOLS, or closed to members here", not tools - _reach.TOOLS - {"sessions"}, sorted(tools - _reach.TOOLS))
 check("member_reach.TOOLS names no tool the server lacks", not _reach.TOOLS - tools - {"start", "invite", "sessions"}, sorted(_reach.TOOLS - tools))
 paths = {r.path for r in mcp._additional_http_routes}
-check("every HTTP route is listed in member_reach.ROUTES", not paths - _reach.ROUTES, " ".join(sorted(paths - _reach.ROUTES)))
+CLOSED_ROUTES = {"/audit/now"}      # routes closed to such a member on purpose
+check("every HTTP route is listed in member_reach.ROUTES", not paths - _reach.ROUTES - CLOSED_ROUTES, " ".join(sorted(paths - _reach.ROUTES - CLOSED_ROUTES)))
 writes = {n for n, v in _client._VERBS.items() if not v.fleet_wide}
-check("every write of /client/{what} is fleet-wide or listed in member_reach.CLIENT_WRITES", not writes - _reach.CLIENT_WRITES, sorted(writes - _reach.CLIENT_WRITES))
+CLOSED_WRITES = {"handover", "repoint"}      # both put something before a session
+check("every write of /client/{what} is fleet-wide, listed in member_reach.CLIENT_WRITES, or closed here", not writes - _reach.CLIENT_WRITES - CLOSED_WRITES, sorted(writes - _reach.CLIENT_WRITES))
 src = inspect.getsource(_client._client_api_read)
 reads = set(re.findall(r'what == "([a-z-]+)"', src)) | {n for group in re.findall(r"what in \(([^)]*)\)", src) for n in re.findall(r'"([a-z-]+)"', group)}
 CLOSED_READS = set()      # reads closed to such a member on purpose
@@ -88,7 +90,20 @@ with TestClient(mcp.http_app()) as web:
             got = web.get("/zz-new-page")
         check(f"a route not listed: {who} gets {want}", got.status_code == want, (got.status_code, got.text))
         check(f"a route not listed: {who}: one log line for a refusal, none otherwise", err.getvalue().count("member refused: GET /zz-new-page") == (want == 403), err.getvalue())
+    err = io.StringIO()
+    signed[0] = MEMBER
+    with contextlib.redirect_stderr(err):
+        got = web.post("/audit/now")
+    check("member: the audit cannot be started by hand", got.status_code == 403 and "member refused: POST /audit/now" in err.getvalue(), (got.status_code, err.getvalue()))
     signed[0] = ""
+
+# ---------------------------------------------------------------- a client write that puts something before a session
+(T / "secrets/clients.json").write_text(json.dumps({"birchbox": {"member": "Birch"}}))
+for verb in ("handover", "repoint"):
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        status, out = _client._client_post("birchbox", verb, {"to": "some-pane", "text": "a1", "sender": "Birch"})
+    check(f"member's machine: {verb} is refused, with one log line", status == 403 and err.getvalue().count("member refused:") == 1, (status, out, err.getvalue()))
 
 caller = [""]
 _oauth._who = lambda: caller[0]
