@@ -11,6 +11,7 @@ A link counts as a Shell link when all three hold, each read from the config (no
 Every other link stands as written, a session's own page (/s/<another session>) included."""
 from __future__ import annotations
 
+import dataclasses
 import functools
 import inspect
 import re
@@ -109,7 +110,7 @@ def apply(arguments: dict[str, Any], what: str) -> tuple[dict[str, Any], str]:
 
 
 def on_write(fn: Callable[..., Any]) -> Callable[..., Any]:
-    """Wraps an item write (create_item, which returns (id, reply), or update_item, which returns the reply): its text arguments are rewritten first and the reply says so."""
+    """Wraps a write that takes its arguments by name and returns (id, reply) or the reply (create_item): its text arguments are rewritten first and the reply says so."""
     signature = inspect.signature(fn)
 
     @functools.wraps(fn)
@@ -121,5 +122,18 @@ def on_write(fn: Callable[..., Any]) -> Callable[..., Any]:
         bound.arguments.update(arguments)
         reply = fn(*bound.args, **bound.kwargs)
         return (reply[0], reply[1] + note) if isinstance(reply, tuple) else reply + note
+
+    return write
+
+
+def on_update(fn: Callable[[Any], str]) -> Callable[[Any], str]:
+    """`on_write` for the update write, which takes the one object of its call (service/update_args.py): the object is made again with the rewritten text."""
+
+    @functools.wraps(fn)
+    def write(call: Any) -> str:
+        arguments, note = apply(call.named(), f"{fn.__name__} {call.item_id or '(new item)'}")
+        if not note:
+            return fn(call)
+        return fn(dataclasses.replace(call, **arguments)) + note
 
     return write

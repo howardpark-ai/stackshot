@@ -416,10 +416,10 @@ check("API: an agent's entry is a 400", st == 400 and "own words" in d["error"],
 
 # the only writers of metadata.answers are the board's answer form and the GitHub reader: not create, update or said
 import inspect
-from stackshot.service import update as _upd_svc
+from stackshot.service import update as _upd_svc, update_args as _upd_args
 from stackshot.web.tools import complete as _wt_complete, create as _wt_create, update as _wt_update
-_OWNER = {"stackshot_create": _wt_create, "stackshot_update": _wt_update, "stackshot_complete": _wt_complete, "_create": _wt_create, "_update": _upd_svc, "update_unlocked": _upd_svc}
-for fn in ("stackshot_create", "stackshot_update", "stackshot_complete", "_create", "_update", "update_unlocked"):
+_OWNER = {"stackshot_create": _wt_create, "stackshot_update": _wt_update, "stackshot_complete": _wt_complete, "_create": _wt_create, "_update": _upd_svc, "UpdateArgs": _upd_args}
+for fn in ("stackshot_create", "stackshot_update", "stackshot_complete", "_create", "_update", "UpdateArgs"):
     ps = inspect.signature(getattr(_OWNER[fn], fn)).parameters
     check(f"writers: {fn} has no parameter that writes answers", "answers" not in ps and not any(x.kind is inspect.Parameter.VAR_KEYWORD for x in ps.values()), list(ps))
 item(38, hold=True, wake=day(30), answers=[park])
