@@ -29,11 +29,11 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from stackshot.tools import backfill_step_proof as _bsp  # noqa: E402  — the sibling dry run: the throwaway config and the uv environment are the same
+from stackshot.tools import scratch_config as _sc  # noqa: E402  — the dry run's throwaway config
 
 
 def ensure_env() -> None:
-    """Re-run this script in the tests' uv environment when fastmcp (which the server imports) is missing (as backfill_step_proof.py does, for this file)."""
+    """Re-run this script in the tests' uv environment when fastmcp (which the server imports) is missing."""
     try:
         import fastmcp  # noqa: F401, PLC0415
         return
@@ -48,8 +48,8 @@ def ensure_env() -> None:
 
 
 def run(a: argparse.Namespace) -> dict:
-    toml, _cfg = _bsp.config_text(a.config)
-    real = _bsp.paths_of(toml)
+    toml, _cfg = _sc.config_text(a.config)
+    real = _sc.paths_of(toml)
     src = Path(a.store).expanduser() if a.store else Path(os.path.expanduser(real.get("store", "~/stackshot-data/board-data")))
     if not src.is_dir():
         raise SystemExit(f"backfill_contact: the store {src} is not a folder")
@@ -59,7 +59,7 @@ def run(a: argparse.Namespace) -> dict:
         shutil.copytree(src, store, ignore=shutil.ignore_patterns(".git"))       # a copy: the dry run reads this one
         for d in ("state", "fleet", "secrets", "brain"):
             (tmp / d).mkdir(parents=True, exist_ok=True)
-        (tmp / "stackshot.toml").write_text(_bsp.throwaway_config(toml, tmp, store), encoding="utf-8")
+        (tmp / "stackshot.toml").write_text(_sc.throwaway_config(toml, tmp, store), encoding="utf-8")
         os.environ.update(STACKSHOT_CONFIG=str(tmp / "stackshot.toml"), STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=str(tmp / "fleet"))
         os.environ.pop("STACKSHOT_URL", None)
         import logging

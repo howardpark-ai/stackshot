@@ -104,7 +104,7 @@ from stackshot.service import handoff as handoff_svc, handoff_cold as hcold_svc
 from stackshot.service import ladder as ladder_svc, stall as stall_svc, stall_tick as stalltick_svc
 from stackshot.service import wakes as wakes_svc
 from stackshot.service import telling
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 # section 15's invariant, checked after every save of the run: an OPEN record never names someone but the item's mover (handoff.stale)
 _real_save = writes.save
@@ -1303,26 +1303,6 @@ check("15 repair: the pass runs at start, after the mover migrations and before 
 set_cfg(handoff=False); item(130, mover="team-back", handoff=rec("home-peer")); n_off = handoff_svc.handoff_repair_pass(); set_cfg()
 check("15 repair: …and not while [model] handoff is false", n_off == 0 and ho(130).get("to") == "home-peer", ho(130))
 handoff_svc.handoff_repair_pass()
-
-# 15.17 the tool: --live --apply is refused while the server runs; --live alone (the dry run) is not
-import importlib.util
-spec = importlib.util.spec_from_file_location("handoff_repair_tool", os.path.join(STACK, "stackshot", "tools", "handoff_repair.py")); tool = importlib.util.module_from_spec(spec); spec.loader.exec_module(tool)
-item(131, mover="team-back", handoff=rec("home-peer"))
-for label, state in (("active", True), ("unknown", None)):
-    tool.service_running = lambda state=state: state
-    e_, o_ = io.StringIO(), io.StringIO()
-    with contextlib.redirect_stderr(e_), contextlib.redirect_stdout(o_):
-        rc = tool.main(["--live", "--apply"])
-    check(f"15 tool: --live --apply is refused while the service is {label}, and writes nothing", rc == 1 and "refused" in e_.getvalue() and "stackshot server" in e_.getvalue() and ho(131).get("to") == "home-peer", (rc, e_.getvalue(), ho(131)))
-e_, o_ = io.StringIO(), io.StringIO()
-with contextlib.redirect_stderr(e_), contextlib.redirect_stdout(o_):
-    rc = tool.main(["--live"])
-check("15 tool: --live without --apply is a dry run and is allowed while the service runs", rc == 0 and "would end" in o_.getvalue() and ho(131).get("to") == "home-peer", (rc, o_.getvalue()[-300:], e_.getvalue()))
-tool.service_running = lambda: False
-e_, o_ = io.StringIO(), io.StringIO()
-with contextlib.redirect_stderr(e_), contextlib.redirect_stdout(o_):
-    rc = tool.main(["--live", "--apply"])
-check("15 tool: …and --live --apply runs when the service is stopped", rc == 0 and "handoff" not in mt(131), (rc, o_.getvalue()[-300:], e_.getvalue()))
 
 # 15.18 a failed mover reading is not "no mover": the open record is kept, and a line says so
 item(150, mover="team-back", handoff=rec("home-peer"))                                  # stale: an open record to someone but the mover

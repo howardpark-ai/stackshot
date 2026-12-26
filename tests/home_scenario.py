@@ -17,20 +17,13 @@ Every open item is in exactly one of the home page's lists, from model.derive (t
     tests/run-suite home        → exit 0 / 1"""
 import datetime, json, os, re, shutil, sys, pathlib, tempfile, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="hometest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
 toml = toml.replace('session_view = ""', 'session_view = "https://sala.example.org/#s={name}"', 1); assert "sala.example.org" in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml = _instance.set_person(toml)
 toml = toml.replace("[scopes.by_prefix]", "[scopes.by_prefix]\n\"ghost/\" = \"ghost\"", 1); assert "\"ghost/\"" in toml      # a scope the scopes order does not list (the table-holds-every-counted-item check)
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True, person=True, rulebook=False)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "state/site", "brain/projects", "secrets"): (T / d).mkdir(parents=True)
 ZONE_HOURS = 4; ZONE = datetime.timezone(datetime.timedelta(hours=ZONE_HOURS))      # the instance timezone pinned above (Asia/Dubai, UTC+4, no DST)
 NOW = datetime.datetime(2026, 10, 27, 10, 0, tzinfo=ZONE)

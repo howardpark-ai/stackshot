@@ -473,6 +473,7 @@ HINTS: dict[str, str] = {
     "message: question-with-fyi": "send question=true or fyi=true, never both.",
     "message: bad-reply-to": "pass reply_to as the id of the message you answer: m- and 8 lowercase hex characters, from the ` · id m-…` end of its header.",
     "message: no-session": "address a running pane by the name the sessions listing shows, a cloud session by its cse_ id, or a project page as projects/<slug>.",
+    "message: cross-board-skips-front": "send work for another board to its front agent, which the refusal names; a note that asks nothing takes fyi=true, an answer takes reply_to=.",
     "message: not-own-session": "a member's message goes to one of this board's own sessions (the sessions listing shows them) or a page of this board as projects/<slug>.",
     "message: not-own-sender": "a member's message is sent under their own name or an agent listed as theirs.",
     "message: no-board-keeper": "write to one of this board's own sessions (the sessions listing shows them): no agent of this board keeps the page named.",

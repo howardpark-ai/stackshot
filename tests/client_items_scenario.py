@@ -41,6 +41,7 @@ worker thread, a read-only standby serves it and a write to it is refused; the 4
     tests/run-suite client_items        -> exit 0 / 1"""
 import collections, contextlib, datetime as dt, io, json, logging, os, pathlib, re, subprocess, sys, threading, time
 import _stored_roles
+import _env
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 
 
@@ -173,7 +174,7 @@ def part_items():
     from stackshot.fleet import liveness as _lvt
     from stackshot.service import audit_ticks as _aud
     from stackshot.web.routes import client_api as _rt_client
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
 
     # the per-read path as it was: one scan of the whole board for each asking session (the text of the function before the shared view)
     OLD_SRC = '''
@@ -580,6 +581,20 @@ def old_items(key):
     finally: _rt_client._client_get = _real
     check("the route answers items with the same text as the read", r.status_code == 200 and r.text == cr._client_items("alpha-main")[2] and r.headers["cache-control"] == "no-store", r.text[:200])
     check("…and runs it in a worker thread, so the pages keep answering during a scan", ("items", ) == tuple(w for w, t in seen_threads if "worker" in t.lower() and w == "items") and r2.status_code == 200, seen_threads)
+
+    # ---- 8. a store folder that cannot be listed is a failure of the read, never an empty board
+    def answer(fn):
+        cr._VIEW["v"] = None
+        try: return fn()[2][:200]
+        except OSError: return "raised"
+    real_store = _store.STORE
+    try:
+        for name, broken in (("missing", T / "no-such-store"), ("a file", T / "store/next-id")):
+            _store.STORE = broken
+            got = {"items": answer(lambda: cr._client_items("alpha-main")), "involved": answer(lambda: cr._client_involved("alpha-main")), "test-items": answer(cr._client_test_items)}
+            check(f"a store that is {name}: items, involved and test-items raise, none answers an empty list", set(got.values()) == {"raised"}, got)
+    finally:
+        _store.STORE = real_store; cr._VIEW["v"] = None
     return ran, fails
 
 

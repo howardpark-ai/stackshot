@@ -46,7 +46,7 @@ from stackshot.web import publish as _web_publish
 from stackshot.model import similar as _sim
 from stackshot.web.tools import create as _wt_create
 _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 MAIN, OTHER = "falcon-main", "home-other"
 STK, ATT, OTH = "projects/example", "projects/example/queue-notes", "projects/other"
 def create(subject, project=STK, owner=MAIN, goal="A thing"):

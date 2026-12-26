@@ -11,7 +11,7 @@ from urllib.parse import urljoin, urlsplit
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 
 BOARD = "https://board.example.invalid"
 ADA, ZED, PIA = "ada@example.invalid", "zed@example.invalid", "pia@example.invalid"
@@ -102,7 +102,7 @@ def start_board(name):
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     from stackshot.web.auth import signin as _signin
     from stackshot.service import store as _svcstore, writes as _writes, telling, landed, canvas_write
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     telling.tell_woken = lambda gid, owner, note, tag="wake": None
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": None
     telling.tell_own_move = lambda gid, owner, note, **k: None

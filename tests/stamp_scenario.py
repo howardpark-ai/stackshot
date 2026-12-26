@@ -84,6 +84,7 @@ would store it, and counts in model.UNSTAMPED. Everything else (until, event, th
 
     tests/run-suite stamp        -> exit 0 / 1"""
 import collections, contextlib, copy, datetime, datetime as dt, fcntl, inspect, io, json, logging, os, pathlib, re, shutil, subprocess, sys, threading, time, zoneinfo
+import _env
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 
 
@@ -169,7 +170,7 @@ def part_stamp():
     from stackshot.service import handoff as handoff_svc, foryou_events as fyev
     from stackshot.service import telling
     from stackshot.core import store as _core_store
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda gid, owner, note, tag="wake": None
     telling.front_sender = lambda who: False
@@ -712,7 +713,7 @@ def part_phase():
     from stackshot.web.tools import create as _wt_create
     from stackshot.service import telling
     from stackshot.core import store as _core_store
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda gid, owner, note, tag="wake": None
     telling.front_sender = lambda who: False
@@ -1041,7 +1042,7 @@ def part_phase_sweep():
     from stackshot.service import runner as runner_svc
     from stackshot.service import telling
     from stackshot.core import store as _core_store
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda gid, owner, note, tag="wake": None
     telling.front_sender = lambda who: False
@@ -1286,7 +1287,7 @@ def part_phase_sweep():
             clk[0] += 61; rn.run_round()
             clk[0] += 61; rn.run_round()
     finally:
-        _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+        _env.no_publish()
     check("8 …released, the first round stamps it and publishes once; the second finds nothing and publishes nothing", pair(10) == ("alive", None) and pubs == [1], (pair(10), pubs))
     from starlette.testclient import TestClient
     with TestClient(server.mcp.http_app()) as tc:
@@ -1383,7 +1384,7 @@ def part_stored_pair():
     from stackshot.service import telling
     from stackshot.core import store as _core_store
     from stackshot.web.ui import render as ui_render
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda gid, owner, note, tag="wake": None
     telling.front_sender = lambda who: False

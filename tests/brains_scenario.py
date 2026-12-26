@@ -18,7 +18,7 @@ no keep fragment; an existing page keeps its brain; a create and the writes afte
     tests/run-suite brains        -> exit 0 / 1"""
 import contextlib, dataclasses, io, json, os, pathlib, re, shutil, subprocess, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="brainstest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
@@ -174,7 +174,7 @@ from stackshot.service import page_debt as pdebt_svc
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.routes import client_api as _rt_client
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 shutil.move(str(T / "second"), str(T / "second-away"))
 with stderr() as err:
     fms, _rels, skipped_ = _pg.read_pages_ex()

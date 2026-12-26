@@ -14,7 +14,7 @@ a listed never_named agent and a message that names no item (no line, as before)
     tests/run-suite message_naming        → exit 0 / 1"""
 import contextlib, datetime, io, json, os, re, sys, pathlib, logging, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="msgnamingtest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
@@ -68,7 +68,7 @@ import subprocess
 from stackshot.core import config as _cfg
 from stackshot.web import publish as _web_publish
 from stackshot.web.tools import message as _wt_message
-_web_publish._publish = lambda: None
+_env.no_publish()
 pushed = []                           # every push to a session the server would make: [to, note]
 _orig_run = subprocess.run
 def _fake_run(cmd, *a, **kw):

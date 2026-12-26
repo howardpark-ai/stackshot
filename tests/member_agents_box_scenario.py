@@ -16,7 +16,7 @@ import json, os, pathlib, re, statistics, subprocess, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-import _scratch, _instance, _fake_ssh
+import _scratch, _instance, _fake_ssh, _env
 
 CHILD = len(sys.argv) > 1 and sys.argv[1] == "--board"
 HOST, MARK, AGENT = "agents.example.invalid", "OWNERSESSIONMARK", "falcon-build"
@@ -120,7 +120,7 @@ def board(name, d, log):
     from stackshot.model import said
     from stackshot.router import router
     from stackshot.service import autospawn, checks, foryou_slack, member_sources, messaging, released_live, runner, store, telling, writes
-    _publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     telling.tell_woken = telling.tell_own_move = lambda *a, **k: None
     telling.tell_kind = lambda *a, **k: None
     logged = lambda: len(pathlib.Path(log).read_text().splitlines()) if os.path.exists(log) else 0

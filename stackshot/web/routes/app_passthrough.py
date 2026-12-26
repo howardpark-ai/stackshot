@@ -18,7 +18,6 @@ With no `[sala_app]` table every path here is a 404 and nothing is sent. The rou
 """
 from __future__ import annotations
 
-import ipaddress
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -29,6 +28,7 @@ from stackshot.core import sala_app_config as _conf
 from stackshot.service.caller_pass import RateLimit, _source
 from stackshot.web import sala_relay as _relay
 from stackshot.web.auth import signin as _signin
+from stackshot.web.routes import sessions_proxy as _sp
 
 SALA_COOKIE = "__Host-sala_app"
 POST_BODY_CAP = 64 * 1024
@@ -78,14 +78,6 @@ def door_of(request: Request, table: dict[str, Door] | None = None) -> Door | No
     return door
 
 
-def _caller_address(request: Request) -> str:
-    host = request.client.host if request.client else ""
-    try:
-        return str(ipaddress.ip_address(host))
-    except ValueError:
-        return ""
-
-
 async def passthrough(request: Request) -> Response:
     s = _conf.settings()
     door = door_of(request)
@@ -94,11 +86,10 @@ async def passthrough(request: Request) -> Response:
     if request.method not in door.methods:
         return _text(405, "method not allowed", {"Allow": ", ".join(sorted(door.methods))})
     if door.bucket:
-        wait = LIMITS[door.bucket].allow(_source(_caller_address(request)))
+        wait = LIMITS[door.bucket].allow(_source(_sp.caller_address(request)))
         if wait:
             return _text(429, "too many calls; try again later", {"Retry-After": str(int(wait) + 1)})
-    address = _caller_address(request)
-    route = _relay.Route(carve_out=True, set_cookies=frozenset({SALA_COOKIE}), headers=(("X-Forwarded-For", address),) if address else ())
+    route = _relay.Route(carve_out=True, set_cookies=frozenset({SALA_COOKIE}), headers=_sp.forwarded_for(request))
     answer = await _relay.relay(request, door.upstream, route, replace(s, max_body_bytes=min(s.max_body_bytes, POST_BODY_CAP)))
     if door.ends_board_session:
         answer.delete_cookie(_signin._UI_COOKIE, path="/")

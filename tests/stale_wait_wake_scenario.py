@@ -58,7 +58,7 @@ try:
     from stackshot.health import stale_wait_wake as SW
 except ImportError:
     SW = None
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 telling.PUSH = [sys.executable, "-c", "pass"]
 class _Clock:
     t = None
