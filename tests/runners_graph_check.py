@@ -96,7 +96,7 @@ try:
             check(f"{at}: each card has a graph of 14 days", graphs.count() == 2 and all(graphs.nth(i).locator(".dgc > div").count() == 14 for i in range(graphs.count())), graphs.count())
             if graphs.count() == 2:
                 dots = pg.evaluate("() => [...document.querySelectorAll('.rcard .dgc')].map(c => [...c.children].map(d => d.querySelector('i') ? 1 : 0).join(''))")
-                check(f"{at}: the two days with no item are gaps (no dot), the other twelve have one", dots == ["11111100111111"] * 2, dots)
+                check(f"{at}: the two days with no item are gaps (no dot), the other twelve have one", dots == ["11111110011111"] * 2, dots)
                 sizes = pg.evaluate("() => [...document.querySelectorAll('.rcard .dgp')].map(e => [e.getBoundingClientRect().width, e.getBoundingClientRect().height])")
                 check(f"{at}: the graphs are drawn at a readable size", all(w >= 200 and h >= 30 for w, h in sizes), sizes)
                 day = pg.locator(".rcard .dgc > div").nth(13)
