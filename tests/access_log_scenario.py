@@ -16,7 +16,7 @@ import datetime as dt, io, json, logging, os, pathlib, re, shutil, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-import _scratch, _instance
+import _scratch, _instance, _env
 
 tmp = _scratch.mkdtemp(prefix="accesslogtest-"); T = pathlib.Path(tmp)
 for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "STACKSHOT_AUTH", "BOARD_MCP_AUTH"): os.environ.pop(k, None)
@@ -58,7 +58,7 @@ from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.auth import signin as _signin
 from starlette.testclient import TestClient
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 
 CLOCK = [1_800_000_000.0]
 _signin._ui_now = lambda: CLOCK[0]

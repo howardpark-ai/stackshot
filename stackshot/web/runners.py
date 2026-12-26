@@ -1046,9 +1046,8 @@ def serve_live() -> dict[str, Any]:
             errors = {"route:" + r: a["error"] for r, a in out["route"].items() if not a["ok"]}
             if errors:
                 out["errors"] = {**out["errors"], **errors}
-        from stackshot.web import hosted as _hosted      # the GitHub-hosted section (hosted.py): its own reads, its own cache
-        if _hosted.LIVE and _hosted.enabled():
-            rows = _hosted.view()
+        if HOSTED is not None and HOSTED.LIVE and HOSTED.enabled():
+            rows = HOSTED.view()
             if rows:
                 out["hosted"] = rows
     return out
@@ -1592,9 +1591,8 @@ def tick() -> None:
         return
     refresh_if_due()
     _vars_if_due()
-    from stackshot.web import hosted as _hosted
-    if _hosted.LIVE and _hosted.enabled():
-        _hosted.tick()
+    if HOSTED is not None and HOSTED.LIVE and HOSTED.enabled():
+        HOSTED.tick()
 
 
 def loop() -> None:
@@ -1650,6 +1648,7 @@ def serve() -> dict[str, Any]:
 AUTOSTART = False        # the schedule (loop) reads GitHub only when this is on: server.py turns it on in __main__ (never at import, so a test that renders the board makes no GitHub call)
 TICK_S = 5.0
 _WAKE = threading.Event()
+HOSTED: Any = None       # the GitHub-hosted section: hosted.py sets itself here when it is imported (server.py imports it)
 ON_CHANGE: Any = None    # called (no arguments) when a scheduled rebuild ends with different panel counts; returns True when a publish was scheduled, False when it could not be
                          # (one is running and would not take it). server.py sets it to a wrapper of its debounced publish, so the static board page catches up
 RETRY_S = 10.0           # a request the hook turned down (False) is asked again this often…

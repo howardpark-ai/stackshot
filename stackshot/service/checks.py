@@ -345,7 +345,7 @@ def delivered_hold(item: dict[str, Any], closer: str, outcome: str, superseded_b
     by the sending agent or by a person (it has seen the result), an item that carries a check of its own, and any close while no fleet tool is configured (nothing could ever say drawn)."""
     meta = item.get("metadata") or {}
     rec = meta.get("request")
-    if item.get("status") != "open" or not isinstance(rec, dict) or has_check or superseded_by or outcome not in ("", "done"):
+    if item.get("status") != "open" or not isinstance(rec, dict) or rec.get("board") or has_check or superseded_by or outcome not in ("", "done"):      # another board's request: no person is shown a reply here
         return ""
     by, mid = str(rec.get("by") or "").strip(), str(rec.get("message") or "").strip()
     who = str(closer or "").strip()

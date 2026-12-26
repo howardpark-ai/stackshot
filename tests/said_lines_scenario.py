@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite said_lines  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_acted():
@@ -212,7 +212,7 @@ text is used as before (its uuid, its time); the structured form is unchanged; a
     from stackshot.service import gates; from stackshot.web import server; from stackshot.service import owner_words as _owner_words; from stackshot.service import update as _update_svc
     from stackshot.waits import waiting as W; from stackshot.web import publish as _web_publish; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route
     from stackshot.service import telling
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     telling.tell_woken = lambda gid, owner, note, tag="wake": None
     (T / "state/waiting.json").write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
 
@@ -383,7 +383,7 @@ leave none; a refused write leaves none. Fixture data, no network, the transcrip
     from stackshot.service import gates; from stackshot.web import server; from stackshot.service import owner_words as _owner_words; from stackshot.service import update as _update_svc
     from stackshot.waits import waiting as W; from stackshot.web import publish as _web_publish; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route
     from stackshot.service import telling
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     telling.tell_woken = lambda gid, owner, note, tag="wake": None
     (T / "state/waiting.json").write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
 

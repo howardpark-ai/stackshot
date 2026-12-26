@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite search_reads  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_search():
@@ -92,7 +92,7 @@ or rebuilt, and lets a code bug through.
     from stackshot.web import publish as _web_publish
     from stackshot.web.auth import signin as _signin
     from stackshot.web.ui import search as ui_search, render as ui_render
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     from starlette.testclient import TestClient
 
     SEL = lambda q: {k: [x["key"] for x in v] for k, v in search.query(q).items() if v}      # {kind: [keys]} of a query
@@ -430,7 +430,7 @@ Covers:
     from stackshot.web import publish as _web_publish
     from stackshot.web.auth import signin as _signin
     from stackshot.web.ui import search as s2
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     from starlette.testclient import TestClient
 
     fresh = lambda: render.Board(str(STORE))

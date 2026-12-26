@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite anchor_lists  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_anchor_boards():
@@ -354,7 +354,7 @@ carries one sentence of the same kind. An offer never refuses a write. Covered:
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import create as _wt_create
     from stackshot.service import telling
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda gid, owner, note, tag="wake": None
     _cfg.CFG.setdefault("model", {}).update(guards=False, watchers=True, pause=False)       # the write guards have their own suite
@@ -616,7 +616,7 @@ A create or an update that leaves a full GitHub pull URL in an open step or in i
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import create as _wt_create
     from stackshot.service import telling
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda gid, owner, note, tag="wake": None
     CFG = _cfg.CFG.setdefault("model", {})

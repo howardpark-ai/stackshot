@@ -20,7 +20,7 @@ import hashlib, html, json, logging, os, pathlib, re, subprocess, sys, time
 from decimal import Decimal
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="itemwords-"); T = pathlib.Path(tmp)
 BOARD, EMAIL = "https://board.example.org", "oliver@example.org"
@@ -109,7 +109,7 @@ from stackshot.web.auth import signin                                # noqa: E40
 from stackshot.web.ui import item_words                              # noqa: E402
 from stackshot.service import translate as tr, answer as answer_svc, telling, landed as landed_svc   # noqa: E402
 from stackshot.web import board_home, home_rows, search, render as web_render   # noqa: E402
-web_publish._publish = wt_anchors._publish = wt_route._publish = lambda: None
+_env.no_publish()
 page_debts._owing_note = lambda debtor: ""
 telling.tell_woken = lambda *a, **k: None
 answer_svc._answer_deliver = lambda *a, **k: []

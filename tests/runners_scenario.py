@@ -20,18 +20,14 @@ a button machine without being in the fleet's names, and a box in neither is ref
     tests/run-suite runners        → exit 0 / 1"""
 import base64, datetime as dt, http.client, json, os, re, sys, pathlib, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _page_files, _scratch, _instance
+import _page_files, _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="runnerstest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai"),
-                 ("fleet_names", f"{tmp}/session-names.tsv"), ("mode_file", f"{tmp}/ci/mode"), ("hold_file", f"{tmp}/ci/hold"), ("gate_file", f"{tmp}/ci/halted")):
+for key, val in (("fleet_names", f"{tmp}/session-names.tsv"), ("mode_file", f"{tmp}/ci/mode"), ("hold_file", f"{tmp}/ci/hold"), ("gate_file", f"{tmp}/ci/halted")):
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml, n = re.subn(r'(?m)^repos = \[\]', 'repos = ["salamander", "stackshot"]', toml); assert n == 1      # the example lists no repo; this instance has both repos
 toml, n = re.subn(r'(?m)^# myrepo = "mine"$', lambda m: 'salamander = "S<i>&\\"x"', toml); assert n == 1      # the example documents [runners.labels]; this instance labels one repo with hostile text, which the panel must escape
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, rulebook=False)
 for d in ("store/a", "fleet/a", "brain/projects", "ci"): (T / d).mkdir(parents=True)
 (T / "fleet/a/sessions.json").write_text("{}"); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
 (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/anchors.json").write_text("{}"); (T / "store/next-id").write_text("1")
@@ -460,7 +456,7 @@ from stackshot.web.routes import ui_api as _rt_ui
 from stackshot.web.auth import signin as _signin
 from stackshot.core import instance as _core_instance
 from stackshot.web import publish as _web_publish
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 from stackshot.web.ui import render as ui_render
 from starlette.testclient import TestClient
 fresh(); setfiles(mode="on\n", hold="", gate="")
@@ -942,6 +938,14 @@ try:
     check("…and True with no timer at all", c2 is True and published == [1, 1], published)
 finally:
     live.cancel(); _web_publish._publish, _web_publish._PUB_TIMER = real_pub, real_timer
+# the one place a suite takes the publish over: a module that imported `_publish` by name reaches it too, and no debounce timer is started
+asked = []; kept = _web_publish.PUBLISHER, _web_publish._PUB_TIMER
+try:
+    _web_publish.PUBLISHER, _web_publish._PUB_TIMER = lambda: asked.append(1), None
+    _wt_route._publish()
+    check("PUBLISHER takes the publish of a by-name import, with no timer", asked == [1] and _web_publish._PUB_TIMER is None, (asked, _web_publish._PUB_TIMER))
+finally:
+    _web_publish.PUBLISHER, _web_publish._PUB_TIMER = kept
 
 # 9h. [runners] panel = false stops the schedule; a thread that cannot start never breaks it or a render; no test-started server reaches GitHub
 import types

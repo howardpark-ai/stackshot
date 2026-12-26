@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite text_links  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_links():
@@ -53,7 +53,7 @@ item (p1) left alone; a JSON reply left as it is.
     from stackshot.web import middleware as _wmw
     from stackshot.service import telling
     from stackshot.core import instance as _core_instance
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None; telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+    _env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
     from fastmcp import Client
     L = lambda gid: f"[{gid}](https://board.example.org/items/{gid})"
 
