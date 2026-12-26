@@ -114,7 +114,7 @@ def second_open_note(old: list[dict[str, Any]], new: list[dict[str, Any]]) -> st
         if others:
             j = min(others, key=lambda n: (n >= len(old), n))      # a step that was there before this write first
             who = _model.norm_who(_steps.opener(new[j]["text"]))
-            return (f"\n(note: step {j + 1} is already {who}'s open step: {_steps.first_line(new[j]['text'])[:120]}; merge into it, or drop one, unless both are really his)")
+            return (f"\n(note: step {j + 1} is already {who}'s open step: {_steps.quoted(new[j]['text'])[:120]}; merge into it, or drop one, unless both are really his)")
     return ""
 
 
