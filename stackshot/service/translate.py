@@ -413,7 +413,7 @@ _EVENT_VERBS = frozenset("Prepare Book Confirm Plan Register Submit Attend Revie
 _EVENT = re.compile(r"(?<![A-Za-z0-9_-])(?:[A-Z][A-Za-z0-9]*(?: [A-Z][A-Za-z0-9]*){0,3} (?:19|20)\d\d|[A-Z]{2,}[A-Za-z0-9]*(?: [A-Z][a-z]+){1,3})(?![A-Za-z0-9_-])")
 _POSSESSED = re.compile(r"(?<![A-Za-z0-9_-])([A-Z][a-z]{2,})(?:'|" + chr(0x2019) + r")s(?![A-Za-z])")        # `Qwerty's`: a capitalized word with an English possessive is taken for a person's name
 _NOT_PERSON = frozenset("""the this that these those there here what when where which who whose it its our your his her their my one monday tuesday wednesday thursday friday saturday sunday january february march april may june july august
- september october november december korea seoul japan china america europe asia africa india london paris tokyo berlin singapore stackshot sala gbrain github slack google claude amazon aws notion""".split())
+ september october november december today tonight tomorrow yesterday everyone everybody someone somebody anyone anybody nobody korea seoul japan china america europe asia africa india london paris tokyo berlin singapore stackshot sala gbrain github slack google claude amazon aws notion""".split())
 _PERSON_BOARD = re.compile(r"(?<![A-Za-z0-9_])([A-Z][a-z]+)(?:'|" + chr(0x2019) + r")s board (?:answer|reply|response|decision|choice|pick|vote|call)\b")
 CONTEXT_LINE = 240          # the most of one neighbouring string that goes to the call as context
 CONTEXT_CHARS = 1_200       # the most context of one call

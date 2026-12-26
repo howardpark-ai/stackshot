@@ -1176,6 +1176,9 @@ t, got, _ = stored_after(model, tries=2)
 check("guard: the first answer is rejected, the second, after feedback naming each name and the listed form, is stored",
       got is not None and LISTED_KO in got and ZED in got and len(seen) == 2 and "rejected because of how it wrote a name" not in seen[0] and f"- {QW} -> {LISTED_KO}" in seen[1] and f"- {ZED}" in seen[1], (got, seen[-1][-300:]))
 check("guard: a place with a possessive (Seoul's) is no person's name", not tr.prepare("Seoul's office opens today and then it closes again.").sent or tr.prepare("Seoul's office opens today and then it closes again.").wrong_names("Seoul's office opens", "x") == {})
+for word in ("Today", "Tonight", "Tomorrow", "Yesterday", "Everyone", "Everybody", "Someone", "Somebody", "Anyone", "Anybody", "Nobody"):
+    line = f"{word}'s relay does not keep the connection open."
+    check(f"guard: {word}'s is no person's name", tr.prepare(line).wrong_names(line, KO) == {}, tr.prepare(line).wrong_names(line, KO))
 configure()
 
 # ---------------------------------------------------------------- the request to the service
