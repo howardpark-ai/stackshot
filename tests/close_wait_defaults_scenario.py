@@ -54,6 +54,7 @@ from stackshot.web import server; from stackshot.web.tools import anchors as _wt
 from stackshot.web.tools import get as _get_tool
 from stackshot.service import client_reads as client_reads_svc
 from stackshot.service import update as _update_svc
+from stackshot.service import update_close as _update_close_svc
 from stackshot.service import store as _service_store
 from stackshot.anchors import anchors as _anc
 from stackshot.core import instance as _core_instance
@@ -73,7 +74,7 @@ from stackshot.waits import waiting as _WT  # the wait is stored as one date, un
 hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
 wk_ = lambda m: _WT.wake_value(m)
 ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 telling.tell_woken = lambda gid, owner, note, tag="wake": None
 def _pr_open(ref, now, gh_st):
@@ -202,6 +203,24 @@ upd(75, next="home-front: look again")
 check("wait: a wait that has an end gets no default and no mark", "until_server" not in mt(75) and (mt(75).get("wake") == day(6)), mt(75))
 upd(71, clear_wait=True, clear_after=True)
 check("wait: ending the wait drops the server mark", "until_server" not in mt(71), mt(71))
+
+# dropping the last awaited item drops the server's backstop day with it; a day the caller gave stays
+for i, drop in ((76, {"after": []}), (77, {"clear_after": True}), (78, {"after": []})):
+    item(i, needs=[BACK], subject=f"[home] after dropped {i}")
+    upd(i, after=["a70"])
+    if i == 78:
+        updt(i, until=day(5))
+    upd(i, **drop)
+for i, how in ((76, "after=[]"), (77, "clear_after")):
+    check(f"wait: {how} drops the server's backstop day with the last awaited item, and nothing waits", not _WT.stored_until(mt(i)) and not any(k in mt(i) for k in ("after", "until", "wake", "ask_by", "hold", "wait_kind", "until_server")) and not model.waits_stored(mt(i)), mt(i))
+check("wait: a day the caller gave stays when the last awaited item is dropped", day(5) in (mt(78).get("until"), mt(78).get("wake")) and "after" not in mt(78) and "until_server" not in mt(78), mt(78))
+# a day the server took from the caller's wait_basis carries the server's mark, and is the caller's day all the same
+for i, drop in ((690, {"after": []}), (691, {"clear_after": True})):
+    item(i, needs=[BACK], subject=f"[home] basis day {i}")
+    upd(i, after=["a70"], wait_basis=f"vendor reply due {day(20)}")
+    upd(i, **drop)
+for i, how in ((690, "after=[]"), (691, "clear_after")):
+    check(f"wait: {how} keeps the day the caller's wait_basis named, and its reason", day(20) in (mt(i).get("until"), mt(i).get("wake")) and (mt(i).get("wait_basis") or {}).get("wake") == day(20) and "after" not in mt(i), mt(i))
 
 # a time wait with no date: the same server-set backstop day, told; the guard text itself (the strict migration pass) still names the input
 from stackshot.model import model_guards as _mgd
@@ -601,10 +620,10 @@ import inspect
 UPD_P = set(inspect.signature(_wt_update.stackshot_update).parameters)
 UNL_P = set(inspect.signature(_update_svc._update).parameters)
 CMP_P = set(inspect.signature(_wt_complete.stackshot_complete).parameters)
-ALLOW_ = _update_svc.CLOSE_DEFAULT_ARGS
+ALLOW_ = _update_close_svc.CLOSE_DEFAULT_ARGS
 check("rule A: the allow list is the close's own fields, his recorded words and the step marks, nothing else", ALLOW_ == {"item_id", "sender", "status", "outcome", "reason", "outcome_text", "description", "superseded_by", "said", "done", "dropped", "happened"}, sorted(ALLOW_))
 check("rule A: every argument of the write is a parameter of the update tool or one the tool layer computes (SERVER_ARGS): an argument added later is outside the list until it is named there",
-      UNL_P - _update_svc.SERVER_ARGS <= UPD_P and _update_svc.SERVER_ARGS <= UNL_P, sorted(UNL_P - _update_svc.SERVER_ARGS - UPD_P))
+      UNL_P - _update_close_svc.SERVER_ARGS <= UPD_P and _update_close_svc.SERVER_ARGS <= UNL_P, sorted(UNL_P - _update_close_svc.SERVER_ARGS - UPD_P))
 check("rule A: ...and every update tool parameter reaches the write, but the retired rank pair (refused at the tool) and until (passed on as wake or ask_by)", UPD_P - UNL_P == {"rank", "clear_rank", "until"}, sorted(UPD_P - UNL_P))
 check("rule A: complete passes only arguments on the list, and the list names only arguments the write has", CMP_P <= ALLOW_ and ALLOW_ <= UNL_P, (sorted(CMP_P - ALLOW_), sorted(ALLOW_ - UNL_P)))
 check("rule A: an argument the write gains later is outside the list", _update_svc.close_extra_args({"status": "completed", "outcome": "", "a_new_argument": "x"}) == ["a_new_argument"], None)
@@ -871,9 +890,8 @@ check("mark: a write that gives no date keeps the server's mark while the end is
 item(652, needs=[BACK], after=["a70"], wait_kind="item", until=EXP14, until_server=EXP14)
 item(654, needs=[BACK], after=["a70"], wait_kind="item", until=EXP14)      # the same wait with no mark, as main stores it
 updt(652, clear_after=True); updt(654, clear_after=True)
-KEYS652 = ("until", "wake", "ask_by", "wait_kind", "after", "hold", "phase")
-check("mark: clear_after on a server-dated wait after another item leaves the day where main leaves it for the same wait with no mark (a wait on the date alone), not folded anew; the mark stays with the day",
-      {k: mt(652).get(k) for k in KEYS652} == {k: mt(654).get(k) for k in KEYS652} and "after" not in mt(652) and EXP14 in (mt(652).get("until"), mt(652).get("wake")) and mt(652).get("until_server") == EXP14, (mt(652), mt(654)))
+check("mark: clear_after drops the server's day with the wait it backstopped, and its mark", not any(k in mt(652) for k in ("after", "until", "wake", "ask_by", "hold", "wait_kind", "until_server")), mt(652))
+check("mark: clear_after on the same wait with no mark keeps its day, a wait on the date alone", EXP14 in (mt(654).get("until"), mt(654).get("wake")) and not any(k in mt(654) for k in ("after", "wait_kind", "until_server")), mt(654))
 for n_, kw in ((653, dict(after=["a70"])), (655, dict(needs=["external"], next="external: the vendor sends the file", wait_event="the vendor sends the file"))):
     n, letter, r, f = made(subject=f"[home] created {n_}", **kw)
     m = rd(int(n), letter)["metadata"]

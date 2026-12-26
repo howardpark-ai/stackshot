@@ -8,6 +8,7 @@
   6  the board's fields    agent_rename writes the board's front, audit_agent, builder and front_agent name that name the agent with the rename; a retry takes ones an earlier rename left; history text is not touched
   7  a page with an `agents:` block   the rename is the record's: the block, the body and the timeline are left as they are, only the `agent:` line of a sub-page follows, and a repeat call changes nothing
   8  a registry rename     a session the registry sees renamed takes its project entry and keeper mark to the new name, a repeat and a failing rewrite change nothing but a log line
+  9  board fields only     an agent no project lists (the board's front or back) has its field follow the registry rename; a name already held changes nothing
 
     tests/run-suite agent_rename          → exit 0 / 1"""
 import json, logging, os, pathlib, re, sys
@@ -244,6 +245,7 @@ fld8(); raw0 = REC.read_bytes()
 reg8(U8, "ember-front"); d = rec(); ag = ent8()["agents"]; pg = (T / "brain/projects/fld.md").read_text(encoding="utf-8")
 check("8: a registry rename moves the page-listed agent's record entry to the new name, with its mandate and its keeper mark",
       F0 not in ag and ag.get("ember-front", {}).get("keeper") is True and ag["ember-front"].get("front") is True and ag["ember-front"].get("mandate_line", "").startswith("talks to the member") and B0 in ag, ag)
+check("8: …and the board's fields that name it follow, the front_agent entry too", d["board"]["front"] == d["board"]["front_agent"]["name"] == "ember-front", d["board"])
 check("8: …the page's `agents:` block is not written", "  " + F0 + ":" in pg and "ember-front:" not in pg, pg)
 raw1 = REC.read_bytes(); pg1 = pg
 getattr(psvc, "follow_session_rename", lambda *a: None)(F0, "ember-front"); reg8(U8, "ember-front")
@@ -266,6 +268,43 @@ try:
 finally:
     pv.agent_rename = agent_rename0; lg8.removeHandler(h8)
 check("8: a rewrite that fails is logged in one line and the rename itself still lands", CL.sessions_on(M8)[U8]["name"] == "ember-boom" and REC.read_bytes() == raw4 and len([m for m in seen8 if "ember-boom" in m]) == 1, seen8)
+
+# ---- 9. an agent no project lists, named only in the board's fields: the registry rename moves the fields
+U9, U9B, U9C = ("9%s000000-0000-4000-8000-00000000009%s" % (c, c) for c in "abc")
+FR9, BK9 = "lab-solo-desk", "lab-solo-back"
+def fld9():
+    fld_world({"front": FR9, "back": BK9, "builder": B0}); p.cmd_registry(quiet=True)
+    reg8(U9, FR9); reg8(U9B, BK9)
+def fields9(): return rec()["board"]
+fld9()
+reg8(U9, "ember-solo-desk")
+check("9: a rename of a front named only in the board's front field moves it", fields9() == {"front": "ember-solo-desk", "back": BK9, "builder": B0}, fields9())
+reg8(U9B, "ember-solo-back")
+check("9: …and of the back agent named only in the board's back field", fields9() == {"front": "ember-solo-desk", "back": "ember-solo-back", "builder": B0}, fields9())
+raw9 = REC.read_bytes(); psvc.follow_session_rename(BK9, "ember-solo-back")
+check("9: the same rename again writes nothing", REC.read_bytes() == raw9)
+FA9 = "lab-fld-desk"          # its name starts with the project's, so the board's front_agent is laid as that project's front while no map lists it
+fld_world({"front": FA9, "front_agent": {"name": FA9, "mandate_line": "talks to the member", "keeper": False}}, agents={B0: {"front": False, "mandate_line": "builds it", "role": "builder"}})
+p.cmd_registry(quiet=True); reg8(U9C, FA9)
+reg8(U9C, "lab-fld-front")
+check("9: a front with its own front_agent entry, on no map, moves in both places", fields9()["front"] == fields9()["front_agent"]["name"] == "lab-fld-front", fields9())
+fld9(); reg8(U9, "ember-solo-desk"); reg8(U9B, "ember-solo-back")
+# the sub-page marks and `agent:` lines of a front held only in front_agent follow it too
+SUB9 = "---\ntype: note\ntitle: sub\nagent: " + FA9 + "\n---\n\nsub body names " + FA9 + "\n"
+fld_world({"front": FA9, "front_agent": {"name": FA9, "mandate_line": "talks to the member", "keeper": False}}, agents={B0: {"front": False, "mandate_line": "builds it", "role": "builder"}})
+d9 = rec(); d9["projects"][PID]["page_keepers"] = {"projects/fld/sub": FA9}; REC.write_text(json.dumps(d9), encoding="utf-8")
+pg7("projects/fld/sub", SUB9); p.cmd_registry(quiet=True); reg8(U9C, FA9)
+reg8(U9C, "lab-fld-front")
+check("9: a sub-page mark that named the old front names the new one", ent8()["page_keepers"] == {"projects/fld/sub": "lab-fld-front"}, ent8().get("page_keepers"))
+check("9: …and the sub-page's `agent:` line follows, its body not rewritten", rd7("projects/fld/sub") == SUB9.replace("agent: " + FA9, "agent: lab-fld-front", 1), rd7("projects/fld/sub"))
+(T / "brain/projects/fld/sub.md").unlink()
+fld_world({"front": FA9, "front_agent": {"name": FA9, "mandate_line": "talks to the member", "keeper": False}})          # a rename left behind: the map has the new name already
+d9 = rec(); d9["projects"][PID]["page_keepers"] = {"projects/fld/sub": FA9}; REC.write_text(json.dumps(d9), encoding="utf-8"); p.cmd_registry(quiet=True)
+r = pv.agent_rename(PID, FA9, F0, io=IOP)
+check("9: a retry that takes the board's fields takes the sub-page mark too", r["result"] == "already renamed" and fields9()["front"] == F0 and ent8()["page_keepers"] == {"projects/fld/sub": F0}, (r.get("board"), ent8().get("page_keepers")))
+for label, new9 in (("a name a project lists", O0), ("the board's back agent's name", "ember-solo-back")):
+    raw9 = REC.read_bytes(); psvc.follow_session_rename("ember-solo-desk", new9)
+    check(f"9: a board front renamed to {label} leaves the fields as they were", REC.read_bytes() == raw9, fields9())
 
 print(f"agent_rename: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

@@ -15,6 +15,7 @@ from stackshot.core import members as _members
 from stackshot.core import passmemo as _passmemo
 from stackshot.fleet import fleet as _fleet
 from stackshot.fleet import sessions_registry as _sr
+from stackshot.core.text import one_line
 
 UUID_RX = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
 _OPENER = re.compile(r"^(?P<pre>\s*(?:(?:[-*+•]|\d+[.)])\s+)?\*{0,2})" + _cfg.actor_name() + r"(?P<post>\*{0,2}(?:\s*\([^)\n]{1,40}\))?\*{0,2}\s*:)[ \t]*")
@@ -22,7 +23,7 @@ _OPENER = re.compile(r"^(?P<pre>\s*(?:(?:[-*+•]|\d+[.)])\s+)?\*{0,2})" + _cfg.
 
 def is_agent(name: Any) -> bool:
     """Does `name` name a session or an agent, not a person: a uuid, or what the fleet tool's registry places (an id, an old name, a short id, a name two sessions carry)? A member is never one."""
-    n = " ".join(str(name or "").split())
+    n = one_line(name)
     if not n or _members.is_member(n):
         return False
     return bool(UUID_RX.fullmatch(n)) or _sr.resolve(n) is not None or n in _sr.load().by_name or n in _fleet_names()

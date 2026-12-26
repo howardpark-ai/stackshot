@@ -35,6 +35,7 @@ A worked example that the server refuses teaches the wrong call. Each example be
 
     tests/run-suite tool_text        -> exit 0 / 1"""
 import copy, datetime as dt, importlib, json, logging, os, pathlib, re, subprocess, sys, tempfile, textwrap, time
+import _env
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, os.path.join(STACK, "tools")); sys.path.insert(0, STACK); sys.path.insert(0, SCR)
 
@@ -603,7 +604,7 @@ def part_examples():
     from stackshot.web.tools import route as _wt_route
     from stackshot.web.tools import text as _wt_text
     from stackshot.web.tools import update as _wt_update
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
     def _no_claude(*a, **k): raise AssertionError("the real model was called")
     R.run_call = _no_claude

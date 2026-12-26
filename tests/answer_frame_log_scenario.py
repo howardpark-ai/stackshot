@@ -11,7 +11,7 @@ User-Agent, to find out why a frame sometimes shows as an empty box. Fixture dat
 import io, json, logging, os, pathlib, re, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="framelog-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
@@ -69,7 +69,7 @@ from stackshot.service import telling
 from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
 from stackshot.web.auth import signin as _signin
 from starlette.testclient import TestClient
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 telling.tell_woken = lambda *a, **k: None
 

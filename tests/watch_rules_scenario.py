@@ -6,7 +6,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
 import os, sys
 import _stored_roles
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_watch():
@@ -88,7 +88,7 @@ timer), a done `check` (the server-run push the rule names), an ask_by (and the 
     hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
     wk_ = lambda m: _WT.wake_value(m)
     ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda gid, owner, note, tag="wake": None
     day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now0 + n * DAY + ZONE_OFFSET))
@@ -352,7 +352,7 @@ An item that stores a wait_kind (time | item | anchor | relay | event) is watche
     hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
     wk_ = lambda m: _WT.wake_value(m)
     ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     SENT: list[tuple[str, str, str, str]] = []
     telling.tell_woken = lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag))
@@ -1384,7 +1384,7 @@ recorder) and proves that dropping the mark changes nothing about who is told:
     from stackshot.service import telling
     from stackshot.waits import held
     from stackshot.core import config as _cfg
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     CFG = _cfg.CFG.setdefault("model", {})
     CFG.update(guards=False, pause=False)

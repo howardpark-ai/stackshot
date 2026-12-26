@@ -1,4 +1,4 @@
-"""until_pass.py: the data change that rewrites the waits stored before `until` as `until` (until_write.py has the mapping; tools/until_migrate.py runs it).
+"""until_pass.py: the data change that rewrites the waits stored before `until` as `until` (until_write.py has the mapping; the ops until and ununtil of POST /client/migrate run it).
 
 Items stored before the until writers carry a wait in the old fields: `wake`, `ask_by` and `hold`. The writers store the same wait as one date, `until`, and a `wait_kind` where the old fields
 imply one. This pass gives a stored item the form the writers would give the same wait today, through their own `fold` (until_write.py), and nothing else: it is not a second mapping.

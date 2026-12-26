@@ -35,13 +35,14 @@ from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
 from stackshot.service.passes_hooks import hooks as _hooks
 from stackshot.service.store import _load
+from stackshot.core.text import one_line
 
 
 PAGE_DEBT_LOCK = threading.Lock()
 
 
 def clean_line(s: Any, n: int = 200) -> str:
-    return " ".join(str(s or "").split())[:n]
+    return one_line(s)[:n]
 
 
 def page_debt_item(gid: str, what: str) -> dict[str, Any]:

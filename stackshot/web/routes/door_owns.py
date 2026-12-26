@@ -45,7 +45,7 @@ def owns_recipient(to: str, member: str = "") -> bool:
         return key in _anc.registry()
     person = next((p for p in _members.members() if p.name == member), None)
     who = person.emails[0] if person and person.emails else member      # the name the rest of the board knows the caller by (oauth._who)
-    return _sr.resolve(to) is not None and (not _scope.restricted(who) or _scope.own(to))
+    return _sr.resolve(to) is not None and (not _scope.restricted(who) or _scope.own(to, who))
 
 
 def make(mcp: Any):

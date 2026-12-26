@@ -10,7 +10,7 @@ Fails when any member-facing field matches a uuid or names a known session; also
     tests/run-suite member_views_no_actor_names        → exit 0 / 1"""
 import json, os, re, sys, pathlib, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="mvnan-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = ""', f'session_links = "{tmp}/sala"', 1); assert f'session_links = "{tmp}/sala"' in toml
@@ -57,7 +57,7 @@ from stackshot.model import steps as _steps
 from stackshot.web.ui import search as _search
 try: from stackshot.model import actor_names as _actors
 except ImportError: _actors = None      # main's code: the rule has no home yet, the checks that name it fail
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 OWNER = _members.first_name()
 UUID_RX = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
 NAMES = [nm for _sid, nm in SESS.values()]

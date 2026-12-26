@@ -93,6 +93,8 @@ from stackshot.core.lines import newline_lines
 from stackshot.model import note_read as _noteread
 from stackshot.router import routing as _routing
 from stackshot.anchors import anchors as _anc
+from stackshot.core import atomic as _atomic
+from stackshot.core.text import one_line
 
 RULINGS = _routing.RULINGS
 CALL_RULINGS = _routing.CALL_RULINGS
@@ -197,7 +199,7 @@ def _read(path: Path) -> list[dict[str, Any]]:
 
 # ----------------------------------------------------------------------------- the project's context
 def _clean(s: Any, n: int = 300) -> str:
-    return " ".join(str(s or "").split())[:n]
+    return one_line(s)[:n]
 
 
 def surface_names(reg: dict[str, dict[str, Any]]) -> set[str]:
@@ -823,7 +825,7 @@ _DAYS = r"(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct
 def normal_text(text: Any) -> str:
     """A message's text with what changes from one run of a script to the next masked, so that a repeat compares equal: a quoted commit
     subject in `("...")`, hex ids (git hashes), weekday and month names, digits (counts, dates, times), whitespace collapsed."""
-    t = " ".join(str(text or "").split())
+    t = one_line(text)
     t = re.sub(r'\("[^\n]*?"\)(?=[:,. ])', "(#)", t)
     t = re.sub(r"\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b", "#", t)
     t = re.sub(r"\b" + _DAYS + r"\b", "#", t)
@@ -2122,5 +2124,4 @@ def _save_attempts(d: dict[str, int]) -> None:
     path = attempts_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(d, sort_keys=True), encoding="utf-8")
-    os.replace(tmp, path)
+    _atomic.write_text(path, json.dumps(d, sort_keys=True), tmp=tmp)

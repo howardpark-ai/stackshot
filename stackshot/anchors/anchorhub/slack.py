@@ -12,7 +12,7 @@ a direct anchor ([anchor_hub] direct, core.direct()) delivers in full. On a dire
 and catch-up included (the session's replies come back through a webhook as a bot post, and letting
 one through would loop the chat)."""
 import os, re, threading, time
-from .core import Hub, HEALTH, _cfg, direct, log, now_iso, now_iso_at, read_env, guarded_loop
+from .core import Hub, HEALTH, PollSchedule, _cfg, direct, log, now_iso, now_iso_at, read_env, guarded_loop
 
 WATCH = 60   # s; the socket check and the board's health stamp for Slack (receiver_health.EVERY holds the same beat)
 
@@ -169,14 +169,13 @@ def run(hub: Hub):
                                            "text": "(caught up) " + txt[:140] + ("…" if len(txt) > 140 else ""), "url": url, "ts": m["ts"],
                                            "full": m.get("text") or "", "meta": {**ids(m), "caught_up": True}, "bot": is_bot(m)}); n += 1
         return n
-    last_catch = [time.time()]
+    times = PollSchedule(health_at=time.time())      # no catch-up at the start
     def watch_pass():
         try: ok = bool(client.is_connected())
         except Exception: ok = False
         with hub.lock: hub.status["slack"]["connected"] = ok
         err = None if ok else "socket not connected"
-        if time.time() - last_catch[0] >= HEALTH:
-            last_catch[0] = time.time()
+        if times.health_due(time.time(), HEALTH):
             try:
                 n = catch_up()
                 hub.push.setdefault("slack", {})["last_catchup"] = now_iso()

@@ -20,7 +20,7 @@ Covers:
     tests/run-suite archived        → exit 0 / 1"""
 import json, os, re, sys, time, pathlib, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="archivedtest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -159,7 +159,7 @@ check("4b: …a word that is no ruling is refused", refused)
 
 # ---- 4c. the route tool's reply names the stored ruling
 from stackshot.web.tools import route as _wt_route
-_wt_route._publish = lambda: None
+_env.no_publish()
 h4 = rec(BKEY, "overruled by hand through the tool")
 reply = _wt_route._route(h4, "held", reason="by hand", sender="")
 check("4c: the route tool's reply says archived (the ruling as stored) when held was asked with no kind, never the word that was asked", reply.startswith(f"ruled {h4} ({BKEY}): archived") and "): held" not in reply, reply)

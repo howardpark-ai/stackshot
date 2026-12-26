@@ -2721,6 +2721,8 @@ DOCUSE_ALLOW = {
     ("tests/frontdoor_caller_only_scenario.py", ".add_tool("): (1, "the registration of one generated stand-in tool for each name of the classified catalog in the throwaway FastMCP stand-in brain the caller-only front door scenario runs against; no docstring is read, the description is given in the call"),
     ("tests/frontdoor_caller_only_scenario.py", ".from_function("): (1, "the same registration: the stand-in tool made from a function by name, with its description given in the call"),
     ("tests/frontdoor_pages_scenario.py", "@.tool"): (7, "the seven tools of the throwaway FastMCP stand-in brain the page-written front door scenario runs against; no docstring is read, a client lists their descriptions from the stand-in"),
+    ("tests/frontdoor_board_scenario.py", "@.tool"): (1, "a probe tool added to the real board for two checks and removed after them, which answers who the call is for and whether it is held; no docstring is read"),
+    ("tests/frontdoor_member_rules_scenario.py", ".tool("): (1, "the registration of the stand-in tools of the throwaway FastMCP boards and brains the member rules scenario runs against; no docstring is read, the tools have none"),
     ("tests/frontdoor_scenario.py", "@.tool"): (15, "the fifteen tools of the throwaway FastMCP stand-ins (five of a board, five of a brain, two of a board with a clashing argument name, three of two boards with uneven tool sets) the front door is tested against; no docstring is read, a client lists their descriptions from the stand-in"),
     ("tests/frontdoor_skills_scenario.py", "@.tool"): (8, "the eight tools of the throwaway FastMCP stand-in brain the shared skills front door scenario runs against (one is deliberately in no classification table); no docstring is read, a client lists their descriptions from the stand-in"),
     ("tests/create_mockup_number_scenario.py", "import *"): (1, "the create-check scenarios' own fixture (tests/_create_env.py); no function of the checkout is read through it by a docstring"),
@@ -2836,7 +2838,8 @@ def ann_forms(src):
 ANNUSE_ALLOW = {
     ("stackshot/web/app.py", "wraps"): (1, "functools.wraps once: the standby wrapper of custom_route, a decorator's wrapper"),
     ("stackshot/model/faults.py", "wraps"): (1, "functools.wraps once: `collected`, the decorator of update_unlocked and create_item, keeps the signature of the write it wraps visible; nothing evaluates an annotation, and the writes are called by name, never reached through a variable"),
-    ("stackshot/service/shell_links.py", "wraps"): (2, "functools.wraps twice: `on_write` (create_item) and `on_update` (update_unlocked), the wrappers that rewrite a write's text arguments; nothing evaluates an annotation, and the writes are called by name"),
+    ("stackshot/service/shell_links.py", "wraps"): (1, "functools.wraps once: `on_write`, the wrapper of update_unlocked and the create write that rewrites their text arguments; nothing evaluates an annotation, and the writes are called by name"),
+    ("stackshot/service/call_args.py", "wraps"): (1, "functools.wraps once: `CallArgs.flat`, which lets create_item be called by its object or flat and keeps its signature visible; nothing evaluates an annotation, and the write is called by name"),
     ("stackshot/core/timing.py", "wraps"): (2, "functools.wraps twice: the two wrappers of `timed` (plain and async); nothing evaluates an annotation, and a timed function passed as a value is already a read of its names"),
     ("tests/read_only_scenario.py", "getattr of __annotations__ or __wrapped__"): (2, "hasattr(endpoint, '__wrapped__') twice: whether a route is wrapped, nothing is evaluated"),
 }

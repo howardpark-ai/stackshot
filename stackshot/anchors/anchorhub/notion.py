@@ -1,7 +1,7 @@
 """anchorhub.notion — Notion pages and databases: webhook push where the connection can see the page, polling where it cannot."""
-import json, os, hmac, hashlib, queue, threading, time
+import json, os, hmac, hashlib, threading, time
 from datetime import datetime, timezone
-from .core import Hub, ENVF, HEALTH, _cfg, _ts, guarded_loop, log, now_iso, now_iso_at, read_env, watches_load, watches_save
+from .core import Hub, ENVF, HEALTH, PollSchedule, _cfg, _ts, drain, guarded_loop, log, now_iso, now_iso_at, read_env
 
 NPOLL = 5
 ROUTES = ("/hook/notion",)   # the webhook run() registers; answered 503, not 404, while the start is being retried
@@ -222,12 +222,12 @@ def run(hub: Hub):
         n = scan(f"notion:{pid}", pid, state, pid, seed_all=True, skip_trashed=False)
         if n and source == "health" and reach.get(pid): hub.push.setdefault("notion", {})["push_miss"] = now_iso()
         return n
-    verif = {"token": (watches_load().get("notion") or {}).get("verification_token")}
+    verif = {"token": hub.watches.get("notion").get("verification_token")}
     def hook_notion(h, body):
         try: data = json.loads(body or b"{}")
         except Exception: return 400, "bad body"
         if "verification_token" in data:      # one-time subscription handshake: the owner pastes this into the Notion UI
-            verif["token"] = data["verification_token"]; w = watches_load(); w["notion"] = {"verification_token": verif["token"]}; watches_save(w)
+            verif["token"] = data["verification_token"]; hub.watches.put("notion", {"verification_token": verif["token"]})
             hub.push.setdefault("notion", {})["verification_token"] = verif["token"]; hub.write_status()
             log.info("notion hook: verification token received — paste it in the subscription form: %s", verif["token"]); return 200, "ok"
         sig = h.get("X-Notion-Signature", "")
@@ -244,23 +244,17 @@ def run(hub: Hub):
         return 200, "ok"
     hub.hooks["/hook/notion"] = hook_notion
     hub.push.setdefault("notion", {})["mode"] = "push" if hook_tok else "poll (no NOTION_HOOK_TOKEN)"
-    timers = {"health": 0.0, "fallback": 0.0}
+    times = PollSchedule()
     def one_pass():
-        last_health = timers["health"]; last_fallback = timers["fallback"]
         with hub.lock: ids = [k[7:] for k in hub.bindings if k.startswith("notion:")]
         db_ids = [i for i in ids if is_db(i)]; pages = [i for i in ids if i not in db_ids]
-        due: dict[str, str] = {}
-        try:
-            while True:
-                _kind, pid = hub.triggers["notion"].get(timeout=1)
-                due[pid] = "push"
-        except queue.Empty: pass
+        due: dict[str, str] = {pid: "push" for _kind, pid in drain(hub.triggers["notion"])}
         now = time.time()
-        health_due = now - last_health >= HEALTH
-        if health_due: last_health = timers["health"] = now; due.update({p: "health" for p in ids})
+        health_due = times.health_due(now, HEALTH)
+        if health_due: due.update({p: "health" for p in ids})
         health_ids = set(ids) if health_due else set()           # the pages the health re-read covers, whatever the poll below calls them
-        if int(now // NPOLL) != int(last_fallback // NPOLL):   # once per wall-clock NPOLL slot
-            last_fallback = timers["fallback"] = now; due.update({p: "poll" for p in ids if not reachable(p)})
+        if times.slot_due("notion", now, NPOLL):
+            due.update({p: "poll" for p in ids if not reachable(p)})
         nerr, nchecked = None, health_due     # a re-read with nothing bound has no call to make, but the beat is stamped (an idle receiver does not age on the board)
         for pid, src in due.items():
             try:

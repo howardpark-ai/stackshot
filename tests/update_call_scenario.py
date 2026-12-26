@@ -7,7 +7,7 @@ caller and the refusal and no other argument.
     tests/run-suite update_call        -> exit 0 / 1"""
 import asyncio, dataclasses, inspect, json, logging, os, pathlib, re, sys
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 tmp = _scratch.mkdtemp(prefix="updcall-"); T = pathlib.Path(tmp)
 toml = _instance.set_person(_instance.apply(_instance.base_toml()))      # a named person: the placeholder "the owner" opens no step of anyone's
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -45,7 +45,7 @@ from stackshot.waits import park_step as _park_step
 from stackshot.core import call_log as _calls, config as _cfg, members as _members
 from stackshot.model import steps as _steps
 _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 
 MAIN = "falcon-main"
 OWNER_NAME = _members.first_name()

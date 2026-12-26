@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite consent_crossing  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_consent_cross():
@@ -113,7 +113,7 @@ folder, the route through Starlette's test client and the client script in proce
     from stackshot.model import consent as K
     from stackshot.fleet import client
 
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []
     telling.tell_woken = lambda gid, owner, note, tag="wake": told.append(gid)

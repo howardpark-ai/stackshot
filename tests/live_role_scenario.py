@@ -46,7 +46,7 @@ from stackshot.web.tools import route as _wt_route
 from stackshot.web import middleware as _wmw
 from stackshot.projects import pages as pg
 from fastmcp.exceptions import ToolError
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 
 # --- 1: the live roles in the end-of-turn texts ---
 item(1, "home-front", mover="home-front")                       # the asking session moves it

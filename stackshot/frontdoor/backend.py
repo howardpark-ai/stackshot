@@ -106,13 +106,14 @@ class Backends:
     def __init__(self, settings: Settings):
         self.settings = settings
         self.by_name: dict[str, Backend] = {b.name: b for b in settings.backends}
+        self.signed_as: Callable[[str], str] | None = None      # caller -> the identity signed to a board for them; set by the Door
         self.may_read: Callable[[str, str], bool] | None = None      # (backend name, caller) -> whether the caller reaches that backend; set by the Door. A personal brain is refused while none is set
         self._oauth: dict[str, tuple[tuple[str, str, str], ClientCredentialsOAuthProvider]] = {}
         self._health: dict[str, tuple[float, dict[str, Any]]] = {}
 
     # ------------------------------------------------------------------ calling a backend
 
-    def _headers(self, b: Backend, caller: str) -> tuple[dict[str, str], Any]:
+    def _headers(self, b: Backend, caller: str, held: bool = False) -> tuple[dict[str, str], Any]:
         """(the backend's headers, its OAuth provider or None) for a call made for `caller`; the files are read now, so a rotated secret applies at once."""
         hdr: dict[str, str] = {}
         auth = None
@@ -128,7 +129,7 @@ class Backends:
             hdr["authorization"] = "Bearer " + cred["token"]
         if self.settings.identity_secret_file and (caller or b.kind == "board"):      # a job with no caller has no identity to sign: it reaches a shared brain without one (a board still refuses it)
             secret = _config.read_secret(self.settings.identity_secret_file, "identity_secret_file")
-            hdr[_identity.HEADER] = _identity.sign(secret.encode("utf-8"), caller)
+            hdr[_identity.HEADER] = _identity.sign(secret.encode("utf-8"), self.signed_as(caller) if held and self.signed_as and b.kind == "board" else caller)
         return hdr, auth
 
     def client(self, name: str, caller: str, bound_handshake: bool = False) -> ProxyClient:
@@ -139,13 +140,12 @@ class Backends:
         b = self.by_name[name]
         if b.personal and not (caller and self.may_read is not None and self.may_read(name, caller)):
             raise NotMember(f"{b.kind} '{name}' is not the caller's")      # every server-side call to a brain leaves through here: a personal brain is opened for its one member only
-        hdr, auth = self._headers(b, caller)
+        hdr, auth = self._headers(b, caller, held=True)      # the MCP call is the one that says the connection is held: the plain reads and notes of the front door itself return nothing to the client
         kw = {"init_timeout": self.settings.backend_timeout_seconds} if bound_handshake else {}
         return ProxyClient(BackendTransport(b, hdr, auth), mode="legacy", **kw)
 
     def http_headers(self, name: str, caller: str) -> tuple[dict[str, str], Any]:
-        """The headers (and the OAuth provider or None) of a plain HTTP read of the board `name` made for `caller`: exactly what `client` puts on an MCP call, the front door's credential and the
-        caller's signed identity, so a board answers such a read under the same two checks. A brain, and a call with no caller, is refused with `NotMember`."""
+        """The headers (and the OAuth provider or None) of a plain HTTP read of the board `name` made for `caller`: the front door's credential and the caller's signed identity, as `client` puts them on an MCP call (a held connection is not marked: these reads hand the client no board content), so a board answers such a read under the same two checks. A brain, and a call with no caller, is refused with `NotMember`."""
         b = self.by_name[name]
         if b.kind != "board" or not caller:
             raise NotMember(f"{b.kind} '{name}' is not read for this caller")

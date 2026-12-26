@@ -92,12 +92,15 @@ class DoorMiddleware(Middleware):
             raise MCPError(mt.INVALID_REQUEST, str(e)) from None
 
     async def on_call_tool(self, context: Any, call_next: Any) -> Any:
+        name, d = context.message.name, self.door
+        user = d.caller()
+        if name in d.withheld(user):      # refused before any lookup or routing, whatever board the call names
+            _access.refusal("call", reason="not_offered", actor=actor_of(user), tool=name)
+            raise ToolError(not_offered(name))
         try:
             return await call_next(context)
         except NotFoundError:
             pass
-        name, d = context.message.name, self.door
-        user = d.caller()
         mine = d.boards_of(user)
         if mine and any(name in s for s in d.board_tools.values()) and not all(b in d.board_tools and name not in d.board_tools[b] for b in mine):
             # A board tool that is not in this caller's list because the caller's boards did not answer the listing (the brain's tools alone were listed):

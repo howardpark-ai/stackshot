@@ -70,7 +70,7 @@ from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, crea
 from stackshot.fleet import sessions_registry as _fsr
 from stackshot.audit import agent_state as _AS
 from stackshot.waits import admission as RULE, stall as ST
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 telling.tell_woken = lambda *a, **k: None
 _fsr._sessions_index = handoff_svc._sessions_index = lambda: {}
