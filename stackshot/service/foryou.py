@@ -16,6 +16,7 @@ from typing import Any
 from stackshot.core import config as _cfg
 from stackshot.core import xlock as _xlock
 from stackshot.notify import foryou as _fy
+from stackshot.core import atomic as _atomic
 
 _LOCK = _xlock.XLock("for-you")
 
@@ -72,8 +73,7 @@ def _save(d: dict[str, Any]) -> None:
     p = path()
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(f".{p.name}.tmp")
-    tmp.write_text(_fy.dump(d), encoding="utf-8")
-    os.replace(tmp, p)
+    _atomic.write_text(p, _fy.dump(d), tmp=tmp)
 
 
 # ----------------------------------------------------------------------------- rows

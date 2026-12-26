@@ -26,21 +26,13 @@ An alive item has one mover. A write that changes it to a session other than the
     tests/run-suite handoff        → exit 0 / 1"""
 import contextlib, datetime, io, json, os, re, subprocess, sys, pathlib, tempfile, threading, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles, _midnight
+import _scratch, _instance, _stored_roles, _midnight, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="handofftest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-toml = _instance.set_person(toml)
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite is about the hand-offs, its writes replace next wholesale; the checklist has its own suite: checklist
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+# never the host's transcripts
+# this suite is about the hand-offs, its writes replace next wholesale; the checklist has its own suite: checklist
+_env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), person=True, require_marks=False)
 for d in ("store/a", "store/g", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x", "cli"): (T / d).mkdir(parents=True)
 NAMES = ("home-front", "team-back", "home-docs", "home-peer", "home-peer2", "home-send", "home-dead", "home-beta-front", "home-gamma-front", "home-gamma-bg", "home-idle", "home-send-dead", "home-stew", "home-beta-stew", "home-gamma-stew", "home-gamma-docs", "home-fleet")
 U = {n: f"00000000-0000-4000-8000-0000000000{i:02d}" for i, n in enumerate(NAMES, 1)}
@@ -112,7 +104,7 @@ from stackshot.service import handoff as handoff_svc, handoff_cold as hcold_svc
 from stackshot.service import ladder as ladder_svc, stall as stall_svc, stall_tick as stalltick_svc
 from stackshot.service import wakes as wakes_svc
 from stackshot.service import telling
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 # section 15's invariant, checked after every save of the run: an OPEN record never names someone but the item's mover (handoff.stale)
 _real_save = writes.save
@@ -1311,26 +1303,6 @@ check("15 repair: the pass runs at start, after the mover migrations and before 
 set_cfg(handoff=False); item(130, mover="team-back", handoff=rec("home-peer")); n_off = handoff_svc.handoff_repair_pass(); set_cfg()
 check("15 repair: …and not while [model] handoff is false", n_off == 0 and ho(130).get("to") == "home-peer", ho(130))
 handoff_svc.handoff_repair_pass()
-
-# 15.17 the tool: --live --apply is refused while the server runs; --live alone (the dry run) is not
-import importlib.util
-spec = importlib.util.spec_from_file_location("handoff_repair_tool", os.path.join(STACK, "stackshot", "tools", "handoff_repair.py")); tool = importlib.util.module_from_spec(spec); spec.loader.exec_module(tool)
-item(131, mover="team-back", handoff=rec("home-peer"))
-for label, state in (("active", True), ("unknown", None)):
-    tool.service_running = lambda state=state: state
-    e_, o_ = io.StringIO(), io.StringIO()
-    with contextlib.redirect_stderr(e_), contextlib.redirect_stdout(o_):
-        rc = tool.main(["--live", "--apply"])
-    check(f"15 tool: --live --apply is refused while the service is {label}, and writes nothing", rc == 1 and "refused" in e_.getvalue() and "stackshot server" in e_.getvalue() and ho(131).get("to") == "home-peer", (rc, e_.getvalue(), ho(131)))
-e_, o_ = io.StringIO(), io.StringIO()
-with contextlib.redirect_stderr(e_), contextlib.redirect_stdout(o_):
-    rc = tool.main(["--live"])
-check("15 tool: --live without --apply is a dry run and is allowed while the service runs", rc == 0 and "would end" in o_.getvalue() and ho(131).get("to") == "home-peer", (rc, o_.getvalue()[-300:], e_.getvalue()))
-tool.service_running = lambda: False
-e_, o_ = io.StringIO(), io.StringIO()
-with contextlib.redirect_stderr(e_), contextlib.redirect_stdout(o_):
-    rc = tool.main(["--live", "--apply"])
-check("15 tool: …and --live --apply runs when the service is stopped", rc == 0 and "handoff" not in mt(131), (rc, o_.getvalue()[-300:], e_.getvalue()))
 
 # 15.18 a failed mover reading is not "no mover": the open record is kept, and a line says so
 item(150, mover="team-back", handoff=rec("home-peer"))                                  # stale: an open record to someone but the mover

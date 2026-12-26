@@ -842,6 +842,7 @@ to_background_senders = []                          # the front agents that send
                                                     # that project's live background agent, with its marks and quoted words, and the router passes their messages to it too; with no live background agent, or one that cannot take it, it goes to the board's `back` where one is stored, else it is held for the
                                                     # front agent's next turn, and when it cannot be held either it goes as with the switch off. One that carries a decision or step for the owner and names no open item of the owner's is refused (put it on an
                                                     # item first). Their reply says, in one line, when a hand-off names no open board item. Empty (the default): nothing changes
+request_stand_in_page = ""                             # the project page whose keeper takes another board's hand-off on a board with no front agent, e.g. "projects/mine"; "" (the default) = none, and such a board refuses nothing (docs/handoffs.md)
 request_item_senders = []                           # the agents whose hand-off message files a board item by itself: the first line is the title, the recipient moves it, and its project is the one the
                                                     # board roster gives the recipient. The reply and the message carry the item's id, and `GET /client/requests` lists these items. No item for an fyi, a question, an answer (reply_to), a report, a
                                                     # message naming an open item, a message to a project, a front agent or an agent of another board; the same words to the same agent file one item. Empty (the default): no message files an item
@@ -1309,6 +1310,12 @@ lane = ""                                           # the sala lane the check's 
 model = ""                                          # the model of the calls; "" = the [router] model
 judge = "model"                                     # "model": a tool-less call names who takes the item, and the answer is checked in code. "code": the deterministic order decides, with no call and no tokens
 skip_test_items = true                              # a test item (made with the create tool's test flag) is never checked
+
+[crossing_report]                                   # the daily line of what crossed a board's boundary or was refused at it (stackshot/tools/crossing_report.py): the audit's unit (stackshot/audit/audit.py crossings, once a run, after the scans)
+enabled = true                                      # reads every board's <paths.state>/access/ log and, only on a day with a cross-board request or a board-rule refusal, sends ONE line that asks nothing: the counts and who, never a message's text.
+                                                    # A day with none sends nothing. A log it cannot read, or a run that fails, is said in a line too. true (the default). Read at each run.
+# to = ""                                           # the page key or session name the line goes to; "" = [audit] summary_to
+# sender = "stackshot crossing report"
 
 [agent_keys]                                        # OPTIONAL: a check of the board-boundary write rule against the sender a tool call claims (stackshot/service/agent_keys.py; docs/configuration-integrations.md)
 # mode = "off"                                      # "off" (the default): nothing. "observe": a write the rule would refuse (the sender is no registered agent of the board, or belongs to another board) goes through and writes one `agent_key_shadow` access-log line, except for an agent signed in by its key.

@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite member_reads  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_member_text():
@@ -221,7 +221,7 @@ the person's own is, and where another member's record is shown it carries their
     from stackshot.web.tools import anchors as _wt_anchors, get as _wt_get, route as _wt_route
     from stackshot.web.auth import signin as _signin
 
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []      # (item, the line)
     telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, note))

@@ -11,21 +11,14 @@ writers racing on the same item end in one consistent state.
     tests/run-suite close_wait_defaults  -> exit 0 / 1"""
 import asyncio, contextlib, datetime, importlib.util, io, json, os, re, sys, pathlib, tempfile, time, logging, hashlib
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="cwdtest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), owner=True)
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite is about the item model's data layer, its writes replace next wholesale; the checklist has its own suite: checklist
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+# never the host's transcripts
+# this suite is about the item model's data layer, its writes replace next wholesale; the checklist has its own suite: checklist
+_env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), require_marks=False)
 for d in ("store/a", "store/g", "fleet/a", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
 NAMES = ("home-owner", "home-stew", "team-back", "home-front", "home-other", "home-gone")
 U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -80,7 +73,7 @@ from stackshot.waits import waiting as _WT  # the wait is stored as one date, un
 hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
 wk_ = lambda m: _WT.wake_value(m)
 ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 telling.tell_woken = lambda gid, owner, note, tag="wake": None
 def _pr_open(ref, now, gh_st):
@@ -606,7 +599,7 @@ check("mark: the audit's stored-wait text marks the server's day, not another", 
 # ================================================================ rule A: the default close's allow list, checked from the tools' signatures
 import inspect
 UPD_P = set(inspect.signature(_wt_update.stackshot_update).parameters)
-UNL_P = set(inspect.signature(_update_svc.update_unlocked).parameters)
+UNL_P = set(inspect.signature(_update_svc._update).parameters)
 CMP_P = set(inspect.signature(_wt_complete.stackshot_complete).parameters)
 ALLOW_ = _update_svc.CLOSE_DEFAULT_ARGS
 check("rule A: the allow list is the close's own fields, his recorded words and the step marks, nothing else", ALLOW_ == {"item_id", "sender", "status", "outcome", "reason", "outcome_text", "description", "superseded_by", "said", "done", "dropped", "happened"}, sorted(ALLOW_))

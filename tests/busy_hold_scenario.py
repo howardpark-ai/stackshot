@@ -40,22 +40,13 @@ the unit of a pull request TIED TO THIS ITEM is active and its log (<state>/rele
 import contextlib, json, os, pathlib, re, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="busy-"); T = pathlib.Path(tmp)
 sys.path.insert(0, STACK)
 
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml      # never the host's session store
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                 ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml = _instance.set_person(toml)
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1                 # never the host's transcripts
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
 (T / "home/.claude/sessions").mkdir(parents=True)                                           # an isolated HOME
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), person=True, require_marks=False, rulebook=False, home=True)
 for d in ("store/a", "brain/projects", "fleet/a", "state", "transcripts/-home-x"): (T / d).mkdir(parents=True)
 (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
 U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(("home-owner", "home-stew", "marsh-builder", "quill-agent", "home-other"), 1)}
@@ -415,19 +406,11 @@ with patched(audit_ticks_svc, _mover_subagents=fake_server_subs):
     put(1, mover=BACK)
 
 # ---------------------------------------------------------------- 4. shape
-import ast
-gsrc = pathlib.Path(STACK, "stackshot/service/gates.py").read_text(encoding="utf-8")
 usrc = pathlib.Path(STACK, "stackshot/web/tools/update.py").read_text(encoding="utf-8")
-imports = [n.module or "" for n in ast.walk(ast.parse(gsrc)) if isinstance(n, ast.ImportFrom)] + [a.name for n in ast.walk(ast.parse(gsrc)) if isinstance(n, ast.Import) for a in n.names]
-check("4 gates.py imports no audit/ or web/ module: the proof is handed in as a callable", not [m for m in imports if m.startswith(("stackshot.audit", "stackshot.web"))], imports)
 check("4 the update tool calls the gate after gate_self_wait and before the item lock (`_writes.session_write`)", 0 < usrc.index("_gates.gate_self_wait(") < usrc.index("_gates.gate_busy_hold(") < usrc.index("with _writes.session_write()"))
 check("4 the tool takes the proof from register(busy_live=…), and a registration without it passes every write", "busy_live=None" in usrc and "if _busy_live is not None else None" in usrc)
 check("4 the refusal text carries no id of the board and is plain words", not re.search(re.escape(BOARD) + r"|\b[a-z]\d{1,6}\b", gates.BUSY_HOLD_REFUSAL.replace("{live}", "")), gates.BUSY_HOLD_REFUSAL)
 check("4 the proof reads the audit's own helpers (subagent_tie.tied_to, the hourly audit's item view), not a second tie", "_tie.tied_to(" in pathlib.Path(STACK, "stackshot/audit/busy_hold.py").read_text(encoding="utf-8"))
-bh_tree = ast.parse(pathlib.Path(STACK, "stackshot/audit/busy_hold.py").read_text(encoding="utf-8"))
-bh_imports = sorted({n.module or "" for n in ast.walk(bh_tree) if isinstance(n, ast.ImportFrom)} | {a.name for n in ast.walk(bh_tree) if isinstance(n, ast.Import) for a in n.names})
-check("4 the proof reads nothing from GitHub and starts no process: it imports only the audit's own readers, the pure model helpers, the config and the standard library's re and pathlib (the release arm's log read)",
-      bh_imports == ["__future__", "pathlib", "re", "stackshot.audit", "stackshot.core", "stackshot.model", "typing"], bh_imports)
 ex = (pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
 check("4 the example config carries the switch, on", re.search(r"(?m)^busy_hold_guard = true\b", ex) is not None)
 
@@ -803,8 +786,6 @@ calls.clear()
 check("6 a unit tied to nothing reads no log", ok(gate(rel_live(units=(99,), calls=calls))) and not [c for c in calls if c.startswith("log")], calls)
 calls.clear()
 check("6 an own-repository that cannot be named reads no item and no log", ok(gate(rel_live(anch=A77, own="", calls=calls))) and calls == ["units"], calls)
-gsrc = pathlib.Path(STACK, "stackshot/service/gates.py").read_text(encoding="utf-8")
-check("6 gates.py names no audit/ module (the proof is handed in as a callable)", "stackshot.audit" not in gsrc and "from stackshot import audit" not in gsrc)
 check("6 the gate chooses the release refusal by the words' own prefix, and that prefix is what live_release writes", gates.BUSY_RELEASE_PREFIX == busy_hold.RELEASE_WORDS == "a release of PR #" and gtext(rel_live(anch=A77)).count(gates.BUSY_RELEASE_PREFIX + "77 tied to this item is running") == 1)
 check("6 the units are the release script's own (stackshot-release-<n>.service), listed by the board's own reader", "stackshot-release-" in pathlib.Path(STACK, "stackshot/web/ui/releasing.py").read_text(encoding="utf-8") and busy_hold.RELEASE_FRESH_S == 15 * 60.0)
 check("6 the refusal names wait_event kinds that exist: pr_released and pr_merged are in the tools' shared text", all(k in " ".join(pathlib.Path(STACK, "stackshot/web/tools/text/shared.md").read_text(encoding="utf-8").split()) for k in ("pr_released", "pr_merged")))

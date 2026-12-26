@@ -7,7 +7,8 @@
   python3 stackshot/tools/agent_keys.py list             the agents that hold a key: name, board, created, issuing machine (never a key or a hash)
 
 `--member` is off unless named. It is refused (exit 2) unless the front door's config (the `[frontdoor]` table of this config, else of the home instance's) has a `personal = true` brain with `board = "<this board>"` whose only member in the
-members file is MEMBER, written as the file writes it (printable ASCII, no colon). The mark is what each `issue` says: a key issued again without `--member` has no mark, whatever the key before it had (said on stderr). The front door checks
+members file is MEMBER, written as the file writes it (printable ASCII, no colon). The mark stays until `revoke`: a key issued again without `--member` keeps the member the earlier key recorded (said on stderr). A marked key is also held on this
+board to that member's own sessions (service/member_scope.py, which holds no admin of the instance); `vm/keys.py` records the member on the keys of a member's VM, so those are marked keys too. The front door checks
 the members file again at each call, so taking the member off the brain ends the key's reach into it at once. It also wants MEMBER on this board, joined (where the board invited them) and the key newer than any removal; this tool
 does not check those, so a key may be marked before MEMBER joins and reaches the brain only from then on. The agent gets the brain's read and page-write tools only: no delete, secret, settings or admin tool.
 
@@ -69,7 +70,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     issue = sub.add_parser("issue", help="issue a key (printed once on stdout)")
     issue.add_argument("agent")
-    issue.add_argument("--member", help="mark the key as this member's own agent: it also reaches this board's personal brain, which must list this member alone. Not kept from an earlier key: each issue says anew")
+    issue.add_argument("--member", help="mark the key as this member's own agent: it is held to this member's own sessions and also reaches this board's personal brain, which must list this member alone. A later issue without it keeps the mark; only revoke drops it")
     sub.add_parser("revoke", help="remove an agent's key").add_argument("agent")
     sub.add_parser("list", help="the agents that hold a key")
     try:
@@ -81,13 +82,13 @@ def main(argv: list[str] | None = None) -> int:
             if a.member is not None and (why := _member_fault(a.member)):
                 print(f"agent_keys: no key issued: {why}", file=sys.stderr)
                 return 2
-            dropped = a.member is None and bool(_store.member_of(a.agent))
+            kept = a.member is None and bool(_store.member_of(a.agent))
             key = _store.issue(a.agent, session=_os.environ.get("STACKSHOT_KEY_SESSION"), member=a.member)
             print(f"agent_keys: issued a key for {a.agent.strip()}; it replaces any earlier one (and ends its sign-in) and is shown only now; it signs in only with [agent_keys] mode = observe or enforce", file=sys.stderr)
             if a.member is not None:
                 print(f"agent_keys: the key is marked as {a.member}'s own agent: at the front door it also reaches this board's personal brain", file=sys.stderr)
-            elif dropped:
-                print("agent_keys: the earlier key was marked as a member's own agent and this one is not: it reaches no brain (to mark it, issue again with --member)", file=sys.stderr)
+            elif kept:
+                print("agent_keys: the new key keeps the member the earlier key recorded: it is that member's own agent still (`revoke` drops it)", file=sys.stderr)
             print(key)
         elif a.cmd == "revoke":
             print(f"agent_keys: {'revoked the key of' if _store.revoke(a.agent) else 'no key to revoke for'} {a.agent.strip()}", file=sys.stderr)

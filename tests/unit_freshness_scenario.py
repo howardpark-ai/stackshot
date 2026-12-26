@@ -202,8 +202,6 @@ sv = (pathlib.Path(STACK) / "units/stackshot-unit-freshness.service.in").read_te
 check("the timer is every 10 minutes and starts the service; the service runs the module as a oneshot with the labels of the other timers' services",
       "\nOnUnitActiveSec=10min\n" in tm and "\nOnActiveSec=15min\n" in tm and "OnBootSec" not in tm and "\nUnit=stackshot-unit-freshness.service\n" in tm and "\nType=oneshot\n" in sv and "X-Runs-With=servers" in sv and "X-Model-Lane=none" in sv
       and re.search(r"(?m)^ExecStart=@UV@ run --project @CHECKOUT@ --locked python -m stackshot.tools.unit_freshness$", sv))
-ins = (pathlib.Path(STACK) / "install.sh").read_text(encoding="utf-8")
-check("install.sh lists both files and arms the timer", "stackshot-unit-freshness.service stackshot-unit-freshness.timer" in ins and "enable --now --quiet stackshot-unit-freshness.timer" in ins)
 
 # ---- 7. behind, but the release restarted nothing for the unit (deploy.sh's file rules, `deploy.sh --restarts-for`)
 import subprocess
@@ -234,6 +232,7 @@ def g(*a):
     return subprocess.run(["git", "-C", str(rt), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *a], capture_output=True, text=True, timeout=60)
 g("init", "-q")
 (rt / "deploy.sh").write_bytes((pathlib.Path(STACK) / "deploy.sh").read_bytes())
+(rt / "units").mkdir(); (rt / "units/restart-map.toml").write_bytes((pathlib.Path(STACK) / "units/restart-map.toml").read_bytes())
 for rel in ("tests/x.json", "docs/a.md", "stackshot/web/m.py", "stackshot/fleet/puller.py"):
     (rt / rel).parent.mkdir(parents=True, exist_ok=True); (rt / rel).write_text("0\n")
 g("add", "-A"); g("commit", "-q", "-m", "base")

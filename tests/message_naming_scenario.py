@@ -14,7 +14,7 @@ a listed never_named agent and a message that names no item (no line, as before)
     tests/run-suite message_naming        → exit 0 / 1"""
 import contextlib, datetime, io, json, os, re, sys, pathlib, logging, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="msgnamingtest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
@@ -68,7 +68,7 @@ import subprocess
 from stackshot.core import config as _cfg
 from stackshot.web import publish as _web_publish
 from stackshot.web.tools import message as _wt_message
-_web_publish._publish = lambda: None
+_env.no_publish()
 pushed = []                           # every push to a session the server would make: [to, note]
 _orig_run = subprocess.run
 def _fake_run(cmd, *a, **kw):
@@ -445,7 +445,7 @@ STORES_NOTHING = {"busy_note", "clear_needs", "clear_then", "expected_by", "expe
 # parameters that take the step itself out of the way, so no step is hidden: these writes land without this exception, as before
 TAKES_THE_STEP = {"clear_next", "done", "dropped", "step"}
 import inspect
-named = set(inspect.signature(_update_svc.update_unlocked).parameters) - {"item_id", "needs", "sender", "only_unneeds"}
+named = set(inspect.signature(_update_svc._update).parameters) - {"item_id", "needs", "sender", "only_unneeds"}
 check("633 every parameter of the update is tried beside a removal", named == set(BESIDE), sorted(named ^ set(BESIDE)))
 for n, (name, (extra, value)) in enumerate(sorted(BESIDE.items())):
     i = 400 + 3 * n

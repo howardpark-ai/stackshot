@@ -86,6 +86,7 @@ from stackshot.model import option_labels as _ol  # noqa: E402  — the letter a
 from stackshot.core import readonly as _ro  # noqa: E402  — a warm standby copy makes no GitHub write
 from stackshot.core import ghbudget as _gb   # noqa: E402  — the hourly ledger of GitHub calls shared with the other readers of the host's token
 from stackshot.core import xlock as _xlock   # noqa: E402  — the item lock: one per name, so XLock("item") is the lock the service layer takes (this module is below it and does not import it)
+from stackshot.core import atomic as _atomic
 
 API_DEFAULT = "https://api.github.com"
 MAP_NAME = "github.json"            # in the store, committed with it by the publisher
@@ -315,8 +316,7 @@ def save_map(m: dict[str, Any], store: Path | None = None) -> None:
     p = (store or store_dir()) / MAP_NAME
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(f".{p.name}.tmp")
-    tmp.write_text(json.dumps(m, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    os.replace(tmp, p)
+    _atomic.write_text(p, json.dumps(m, ensure_ascii=False, indent=1, sort_keys=True) + "\n", tmp=tmp)
     with _MAP_LOCK:
         _MAP_CACHE.update(path=None, mtime=None, map=None)
 
@@ -659,8 +659,7 @@ def note_rate(hdr: Any, status: int = 0, say: Callable[[str], None] | None = Non
                 p = _cfg.state("github", RATE_NAME)
                 p.parent.mkdir(parents=True, exist_ok=True)
                 tmp = p.with_name(f".{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-                tmp.write_text(json.dumps(_RATE["last"]) + "\n", encoding="utf-8")
-                os.replace(tmp, p)
+                _atomic.write_text(p, json.dumps(_RATE["last"]) + "\n", tmp=tmp)
         if low:
             reset_at = time.strftime("%H:%M", time.gmtime(rec["reset"]))
             (say or (lambda m: print(m, file=sys.stderr, flush=True)))(
@@ -1076,12 +1075,7 @@ def write_atomic(p: Path, text: str) -> None:
     A write that fails leaves the old file as it was and no temp file behind."""
     _ro.guard("write " + str(p))
     tmp = p.with_name(f".{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    try:
-        tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, p)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
+    _atomic.write_text(p, text, tmp=tmp, unlink_on_error=True)
 
 
 def _job_text(job: dict[str, Any]) -> str:
@@ -1104,8 +1098,7 @@ def enqueue(job: dict[str, Any], background: bool = False) -> Path:
         lead = BACKGROUND if background else FIRST if job.get("kind") == "created" and is_local(str(job.get("gid") or "")) else ""
         p = d / f"{lead}{time.time():017.6f}-{os.getpid()}-{_SEQ[0]:06d}.json"
     tmp = p.with_name(f".{p.name}.tmp")
-    tmp.write_text(json.dumps(job, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, p)
+    _atomic.write_text(p, json.dumps(job, ensure_ascii=False) + "\n", tmp=tmp)
     if not background:
         _EVENT.set()
     return p
@@ -1165,8 +1158,7 @@ def resync_bodies(store: Path | None = None, say: Callable[[str], None] | None =
         queued_n += 1
     fp_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = fp_path.with_name(f".{fp_path.name}.tmp")
-    tmp.write_text(json.dumps({"form": BODY_FORM, "queued": queued_n, "at": time.time()}) + "\n", encoding="utf-8")
-    os.replace(tmp, fp_path)
+    _atomic.write_text(fp_path, json.dumps({"form": BODY_FORM, "queued": queued_n, "at": time.time()}) + "\n", tmp=tmp)
     if queued_n:
         say(f"body form {BODY_FORM}: {queued_n} issue(s) queued for a paced body rewrite")
         _EVENT.set()
@@ -1210,7 +1202,7 @@ def _synced() -> dict[str, str]:
 
 def _save_synced(d: dict[str, str]) -> None:
     p = _synced_path(); p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(f".{p.name}.tmp"); tmp.write_text(json.dumps(d), encoding="utf-8"); os.replace(tmp, p)
+    tmp = p.with_name(f".{p.name}.tmp"); _atomic.write_text(p, json.dumps(d), tmp=tmp)
 
 
 def _fingerprint(title: str, body: str, state: str, reason: str) -> str:
@@ -1527,7 +1519,7 @@ def comments_state() -> dict[str, Any]:
 
 def _save_comments_state(d: dict[str, Any]) -> None:
     p = _comments_path(); p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(f".{p.name}.tmp"); tmp.write_text(json.dumps(d, ensure_ascii=False) + "\n", encoding="utf-8"); os.replace(tmp, p)
+    tmp = p.with_name(f".{p.name}.tmp"); _atomic.write_text(p, json.dumps(d, ensure_ascii=False) + "\n", tmp=tmp)
 
 
 def is_owner_comment(c: dict[str, Any], login: str) -> bool:

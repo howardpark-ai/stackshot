@@ -40,6 +40,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+from collections.abc import Callable
 from pathlib import Path
 
 from stackshot.core import agentbox as _agentbox  # noqa: E402
@@ -51,6 +52,7 @@ from stackshot.web.board_home import _board_home_drop  # noqa: E402  — a publi
 from stackshot.core import readonly as _ro  # noqa: E402  — a warm standby copy renders in memory only (_ro_board in web/routes/board_pages.py), never here
 from stackshot.fleet import versions as _ver  # noqa: E402
 from stackshot.web.render import render, render_all  # noqa: E402
+from stackshot.core import atomic as _atomic  # noqa: E402
 
 REPO = _cfg.path("paths", "repo")
 DATA = _cfg.path("paths", "store")
@@ -303,7 +305,7 @@ def publish(force_versions: bool = False, host: str = "") -> str:
         md = r["full"]
         if len(md) < 200:                                # never overwrite the board with an empty render
             raise RuntimeError(f"render produced {len(md)} md chars — board left untouched")
-        tmp = OUT.with_suffix(".md.tmp"); tmp.write_text(md, encoding="utf-8"); os.replace(tmp, OUT)
+        tmp = OUT.with_suffix(".md.tmp"); _atomic.write_text(OUT, md, tmp=tmp)
         first = r["brief"].splitlines()[0].replace("Board: ", "", 1) if md else "board"
         if _git_on(): _gitsync(f"board: {first}", OUT_REL, DATA_REL)
     return first
@@ -682,6 +684,9 @@ def brief() -> str:
 # `_publish` here too. Server.py calls the same names through its own imports.
 _PUB_LOCK = threading.Lock()
 _PUB_TIMER: threading.Timer | None = None
+# The publisher `_publish` hands every write to instead of its own debounced publish. None in a running server; a suite sets it (tests/_env.no_publish), and it reaches
+# the modules that imported `_publish` by name too.
+PUBLISHER: Callable[[], None] | None = None
 
 
 def _publish_debounce() -> float:
@@ -716,6 +721,9 @@ def _publish_now(force_versions: bool = False, host: str = "") -> str:
 def _publish() -> None:
     """Debounced: a burst of writes in one turn publishes once, ~5 s after the first."""
     global _PUB_TIMER
+    if PUBLISHER is not None:
+        PUBLISHER()
+        return
     _board_home_drop()                         # the home is drawn per request: a write is on it at the next read, not at the publish
     if _ro.is_read_only():                  # no timer is started on a standby copy
         return

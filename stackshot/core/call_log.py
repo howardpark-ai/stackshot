@@ -55,6 +55,7 @@ from typing import Any, Iterator
 from stackshot.core import board_names as _bn
 from stackshot.core import config as _cfg
 from stackshot.core.lines import MSG_MAX, newline_lines
+from stackshot.core import atomic as _atomic
 
 COUNTED = ("create", "update", "complete", "confirm", "message")      # the write tools whose calls get a correction pass and are counted in the weekly report (every other tool's calls are logged too: see `record`)
 TOOL_MAX = 30                                                         # characters of a tool's name kept
@@ -236,8 +237,7 @@ def _write_open(d: dict[str, list[dict[str, Any]]], now: float) -> None:
     p = _open_file()
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(d, separators=(",", ":")), encoding="utf-8")
-    os.replace(tmp, p)
+    _atomic.write_text(p, json.dumps(d, separators=(",", ":")), tmp=tmp)
 
 
 def remember(item: str, sender: str, detail: dict[str, dict[str, Any]], now: float | None = None) -> None:

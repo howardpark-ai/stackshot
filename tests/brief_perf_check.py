@@ -12,7 +12,7 @@ too: the same fixture, a brief the code there ignores, is the baseline.
 import builtins, json, os, pathlib, random, re, statistics, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="briefperf-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
@@ -75,7 +75,7 @@ try: from stackshot.web.ui import brief as ui_brief      # a tree before the pan
 except ImportError: ui_brief = None
 from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 STORE = T / "store"
 cookie = _signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600}))

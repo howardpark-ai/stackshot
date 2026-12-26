@@ -18,7 +18,7 @@ Covers:
 import contextlib, io, json, logging, os, pathlib, re, signal, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="frontbehind-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
@@ -78,7 +78,7 @@ from stackshot.router import page_debt as router_page_debt, router, router_live
 from stackshot.service import agents, fleet_events, handoff as handoff_svc, item_open, job_alert, job_gap, messaging, page_debt, pane_recovery, telling
 from stackshot.tools import board_report
 from stackshot.waits import handoff as H
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 telling.PUSH = [sys.executable, str(T / "fakepush.py")]
 handoff_svc.CLI_SESSIONS = T / "cli"

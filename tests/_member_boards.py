@@ -11,7 +11,7 @@ from urllib.parse import urljoin, urlsplit
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 
 BOARD = "https://board.example.invalid"
 ADA, ZED, PIA = "ada@example.invalid", "zed@example.invalid", "pia@example.invalid"
@@ -30,7 +30,7 @@ LOCALE = {"state.you": "\uac00\uac00", "state.agent": "\ub098\ub098", "state.rel
 PAGE = {"accept": "text/html,application/xhtml+xml", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document"}
 
 
-def make_board(name, d, port_of, main_members, ko_dir):
+def make_board(name, d, port_of, main_members, ko_dir, kind="shared"):
     """The folders, the config and the fixture items of the board `name` under `d`; sets the environment the code reads before it is imported."""
     T = pathlib.Path(d); now = time.time()
     toml = _instance.apply(_instance.base_toml())
@@ -44,6 +44,7 @@ def make_board(name, d, port_of, main_members, ko_dir):
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
     toml, n = re.subn(r'(?m)^write = false ', 'write = true ', toml); assert n == 1, "[canvas] write"
     toml, n = re.subn(r'(?m)^\[ui\][^\n]*$', lambda m: f'[ui]\nlocale_dir = "{ko_dir}"', toml); assert n == 1, "[ui]"
+    toml, n = re.subn(r'(?m)^kind = "shared"', f'kind = "{kind}"', toml); assert n == 1, "[board] kind"
     for section in ("web", "behind_frontdoor", "frontdoor"):
         assert f"\n[{section}]" not in toml, section
     toml += f'''
@@ -65,9 +66,13 @@ members_file = "{main_members}"
     (T / "secrets").mkdir(parents=True, exist_ok=True)
     for f, v in (("identity", SECRET), ("token", "token-" + "t" * 40)):
         (T / "secrets" / f).write_text(v); (T / "secrets" / f).chmod(0o600)
+    if mode := os.environ.get("STACKSHOT_TEST_BOARD_AGENT_KEYS"):
+        toml, n = re.subn(r"(?m)^\[agent_keys\][^\n]*$", lambda m: f'[agent_keys]\nmode = "{mode}"', toml); assert n == 1, "[agent_keys]"
+        toml = toml.replace("[behind_frontdoor]\n", f'[behind_frontdoor]\nverify_secret_file = "{d}/secrets/verify"\n', 1)      # the door's check of a key
+        (T / "secrets/verify").write_text("v" * 40); (T / "secrets/verify").chmod(0o600)
     (T / "stackshot.toml").write_text(toml, encoding="utf-8")
     (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{d}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{d}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    os.environ.update(STACKSHOT_CONFIG=f"{d}/stackshot.toml", STACKSHOT_AUTH=os.environ.get("STACKSHOT_TEST_BOARD_AUTH", "off"), STACKSHOT_FLEET_DIR=f"{d}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     for sub in ("store/a", "fleet/a", "state/anchors", "brain/projects", "touch"): (T / sub).mkdir(parents=True, exist_ok=True)
     (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "box-a", "claude": "1.0.0"}))
     (T / "fleet/a/sessions.json").write_text(json.dumps({BUILD_S: {"name": f"{name}-build", "machine": "a", "seen": now}}))
@@ -101,7 +106,7 @@ def start_board(name):
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     from stackshot.web.auth import signin as _signin
     from stackshot.service import store as _svcstore, writes as _writes, telling, landed, canvas_write
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     telling.tell_woken = lambda gid, owner, note, tag="wake": None
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": None
     telling.tell_own_move = lambda gid, owner, note, **k: None
@@ -125,7 +130,8 @@ def free_port():
 class Boards:
     """The three servers, up inside the `with`; the children are stopped by their own handles on the way out."""
 
-    def __init__(self, prefix, instance=False):
+    def __init__(self, prefix, instance=False, personal=()):
+        self.personal = personal      # the children whose config says `[board] kind = "personal"`
         self.root = pathlib.Path(_scratch.mkdtemp(prefix=prefix))
         self.procs, self.link = [], None
         members = self.root / "members.json"
@@ -152,7 +158,7 @@ class Boards:
         try:
             for n in CHILDREN:
                 with open(self.root / f"{n}.err", "wb") as err:
-                    self.procs.append(subprocess.Popen([sys.executable, os.path.abspath(__file__), "--board", n, str(self.root / n), str(self.ports[n]), json.dumps(self.ports), str(self.members), str(self.ko)],
+                    self.procs.append(subprocess.Popen([sys.executable, os.path.abspath(__file__), "--board", n, str(self.root / n), str(self.ports[n]), json.dumps(self.ports), str(self.members), str(self.ko), "personal" if n in self.personal else "shared"],
                                                        stdout=subprocess.DEVNULL, stderr=err))
             app = start_board("main")
             from stackshot.web.auth import signin as _signin
@@ -229,7 +235,7 @@ if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "--board":   
             time.sleep(1)
         os._exit(0)
     threading.Thread(target=_with_parent, daemon=True).start()
-    make_board(_name, _dir, _ports, _members_file, _ko)
+    make_board(_name, _dir, _ports, _members_file, _ko, sys.argv[8])
     _app = start_board(_name)
     import uvicorn
     uvicorn.run(_app, host="127.0.0.1", port=_port, log_level="critical", lifespan="on")

@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite anchor_lookups  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_anchor_counts():
@@ -160,7 +160,7 @@ and the guard pass (model_guards.report) read an anchor held by another page, th
                                                         "metadata": {"owner": "Oliver", "mover": mover, "project": project, **meta}}))
     held_meta = dict(state="parked", hold=True, needs=["external"], wake="2099-01-01", next="mv-alpha: look again")
     def is_held(g): return bool(json.loads((T / f"store/{g[0]}/{g[1:]}.json").read_text())["metadata"].get("hold"))
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     woke = []; wakes_svc.wake_notify = lambda g, it, what, *a, **k: woke.append((g, what))
     URL_B = "https://acme.slack.com/archives/D0000000009"       # held by beta only
     URL_C = "https://github.com/o/r/pull/4"                    # held by gamma only (a keeper there)
@@ -523,7 +523,7 @@ def part_anchor_roster():
     from stackshot.service import handoff as handoff_svc
     from stackshot.web import publish, page_debts
     from stackshot.waits import stall as ST
-    publish._publish = lambda: None
+    _env.no_publish()
     page_debts._owing_note = lambda debtor: ""
     TOLD = []
     telling.tell_woken = lambda gid, owner, note, tag="wake": TOLD.append((gid, owner, note)) and None      # no push leaves this suite: what would be told is recorded
@@ -573,6 +573,17 @@ def part_anchor_roster():
     got = printed(thrice)
     check("11: …and one more after it", got == ["roster fallback: reader_one projects/kilo"], got)
     RD.emit = lines.append
+
+    # ---- 11b. every call of the fallback's path is counted, the ones the roster answers too
+    reads = T / "state/roster-reads.jsonl"
+    reads.unlink(missing_ok=True)
+    silent = lambda line: None
+    for load in (lambda: build(), lambda: build(), lambda: 1 / 0):
+        RD.front_with_fallback("projects/juliet", lambda: [], "reader_counted", load=load, emit=silent)
+    rows = [json.loads(ln) for ln in reads.read_text(encoding="utf-8").splitlines()] if reads.exists() else []
+    got = [(r["reader"], r["project"], r["fell"], r.get("why", "")) for r in rows]
+    check("11b: each call is one counted line, a fallback marked as one",
+          got == [("reader_counted", "projects/juliet", False, "")] * 2 + [("reader_counted", "projects/juliet", True, "ZeroDivisionError")], got)
 
     # ---- 12. the keeper an item's notices fall to
     got, ln = ask(telling.project_keeper, "projects/alpha")
@@ -883,7 +894,7 @@ A create or an update that sets wait_kind=anchor with a wait_anchor that is not 
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import create as _wt_create
     from stackshot.service import telling
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda gid, owner, note, tag="wake": None
     CFG = _cfg.CFG.setdefault("model", {})

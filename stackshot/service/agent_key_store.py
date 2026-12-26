@@ -6,8 +6,8 @@ File `<paths.state>/agent-keys.json`, mode 0600, written whole to a temporary fi
 
     {"schema": 1, "keys": {"<name>": {"agent": "<name>", "board": "<board>", "created": <epoch seconds>, "machine": "<host>", "session": "<permanent id>", "others": {"<permanent id>": <bool>}, "sha256": "<hex of sha256(key)>", "waiting": true, "held": true, "stopped": <epoch seconds>, "member": "<member>"}}}
 
-`member` marks the key as that member's own agent (`tools/agent_keys.py issue AGENT --member`): at the front door it then also reaches the personal brain of its board whose one member that is. An entry is written whole at each
-`issue`, so the mark is what that issue says: a new key issued with no member has none, whatever the key before it had.
+`member` marks the key as that member's own agent (vm/keys.py, or `tools/agent_keys.py issue AGENT --member`): service/member_scope.py (through agent_keys) holds such a key to that member's own sessions, and at the front door
+it also reaches the personal brain of its board whose one member that is. An issue that names no member keeps it; only `revoke` drops it.
 
 `session` is the session the key was issued to: the id the launcher sends with the issue, else the session that goes by the name then, by the sessions registry (the latest made, where several live ones share it), and left out when
 the registry holds no live session of that name. A key with no `session` goes by the name alone. `others` is every other session the registry then showed with that name, now or before, and whether it was then a live session under it.
@@ -41,7 +41,6 @@ from pathlib import Path
 from typing import Any
 
 from stackshot.core import config as _cfg
-from stackshot.core import frontdoor_identity as _ident
 from stackshot.fleet import sessions_registry as _sr
 
 FILE = "agent-keys.json"      # in <paths.state>
@@ -219,14 +218,10 @@ def _stopped(entry: dict[str, Any]) -> bool:
 
 def issue(agent: str, *, board: str | None = None, machine: str | None = None, session: str | None = None, member: str | None = None) -> str:
     """A new key for `agent`, returned once; only its hash is stored. Any earlier key of the agent stops working. `session` is the permanent id of the session it is for; a text that is none is ignored. `member` marks the key as that
-    member's own agent (None: no mark, whatever the earlier key had); whether the board's personal brain is that member's is the caller's to check (tools/agent_keys.py does). Raises StoreError."""
+    member's own agent (None: the mark the earlier key had is kept); whether the board's personal brain is that member's is checked by the front door at each call. Raises StoreError."""
     name = _check_name(agent)
-    if member is not None and not _ident.member_shaped(member):
-        raise StoreError("the member must be a member's name or address as the members file writes it: printable ASCII, no colon")
     key = PREFIX + secrets.token_urlsafe(32)
     entry = {"agent": name, "board": board or board_name(), "created": round(time.time(), 3), "machine": machine or socket.gethostname(), "sha256": hash_key(key)}
-    if member is not None:
-        entry["member"] = member
     sent = (session or "").strip().lower()
     if sid := sent if _SESSION.fullmatch(sent) else _sr.newest_live(name):
         entry["session"] = sid
@@ -236,14 +231,11 @@ def issue(agent: str, *, board: str | None = None, machine: str | None = None, s
             entry["waiting"] = True
     with _Locked():
         keys = _load()
+        if kept := member or (keys.get(name.casefold()) or {}).get("member"):
+            entry["member"] = kept
         keys[name.casefold()] = entry
         _write(keys)
     return key
-
-
-def member_of(agent: str) -> str:
-    """The member the agent's present key is marked for; "" for an unmarked key and for no key. Raises StoreError."""
-    return str(_load().get(_check_name(agent).casefold(), {}).get("member") or "")
 
 
 def revoke(agent: str) -> bool:
@@ -255,6 +247,11 @@ def revoke(agent: str) -> bool:
             return False
         _write(keys)
     return True
+
+
+def member_of(agent: str) -> str:
+    """The member the key of `agent` records; "" for a key with none, or no key. Raises StoreError."""
+    return str((_load_cached().get(agent.strip().casefold()) or {}).get("member") or "")
 
 
 def match_key(key: Any) -> tuple[dict[str, Any] | None, bool]:
@@ -309,5 +306,5 @@ def holds(agent: Any, board: str, sid: str) -> bool:
 
 
 def listing() -> list[dict[str, Any]]:
-    """The agents that hold a key (name, board, created, machine), by name. Never a hash or a key. Raises StoreError."""
-    return [{k: e.get(k) for k in ("agent", "board", "created", "machine")} for _, e in sorted(_load().items())]
+    """The agents that hold a key (name, board, created, machine, member), by name. Never a hash or a key. Raises StoreError."""
+    return [{k: e.get(k) for k in ("agent", "board", "created", "machine", "member")} for _, e in sorted(_load().items())]

@@ -30,7 +30,7 @@ import asyncio, contextlib, dataclasses, hashlib, io, itertools, json, logging, 
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-import _scratch, _instance
+import _scratch, _instance, _env
 
 tmp = _scratch.mkdtemp(prefix="agentkeysignin-"); T = pathlib.Path(tmp)
 for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "STACKSHOT_AUTH", "BOARD_MCP_AUTH"): os.environ.pop(k, None)
@@ -769,7 +769,7 @@ check("signin: an answer not taken does not end the search", st == 200, (st, m))
 
 # ---- 16 account anchors: a signed-in agent of a personal board adds its person's own-account anchors, as that person's agents do on the machine token
 from stackshot.web.tools import anchors as _wt_anchors
-_wt_anchors._publish = lambda: None
+_env.no_publish()
 ACCOUNT = ("gmail:q:from:pat", "drive:1AbCdEfGhIjKlMn", "slack:D0123ABCD", "github:acme/widgets@notifications")
 ANCHOR_EVENT, USERS = "agent_key_account_anchor", frozenset()
 real_set, real_req, real_tok, real_kind = _oauth._door_settings.settings, _dep.get_http_request, _dep.get_access_token, _cfg.CFG.get("board", {}).get("kind")
@@ -1015,8 +1015,15 @@ try:
     rows = [r for r in raw_lines() if r.get("tool") == "put_page" and r.get("outcome") == "ok"]
     check("member: the access log names the agent as the actor, never its identity", rows and rows[-1]["actor"] == "agent:home-front" and "!agent" not in json.dumps(raw_lines()), rows[-1:])
 
+    rc, KEPT, err = tool(["issue", "home-front"])
+    check("member: a key issued again with no --member keeps the mark, and the tool says so", rc == 0 and (ks.entry_for_key(KEPT) or {}).get("member") == "pat" and "keeps" in err and "revoke" in err, (rc, err))
+    check("member: the key issued again is the member's agent still", signed_identity(KEPT).endswith(":pat"))
+    odd = ks.issue("home-front", member="p" + chr(0x00e9) + "t")      # vm/keys.py records a member as the members file writes it, whatever the letters
+    said = ak.sign_in(odd)
+    check("member: a member no identity can carry is kept on the key and marks no identity", bool((ks.entry_for_key(odd) or {}).get("member")) and said is not None and said.member == "", (ks.entry_for_key(odd), said))
+    tool(["revoke", "home-front"])
     rc, PLAIN, err = tool(["issue", "home-front"])
-    check("member: a key issued again with no --member is unmarked, and the tool says so", rc == 0 and "member" not in (ks.entry_for_key(PLAIN) or {"member": 1}) and "reaches no brain" in err, (rc, err))
+    check("member: after `revoke` a new key is unmarked", rc == 0 and "member" not in (ks.entry_for_key(PLAIN) or {"member": 1}) and "keeps" not in err, (rc, err))
     AGU = signed_identity(PLAIN)
     check("member: an unmarked key's identity is as before", AGU == ident.agent("main", "home-front", ks.stamp(ks.entry_for_key(PLAIN))) and "member" not in claims_of(PLAIN), AGU)
     asyncio.run(nothing("an unmarked key", AGU, door, PAT))

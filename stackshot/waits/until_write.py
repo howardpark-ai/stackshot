@@ -7,7 +7,7 @@ gives and stores `until` (and no old field). The readers of a stored `until` are
 The update path keeps its gates (the cap, the renewal guard, the wait_basis rules, the model guards) in the words of the old fields, so they judge every write the way they always did:
 `unfold` turns a stored `until` into the old working fields for the length of one update (kind relay or event: ask_by; kind anchor or item: wake, the backstop; no kind or time: wake with a
 hold), and `fold` turns the working fields back into `until` just before the item is saved. An item that stores the old fields and is not written to a wait stays as it is (the data
-migration of stored items is until_pass.py, run by tools/until_migrate.py).
+migration of stored items is until_pass.py, run by the ops until and ununtil of POST /client/migrate).
 
 A kind with no date is never refused: `fallback_date` takes a date the item's own words give, else one its deadline or the item it waits after suggests, else tomorrow.
 
@@ -18,6 +18,7 @@ import datetime as dt
 from typing import Any, Callable
 
 from stackshot.waits import waiting as _wt
+from stackshot.core.text import one_line as _one
 
 KINDS = _wt._WAIT_KINDS
 LEGACY_FIELDS = ("wake", "ask_by", "hold", "hold_set")      # the stored fields a wait no longer writes: `until` takes their date
@@ -32,10 +33,6 @@ def kind_of(m: dict[str, Any]) -> str:
     if k == "list" and not _wt.list_holds(m):      # a stored list that does not hold is ignored: the wait stands on the date alone, as the model reads it
         return ""
     return k if k in KINDS else ""
-
-
-def _one(v: Any) -> str:
-    return " ".join(str(v or "").split())
 
 
 def slot_of(kind: str) -> str:
