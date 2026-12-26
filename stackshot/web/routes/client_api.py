@@ -1,6 +1,6 @@
 """client_api.py: the client API, /client/...: what a machine's puller and a session's hooks call (write, for-you seen and the read calls of /client/{what}).
 
-`_client_post` is the POST dispatcher of /client/{what}: one branch per `what`, each handing the body to the service that does the work (service/recycle.py, released.py, question.py, terminal_prompt.py, job_gap.py, jobs.py, job_alert.py, item_open.py, catches.py and the others) and answering (status, JSON).
+`_client_post` is the POST dispatcher of /client/{what}: `_VERBS` is the table of the writes, one entry per `what`, each handing the body to the service that does the work (service/recycle.py, released.py, question.py, terminal_prompt.py, job_gap.py, jobs.py, job_alert.py, item_open.py, catches.py and the others) and answering (status, JSON).
 It is the surface's: it names the services and the status codes, and writes nothing itself. A suite that replaces a function of one of those services sets it on that module and calls `_client_post` here.
 
 A caller may hold a key of its own instead of a machine token (service/caller_pass.py): `POST /keys/enroll` and `POST /keys/pass` (no token) enroll a key and trade a signed claim for a pass, and the form's calls
@@ -16,6 +16,8 @@ import math
 import re
 import sys
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from itertools import accumulate
 from pathlib import Path
 from typing import Any
@@ -93,6 +95,8 @@ from stackshot.web.tools import anchors as _anchors_tool
 
 _client_get, _recycle_wanted_tokens = None, None      # the server's own, set by register()
 
+_Handler = Callable[[str, dict[str, Any]], tuple[int, dict[str, Any]]]
+
 
 _CLIENTS = _cfg.secrets("clients.json")     # {machine: {"sha256": <hex of its token>, "created": <iso>}}, written by client.py mint
 
@@ -124,12 +128,6 @@ def _client_machine(authorization: str, request: Any = None) -> str:
     if hit and request is not None:
         _requestlog.note(request, caller=hit)
     return hit
-
-
-# The calls the New session form makes with a pass (a trade of the caller's own key, service/caller_pass.py) instead of a machine token: listing, renaming and retiring an agent, and the For you list's two writes
-# and the color tool's, which have their own routes. A pass opens nothing else of /client: the machine routes stay the machine token's.
-_PASS_VERBS = ("project-agent", "project-agent-rename", "project-agent-retire", "project-agent-move", _said_vouch.VERB, _client_answer.VERB, _sign_in_check.VERB)      # said-vouch and answer are sala's: its vouch for a front agent's relay (service/said_vouch.py) and its owner's answer from a tap on a card (web/client_answer.py), each of which takes a pass of sala's key and nothing else; the last is the fleet tool's web server's alone (service/sign_in_check.py)
-_PASS_ONLY_FORM = "a pass opens only the New session form's calls and sala's own: " + ", ".join(_PASS_VERBS)
 
 
 def _client_caller(request: Any, verb_ok: bool = True) -> tuple[str, str]:
@@ -218,7 +216,7 @@ def _client_anchor_add(machine: str, body: dict[str, Any]) -> tuple[int, dict[st
         return 400, {"error": str(e)}
 
 
-_NO_SUCH_WRITE = "no such write"       # what the client API answers (404) to a verb no branch of _client_post took; client_write reads it to tell a verb it handled from a guess
+_NO_SUCH_WRITE = "no such write"       # what the client API answers (404) to a verb _VERBS has no handler for; client_write reads it to tell a verb it handled from a guess
 
 
 def _stale_wake_after_release(body: dict[str, Any]) -> None:
@@ -239,17 +237,23 @@ def _not_their_keys(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, 
     return 403, {"error": "keys = sessions of your own or of this board"}
 
 
-# the fleet's own scripts call these: each replaces a snapshot of the whole fleet, or acts on an item or a page whoever holds it, so no member's machine calls one
-_FLEET_WIDE = ("agent-state", "machines", "released", "sweep-released", "sweep-step-proof", "page-debt", "backfill-contact", "decision-canvas", "stale-wait-close",
-               "cap-words", "item-sync", "canvas-import")
-_OWN_HOST = ("job-failed", "job-ok")      # a job's own machine calls these: `host` with the unit names the item, so a held caller's is its token's (the name before the first dot)
-_SOURCE_VERBS = ("anchor-add", "question", "item-open", "project")      # the writes whose fields the server reads repositories and pages from
-_NOT_SOURCES = ("sender", "text", "options", "action", "marker", "request_id")      # fields of those that name no source, or are prose the server reads none out of
+@dataclass(frozen=True)
+class _Verb:
+    """One write of /client/{what}: its handler and what the route and the held-caller check ask of it."""
+    run: _Handler | None                 # (machine, body) -> (status, JSON); None: client_write answers the verb itself
+    listed: bool = True                  # named by the 404 for a verb that is none of the table's
+    pass_ok: bool = False                # a pass (a trade of the caller's own key, service/caller_pass.py) opens it, instead of a machine token: the New session form's agent calls, sala's vouch for a front agent's relay and its owner's answer from a tap on a card, and the fleet tool's web server's sign-in question. A pass opens nothing else of /client but the For you list's two writes and the color tool's, which have their own routes
+    fleet_wide: bool = False             # the fleet's own scripts call it: it replaces a snapshot of the whole fleet, or acts on an item or a page whoever holds it, so no member's machine calls it
+    own_host: bool = False               # a job's own machine calls it: `host` with the unit names the item, so a held caller's is its token's (the name before the first dot)
+    sources: bool = False                # its fields name repositories and pages the server reads
+    own_sender: bool = False             # it judges or replaces `sender` itself
+    labels: tuple[str, ...] = ()         # fixed labels the fleet tool's scripts write under: no session's or member's name, taken from a held caller on this write alone
+    capped: tuple[Any, int] | None = None    # (the module whose `too_large` caps the body, the status over it): refused before it is parsed
+
+
+_NOT_SOURCES = ("sender", "text", "options", "action", "marker", "request_id")      # fields of a `sources` write that name no source, or are prose the server reads none out of
 _PROMPT_LABEL = "sala-stuck"      # the one label a held caller's terminal prompt is written under
-# the fixed labels the fleet tool's scripts write under, per write: no session's or member's name, taken from a held caller on that write alone
-_SCRIPT_LABELS = {"terminal-prompt": (_PROMPT_LABEL,), "job-gap": ("sala-unit-gaps",), "project": ("sala-web",), "project-list": ("sala-web",)}
 _QUESTION_LABEL = "sala"      # what a held caller's parked question is written under; the label it sends only finds the item again
-_OWN_LABEL = ("message", "question", "question-close")      # the writes that judge or replace `sender` themselves
 
 
 def _holds_machine(machine: str) -> bool:
@@ -263,14 +267,15 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
     tool's messages are (service/messaging.py)."""
     if not _holds_machine(machine):
         return None
-    if what in _FLEET_WIDE or (what == "orphan-handover" and body.get("apply") is True):      # the apply moves items whoever held them; its dry run writes nothing
+    verb = _VERBS.get(what) or _Verb(None)
+    if verb.fleet_wide or (what == "orphan-handover" and body.get("apply") is True):      # the apply moves items whoever held them; its dry run writes nothing
         return 403, {"error": f"{what} is the whole fleet's to write"}
     sender, to, pane = (str(body.get(k) or "").strip() for k in ("sender", "to", "session"))
     if what == "catch":      # here `sender` is who started the turn that was caught; the writer is `pane`
         sender, pane = "", str(body.get("pane") or "").strip()
     if what == "terminal-prompt" and sender:     # the label is only written on the item, so whatever a held caller sends is replaced; its `session` is what is judged
         sender = body["sender"] = _PROMPT_LABEL
-    if what not in _OWN_LABEL and sender and sender not in _SCRIPT_LABELS.get(what, ()) and not _scope.may_send_as(who, sender):
+    if not verb.own_sender and sender and sender not in verb.labels and not _scope.may_send_as(who, sender):
         return 403, {"error": "sender = your own name, an agent listed as yours or a session this machine reports"}
     if what in ("handover", "repoint") and to and not _scope.own(to):
         return 403, {"error": "to = a session of this board"}
@@ -286,11 +291,11 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
             return 403, {"error": "uuid and name = a session of your own"}
     if what == "event" and str(body.get("machine") or machine) != machine:
         return 403, {"error": "machine = the machine of this token"}
-    if what in _OWN_HOST and str(body.get("host") or "").strip().split(".")[0].lower() != machine.split(".")[0].lower():
+    if verb.own_host and str(body.get("host") or "").strip().split(".")[0].lower() != machine.split(".")[0].lower():
         return 403, {"error": "host = the machine of this token"}
     if what == "seen" and str(body.get("uuid") or "").lower() not in _clients.sessions_on(machine):
         return 200, {"ok": False}      # as for a session the server does not know
-    if what in _SOURCE_VERBS:
+    if verb.sources:
         if what == "anchor-add":
             tool, args = "anchors", {k: body.get(k) for k in ("project", "add")}
         else:
@@ -317,302 +322,313 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
 
 
 def _client_verb(machine: str, what: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    """The write `what` names, for a caller `_client_post` let through."""
-    if what in ("keys-approve", "client-mint", "delivery-points"):      # access given over the API, and the delivery export's second question (service/outside_reads.py)
-        return _outside.write(what, machine, body)
-    written = _QUESTION_LABEL if what in ("question", "question-close") and _holds_machine(machine) else ""      # the name a question shows in place of a held caller's label
-    if what == "recycled":      # the fleet tool's end-of-recycle hook: the waits-for-recycle field comes off what the recycle covered
-        sk = body.get("skipped") or []
-        sk = sk.split() if isinstance(sk, str) else sk
-        if not isinstance(sk, list):
-            return 400, {"error": "skipped is a list of session names (or one space-separated string)"}
+    """The write `what` names (`_VERBS`), for a caller `_client_post` let through."""
+    verb = _VERBS.get(what)
+    if verb is None or verb.run is None:
+        return 404, {"error": _NO_SUCH_WRITE + ": " + " | ".join(name for name, v in _VERBS.items() if v.listed)}
+    return verb.run(machine, body)
+
+
+# ---- the handlers of _VERBS, each (machine, body) -> (status, JSON)
+
+def _tool(call: Callable[[str, dict[str, Any]], dict[str, Any]]) -> _Handler:
+    """A handler whose `call` answers the 200 body: what it refuses (ToolError) is a 400 naming why."""
+    def run(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         try:
-            started = float(body.get("started") or 0)
-        except (TypeError, ValueError):
-            return 400, {"error": "started is an epoch in seconds"}
-        kind = str(body.get("kind") or "recycle")
-        if kind not in ("recycle", "reboot"):
-            return 400, {"error": "kind = recycle | reboot"}
-        try:
-            flag_at = float(body.get("flag_at") or 0)
-        except (TypeError, ValueError):
-            return 400, {"error": "flag_at is an epoch in seconds"}
-        return 200, _recycle_svc._recycled(machine, kind, started, str(body.get("result") or "ok"), [str(x) for x in sk], flag_at)
-    if what == "recycle-due":   # a script marks a recycle as due on an item (client.py recycle-due)
-        try:
-            return 200, _recycle_svc._recycle_due(machine, str(body.get("item") or ""), str(body.get("pr") or ""))
+            return 200, call(machine, body)
         except ToolError as e:
             return 400, {"error": str(e)}
-    if what == "released":      # release.sh: main's tests passed on a released merge, so the items built for that PR are settled (client.py released; with `checked`, the live line of a release whose live check passed)
+    return run
+
+
+def _record(call: Callable[[str, dict[str, Any]], tuple[int, dict[str, Any]]], failed: str) -> _Handler:
+    """A handler over the project record: a damaged id file (projects.py raises ValueError, mints nothing and writes nothing) is a 503 that says so."""
+    def run(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         try:
-            res = _relsvc.released(str(body.get("pr") or ""), str(body.get("sha") or ""), bool(body.get("dry_run")), str(body.get("checked") or ""))
-        except ToolError as e:
-            return 400, {"error": str(e)}
-        _stale_wake_after_release(body)
-        return 200, res
-    if what == "event":         # a machine reports a fleet event an event wait may wait on: a recycle, a fleet op's end, a job's run (client.py event)
-        try:
-            ev = _ew.event_from_report({**body, "machine": body.get("machine") or machine})
-        except _ew.EventWaitError as e:
-            return 400, {"error": str(e)}
-        woken = _evwaits.evwait_report(ev)
-        return 200, {"event": _ew.arrival(ev), "woken": [_gh.shown(g) for g in woken]}
-    if what == "sweep-released":   # the same rule for the PRs the running server already holds (client.py sweep-released [--dry-run])
-        try:
-            res = _relsvc.sweep_released(bool(body.get("dry_run")))
-        except ToolError as e:
-            return 400, {"error": str(e)}
-        _stale_wake_after_release(body)
-        return 200, res
-    if what == "sweep-step-proof":   # every open step whose proof (a PR merged or released) already happened is settled (client.py sweep-step-proof [--dry-run])
-        try:
-            return 200, _proofs.sweep_proofs(bool(body.get("dry_run")))
-        except ToolError as e:
-            return 400, {"error": str(e)}
-    if what == "page-debt":      # the audit run's pages stage (audit_run.py): the page-debt pass for that run, made here because the debt ledger and the page writes are this process's
-        run = body.get("run")
-        if not isinstance(run, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}-\d{6}", run):     # the shape audit_run._stamp_of writes
-            return 400, {"error": "run = the audit run's start stamp, YYYY-MM-DD-HHMMSS"}
-        try:
-            deadline = float(body["deadline"]) if body.get("deadline") not in (None, "") else None
-            if deadline is not None and not math.isfinite(deadline):
-                raise ValueError(deadline)
-        except (TypeError, ValueError):
-            return 400, {"error": "deadline = an epoch in seconds (the end of the run's time budget), or left out"}
-        enabled = _page_debt.enabled()
-        return 200, {"enabled": enabled, "mode": _page_debt.mode() if enabled else "", "counts": _pdsvc.page_debt_pass(run=run, deadline=deadline)}
-    if what == "orphan-handover":   # the audit run's hand-over of open items whose mover is gone (audit_run.py); a dry run unless the body says apply
-        try:
-            return 200, _handoff.orphan_handover(apply=body.get("apply") is True)
-        except ToolError as e:
-            return 400, {"error": str(e)}
-    if what == "backfill-contact":   # every open item without a live contact gets one (client.py backfill-contact [--dry-run]); a dry run unless the body says apply
-        try:
-            return 200, _contacts._contact_backfill(dry=body.get("apply") is not True)
-        except ToolError as e:
-            return 400, {"error": str(e)}
-    if what == "decision-canvas":   # every open decision's canvas link moves from its ask to the canvas field (client.py decision-canvas [--apply]); a dry run unless the body says apply
-        try:
-            return 200, _canvas_migrate.run(dry=body.get("apply") is not True)
-        except ToolError as e:
-            return 400, {"error": str(e)}
-    if what == "repoint":       # what open items hold under a leaving session's name goes to another (client.py repoint FROM TO); a dry run unless the body says apply
-        try:
-            return 200, _repoint.repoint(str(body.get("from") or ""), str(body.get("to") or ""), apply=body.get("apply") is True)
-        except ToolError as e:
-            return 400, {"error": str(e)}
-    if what == "message":       # a script sends a message the way a session's `message` tool does
-        to, text, sender = (str(body.get(k) or "") for k in ("to", "text", "sender"))
-        if str(body.get("release") or "") == "green" and text.strip() and sender.strip() and not _holds_machine(machine):   # release.sh's green result: log-only (the turn rule's second build)
-            try:
-                res = _relsvc._release_green(to, text, sender.strip(), machine, str(body.get("pr") or ""))
-            except Exception as e:  # noqa: BLE001  — what the log-only path cannot do is delivered as before, never lost
-                print(f"release: log-only failed, delivering instead: {e}", file=sys.stderr, flush=True)
-                res = None
-            if res is not None:
-                _messaging.count_client_call(to, text, sender)
-                return 200, {"result": res}
-        # No For you row for a failed release: release.sh's raw text told him nothing he could act on and stayed after the fix.
-        # The builder gets the message below; he hears of a failure through the item it serves.
-        tok = _messaging.begin_client_call()          # the tool middleware does not see this route: the call's handled mark (call_log.handled) is collected here, as the middleware does for the tool
-        try:
-            out = _messaging._message(to, text, sender, f"machine:{machine}", machine, **({"fyi": True} if body.get("fyi") is True else {}), **({"question": True} if body.get("question") is True else {}), **({"reply_to": body["reply_to"]} if isinstance(body.get("reply_to"), str) and body["reply_to"] else {}))
-        except ToolError as e:
-            _messaging.count_client_call(to, text, sender, e, token=tok)          # its refusal is logged here, as the tool's is
-            return 400, {"error": str(e)}
-        except BaseException:
-            _messaging.end_client_call(tok)
-            raise
-        _messaging.count_client_call(to, text, sender, token=tok)
-        return 200, {"result": out}
-    if what == "handover":      # a box's PostToolUse hook saw a SendMessage to a background agent that names an item (pages.py touch)
-        to, text, sender = (str(body.get(k) or "").strip() for k in ("to", "text", "sender"))
-        if not (to and text and sender):
-            return 400, {"error": "to, text and sender are required: the recipient, the message and the sending session"}
-        text = _lines.cut_message(str(body.get("text"))).strip()      # as the hook cuts it (pages.py handover): no caller makes the server read more
-        if _messaging._only_informs(text):      # a SendMessage that says in a fixed phrase that nothing is needed (and asks nothing) hands nothing over
-            return 200, {"result": ""}
-        try:
-            return 200, {"result": _agent_names._name_on_handover(to, text, sender, via=f"SendMessage on {machine}").strip()}
-        except ToolError as e:
-            return 400, {"error": str(e)}
-    if what == "said-vouch":    # sala vouches that a front agent's quote is in a human-typed message of its own transcript (a pass of sala's key only: said_vouch.vouch refuses a machine token)
-        return _said_vouch.vouch(machine, body)
-    if what == "may-sign-in":    # the web server asks whether an address may sign in (its own key's pass only)
-        return _sign_in_check.check(machine, body)
-    if what == "project-agent":     # phase A: a front agent or the keeper lists a new agent of the project (client.py post project-agent)
-        try:
-            return _project_agent(machine, body)
-        except ValueError as e:         # the id file is damaged (projects.py raises, mints nothing and writes nothing): not recorded, say so
-            return 503, {"error": f"the project record cannot be read or written right now, nothing was recorded: {e}"}
-    if what == "project-agent-mandate":     # the keeper or a front agent changes the mandate line of a listed agent (client.py post project-agent-mandate)
-        try:
-            return _project_agent_mandate(machine, body)
-        except ValueError as e:         # the id file is damaged (projects.py raises): nothing was changed
-            return 503, {"error": f"the project record cannot be read right now, nothing was changed: {e}"}
-    if what == "project-agent-rename":      # the form renames an agent's entry on the project's page, in place (client.py post project-agent-rename)
-        try:
-            return _project_agent_rename(machine, body)
-        except ValueError as e:         # the id file is damaged (projects.py raises): nothing was written
-            return 503, {"error": f"the project record cannot be read right now, nothing was changed: {e}"}
-    if what == "project-agent-retire":      # sala retired a session; the form removes its line from the page's agents map with a timeline line, or drops its pending agent (client.py post project-agent-retire)
-        try:
-            return _project_agent_retire(machine, body)
-        except ValueError as e:         # the id file is damaged (projects.py raises): nothing was changed
-            return 503, {"error": f"the project record cannot be read right now, nothing was changed: {e}"}
-    if what == "project-agent-move":      # the form moves an agent's entry to a project of another board (client.py post project-agent-move)
-        try:
-            return _project_agent_move(machine, body)
-        except ValueError as e:         # the id file is damaged (projects.py raises): nothing was changed
-            return 503, {"error": f"the project record cannot be read right now, nothing was changed: {e}"}
-    if what == "project":       # the fleet tool's New session form makes a project and its gbrain page (client.py post project)
-        return _new_project(machine, body)
-    if what == "project-list":  # ... and lists a hidden one again (client.py post project-list)
-        return _project_list(machine, body)
-    if what == "question":      # a script files a question for the owner as a needs=decision item (client.py post question)
-        return _question_svc._question(machine, body, written)
-    if what == "question-close":      # the script retires the question it filed (client.py post question-close)
-        return _question_svc._question_close(machine, body, written)
-    if what == "terminal-prompt":   # sala: a pane waiting in its terminal is a row in the owner's Your move list (client.py post terminal-prompt open | clear)
-        return _terminal_prompt_svc._terminal_prompt(machine, body)
-    if what == "job-gap":       # sala: a gap in a scheduled job is one item per (timer, code), moved by the owning repo's builder (client.py post job-gap open | clear)
-        return _job_gap._jobgap_post(machine, body)
-    if what == "job":           # the jobs record: one scheduled job created, changed or removed (client.py post job put | remove)
-        return _jobs_svc.post(machine, body)
-    if what == "catch":         # a front agent's hook: a turn that signed off with a no-ask phrase after a trigger-started turn is one line of the catch log (client.py post catch)
-        return _catches._catch_post(machine, body)
-    if what == "anchor-add":    # a plugin hook adds the anchors of a PR or issue a session made, as the anchors tool's add does (client.py post anchor-add)
-        return _client_anchor_add(machine, body)
-    if what == "consent-verdict":     # a member's own check of a personal source found something: the verdict (and a ticked summary) crosses to the shared item, nothing else (client.py post consent-verdict)
-        return _consent_cross.cross(machine, body, lambda key, **f: _i18n.t(key, "en", **f))
-    if what == "consent-twin":     # a member's personal board keeps the twin of a shared item whose consent is state A: the anchor, then the item that waits on it (client.py post consent-twin)
-        return _consent_twin.twin(machine, body, lambda project, anchor, who: _anchors_tool._anchors(project, [anchor], None, None, who), lambda key, **f: _i18n.t(key, "en", **f))
-    if what == "consent-stop":     # the member stops a consent that is given: the record goes to stopped, the item goes on (client.py post consent-stop)
-        return _consent_end.stop(machine, body, lambda key, **f: _i18n.t(key, "en", **f))
-    if what == "consent-twin-end":     # a member's personal board ends the twins whose shared consent is no longer given, log-only until [consent] end_twins_from (client.py post consent-twin-end)
-        return _consent_end.end_twins(machine, body, lambda project, anchor, who: _anchors_tool._anchors(project, None, None, [anchor], who), lambda key, **f: _i18n.t(key, "en", **f))
-    if what == "item-open":     # a script opens one board item for a background agent of a project, once per marker while it is open (client.py post item-open)
-        return _item_open._itemopen_post(machine, body)
-    if what == "item-sync":     # a script keeps one item (the person's, or the project lead's) in step with a condition: open, refresh, close by its marker (client.py post item-sync)
-        return _item_sync._itemsync_post(machine, body)
-    if what == "job-failed":    # a scheduled job's run failed on a machine: one item per (unit, host) for the project's builder, a repeat adds the run's time (client.py job-failed)
-        return _job_alert._jobalert_failed_post(machine, body)
-    if what == "job-ok":        # the job's next run succeeded: the item of (unit, host) closes, none open is a no-op (client.py job-ok)
-        return _job_alert._jobalert_ok_post(machine, body)
-    if what == "stale-wait-close":      # the stale-waits check (audit/stale_waits.py): a waiting item judged defunct on two runs 12 hours apart closes, on a board whose mode is close and that names no keeper (client.py post stale-wait-close)
-        return _stale_wait_close.close_post(machine, body)
-    if what == "cap-words":     # tools/cap_words.py --apply: his park words already in the store, or a long wait's real-world date, recorded through the normal write path
-        try:
-            if "basis" in body:
-                by = _owner_words._script_sender(body, machine)
-                gid = _norm_id(str(body.get("item") or ""))
-                out = _update_svc._update(gid, wait_basis=str(body.get("basis") or ""), sender=by)
-                return 200, {"item": _gh.shown(gid), "action": "set", "result": out.splitlines()[0] if out else ""}
-            return 200, _owner_words._record_cap_words(body, machine)
-        except ToolError as e:
-            return 400, {"error": str(e)}
-    if what == "rebullet":      # tools/rebullet_descriptions.py: an open item's description rewritten as short bullets, checked for loss, through the normal write path
-        try:
-            return 200, _owner_words._rebullet_write(body, machine)
-        except ToolError as e:
-            return 400, {"error": str(e)}
-    if what == "bare-board-id":   # tools/bare_board_id_report.py --apply: an open item's or a canvas's old single-board ids written with the board's name
-        try:
-            return 200, _bare_id_write.write(body, machine)
-        except ToolError as e:
-            return 400, {"error": str(e)}
-    if what == "state":         # retired: the route answers 400 with the refusal naming what update takes instead (client.py post state sends nothing any more)
-        try:
-            return 200, _owner_words._state_write(body, machine)
-        except ToolError as e:
-            return 400, {"error": str(e)}
-    if what == "migrate":       # tools/migrate_model.py: the migration onto the item model, planned by the script, applied here through the normal save path (begin | apply | end)
-        gate = _migrations.migration_gate(machine, body)       # off by default ([model] migration), and only the named sessions on the named machines
-        if gate is not None:
-            return gate
-        try:
-            return 200, _migrations.migrate_write(body, machine)
-        except ToolError as e:
-            return 400, {"error": str(e)}
-    if what == "register":      # a session says it exists (its SessionStart hook)
-        try:
-            s = _clients.register(machine, _scope.as_reported(_scope.MACHINE + machine, body))
+            return call(machine, body)
         except ValueError as e:
-            return 400, {"error": str(e)}
-        return 200, {"ok": True, "name": s.get("name") or "", "machine": s.get("machine")}
-    if what == "setup-result":  # a PC's own provisioning run ended (client.py setup-result): kept per machine, drawn on its Machines column
-        ok = body.get("ok")
-        if not isinstance(ok, bool):
-            return 400, {"error": "ok = true (the run succeeded) or false (it failed at step, for reason)"}
+            return 503, {"error": f"{failed}: {e}"}
+    return run
+
+
+_UNCHANGED = "the project record cannot be read right now, nothing was changed"
+
+
+def _asked_as(machine: str) -> str:
+    """The name a question shows in place of a held caller's label, "" for a caller that names itself."""
+    return _QUESTION_LABEL if _holds_machine(machine) else ""
+
+
+def _recycled(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """The fleet tool's end-of-recycle hook: the waits-for-recycle field comes off what the recycle covered."""
+    sk = body.get("skipped") or []
+    sk = sk.split() if isinstance(sk, str) else sk
+    if not isinstance(sk, list):
+        return 400, {"error": "skipped is a list of session names (or one space-separated string)"}
+    try:
+        started = float(body.get("started") or 0)
+    except (TypeError, ValueError):
+        return 400, {"error": "started is an epoch in seconds"}
+    kind = str(body.get("kind") or "recycle")
+    if kind not in ("recycle", "reboot"):
+        return 400, {"error": "kind = recycle | reboot"}
+    try:
+        flag_at = float(body.get("flag_at") or 0)
+    except (TypeError, ValueError):
+        return 400, {"error": "flag_at is an epoch in seconds"}
+    return 200, _recycle_svc._recycled(machine, kind, started, str(body.get("result") or "ok"), [str(x) for x in sk], flag_at)
+
+
+def _released(machine: str, body: dict[str, Any]) -> dict[str, Any]:
+    """release.sh: main's tests passed on a released merge, so the items built for that PR are settled (client.py released; with `checked`, the live line of a release whose live check passed)."""
+    res = _relsvc.released(str(body.get("pr") or ""), str(body.get("sha") or ""), bool(body.get("dry_run")), str(body.get("checked") or ""))
+    _stale_wake_after_release(body)
+    return res
+
+
+def _sweep_released(machine: str, body: dict[str, Any]) -> dict[str, Any]:
+    """The same rule for the PRs the running server already holds (client.py sweep-released [--dry-run])."""
+    res = _relsvc.sweep_released(bool(body.get("dry_run")))
+    _stale_wake_after_release(body)
+    return res
+
+
+def _event(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """A machine reports a fleet event an event wait may wait on: a recycle, a fleet op's end, a job's run (client.py event)."""
+    try:
+        ev = _ew.event_from_report({**body, "machine": body.get("machine") or machine})
+    except _ew.EventWaitError as e:
+        return 400, {"error": str(e)}
+    woken = _evwaits.evwait_report(ev)
+    return 200, {"event": _ew.arrival(ev), "woken": [_gh.shown(g) for g in woken]}
+
+
+def _page_debt_run(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """The audit run's pages stage (audit_run.py): the page-debt pass for that run, made here because the debt ledger and the page writes are this process's."""
+    run = body.get("run")
+    if not isinstance(run, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}-\d{6}", run):     # the shape audit_run._stamp_of writes
+        return 400, {"error": "run = the audit run's start stamp, YYYY-MM-DD-HHMMSS"}
+    try:
+        deadline = float(body["deadline"]) if body.get("deadline") not in (None, "") else None
+        if deadline is not None and not math.isfinite(deadline):
+            raise ValueError(deadline)
+    except (TypeError, ValueError):
+        return 400, {"error": "deadline = an epoch in seconds (the end of the run's time budget), or left out"}
+    enabled = _page_debt.enabled()
+    return 200, {"enabled": enabled, "mode": _page_debt.mode() if enabled else "", "counts": _pdsvc.page_debt_pass(run=run, deadline=deadline)}
+
+
+def _message(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """A script sends a message the way a session's `message` tool does."""
+    to, text, sender = (str(body.get(k) or "") for k in ("to", "text", "sender"))
+    if str(body.get("release") or "") == "green" and text.strip() and sender.strip() and not _holds_machine(machine):   # release.sh's green result: log-only (the turn rule's second build)
         try:
-            rec = _clients.setup_result(machine, ok, str(body.get("step") or ""), str(body.get("reason") or ""))
-        except ValueError as e:
-            return 400, {"error": str(e)}
-        return 200, {"machine": machine, "setup": rec}
-    if what == "seen":          # a sign of life from a registered session (its Stop hook)
-        return 200, {"ok": _clients.seen(machine, str(body.get("uuid") or ""))}
-    if what == "ack":           # a puller confirms what it delivered and what it could not
-        d, f = body.get("delivered") or [], body.get("failed") or []
-        if not (isinstance(d, list) and isinstance(f, list)):
-            return 400, {"error": "delivered and failed are lists of line ids"}
-        who = _scope.MACHINE + machine
-        d, f = ([str(x) for x in ids] for ids in (d, f))
-        if _holds_machine(machine):
-            d, f = (_scope.own_lines(who, _inbox.peek(ids)) for ids in (d, f))
-        acked = _inbox.peek(d)           # step 2: the lines are gone once acked; a hand-off notice among them is the delivery of its hand-off
-        removed = _inbox.ack(d, f)
-        if acked:
-            _handoff.handoff_acked(acked)
-        return 200, {"removed": removed}
-    if what == "held":          # a session's UserPromptSubmit hook fetches the notices held for it while it was busy (held.py); handed over once
-        uuid = str(body.get("uuid") or "").lower()
-        if not _clients.UUID.match(uuid):
-            return 400, {"error": "uuid = the session's transcript id"}
-        rec = _clients.sessions_on(machine).get(uuid)       # as drain: only a session the server holds for THIS machine, and its name is the server's record, never the request's
-        if rec is None:
-            return 200, {"text": "", "ids": []}
-        name = str(rec.get("name") or "")
-        if not _scope.may_take(_scope.MACHINE + machine, uuid, name):
-            return 200, {"text": "", "ids": []}
-        if "ack" in body:       # the hook printed these lines: they go (until then they are leased, and offered again when the lease runs out)
-            ids = body.get("ack")
-            if not (isinstance(ids, list) and all(isinstance(x, str) for x in ids)):
-                return 400, {"error": "ack = the list of line ids the hook printed"}
-            return 200, {"removed": _held.ack(uuid, name, ids=ids, shown=True)}
-        _held.mark_client(uuid, name)       # this session's hook fetches held lines: from now on a notice that asks nothing of it is held (the rollout gate)
-        text, ids = _held.lease(uuid, name)
-        return 200, {"text": text, "ids": ids}
-    if what == "inbox-hold":    # a fleet tool on another box holds a pane's inbox across its relaunch (kept in the API's own held-api-<source>.txt, which the server's readers count with held-<source>.txt, with a time that expires)
-        return _not_their_keys(machine, body) or _inbox_holds.api_hold(body)
-    if what == "inbox-release":     # ... and lifts it
-        return _not_their_keys(machine, body) or _inbox_holds.api_release(body)
-    if what == "drain":         # no puller on the machine: a session's own hook fetches what waits for it, at its next prompt
-        uuid = str(body.get("uuid") or "").lower()
-        if not _clients.UUID.match(uuid):
-            return 400, {"error": "uuid = the session's transcript id"}
-        rec = _clients.sessions_on(machine).get(uuid)
-        claimed = str((rec or {}).get("name") or body.get("name") or "").strip()
-        if not _scope.may_take(_scope.MACHINE + machine, uuid, claimed):    # before the record below: a claimed name that is another's is not written down either
+            res = _relsvc._release_green(to, text, sender.strip(), machine, str(body.get("pr") or ""))
+        except Exception as e:  # noqa: BLE001  — what the log-only path cannot do is delivered as before, never lost
+            print(f"release: log-only failed, delivering instead: {e}", file=sys.stderr, flush=True)
+            res = None
+        if res is not None:
+            _messaging.count_client_call(to, text, sender)
+            return 200, {"result": res}
+    # No For you row for a failed release: release.sh's raw text told him nothing he could act on and stayed after the fix.
+    # The builder gets the message below; he hears of a failure through the item it serves.
+    tok = _messaging.begin_client_call()          # the tool middleware does not see this route: the call's handled mark (call_log.handled) is collected here, as the middleware does for the tool
+    try:
+        out = _messaging._message(to, text, sender, f"machine:{machine}", machine, **({"fyi": True} if body.get("fyi") is True else {}), **({"question": True} if body.get("question") is True else {}), **({"reply_to": body["reply_to"]} if isinstance(body.get("reply_to"), str) and body["reply_to"] else {}))
+    except ToolError as e:
+        _messaging.count_client_call(to, text, sender, e, token=tok)          # its refusal is logged here, as the tool's is
+        return 400, {"error": str(e)}
+    except BaseException:
+        _messaging.end_client_call(tok)
+        raise
+    _messaging.count_client_call(to, text, sender, token=tok)
+    return 200, {"result": out}
+
+
+def _handover(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """A box's PostToolUse hook saw a SendMessage to a background agent that names an item (pages.py touch)."""
+    to, text, sender = (str(body.get(k) or "").strip() for k in ("to", "text", "sender"))
+    if not (to and text and sender):
+        return 400, {"error": "to, text and sender are required: the recipient, the message and the sending session"}
+    text = _lines.cut_message(str(body.get("text"))).strip()      # as the hook cuts it (pages.py handover): no caller makes the server read more
+    if _messaging._only_informs(text):      # a SendMessage that says in a fixed phrase that nothing is needed (and asks nothing) hands nothing over
+        return 200, {"result": ""}
+    try:
+        return 200, {"result": _agent_names._name_on_handover(to, text, sender, via=f"SendMessage on {machine}").strip()}
+    except ToolError as e:
+        return 400, {"error": str(e)}
+
+
+def _cap_words(machine: str, body: dict[str, Any]) -> dict[str, Any]:
+    """tools/cap_words.py --apply: his park words already in the store, or a long wait's real-world date, recorded through the normal write path."""
+    if "basis" in body:
+        by = _owner_words._script_sender(body, machine)
+        gid = _norm_id(str(body.get("item") or ""))
+        out = _update_svc._update(gid, wait_basis=str(body.get("basis") or ""), sender=by)
+        return {"item": _gh.shown(gid), "action": "set", "result": out.splitlines()[0] if out else ""}
+    return _owner_words._record_cap_words(body, machine)
+
+
+def _migrate(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """tools/migrate_model.py: the migration onto the item model, planned by the script, applied here through the normal save path (begin | apply | end)."""
+    gate = _migrations.migration_gate(machine, body)       # off by default ([model] migration), and only the named sessions on the named machines
+    if gate is not None:
+        return gate
+    try:
+        return 200, _migrations.migrate_write(body, machine)
+    except ToolError as e:
+        return 400, {"error": str(e)}
+
+
+def _register(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """A session says it exists (its SessionStart hook)."""
+    try:
+        s = _clients.register(machine, _scope.as_reported(_scope.MACHINE + machine, body))
+    except ValueError as e:
+        return 400, {"error": str(e)}
+    return 200, {"ok": True, "name": s.get("name") or "", "machine": s.get("machine")}
+
+
+def _setup_result(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """A PC's own provisioning run ended (client.py setup-result): kept per machine, drawn on its Machines column."""
+    ok = body.get("ok")
+    if not isinstance(ok, bool):
+        return 400, {"error": "ok = true (the run succeeded) or false (it failed at step, for reason)"}
+    try:
+        rec = _clients.setup_result(machine, ok, str(body.get("step") or ""), str(body.get("reason") or ""))
+    except ValueError as e:
+        return 400, {"error": str(e)}
+    return 200, {"machine": machine, "setup": rec}
+
+
+def _ack(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """A puller confirms what it delivered and what it could not."""
+    d, f = body.get("delivered") or [], body.get("failed") or []
+    if not (isinstance(d, list) and isinstance(f, list)):
+        return 400, {"error": "delivered and failed are lists of line ids"}
+    who = _scope.MACHINE + machine
+    d, f = ([str(x) for x in ids] for ids in (d, f))
+    if _holds_machine(machine):
+        d, f = (_scope.own_lines(who, _inbox.peek(ids)) for ids in (d, f))
+    acked = _inbox.peek(d)           # step 2: the lines are gone once acked; a hand-off notice among them is the delivery of its hand-off
+    removed = _inbox.ack(d, f)
+    if acked:
+        _handoff.handoff_acked(acked)
+    return 200, {"removed": removed}
+
+
+def _held_lines(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """A session's UserPromptSubmit hook fetches the notices held for it while it was busy (held.py); handed over once."""
+    uuid = str(body.get("uuid") or "").lower()
+    if not _clients.UUID.match(uuid):
+        return 400, {"error": "uuid = the session's transcript id"}
+    rec = _clients.sessions_on(machine).get(uuid)       # as drain: only a session the server holds for THIS machine, and its name is the server's record, never the request's
+    if rec is None:
+        return 200, {"text": "", "ids": []}
+    name = str(rec.get("name") or "")
+    if not _scope.may_take(_scope.MACHINE + machine, uuid, name):
+        return 200, {"text": "", "ids": []}
+    if "ack" in body:       # the hook printed these lines: they go (until then they are leased, and offered again when the lease runs out)
+        ids = body.get("ack")
+        if not (isinstance(ids, list) and all(isinstance(x, str) for x in ids)):
+            return 400, {"error": "ack = the list of line ids the hook printed"}
+        return 200, {"removed": _held.ack(uuid, name, ids=ids, shown=True)}
+    _held.mark_client(uuid, name)       # this session's hook fetches held lines: from now on a notice that asks nothing of it is held (the rollout gate)
+    text, ids = _held.lease(uuid, name)
+    return 200, {"text": text, "ids": ids}
+
+
+def _drain(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """No puller on the machine: a session's own hook fetches what waits for it, at its next prompt."""
+    uuid = str(body.get("uuid") or "").lower()
+    if not _clients.UUID.match(uuid):
+        return 400, {"error": "uuid = the session's transcript id"}
+    rec = _clients.sessions_on(machine).get(uuid)
+    claimed = str((rec or {}).get("name") or body.get("name") or "").strip()
+    if not _scope.may_take(_scope.MACHINE + machine, uuid, claimed):    # before the record below: a claimed name that is another's is not written down either
+        return 200, {"deliveries": []}
+    if rec is None:
+        if not _scope.may_report(_scope.MACHINE + machine, uuid, claimed):
             return 200, {"deliveries": []}
-        if rec is None:
-            if not _scope.may_report(_scope.MACHINE + machine, uuid, claimed):
-                return 200, {"deliveries": []}
-            try:
-                rec = _clients.register(machine, _scope.as_reported(_scope.MACHINE + machine, {"uuid": uuid, "name": str(body.get("name") or "")}))
-            except ValueError as e:
-                return 400, {"error": str(e)}
-        else:
-            _clients.seen(machine, uuid)
-        return 200, {"deliveries": _inbox.take({uuid: str(rec.get("name") or "")}, digest=_messaging.digest_fyi, on_filed=_handoff.handoff_acked)}
-    if what == "agent-state":   # the fleet's session manager pushes which registered agents are busy and which idle, the whole fleet in one body that replaces the last snapshot (the audit reads it)
-        return _agent_state_svc.post(machine, body)
-    if what == "machines":      # the fleet manager posts its machine list; the last good one is kept in the state folder (client.py post machines)
-        return _machines_svc.post(machine, body)
-    if what == "answer":      # the sala app's tap on a decision card: the owner's answer on an item, the board's own answer path (web/client_answer.py)
-        return _client_answer.post(machine, body)
-    if what == "canvas-import":      # one page of a canvas moved in, off unless [canvas] import is true (service/canvas.py)
-        return _canvas_svc.post(machine, body)
-    return 404, {"error": _NO_SUCH_WRITE + ": message | handover | held | inbox-hold | inbox-release | project-agent | project-agent-mandate | project-agent-rename | project-agent-retire | project-agent-move | project | project-list | question | question-close | terminal-prompt | job-gap | job | catch | anchor-add | item-open | item-sync | job-failed | job-ok | cap-words | state | rebullet | bare-board-id | register | seen | poll | ack | drain | recycled | recycle-due | released | sweep-released | sweep-step-proof | page-debt | backfill-contact | repoint | event | setup-result | agent-state | machines | canvas-import | answer | may-sign-in"}
+        try:
+            rec = _clients.register(machine, _scope.as_reported(_scope.MACHINE + machine, {"uuid": uuid, "name": str(body.get("name") or "")}))
+        except ValueError as e:
+            return 400, {"error": str(e)}
+    else:
+        _clients.seen(machine, uuid)
+    return 200, {"deliveries": _inbox.take({uuid: str(rec.get("name") or "")}, digest=_messaging.digest_fyi, on_filed=_handoff.handoff_acked)}
+
+
+def _say(key: str, **fields: Any) -> str:
+    """The English line a consent write records."""
+    return _i18n.t(key, "en", **fields)
+
+
+# The writes of /client/{what}, one entry per verb; the listed ones are named, in this order, by the 404 for a verb that is none of them.
+# A handler names its service when it is called, never when the table is built (a suite that replaces a service's function sets it on that module).
+_VERBS: dict[str, _Verb] = {
+    "keys-approve": _Verb(lambda m, b: _outside.write("keys-approve", m, b), listed=False),       # access given over the API (service/outside_reads.py)
+    "client-mint": _Verb(lambda m, b: _outside.write("client-mint", m, b), listed=False),
+    "delivery-points": _Verb(lambda m, b: _outside.write("delivery-points", m, b), listed=False),      # the delivery export's second question
+    "message": _Verb(_message, own_sender=True),
+    "handover": _Verb(_handover),
+    "held": _Verb(_held_lines),
+    "inbox-hold": _Verb(lambda m, b: _not_their_keys(m, b) or _inbox_holds.api_hold(b)),      # a fleet tool on another box holds a pane's inbox across its relaunch (kept in the API's own held-api-<source>.txt, which the server's readers count with held-<source>.txt, with a time that expires)
+    "inbox-release": _Verb(lambda m, b: _not_their_keys(m, b) or _inbox_holds.api_release(b)),     # ... and lifts it
+    "project-agent": _Verb(_record(lambda m, b: _project_agent(m, b), "the project record cannot be read or written right now, nothing was recorded"), pass_ok=True),     # phase A: a front agent or the keeper lists a new agent of the project (client.py post project-agent)
+    "project-agent-mandate": _Verb(_record(lambda m, b: _project_agent_mandate(m, b), _UNCHANGED)),     # the keeper or a front agent changes the mandate line of a listed agent (client.py post project-agent-mandate)
+    "project-agent-rename": _Verb(_record(lambda m, b: _project_agent_rename(m, b), _UNCHANGED), pass_ok=True),      # the form renames an agent's entry on the project's page, in place (client.py post project-agent-rename)
+    "project-agent-retire": _Verb(_record(lambda m, b: _project_agent_retire(m, b), _UNCHANGED), pass_ok=True),      # sala retired a session; the form removes its line from the page's agents map with a timeline line, or drops its pending agent (client.py post project-agent-retire)
+    "project-agent-move": _Verb(_record(lambda m, b: _project_agent_move(m, b), _UNCHANGED), pass_ok=True),      # the form moves an agent's entry to a project of another board (client.py post project-agent-move)
+    "project": _Verb(lambda m, b: _new_project(m, b), sources=True, labels=("sala-web",)),       # the fleet tool's New session form makes a project and its gbrain page (client.py post project)
+    "project-list": _Verb(lambda m, b: _project_list(m, b), labels=("sala-web",)),      # ... and lists a hidden one again (client.py post project-list)
+    "question": _Verb(lambda m, b: _question_svc._question(m, b, _asked_as(m)), sources=True, own_sender=True),      # a script files a question for the owner as a needs=decision item (client.py post question)
+    "question-close": _Verb(lambda m, b: _question_svc._question_close(m, b, _asked_as(m)), own_sender=True),      # the script retires the question it filed (client.py post question-close)
+    "terminal-prompt": _Verb(lambda m, b: _terminal_prompt_svc._terminal_prompt(m, b), labels=(_PROMPT_LABEL,)),   # sala: a pane waiting in its terminal is a row in the owner's Your move list (client.py post terminal-prompt open | clear)
+    "job-gap": _Verb(lambda m, b: _job_gap._jobgap_post(m, b), labels=("sala-unit-gaps",)),       # sala: a gap in a scheduled job is one item per (timer, code), moved by the owning repo's builder (client.py post job-gap open | clear)
+    "job": _Verb(lambda m, b: _jobs_svc.post(m, b)),           # the jobs record: one scheduled job created, changed or removed (client.py post job put | remove)
+    "catch": _Verb(lambda m, b: _catches._catch_post(m, b)),         # a front agent's hook: a turn that signed off with a no-ask phrase after a trigger-started turn is one line of the catch log (client.py post catch)
+    "anchor-add": _Verb(lambda m, b: _client_anchor_add(m, b), sources=True),    # a plugin hook adds the anchors of a PR or issue a session made, as the anchors tool's add does (client.py post anchor-add)
+    "consent-verdict": _Verb(lambda m, b: _consent_cross.cross(m, b, _say), listed=False),     # a member's own check of a personal source found something: the verdict (and a ticked summary) crosses to the shared item, nothing else (client.py post consent-verdict)
+    "consent-twin": _Verb(lambda m, b: _consent_twin.twin(m, b, lambda project, anchor, who: _anchors_tool._anchors(project, [anchor], None, None, who), _say), listed=False),     # a member's personal board keeps the twin of a shared item whose consent is state A: the anchor, then the item that waits on it (client.py post consent-twin)
+    "consent-stop": _Verb(lambda m, b: _consent_end.stop(m, b, _say), listed=False),     # the member stops a consent that is given: the record goes to stopped, the item goes on (client.py post consent-stop)
+    "consent-twin-end": _Verb(lambda m, b: _consent_end.end_twins(m, b, lambda project, anchor, who: _anchors_tool._anchors(project, None, None, [anchor], who), _say), listed=False),     # a member's personal board ends the twins whose shared consent is no longer given, log-only until [consent] end_twins_from (client.py post consent-twin-end)
+    "item-open": _Verb(lambda m, b: _item_open._itemopen_post(m, b), sources=True),     # a script opens one board item for a background agent of a project, once per marker while it is open (client.py post item-open)
+    "item-sync": _Verb(lambda m, b: _item_sync._itemsync_post(m, b), fleet_wide=True),     # a script keeps one item (the person's, or the project lead's) in step with a condition: open, refresh, close by its marker (client.py post item-sync)
+    "job-failed": _Verb(lambda m, b: _job_alert._jobalert_failed_post(m, b), own_host=True),    # a scheduled job's run failed on a machine: one item per (unit, host) for the project's builder, a repeat adds the run's time (client.py job-failed)
+    "job-ok": _Verb(lambda m, b: _job_alert._jobalert_ok_post(m, b), own_host=True),        # the job's next run succeeded: the item of (unit, host) closes, none open is a no-op (client.py job-ok)
+    "stale-wait-close": _Verb(lambda m, b: _stale_wait_close.close_post(m, b), listed=False, fleet_wide=True),      # the stale-waits check (audit/stale_waits.py): a waiting item judged defunct on two runs 12 hours apart closes, on a board whose mode is close and that names no keeper (client.py post stale-wait-close)
+    "cap-words": _Verb(_tool(_cap_words), fleet_wide=True),
+    "state": _Verb(_tool(lambda m, b: _owner_words._state_write(b, m))),         # retired: the route answers 400 with the refusal naming what update takes instead (client.py post state sends nothing any more)
+    "rebullet": _Verb(_tool(lambda m, b: _owner_words._rebullet_write(b, m))),      # tools/rebullet_descriptions.py: an open item's description rewritten as short bullets, checked for loss, through the normal write path
+    "bare-board-id": _Verb(_tool(lambda m, b: _bare_id_write.write(b, m))),   # tools/bare_board_id_report.py --apply: an open item's or a canvas's old single-board ids written with the board's name
+    "migrate": _Verb(_migrate, listed=False),
+    "register": _Verb(_register),
+    "seen": _Verb(lambda m, b: (200, {"ok": _clients.seen(m, str(b.get("uuid") or ""))})),          # a sign of life from a registered session (its Stop hook)
+    "poll": _Verb(None),        # the puller's long poll: client_write answers it itself
+    "ack": _Verb(_ack),
+    "drain": _Verb(_drain),
+    "recycled": _Verb(_recycled),
+    "recycle-due": _Verb(_tool(lambda m, b: _recycle_svc._recycle_due(m, str(b.get("item") or ""), str(b.get("pr") or "")))),   # a script marks a recycle as due on an item (client.py recycle-due)
+    "released": _Verb(_tool(_released), fleet_wide=True),
+    "sweep-released": _Verb(_tool(_sweep_released), fleet_wide=True),
+    "sweep-step-proof": _Verb(_tool(lambda m, b: _proofs.sweep_proofs(bool(b.get("dry_run")))), fleet_wide=True),   # every open step whose proof (a PR merged or released) already happened is settled (client.py sweep-step-proof [--dry-run])
+    "page-debt": _Verb(_page_debt_run, fleet_wide=True),
+    "orphan-handover": _Verb(_tool(lambda m, b: _handoff.orphan_handover(apply=b.get("apply") is True)), listed=False),   # the audit run's hand-over of open items whose mover is gone (audit_run.py); a dry run unless the body says apply
+    "backfill-contact": _Verb(_tool(lambda m, b: _contacts._contact_backfill(dry=b.get("apply") is not True)), fleet_wide=True),   # every open item without a live contact gets one (client.py backfill-contact [--dry-run]); a dry run unless the body says apply
+    "decision-canvas": _Verb(_tool(lambda m, b: _canvas_migrate.run(dry=b.get("apply") is not True)), listed=False, fleet_wide=True),   # every open decision's canvas link moves from its ask to the canvas field (client.py decision-canvas [--apply]); a dry run unless the body says apply
+    "repoint": _Verb(_tool(lambda m, b: _repoint.repoint(str(b.get("from") or ""), str(b.get("to") or ""), apply=b.get("apply") is True))),       # what open items hold under a leaving session's name goes to another (client.py repoint FROM TO); a dry run unless the body says apply
+    "event": _Verb(_event),
+    "setup-result": _Verb(_setup_result),
+    _agent_state_svc.VERB: _Verb(lambda m, b: _agent_state_svc.post(m, b), fleet_wide=True, capped=(_agent_state_svc, 400)),   # the fleet's session manager pushes which registered agents are busy and which idle, the whole fleet in one body that replaces the last snapshot (the audit reads it)
+    _machines_svc.VERB: _Verb(lambda m, b: _machines_svc.post(m, b), fleet_wide=True, capped=(_machines_svc, 413)),      # the fleet manager posts its machine list; the last good one is kept in the state folder (client.py post machines)
+    _canvas_svc.VERB: _Verb(lambda m, b: _canvas_svc.post(m, b), fleet_wide=True, capped=(_canvas_svc, 413)),      # one page of a canvas moved in, off unless [canvas] import is true (service/canvas.py)
+    _said_vouch.VERB: _Verb(lambda m, b: _said_vouch.vouch(m, b), listed=False, pass_ok=True),    # sala vouches that a front agent's quote is in a human-typed message of its own transcript (a pass of sala's key only: said_vouch.vouch refuses a machine token)
+    _client_answer.VERB: _Verb(lambda m, b: _client_answer.post(m, b), pass_ok=True, capped=(_client_answer, 413)),      # the sala app's tap on a decision card: the owner's answer on an item, the board's own answer path (web/client_answer.py)
+    _sign_in_check.VERB: _Verb(lambda m, b: _sign_in_check.check(m, b), pass_ok=True),    # the web server asks whether an address may sign in (its own key's pass only)
+}
+_PASS_VERBS = tuple(name for name, v in _VERBS.items() if v.pass_ok)
+_PASS_ONLY_FORM = "a pass opens only the New session form's calls and sala's own: " + ", ".join(_PASS_VERBS)
 
 
 def _may_report(machine: str, sessions: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -688,7 +704,7 @@ async def client_write(request: Request):
     if what == _client_answer.VERB and (no := _client_answer.refusal(machine)) is not None:      # sala's key first: a caller that may not answer is refused before its body is read, whatever the body or the item
         _client_answer.line(machine, "", no[0], "refused")
         return JSONResponse(no[1], status_code=no[0], headers={"Cache-Control": "no-store"})
-    capped = {_agent_state_svc.VERB: (_agent_state_svc, 400), _machines_svc.VERB: (_machines_svc, 413), _canvas_svc.VERB: (_canvas_svc, 413), _client_answer.VERB: (_client_answer, 413)}.get(what)     # the writes whose size is capped (a whole fleet's report or a whole page in one body), refused over the limit before it is parsed
+    capped = _VERBS[what].capped if what in _VERBS else None     # a whole fleet's report or a whole page in one body
     if capped:
         svc, over_status = capped
         over = svc.too_large(request.headers.get("content-length"))       # a declared length over the cap is refused before a byte is read
@@ -759,7 +775,7 @@ async def client_write(request: Request):
         return JSONResponse({"deliveries": deliveries, "machine": machine, "current": current}, headers=nocache)
     status, out = await run_in_threadpool(_client_post, machine, what, body)      # delivery can take seconds: off the event loop
     if not (status == 404 and str(out.get("error", "")).startswith(_NO_SUCH_WRITE)):
-        _requestlog.note(request, route="/client/" + what)          # a verb a branch took is a route of its own; a guess stays `/client/{other}` in the request log
+        _requestlog.note(request, route="/client/" + what)          # a verb the table took is a route of its own; a guess stays `/client/{other}` in the request log
     if what in (_said_vouch.VERB, _sign_in_check.VERB):
         _requestlog.note(request, reason=out.get("code"))          # a refused vouch or question says which check, as a fixed word: never what was sent
     return JSONResponse(out, status_code=status, headers=nocache)

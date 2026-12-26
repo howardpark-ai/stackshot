@@ -1551,27 +1551,6 @@ def cmd_client_install(a: argparse.Namespace) -> int:
     return 0
 
 
-MINT_PY = """import json, os, shlex, sys
-from stackshot.fleet import client
-name, rotate, named, member, operations = sys.argv[1].strip(), sys.argv[2] == "1", sys.argv[3], sys.argv[4], sys.argv[5] == "1"    # named: the STACKSHOT_CONFIG prefix of a printed command
-path = os.path.join(client.TOKENS, name + ".token")
-had = name in client._clients() or os.path.isfile(path)
-if client._clients().get(name, {}).get("jobs_only"):    # this command takes no --jobs-only: name the one that does
-    sys.exit(f"{name} has a jobs-only token, which `stackshot client mint` does not re-mint: run `{named}python3 {shlex.quote(client.__file__)} mint {name} --jobs-only` "
-             f"(give --member and --operations again, a re-mint keeps neither), or `{named}stackshot client revoke {name}` first")
-if had and not rotate:
-    print(json.dumps({"refused": path})); sys.exit(0)
-entry = client._clients().get(name, {})
-whose, marked = entry.get("member", ""), bool(entry.get("operations"))
-if whose and not member:    # a new token keeps no member unless it is named
-    sys.exit(f"{name}'s token records the member {whose}: run it again with --rotate --member {shlex.quote(whose)}" + (" --operations" if marked else ""))
-if marked and not operations:    # nor the operations mark unless it is asked for
-    sys.exit(f"{name}'s token has the operations mark: run it again with --rotate --member {shlex.quote(member)} --operations (to drop the mark, `{named}stackshot client revoke {shlex.quote(name)}` first)")
-try: print(json.dumps({"path": client.mint(name, member, operations), "rotated": had}))
-except ValueError as e: print(e, file=sys.stderr); sys.exit(1)
-"""
-
-
 def cmd_client_mint(a: argparse.Namespace) -> int:
     cfg = default_config()
     env = env_with(cfg) if cfg.is_file() else dict(os.environ)
@@ -1579,7 +1558,9 @@ def cmd_client_mint(a: argparse.Namespace) -> int:
     if a.member is not None and not a.member.strip():
         print("--member names whose machine it is: give the member's name, or leave the option out", file=sys.stderr)
         return 1
-    r = subprocess.run([sys.executable, "-c", MINT_PY, a.name, "1" if a.rotate else "0", named, (a.member or "").strip(), "1" if a.operations else "0"], capture_output=True, text=True, env=env, cwd=str(HERE))
+    # a child process: client.py reads the config the env names when it is imported
+    r = subprocess.run([sys.executable, "-c", "import sys; from stackshot.fleet import client; client.setup_mint(*sys.argv[1:])", a.name, "1" if a.rotate else "0", named, (a.member or "").strip(), "1" if a.operations else "0"],
+                       capture_output=True, text=True, env=env, cwd=str(HERE))
     if r.returncode != 0:
         sys.stderr.write(r.stderr); return 1
     d = json.loads(r.stdout)
