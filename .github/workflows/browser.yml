@@ -4,7 +4,7 @@
 # DEVIATION from "every check runs in tests.yml", with its reason: these need a browser download, so they run on their own and only when what they cover can have changed.
 #
 # plan          which checks the changed paths reach (tools/browser_plan.py: each check's own path list, as its workflow had it; a change to this workflow or its setup runs all)
-# home-look     the home page checks (home_look_check, dark_default_check, hcard_height_check, home_step_command_check), the longest
+# home-look     the home page checks (home_look_check, dark_default_check, hcard_height_check, home_step_command_check, home_step_send_check), the longest
 # light-checks  the other checks, two at a time (tools/browser_lanes.py); every check runs whatever another did, so one failure hides no other
 # brief-queue   a merge-queue entry runs brief_check whatever it changes, as brief.yml did
 # one-check     a workflow_dispatch run with a check's name tries that one check (tests/<name>.py) in CI before it joins a job here
@@ -70,7 +70,7 @@ jobs:
 
   home-look:
     # The board home as a person sees it (tests/home_look_check.py), the shipped dark look (tests/dark_default_check.py) and the count cards at every width (tests/hcard_height_check.py), one browser.
-    # home_step_send_check is not here: it fails on one check, "native: the form's top, the box's top and the arrow's offset from the text's bottom do not move as it grows".
+    # The same job runs the step buttons (tests/home_step_send_check.py).
     # A workflow_dispatch run with a check's name tries one that is in no job yet (job one-check).
     needs: plan
     if: ${{ github.event_name != 'merge_group' && needs.plan.outputs.home_look == 'true' }}
@@ -102,6 +102,10 @@ jobs:
         env:
           STEP_COMMAND_SHOTS: ${{ runner.temp }}/home-look-shots/step-command
         run: tests/run-suite home_step_command_check
+      - name: the step buttons and the growing note box
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        timeout-minutes: 15
+        run: tests/run-suite home_step_send_check
       - name: the screenshots
         if: always()
         uses: actions/upload-artifact@v4

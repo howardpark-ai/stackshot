@@ -184,6 +184,29 @@ def guarded_loop(hub: "Hub", name: str, step, every=None, retry: float = 1.0, sl
         if pause: sleep(pause)
 
 
+def drain(q: "queue.Queue", wait: float = 1) -> list:
+    """Every item on a trigger queue, in order, ending once none arrives for `wait` s: the wait is a receiver's pause between passes."""
+    items = []
+    try:
+        while True: items.append(q.get(timeout=wait))
+    except queue.Empty: return items
+
+class PollSchedule:
+    """When a receiver's timed polls are due, each asked with the time now and its interval in seconds; a True answer counts the poll as run."""
+    def __init__(self, health_at: float = 0.0):
+        self.health_at = health_at      # when the health re-read last ran; 0 = never, so the first pass runs it
+        self.slots: dict = {}           # key → when its fallback poll last ran
+
+    def health_due(self, now: float, every: float) -> bool:
+        """`every` s have gone by since the last health re-read."""
+        if now - self.health_at < every: return False
+        self.health_at = now; return True
+
+    def slot_due(self, key: str, now: float, every: float) -> bool:
+        """Once per wall-clock slot of `every` s: the last poll of `key` ran in another slot."""
+        if int(now // every) == int(self.slots.get(key, 0.0) // every): return False
+        self.slots[key] = now; return True
+
 def now_iso(): return datetime.now(ZONE).strftime("%Y-%m-%d %H:%M:%S")
 def now_iso_at(ts: float) -> str: return datetime.fromtimestamp(ts, ZONE).strftime("%Y-%m-%d %H:%M:%S")
 def _ts(iso: str | None) -> float:

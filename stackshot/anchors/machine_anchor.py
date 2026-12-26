@@ -29,6 +29,7 @@ from typing import Any
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.core import readonly as _ro  # noqa: E402  (a warm standby copy writes nothing)
 from stackshot.core import xlock as _xlock  # noqa: E402
+from stackshot.core.text import one_line
 
 PREFIX = "machine:"
 LOCK = _xlock.XLock("machine-anchors")      # a read-modify-write of the store (the anchors tool on a request thread, the pass on the runner's) holds it
@@ -197,7 +198,7 @@ def news_notice(machine: str, at: str, ref: str, subject: str, link: str, limit:
     to a message, and short: the subject is cut so the whole line, its link and the sentence that says nothing is asked included, stays within `limit` characters (a held line is cut at its own cap)."""
     head = f"[stackshot] {machine} checked in{(' at ' + at) if at else ''}: it is online again. Nothing is asked of you now: {ref} is waiting on something else and the step that needs {machine} follows when it ends \u2192 {link}"
     room = limit - len(head) - 3
-    subj = " ".join(str(subject or "").split())
+    subj = one_line(subject)
     if room < 12:
         return head
     subj = subj if len(subj) <= room else subj[:room - 1].rstrip() + "\u2026"
