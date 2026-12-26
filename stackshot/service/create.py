@@ -47,6 +47,7 @@ from stackshot.model import nextlines as _nl
 from stackshot.model import next_rules as _nr
 from stackshot.model import owner_steps as _owner_steps
 from stackshot.model import steps as _steps
+from stackshot.model import title_label as _tl
 from stackshot.service import shell_links as _shell_links
 from stackshot.service import canvas_arg as _canvas_arg
 from stackshot.service import row_text as _row_text
@@ -189,6 +190,17 @@ def _language_mix_note(item: dict[str, Any], session: bool, gid: str) -> str:
         return ""
 
 
+def _own_step(mover: str, needs_l: list[str], next_: str, agent: str, ask: str, none: Any) -> str:
+    """On a board with no agents, the member whose own step a create is when it names no needs or next and no mover but the member: nothing else can move it. "" for any other call."""
+    if _cfg.get("board", "agents") is not False or needs_l or len(_members.members()) != 1:
+        return ""
+    name = _members.first().name
+    given = [str(v).strip().lower() for v in (mover, next_, agent, ask)]
+    if given[0] == name.lower():
+        given[0] = ""
+    return "" if any(v and v not in none for v in given) else name
+
+
 @_shell_links.on_write
 @_faults.collected
 def create_item(
@@ -300,6 +312,8 @@ def create_item(
             needs_l = _canon_needs([*_needs_kinds({"needs": needs_l}), got_agent], _anc.names())
     obs = fc.call(_gates.gate_observers, observers, default=[]) if (observers if isinstance(observers, list) else observers.strip()) and str(observers).strip().lower() not in h.ask_none else []
     aft = fc.call(_gates.gate_after, after, default=[]) if (after if isinstance(after, list) else after.strip()) and str(after).strip().lower() not in h.ask_none else []
+    own_step = _own_step(mover, needs_l, next, agent, ask, h.ask_none) if _writes.session_next() and not by else ""
+    mover = own_step or mover
     owner = h.session_id(owner)                                 # a pane name becomes its transcript id when the heartbeat knows it
     n_said = fc.count
     said_l = fc.call(_gates.gate_said, said, owner, owner, default=[])                    # the trailers: his words checked against the transcript; a failed check refuses the create
@@ -373,10 +387,15 @@ def create_item(
     for k, v in (("needs", needs_l), ("ask", ask), ("priority", priority), ("due", due), ("options", opts), ("observers", obs), ("after", aft), ("said", said_l), ("check", chk)):
         if v:
             meta[k] = v
+    if own_step:      # made by the server after the checks of a session's lines: its words are the subject, judged above
+        next = f"{own_step}: {' '.join(_tl.bare(subject).split())}"      # one line: a second would be a step the checks never read
     n_next = fc.count
     if next:
         fc.call(h.next_put, meta, next, owner, owner)     # the writer of a create's lines is its creator (a script's filing included: its label is no session)
     next_bad = fc.count > n_next          # the lines were not stored: the check that an open step is left is not judged on their absence
+    # With no agent to hold it, an item that opens with a member's step is in their step, as update(step=) would leave it (a create takes no step parameter).
+    if not next_bad and _cfg.get("board", "agents") is False and _writes.session_next() and not by and not needs_l and not ask and _members.is_member(_steps.opener(next)):
+        meta["state"], meta["step"] = "your-step", _steps.strip_owner(next.strip().splitlines()[0])
     proof_note = fc.call(_proofs.step_proof_set, meta, _steps.view(meta, keeper=owner), step_proof, default="") if step_proof is not None else ""     # a step's proof: the event that finishes it
     fc.call(_gates.gate_step_gap, meta, _steps.view(meta, keeper=owner), [])
     dup_step_note = fc.call(_owner_steps.second_open_note, [], _steps.view(meta, keeper=owner), default="")      # two steps of his in one create: a note, never a refusal      # a step that delivers a pull request, followed by another session's step, needs its proof

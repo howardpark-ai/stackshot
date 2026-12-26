@@ -10,13 +10,14 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.core import passmemo as _passmemo
 from stackshot.fleet import fleet as _fleet
 from stackshot.fleet import sessions_registry as _sr
 
 UUID_RX = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
-_OPENER = re.compile(r"^(?P<pre>\s*(?:(?:[-*+•]|\d+[.)])\s+)?\*{0,2})(?P<name>[^\W_][\w.\-]*(?: [\w.\-]+){0,2})(?P<post>\*{0,2}(?:\s*\([^)\n]{1,40}\))?\*{0,2}\s*:)[ \t]*")
+_OPENER = re.compile(r"^(?P<pre>\s*(?:(?:[-*+•]|\d+[.)])\s+)?\*{0,2})" + _cfg.actor_name() + r"(?P<post>\*{0,2}(?:\s*\([^)\n]{1,40}\))?\*{0,2}\s*:)[ \t]*")
 
 
 def is_agent(name: Any) -> bool:

@@ -1018,6 +1018,25 @@ def kind_line(cfg: dict[str, Any] | None = None) -> str:
     return "Board kind: shared. It never reads a person's own accounts (mailbox, Drive, Slack direct messages); a board with no kind counts as shared."
 
 
+def address_alt() -> str:
+    """On a board with no agents a member's name may be their email address (the members file's key): that alternative of a name pattern, ending in "|". "" on any other board, where a name holds no "@"."""
+    return r"[^\W_][\w.+\-'%&=#!$~]*@[\w\-]+(?:\.[\w\-]+)+|" if get("board", "agents") is False else ""
+
+
+def actor_name() -> str:
+    """The (?P<name>...) group of the name that opens a step line, shared by every pattern that reads one."""
+    return rf"(?P<name>{address_alt()}[^\W_][\w.\-]*(?: [\w.\-]+){{0,2}})"
+
+
+def file_pages_line() -> str:
+    """On a board with no agents (`[board] agents = false`), what a connected app is told about filing: the instructions text and the no-such-page refusal. "" on any other board."""
+    if get("board", "agents") is not False:
+        return ""
+    pages = page_dirs()[0]
+    return (f" This board has no agents: file an item on project={pages}/general unless it belongs to another page; a page that does not exist yet, {pages}/general included, is made first with the brain's put_page (slug {pages}/<name>). "
+            "A create with no mover, needs or next is the member's own step.")
+
+
 def personal_owner_ok(who: str) -> bool:
     """May a capability that reads a person's own accounts (mailbox, calendar, drive) act for `who`, the signed caller: personal board: its owner and its owner's agents; shared board: never.
     The board's agents act for its one member (they connect with the machine token, which stands for `[auth] portal_identity`, the owner by default), so the caller is the owner's identity; any

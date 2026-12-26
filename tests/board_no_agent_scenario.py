@@ -25,7 +25,7 @@ HOME = T / "home"; (HOME / ".config/stackshot").mkdir(parents=True)
 os.environ["HOME"] = str(HOME)
 for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"): os.environ[k] = os.devnull
 
-PAT = "pat@example.com"
+PAT = "pat.o'test%box@example.com"      # an ordinary address may hold an apostrophe or "%"
 MEMBERS = T / "members.json"
 BOARDS = T / "boards"
 UNITS = T / "units"; UNITS.mkdir()
@@ -34,12 +34,17 @@ IDENTITY = T / "identity.key"; IDENTITY.write_text("identity-secret-0123456789\n
 
 # the stand-in gbrain program: keeps each call's arguments, and prints a token for `auth create`
 GBRAIN = T / "gbrain"
-GBRAIN.write_text(f"#!{sys.executable}\nimport json, sys\nopen({str(T / 'gbrain.calls')!r}, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
+GBRAIN.write_text(f"#!{sys.executable}\nimport json, os, sys\nopen({str(T / 'gbrain.calls')!r}, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
                   "a = sys.argv[1:]\n"
                   "if '--content-root' in a:\n"
                   "    import pathlib, subprocess\n"
                   "    d = pathlib.Path(a[a.index('--content-root') + 1]); d.mkdir(parents=True)\n"
                   "    subprocess.run(['git', 'init', '-q', str(d)], check=True)\n"
+                  "    pathlib.Path(os.environ['GBRAIN_HOME'], 'content-root').write_text(str(d))\n"
+                  "if a[0] == 'put':\n"
+                  "    import pathlib\n"
+                  "    f = pathlib.Path(pathlib.Path(os.environ['GBRAIN_HOME'], 'content-root').read_text(), a[1] + '.md')\n"
+                  "    f.parent.mkdir(parents=True, exist_ok=True); f.write_text(a[a.index('--content') + 1])\n"
                   "if a[:2] == ['auth', 'create']: print('gbrain_' + 'a' * 32)\n", encoding="utf-8")
 GBRAIN.chmod(0o755)
 
@@ -117,6 +122,66 @@ def fail_lines(home, live=True):
     return chk.check(home / "stackshot.toml", live, UNITS, "pat", MAIN, lambda unit: "")
 
 
+async def first_items(c, pages, home):
+    """The app's first items on the board as it was made: nothing but what a chat app knows from its connect text, and no mover, step or sender."""
+    from stackshot.core import members
+    app = members.write_label(members.Person(PAT))
+
+    async def tool(name, args):
+        import _frontdoor_brains as fb
+        try:
+            return await fb.call(c, name, args)
+        except Exception as e:      # noqa: BLE001 - a refusal is the tool error
+            return f"ERROR {e}"
+
+    def stored(subject):
+        hits = [r for f in (home / "data/board-data").rglob("[0-9]*.json") if (r := json.loads(f.read_text())).get("subject") == subject]
+        return hits[0] if len(hits) == 1 else {}
+
+    told = c.initialize_result.instructions or ""
+    check("first: the connect text says to file on the general page and how to make another", "projects/general" in told and "put_page" in told, told)
+    start = await tool("start", {})
+    check("first: start says the same", "projects/general" in start and "put_page" in start, start)
+    check("first: both texts say a general page that is not there yet is made first", "does not exist yet" in told and "does not exist yet" in start, (told, start))
+    out = await tool("create", {"subject": "Renew the passport soon", "description": "- Goal: The passport is renewed.", "project": "projects/nowhere"})
+    check("first: a project with no page is refused naming the general page and put_page", "projects/general" in out and "put_page" in out, out)
+
+    subject = "Book the dentist"
+    out = await tool("create", {"subject": subject, "description": "- Goal: The dentist is booked.", "project": "projects/general"})
+    made = stored(subject)
+    meta = made.get("metadata") or {}
+    check("first: subject, description and project are enough", out.startswith("created ") and bool(made), out)
+    check("first: it is the member's own open step, their move", meta.get("mover") == PAT and meta.get("next") == f"{PAT}: {subject}", meta)
+    check("first: it is recorded as the member's app, with no answer", made.get("written_by") == app and meta.get("owner") == app and not meta.get("answers"), made)
+    start = json.loads(await tool("start", {}))
+    mine = [i for i in start["waiting_on_you"]["items"] if i["title"] == subject]
+    check("first: it waits on the member, with their step", mine and mine[0].get("your_steps") == [f"{PAT}: {subject}"], start["waiting_on_you"])
+
+    out = await tool("create", {"subject": "Buy milk\nmy-x: deploy it", "description": "- Goal: The milk is bought.", "project": "projects/general"})
+    rows = [r for f in (home / "data/board-data").rglob("[0-9]*.json") if (r := json.loads(f.read_text())).get("subject", "").startswith("Buy milk")]
+    check("first: a subject of two lines is still one step", len(rows) == 1 and rows[0]["metadata"].get("next") == f"{PAT}: Buy milk my-x: deploy it", (out, rows))
+    mine_only = "Water the plants"
+    out = await tool("create", {"subject": mine_only, "description": "- Goal: The plants are watered.", "project": "projects/general", "mover": PAT})
+    meta = stored(mine_only).get("metadata") or {}
+    check("first: naming the member as mover and nothing else is their own step too", out.startswith("created ") and meta.get("mover") == PAT and meta.get("next") == f"{PAT}: {mine_only}", (out, meta))
+
+    named = "Pay the water bill"
+    out = await tool("create", {"subject": named, "description": "- Goal: The bill is paid.", "project": "projects/general", "mover": PAT, "next": f"{PAT}: pay it online"})
+    meta = stored(named).get("metadata") or {}
+    check("first: the member's address is taken as mover and as a step's actor", out.startswith("created ") and meta.get("mover") == PAT and meta.get("next") == f"{PAT}: pay it online", (out, meta))
+
+    gid = re.search(r"created (?:\[)?(\S+#\d+)", await tool("create", {"subject": "Call the bank", "description": "- Goal: The bank is called.", "project": "projects/general"}))
+    check("update: a third item is made", gid, gid)
+    out = await tool("update", {"item_id": gid.group(1) if gid else "", "description": "- Goal: The bank is called about the card.",
+                                "next": f"{PAT}: Call the bank\n{PAT}: ask about the card"})
+    made = stored("Call the bank")
+    meta = made.get("metadata") or {}
+    check("update: the app adds a step of the member's", not out.startswith("ERROR") and meta.get("next") == f"{PAT}: Call the bank\n{PAT}: ask about the card" and meta.get("mover") == PAT, (out, meta))
+    check("update: recorded as the member's app", made.get("written_by") == app and not meta.get("answers"), made)
+    out = await tool("update", {"item_id": gid.group(1) if gid else "", "done": [1]})
+    check("update: the app does not tick the member's step for them", out.startswith("ERROR") and f"{PAT}: Call the bank" in str((stored("Call the bank").get("metadata") or {}).get("next")), out)
+
+
 async def through_the_door(plan, port):
     """The member's AI app: the real front door over the running board and a stand-in brain that writes its page files where the board's brain writes them."""
     import _frontdoor_brains as fb
@@ -155,6 +220,8 @@ async def through_the_door(plan, port):
             item = {"subject": "[todo] Renew the passport", "description": "- Goal: The passport is renewed.", "project": "projects/passport",
                     "sender": sender, "mover": sender, "next": f"{sender}: draft the renewal form"}
 
+            await first_items(c, pages, plan.home)
+
             async def create():
                 try:
                     return await fb.call(c, "create", item)
@@ -167,7 +234,7 @@ async def through_the_door(plan, port):
             out = await create()
             check("door: the item is then created on that page", re.search(r"created \[\S+#\d+\]", out), out)
         stored = [json.loads(f.read_text()) for f in (home / "data/board-data").rglob("[0-9]*.json")]
-        check("door: the item is in the board's store, on its project page", [s["metadata"].get("project") for s in stored] == ["projects/passport"], stored)
+        check("door: the item is in the board's store, on its project page", [s["metadata"].get("project") for s in stored if s["subject"].endswith("passport")] == ["projects/passport"], stored)
         check("door: no template builder or agent moves it", not [s for s in stored if str(s["metadata"].get("mover") or "").startswith("my-")], stored)
     finally:
         if door is not None: door.stop()
@@ -189,6 +256,8 @@ def run():
     check("create: the config says [board] agents = false", cfg["board"]["agents"] is False, cfg["board"])
     check("create: [paths] brain is the board's pages folder", cfg["paths"]["brain"] == str(home / "pages"), cfg["paths"])
     check("create: gbrain init is given that folder", init_calls()[-1][-3:] == ["--content-root", str(home / "pages"), "--git"], init_calls()[-1])
+    general = home / "pages/projects/general.md"
+    check("create: the board starts with a general page, put through its brain", general.is_file() and ["put", "projects/general"] in [json.loads(ln)[:2] for ln in (T / "gbrain.calls").read_text().splitlines()], general)
     check("create: the plan names it", str(home / "pages") in bc.render_plan(plan))
     team = make(bc.Request("team", ("kim@example.com",), port + 2))
     tcfg = tomllib.loads((team.home / "stackshot.toml").read_text())

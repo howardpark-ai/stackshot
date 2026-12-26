@@ -571,7 +571,7 @@ def build(
             f"GitHub was down or the hour's writes were spent (temporary, until it takes its issue number), and <letter><n> for older items; write an id in "
             f"that shown form, never a store id such as {_gh.letter()}7. A board change that reflects a state change is matched by a project-page "
             f"update in the same turn, the page first (a page write up to five minutes before the change counts). If your session did not load {_BOARD}'s standing rulebook at start (a cloud or Cowork session), call the rules tool first and follow it: it overrides any default behaviour. A Claude Code session on the owner's machines has it already through CLAUDE.md and does not call it."
-        ) + _tool_invite.first_use(),
+        ) + _cfg.file_pages_line() + _tool_invite.first_use(),
         auth=_oauth._auth(),
     )
     mcp.add_middleware(_requestlog.RequestRoute())      # first, so outermost: it names the request's route for the request log (web/requestlog.py), and changes nothing
