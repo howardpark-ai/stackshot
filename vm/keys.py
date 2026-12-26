@@ -1,6 +1,7 @@
 """vm/keys.py: the sign-ins of one user VM, made and ended on the box that hosts the member's board. It runs with that board's config (`STACKSHOT_CONFIG`).
 
   python3 vm/keys.py issue --machine VM --member NAME --agent A --agent B --url URL --bundle DIR
+      refuses, before anything is made, unless both agents are NAME's own on this board (`member_scope.owns_agent`), and otherwise
       makes DIR (which must not exist; folder 0700, files 0600) holding what the guest needs and nothing else:
         client.token, client.url      the VM's machine token, recorded with the member (`client mint --member`), and the address the guest calls
         agent-keys/<agent>.key        one key per agent (`stackshot/tools/agent_keys.py issue`), recorded with the member: it reaches that member's own sessions alone (service/member_scope.py)
@@ -51,6 +52,8 @@ def _refuse_before(machine: str, member: str, agents: list[str]) -> None:
             raise Refused(f"{a} already holds a key: revoke it first")
         if _scope.foreign(a):
             raise Refused(f"{a} is a session of another board")
+        if not _scope.owns_agent(member, a):
+            raise Refused(f"{a} is not an agent of {member}'s on this board: list it as theirs first")
 
 
 def issue(machine: str, member: str, agents: list[str], url: str, bundle: Path) -> None:

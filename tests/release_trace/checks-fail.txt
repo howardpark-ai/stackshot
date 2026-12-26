@@ -1,0 +1,15 @@
+exit 1
+## steps
+git remote
+python3 config.py
+say release of PR #N starts in <path> (example-owner/stackshot)
+gh pr view
+say PR #N: a change (head <sha>)
+call systemd-run review
+say codex review of PR #N started in its own unit salamander-codex-review-N-<sha> (output <path>); the release does not wait for it
+call salamander ci-runs
+say FAILED at checks: a check failed: suites=fail
+client message
+## deployed
+## messages
+message | projects/example | [release] PR #23 FAILED at checks: a check failed: suites=fail · log @D@/releases/pr-23.log | --sender | release

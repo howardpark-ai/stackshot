@@ -14,6 +14,8 @@ does not check those, so a key may be marked before MEMBER joins and reaches the
 
 The launcher puts the permanent id of the session the key is for in the environment variable `STACKSHOT_KEY_SESSION`; without it `issue` asks the sessions registry, which may be behind.
 
+A key records a member (`--member`, or vm/keys.py) only for an agent that is that member's on this board (`member_scope.owns_agent`), and an agent whose key records one gets a new key only while it is still theirs.
+
 The key is shown once, by `issue`; the store keeps only its hash (service/agent_key_store.py), so a lost key is replaced by a new `issue`. The key signs its agent in on this board (`Authorization: Bearer <key>`) only when `[agent_keys] mode` is `observe` or `enforce`; a new `issue` ends the old key's sign-in at once. Every other line goes to stderr. This is not an MCP tool and no route
 reaches it: a session can neither issue nor read a key. Exit 0 · 1 for a store that cannot be read or written · 2 for a bad call."""
 from __future__ import annotations
@@ -70,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     issue = sub.add_parser("issue", help="issue a key (printed once on stdout)")
     issue.add_argument("agent")
-    issue.add_argument("--member", help="mark the key as this member's own agent: it is held to this member's own sessions and also reaches this board's personal brain, which must list this member alone. A later issue without it keeps the mark; only revoke drops it")
+    issue.add_argument("--member", help="mark the key as this member's own agent (an agent of theirs on this board): it is held to this member's own sessions and also reaches this board's personal brain, which must list this member alone. A later issue without it keeps the mark; only revoke drops it")
     sub.add_parser("revoke", help="remove an agent's key").add_argument("agent")
     sub.add_parser("list", help="the agents that hold a key")
     try:
@@ -82,7 +84,15 @@ def main(argv: list[str] | None = None) -> int:
             if a.member is not None and (why := _member_fault(a.member)):
                 print(f"agent_keys: no key issued: {why}", file=sys.stderr)
                 return 2
-            kept = a.member is None and bool(_store.member_of(a.agent))
+            kept = "" if a.member is not None else _store.member_of(a.agent)
+            if (member := a.member or kept):      # the new key records this member, so the agent must be theirs
+                from stackshot.service import member_scope as _scope
+                if not _scope.owns_agent(member, a.agent.strip()):
+                    if kept:
+                        print(f"agent_keys: the key of {a.agent.strip()} records the member {member}, and the agent is not theirs on this board: no key was issued. List it as theirs again, or revoke the key first (the next one records no member)", file=sys.stderr)
+                        return 1
+                    print(f"agent_keys: no key issued: {a.agent.strip()} is not an agent of {member}'s on this board: list it as theirs first", file=sys.stderr)
+                    return 2
             key = _store.issue(a.agent, session=_os.environ.get("STACKSHOT_KEY_SESSION"), member=a.member)
             print(f"agent_keys: issued a key for {a.agent.strip()}; it replaces any earlier one (and ends its sign-in) and is shown only now; it signs in only with [agent_keys] mode = observe or enforce", file=sys.stderr)
             if a.member is not None:

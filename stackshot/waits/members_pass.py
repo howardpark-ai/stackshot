@@ -36,6 +36,7 @@ from stackshot.model.needs import _needs_kinds, _needs_of
 from stackshot.waits import stall as _stall
 from stackshot.waits import until_pass as _up
 from stackshot.waits import watchers as _watch
+from stackshot.core.text import one_line
 
 KEYS = ("answers", "mover", "next", "next_by", "steps")        # the keys the pass may change
 ENTRY_KEYS = frozenset(KEYS)                                    # what an undo entry's before and after may name
@@ -47,7 +48,7 @@ _YOU_LINE = re.compile(r"[Yy]ou[ \t]*:")
 
 
 def _blank(rec: dict[str, Any]) -> bool:
-    return not " ".join(str(rec.get("by") or "").split())
+    return not one_line(rec.get("by"))
 
 
 def answers_plan(meta: dict[str, Any], name: str) -> tuple[Any, int]:

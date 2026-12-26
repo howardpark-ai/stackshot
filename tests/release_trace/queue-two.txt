@@ -1,0 +1,14 @@
+exit 0
+## steps
+git remote
+python3 config.py
+git remote
+python3 config.py
+call systemd-run release
+say release queue: started the release of PR #N (N of at most N running, N queued)
+git remote
+python3 config.py
+call systemd-run release
+say release queue: started the release of PR #N (N of at most N running, N queued)
+## deployed
+## messages

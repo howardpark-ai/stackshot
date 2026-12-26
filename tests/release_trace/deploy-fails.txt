@@ -1,0 +1,55 @@
+exit 1
+## steps
+git remote
+python3 config.py
+say release of PR #N starts in <path> (example-owner/stackshot)
+gh pr view
+say PR #N: a change (head <sha>)
+call systemd-run review
+say codex review of PR #N started in its own unit salamander-codex-review-N-<sha> (output <path>); the release does not wait for it
+call salamander ci-runs
+say checks pass
+git cat-file
+git cat-file
+git cat-file
+git archive
+python3 review_gate.py
+gh api graphql mergeQueue
+gh api graphql enqueuePullRequest
+say enqueued: the merge queue accepted the head <sha>
+gh api graphql mergeQueueEntry
+say merged by the merge queue as <sha>, N min after the enqueue
+gh pr list
+gh api repos/example-owner/stackshot/git/ref/heads/agent/topic
+git fetch
+git cat-file
+say deploy lock taken
+git rev-parse
+git merge-base
+git merge-base
+git cat-file
+say not deployed at the merge: the deploy waits for main's tests and goes out only on a commit whose run on main passed
+call salamander ci-runs
+git fetch
+say main's tests pass at <sha> (run N)
+say deploy lock taken
+git rev-parse
+call deploy local
+git rev-parse
+git rev-parse
+git cat-file
+git merge-base
+call deploy local rollback
+git rev-parse
+git rev-parse
+git rev-parse
+say rolled back to <sha> (<sha>)
+git rev-parse
+say FAILED at deploy: healthz did not answer (main is merged at <sha>; the checkout is at <sha>); rolled back to <sha> (<sha>)
+say deploys paused (PR #N failed at deploy after its merge): the release queue goes on; release.sh deploy --resume once it is dealt with
+client message
+## deployed
+0106c0de0106c0de0106c0de0106c0de0106c0de
+rollback 600d0000000000000000000000000000000000d1
+## messages
+message | projects/example | [release] PR #23 FAILED at deploy: healthz did not answer (main is merged at 0106c0d; the checkout is at 0106c0d); rolled back to 600d000 (0106c0d); deploys are paused (@D@/releases/deploy.paused), the release queue is not: release.sh deploy --resume once it is dealt with · log @D@/releases/pr-23.log | --sender | release

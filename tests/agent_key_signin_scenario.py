@@ -883,6 +883,8 @@ def stand_in(name):
 for name in (*OTHERS_OF_PAT, "edit_page", "append_page"): PAT.mcp.add_tool(stand_in(name))
 doors, real_boards_dir = [], agent_keys_tool.__dict__.get("_boards") and agent_keys_tool._boards.boards_dir
 keep_said = Keep(); was = fbackend.log.level
+registry = _cfg.CFG["members"]      # the board's own `[[members]]`: a key records a member only for an agent that is that member's here
+def lists(**agents): _cfg.CFG["members"] = [*registry, *({"name": name, "agents": held} for name, held in agents.items())]
 try:
     for x in (PAT, SECOND_B, SAM, SHARED, *BOARDS.values()): x.start()
     door = FD.Door(tmp, {"pat-brain": (PAT, "main"), "pat-second": (SECOND_B, "second"), "sam-brain": (SAM, "samboard")}, MEMBERS, name="own", boards=BOARDS,
@@ -896,6 +898,7 @@ try:
     if real_boards_dir:
         agent_keys_tool._boards.boards_dir = lambda: HOME / "boards"
     _cfg.CFG["frontdoor"] = door.cfg["frontdoor"]
+    lists(pat=["home-front"])
     rc, KEY, err = tool(["issue", "home-front", "--member", "pat"])
     check("member: the tool marks a key for the one member of the board's personal brain", rc == 0 and ak.is_key(KEY) and (ks.entry_for_key(KEY) or {}).get("member") == "pat" and "pat's own agent" in err, (rc, err))
     MARKED = KEY if rc == 0 else ks.issue("home-front")
@@ -910,6 +913,7 @@ try:
     put_members(WITHOUT_PAT); refused_issue("a member the file no longer lists", "pat", "only member"); put_members(MEMBERS)
     for what, bad in (("a name with a colon", "pat:x"), ("a name outside printable ASCII", chr(0x00e9) + "ve"), ("an empty name", "")):
         refused_issue(what, bad, "printable ASCII")
+    lists(pat=[], lee=["home-front"]); refused_issue("a member whose agent it is not", "pat", "not an agent of pat's"); lists(pat=["home-front"])
     _cfg.CFG["frontdoor"] = shared.cfg["frontdoor"]
     refused_issue("a member when the board's brain is a shared one", "pat", "personal")
     _cfg.CFG.pop("frontdoor")
@@ -1015,6 +1019,10 @@ try:
     rows = [r for r in raw_lines() if r.get("tool") == "put_page" and r.get("outcome") == "ok"]
     check("member: the access log names the agent as the actor, never its identity", rows and rows[-1]["actor"] == "agent:home-front" and "!agent" not in json.dumps(raw_lines()), rows[-1:])
 
+    lists(pat=[], lee=["home-front"]); before = ks._load().get("home-front")
+    rc, out, err = tool(["issue", "home-front"])
+    check("member: a marked agent that is no longer that member's gets no new key, and the old one stays", rc == 1 and not out and "records the member pat" in err and "revoke" in err and ks._load().get("home-front") == before, (rc, err))
+    lists(pat=["home-front"])
     rc, KEPT, err = tool(["issue", "home-front"])
     check("member: a key issued again with no --member keeps the mark, and the tool says so", rc == 0 and (ks.entry_for_key(KEPT) or {}).get("member") == "pat" and "keeps" in err and "revoke" in err, (rc, err))
     check("member: the key issued again is the member's agent still", signed_identity(KEPT).endswith(":pat"))
@@ -1042,6 +1050,7 @@ try:
 finally:
     fbackend.log.removeHandler(keep_said); fbackend.log.setLevel(was)
     _cfg.CFG.pop("frontdoor", None)
+    _cfg.CFG["members"] = registry
     if real_boards_dir:
         agent_keys_tool._boards.boards_dir = real_boards_dir
     for d in doors: d.stop()
