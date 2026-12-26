@@ -16,8 +16,9 @@ For each request the proxy asks `GET /verify`, carrying the original request's h
     own reader (`read_members`) the last. An address that is not ASCII is no address. The 200 also says what kind of token it was (`via`): a person's own sign-in (`google`) goes on as said; the board's own machine token (`portal`) is 403
     with no identity unless `accept_portal_token` is true, because that token belongs to one board, and as its person's identity at the front door it would reach every board that
     person is a member of;
-  * on the board's 200 for an agent key (`{"agent": ..., "board": ..., "via": "agent-key"}`, web/routes/door_verify.py) it answers 200 with the identity `frontdoor_identity.agent(board, agent)`, which the front door reads as an
-    agent of that one board and as a member of nothing (it is no key of the members file and no address). Only a token that starts with `ssk_` is taken for one. The answer is not cached, so a key the board has revoked is refused at the next request;
+  * on the board's 200 for an agent key (`{"agent": ..., "board": ..., "via": "agent-key"}`, web/routes/door_verify.py) it answers 200 with the identity `frontdoor_identity.agent(board, agent, sid)`, which the front door reads as an
+    agent of that one board and as a member of nothing (it is no key of the members file and no address). An answer that also names a `member` (a key issued as that member's own agent) gives an identity that carries the member,
+    which the front door checks the board's personal brain against (frontdoor/provider.py). Only a token that starts with `ssk_` is taken for one. The answer is not cached, so a key the board has revoked is refused at the next request;
   * on the board's 401 (no bearer, a token the board does not know, expired or revoked) it answers 401 with the board's own `WWW-Authenticate` text when the board's answer has one,
     so a connector's discovery of the sign-in keeps working: nothing of that text is held here;
   * a token the board refuses (401) is asked, with the same signed header, of each board of `board_verify_urls` in turn (none by default); the first that does not refuse it answers,
@@ -257,7 +258,7 @@ class Service:
         except (ValueError, RecursionError):
             return "down", "the board's answer is not JSON" if status == 200 else f"the board answered {status}"
         if status == 200 and isinstance(d, dict) and d.get("via") == _ident.KEY_VIA:      # the board holds this agent key: who the agent is and the one board it is of, never an address
-            who = _ident.agent(str(d.get("board") or ""), str(d.get("agent") or ""), str(d.get("sid") or "")) if token.startswith(_ident.KEY_PREFIX) else ""
+            who = _ident.agent(str(d.get("board") or ""), str(d.get("agent") or ""), str(d.get("sid") or ""), str(d.get("member") or "")) if token.startswith(_ident.KEY_PREFIX) else ""
             got = _ident.agent_of(who)
             if not got:
                 return "down", "the board's answer names no agent"

@@ -82,6 +82,8 @@ def note_page_write(slug: str, person: str, deleted: bool = False, rename_from: 
         return {"committed": False, "skipped": "[publish] pages is off"}
     if not all(slug_ok(n) for n in (slug, rename_from) if n):
         return {"error": f"page slug refused: {[slug, rename_from]!r}"}      # nothing to retry, so no note
+    if (agent := _ident.agent_of(person)):      # a member's own agent wrote its member's brain: the author is the agent, as the access log names it, never its whole identity
+        person = f"agent:{agent[1]}"
     who = _members.person_of(person)
     email = who.emails[0] if who and who.emails else ""
     note = _dir() / (hashlib.sha1(f"{slug}\0{rename_from}".encode()).hexdigest()[:20] + ".json")

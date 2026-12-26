@@ -20,7 +20,7 @@ import dataclasses
 import os
 import re
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlsplit
 
 from stackshot.core import board_names as _board_names
@@ -106,6 +106,16 @@ def is_own_board(url: str, cfg: dict[str, Any] | None = None) -> bool:
 def own_boards(settings: Settings, cfg: dict[str, Any] | None = None) -> list[Backend]:
     """The board backends that are this machine's own board (`is_own_board`), in the config's order."""
     return [b for b in settings.boards() if is_own_board(b.url, cfg)]
+
+
+def agent_backends(settings: Settings, board: str, name_of: Callable[[str], str]) -> tuple[list[Backend], list[Backend]]:
+    """(the board backends, the personal brain backends) of the one board an agent key is for, in the config's order. `board` is the board's name as the key holds it and `name_of` gives a board backend's
+    one name. A brain counts only when it is `personal` and says `board = "<that board>"`: a shared brain, another board's, and one that names no board are none of an agent's. The front door serves such a brain
+    to a key marked with the brain's one member (frontdoor/provider.py), and `tools/agent_keys.py issue --member` asks this before it marks a key."""
+    want = board.casefold()
+    boards = [b for b in settings.backends if b.kind == "board" and want in {b.name.casefold(), name_of(b.name).casefold()}]
+    names = {n.casefold() for b in boards for n in (b.name, name_of(b.name))}
+    return boards, [b for b in settings.backends if b.kind == "brain" and b.personal and b.board.casefold() in names]
 
 
 def _table(cfg: dict[str, Any] | None) -> Any:

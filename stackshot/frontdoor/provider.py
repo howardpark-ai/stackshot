@@ -11,7 +11,8 @@ A FastMCP `Provider` lists the tools of the caller's own backends and hands out 
   * A brain tool also takes the optional `board`, which names the board whose brain the call is for (a brain's `board` in the config, else its name), whether
     one brain is configured or several. Left out, the call goes to the caller's only brain; a caller on several must name one. It is not passed on to the brain.
     A brain tool with a `board` property of its own is passed through as it is when one brain is configured, and is not offered when several are.
-  * A personal brain (`personal = true`) has exactly one member in the members file and is reached by that member alone, whatever the file says of others: with two members listed,
+  * A personal brain (`personal = true`) has exactly one member in the members file and is reached by that member, and by an agent of the brain's board whose key is marked as that member's own
+    (`core/frontdoor_identity.py`), and by nobody else, whatever the file says of others: with two members listed,
     nobody reaches it (and the front door does not start with the file so at its start). Every route to a brain is `Door.brain_for(caller, requested)`; a brain that is not the caller's gets
     the answer a name that does not exist gets, and a board of the caller's own with no brain for the caller is answered as that (`no_brain_here`), from the caller's boards and brains alone. A server-side call of a backend carries a caller (`Backends.client`); with none it reaches a shared brain only.
   * A tool that is not in the caller's list is not offered: a brain credential limited to read and write lists no admin tool, so the call is refused as one
@@ -37,7 +38,7 @@ from mcp.shared.exceptions import MCPError
 
 from stackshot.core import access_log as _access, board_addresses as _addresses, board_names as _names
 from stackshot.core import frontdoor_identity as _ident
-from stackshot.core.frontdoor_config import Settings
+from stackshot.core.frontdoor_config import Settings, agent_backends
 from stackshot.core.frontdoor_identity import NOT_MEMBER_CODE
 from stackshot.frontdoor import config as _config, infer as _infer, page_notice as _notice
 from stackshot.frontdoor.backend import Backends, NotMember, log
@@ -85,6 +86,11 @@ def actor_of(user: str | None) -> str:
     """The name an access-log line gives the caller: a member's key, `agent:<name>` for an agent signed in by its key, nothing for an identity that is an address (it is no member's key) or for none."""
     agent = _ident.agent_of(user)
     return f"agent:{agent[1]}" if agent else (user if user and "@" not in user else "")
+
+
+def caller_of(user: str | None) -> str | None:
+    """The caller as a log line of the front door names it: `agent:<name>` for an agent signed in by its key, else the identity as it is."""
+    return actor_of(user) if _ident.agent_of(user) else user
 
 
 def not_a_member(user: str | None) -> str:
@@ -176,9 +182,14 @@ class Door:
         """The backends `user` is a member of, in the order the config lists them; a name in the members file that no backend has is left out. A personal brain is one of them only for the one
         member the file lists for it: with none or two or more listed it is nobody's (said in the log), never everybody's."""
         agent = _ident.agent_of(user)
-        if agent:      # an agent signed in by its key is on its one board and on nothing else: no member, no brain, and the members file is not read for it
-            want = agent[0].casefold()
-            return [b.name for b in self.settings.backends if b.kind == "board" and want in {b.name.casefold(), self.name_of(b.name).casefold()}]
+        if agent:      # an agent signed in by its key is on its one board and on no other; it is no member, so the members file is not read for it unless its key is marked
+            boards, brains = agent_backends(self.settings, agent[0], self.name_of)
+            on = [b.name for b in boards]
+            member = _ident.agent_member(user)
+            if member and on and brains:      # a key marked as a member's own agent: that board's personal brain too, while the file lists that member and nobody else for it (read at each call)
+                members = self.members()
+                on += [b.name for b in brains if self._sole(b.name, member, members)]
+            return [b.name for b in self.settings.backends if b.name in on]
         members = self.members()
         mine = members.get(user, []) if user and not _ident.barred_of(user) else []
         return [b.name for b in self.settings.backends if b.name in mine and (not b.personal or self._sole(b.name, user, members))]
@@ -349,12 +360,12 @@ class DoorTool(ProxyTool):
         note = None
         if self._brain is not None:
             try:
-                args, note = door.skills.gate(name, user, self.name, args)      # a refusal is a ToolError; an allowed write under the skills area is logged when it ends
+                args, note = door.skills.gate(name, caller_of(user), self.name, args)      # a refusal is a ToolError; an allowed write under the skills area is logged when it ends
             except ToolError:
-                _access.call(user if "@" not in (user or "@") else "", door.name_of(name), self.name, "refused", "skills_gate")
+                _access.call(actor_of(user), door.name_of(name), self.name, "refused", "skills_gate")
                 raise
         if self._brain is not None and door.backends.by_name[name].personal:
-            log.info("personal brain call: caller=%s brain=%s tool=%s", user, name, self.name)      # every use of a personal brain leaves a line: a use by anyone but its person would show
+            log.info("personal brain call: caller=%s brain=%s tool=%s", caller_of(user), name, self.name)      # every use of a personal brain leaves a line: a use by anyone but its person would show
         outcome = "failed"
         seen = ("error", "backend_failed")      # what the access log says of this call unless a branch below says better
         who = actor_of(user)      # a member's key, or agent:<name>; an identity that is an address is not written
@@ -417,7 +428,7 @@ class DoorProvider(Provider):
 
         async def listing(n: str) -> Any:
             if d.backends.by_name[n].personal:
-                log.info("personal brain call: caller=%s brain=%s tool=%s", user, n, "tools/list")
+                log.info("personal brain call: caller=%s brain=%s tool=%s", caller_of(user), n, "tools/list")
             async with d.backends.client(n, user) as c:
                 return await c.list_tools()
 
