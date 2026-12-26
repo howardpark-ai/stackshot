@@ -33,7 +33,7 @@ from stackshot.model import steps as _steps
 from stackshot.model import title_label as _tl
 from stackshot.model import title_short as _ts
 from stackshot.model.bullet_text import _clip_line
-from stackshot.web import render as _rmod
+from stackshot.model import ask_shape as _ask
 
 
 # ----------------------------------------------------------------------------- gates (all deterministic)
@@ -724,7 +724,7 @@ def next_faults(next_: str, has_ask: bool = False, session: bool = False) -> lis
     the call passes no `ask` (a client without the ask parameter writes the ask there; the server lifts it). Hashes, test counts and past
     tense stay notes (_report_note). (a session's write through the create and update tools only, `session`): a line that opens with no `<actor>:` is refused, naming the line and the fix; a sub-line under a named step is fine."""
     out: list[str] = []
-    if session and (bad := _nr.unnamed(next_, skip_first=None if has_ask else (lambda ln: _rmod.parse_ask(ln) is not None))):
+    if session and (bad := _nr.unnamed(next_, skip_first=None if has_ask else (lambda ln: _ask.parse_ask(ln) is not None))):
         out.append(f"Refused: a line of next names no one: \"{_clip_line(bad[0], 60)}\"" + (f" (and {len(bad) - 1} more)" if len(bad) > 1 else "") + (f" ({h})" if (h := _nr.hint(bad[0])) else "") + f". One step is one action with one named actor: {_nr.FIX}. "
                    "A line under a step that belongs to it starts with `- `; results go on the project page (Current state or a timeline line), never into next")
     limit = _next_line_max()
@@ -737,7 +737,7 @@ def next_faults(next_: str, has_ask: bool = False, session: bool = False) -> lis
         ln = re.sub(r"^\s*(?:[-*\u2022]\s+)?", "", raw)
         if not ln.strip():
             continue
-        lifted, first = first and not has_ask and _rmod.parse_ask(ln.strip()) is not None, False
+        lifted, first = first and not has_ask and _ask.parse_ask(ln.strip()) is not None, False
         if lifted or _owner_command(ln):
             continue
         fault = ""

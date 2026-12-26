@@ -1,0 +1,259 @@
+"""Scenario test: the agents' box ([agents_box] ssh) is the instance owner's machine, and a board he is not a member of never reaches it (core/agentbox.py `withheld`).
+
+One instance of made-up people behind one members file, a fake ssh (tests/_fake_ssh.py) that records every call and plays the agents' box, and four boards, each in a process of its own:
+
+  main   the owner's board (his alone)
+  den    a board he shares with a member
+  barn   a member's board (he is not on it)
+  solo   a board of its own, behind no front door, with its own [agents_box]
+
+The boards' agents have the same names on every board (and on the box), so anything read from the box for barn would answer with the owner's session. Each board runs full minute rounds, opens its pages
+and then asks every path that reads or runs something on the box. Pass: barn makes no ssh call and gets nothing of the box; the three others call it as before and get its answers.
+
+    tests/run-suite member_agents_box        -> exit 0 / 1"""
+import json, os, pathlib, re, statistics, subprocess, sys, threading, time
+
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+sys.path.insert(0, SCR); sys.path.insert(0, STACK)
+import _scratch, _instance, _fake_ssh
+
+CHILD = len(sys.argv) > 1 and sys.argv[1] == "--board"
+HOST, MARK, AGENT = "agents.example.invalid", "OWNERSESSIONMARK", "falcon-build"
+SID = "00000000-0000-4000-8000-000000000001"
+BOARDS = {"main": "ada", "den": "ada", "barn": "pia", "solo": "ada"}      # board -> the person its items wait on
+MEMBERS = {"ada": ["main", "den"], "pia": ["den", "barn"]}
+ROUNDS = 5
+
+fails = []
+
+
+def check(name, cond, got=None):
+    if not cond:
+        fails.append(name)
+        print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""), flush=True)
+
+
+def make_config(root, name):
+    d = root / name; now = time.time()
+    toml = _instance.apply(_instance.base_toml())
+    for key, val in (("repo", d), ("store", d / "store"), ("markdown", d / "board.md"), ("brain", d / "brain"), ("state", d / "state"), ("secrets", d / "secrets"),
+                     ("project_touch", d / "touch"), ("rules", d / "RULES.md")):
+        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+    toml = _instance.set_person(toml, "ada")
+    for pat, rep in ((r"(?m)^git = true", "git = false"), (r"(?m)^latest_lookups = true", "latest_lookups = false"), (r"(?m)^panel = true", "panel = false"),
+                     (r'(?m)^slack_command = ""', 'slack_command = "post-slack"'), (r'(?m)^command = \["claude"\]', 'command = ["model-cli"]')):
+        toml, n = re.subn(pat, rep, toml, count=1); assert n == 1, pat
+    toml = _instance._set(toml, "router", "login_shell", "false")
+    toml = _instance._set(toml, "autospawn", "enabled", "true")
+    toml = _instance._set(toml, "autospawn", "sala", '"sala"')
+    toml = _instance._set(toml, "client", "session_links", '"~/.local/state/salamander/fleet"')
+    toml = _instance._set(toml, "client", "lanes_file", '"~/.local/state/salamander/lanes.tsv"')
+    toml = _instance._set(toml, "client", "session_view", '"https://view.example.invalid/{id}"')
+    if name in ("main", "solo"):      # the other boards of the instance take the main one's
+        toml = _instance._set(_instance._set(toml, "agents_box", "ssh", f'"{HOST}"'), "agents_box", "control_persist", "0")
+    if name != "solo":
+        toml += f'\n[web]\npath_prefix = "{name}"\n' if name != "main" else ""
+        toml += f'\n[behind_frontdoor]\nmembers_file = "{root / "members.json"}"\nboard_name = "{name}"\nidentity_secret_file = "{d / "secrets/identity"}"\n'
+    for sub in ("store/a", "fleet/a", "state", "secrets", "brain/projects", "touch"):
+        (d / sub).mkdir(parents=True, exist_ok=True)
+    (d / "secrets/identity").write_text("x" * 48); (d / "secrets/identity").chmod(0o600)
+    (d / "stackshot.toml").write_text(toml, encoding="utf-8")
+    (d / "RULES.md").write_text("# rules\n\n- a rule.\n", encoding="utf-8")
+    (d / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "box-a", "claude": "1.0.0"}))
+    (d / "fleet/a/sessions.json").write_text(json.dumps({SID: {"name": AGENT, "machine": "a", "seen": now}}))
+    (d / "store/next-id").write_text("40"); (d / "store/anchors.json").write_text("{}")
+    (d / "store/projects.json").write_text(json.dumps({"pages": {"projects/shed": {"title": "Shed", "name": "Shed", "org": "work", "tags": [], "type": "project", "session": AGENT,
+                                                                                 "agents": {AGENT: "builds it"}, "back_agents": {AGENT: "builds it"}, "status": "active", "board": [], "board_open": 0}}}))
+    (d / "brain/projects/shed.md").write_text("---\ntitle: Shed\n---\n\n# Shed\n")
+    who = BOARDS[name]
+    for i, meta in ((1, {"mover": AGENT, "next": f"{AGENT}: build it"}),
+                    (2, {"needs": ["decision"], "ask": "Decide: go ahead? · Recommend: yes · Stakes: low · By: Mon", "next": f"{who}: decide it"}),
+                    (3, {"mover": AGENT, "next": f"{AGENT}: test it"})):
+        (d / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[work] {name} item {i}", "description": "- A fixture item.", "status": "open", "updated": now - 7200,
+                                                         "state_updated": now - 7200, "confirmed": now - 7200, "created": now - 7200, "metadata": {"owner": SID, "project": "projects/shed", **meta}}))
+
+
+def make_box(home):
+    """What the agents' box holds, all of it the owner's: the fleet tool, the model CLI, the Slack script, the CLI's registry, the session store, the prompt stamps, a transcript and the lane files."""
+    now = time.time()
+    row = json.dumps({"sessions": [{"name": AGENT, "uuid": SID, "state": "running", "note": MARK}]})
+    for name, body in (("sala", f"#!/bin/sh\ncase \"$1\" in sessions) echo '{row}';; chat) echo '{{\"m1\": {{\"state\": \"drawn\"}}}}';; *) echo '{{\"name\": \"eng-1\"}}';; esac\n"),
+                       ("model-cli", "#!/bin/sh\ncat >/dev/null\necho '{\"result\": \"[]\", \"usage\": {}}'\n"),
+                       ("post-slack", "#!/bin/sh\ncat >/dev/null\n")):
+        p = home / ".local/bin" / name
+        p.parent.mkdir(parents=True, exist_ok=True); p.write_text(body); p.chmod(0o755)
+    files = {".claude/sessions/1.json": json.dumps({"pid": os.getpid(), "kind": "interactive", "name": AGENT, "sessionId": SID, "status": "idle", "statusUpdatedAt": now * 1000}),
+             ".local/state/salamander/fleet/a/sessions.json": json.dumps({SID: {"name": AGENT, "url": f"https://link.example.invalid/{MARK}", "machine": "a", "seen": now}}),
+             f".local/state/stackshot/prompts/{SID}": str(now),
+             f".claude/projects/-srv-demo-work/{SID}.jsonl": json.dumps({"uuid": "m1", "type": "user", "message": {"role": "user", "content": MARK}}) + "\n",
+             ".local/state/salamander/lane-names.json": json.dumps({"lanes": {}}), ".local/state/salamander/lanes.tsv": f"%1\tlane1\t{MARK}\n"}
+    for rel, text in files.items():
+        p = home / rel
+        p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text)
+
+
+# ------------------------------------------------------------------------------------------------ one board, in a process of its own
+def settle():
+    """The copies made on threads of their own have ended."""
+    for t in threading.enumerate():
+        if t.name == "agentbox-refresh":
+            t.join(30)
+
+
+def board(name, d, log):
+    os.environ.update(STACKSHOT_CONFIG=f"{d}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{d}/fleet")
+    os.environ.pop("STACKSHOT_URL", None); os.environ.pop("STACKSHOT_SALA", None); os.environ.pop("STACKSHOT_READ_ONLY", None)
+    from starlette.testclient import TestClient
+    from stackshot.web import server, publish as _publish
+    from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
+    from stackshot.core import agentbox as ab, config as _cfg, lanes
+    from stackshot.anchors import anchors as anc
+    from stackshot.fleet import clients, liveness, sessions_registry
+    from stackshot.model import said
+    from stackshot.router import router
+    from stackshot.service import autospawn, checks, foryou_slack, messaging, runner, store, telling, writes
+    _publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    telling.tell_woken = telling.tell_own_move = lambda *a, **k: None
+    telling.tell_kind = lambda *a, **k: None
+    logged = lambda: len(pathlib.Path(log).read_text().splitlines()) if os.path.exists(log) else 0
+
+    def fresh():
+        settle(); ab._SPECS.clear(); ab._GLOB.clear(); ab._DOWN[0] = 0.0
+
+    with writes.ITEM_LOCK:
+        for i in (1, 2, 3):
+            writes.save(f"a{i}", store._load(f"a{i}"))
+    out = {"withheld": bool(getattr(ab, "withheld", lambda: False)())}
+
+    clients._links_dir(); settle()      # as the server's start does
+    r = runner.make()
+    took = []
+    for _ in range(ROUNDS):
+        r._pace_end = r._ten_at = None      # every round a full one
+        t0 = time.monotonic(); r.run_round(event=True); took.append(time.monotonic() - t0)
+        settle()
+    out["round_ms"] = round(statistics.median(took) * 1000, 1)
+    out["tick_errors"] = {t["name"]: t["last_error"] for t in r.status()["ticks"] if t["errors"]}
+
+    app = server.mcp.http_app()
+    paths = sorted({p for route in app.routes for p in [getattr(route, "path", "")] if p and "{" not in p and "GET" in (getattr(route, "methods", None) or ()) and not re.search(r"mcp|stream|events|wait", p)})
+    prefix = "" if name in ("main", "solo") else f"/{name}"
+    codes = {}
+    fresh(); sessions_registry._CACHE["at"] = -1e9; before = logged()      # the pages' registry read is due again
+    with TestClient(app, raise_server_exceptions=False) as web:
+        for p in paths + [f"{prefix}/items/a{i}" for i in (1, 2, 3)] + [f"{prefix}/projects/shed"]:
+            codes[p] = web.get(p).status_code
+    settle()
+    out.update(pages=len(codes), server_errors=[p for p, c in codes.items() if c >= 500 and c not in (502, 503)], page_calls=logged() - before)
+
+    remote = ab.RemoteFile(str(pathlib.Path(log).parent / f"home/.claude/projects/-srv-demo-work/{SID}.jsonl"))
+    sessions = pathlib.Path("~/.claude/sessions").expanduser()
+    probes = {
+        "session list": lambda: [x.get("note") for x in anc.sala_rows() or []],
+        "delivered": lambda: anc.sala_delivered(AGENT, ["m1"])[0],
+        "spawn request": lambda: autospawn.ask_sala("a12", "projects/shed", AGENT, name)[0],
+        "model call": lambda: router.run_call("rule this")["status"],
+        "slack post": lambda: foryou_slack._for_you_slack_post("urgent"),
+        "pane registry": lambda: liveness.pane_row([AGENT], [SID], sessions) is not None,
+        "pane registered": lambda: liveness.registered([AGENT], [SID], sessions),
+        "session links": lambda: (clients.session_links(), settle(), clients.session_links())[2].get(SID, ""),
+        "registry check": lambda: clients.require_links_copy(answering=True),
+        "prompt stamps": lambda: sorted(f.name for f in ab.prompts_dir().iterdir() if f.is_file()),
+        "transcript lookup": lambda: str(said.locate(SID, ["~/.claude/projects"]) or ""),
+        "transcript id": lambda: messaging._transcript_here(SID),
+        "transcript read": lambda: len(ab.grep_lines(remote, all_of=[MARK])),
+        "lane record": lambda: checks.lanes_file().exists(),
+        "lane names": lambda: (lanes.path().exists(), settle(), lanes.path().exists())[2],
+        "command": lambda: ab.run(["sala", "sessions", "--json"]).returncode,
+    }
+    out["probes"] = {}
+    for label, probe in probes.items():
+        fresh()
+        before = logged()
+        try:
+            got = probe()
+        except Exception as e:  # noqa: BLE001
+            got = f"raised {type(e).__name__}"
+        settle()
+        out["probes"][label] = {"got": got, "calls": logged() - before}
+
+    if name == "barn":
+        from stackshot.core import members
+        keep = _cfg.CFG["agents_box"]
+        _cfg.CFG["agents_box"] = {}
+        out["no_box"] = [bool(getattr(ab, "withheld", lambda: False)()), ab.argv(["sala"])]
+        _cfg.CFG["agents_box"] = keep
+        file = pathlib.Path(d).parent / "members.json"
+        text = file.read_text()
+        both = json.loads(text); both["ada"]["boards"].append("barn")
+        file.write_text(json.dumps(both)); out["joined"] = bool(getattr(ab, "withheld", lambda: False)())
+        file.write_text("not json"); out["unreadable"] = bool(getattr(ab, "withheld", lambda: False)())
+        file.write_text(text)
+    print("RESULT " + json.dumps(out, default=str), flush=True)
+
+
+if CHILD:
+    board(sys.argv[2], sys.argv[3], sys.argv[4])
+    sys.exit(0)
+
+
+# ------------------------------------------------------------------------------------------------ the run
+root = pathlib.Path(_scratch.mkdtemp(prefix="member-box-"))
+(root / "members.json").write_text(json.dumps({k: {"boards": v, "emails": [f"{k}@example.invalid"]} for k, v in MEMBERS.items()}))
+for n in BOARDS:
+    make_config(root, n)
+assert os.environ["HOME"] == os.environ["STACKSHOT_TEST_HOME"], "the instance config is only ever written under the suite's own HOME"
+link = pathlib.Path(os.path.expanduser("~/.config/stackshot/stackshot.toml"))
+link.parent.mkdir(parents=True, exist_ok=True)
+ssh = _fake_ssh.FakeSsh(root / "box")
+make_box(ssh.home)
+results, calls = {}, {}
+try:
+    link.symlink_to(root / "main/stackshot.toml")
+    with ssh:
+        for n in BOARDS:
+            ssh.clear()
+            p = subprocess.run([sys.executable, os.path.abspath(__file__), "--board", n, str(root / n), str(ssh.log)], capture_output=True, text=True, timeout=600)
+            line = next((ln for ln in reversed(p.stdout.splitlines()) if ln.startswith("RESULT ")), "")
+            if not line:
+                raise SystemExit(f"board {n} did not finish (exit {p.returncode}): {(p.stdout + p.stderr)[-3000:]}")
+            results[n], calls[n] = json.loads(line[7:]), ssh.calls()
+finally:
+    link.unlink(missing_ok=True)
+
+for n, r in results.items():
+    print(f"{n}: minute round median {r['round_ms']} ms, {r['pages']} pages, {len(calls[n])} ssh calls", flush=True)
+
+barn = results["barn"]
+check("a member board makes no ssh call", not calls["barn"], (len(calls["barn"]), [c[-1][:120] for c in calls["barn"][:6]]))
+check("a member board's pages ask nothing of the box", barn["page_calls"] == 0, barn["page_calls"])
+check("a member board is withheld", barn["withheld"])
+for label, p in barn["probes"].items():
+    check(f"member board, {label}: no call", p["calls"] == 0, p)
+EMPTY = {"session list": [], "delivered": None, "spawn request": "raised BoxError", "model call": "spawn", "pane registry": False, "pane registered": False, "session links": "",
+         "registry check": None, "prompt stamps": [], "transcript lookup": "", "transcript id": False, "transcript read": "raised BoxError", "lane record": False, "lane names": False, "command": "raised BoxError"}
+for label, want in EMPTY.items():
+    check(f"member board, {label}: nothing", barn["probes"][label]["got"] == want, barn["probes"][label])
+check("member board, slack post: no Slack path", str(barn["probes"]["slack post"]["got"]).startswith("no Slack path"), barn["probes"]["slack post"])
+
+for n in ("main", "den", "solo"):
+    r = results[n]
+    check(f"{n}: reaches the box", calls[n] and not r["withheld"], (len(calls[n]), r["withheld"]))
+    got = {k: v["got"] for k, v in r["probes"].items()}
+    want = {"session list": [MARK], "delivered": {"m1": {"state": "drawn"}}, "spawn request": 0, "model call": "ok", "slack post": "", "pane registry": True, "pane registered": True,
+            "session links": f"https://link.example.invalid/{MARK}", "registry check": None, "prompt stamps": [SID], "transcript id": True, "transcript read": 1, "lane record": True, "lane names": True, "command": 0}
+    for label, value in want.items():
+        check(f"{n}, {label}: the box's answer", got[label] == value, got[label])
+    check(f"{n}, transcript lookup: the box's file", str(got["transcript lookup"]).endswith(f"{SID}.jsonl"), got["transcript lookup"])
+    for label, p in r["probes"].items():
+        check(f"{n}, {label}: asks the box", p["calls"] > 0, p)
+    check(f"{n}: its pages ask the box", r["page_calls"] > 0, r["page_calls"])
+for n, r in results.items():
+    check(f"{n}: no page errors", not r["server_errors"], r["server_errors"])
+    check(f"{n}: no tick errors", not r["tick_errors"], r["tick_errors"])
+check("a member board with no agents' box set is as before", barn["no_box"] == [False, ["sala"]], barn["no_box"])
+check("the owner joining the board opens the box to it", barn["joined"] is False, barn["joined"])
+check("an unreadable members file keeps it closed", barn["unreadable"] is True, barn["unreadable"])
+
+print(f"{len(fails)} failures" if fails else "PASS", flush=True)
+sys.exit(1 if fails else 0)
