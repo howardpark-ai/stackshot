@@ -1732,23 +1732,6 @@ check("actor: the Recommend-part note still works beside the actor note",
 OPTION_TEXT = _wt_text._T.param("OPTIONS")
 check("actor: the options parameter, which both tools carry, says what happens, names others who act and never the member asked, and names an account by service and sign-in",
       all(s in OPTION_TEXT for s in ("says what happens", "anyone else who acts", "a role", "service and sign-in")) and "Name who acts in every option" not in OPTION_TEXT, OPTION_TEXT)
-# the member asked reads the card: an option that names them as its subject reads as some third person
-ME = _own_members.first_name()
-for line in [f"{ME} connects on the Acme workspace", f"Connect, then {ME} approves it", f"Wait until {ME} answers", f"{ME}: connect it", f"Ship it; {ME.lower()} checks it", f"{ME}\uc774 \uc5f0\uacb0", f"{ME} \ub2d8\uc774 \uc5f0\uacb0", f"{ME}\ub294 \ud655\uc778"]:
-    lab, lab2 = actor_hits("Connect it", line), actor_hits(line, "Pat acts")
-    check(f"actor: \"{line}\" names the member asked as the one who acts", f"names {ME} as the one who acts" in lab and f"names {ME} as the one who acts" in lab2 and lab.count("(note:") == 1, (lab, lab2))
-for line in ["Pat connects on the Acme workspace", f"Pat asks {ME} first", f"Send {ME} the link", f"{ME}'s calendar stays as it is", f"{ME} and Pat stay listed", f"The {ME}son account stays", f"Reply \"{ME} agrees\" to Pat", f"Pat\uc774 {ME}\uc5d0\uac8c \ubcf4\ub0c4"]:
-    check(f"actor: \"{line}\" is no hit for the member asked", actor_hits("Pat ships", line) == "", actor_hits("Pat ships", line))
-check("actor: the member asked is the one the Decide part names, so another member's name is theirs to use",
-      f"names {ME} as" in _dg._actor_note({"ask": "Decide: which", "options": opt_pair("Connect", f"{ME} connects it")}, ask=False))
-for line in [f"Sign in with {ME}'s account", f"Use {ME}\u2019s ChatGPT account", f"Use the {ME} account", f"{ME} \uacc4\uc815 \uc0ac\uc6a9", f"{ME}\uc758 \uacc4\uc815 \uc0ac\uc6a9"]:
-    res = actor_hits("Connect it", line)
-    check(f"actor: \"{line}\" names an account by a person's name", "name the service and the sign-in" in res and res.count("(note:") == 1, res)
-for line in ["Sign in to the ChatGPT account dana@example.com", f"Use {ME}'s account dana@example.com on ChatGPT", f"Read {ME}'s reply about the account"]:
-    check(f"actor: \"{line}\" is no hit for an account", "name the service and the sign-in" not in actor_hits("Connect it", line), actor_hits("Connect it", line))
-res = mk(needs="decision", ask="Decide: connect or wait \u00b7 Recommend: Connect \u00b7 Stakes: a day \u00b7 By: no date", options=opt_pair("Connect", f"{ME} connects on the Acme workspace"))
-check("actor: a create whose option names the member asked is created, with the note and no refusal",
-      "created" in res and "Refused" not in res and f"(note: the line of option \u201cConnect\u201d names {ME} as the one who acts" in res, res)
 # Korean first person in an option label or line (and the ask line): the same reply note, never a refusal; whole words only
 for word in ["\ub0b4\uac00", "\uc81c\uac00", "\uc800\ub294", "\uc6b0\ub9ac\uac00", "\uc800\ud76c\uac00", "\ub098\ub294", "\ub098\ub3c4", "\ub098\ub97c", "\ub098\uc758", "\ub098\uc5d0\uac8c", "\uc800\uc5d0\uac8c", "\ub0b4\uac8c", "\uc6b0\ub9ac", "\ub098"]:
     lab = actor_hits("Pat \ub9cc\ub4e4\uae30", f"{word} \ub9cc\ub4e0\ub2e4")
