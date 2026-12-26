@@ -2390,14 +2390,21 @@ disable_warnings = no-data-collected, module-not-imported, module-not-measured, 
 
 
 TAIL_KEEP = 200   # lines of a suite's output `run` keeps (to name the first failure of a suite it runs again)
-# A suite that leaves checks out (a missing tool, a missing server) says so on a line that starts with "skip" and still exits 0. With SUITE_REQUIRE_TOOLS=1
+# A suite that leaves checks out (a missing tool, a missing server) says so on a skip line and still exits 0. A skip line starts with "skip", "skipped" or "SKIPPED:",
+# or is a "note:" or "replay:" line that says "skip", "skipped" or "not run", or a "no <tool> ...:" line that says "skipped". A check's own result line ("ok   ...
+# is skipped") and a log line of the code under test ("board x skipped: ...") are none of these, so write a new skip as "skipped: <what> (<why>)". With SUITE_REQUIRE_TOOLS=1
 # (CI) such a suite fails. The skips CI cannot close are listed here, each with why; anything else is a tool the runner should have had.
-SKIP_LINE = re.compile(r"\s*(skip|skipped|SKIP)\b")
+SKIP_LINE = re.compile(r"\s*(?:(?:skip|skipped|SKIP|Skip|Skipped)\b|SKIPPED\s*(?:[:(]|$)"
+                       r"|(?i:note|replay)\s*:.*\b(?i:skip|skipped|not run)\b"
+                       r"|(?i:no) [^:]*:.*\b(?i:skipped)\b)")
 SKIPS_ALLOWED = (
     "no caddy on",                                  # the runners have no Caddy: the checks through a real one
     "the live catalog check (SKILLS_CATALOG_URL",   # needs a live catalog and its token
     "no watchdog in this environment",              # watchdog is not in the `tests` dependency group
     "this is a shallow clone",                      # CI checks out one or two commits: clean_text cannot look the exempt commits up
+    "replay: skipped (PHASE_REPLAY_STORE names no store here)",   # stamp's replay reads a copy of a live store: CI holds none
+    "this server has no pgvector",                  # the runners' Postgres has no pgvector: board_create covers prepare with its stand-in
+    "strace is missing, or this run is already traced",   # suitemap's own checks of a traced run: a runner may have no strace, and a measured run is traced already
 )
 
 

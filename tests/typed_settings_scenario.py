@@ -1,4 +1,4 @@
-"""Scenario test for the settings that config.py declares once: [runner], [wait_guard] and [freshness].
+"""Scenario test for the settings that config.py declares once: [runner], [wait_guard], [freshness], [steps], [registry_audit], [board_check] and [items_api].
 
 Pins what each accessor answers for the value a file holds (unset, well formed and malformed), over a config file in a scratch folder. No server, no network.
 Also: notes() names a key of one of those tables that no declaration holds.
@@ -6,12 +6,13 @@ Also: notes() names a key of one of those tables that no declaration holds.
     tests/run-suite typed_settings  -> exit 0 / 1"""
 import os, sys, pathlib, tomllib
 SCR = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(SCR)); sys.path.insert(0, SCR)
-import _scratch
+import _scratch, _env, _instance
 
 T = pathlib.Path(_scratch.mkdtemp(prefix="typedsettings-"))
-(T / "stackshot.toml").write_text("", encoding="utf-8")
-os.environ["STACKSHOT_CONFIG"] = str(T / "stackshot.toml")
+_env.write(T, _instance.apply(_instance.base_toml()))
 from stackshot.core import config as C  # noqa: E402
+from stackshot.core import config_notes  # noqa: E402,F401
+from stackshot.model import step_commands as SC  # noqa: E402
 
 fails = []; n = [0]
 def check(name, cond, got=None):
@@ -37,6 +38,24 @@ for key in ("call_days", "agent_days", "external_days"):
     default = 3.0 if key == "external_days" else 1.0
     reads("freshness", key, lambda key=key: C.freshness_days()[key], [(UNSET, default), (5, 5.0), (0.5, 0.5), ("2", 2.0), (0, default), (-1, default), ("x", default), ([2], default), (float("nan"), default)])
 check("[freshness] answers the three lanes and nothing else", C.freshness_days() == {"call_days": 1.0, "agent_days": 1.0, "external_days": 3.0}, C.freshness_days())
+
+reads("steps", "owner_shell", C.owner_shell_mode, [(UNSET, ""), ("", ""), ("powershell", "powershell"), (" PWSH ", "powershell"), ("sala-shell", "sala-shell"), ("sala_shell", "sala-shell"), ("salashell", "sala-shell"), ("bash", ""), (5, "")])
+for key, accessor in (("bash_host", SC.bash_host), ("shell_name", SC.shell_name)):
+    reads("steps", key, accessor, [(UNSET, ""), ("", ""), ("  box-a ", "box-a"), (0, ""), (False, ""), (5, "5")])
+reads("steps", "shell_url", C.shell_url, [(UNSET, ""), ("", ""), (" /shell ", "/shell"), ("https://shell.example.com/terminal", "https://shell.example.com/terminal"), ("//other", ""), ("shell", ""), (5, "")])
+reads("registry_audit", "send", C.registry_audit_send, [(UNSET, False), (True, True), (False, False), (1, False), ("true", False)])
+reads("registry_audit", "keeper_debts", C.registry_keeper_debts, [(UNSET, False), (True, True), (False, False), (1, False), ("true", False)])
+reads("board_check", "mode", C.board_check_mode, [(UNSET, "off"), ("", "off"), ("  ", "off"), (" Block ", "block"), ("note", "note"), ("warn", "off"), (True, "off")])
+instance, members = C.CFG.get("instance"), C.CFG.pop("members", None)
+C.CFG["instance"] = {"owner": "Sam Example"}
+reads("items_api", "owner_mover_kind", C.owner_mover_kind, [(UNSET, "sam"), ("", "sam"), ("legacy", "sam"), (" Owner ", "owner"), ("other", "sam"), (5, "sam")])
+C.CFG["instance"], C.CFG["members"] = instance, members
+
+def shell_notes(steps):
+    return [line for line in C.notes({"steps": steps}) if line.startswith("[steps] shell_url")]
+check("notes: [steps] shell_url is judged from the config passed in, not the loaded one",
+      len(shell_notes({"shell_url": "shell"})) == 1 and len(shell_notes({"shell_url": "/shell"})) == 1 and shell_notes({"shell_url": "/shell", "owner_shell": "sala-shell"}) == [] and shell_notes({"shell_url": " "}) == [],
+      shell_notes({"shell_url": "shell"}))
 
 def unused(cfg):
     return [line for line in C.notes(cfg) if " is not read by this version, so it is unused" in line]
