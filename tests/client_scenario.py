@@ -1001,84 +1001,21 @@ def part_client():
     _update_svc._update("a7", owner="cse_0123456789abcdef", sender="sparrow"); m = md(7)
     check("owner re-passed unchanged without owner_name: the name it carries stays (a chat's name is only its owner_name)", m["owner_name"] == "sparrow", m)
 
-    # the dispatcher of /client/{what} lives in web/routes/client_api.py: the `what` -> handlers table of its branches is pinned, as it stood when it left server.py
-    import ast, inspect
-    def _what_table(fn):
-        tree = ast.parse(inspect.getsource(fn)).body[0]
-        def whats(t):
-            if isinstance(t, ast.Compare) and isinstance(t.left, ast.Name) and t.left.id == "what":
-                c = t.comparators[0]
-                return [c.value] if isinstance(t.ops[0], ast.Eq) else [e.value for e in c.elts] if isinstance(t.ops[0], ast.In) else []
-            return []
-        def calls(nodes):
-            out = []
-            for n in nodes:
-                for c in ast.walk(n):
-                    if isinstance(c, ast.Call):
-                        f = c.func
-                        if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id.startswith("_"): out.append(f"{f.value.id}.{f.attr}")
-                        elif isinstance(f, ast.Name) and f.id.startswith("_"): out.append(f.id)
-            return list(dict.fromkeys(out))
-        return [" | ".join(whats(st.test)) + " -> " + ", ".join(calls(st.body)) for st in tree.body if isinstance(st, ast.If) and whats(st.test)]
-    _WHAT_TABLE = [
-        "keys-approve | client-mint | delivery-points -> _outside.write",
-        "recycled -> _recycle_svc._recycled",
-        "recycle-due -> _recycle_svc._recycle_due",
-        "released -> _relsvc.released, _stale_wake_after_release",
-        "event -> _ew.event_from_report, _evwaits.evwait_report, _ew.arrival, _gh.shown",
-        "sweep-released -> _relsvc.sweep_released, _stale_wake_after_release",
-        "sweep-step-proof -> _proofs.sweep_proofs",
-        "page-debt -> _page_debt.enabled, _pdsvc.page_debt_pass, _page_debt.mode",
-        "orphan-handover -> _handoff.orphan_handover",
-        "backfill-contact -> _contacts._contact_backfill",
-        "decision-canvas -> _canvas_migrate.run",
-        "repoint -> _repoint.repoint",
-        "message -> _holds_machine, _relsvc._release_green, _messaging.count_client_call, _messaging.begin_client_call, _messaging._message, _messaging.end_client_call",
-        "handover -> _lines.cut_message, _messaging._only_informs, _agent_names._name_on_handover",
-        "said-vouch -> _said_vouch.vouch",
-        "may-sign-in -> _sign_in_check.check",
-        "project-agent -> _project_agent",
-        "project-agent-mandate -> _project_agent_mandate",
-        "project-agent-rename -> _project_agent_rename",
-        "project-agent-retire -> _project_agent_retire",
-        "project-agent-move -> _project_agent_move",
-        "project -> _new_project",
-        "project-list -> _project_list",
-        "question -> _question_svc._question",
-        "question-close -> _question_svc._question_close",
-        "terminal-prompt -> _terminal_prompt_svc._terminal_prompt",
-        "job-gap -> _job_gap._jobgap_post",
-        "job -> _jobs_svc.post",
-        "catch -> _catches._catch_post",
-        "anchor-add -> _client_anchor_add",
-        "consent-verdict -> _consent_cross.cross, _i18n.t",
-        "consent-twin -> _consent_twin.twin, _anchors_tool._anchors, _i18n.t",
-        "consent-stop -> _consent_end.stop, _i18n.t",
-        "consent-twin-end -> _consent_end.end_twins, _anchors_tool._anchors, _i18n.t",
-        "item-open -> _item_open._itemopen_post",
-        "item-sync -> _item_sync._itemsync_post",
-        "job-failed -> _job_alert._jobalert_failed_post",
-        "job-ok -> _job_alert._jobalert_ok_post",
-        "stale-wait-close -> _stale_wait_close.close_post",
-        "cap-words -> _owner_words._script_sender, _norm_id, _update_svc._update, _owner_words._record_cap_words, _gh.shown",
-        "rebullet -> _owner_words._rebullet_write",
-        "bare-board-id -> _bare_id_write.write",
-        "state -> _owner_words._state_write",
-        "migrate -> _migrations.migration_gate, _migrations.migrate_write",
-        "register -> _clients.register, _scope.as_reported",
-        "setup-result -> _clients.setup_result",
-        "seen -> _clients.seen",
-        "ack -> _holds_machine, _scope.own_lines, _inbox.peek, _inbox.ack, _handoff.handoff_acked",
-        "held -> _clients.sessions_on, _scope.may_take, _held.ack, _held.mark_client, _held.lease",
-        "inbox-hold -> _not_their_keys, _inbox_holds.api_hold",
-        "inbox-release -> _not_their_keys, _inbox_holds.api_release",
-        "drain -> _clients.sessions_on, _scope.may_take, _clients.seen, _scope.may_report, _clients.register, _scope.as_reported, _inbox.take",
-        "agent-state -> _agent_state_svc.post",
-        "machines -> _machines_svc.post",
-        "answer -> _client_answer.post",
-        "canvas-import -> _canvas_svc.post",
-    ]
-    check("client_post: the `what` -> handlers table of the dispatcher is the one it had in server.py (%d branches)" % len(_WHAT_TABLE), _what_table(_rt_client._client_verb) == _WHAT_TABLE, _what_table(_rt_client._client_verb))
+    # the writes of /client/{what} are the table web/routes/client_api.py `_VERBS`: what the route and the held-caller check read off it is pinned here
+    def _named(flag): return [n for n, v in _rt_client._VERBS.items() if getattr(v, flag)]
+    _listed = ("message handover held inbox-hold inbox-release project-agent project-agent-mandate project-agent-rename project-agent-retire project-agent-move project project-list question question-close "
+               "terminal-prompt job-gap job catch anchor-add item-open item-sync job-failed job-ok cap-words state rebullet bare-board-id register seen poll ack drain recycled recycle-due released sweep-released "
+               "sweep-step-proof page-debt backfill-contact repoint event setup-result agent-state machines canvas-import answer may-sign-in").split()
+    _unlisted = "keys-approve client-mint delivery-points consent-verdict consent-twin consent-stop consent-twin-end stale-wait-close migrate orphan-handover decision-canvas said-vouch".split()
+    check("client_post: the table holds these writes, and the 404 names the listed ones in this order", _named("listed") == _listed and set(_rt_client._VERBS) == set(_listed) | set(_unlisted)
+          and _rt_client._client_post("home", "no-such-write", {})[1] == {"error": "no such write: " + " | ".join(_listed)}, list(_rt_client._VERBS))
+    check("client_post: the writes a pass opens", _rt_client._PASS_VERBS == ("project-agent", "project-agent-rename", "project-agent-retire", "project-agent-move", "said-vouch", "answer", "may-sign-in"), _rt_client._PASS_VERBS)
+    check("client_post: the writes no member's machine calls", sorted(_named("fleet_wide")) == sorted(("agent-state", "machines", "released", "sweep-released", "sweep-step-proof", "page-debt", "backfill-contact",
+          "decision-canvas", "stale-wait-close", "cap-words", "item-sync", "canvas-import")), _named("fleet_wide"))
+    check("client_post: what the held-caller check reads of a write", _named("own_host") == ["job-failed", "job-ok"] and sorted(_named("sources")) == ["anchor-add", "item-open", "project", "question"]
+          and _named("own_sender") == ["message", "question", "question-close"] and {n: _rt_client._VERBS[n].labels for n in _named("labels")} == {"project": ("sala-web",), "project-list": ("sala-web",),
+          "terminal-prompt": ("sala-stuck",), "job-gap": ("sala-unit-gaps",)}, _named("labels"))
+    check("client_post: the writes whose body is capped, and the status over the cap", {n: _rt_client._VERBS[n].capped[1] for n in _named("capped")} == {"agent-state": 400, "machines": 413, "canvas-import": 413, "answer": 413}, _named("capped"))
     check("client_post: an unknown `what` is a 404 naming the writes there are, and the dispatcher is no name of server", _rt_client._client_post("home", "no-such-write", {})[0] == 404 and not hasattr(server, "_client_post"), _rt_client._client_post("home", "no-such-write", {}))
 
     # ---- 6. $STACKSHOT_CLIENT_PASS: a caller's pass goes as the Bearer of a get and a post in place of the machine token (docs/client-contract.md, *A caller's own key*)

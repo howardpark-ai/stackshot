@@ -81,7 +81,7 @@ CMD = [sys.executable, str(T / "fake_claude.py")]
 _cfg.CFG["router"] = {"command": CMD, "timeout_seconds": 20}
 def answer(rows): return json.dumps([{"id": i, "ruling": r, "target": t, "reason": reason, "for_owner": False} for i, r, t, reason in rows])
 def _message_no_id(*a, **k): return re.sub(r"\nmessage id m-[0-9a-f]{8} \(a reply to it passes reply_to='m-[0-9a-f]{8}'\)\Z", "", _messaging._message(*a, **k))      # the reply without the id line every reply ends with
-def nid_of(reply): return re.search(r"notice ([0-9a-f]{6}) ", reply).group(1)
+def nid_of(reply): return re.search(r"notice ([0-9a-f]{12}) ", reply).group(1)
 def get(i): return _wt_get.stackshot_get(i)
 def err(i):
     try: get(i)
@@ -188,7 +188,7 @@ check("8: a notice older than the log's 30-day read is still found (route's find
 # ---- 9. the lookup: one project's file by the live log's hint, the others by a substring prefilter; read and rule behave as before
 hit = routing.lookup(id_pass, "projects/gamma")
 check("9: lookup finds a notice with a wrong hint (the hint is only tried first) and returns the folded notice", hit is not None and hit[0] == "projects/alpha" and hit[1]["ruling"] == "passed" and hit[1]["ruled_to"] == "work-osprey-x", hit)
-check("9: lookup gives None for an id that is not six hex characters, or that no file holds", routing.lookup("zzzzzz") is None and routing.lookup("12") is None and routing.lookup("deadbe") is None and routing.lookup("") is None)
+check("9: lookup gives None for an id that is not twelve or six hex characters, or that no file holds", routing.lookup("zzzzzz") is None and routing.lookup("12") is None and routing.lookup("deadbe") is None and routing.lookup("") is None)
 tr = live.trace(id_pass)
 check("9: the live log's trace of a ruled notice carries the router's rule line and the project's key", (tr["ruled"] or {}).get("key") == "projects/alpha" and tr["ruled"].get("source") == "call" and live.trace("deadbe") == {"ruled": None, "last": None, "stuck": None}, tr)
 check("9: read still folds rulings: the passed notice carries its ruling, and route can overrule it", routing.read("projects/alpha") and next(n for n in routing.read("projects/alpha") if n["id"] == id_pass)["ruled_by"] == "stackshot (router)"
@@ -201,9 +201,25 @@ check("10: get notice <id> answers the lines get shows (200)", st == 200 and bod
 st, _c, body = client_reads_svc._client_get("notice", {"key": "deadbe"})
 check("10: an unknown notice id is a 404 with the no-notice line", st == 404 and body.startswith("no notice deadbe"), (st, body))
 st, _c, body = client_reads_svc._client_get("notice", {"key": ""})
-check("10: no id is a 400 that says what an id is", st == 400 and "six hex characters" in body, (st, body))
+check("10: no id is a 400 that says what an id is", st == 400 and "twelve hex characters" in body, (st, body))
 st, _c, body = client_reads_svc._client_get("notice", {"key": f"board#{BID_A}"})
 check("10: an item id is a 400, not a notice", st == 400, (st, body))
+
+# ---- 12. ids are 48 bits; a six-hex id of an older log still reads, and two older notices that drew the same one are each ruled on their own page
+n_new, n_new_auto = routing.record("projects/gamma", kind="message", to="", text="a new one"), routing.record_auto("projects/gamma", "merged", "logged", kind="anchor", text="x")
+check("12: a new notice id is twelve hex characters, so it can equal no other and no older six-hex one", all(re.fullmatch(r"[0-9a-f]{12}", i) for i in (n_new, n_new_auto)), (n_new, n_new_auto))
+TWIN = "abcdef"
+def older(project, text): routing._append(project, {"id": TWIN, "ts": time.time(), "kind": "message", "to": "", "label": f"message to {project}", "who": "home-beta", "text": text, "url": "", "target": "project-wide", "pilot": True, "anchor": "", "live": True})
+older("projects/alpha", "the older of the two, already ruled")
+check("12: a six-hex notice of an older log is read by get, lookup, find and the client read", field(get(TWIN), "text") == "the older of the two, already ruled" and routing.lookup(TWIN)[0] == "projects/alpha" and routing.find(TWIN) is not None
+      and client_reads_svc._client_get("notice", {"key": TWIN})[0] == 200, get(TWIN))
+routing.rule(TWIN, "dropped", reason="ruled earlier", by="stackshot (router)")
+live._log({"id": TWIN, "ts": time.time(), "project": "projects/alpha", "key": "projects/alpha", "status": "ruled", "ruling": "dropped"})
+older("projects/gamma", "the newer of the two: will the export be late?")
+fake(answer([(TWIN, "archived", "", "nobody needs to act")])); live.tick(); settle()
+g_n = next(n for n in routing.read("projects/gamma") if n["id"] == TWIN); a_n = next(n for n in routing.read("projects/alpha") if n["id"] == TWIN)
+check("12: the second page's notice is judged although the first page's notice of the same id is already ruled", g_n.get("ruling"), g_n)
+check("12: …and its ruling lands on it, not on the other page's notice", a_n.get("reason") == "ruled earlier" and g_n.get("reason") != "ruled earlier" and g_n.get("ruled_by") == live.BY, (a_n, g_n))
 
 # ---- 11. the tool text says it
 tools = {t.name: t for t in __import__("asyncio").run(server.mcp.list_tools())}

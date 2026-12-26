@@ -55,7 +55,7 @@ import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Generic, TypeVar
 from stackshot import paths as _paths
 
 HERE = _paths.ROOT      # the checkout: stackshot.example.toml and a stackshot.toml sit at its root
@@ -907,76 +907,116 @@ def report_notes(cfg: dict[str, Any] | None = None) -> list[str]:
     return out
 
 
+# ---------------------------------------------------------------- typed settings
+# One declaration per setting: its table, key, default and how the value a file holds is read. The accessors below read through these, and notes() names a key of a
+# declared table that no declaration holds (config_notes.unknown_key_notes). A table is declared whole: every key this version reads from it.
+_V = TypeVar("_V")
+
+
+@dataclass(frozen=True)
+class Setting(Generic[_V]):
+    table: str
+    key: str
+    default: _V
+    read: Callable[[Any, _V], _V]      # (the value as written, None when unset; the default) -> the value
+
+    def raw(self) -> Any:
+        return get(self.table, self.key)
+
+    def value(self) -> _V:
+        return self.read(self.raw(), self.default)
+
+
+def _text(v: Any, default: str) -> str:
+    return str(v or "").strip() or default
+
+
+def _switch(v: Any, default: bool) -> bool:
+    return default if v is None else (v not in (False, 0) and str(v).strip().lower() not in ("false", "no", "off", "0"))
+
+
+def _count(v: Any, default: int) -> int:
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return default
+    return n if isinstance(v, (int, str)) and not isinstance(v, bool) and n >= 0 else default
+
+
+def _seconds(v: Any, default: float) -> float:
+    try:
+        n = float(v)
+    except (TypeError, ValueError):
+        return default
+    return n if n >= 1 else default
+
+
+def _days(v: Any, default: float) -> float:
+    try:
+        n = float(v)
+    except (TypeError, ValueError):
+        return default
+    return n if n > 0 else default
+
+
 RUNNER_PROCESSES = ("inline", "unit")
-RUNNER_PROCESS_DEFAULT = "unit"
+
+
+def _process(v: Any, default: str) -> str:
+    s = _text(v, default).lower()
+    return s if s in RUNNER_PROCESSES else "inline"
+
+
+RUNNER_PROCESS = Setting("runner", "process", "unit", _process)
+WAIT_GUARD_ENABLED = Setting("wait_guard", "enabled", True, _switch)
+WAIT_GUARD_MAX_CALLS = Setting("wait_guard", "max_calls", 30, _count)                # model calls per rolling hour
+WAIT_GUARD_TIMEOUT = Setting("wait_guard", "timeout_seconds", 30.0, _seconds)        # one call, before the write goes through unjudged
+WAIT_GUARD_MODEL = Setting("wait_guard", "model", "", _text)
+FRESHNESS = tuple(Setting("freshness", k, days, _days) for k, days in (("call_days", 1.0), ("agent_days", 1.0), ("external_days", 3.0)))
+SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_GUARD_MAX_CALLS, WAIT_GUARD_TIMEOUT, WAIT_GUARD_MODEL, *FRESHNESS)
+RETIRED_KEYS = (("runner", "enabled"),)      # in a declared table, no longer read, and told so by a note of its own
 
 
 def runner_process_is_default() -> bool:
     """True when [runner] process is not set (missing, empty or blank): the default, "unit", applies. A value that is set always wins, a misspelt one included (it reads as "inline", see `runner_process`)."""
-    return not str(get("runner", "process") or "").strip()
+    return not _text(RUNNER_PROCESS.raw(), "")
 
 
 def runner_process() -> str:
     """[runner] process: where the minute set's runner runs. "unit" (the default, when the setting is not set) = the server starts no runner and the separate process `stackshot minute` runs it (stackshot-minute.service,
     which `./install.sh units` installs and `deploy.sh` restarts). "inline" = a thread of the server, started by `server._start_background`: the choice for a host with no minute unit. A value that is set and is neither
     reads as "inline" (`notes` says so): a misspelt value never leaves a box with no runner. Restart-only (RESTART_ONLY): a reload keeps the running value in CFG, so a process reads it once, at its start."""
-    v = str(get("runner", "process") or "").strip().lower()
-    if not v:
-        return RUNNER_PROCESS_DEFAULT
-    return v if v in RUNNER_PROCESSES else "inline"
+    return RUNNER_PROCESS.value()
 
 
-WAIT_GUARD_MAX_CALLS = 30         # model calls per rolling hour
-WAIT_GUARD_TIMEOUT = 30.0         # seconds one call may take before the write goes through unjudged
 WAIT_GUARD_REASON_MIN = 15        # characters a wait_reason needs
 
 
 def wait_guard_on() -> bool:
     """[wait_guard] enabled (default true): the check on a wait a session sets on its own item (self_wait.py). false = no refusal for a missing reason and no model call. Live."""
-    v = get("wait_guard", "enabled")
-    return True if v is None else (v not in (False, 0) and str(v).strip().lower() not in ("false", "no", "off", "0"))
+    return WAIT_GUARD_ENABLED.value()
 
 
 def wait_guard_max_calls() -> int:
     """[wait_guard] max_calls: the most model calls in any rolling hour; a write past it goes through unjudged and is logged. Default 30; 0 = no call (the missing-reason refusal still applies)."""
-    v = get("wait_guard", "max_calls")
-    try:
-        n = int(v)
-    except (TypeError, ValueError):
-        return WAIT_GUARD_MAX_CALLS
-    return n if isinstance(v, (int, str)) and not isinstance(v, bool) and n >= 0 else WAIT_GUARD_MAX_CALLS
+    return WAIT_GUARD_MAX_CALLS.value()
 
 
 def wait_guard_timeout() -> float:
     """[wait_guard] timeout_seconds: how long one call may take before the write goes through unjudged. Default 30; below 1 reads as the default."""
-    try:
-        v = float(get("wait_guard", "timeout_seconds"))
-    except (TypeError, ValueError):
-        return WAIT_GUARD_TIMEOUT
-    return v if v >= 1 else WAIT_GUARD_TIMEOUT
+    return WAIT_GUARD_TIMEOUT.value()
 
 
 def wait_guard_model() -> str:
     """[wait_guard] model: the model of the call; "" (the default) = the [router] model."""
-    return str(get("wait_guard", "model") or "").strip()
-
-
-FRESHNESS_DAYS = {"call_days": 1.0, "agent_days": 1.0, "external_days": 3.0}
+    return WAIT_GUARD_MODEL.value()
 
 
 def freshness_days() -> dict[str, float]:
     """[freshness] call_days · agent_days · external_days: how long an active open item may go unconfirmed in its lane
     (your call · on agent · on others) before it reads stale. Defaults 1, 1 and 3; a value that is not a positive
     number keeps its default."""
-    out = dict(FRESHNESS_DAYS)
-    for k in out:
-        try:
-            v = float(get("freshness", k))
-            if v > 0:
-                out[k] = v
-        except (TypeError, ValueError):
-            pass
-    return out
+    return {s.key: s.value() for s in FRESHNESS}
 
 
 def fleet_dir() -> Path:
