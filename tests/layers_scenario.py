@@ -17,7 +17,7 @@ those inside a function body too, and `__import__("stackshot....")` or `importli
   * on an import of anything but the bare package in paths.py itself, which every layer may import.
 ALLOWED_TODAY is the measured list of what points the wrong way today, keyed by the importing file and the module it imports, each with its count of imported names (`from a import b, c` counts two) and the
 structure change that removes it; an entry whose import is gone must be deleted (or its count lowered), so the list only shrinks. The packages named in
-CONTRIBUTING.md's first principle must be exactly the ones in LAYERS and UNLAYERED below.
+docs/layout.md's first principle must be exactly the ones in LAYERS and UNLAYERED below.
 A literal relative `import_module(".render", "stackshot.web")` is resolved against its literal package argument.
 Not seen: an import whose argument is not a literal string (a name, a format), a relative import_module whose package is not a literal, and a name reached by
 attribute from a module that imported it.
@@ -201,15 +201,15 @@ check("core/, the domain packages and service/ import nothing of audit/, tools/,
 pi = paths_imports(g)
 check("paths.py, the one root module every layer may import, imports nothing of the package but the bare package", not pi, sorted(pi))
 
-# ---- the rulebook and the suite name the same packages: the first principle of CONTRIBUTING.md
-contrib = pathlib.Path(STACK, "CONTRIBUTING.md").read_text(encoding="utf-8")
+# ---- the rulebook and the suite name the same packages: the first principle of docs/layout.md
+contrib = pathlib.Path(STACK, "docs", "layout.md").read_text(encoding="utf-8")
 lines = contrib.split("\n")
 start = next((i for i, l in enumerate(lines) if l.startswith("1. **Four layers")), None)
 end = next((i for i in range(start + 1, len(lines)) if re.match(r"\d+\. \*\*", lines[i])), len(lines)) if start is not None else 0
 named = set(re.findall(r"`(\w+)/`", "\n".join(lines[start:end]))) if start is not None else set()
 want = set(RANK) | set(UNLAYERED)
-check("the packages CONTRIBUTING.md's first principle (its whole paragraph) names are exactly the suite's layers and the packages outside them", start is not None and named == want,
-      f"principle 1 found: {start is not None}; names in CONTRIBUTING but not in the suite: {sorted(named - want)}; in the suite but not named in CONTRIBUTING: {sorted(want - named)}")
+check("the packages docs/layout.md's first principle (its whole paragraph) names are exactly the suite's layers and the packages outside them", start is not None and named == want,
+      f"principle 1 found: {start is not None}; names in the page but not in the suite: {sorted(named - want)}; in the suite but not named in the page: {sorted(want - named)}")
 
 print(("ok" if not fails else "FAILED") + f": layers scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush()
 sys.exit(1 if fails else 0)

@@ -9,6 +9,14 @@ These pages hold the detail behind the [README](../README.md). Each page starts 
 - [Install](install.md): The three install commands in one place, with a pointer to the full walk-through.
 - [The Windows client](windows.md): How a Windows machine runs Claude Code as a client: the token, the puller and the hooks.
 - [Development](development.md): How a change is made, tested and released, what running sessions need after a release, how to run a local server, and how a machine sends its test runs to another one.
+- [Releases](release.md): How `release.sh` releases a pull request: its commands and steps, the queues, pauses, checks and the session pick.
+- [Branches, reviews and records](branch-model.md): The branch model, builder routing, the second review and where work is recorded.
+- [Commit, PR and page text](commit-text.md): What commit messages, branch names, PR text and page strings may carry.
+- [Testing](testing.md): What to run before a push, suite cleanup, how CI picks suites and the weekly report.
+- [CI](ci.md): Where CI runs, the fast lane, GitHub's call budget and the merge queue's replay cases.
+- [Tool text](tool-text.md): The gates on the text that tools show to a model.
+- [Layout and dependencies](layout.md): Where code goes, the dependencies and the generated files.
+- [Operating a live instance](operations.md): When the stall pass misfires, and where the instance's data lives.
 - [The deploy unit](deploy-unit.md): The fixed systemd unit that deploys the commit a deploy request ref names (off by default), the request format, its records and the commands a release runs on the server over ssh.
 - [Principles](principles.md): The goals stackshot is built to, each with its why where one is recorded and the test that checks it (or `no test yet`).
 - [Which paths run for every board](board-paths.md): The one table of the code paths that run once for every board of a machine and the paths that are the main board's only, each with its reason, and the test that keeps it true.
