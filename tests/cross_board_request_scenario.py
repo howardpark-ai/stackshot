@@ -1,11 +1,11 @@
 """Scenario test for a request from one board's agent to another's (service/request_item.py, service/messaging.py `_cross_board`) — two fixture boards, no live store, no network, no server.
 
-A hand-off from another board's agent goes through this board's front desk: sent to it, it files one item that records the asker and the asker's board; sent to any other agent or page of this board it is
-refused from `request_item.REFUSED_FROM` on and the refusal names the front; before it the message goes with a warning. Covers:
+A hand-off from another board's agent goes through this board's front desk (the front's back session where the board has one): sent to it, or to the front behind it, it files one item that records the asker and the asker's board; sent to any other agent or page of this board it is
+refused from `request_item.REFUSED_FROM` on and the refusal names the desk; before it the message goes with a warning. Covers:
 
-  1  to the front        one item, moved by the front's back session, `metadata.request` naming the asker and the asker's board; the back session gets the message and the item id; the same request again files nothing new
+  1  front with a back   one item, moved by the back session, sent to the back or to the front (moved, never refused), `metadata.request` naming the asker and the asker's board; the back session gets the message and the item id; the same request again files nothing new
   2  front, no back      the item is moved by the front agent and the message starts its turn
-  3  skipping the front  to another agent, or a project page: refused, the refusal names the front, nothing is sent or filed
+  3  skipping the front  to another agent, or a project page: refused, the refusal names the desk, nothing is sent or filed
   4  passes              a note (fyi), a question, a reply, a report and a no-action note reach the agent they name; nothing is filed
   5  same board          a hand-off between this board's agents is sent and files nothing
   6  no front agent      the keeper of the configured stand-in page takes the request, another agent refuses it
@@ -152,7 +152,7 @@ board(back="desk-back"); fresh(); out = msg("desk-front", ASK)
 rows = requests()
 check("1 one item is filed", len(rows) == 1, (out, items()))
 rec = rows[0]["metadata"]["request"] if rows else {}
-check("1 it records the asker and the asker's board", (rec.get("by"), rec.get("board"), rec.get("to")) == ("side-asker", "side-board", "desk-front"), rec)
+check("1 it records the asker and the asker's board", (rec.get("by"), rec.get("board"), rec.get("to")) == ("side-asker", "side-board", "desk-back"), rec)
 check("1 the back session moves it", bool(rows) and rows[0]["metadata"].get("mover") == "desk-back", rows and rows[0]["metadata"])
 check("1 it is titled by the request's first line, on the board's project", bool(rows) and ASK in rows[0]["subject"] and rows[0]["metadata"].get("project") == "projects/alpha", rows and (rows[0]["subject"], rows[0]["metadata"].get("project")))
 check("1 the back session gets the message with the item id, the front agent nothing", len(got("desk-back")) == 1 and reached("desk-front") == 0 and "request item " in got("desk-back")[0][1], (out, pushes()))
@@ -169,6 +169,14 @@ rows = requests()
 check("1 the mover rewrites the title and the filed line on its first write", bool(rows) and rows[0]["subject"] == "Add the weekly export button" and rows[0]["metadata"].get("next") == "desk-back: add the export button", (said, rows and rows[0]["metadata"].get("next")))
 again = msg("desk-front", ASK)
 check("1 the same request again files nothing new", len(requests()) == 1 and "already records this request" in again, again)
+again = msg("desk-back", ASK)
+check("1 the same request straight to the back files nothing new", len(requests()) == 1 and "already records this request" in again, again)
+board(back="desk-back"); fresh(); out = msg("desk-back", ASK)
+rows = requests()
+check("1 a request straight to the back is accepted: one item it moves, no warning", len(rows) == 1 and rows[0]["metadata"].get("mover") == "desk-back" and rows[0]["metadata"]["request"].get("to") == "desk-back" and not out.startswith("Refused") and "this is refused" not in out, (out, items()))
+check("1 ... it reaches the back session, the front agent nothing", len(got("desk-back")) == 1 and reached("desk-front") == 0, (out, pushes()))
+board(back="desk-back"); fresh(); out = msg("desk-front", ASK)
+check("1 a request to the front is moved, not refused, and the reply says where it went", not out.startswith("Refused") and "Sent to desk-back" in out and "moved by desk-back" in out and reached("desk-front") == 0, (out, pushes()))
 
 # ---- 2. a front agent with no back session
 board(); fresh(); out = msg("desk-front", ASK)
@@ -179,9 +187,10 @@ check("2 the message starts the front agent's turn", len(got("desk-front")) == 1
 # ---- 3. skipping the front
 for back in ("desk-back", ""):
     board(back=back)
-    for to in ("builder", "page-keeper", "projects/alpha", *(("desk-back",) if back else ())):
+    desk = back or "desk-front"
+    for to in ("builder", "page-keeper", "projects/alpha"):
         fresh(); out = msg(to, ASK)
-        check(f"3 (back={back or 'none'}) a hand-off to {to} is refused and names the front", out.startswith("Refused:") and "message(to='desk-front'" in out, out)
+        check(f"3 (back={back or 'none'}) a hand-off to {to} is refused and names the desk", out.startswith("Refused:") and f"message(to='{desk}'" in out, out)
         check(f"3 (back={back or 'none'}) nothing sent or filed for {to}", nobody() and not items(), (pushes(), items()))
 log = logged()
 check("3 the access log has the refusal, with no message text", any(r.get("outcome") == "refused" and r.get("reason") == "skipped-front" for r in log) and ASK not in json.dumps(log), log)
@@ -228,12 +237,16 @@ _request_item.REFUSED_FROM = NOW + datetime.timedelta(days=1)
 for p in (T / "state/access").glob("*.jsonl"): p.unlink()
 board(back="desk-back"); fresh(); out = msg("builder", ASK)
 check("9 the message reaches the agent it names, nothing filed", not out.startswith("Refused") and reached("builder") == 1 and not requests(), (out, pushes()))
-check("9 the reply gives the date and how to send it", "From Wed Dec 30th 00:00 KST this is refused" in out and "message(to='desk-front'" in out, out)
+check("9 the reply gives the date and how to send it", "From Wed Dec 30th 00:00 KST this is refused" in out and "message(to='desk-back'" in out, out)
 log = logged()
 check("9 the access log has it as observed, with the day and no message text",
       [(r.get("outcome"), r.get("reason"), (r.get("detail") or {}).get("refused_from")) for r in log] == [("observed", "skipped-front", (NOW + datetime.timedelta(days=1)).date().isoformat())] and ASK not in json.dumps(log), log)
 fresh(); out = msg("desk-front", ASK)
 check("9 to the front it files the item, with no warning", len(requests()) == 1 and "this is refused" not in out, out)
+_request_item.REFUSED_FROM = NOW - datetime.timedelta(days=1)
+for to in ("desk-back", "desk-front"):
+    board(back="desk-back"); fresh(); out = msg(to, ASK)
+    check(f"9 past the date a request to {to} is not refused", not out.startswith("Refused") and len(requests()) == 1 and reached("desk-front") == 0, (out, pushes()))
 
 fresh()
 # 10  a send that is refused files nothing; a repeat starts no turn; what files no new item is logged
