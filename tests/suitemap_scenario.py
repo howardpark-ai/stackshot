@@ -312,6 +312,13 @@ r = tool("run", "-T", "120", "z")
 check("run: a named suite still runs and passes (exit 0, its header on stdout, no complaint on stderr)", r.returncode == 0 and "== z" in r.stdout and "no suites" not in r.stderr, (r.returncode, r.stdout[-300:], r.stderr[-300:]))
 r = tool("run", "--help")
 check("run --help says that no suite named is an error", r.returncode == 0 and "no suite named" in " ".join(r.stdout.split()) and "exits 2" in " ".join(r.stdout.split()), r.stdout)
+# SUITE_REQUIRE_TOOLS=1 (CI): a suite that leaves checks out and exits 0 fails, unless the line is one of SKIPS_ALLOWED
+write("tests/y_scenario.py", "print('skipped: the y checks (no frobnicator on PATH)')")
+write("tests/x_scenario.py", "print('skipped: the real Caddy check (no caddy on PATH)')")
+r, q, x = tool("run", "-T", "120", "y", env={"SUITE_REQUIRE_TOOLS": "1"}), tool("run", "-T", "120", "y", env={"SUITE_REQUIRE_TOOLS": ""}), tool("run", "-T", "120", "x", env={"SUITE_REQUIRE_TOOLS": "1"})
+check("run: with SUITE_REQUIRE_TOOLS=1 a suite that exits 0 after a skip line fails and is named with the line; without it, and for an allowed skip, it passes",
+      r.returncode == 1 and "::error::y skipped checks" in r.stdout and "no frobnicator" in r.stdout and q.returncode == 0 and x.returncode == 0, (r.returncode, q.returncode, x.returncode, r.stderr[-600:]))
+for n in "xy": (R / "tests" / f"{n}_scenario.py").unlink()
 MAP = T / "map.json"
 r = tool("measure", "--map", str(MAP), "-T", "120")
 check("measure: every suite passes measured and the map is written", r.returncode == 0 and MAP.exists(), (r.stdout, r.stderr[-1500:]))
@@ -1717,7 +1724,7 @@ at = [i for i, l in enumerate(wf) if re.search(r"\bsuitemap\.py (run|measure) ",
 last = [next((len(l) - len(l.lstrip()) < len(wf[i]) - len(wf[i].lstrip()) for l in wf[i + 1:] if l.strip()), True) for i in at]
 # four steps run a suite: a small PR's selection (run), a manual run of named suites (run), a shard's list (run --report, in the measure job: every event that shards runs plainly) and the fast lane's few (run, in fast-check); the map's own measuring is suitemap-refresh.yml's
 check("tests.yml: every suite step ends with `exec uv run … suitemap.py run|measure`: without exec, a cancel's signal stops at the step's shell",
-      len(at) == 4 and all(re.match(r"\s*(run:\s*)?" + re.escape(STEP) + r" (run|measure) ", wf[i]) for i in at) and all(last), [wf[i] for i in at])
+      len(at) == 5 and all(re.match(r"\s*(run:\s*)?" + re.escape(STEP) + r" (run|measure) ", wf[i]) for i in at) and all(last), [wf[i] for i in at])
 
 # ---- main's measured run in shards (Mon Nov 2nd 2026): every suite of this checkout in exactly one shard, with and without a map; the workflow's matrix agrees
 import yaml
@@ -1805,7 +1812,7 @@ check("tests.yml: a shard hands its report on as the artifact suiterun-shard-<n>
       and report_step["with"]["include-hidden-files"] is True and report_step["with"]["overwrite"] is True and report_step["with"]["retention-days"] == 2
       and report_step["if"].startswith("always()") and "github.event_name != 'pull_request'" in report_step["if"], report_step)
 check("tests.yml: the suites job waits for the proof, the plan and the shards and keeps the step release.sh reads, after the shards' reports and the check that every suite ran; it is never skipped (`!cancelled()`, and no job name)",
-      sorted(uj["needs"]) == ["changes", "fast-check", "measure", "proof", "shards"] and uj["if"].replace("${{", "").replace("}}", "").strip() == "!cancelled()" and "name" not in uj
+      sorted(uj["needs"]) == ["changes", "client-probe", "fast-check", "measure", "proof", "shards", "start-set"] and uj["if"].replace("${{", "").replace("}}", "").strip() == "!cancelled()" and "name" not in uj
       and suites_steps.index("the shards' reports") < suites_steps.index("check that every suite ran") < suites_steps.index("run every suite, measured"), (uj.get("needs"), suites_steps))
 reports_step = next(st for st in uj["steps"] if st.get("name") == "the shards' reports")
 check_step = next(st for st in uj["steps"] if st.get("name") == "check that every suite ran")
@@ -2015,7 +2022,7 @@ conc = y["concurrency"]
 check("merge_group: the concurrency group holds the ref (each entry has its own branch, so entries never share a group) and cancel-in-progress is true for a pull_request only: an entry's run is never cancelled by another",
       "github.ref" in conc["group"] and "github.workflow" in conc["group"]
       and all(holds(conc["cancel-in-progress"], *EVENTS[k]) is True for k in ("a pull request", "a large pull request", "a ready pull request")) and all(holds(conc["cancel-in-progress"], *EVENTS[k]) is False for k in EVENTS if not k.endswith("pull request")), conc)
-pr_jobs = [n for n in y["jobs"] if n not in ("proof", "shards", "measure", "suites", "changes", "fast-check")]   # the jobs that read the pull request (today tool-text); `changes` and `fast-check` are the fast lane's, judged in tests/fast_lane_scenario.py
+pr_jobs = [n for n in y["jobs"] if n not in ("proof", "shards", "measure", "suites", "changes", "fast-check", "start-set", "client-probe")]   # the jobs that read the pull request (today tool-text); `changes` and `fast-check` are the fast lane's, judged in tests/fast_lane_scenario.py
 check("merge_group: every job that reads the pull request is skipped for a merge-queue entry (its `if:` evaluated for the event: skipped counts as passing), as for a queue/** push",
       pr_jobs and all(holds(y["jobs"][n].get("if", "True"), *EVENTS[MG]) is False for n in pr_jobs), {n: y["jobs"][n].get("if") for n in pr_jobs})
 # the whole of the run, not only the steps named above: every step of `suites` (by position and name: the unnamed ones too) and every other job, evaluated for the event
@@ -2028,8 +2035,8 @@ def differ(a, b):
     return sorted({k for k in a[0] if a[0][k] != b[0][k]} | {k.split(": ", 1)[1] for k in a[1] if a[1][k] != b[1][k]})
 wr_mg, wr_main, wr_proven, wr_q = whole_run(*EVENTS[MG]), whole_run(*EVENTS[MAINPUSH]), whole_run(*EVENTS[PROVEN]), whole_run(*EVENTS["a push to a queue branch"])
 check("merge_group: every job and every step of the `suites` job (the `if:` of each evaluated, the whole set: the lock check, the map restore, the checkout …) runs for a merge-queue entry exactly as for a push to main the queue did not prove, "
-      "but for the proof job (main's alone: nothing precedes an entry)",
-      len(wr_mg[1]) >= 12 and any(k.endswith("the suite map") for k in wr_mg[1]) and any("lock is present" in k for k in wr_mg[1]) and differ(wr_mg, wr_main) == ["proof"], differ(wr_mg, wr_main))
+      "but for the proof job (main's alone: nothing precedes an entry), and the start set and the client probe with their verdict step, which pull requests and entries have and a push to main does not",
+      len(wr_mg[1]) >= 12 and any(k.endswith("the suite map") for k in wr_mg[1]) and any("lock is present" in k for k in wr_mg[1]) and differ(wr_mg, wr_main) == ["client-probe", "proof", "start-set", "the start set and the client probe passed"], differ(wr_mg, wr_main))
 check("a proven push to main differs from an unproven one in exactly this: no shards and no measure jobs, and no shards' reports to download and check (the proof job read the queue's run instead)",
       differ(wr_proven, wr_main) == sorted(["shards", "measure", *SHARDS_REPORTS]), differ(wr_proven, wr_main))
 check("a queue/** push runs nothing of the gate: no proof, no shards, no step of the full run's verdict (the selection only), though a merge-queue entry runs all of it",

@@ -319,7 +319,7 @@ check("tests.yml: `fast-check` runs the suites `changes` names (as data), with `
       and any("i18n_catalog_check.py" in st.get("run", "") and "outputs.catalog == 'true'" in st.get("if", "") for st in fj["steps"]), fsuites)
 check("tests.yml: `shards` needs `changes` and is off when fast; `measure` needs the plan (so it is off with it)",
       sj["needs"] == ["proof", "changes"] and "needs.changes.outputs.fast != 'true'" in norm(sj["if"]) and "!cancelled()" in sj["if"] and "shards" in mj["needs"] and "needs.shards.result == 'success'" in mj["if"], (sj.get("needs"), sj.get("if")))
-check("tests.yml: `suites` needs `changes`, `fast-check` and the plan and the shards, and is never skipped", sorted(uj["needs"]) == ["changes", "fast-check", "measure", "proof", "shards"] and norm(uj["if"]) == "!cancelled()", uj.get("needs"))
+check("tests.yml: `suites` needs `changes`, `fast-check` and the plan and the shards, and is never skipped", sorted(uj["needs"]) == ["changes", "client-probe", "fast-check", "measure", "proof", "shards", "start-set"] and norm(uj["if"]) == "!cancelled()", uj.get("needs"))
 steps = {st.get("name"): st for st in uj["steps"]}
 judge_step = steps["the fast lane was kept"]
 check("tests.yml: the `suites` job judges the lane in one step, from the four results, before any suite runs",
