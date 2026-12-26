@@ -295,6 +295,15 @@ try:
 finally:
     _cfg.CFG["members"] = both
     _signin._auth_mode = lambda: "google"
+addresses = [t["emails"] for t in both]
+try:
+    for t in both:
+        t["emails"] = []
+    check("a member the board knows by name only (a front door may give no address) is judged by that name",
+          [_admin.is_admin_caller(n) for n in (both[0]["name"], both[1]["name"], "nobody")] == [True, False, False])
+finally:
+    for t, was in zip(both, addresses):
+        t["emails"] = was
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed", flush=True)
 sys.exit(1 if fails else 0)

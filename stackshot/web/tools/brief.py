@@ -20,7 +20,7 @@ from stackshot.service import item_read as _item_read, item_times as _item_times
 from stackshot.service.store import _legacy_hold, _load
 from stackshot.waits import watchers as _watch
 from stackshot.web import render as _rmod, whatschanged as _wc
-from stackshot.web.auth import oauth as _oauth
+from stackshot.web.auth import admin as _admin, oauth as _oauth
 from stackshot.web.page_debts import _nag
 from stackshot.web.tools import get as _get, notes as _notes, text as _wttext
 from stackshot.web.tools.text import _lead, load_text, _READS
@@ -153,11 +153,11 @@ def stackshot_brief(completed_since: Annotated[str, Field(description=_T.param("
 
 
 def _stackshot_brief_body() -> str:
-    _oauth._who()
+    who = _oauth._who()
     md = _cfg.path("paths", "markdown")
     head = ""
     if md.exists():
-        text = md.read_text(encoding="utf-8")
+        text = _admin.board_md_for(md.read_text(encoding="utf-8"), _admin.is_admin_caller(who))      # the web's board.md for the same person
         j = text.find("\n## Your move")          # the head: counts, Machines, Anchor hub, the Task board index; the items follow in full
         head = text[:j].rstrip() if j > 0 else text[:8000]
         # board.md links an item to its card on the same page ([board#N](#task-g-7)), an anchor that spells the store id and
