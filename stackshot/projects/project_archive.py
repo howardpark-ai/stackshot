@@ -27,9 +27,7 @@ The page store is the caller's: an object with get(slug) -> (text, revision), pu
 from __future__ import annotations
 
 import json
-import os
 import re
-import tempfile
 import threading
 from pathlib import Path
 from typing import Any
@@ -44,6 +42,7 @@ from stackshot.projects import project_verbs as _verbs
 from stackshot.projects import projects as _prj
 from stackshot.core import readonly as _ro
 from stackshot.core import store as _cstore
+from stackshot.core import atomic as _atomic
 
 STATUS = "archived"
 
@@ -173,14 +172,7 @@ def waiting() -> dict[str, dict]:
 def _write_wait(d: dict) -> None:
     _ro.guard("archive wait list")
     p = wait_path(); p.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=str(p.parent), prefix=".archive-wait-")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f: json.dump(d, f, indent=1, sort_keys=True)
-        os.replace(tmp, p)
-    except BaseException:
-        try: os.unlink(tmp)
-        except OSError: pass
-        raise
+    _atomic.write_fresh(p, json.dumps(d, indent=1, sort_keys=True), prefix=".archive-wait-")
 
 
 def _change_wait(add: dict | None = None, drop: tuple | list = ()) -> None:

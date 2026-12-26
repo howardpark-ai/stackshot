@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import os
 import re
 import sys
 import time
@@ -55,6 +54,7 @@ from stackshot.service import writes as _writes
 from stackshot.waits import event_waits as _ew
 from stackshot.waits import stall as _stall
 from stackshot.waits import watchers as _watch
+from stackshot.core import atomic as _atomic
 
 
 _MERGE_PROG_KEEP = 20       # keys kept in an item's merged_seen (as released_told keeps its last 20)
@@ -77,7 +77,7 @@ def _merge_progress_offset() -> int | None:
 def _merge_progress_save(offset: int) -> None:
     try:
         p = _merge_progress_state_path(); p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps({"offset": int(offset)}) + "\n", encoding="utf-8"); os.replace(tmp, p)
+        tmp = p.with_suffix(".tmp"); _atomic.write_text(p, json.dumps({"offset": int(offset)}) + "\n", tmp=tmp)
     except Exception as e:  # noqa: BLE001
         print(f"merge progress: offset not saved: {e}", file=sys.stderr, flush=True)
 

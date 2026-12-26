@@ -59,6 +59,7 @@ from stackshot.fleet import sessions_registry as _sr
 from stackshot.model import states as _states
 from stackshot.model import step_commands as _sc
 from stackshot.waits import waiting as _wt
+from stackshot.core.text import one_line as clean
 
 GUARDS = ("mover", "wait_input", "post_wake", "snooze", "filler", "no_end", "decision_hold", "mover_state", "owner_mover", "second_mover", "next_unnamed", "next_wait", "next_windows", "paste_unboxed", "alarm", "description")
 LABELS = {"mover": "mover", "wait_input": "wait input", "post_wake": "post-wake mover", "snooze": "snooze", "filler": "filler", "no_end": "wait with no end",
@@ -76,10 +77,6 @@ class Problem:
     key: str
     text: str
     field: str = ""          # the field a text guard read (goal, next, ask, wait_event): one guard says it of several, and a filter drops it for one field
-
-
-def clean(v: Any) -> str:
-    return " ".join(str(v or "").split())
 
 
 # ---------------------------------------------------------------------------------------------------------------- the words

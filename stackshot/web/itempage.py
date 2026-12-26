@@ -20,13 +20,10 @@ from stackshot.model import model_guards as _mg
 from stackshot.model import states as _states
 from stackshot.model import steps as _steps
 from stackshot.waits import watchers as _wat
+from stackshot.core.text import one_line as clean
 
 CLIP = 160                         # the longest an action or an entry is quoted inside a sentence
 _WATCHERS = {"time": "the scheduler", "relay": "the scheduler", "item": "the server", "anchor": "the anchor module", "event": "the server"}   # who ends each kind of wait (design section 4)
-
-
-def clean(v: Any) -> str:
-    return " ".join(str(v or "").split())
 
 
 _PAIRS = (("“", "”"), ("(", ")"), ("[", "]"), ("«", "»"))

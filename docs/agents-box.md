@@ -119,6 +119,8 @@ The command `stackshot-reader-ping` prints the one line `stackshot-agents-reader
 
 Everything else ends with status 127 and one line on standard error, and runs nothing: a session with no command, a shell, a copy of a file, any other command. That includes three calls of the table above that are not reads: the model call, `op spawn` and the Slack command, and the runners page's Disable and Enable. A server limited to this key makes none of them on that box. The key does read every line of any transcript under `transcripts`, so it is as private as those files. Each request and each refusal goes to the box's syslog under `stackshot-agents-reader`.
 
+Two more limits hold inside the reads. A copy of files leaves out a file that a link (the file itself, or a folder on the way to it) takes outside the folder that was asked for; a listed folder that is itself a link is read. The released-live script holds at most four git reads and has 10 seconds for all of them together, the time the server asks for; past it the answer is status 124.
+
 The standby copy's push (`[standby_copy] push_key`) is not a read and not this key: it keeps a key of its own, whose forced command is the receiver. This reader refuses it.
 
 ## A box that does not answer

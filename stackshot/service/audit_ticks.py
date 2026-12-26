@@ -57,6 +57,7 @@ from stackshot.service.projects import _page_io
 from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.waits import handoff as _ho
 from stackshot.waits import stall as _stall
+from stackshot.core import atomic as _atomic
 
 
 def _filing_tick() -> "dict[str, Any] | None":
@@ -306,8 +307,7 @@ def _stale_feed_tick(now: "float | None" = None, snap: Any = _NOSNAP, send: "Cal
             return {"why": why, "to": to, "delivered": False}
         os.makedirs(path.parent, exist_ok=True)
         tmp = path.with_name("." + path.name + ".tmp")
-        tmp.write_text(json.dumps({"since": now, "told": now, "why": why, "to": to}), encoding="utf-8")
-        os.replace(tmp, path)
+        _atomic.write_text(path, json.dumps({"since": now, "told": now, "why": why, "to": to}), tmp=tmp)
         print(f"audit: the agent-state push is quiet ({why}); {to} told once", file=sys.stderr, flush=True)
         return {"why": why, "to": to, "delivered": True}
     except Exception as e:  # noqa: BLE001  — extra: never raises into the tick

@@ -1230,18 +1230,21 @@ deploy_request() {
     return $rc
 }
 # follow_local <sha> [rollback]: after a deploy on another box, this checkout (the one release.sh runs in, which the gate and the rollback read as the live one) goes to the same commit: git merge --ff-only, or git reset --keep for
-# a rollback; never the server's units. The puller runs from this checkout: it is restarted only when the move touched its files (deploy.sh's puller list), the rest it reloads on its own. A move that cannot be made (local changes, or the git
+# a rollback; never the server's units. The puller runs from this checkout: it is restarted only when the move touched its files (asked of `deploy.sh --restarts-for`, units/restart-map.toml, before the move, as the server's deploy does), the rest it reloads on its own. A move that cannot be made (local changes, or the git
 # command fails) returns FOLLOW_SKIPPED_RC with its reason as the last line of the output: the server is live at the commit and this checkout, which the gate, the live check and the rollback read as the live one, is not, so the caller pauses
 # the release queue and reports red (a rollback keeps its own red report and adds the line). A puller that cannot be restarted stays a WARNING line and returns 0.
 follow_local() {
     trace "fn follow_local"
-    local sha="$1" rb="${2:-}" files rc=0
+    local sha="$1" rb="${2:-}" files flags="" rc=0
     if [ -n "$(git status --porcelain --untracked-files=no 2>&1)" ]; then echo "  this checkout ($HERE) has local changes, so it was not moved to ${sha:0:7}; the server is live there: git -C $HERE merge --ff-only ${sha:0:7} (reset --keep for a rollback) once it is clean"; return $FOLLOW_SKIPPED_RC; fi
     files="$(git diff --name-only HEAD "$sha" 2>/dev/null)"
+    if [ -z "$OTHER" ]; then   # another repository has no puller here, and its deploy.sh is not this one
+        flags="$(bash ./deploy.sh --restarts-for <<< "$files" 6>&- 7>&- 8>&- 9>&-)" || { flags=puller; echo "  WARNING: deploy.sh --restarts-for failed, so the puller is restarted whatever changed"; }
+    fi
     if [ -n "$rb" ]; then git reset --keep --quiet "$sha" || rc=$?; else git merge --ff-only --quiet "$sha" || rc=$?; fi
     if [ $rc -ne 0 ]; then echo "  this checkout ($HERE) could not be moved to ${sha:0:7} (exit status $rc); the server is live there: git -C $HERE merge --ff-only ${sha:0:7} (reset --keep for a rollback)"; return $FOLLOW_SKIPPED_RC; fi
     echo "  local: this checkout is at ${sha:0:7}"
-    if grep -qE '^(stackshot/fleet/(puller|client)\.py|stackshot/core/(config|retired_inputs|nowindow)\.py|stackshot/(__init__|__main__|paths)\.py|units/stackshot-puller\.service\.in)$' <<< "$files"; then
+    if grep -qx puller <<< "$flags"; then
         trace "call systemctl restart"
         if systemctl --user restart stackshot-puller.service >/dev/null 2>&1; then echo "  local: restarted stackshot-puller.service"
         else echo "  WARNING: stackshot-puller.service could not be restarted here: systemctl --user restart stackshot-puller.service"; fi
