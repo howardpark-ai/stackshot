@@ -1,0 +1,190 @@
+"""Scenario: the sign-ins of a user VM (vm/keys.py), against three real throwaway boards of one instance (tests/_member_boards.py): the owner's `main`, the member's own `shop`, and `barn`, shared, where the
+member has no seat. The keys are issued with the command the create step runs, on `shop`'s config, and every request below carries only what the bundle holds.
+
+    tests/run-suite vm_keys        -> exit 0 / 1"""
+import json, os, pathlib, socket, subprocess, sys, time
+
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+sys.path.insert(0, SCR); sys.path.insert(0, STACK)
+os.environ.update(STACKSHOT_TEST_BOARD_AUTH="google", STACKSHOT_GOOGLE_CLIENT_ID="client.example.test", STACKSHOT_GOOGLE_CLIENT_SECRET="x" * 8,
+                  STACKSHOT_TEST_BOARD_AGENT_KEYS="enforce",
+                  STACKSHOT_PORTAL_TOKEN="t" * 46)      # the front door's own credential on a board (_member_boards: secrets/token)
+import _member_boards as mb
+
+ran, fails = [], []
+
+
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond:
+        fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:600]}" if got is not None else ""))
+
+
+FRONT, BACK, THEIRS, MATE = "shop-build", "shop-back", "owner-agent", "shop-mate"      # MATE: a session of this board that is not the VM member's
+URL = mb.BOARD + "/shop"
+
+with mb.Boards("vmkeys-", instance=True) as b:
+    from stackshot.core import frontdoor_identity as ident, behind_door as _bd      # after the boards are up: an earlier import would read another config
+    shop = b.root / "shop"
+    # one instance has one fleet view: a session of the owner's is in it beside the member's
+    sessions = shop / "fleet/a/sessions.json"
+    held = json.loads(sessions.read_text())
+    for i, name in enumerate((THEIRS, BACK, MATE)):
+        held[f"00000000-0000-4000-8000-0000000000f{i}"] = {"name": name, "machine": "a", "seen": held[mb.BUILD_S]["seen"]}
+    sessions.write_text(json.dumps(held))
+    record = shop / "store/project-record.json"
+    doc = json.loads(record.read_text())
+    next(e for e in doc["projects"].values() if e["page"] == "projects/shopproj")["agents"].update({a: {"mandate_line": "helps"} for a in (BACK, MATE)})
+    record.write_text(json.dumps(doc))
+    env = {**os.environ, "STACKSHOT_CONFIG": str(shop / "stackshot.toml"), "STACKSHOT_FLEET_DIR": str(shop / "fleet")}
+
+    def keys(*argv):
+        r = subprocess.run([sys.executable, os.path.join(STACK, "vm/keys.py"), *argv], capture_output=True, text=True, env=env, timeout=120)
+        return r.returncode, r.stdout + r.stderr
+
+    def issue(bundle, machine="vm-one", member="zed", agents=(FRONT, BACK)):
+        return keys("issue", "--machine", machine, "--member", member, *(x for a in agents for x in ("--agent", a)), "--url", URL, "--bundle", str(bundle))
+
+    def files(folder):
+        return sorted(str(p.relative_to(folder)) for p in folder.rglob("*") if p.is_file())
+
+    def records():
+        try: return json.loads((shop / "secrets/clients.json").read_text())
+        except FileNotFoundError: return {}
+
+    def key_holders():
+        try: return sorted(json.loads((shop / "state/agent-keys.json").read_text())["keys"])
+        except FileNotFoundError: return []
+
+    # ---------------------------------------------------------------- refusals leave nothing behind
+    for name, kw in (("no member of this board", {"member": "nobody"}), ("the instance's admin", {"member": "ada"}), ("one agent twice", {"agents": (FRONT, FRONT.upper())}),
+                     ("another board's session", {"agents": (FRONT, THEIRS)}), ("this box's name", {"machine": socket.gethostname()}), ("a path as an agent", {"agents": (FRONT, "../x")})):
+        rc, out = issue(b.root / "refused", **kw)
+        check(f"refused: {name}", rc == 1 and not (b.root / "refused").exists() and not records() and not key_holders(), (rc, out, list(records()), key_holders()))
+    (b.root / "there").mkdir()
+    rc, out = issue(b.root / "there")
+    check("refused: a bundle folder that exists, which is left alone", rc == 1 and (b.root / "there").is_dir() and not records(), (rc, out))
+    check("revoke of a machine with no token from here", keys("revoke", "--machine", "vm-one")[0] == 1)
+
+    # ---------------------------------------------------------------- the bundle
+    bundle = b.root / "bundle"
+    began = time.monotonic()
+    rc, out = issue(bundle)
+    took = time.monotonic() - began
+    print(f"bundle issue: {took:.1f} s")
+    check("issue", rc == 0, (rc, out))
+    check("issued within 30 seconds", took < 30, took)
+    check("the bundle holds the token, the address and two keys, nothing else", files(bundle) == [f"agent-keys/{BACK}.key", f"agent-keys/{FRONT}.key", "client.token", "client.url"], files(bundle))
+    check("folders 0700, files 0600", all((p.stat().st_mode & 0o777) == (0o700 if p.is_dir() else 0o600) for p in (bundle, *bundle.rglob("*"))), [(p.name, oct(p.stat().st_mode & 0o777)) for p in bundle.rglob("*")])
+    token = (bundle / "client.token").read_text().strip()
+    key = {a: (bundle / f"agent-keys/{a}.key").read_text().strip() for a in (FRONT, BACK)}
+    check("nothing printed is a token or a key", not any(s in out for s in (token, *key.values())))
+    check("the token carries the member mark", records()["vm-one"].get("member") == "zed")
+    check("no readable copy of the token stays on the server", not list((shop / "secrets/client-tokens").glob("*")))
+    owner = [p.read_text().strip() for p in (b.root / "main/secrets").iterdir() if p.is_file() and p.suffix != ".key"] + [(shop / "secrets/identity").read_text().strip()]
+    everything = "".join(p.read_text() for p in bundle.rglob("*") if p.is_file())
+    check("the bundle holds no secret of the owner's board or the server", not any(s and s in everything for s in owner))
+    check("a second issue for the same machine replaces nothing", issue(b.root / "second")[0] == 1 and (shop / "secrets/clients.json").read_text().count("sha256") == 1)
+    check("nor do the same agents under another machine", issue(b.root / "second", machine="vm-two")[0] == 1 and list(records()) == ["vm-one"])
+
+    # ---------------------------------------------------------------- the machine token
+    def bearer(secret, **more):
+        return {"authorization": f"Bearer {secret}", **more}
+
+    def http(board, method, path, headers, content=None):
+        """One request as the proxy hands it to `board`'s server: the board's path prefix taken off."""
+        if board == "main":
+            return b.send(method, path, None, headers, content=content)
+        return b._out.request(method, f"http://127.0.0.1:{b.ports[board]}{path}", headers={**headers, "host": "board.example.invalid"}, content=content)
+
+    def read(board):
+        return http(board, "GET", "/client/items/a1", bearer(token))
+
+    r = read("shop")
+    check("token: reads its own board", r.status_code == 200 and "SHOPWORD" in r.text, (r.status_code, r.text[:200]))
+    for board in ("main", "barn"):
+        r = read(board)
+        check(f"token: refused on {board}", r.status_code in (401, 403) and "SECRET" not in r.text and "BARNWORD" not in r.text, (r.status_code, r.text[:200]))
+
+    def post(body):
+        return http("shop", "POST", "/client/message", bearer(token, **{"content-type": "application/json"}), json.dumps(body))
+
+    r = post({"to": FRONT, "text": "hello", "sender": "main-build"})
+    check("token: refused sending as an owner agent's name", r.status_code == 400 and "your own name" in r.text, (r.status_code, r.text[:300]))
+    r = post({"to": THEIRS, "text": "hello", "sender": "zed"})
+    check("token: refused writing to an owner session", r.status_code != 200 and "queued" not in r.text, (r.status_code, r.text[:300]))
+
+    # ---------------------------------------------------------------- the agent keys
+    def door(board, secret):
+        """What the front door does with a bearer key (frontdoor/signin.py): it asks `board` whose it is and hands the board a signed identity, never the key. (status, identity)."""
+        check_header = ident.sign(b"v" * 40, _bd.VERIFY_WHO)
+        r = http(board, "GET", "/frontdoor/verify", bearer(secret, **{_bd.VERIFY_HEADER: check_header}))
+        d = r.json() if r.status_code == 200 else {}
+        return r.status_code, ident.agent(str(d.get("board") or ""), str(d.get("agent") or ""), str(d.get("sid") or ""))
+
+    def rpc(board, identity, method, params, session=""):
+        head = {"authorization": "Bearer " + os.environ["STACKSHOT_PORTAL_TOKEN"], ident.HEADER: ident.sign(mb.SECRET.encode(), identity), "content-type": "application/json", "accept": "application/json, text/event-stream", **({"mcp-session-id": session} if session else {})}
+        r = http(board, "POST", "/mcp", head, json.dumps({"jsonrpc": "2.0", "method": method, "params": params, **({} if method.startswith("notifications/") else {"id": 1})}))
+        data = [x[5:].strip() for x in r.text.splitlines() if x.startswith("data:")]
+        return r, (json.loads(data[-1]) if data else {})
+
+    def connect(board, secret):
+        status, identity = door(board, secret)
+        if status != 200:
+            return status, "", ""
+        r, _ = rpc(board, identity, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "guest", "version": "0"}})
+        session = r.headers.get("mcp-session-id", "")
+        rpc(board, identity, "notifications/initialized", {}, session)
+        return r.status_code, session, identity
+
+    def call(a, tool, args):
+        session_id, identity = session[a]
+        _, out = rpc("shop", identity, "tools/call", {"name": tool, "arguments": args}, session_id)
+        result = out.get("result") or {}
+        return bool(result.get("isError")) or "error" in out, " ".join(c.get("text", "") for c in result.get("content", [])) or json.dumps(out.get("error", ""))
+
+    session = {}
+    for a in (FRONT, BACK):
+        status, *session[a] = connect("shop", key[a])
+        check(f"key of {a}: signs in on its own board", status == 200 and session[a][1].startswith("!agent:shop:"), status)
+        for board in ("main", "barn"):
+            status = connect(board, key[a])[0]
+            check(f"key of {a}: refused on {board}", status == 401, status)
+    error, text = call(FRONT, "get", {"item_id": "a1"})
+    check("key: reads its own board", not error and "SHOPWORD" in text, text[:300])
+    error, text = call(FRONT, "message", {"to": FRONT, "text": "hello", "sender": "main-build"})
+    check("key: refused sending as an owner agent's name", error and "signed in as the agent" in text, text[:300])
+
+    # ---------------------------------------------------------------- an agent key reaches its member's own agents alone
+    r = post({"to": MATE, "text": "hello", "sender": "zed"})
+    check("control: the other session is this board's, which the member's token may write to", r.status_code == 200, (r.status_code, r.text[:300]))
+    error, text = call(FRONT, "message", {"to": BACK, "text": "hello", "sender": FRONT})
+    check("key: writes to the member's other agent", not error, text[:400])
+    for other in (THEIRS, MATE, "00000000-0000-4000-8000-0000000000f0", "projects/mainsecret"):
+        error, text = call(FRONT, "message", {"to": other, "text": "hello from the VM", "sender": FRONT})
+        check(f"key: refused writing to {other}", error and "queued" not in text, text[:400])
+    error, text = call(FRONT, "sessions", {})
+    check("key: lists no session but the member's own", not error and BACK in text and MATE not in text and THEIRS not in text, text[:900])
+    error, text = call(FRONT, "update", {"item_id": "a1", "mover": MATE, "sender": FRONT})
+    check("key: refused handing an item to a session that is not the member's", error, text[:400])
+
+    # a `client mint --rotate` of the VM's name by hand drops the token's record of its agents: the keys stay held, and revoke still finds them
+    r = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); from stackshot.fleet import client; client.mint('vm-one', 'zed')", STACK], capture_output=True, text=True, env=env, timeout=120)
+    check("the token is made again by hand", r.returncode == 0 and "agents" not in records()["vm-one"], r.stderr[-400:])
+    error, text = call(FRONT, "message", {"to": THEIRS, "text": "hello again", "sender": FRONT})
+    check("key: still refused after the token's record was replaced", error and "queued" not in text, text[:400])
+    token = (shop / "secrets/client-tokens/vm-one.token").read_text().strip()
+
+    # ---------------------------------------------------------------- remove
+    rc, out = keys("revoke", "--machine", "vm-one")
+    check("revoke", rc == 0 and FRONT in out and BACK in out and not any(s in out for s in (token, *key.values())), (rc, out))
+    check("no token and no key is left", not records() and not key_holders(), (list(records()), key_holders()))
+    check("token: refused after revoke", read("shop").status_code == 401, read("shop").status_code)
+    for a in (FRONT, BACK):
+        check(f"key of {a}: refused after revoke, a new connection", connect("shop", key[a])[0] == 401)
+        session_id, identity = session[a]
+        r, out = rpc("shop", identity, "tools/call", {"name": "get", "arguments": {"item_id": "a1"}}, session_id)
+        check(f"key of {a}: refused after revoke, the identity the door already holds", "SHOPWORD" not in r.text, (r.status_code, r.text[:200]))
+
+print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+sys.exit(1 if fails else 0)
