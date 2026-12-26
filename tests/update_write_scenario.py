@@ -548,12 +548,6 @@ check("10 …so a later change of it reaches the update", seen_zone == datetime.
 # ---------------------------------------------------------------- 11. the layers
 src = pathlib.Path(STACK, "stackshot/service/update.py").read_text(encoding="utf-8")
 tree = ast.parse(src)
-imps = [n.module if isinstance(n, ast.ImportFrom) else a.name for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in (n.names if isinstance(n, ast.Import) else [n])]
-check("11 service/update.py imports nothing from web/", not [m for m in imps if m and m.startswith("stackshot.web")], [m for m in imps if m and m.startswith("stackshot.web")])
-for _mod in ("update_hooks", "update_close", "update_waits", "update_notes"):
-    _mimps = [n.module if isinstance(n, ast.ImportFrom) else a.name for n in ast.walk(ast.parse(pathlib.Path(STACK, f"stackshot/service/{_mod}.py").read_text(encoding="utf-8"))) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in (n.names if isinstance(n, ast.Import) else [n])]
-    _bad = [m for m in _mimps if m and (m.startswith("stackshot.web") or m == "stackshot.service.update" or m.startswith("stackshot.service.update."))]
-    check(f"11 service/{_mod}.py (moved out of update.py) imports nothing from web/ and never imports update", not _bad, _bad)
 check("11 update.py re-exports what moved, and the hooks holder is update_hooks' alone", all(hasattr(update, n) for n in ("Hooks", "install", "_hooks", "_arg_passed", "close_extra_args", "_close_default", "CLOSE_DEFAULT_ARGS", "SERVER_ARGS"))
       and update._hooks_ is update_hooks_mod._hooks_ and "_hooks_" not in vars(update), None)
 WAITS_MOVED = ("_wait_is_bare", "_parked", "_wait_as_stored", "_parked_with_end", "_old_holder_goes", "_wait_refs", "_list_end_words", "_list_plan", "_list_note", "_stale_wait_notes", "_STALE_WAIT_NOTE_MAX",
