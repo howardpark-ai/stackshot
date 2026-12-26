@@ -1094,5 +1094,18 @@
   "menu.machines": "Machines",
   "menu.usage": "Usage",
   "menu.shell": "Shell",
-  "menu.soon": "{name} is not set up yet. It comes with your own machine."
+  "menu.soon": "{name} is not set up yet. It comes with your own machine.",
+  "signins.title": "Job sign-ins",
+  "signins.about": "A scheduled job signs in with what you save here. A saved value goes to the machine that runs the job and cannot be read back. Saving a name again replaces it.",
+  "signins.none": "No job of yours needs a sign-in.",
+  "signins.yours": "Your jobs: {board}, on {machine}",
+  "signins.operations": "Operations jobs: {board}, on {machine}",
+  "signins.closed": "Saving is not set up for this machine yet.",
+  "signins.value": "Value of {name}",
+  "signins.save": "Save",
+  "signins.saved": "Saved.",
+  "signins.refused.value": "Not saved: the value is empty or too long.",
+  "signins.refused.wall": "Not saved: this sign-in is not one you can save.",
+  "signins.refused.store": "Not saved: the machine did not take the value.",
+  "signins.refused.read": "The jobs record cannot be read now."
 }

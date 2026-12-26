@@ -50,6 +50,7 @@ from stackshot.web import page_notes as _page_notes
 from stackshot.web import page_assets as _page_assets
 from stackshot.web.routes import join as _routes_join
 from stackshot.web.routes import member_menu as _routes_member_menu
+from stackshot.web.routes import signins as _routes_signins
 from stackshot.web.routes import github_hook as _routes_github_hook
 from stackshot.web.routes import my_boards as _routes_my_boards
 from stackshot.web.routes import sessions_proxy as _routes_sessions_proxy
@@ -626,6 +627,7 @@ def build(
     _routes_github_hook.register(mcp)      # `POST /hook/github`: GitHub's webhook for the CI runners page, 404 until [runners] webhook_secret_file is set (web/routes/github_hook.py)
     _routes_join.register(mcp)      # `GET /join`, the setup page an invite's link names, only on a board that can invite (web/routes/join.py); before the catch-all
     _routes_member_menu.register(mcp)      # `GET /not-set-up/<row>`: the page a sala screen's row of the left menu opens for a member without sala (web/routes/member_menu.py); before the catch-all
+    _routes_signins.register(mcp)      # `GET` and `POST /signins`: a person registers the sign-ins of their scheduled jobs, only with [job_walls.store] set (web/routes/signins.py); before the catch-all
     _routes_my_boards.register(mcp)      # `GET /boards`, the signed-in person's boards; a 404 on a board that reads no front door's members file (web/routes/my_boards.py); before the catch-all
     _routes_sessions_proxy.register(mcp)      # `/sessions/...`: the sessions manager's pages for the board's owner, passed through to its private listener when [sessions_proxy] names one (web/routes/sessions_proxy.py); before the catch-all
     _routes_app_signin_start.register(mcp)      # `GET /app-signin/start`: the app's browser sign-in, behind the board's own login for its owner (web/routes/app_signin_start.py); before the family's pass-through
