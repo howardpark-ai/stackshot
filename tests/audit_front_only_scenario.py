@@ -389,11 +389,24 @@ def part_audit_front_turn():
     clear_state()
     res = AR.dates_pass(now=now, items=late, anchors={}, env=env(), dry=False)
     check("5 the dates pass: a past wake on such an item (`stale`) is held the same way, not marked", res.get("findings", 0) == 1 and msgs() == [("demo-main", False, True)], (res, sent))
-    import inspect
     from stackshot.audit import wait_loops as WL
-    check("5 the daily run gives its items to the delivery", 'deliver_findings(env, fresh, f"Board audit {label}", items)' in inspect.getsource(AR._run))
-    check("5 the wait-loop pass gives its items to the delivery", ', full) if fresh else' in inspect.getsource(WL))
-
+    def run_env(): return env(clock=lambda: 0.0, orphans=lambda apply: {"checked": True, "applied": apply, "read": 0, "found": 0, "moved": [], "left": []})
+    clear_state()
+    real_judge = AR.judge          # the model stage is stood in for: it adds one finding about the item, as a call of the judge would
+    def judged(*args, **kw):
+        found, entries, calls = real_judge(*args, **kw)
+        return found + [finding("wait-end", 9402, mover="demo-main")], entries, calls
+    AR.judge = judged
+    try:
+        res = AR.run(now=now, items=late, anchors={}, env=run_env(), rubric="rubric")
+    finally:
+        AR.judge = real_judge
+    check("5 the daily run gives its items to the delivery: its finding about an item that waits on nothing of his is held for the -main agent, not marked", ("demo-main", False, True) in msgs() and not any(mark for _to, mark, _fy in msgs()), (res, sent))
+    ring = written([item(9403, mover="demo-main", state="waiting", needs=["demo-main"], project="", after=["a9404"], next="demo-main: build it"),
+                    item(9404, mover="demo-main", state="waiting", needs=["demo-main"], project="", after=["a9403"], next="demo-main: test it")], 1)
+    clear_state()
+    res = WL.loop_pass(now=now, items=ring, env=run_env(), dry=False)
+    check("5 the wait-loop pass gives its items to the delivery: a ring of items that wait on nothing of his is held for the -main agent, not marked", res.get("fresh", 0) >= 1 and set(msgs()) == {("demo-main", False, True)}, (res, sent))
 
     for p in (T / "state/audit").glob("*.json"): p.unlink()
     return ran, fails

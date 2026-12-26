@@ -159,10 +159,11 @@ finally:
 stopped, took = run_start(raises=True)
 check("4: a roles step that raised does not end the start: the runner is still reached", stopped and at("runner start") is not None and at("roles failed") is not None, events)
 
-# ---- 5. the order in the source
-src = open(f"{STACK}/stackshot/web/server.py").read().split("def _start_background")[-1]
-check("5: the project-id stamp, then the roles step's start, then the migrations, then the wait for the step, then the runner",
-      src.index("_prj.stamp_registry()") < src.index("_roles_sync_safe(rows_of=_SALA_ROWS)") < src.index("_migrations.migrate_holds()") < src.index("_roles_start.join()") < src.index("_runner.record_server_start()"))
+# ---- 5. the order of the start
+run_start()
+names = [e[0] for e in events]
+check("5: the project-id stamp has run before the roles step begins (checks 1 and 2 hold the step to run beside the migrations and to end before the runner)",
+      "stamp" in names and "roles begin" in names and names.index("stamp") < names.index("roles begin"), events)
 full = open(f"{STACK}/stackshot/web/server.py").read()
 check("6: the sala read begins in the run of the file itself, after the port is taken and before the app build, and not on a standby copy",
       full.index("_LISTEN = _take_port()") < full.index("_anchors.sala_rows_later()") < full.index("mcp = _wiring.build()") and "if not _ro.is_read_only():\n        # The one slow read" in full)

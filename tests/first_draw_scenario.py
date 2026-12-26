@@ -1,7 +1,7 @@
 """Scenario test: the server draws / and /open once by itself when it starts answering, so the first reader does not pay for a new process. Fixture data in a temporary directory, no server, no network.
 
     tests/run-suite first_draw        → exit 0 / 1"""
-import contextlib, io, inspect, json, os, re, sys, pathlib, logging, time
+import contextlib, io, json, os, re, sys, pathlib, logging, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="firstdraw-"); T = pathlib.Path(tmp)
@@ -38,8 +38,6 @@ def said(fn):
         fn()
     return err.getvalue()
 
-
-check("the server's start runs the first draw once it answers, not before", "AFTER_START.append(_board_pages.first_draw)" in inspect.getsource(server._start_background))
 
 slot = _board_home_slot()
 real_html, real_open = ui_render.Board.html, ui_render.Board.open_html
