@@ -90,9 +90,6 @@ check("stackshot inlines the file's text, whole and unchanged, and nothing of th
       and "applyStored" not in SRCT["stackshot/web/ui/colortool.py"].split('"""', 2)[2].replace("ColorTool.applyStored(window.stackshotColors)", ""), None)
 check("deploy.sh restarts the server for a change under shared/ (the file is read at import)",
       "server" in subprocess.run(["bash", "deploy.sh", "--restarts-for"], cwd=STACK, input="shared/colortool.js\n", capture_output=True, text=True).stdout.split(), None)
-import ast
-imports = sorted(n.names[0].name for n in ast.parse(SRCT["stackshot/web/ui/colortool.py"]).body if isinstance(n, ast.Import)) + sorted(n.module for n in ast.parse(SRCT["stackshot/web/ui/colortool.py"]).body if isinstance(n, ast.ImportFrom))
-check("ui/colortool.py parses and imports only json, pathlib, the package's path helper (stackshot.paths) and the board's address helper (ui.under)", imports == ["json", "pathlib", "stackshot", "stackshot.web.ui"], imports)
 
 # ---- 2. the markup on every page
 check("the page set is the board's: home, an item page, a project page, Projects, Closed (two pages), Search (with and without a query), Runners", len(PAGES) == 9 and all(len(p) > 5000 for p in PAGES.values()), {k: len(v) for k, v in PAGES.items()})

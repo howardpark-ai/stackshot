@@ -143,7 +143,7 @@ AT, AT2 = "gmail:q:from:pat@example.test", "gmail:q:from:pat@example.test subjec
 OR1, OR2, OR3 = "gmail:q:from:(zed OR pat)", "gmail:q@home:from:zed OR subject:quarterly", "gmail:q:from:zed OR from:amy"      # the grammar: OR, a key group, no match
 AND1, GRP = "gmail:q@work:from:pat AND subject:quarterly", "gmail:q:(from:zed OR from:pat) AND (subject:budget OR subject:numbers)"
 STOREDBAD = "gmail:q:subject:quarterly(x"      # stored before the grammar, which refuses it: the old matcher reads it, and it matches nothing here
-h = core.Hub(); h.status["receivers"] = {}; h.triggers = FastQ()
+h = core.Hub(); h.status["receivers"] = {}; h.triggers["google"] = FastQ()
 h.bindings = {a: {"sess"} for a in (UN, W, H, WH, GONE, WGONE, OTHER, EMPTY, AT, AT2, OR1, OR2, OR3, AND1, GRP, STOREDBAD)}
 events = []
 h.event = lambda anchor, summ, kind="slack": events.append((anchor, summ["text"]))
@@ -154,7 +154,7 @@ def _stop_after_health(*a, **k):
     try: return _health(*a, **k)
     finally: h.stopping.set()      # the pass that reads the mailboxes ends with the health report: one pass
 h.health = _stop_after_health
-for em in (ADA, BO, CY): h.triggers.put(("gmail", em))
+for em in (ADA, BO, CY): h.trigger("gmail", em)
 loop()
 heard = lambda anchor: sorted(t for a, t in events if a == anchor)
 check("reader: an anchor scoped to work hears the mail in work and not the same mail in home", heard(W) == [ADA], events)
@@ -514,12 +514,12 @@ def run_paged(cap, size):
     try:
         pathlib.Path(core.ENVF).write_text(f"GMAIL_ACCOUNTS={ADA}\n")
         pg = accts[ADA] = Paged(ADA, size); gw.HISTORY_PAGES = cap; gw.HEALTH = 10 ** 12
-        hp = core.Hub(); hp.status["receivers"] = {}; hp.triggers = FastQ(); hp.bindings = {UN: {"sess"}}
+        hp = core.Hub(); hp.status["receivers"] = {}; hp.triggers["google"] = FastQ(); hp.bindings = {UN: {"sess"}}
         got = []; hp.event = lambda anchor, summ, kind="slack": got.append(summ["text"]); pg.stop = hp.stopping.set
         n = len(caught); gw.run(hp)
         lp = next(t for t in caught[n:] if t.__name__ == "loop")
-        hp.triggers.put(("gmail", ADA)); lp()
-        return got, pg.calls, hp.savers["google"]()[ADA]["hist"], not hp.triggers.empty()
+        hp.trigger("gmail", ADA); lp()
+        return got, pg.calls, hp.savers["google"]()[ADA]["hist"], not hp.triggers["google"].empty()
     finally:
         pathlib.Path(core.ENVF).write_text(env0); accts[ADA], gw.HISTORY_PAGES, gw.HEALTH = acct0, cap0, hl0
         pathlib.Path(core.STATUS).write_text(saved_status)
@@ -548,12 +548,12 @@ def run_fake(make, bindings, total=None, saved=None, saved_all=None, peek=None, 
         pathlib.Path(core.ENVF).write_text(f"GMAIL_ACCOUNTS={ADA}\n")
         pg = accts[ADA] = make(); gw.HEALTH = 10 ** 12
         for k, v in consts.items(): setattr(gw, k, v)
-        hp = core.Hub(); hp.status["receivers"] = {}; hp.triggers = FastQ(); hp.bindings = {k: {"sess"} for k in bindings}
-        if queue_of: hp.triggers = queue_of(hp)
+        hp = core.Hub(); hp.status["receivers"] = {}; hp.triggers["google"] = FastQ(); hp.bindings = {k: {"sess"} for k in bindings}
+        if queue_of: hp.triggers["google"] = queue_of(hp)
         if push is not None: hp.push = push      # what the push channels say per kind and mailbox (mode push: Google tells the hub of new inbox mail)
         if saved is not None: hp.saved = {"google": {ADA: saved}}
         if saved_all is not None: hp.saved = {"google": saved_all}
-        got = []; pg.stop = hp.stopping.set; pg.poke = lambda: hp.triggers.put(("gmail", ADA))
+        got = []; pg.stop = hp.stopping.set; pg.poke = lambda: hp.trigger("gmail", ADA)
         def heard_(anchor, summ, kind="slack"):
             got.append((anchor, summ["text"]))
             if total is not None and len(got) >= total: hp.stopping.set()      # everything expected is heard: the pass in hand ends the run
@@ -561,8 +561,8 @@ def run_fake(make, bindings, total=None, saved=None, saved_all=None, peek=None, 
         n = len(caught); gw.run(hp)
         if peek is not None: peek.append(hp.savers["google"]()[ADA])
         lp = next(t for t in caught[n:] if t.__name__ == "loop")
-        hp.triggers.put(poll); lp()
-        return got, pg, hp.savers["google"]()[ADA], not hp.triggers.empty()
+        hp.triggers["google"].put(poll); lp()
+        return got, pg, hp.savers["google"]()[ADA], not hp.triggers["google"].empty()
     finally:
         pathlib.Path(core.ENVF).write_text(env0); accts[ADA] = acct0
         for k, v in old.items():
