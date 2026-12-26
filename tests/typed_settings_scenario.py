@@ -1,4 +1,4 @@
-"""Scenario test for the settings that config.py declares once: [runner], [wait_guard], [freshness], [steps], [registry_audit], [board_check] and [items_api].
+"""Scenario test for the settings that config.py declares once: [runner], [wait_guard], [freshness], [steps], [registry_audit], [board_check], [items_api], [ladder], [answer_timeline], [presence] and [locks].
 
 Pins what each accessor answers for the value a file holds (unset, well formed and malformed), over a config file in a scratch folder. No server, no network.
 Also: notes() names a key of one of those tables that no declaration holds.
@@ -82,6 +82,8 @@ check("notes: a key no declaration holds is named with its table and the keys th
     "[runner] proces is not read by this version, so it is unused: the keys are process",
     "[wait_guard] max_call is not read by this version, so it is unused: the keys are enabled, max_calls, model, timeout_seconds",
     "[freshness] call_day is not read by this version, so it is unused: the keys are agent_days, call_days, external_days"], got)
+got = unused({"ladder": {"look_minute": 1}, "answer_timeline": {"secondbrain": True}, "presence": {"minute": 1}, "locks": {"cross_proces": False}})
+check("notes: a misspelt ladder, answer timeline, presence or locks key is named", [line.split(" is not read")[0] for line in got] == ["[ladder] look_minute", "[answer_timeline] secondbrain", "[presence] minute", "[locks] cross_proces"], got)
 got = C.notes({"runner": {"enabled": True}})
 check("notes: the retired [runner] enabled keeps its own line and gets no second one", sum("[runner] enabled" in line for line in got) == 1 and unused({"runner": {"enabled": True}}) == [], got)
 check("notes: a table with no typed settings yet is not judged", unused({"router": {"no_such_key": 1}, "freshness": "soon"}) == [], unused({"router": {"no_such_key": 1}}))

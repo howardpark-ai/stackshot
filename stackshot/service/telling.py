@@ -476,7 +476,7 @@ def front_role(who: str) -> bool | None:
 # it within [presence] minutes: a stamp file the prompt hook writes) AND the agent touched the item in its current conversation; a progress notice then rides his next turn (fyi),
 # a close or a stuck item is told as a turn (a notice for the agent's own move carries no [for <owner>] mark, and the mark exempts nothing where one is carried), everything else is held and logged. Messages a session sends on
 # purpose through the message tool are not touched, except an fyi to a front agent (front_fyi): it rides the agent's next turn and starts none.
-PRESENCE_MINUTES = 30.0
+PRESENCE_MINUTES = _cfg.PRESENCE_MINUTES.default
 
 
 FRONT_TAG_KIND = {"answer": "exempt", "handoff": "exempt", "migration": "exempt", "recycle": "exempt", "needs": "exempt",
@@ -613,12 +613,7 @@ def auto_mover(who: str, project: str, admit: bool = False, stamp: bool = False)
 
 
 def presence_minutes() -> float:
-    try:
-        raw = _cfg.get("presence", "minutes", default=PRESENCE_MINUTES)
-        v = float(raw)
-        return v if v > 0 and not isinstance(raw, bool) else PRESENCE_MINUTES      # a value that is no number above 0 reads as 30; config.notes() says so (start, reload)
-    except (TypeError, ValueError):
-        return PRESENCE_MINUTES
+    return _cfg.PRESENCE_MINUTES.value()      # a value that is no number above 0 reads as 30; config.notes() says so (start, reload)
 
 
 def presence_here(who: str, now: float | None = None, idx: dict[str, Any] | None = None) -> bool:

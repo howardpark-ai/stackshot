@@ -107,7 +107,7 @@ def _mode(key: str | None) -> str:
         if key == "balance":
             return "on" if _cfg.audit_balance() else "off"
         if key == "ladder":
-            return "on" if _cfg.get("ladder", "enabled", default=False) is True else "off"
+            return "on" if _cfg.LADDER_ENABLED.value() else "off"
         if key == "orphans":
             return {"apply": "on", "report": "report only", "off": "off"}.get(_cfg.audit_orphan_handover(), "on")
         if key == "pages":
