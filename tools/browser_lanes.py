@@ -17,6 +17,7 @@ LANES = 2
 
 # (check, the plan output that asks for it, minutes, (screenshot variable, folder under $RUNNER_TEMP/browser-shots) or None), longest first
 CHECKS = (
+    ("phone_width_check", "phone_width", 15, ("PHONE_WIDTH_SHOTS", "phone-width")),      # every page at phone and PC widths
     ("brief_check", "brief", 15, ("BRIEF_SHOTS", "brief")),                             # the item brief
     ("all_boards_check", "all_boards", 15, ("ALL_BOARDS_SHOTS", "all-boards")),         # the all-boards view at /
     ("explain_check", "explain", 15, ("EXPLAIN_SHOTS", "explain")),                     # the explainer "?"
