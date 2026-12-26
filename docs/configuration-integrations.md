@@ -223,7 +223,7 @@ The board-boundary rule says every agent reads on every board, writes only on it
 |---|---|
 | `off` | Nothing. The check does not run. A missing key, or a value that is none of the three words, reads as `off` (a config note says so for a bad value). |
 | `observe` | The call goes through. One `agent_key_shadow` line goes to the access log ([the access log](access-log.md)): `tool`, `board`, `actor` (the claimed sender, kept only when it has the shape of a session name, else `?`) and `reason`, the rule: `unknown-sender` (the roster lists no such agent) or `other-board` (the roster lists the agent on another board and it is no personal board's user agent). Never the call's arguments or text. A `message` by such an agent is not refused in `observe` or `enforce`: its line has `outcome` `observed` and `reason` `cross-board-message`. |
-| `enforce` | The call is refused with a text that names the rule. Nothing sets this yet. |
+| `enforce` | The call is refused with a text that names the rule, and one `agent_key_refused` line goes to the access log (`tool`, `board`, `actor`, `reason`: the rule). Nothing sets this yet. |
 
 In `observe` and `enforce` an agent key also signs an agent in ([Agent keys: sign-in by key](#agent-keys-sign-in-by-key)). A call of a signed-in agent is not a shadow case: a write the rule would refuse is refused in `observe` as in `enforce`, and the rule judges the agent the key proves, however the sender is written. A `message` from another board's agent is the exception: it is how a note reaches this board, so it goes through. A `message` by an agent of another board is not refused.
 
