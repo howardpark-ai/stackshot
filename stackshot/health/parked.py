@@ -32,6 +32,7 @@ from stackshot.waits import handoff as _ho
 from stackshot.waits import wait_list as _wl
 from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
+from stackshot.core.nums import number_or_zero as _la_float
 
 _DATE_WORDS = {"backstop": "the day it was to come back anyway has passed", "item": "every item it waited for has closed", "time": "its day has come", "relay": "its day has come"}
 
@@ -70,10 +71,6 @@ def met_item(item: dict[str, Any], gid: str, text: str, items: dict[str, dict[st
         elif _answered_at(other) > since:
             return f"it is parked, but {_gh.shown(g)}, which it waits for, has been answered since"
     return ""
-
-
-def _la_float(v: Any) -> float:
-    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
 
 
 def session_steps(item: dict[str, Any], meta: dict[str, Any], project: str = "", front: Callable[[str, str], bool] | None = None) -> list[str]:

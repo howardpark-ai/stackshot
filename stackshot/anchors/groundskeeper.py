@@ -35,6 +35,7 @@ from stackshot.core import xlock as _xlock
 from stackshot.fleet import inbox as _inbox      # FLAGS: the anchors service's state folder, where it keeps unbound.log
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.router import routing as _routing
+from stackshot.core import atomic as _atomic
 
 DAILY_CAP = 500                      # the most entries part A removes in one run (the ten-minute tick's own cap is `[anchor_hub] sweep_per_tick`, 50): a day's backlog goes at once, a runaway still stops
 SILENT_DAYS = 60                     # part B: an anchor with no event for this long (counted from its last event, or from when it was added, or when the service's record began, whichever is latest) is reported
@@ -91,8 +92,7 @@ def marker() -> str:
 def _write_file(path: Any, text: str) -> None:
     os.makedirs(path.parent, exist_ok=True)
     tmp = path.with_name("." + path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
+    _atomic.write_text(path, text, tmp=tmp)
 
 
 def _mark(day: str) -> None:

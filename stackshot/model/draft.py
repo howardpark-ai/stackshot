@@ -36,6 +36,7 @@ from stackshot.core import config as _cfg
 from stackshot.model import model as _model
 from stackshot.model import owner_steps as _os
 from stackshot.model import steps as _steps
+from stackshot.core.text import one_line as clean
 
 MAX = 20000                                  # a draft is at most this many characters (a sane total, not a line cap)
 NONE = ("none", "clear", "-")                # a whole value of these clears the field, as for ask and due (draft="" is the default and means "not passed")
@@ -76,10 +77,6 @@ _CODE = re.compile(r"`[^`\n]*`|\]\([^)\s]*\)|https?://\S+")            # a comma
 _LINK = re.compile(r"https?://[^\s<>\"`)\]]+", re.I)
 # A link that cannot hold the text: a GitHub issue, pull request or commit (a discussion about work, not the document), and the board's own item pages (the configured public base URL).
 _NOT_DOC = re.compile(r"https?://(?:www\.)?github\.com/[^/\s]+/[^/\s]+/(?:issues|pull|pulls|commit|commits)(?:/|$|[?#])", re.I)
-
-
-def clean(v: Any) -> str:
-    return " ".join(str(v or "").split())
 
 
 def normalize(text: Any) -> str:

@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from stackshot.core.text import one_line as _norm
+
 DONE, DROPPED = "done", "dropped"
 MERGED = "merged "          # the prefix of an entry of `metadata.released_told` for a merge (a bare ref there is a release)
 TOLD = "released_told"
@@ -24,10 +26,6 @@ SETTLED = "settled_prs"      # metadata: the keys of the pull requests whose eve
 def _meta(item: dict[str, Any] | None) -> dict[str, Any]:
     m = (item or {}).get("metadata")
     return m if isinstance(m, dict) else {}
-
-
-def _norm(v: Any) -> str:
-    return " ".join(str(v or "").split())
 
 
 def marks(item: dict[str, Any] | None) -> frozenset[tuple[str, str]]:

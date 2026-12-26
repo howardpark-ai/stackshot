@@ -36,7 +36,6 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
-import os
 import re
 import subprocess
 import sys
@@ -68,6 +67,8 @@ from stackshot.service.store import _load, _load_open
 from stackshot.waits import handoff as _ho
 from stackshot.waits import stall as _stall
 from stackshot.waits import watchers as _watch
+from stackshot.core import atomic as _atomic
+from stackshot.core import proc as _proc
 
 DEFAULT_MINUTES = 30.0
 REALARM_S = 3600.0          # one notice per pull request per hour
@@ -130,7 +131,7 @@ def _load_state() -> dict[str, Any]:
 def _save_state(st: dict[str, Any]) -> None:
     try:
         p = _state_path(); p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(st) + "\n", encoding="utf-8"); os.replace(tmp, p)
+        tmp = p.with_suffix(".tmp"); _atomic.write_text(p, json.dumps(st) + "\n", tmp=tmp)
     except Exception as e:  # noqa: BLE001
         print(f"green pr: state not saved: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
 
@@ -148,7 +149,7 @@ def _own_repo() -> str:
     root = str(_cfg.path("paths", "repo"))
     if root not in _ORIGIN:
         try:
-            u = subprocess.run(["git", "-C", root, "config", "--get", "remote.origin.url"], capture_output=True, text=True, timeout=10).stdout.strip()
+            u = _proc.git(root, "config", "--get", "remote.origin.url", text=True, timeout=10).stdout.strip()
         except (OSError, subprocess.SubprocessError):
             u = ""
         m = re.search(r"github\.com[:/]+([^/\s]+/[^/\s]+?)(?:\.git)?/?$", u)

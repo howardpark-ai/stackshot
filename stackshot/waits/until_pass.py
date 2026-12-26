@@ -34,16 +34,13 @@ from stackshot.core import members as _members
 from stackshot.waits import stall as _stall
 from stackshot.waits import until_write as _uw
 from stackshot.waits import waiting as _wt
+from stackshot.core.text import one_line as clean
 
 KEYS = ("until", "wait_kind", "wake", "ask_by", "hold", "hold_set")       # the wait keys the pass may change
 ENTRY_KEYS = frozenset(KEYS)                                               # what an undo entry's before and after may name: the wait keys only (the History line is `history`, below)
 ENTRY_FIELDS = frozenset(("item", "before", "after", "history", "dropped"))      # an undo entry: the wait keys as they were and as the pass left them, the History line it added, the older lines that line pushed out of the log
 HISTORY_MAX = 240
 LOG_KEEP = 8                                                               # stall.note keeps this many lines of a log
-
-
-def clean(v: Any) -> str:
-    return " ".join(str(v or "").split())
 
 
 def _dated(v: Any) -> str:

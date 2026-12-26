@@ -33,14 +33,11 @@ from stackshot.fleet import sessions_registry as _sr
 from stackshot.model import model as _model
 from stackshot.model import model_guards as _mg
 from stackshot.model import nextlines as _nl
+from stackshot.core.text import one_line as clean
 
 OPEN, DONE, DROPPED = "open", "done", "dropped"
 STATUSES = (OPEN, DONE, DROPPED)
 _MARKER = re.compile(r"^\s*(?:[-*+•]|\d+[.)])\s+")
-
-
-def clean(v: Any) -> str:
-    return " ".join(str(v or "").split())
 
 
 def key(text: Any) -> str:

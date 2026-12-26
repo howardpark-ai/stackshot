@@ -24,7 +24,6 @@ import asyncio
 import ipaddress
 import os
 import re
-import subprocess
 import time
 from typing import Any
 from urllib.parse import parse_qsl, urlsplit
@@ -34,6 +33,7 @@ from fastmcp.server.middleware import Middleware as _MW
 from stackshot import paths as _paths, version as _version
 from stackshot.core import config as _cfg, members as _members, readonly as _ro
 from stackshot.core import requestlog as _log
+from stackshot.core import proc as _proc
 
 KEY = "stackshot.requestlog"          # the scope key of the dict the tool layer and the routes note into
 UNMATCHED = "(unmatched)"
@@ -366,7 +366,7 @@ def _start_facts() -> dict[str, Any]:
     """What a start line says besides the pid: the checkout's short head and where the minute runner runs ("inline", or "unit")."""
     out: dict[str, Any] = {}
     try:
-        head = subprocess.run(["git", "-C", str(_paths.ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=3).stdout.strip()
+        head = _proc.git(_paths.ROOT, "rev-parse", "--short", "HEAD", text=True, timeout=3).stdout.strip()
         if head:
             out["head"] = head
     except Exception:  # noqa: BLE001  — a start with no head is still a start

@@ -16,6 +16,7 @@ import os
 import subprocess
 from pathlib import Path
 from typing import Any
+from stackshot.core import proc as _proc
 
 DAY = 86400.0
 
@@ -38,7 +39,7 @@ def versions(store_dir: str | os.PathLike[str], path: str | os.PathLike[str]) ->
     rel = os.path.relpath(str(path), d)
 
     def git(*args: str, inp: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
-        return subprocess.run(["git", "-C", d, *args], input=inp, capture_output=True, timeout=30, check=False)
+        return _proc.git(d, *args, input=inp, timeout=30, check=False)
 
     out: list[dict[str, Any]] = []
     try:
