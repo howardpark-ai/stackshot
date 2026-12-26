@@ -10,7 +10,7 @@ agents map (items created by sessions named for it) is caught on both counts, it
     tests/run-suite off_map        → exit 0 / 1"""
 import json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="offmap-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
@@ -59,7 +59,7 @@ from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import message as _wt_message
 from stackshot.web.tools import update as _wt_update
 from stackshot.service import telling
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 telling.tell_woken = lambda *a, **k: None
 OWNER = _own_members.first_name()

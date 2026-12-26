@@ -22,7 +22,7 @@ fleet's clocks in a fixed order. Fixture data, no live store, no network, no Git
 import contextlib, datetime as dt, io, json, logging, os, pathlib, re, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="r1-runner-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 toml = _instance.apply(_instance.base_toml(), login=True)      # the example config's text with [runner] process at "inline" (tests/_instance.py): the server of these cases starts the runner itself
@@ -327,7 +327,7 @@ from stackshot.web.tools import rules as _wt_rules
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.service import telling
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 ticks = runner_svc.ticks()
 names = [t.name for t in ticks]
 check("3 order: the settle events come first, in order: the watchers' pass, the anchor pass, the phase sweep, the event waits, the done check, the step proof",

@@ -8,7 +8,7 @@ another project as the new session).
     tests/run-suite one_front        → exit 0 / 1"""
 import contextlib, hashlib, io, json, logging, os, pathlib, re, subprocess, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="onefront-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
@@ -59,7 +59,7 @@ from stackshot.core import config as cfg
 import _door
 from stackshot.core import members as _own_members
 OWNER = _own_members.first_name()
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 told = []                                              # every notice the server would send: recorded, never sent
 send = telling.tell_woken                              # the real sender, for the check of a push that fails

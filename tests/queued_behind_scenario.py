@@ -24,7 +24,7 @@ item, not on agent. Fixture items in a temporary store, a fake clock (every read
     tests/run-suite queued_behind      -> exit 0 / 1"""
 import contextlib, datetime, io, json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="queuedbehind-"); T = pathlib.Path(tmp)
 EXAMPLE = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
 toml = _instance.apply(EXAMPLE)
@@ -99,7 +99,7 @@ from stackshot.audit import hourly as HR, silence as SL, audit_run as AR, audit_
 from stackshot.audit import hourly_log as HL
 from stackshot.model import queued as Q, model as MODEL
 from stackshot.tools import next_report as NR
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 telling.PUSH = [sys.executable, "-c", "pass"]
 class _Clock:

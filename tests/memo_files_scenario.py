@@ -21,7 +21,7 @@ Starlette's test client, the real `stackshot standby-copy` as a process; no live
 import hashlib, json, logging, os, pathlib, re, subprocess, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="memofilestest-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
@@ -106,7 +106,7 @@ from stackshot.web.tools import get as _wt_get
 from stackshot.tools import memo_files_clean as clean
 from starlette.testclient import TestClient
 
-_web_publish._publish = lambda: None
+_env.no_publish()
 told = []
 telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
 COOKIE = _signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600}))

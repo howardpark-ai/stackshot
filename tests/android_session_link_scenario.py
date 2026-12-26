@@ -12,7 +12,7 @@ Covers:
 import json, logging, os, pathlib, re, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="andlink-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"; EMAIL = "user@example.org"; SALA = "https://sala.example.org"
@@ -50,7 +50,7 @@ from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.ui import render as r2
 from starlette.testclient import TestClient
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _search.sync(__import__("stackshot.web.render", fromlist=["_"]).Board(str(T / "store")))
 URL = f"{SALA}/#s=zeta-main"
 ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36"

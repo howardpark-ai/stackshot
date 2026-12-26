@@ -27,7 +27,7 @@ Covers:
 import contextlib, datetime, json, logging, os, pathlib, re, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="frontreroute-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
@@ -114,7 +114,7 @@ def stamp_file(who): return T / "state/prompts" / ID[who]
 def stamp(who, minutes_ago):
     p = stamp_file(who); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(f"{time.time() - minutes_ago * 60:.0f}\n")
 def unstamp(who): stamp_file(who).unlink(missing_ok=True)
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None; telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
 _web_page_debts._owing_note = lambda debtor: ""
 _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
 OWNER = _cfg.owner()

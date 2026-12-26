@@ -38,7 +38,7 @@ Part 2, the order of the sections (panel_order):
 import datetime, json, logging, os, pathlib, re, shutil, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _page_files, _scratch
+import _page_files, _scratch, _env
 tmp = _scratch.mkdtemp(prefix="ppref-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 MINA, NOOR = "mina@example.org", "noor@example.org"
@@ -83,7 +83,7 @@ from stackshot.web.auth import signin as _signin
 from stackshot.web import board_home as _web_board_home
 from stackshot.web.ui import render as r2
 from starlette.testclient import TestClient
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 from stackshot.core import config as _cfg; from stackshot.web import app as _wapp       # the order part's (_wapp drops the kept home draw when it changes the Anchor hub)
 # The pages the suite compares with each other carry the time they were drawn (the header's line, the time tips, to the minute): every page is drawn as of one moment, so a minute passing between two draws changes nothing.
 DRAWN_AT, _board_init = datetime.datetime.now(_cfg.tz()), r2.Board.__init__

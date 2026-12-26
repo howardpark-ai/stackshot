@@ -22,7 +22,7 @@ Covers (messaging._gate_front / answer_route / asked_by / router_answer, router_
 import asyncio, datetime, importlib, inspect, json, logging, os, pathlib, re, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="held-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
@@ -119,7 +119,7 @@ def pane(who, uuid):
                                                                   "statusUpdatedAt": int(time.time() * 1000), "updatedAt": int(time.time() * 1000)}))
 def stamp(uuid, minutes_ago):
     p = T / "state/prompts" / uuid; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(f"{time.time() - minutes_ago * 60:.0f}\n")
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None; telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
 _web_page_debts._owing_note = lambda debtor: ""
 _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
 KEY = "projects/alpha"

@@ -34,7 +34,7 @@ import ctypes, json, logging, os, pathlib, re, signal, socket, struct, subproces
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 SHARD = os.environ.get("HCARD_SHARD")          # "k/n" in a matrix worker: it runs window i of the matrix when i % n == k and hands its checks back in HCARD_RESULT
 if SHARD: ctypes.CDLL(None).prctl(1, signal.SIGTERM)          # PR_SET_PDEATHSIG: a worker whose parent is killed gets SIGTERM, on which tests/_scratch.py removes its folder
-import _scratch
+import _scratch, _env
 tmp = _scratch.mkdtemp(prefix="hcardchk-"); T = pathlib.Path(tmp)       # removed when the process ends, whatever the end (tests/_scratch.py)
 SOCK = socket.socket(); SOCK.bind(("127.0.0.1", 0)); PORT = SOCK.getsockname()[1]          # held and handed to the server: no other worker can take the port in between
 BOARD = f"http://127.0.0.1:{PORT}"
@@ -77,7 +77,7 @@ from stackshot.web import app as _wapp
 from stackshot.web.auth import signin as _signin
 from stackshot.web import uiprefs as _uiprefs
 import uvicorn
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 COOKIE = _signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600}))
 srv = uvicorn.Server(uvicorn.Config(server.mcp.http_app(), host="127.0.0.1", port=PORT, log_level="critical", lifespan="on"))
 th = threading.Thread(target=srv.run, kwargs={"sockets": [SOCK]}, daemon=True); th.start()

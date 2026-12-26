@@ -24,7 +24,7 @@ panes that are files in a temp folder, messages recorded by a fake push, a fake 
     tests/run-suite ladder_silence       -> exit 0 / 1"""
 import contextlib, io, json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="laddersil-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
@@ -95,7 +95,7 @@ from stackshot.service import handoff_cold as hcold_svc
 from stackshot.service import ladder as ladder_svc, stall as stall_svc, stall_tick as stalltick_svc
 from stackshot.service import telling
 from stackshot.model import model_cuts as _MC; _MC.STALL_COLD_SKIP = False      # this suite pins the ladder with its cold step; the cut's own suite is stall
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 PUSHLOG = T / "push.log"
 (T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")

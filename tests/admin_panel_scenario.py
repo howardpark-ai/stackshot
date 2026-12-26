@@ -14,7 +14,7 @@ Covers:
 import json, logging, os, pathlib, re, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="admin-panel-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.invalid"
@@ -57,7 +57,7 @@ from stackshot.web.board_home import _board_home_drop
 from stackshot.web.auth import admin as _admin, signin as _signin
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _signin._ui_client_id = lambda: "test-client"
 _signin._auth_mode = lambda: "google"      # the sign-in is asked for (the environment's "off" is for the server's own OAuth, which this suite never starts)
 cued = []

@@ -12,7 +12,7 @@ session is retired).
     tests/run-suite idle_stopped      → exit 0 / 1"""
 import json, os, re, sys, pathlib, tempfile, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="idlestoppedtest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -69,7 +69,7 @@ from stackshot.web import publish as _web_publish
 from stackshot.service import fleet_events as fleetev
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 # ---- 0. the tail reader on its own
 check("the transcript check: the last turn ended in an error, whatever the CLI wrote after it", _pane_recovery._pane_stuck(U["home-stuck"]) == "Credit balance is too low", _pane_recovery._pane_stuck(U["home-stuck"]))
 check("…a pane name resolves to its transcript; nothing known for a session with no transcript on this box, or a cloud id",

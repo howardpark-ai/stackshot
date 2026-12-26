@@ -41,6 +41,7 @@ worker thread, a read-only standby serves it and a write to it is refused; the 4
     tests/run-suite client_items        -> exit 0 / 1"""
 import collections, contextlib, datetime as dt, io, json, logging, os, pathlib, re, subprocess, sys, threading, time
 import _stored_roles
+import _env
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 
 
@@ -173,7 +174,7 @@ def part_items():
     from stackshot.fleet import liveness as _lvt
     from stackshot.service import audit_ticks as _aud
     from stackshot.web.routes import client_api as _rt_client
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
 
     # the per-read path as it was: one scan of the whole board for each asking session (the text of the function before the shared view)
     OLD_SRC = '''

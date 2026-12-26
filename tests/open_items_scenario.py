@@ -18,7 +18,7 @@ import gc
 import asyncio, json, logging, os, pathlib, re, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 MODE = os.environ.get("OPEN_ITEMS_MODE", "prefix")
 PRE = "/bd" if MODE == "prefix" else ""
@@ -90,7 +90,7 @@ from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 from stackshot.audit import audit as _audit, audit_overview as _ov
 from stackshot.web import runners as _runners
 
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _cfg.CFG["members"] = [{"name": "member-a", "emails": [ADA]}]
 _signin._ui_client_id = lambda: "test-client"
 _signin._auth_mode = lambda: "google"

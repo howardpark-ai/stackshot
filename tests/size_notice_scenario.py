@@ -18,7 +18,7 @@ if not BOARD_KIND:      # the parent: one child per board, each with its own con
         code = code or r.returncode
     sys.exit(code)
 
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="sizenote-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
@@ -52,7 +52,7 @@ from stackshot.web import server  # noqa: F401
 from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, create as _wt_create, get as _wt_get, update as _wt_update
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 
 DESC = "- Goal: A thing\n- It lives here\n- Done when done"

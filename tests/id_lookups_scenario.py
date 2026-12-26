@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite id_lookups  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_id_forms():
@@ -339,7 +339,7 @@ qualified one is left to be read; the new page serves and the old /items/<letter
     _stored_roles.follow(_pages, T / "store", T / "brain")
     from stackshot.web import publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors
-    _web_publish._publish = _wt_anchors._publish = lambda: None
+    _env.no_publish()
     _pages.cmd_registry(quiet=True)
     def made(subject):
         return re.search(r"created (\S+)", _wt_create._create(subject=subject, description="- A thing\n- It lives here\n- Finished when it works", project="projects/alpha", owner="home-here", next="home-here: do the thing")).group(1)
@@ -450,7 +450,7 @@ from it counts as the item's. A board with its own issues_letter, a GitHub mirro
     from stackshot.web.tools import create as _wt_create, anchors as _wt_anchors
     from stackshot.projects import pages as _pages
     _stored_roles.follow(_pages, T / "store", T / "brain")
-    _web_publish._publish = _wt_anchors._publish = lambda: None
+    _env.no_publish()
     _pages.cmd_registry(quiet=True)
     (T / "brain/projects/alpha.md").write_text("---\ntype: project\ntitle: Alpha\ndisplay-name: home\nagents:\n  home-here: talks to Oliver\nstatus: active\n---\n\n# x\n", encoding="utf-8")
 

@@ -23,7 +23,7 @@ Every rule is a probe that returns whether the rule held on a fixture, run twice
     tests/run-suite balance       -> exit 0 / 1"""
 import io, json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="balance-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
@@ -110,7 +110,7 @@ from stackshot.audit import hand_idle as HI, silence as SL, agent_state as _AS
 from stackshot.waits import stall as ST, handoff as HO
 from stackshot.model import queued as Q, last_activity as LA
 from stackshot.tools import next_report as NR
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 telling.PUSH = [sys.executable, "-c", "pass"]
 class _Clock:

@@ -56,7 +56,7 @@ try:
     from stackshot.health import run as RUN, seams as SEAMS, state as HST, triggers as TR, route as RT
 except ImportError:
     RUN = SEAMS = HST = TR = RT = None
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 telling.PUSH = [sys.executable, "-c", "pass"]
 class _Clock:
     t = None

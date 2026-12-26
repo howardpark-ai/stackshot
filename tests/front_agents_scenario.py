@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite front_agents  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 import _stored_roles
 
 
@@ -205,7 +205,7 @@ def part_front_roster():
     from stackshot.fleet import client
     from stackshot.web import publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     me = socket.gethostname(); client.mint(me)
 
     DELTA, ALPHA = ("prj_%08x" % n for n in (0x2b000001, 0x2b000002))
@@ -431,7 +431,7 @@ moves can never fire. The create and update tools refuse a NEW or reworded open 
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
     from stackshot.service import telling
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
     DESC = "- Goal: A thing\n- It lives here\n- Done when done"

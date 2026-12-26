@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite title_forms  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_title_group():
@@ -69,7 +69,7 @@ An item's group (work, home, ops: the scope of the board row its page rolls up t
     from stackshot.web.tools import get as _wt_get
     from fastmcp.exceptions import ToolError
     _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
 
     MAIN = "falcon-main"; WORK, HOME = "projects/dsl", "projects/hmp"
@@ -406,7 +406,7 @@ tools/restore_cut_titles.py), and the write gate's text. Fixture data, the tools
     from stackshot.tools import refusal_report as RR
     from fastmcp.exceptions import ToolError
     _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     MAIN = "falcon-main"; STK = "projects/example"; NOW = time.time()
     LIM = int(_cfg.CFG["subject"]["max_length"]); assert LIM == 80, LIM

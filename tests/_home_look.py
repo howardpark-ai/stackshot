@@ -10,7 +10,7 @@ with the board's own cookie. Only the other board's pages and its answer-tokens 
 import json, logging, os, pathlib, re, socket, subprocess, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 
 ADA, DEE = "ada@example.invalid", "dee@example.invalid"
 ADA_NAME = "Ada L"        # her members-file display_name: the title shows it, never her address; dee has none and is shown by her key, `dee`
@@ -390,7 +390,7 @@ token_file = "{tmp}/secrets/{OTHER}-token"
     from stackshot.service import store as _svcstore, writes as _writes
     from stackshot.web.auth import signin as _signin
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _signin._ui_client_id = lambda: "test-client"
     _signin._auth_mode = lambda: "google"
     with _writes.ITEM_LOCK:

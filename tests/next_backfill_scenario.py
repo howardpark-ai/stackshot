@@ -11,7 +11,7 @@ else in the metadata changes (the open steps, next and the writers stay); a seco
 import hashlib, json, logging, os, pathlib, re, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="nbftest-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 
@@ -70,7 +70,7 @@ from stackshot.core import config as _cfg
 from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import migrations as migsvc
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 
 # ---- 1. the plan, one item

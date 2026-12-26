@@ -17,7 +17,7 @@ tools/nested_steps_report.py is its read-only dry run. The fixtures are made thr
 import contextlib, io, json, logging, os, pathlib, re, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="nestedrepairtest-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 
@@ -74,7 +74,7 @@ from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import update as _wt_update
 from stackshot.service import migrations as migsvc
 from stackshot.service import telling
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._refuse_if_owing = lambda debtor: None
 telling.tell_woken = lambda gid, owner, note, tag="wake": None
 def upd(i, **kw): return _wt_update.stackshot_update(f"a{i}", sender="home-agent", **kw)

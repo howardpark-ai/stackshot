@@ -18,7 +18,7 @@ One fixture store is drawn for a board of one member and for a board of two (mem
 import contextlib, datetime, json, logging, os, pathlib, re, subprocess, sys, threading, time, types
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="home-members-"); T = pathlib.Path(tmp)
 SNAPSHOT = pathlib.Path(SCR, "home_members.snapshot.json")
 WRITE = "--write" in sys.argv[1:]
@@ -148,7 +148,7 @@ from stackshot.web.routes import board_pages
 from stackshot.web import uiprefs
 from starlette.testclient import TestClient
 
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 
 
 def section(page, sid):
