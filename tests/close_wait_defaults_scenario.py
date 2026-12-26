@@ -210,6 +210,17 @@ check("wait: a wait that has an end gets no default and no mark", "until_server"
 upd(71, clear_wait=True, clear_after=True)
 check("wait: ending the wait drops the server mark", "until_server" not in mt(71), mt(71))
 
+# dropping the last awaited item drops the server's backstop day with it; a day the caller gave stays
+for i, drop in ((76, {"after": []}), (77, {"clear_after": True}), (78, {"after": []})):
+    item(i, needs=[BACK], subject=f"[home] after dropped {i}")
+    upd(i, after=["a70"])
+    if i == 78:
+        updt(i, until=day(5))
+    upd(i, **drop)
+for i, how in ((76, "after=[]"), (77, "clear_after")):
+    check(f"wait: {how} drops the server's backstop day with the last awaited item, and nothing waits", not _WT.stored_until(mt(i)) and not any(k in mt(i) for k in ("after", "until", "wake", "ask_by", "hold", "wait_kind", "until_server")) and not model.waits_stored(mt(i)), mt(i))
+check("wait: a day the caller gave stays when the last awaited item is dropped", _WT.stored_until(mt(78)) == day(5) and "after" not in mt(78) and "until_server" not in mt(78), mt(78))
+
 # a time wait with no date: the same server-set backstop day, told; the guard text itself (the strict migration pass) still names the input
 from stackshot.model import model_guards as _mgd
 from stackshot.service import gates as _gates_svc
