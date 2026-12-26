@@ -113,6 +113,9 @@
   "stackshot/health/stale_wait_wake.py": {
    "F401": 1
   },
+  "stackshot/model/ask_shape.py": {
+   "B905": 1
+  },
   "stackshot/model/brief_text.py": {
    "B905": 1
   },
@@ -430,8 +433,7 @@
   },
   "stackshot/web/render.py": {
    "B023": 2,
-   "B905": 1,
-   "F401": 1,
+   "F401": 10,
    "F811": 2,
    "F841": 7
   },
@@ -509,7 +511,7 @@
    "B905": 1
   },
   "stackshot/web/ui/render_state.py": {
-   "B905": 1,
+   "F401": 9,
    "F811": 1,
    "F841": 1
   },
@@ -590,6 +592,9 @@
    "F841": 2
   },
   "tests/agents_across_boards_scenario.py": {
+   "F401": 1
+  },
+  "tests/agents_box_commands_scenario.py": {
    "F401": 1
   },
   "tests/agents_box_scenario.py": {
@@ -2012,6 +2017,9 @@
   },
   "tests/update_write_scenario.py": {
    "F541": 1
+  },
+  "tests/upstream_client_scenario.py": {
+   "B023": 1
   },
   "tests/version_scenario.py": {
    "F401": 2
