@@ -1,4 +1,4 @@
-"""Scenario tests for the Machines panel and the boxes it draws, in two parts that each run in a process of their own (formerly the suites machines and retired_box): the machine cards, and a retired box that has no card.
+"""Scenario tests for the Machines panel and the boxes it draws, in three parts that each run in a process of their own: the machine cards, a retired box that has no card, and a new board that lists no machine it has not got.
 
 Part `machines` - the Machines panel's machine cards — fixture data, no live store, no network, no server.
 
@@ -15,13 +15,15 @@ shapes (one string, spaces around a letter, items that are not strings, a value 
 never left out; a change of the setting is read at the next draw. The server side is untouched: `clients.checkin` and `clients.tick` still write a retired box's folder and keep its sessions as
 last known (a session gone from the box is marked gone there), and a successor of the same name on another box resolves to the running one.
 
-The two parts set up two different instances, and each part changes module state of the code under test that the other would meet, so each part runs in a process of its own;
+Part `new_board` - the publisher of a new board has no name and nothing to show, so no panel card and no board.md entry; a package row, a failed setup step or a hostname keeps it; a named fleet is drawn as before.
+
+The parts set up different instances, and each part changes module state of the code under test that the other would meet, so each part runs in a process of its own;
 the file runs them one after the other, adds their check counts and exits 1 when a part fails.
 
     tests/run-suite machines        -> exit 0 / 1"""
 import os, subprocess, sys
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-PARTS = ("machines", "retired_box")
+PARTS = ("machines", "retired_box", "new_board")
 
 
 # ================================================================ part machines: the Machines panel's machine cards
@@ -321,11 +323,112 @@ def part_retired_box():
     return ran, fails
 
 
+# ================================================================ part new_board: a machine with no name and nothing to show is not listed
+def part_new_board():
+    import json, os, re, sys, pathlib, logging
+    import _scratch, _instance
+    tmp = _scratch.mkdtemp(prefix="newboardtest-"); T = pathlib.Path(tmp)
+    toml = _instance.apply(_instance.base_toml())
+    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
+    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai"), ("fleet_names", f"{tmp}/names.tsv")):   # no names table
+        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[home] "]', toml); assert n == 1
+    toml, n = re.subn(r'(?m)^latest_lookups = true', 'latest_lookups = false', toml); assert n == 1                  # never npm or GitHub
+    toml = re.sub(r'(?ms)^\[\[machines_panel\.packages\]\].*?(?=^\[|\Z)', '', toml); assert '[[machines_panel.packages]]' not in re.sub(r'(?m)^#.*$', '', toml)      # a hosted new member's config has no package row
+    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+    for d in ("store/a", "fleet", "state/site", "secrets", "touch"): (T / d).mkdir(parents=True)
+    (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
+    sys.path.insert(0, STACK); logging.disable(logging.INFO)
+    fails = []; ran = []
+    def check(name, cond, got=None):
+        ran.append(name); print(("ok   " if cond else "FAIL ") + name + ("" if cond or got is None else f": {str(got)[:900]}"))
+        if not cond: fails.append(name)
+
+    from stackshot.fleet import fleet as flt
+    from stackshot.fleet import versions as ver
+    from stackshot.web.ui import render as ui_render
+    from stackshot.web import render as txt_render
+    ver._installed_cmd = lambda cmd: "1.9.12"
+
+    def draw():
+        """(the panel's Machines block, the home page, the panel as every other page draws it, the two board.md texts)"""
+        ver.write(force=True)
+        b = ui_render.Board(str(T / "store"))
+        return (b.panel_blocks()["machines"], b.html(), b.panel_tail(),
+                {"ui": b.markdown(), "published": txt_render.Board(str(T / "store")).markdown()})
+    def head(md): m = re.search(r" · machines: (.*?) · rendered by ", md); return m.group(1) if m else None
+    def table(md): return [l for l in md.split("## Machines\n", 1)[1].split("\n## ", 1)[0].split("\n") if l.startswith("|")] if "## Machines\n" in md else None
+    def names(block): return re.findall(r'<b class="lbl mh">([^<]*)</b>', block)
+
+    def nothing(label):
+        block, home, tail, mds = draw()
+        check(f"{label}: the panel has no Machines section, heading or card", block == "", block[:600])
+        for where, h in (("the home page", home), ("the other pages' panel", tail)):
+            check(f"{label}: {where} draws no machine card and no Machines section", 'class="pc mach' not in h and '<section id="machines">' not in h, re.findall(r'<section id="machines">.{0,300}', h, re.S))
+        for where, md in mds.items():
+            check(f"{label}: board.md ({where}) has no machines entry in its head line and no Machines section", head(md) is None and table(md) is None, (head(md), table(md)))
+
+    check("the publisher of a new board is the placeholder key", flt.publisher() == "a", flt.publisher())
+    nothing("a new board")
+    (T / "fleet/a").mkdir(); (T / "fleet/a/machine.json").write_text('{"letter": "a"}'); (T / "fleet/a/sessions.json").write_text("{}")
+    nothing("a new board whose unnamed machine has a state folder")
+
+    # what else the section held stays when no machine is listed
+    (T / "fleet/q").mkdir(); (T / "fleet/q/sessions.json").write_text("{}")
+    (T / "fleet/q/machine.json").write_text(json.dumps({"letter": "q", "setup": {"ok": False, "step": "clone", "reason": "no network"}}))
+    block = draw()[0]
+    check("a failure of a machine with no card keeps its alert card, with no machine card beside it", 'class="pc alert bad"' in block and names(block) == [], block[:600])
+    (T / "fleet/q/machine.json").unlink(); (T / "fleet/q/sessions.json").unlink(); (T / "fleet/q").rmdir()
+    (T / "store/a/1.json").write_text(json.dumps({"id": "1", "subject": "An item that waits for a recycle", "description": "- one", "status": "open", "metadata": {"recycle": True}}))
+    block, _home, _tail, mds = draw()
+    check("a waiting pane recycle keeps the panel's section for its line, with no card", 'id="recycle"' in block and 'class="matrix"' not in block, block[:600])
+    for where, md in mds.items():
+        check(f"…and board.md ({where}) keeps the line under the Machines heading, with no table", "## Machines\n\nPane recycle pending for " in md and table(md) == [], (head(md), table(md)))
+    (T / "store/a/1.json").unlink()
+
+    # something to show keeps the unnamed machine
+    (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "setup": {"ok": False, "step": "clone", "reason": "no network"}}))
+    block, _home, _tail, mds = draw()
+    check("an unnamed machine with a failed setup step keeps its card", names(block) == ["a"] and 'class="mf"' in block, block[:600])
+    for where, md in mds.items():
+        check(f"…and its board.md ({where}) column and head entry, without the cloud's", head(md) == "a" and table(md)[0] == "| package | a |", (head(md), table(md)))
+    (T / "fleet/a/machine.json").write_text('{"letter": "a"}')
+    ver._cfg.CFG.setdefault("machines_panel", {})["packages"] = [{"name": "gbrain", "owner": "", "installed": "cmd:gbrain --version", "latest": "github-release:x/y"}]
+    (T / "state/site/versions.latest.json").write_text(json.dumps({"gbrain": "1.9.12"}))
+    block, _home, _tail, mds = draw()
+    check("an unnamed machine with a package row keeps its card", names(block) == ["a"] and '<div class="mr latest">' in block, block[:600])
+    for where, md in mds.items():
+        check(f"…and its board.md ({where}) column", head(md) == "a" and table(md) == ["| package | a |", "|---|---|", "| gbrain | 1.9.12 (latest) |"], (head(md), table(md)))
+
+    # a machine the hostname names (the publisher's key when the names table has no row of this box) is a name
+    ver._cfg.CFG["machines_panel"]["packages"] = []
+    own_was = flt.own_hostname; flt.own_hostname = lambda: "box-z"
+    (T / "names.tsv").write_text("elsewhere\tbox-q\t-\n", encoding="utf-8")
+    block, _home, _tail, mds = draw()
+    check("a publisher keyed by its hostname is listed, though it has nothing to show", names(block) == ["box-z"], block[:600])
+    flt.own_hostname = own_was; (T / "names.tsv").unlink()
+
+    # a board with a named fleet and package rows is drawn as before, byte for byte
+    ver._cfg.CFG["machines_panel"]["packages"] = [{"name": "gbrain", "owner": "", "installed": "cmd:gbrain --version", "latest": "github-release:x/y"}]
+    (T / "fleet/a/machine.json").write_text('{"letter": "a", "fleet": "box-a"}')
+    (T / "fleet/b").mkdir(); (T / "fleet/b/machine.json").write_text('{"letter": "b", "fleet": "box-b"}'); (T / "fleet/b/sessions.json").write_text("{}")
+    block, _home, _tail, mds = draw()
+    want = ('<div class="matrix"><div class="mcol"><div class="pc mach"><b class="lbl mh">box-a</b><div class="mr latest"><span class="lbl">gbrain</span><span class="val">1.9.12</span>'
+            '<span class="st ok">latest \u2713</span></div></div></div><div class="mcol"><div class="pc mach"><b class="lbl mh">box-b</b></div></div></div>')
+    check("named fleet: the panel's cards, byte for byte", want in block and block.startswith('<section id="machines">') and f'</summary>\n{want}</details>' in block, block)
+    for where, md in mds.items():
+        check(f"named fleet: board.md ({where}) head and table, byte for byte",
+              f" \u00b7 machines: a \u00b7 b \u00b7 c \u00b7 rendered by stackshot_\n" in md and "## Machines\n\n| package | a | b |\n|---|---|---|\n| gbrain | 1.9.12 (latest) | \u2014 |\n\n" in md, (head(md), table(md)))
+    return ran, fails
+
+
 MARK = "@@machines part"
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--part":
         name = sys.argv[2]; assert name in PARTS, name
-        ran, fails = {"machines": part_machines, "retired_box": part_retired_box}[name]()
+        ran, fails = {"machines": part_machines, "retired_box": part_retired_box, "new_board": part_new_board}[name]()
         print(f"{MARK} {name} {len(ran)} {len(fails)}"); sys.stdout.flush()
         sys.exit(0)
     total = bad = 0
