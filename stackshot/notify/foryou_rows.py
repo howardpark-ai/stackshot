@@ -1,7 +1,7 @@
 """foryou_rows.py: the rows the For you list makes, the rules: whether the owner watches an item (`watched`), the key of one event (`key`, `key_of`), the rows a change of an item makes (`changes`), the Landed list's
 record beside them (`landing`, `close_record`) and the due-date look (`due_state`, `due_what`), all on the item as the file held it and as it is now.
 
-A notice for the owner is a row in the For you list (foryou.py: the board's section, `client.py get for-you` for the fleet tool's web server), never a front agent's turn. A row is made for a WATCHED
+A notice for the owner is a row in the For you list (foryou.py: `client.py get for-you` for the fleet tool's web server), never a front agent's turn. A row is made for a WATCHED
 item's state change he should see: a close, a reopen, a move to needs=decision, a done check that can never pass, and a due date within 24 h (the due-date look). A failed release makes no row
 (_client_post `message`). Watched by default: an item with his words on it (a `said` entry, a board or GitHub answer, a quote in the text; there is no separate creator field, and an item he asked for
 carries his words) and an item that needs his decision. The rows are made where the change is saved
