@@ -7,7 +7,7 @@ bound to that anchor. The rest of a receiver's contract is what it registers on 
                         {…, unreadable: why} when the source itself says the hub may not read it (a refusal, never a network error)
   hub.savers[name]      fn() → its read position                saved each minute and at stop, restored from hub.saved[name]
   hub.catchups[name]    fn(since epoch) → notices caught up     a reboot's resume
-  hub.hooks[route]      fn(headers, body) → (status, text)      a vendor's webhook, which usually puts (kind, key) on hub.triggers
+  hub.hooks[route]      fn(headers, body) → (status, text)      a vendor's webhook, which usually calls hub.trigger(kind, key)
   hub.health(name, ok, err)                                     the result of a real check, shown on the board (a healthy one may carry a note in err, shown on hover)
 An anchor in [anchor_hub] direct (anchor id → one session; read at each event, so a config reload applies it) skips all of
 the routing below: each event goes at once, whole, to that session alone (the direct lane). The value "none" makes the
@@ -140,6 +140,7 @@ HEALTH = 1800          # s; cursor health poll for every push-covered source (ca
 HOOK_URL = str(_cfg.get("anchor_hub", "hook_url") or "")
 HOOK_PORT = int(_cfg.get("anchor_hub", "hook_port") or 8010)
 WATCHES = f"{ADIR}/watches.json"
+TRIGGER_OWNER = {"drive": "google", "gmail": "google", "notion": "notion"}   # a trigger's kind → the receiver whose queue it goes on
 log = logging.getLogger("anchor-hub")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
@@ -445,7 +446,7 @@ class Hub:
         try: self.saved = json.load(open(CURSORS))
         except Exception: self.saved = {}
         self.resolvers: dict[str, object] = {}   # kind → fn(anchor_id) → {"label": …, "url": …}
-        self.triggers: "queue.Queue[tuple[str, str]]" = queue.Queue()   # (kind, key) → "go look now"
+        self.triggers: "dict[str, queue.Queue[tuple[str, str]]]" = {r: queue.Queue() for r in set(TRIGGER_OWNER.values())}   # receiver → its own (kind, key) "go look now"; each loop reads only its own
         self.hooks: dict[str, object] = {}       # route → handler(headers, body) → (status, text)
         self.retrying: dict[str, dict] = {}      # route → {receiver, next, refused}: the owner's start is being retried, so the route answers 503, not 404
         self.push = {}                            # per-source push state (channels, expiries, misses) → status.json
@@ -460,6 +461,10 @@ class Hub:
         self.status["anchors"] = {k: (dict(v) if v.get("unreadable") else {"last": v["last"]})
                                   for k, v in (prev.get("anchors") or {}).items() if v.get("last") or v.get("unreadable")}
         os.makedirs(f"{ADIR}/queue", exist_ok=True)
+
+    def trigger(self, kind: str, key: str):
+        """Ask the receiver that owns `kind` to look at `key` now."""
+        self.triggers[TRIGGER_OWNER[kind]].put((kind, key))
 
     def rescan(self):
         b = load_bindings()
