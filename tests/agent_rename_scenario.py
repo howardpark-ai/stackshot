@@ -289,6 +289,19 @@ p.cmd_registry(quiet=True); reg8(U9C, FA9)
 reg8(U9C, "lab-fld-front")
 check("9: a front with its own front_agent entry, on no map, moves in both places", fields9()["front"] == fields9()["front_agent"]["name"] == "lab-fld-front", fields9())
 fld9(); reg8(U9, "ember-solo-desk"); reg8(U9B, "ember-solo-back")
+# the sub-page marks and `agent:` lines of a front held only in front_agent follow it too
+SUB9 = "---\ntype: note\ntitle: sub\nagent: " + FA9 + "\n---\n\nsub body names " + FA9 + "\n"
+fld_world({"front": FA9, "front_agent": {"name": FA9, "mandate_line": "talks to the member", "keeper": False}}, agents={B0: {"front": False, "mandate_line": "builds it", "role": "builder"}})
+d9 = rec(); d9["projects"][PID]["page_keepers"] = {"projects/fld/sub": FA9}; REC.write_text(json.dumps(d9), encoding="utf-8")
+pg7("projects/fld/sub", SUB9); p.cmd_registry(quiet=True); reg8(U9C, FA9)
+reg8(U9C, "lab-fld-front")
+check("9: a sub-page mark that named the old front names the new one", ent8()["page_keepers"] == {"projects/fld/sub": "lab-fld-front"}, ent8().get("page_keepers"))
+check("9: …and the sub-page's `agent:` line follows, its body not rewritten", rd7("projects/fld/sub") == SUB9.replace("agent: " + FA9, "agent: lab-fld-front", 1), rd7("projects/fld/sub"))
+(T / "brain/projects/fld/sub.md").unlink()
+fld_world({"front": FA9, "front_agent": {"name": FA9, "mandate_line": "talks to the member", "keeper": False}})          # a rename left behind: the map has the new name already
+d9 = rec(); d9["projects"][PID]["page_keepers"] = {"projects/fld/sub": FA9}; REC.write_text(json.dumps(d9), encoding="utf-8"); p.cmd_registry(quiet=True)
+r = pv.agent_rename(PID, FA9, F0, io=IOP)
+check("9: a retry that takes the board's fields takes the sub-page mark too", r["result"] == "already renamed" and fields9()["front"] == F0 and ent8()["page_keepers"] == {"projects/fld/sub": F0}, (r.get("board"), ent8().get("page_keepers")))
 for label, new9 in (("a name a project lists", O0), ("the board's back agent's name", "ember-solo-back")):
     raw9 = REC.read_bytes(); psvc.follow_session_rename("ember-solo-desk", new9)
     check(f"9: a board front renamed to {label} leaves the fields as they were", REC.read_bytes() == raw9, fields9())

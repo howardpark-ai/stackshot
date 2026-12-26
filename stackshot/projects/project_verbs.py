@@ -1612,7 +1612,7 @@ def _follow_board_fields(ctx: Ctx, old: str, new: str) -> list[str]:
 
 def board_agent_rename(old: str, new: str, *, by: str = "") -> dict:
     """The rename of an agent that no project lists, named only in the board's fields (core/board_fields.py): those fields follow, as `agent_rename` moves them for a listed agent. → {board: [the fields
-    changed], [warning]}. `board` is [] and nothing is written while a project still lists `old` (its entry moves by `agent_rename`) or when no field names it. Refused (409) when a project here or
+    changed], [warning]}. The sub-page marks of the entries that name `old` move in the same write; the sub-pages' own `agent:` lines are `board_agent_pages`. `board` is [] and nothing is written while a project still lists `old` (its entry moves by `agent_rename`) or when no field names it. Refused (409) when a project here or
     another board already holds `new`, or the front and its back agent would become one name."""
     def work(ctx: Ctx) -> dict:
         if _on_a_project(ctx, old):
@@ -1626,12 +1626,29 @@ def board_agent_rename(old: str, new: str, *, by: str = "") -> dict:
             why = f"{new} would be both the board's front agent and its back agent"
         if why:
             raise VerbError(409, why)
+        pr.rename_page_marks(ctx.ents, old, new)            # a mark left on a name nothing lists is ignored
         return {"board": board}
 
     out, _ents, _changed = txn(work, by=by)         # a board field is in the record's `board` section, so `changed` (the entries) is not the test
     if out["board"]:
         pr._roster_sync_safe()
     return out
+
+
+def board_agent_pages(old: str, new: str, *, io: Any = None) -> tuple[list, list]:
+    """The page half of `board_agent_rename`, run after it and outside the record's lock: each sub-page whose `agent:` line names `old` gets `new` → `_rename_sub_pages`' ([keys written], [why not]). No
+    project owns such an agent, so the sub-pages are found by their own lines in the pages checkout (none on a machine that reads no checkout). A shared brain and `copy_project_lines = false` write none."""
+    if switch_off() or not _pg.reads_local():
+        return [], []
+    fms = _pg.read_pages_ex()[0]
+    subs = sorted(k for k, fm in fms.items() if str(fm.get("agent") or "").strip().casefold() == old.casefold()
+                  and (k.count("/") > 1 or _pg.hub_line(k, fm, fms, True)) and not shared_off(k))
+    if not subs:
+        return [], []
+    if io is None:
+        from stackshot.router import page_debt as _pd
+        io = _pd.page_io()
+    return _rename_sub_pages(io, subs, old, new, False)
 
 
 CHECKED_RENAME = {"ok": True, "checked": True, "renamed": False}      # the answer of a check-only `post project-agent-rename` that passed every refusal
@@ -1663,6 +1680,8 @@ def agent_rename(project: str, old: str, new: str, *, by: str = "", io: Any = No
         subs = sorted(k for k, r in ctx.raw.items() if top and k != top and (k.startswith(top + "/") or (isinstance(r, dict) and r.get("hub") == top)) and ctx.owner(k) == top)       # the sub-pages whose `agent:` line may name the old name: read by the mirror, after the record is written
         if o is None and n is not None:
             board = _follow_board_fields(ctx, old, n) if not _on_a_project(ctx, old) else []      # a retry also takes a board field a rename left on the old name
+            if board:
+                pr.rename_page_marks(ctx.ents, old, n)          # a mark left on the old name is ignored once the fields no longer lay it
             return {"pid": pid, "subs": subs, "result": "already renamed", "old": old, "new": n, "front": pr.agent_is_front(ag[n]), "mandate": ag[n].get("mandate_line", ""), **({"board": board} if board else {})}
         if o is None:
             raise VerbError(404, f"{old} is not listed on {pr.page_key(e) or pid}")

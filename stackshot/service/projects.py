@@ -508,7 +508,7 @@ def follow_session_rename(old: str, new: str) -> None:
     """The registry saw a session renamed `old` → `new` (fleet/clients.py, ON_RENAME): each project record that lists `old` as an agent and does not list `new` has the entry moved by the
     one verb `post project-agent-rename` runs (project_verbs.agent_rename: the entry, the keeper mark, the board's fields, the page's lines), so there is one implementation. A project that lists
     `new` already keeps today's alias and is left as it is; a name another project holds, a refusal or a failing write is one log line and changes nothing more, and the registry's rename stands.
-    An agent no project lists, named only in the board's fields (front, back, …), has those fields moved (project_verbs.board_agent_rename) and the items' contacts follow. Run again with the same pair it finds `old` listed nowhere and does nothing."""
+    An agent no project lists, named only in the board's fields (front, back, …), has those fields and the sub-page marks moved (project_verbs.board_agent_rename), the items' contacts follow, and so do the sub-pages' `agent:` lines (board_agent_pages). Run again with the same pair it finds `old` listed nowhere and does nothing."""
     try:
         old, new = str(old or "").strip(), str(new or "").strip()
         if not (_verbs.NAME_RE.fullmatch(old) and _verbs.NAME_RE.fullmatch(new)) or old.casefold() == new.casefold():
@@ -533,6 +533,8 @@ def _follow_board_rename(old: str, new: str) -> None:
     if res["board"]:
         _projects_sync_safe(force=True)
         _contacts._contact_after_agent((200, {}), "rename", old, new)
+        for why in _verbs.board_agent_pages(old, new, io=_page_io())[1]:
+            log.warning("rename %s → %s: a sub-page's agent: line was not moved: %s", old, new, why)
 
 
 _clients.ON_RENAME.append(follow_session_rename)
