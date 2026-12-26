@@ -47,6 +47,7 @@ from stackshot.model import next_rules as _nr  # noqa: E402
 from stackshot.model import said as _said  # noqa: E402
 from stackshot.model import steps as _steps  # noqa: E402
 from stackshot.core import members as _members  # noqa: E402
+from stackshot.core.nums import float_or_zero as _float
 
 CATEGORY = "next rules"
 # (epoch): part 1 of the next rules (the server makes his steps) was live; N4 reports only his steps a session ticked from then on. 2026-11-06 01:36:25 UTC, the time of the earliest commit
@@ -73,13 +74,6 @@ def num(gid: str) -> int:
 def _clip(text: Any, n: int = 70) -> str:
     t = " ".join(_steps.first_line(text).split())
     return t if len(t) <= n else t[: n - 1] + "…"
-
-
-def _float(v: Any) -> float:
-    try:
-        return float(v or 0)
-    except (TypeError, ValueError):
-        return 0.0
 
 
 ACTED_WINDOW = 24 * 3600.0      # seconds an acted entry clears his ticked steps after its own date: the pasted result and the tick that follows it belong to one piece of work, so a tick a day or more later is not covered by it

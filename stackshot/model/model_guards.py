@@ -832,7 +832,7 @@ def _words_rx() -> "re.Pattern[str]":
 
 
 def _excerpt(text: str, n: int = 80) -> str:
-    t = " ".join(str(text or "").split())
+    t = clean(text)
     return t if len(t) <= n else t[:n - 1] + "\u2026"
 
 

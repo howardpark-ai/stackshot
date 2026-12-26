@@ -58,6 +58,7 @@ from stackshot.web.page_debts import _nag, _shown_needs, _shown_ref
 from stackshot.web.tools import notes as _notes
 from stackshot.web.tools import text as _wttext
 from stackshot.web.tools.text import _lead, load_text, _READS
+from stackshot.core.text import one_line
 
 _T = load_text("get")
 
@@ -378,7 +379,7 @@ def _notice_report(nid: str) -> str:
                         + (f" (and the store holds no item {nid})" if _GID.match(nid) else ""))
     key, n = hit
     when = lambda t: _rmod.when_words(dt.datetime.fromtimestamp(float(t), _wttext.ZONE))
-    text = " ".join(str(n.get("text") or "").split())
+    text = one_line(n.get("text"))
     text = text if len(text) <= 120 else text[:119].rstrip() + "…"
     out = [f"notice {nid}: {n.get('label') or n.get('kind') or 'a notice'}", f"project: {key}", f"sender: {n.get('who') or 'unknown'}",
            f"sent: {when(n.get('ts') or 0)}", f"text: {text}"]

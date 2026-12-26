@@ -18,6 +18,7 @@ from collections import Counter
 from typing import Any
 
 from stackshot.waits import wait_list as _wl, waiting as _wt
+from stackshot.core.text import one_line
 
 FORM = ('waits=[{"kind": "anchor", "anchor": "<url>", "event": "<what is expected there>"}, {"kind": "item", "after": "<board name>#N"}], wait_mode="all", until="YYYY-MM-DD" '
         f"(kinds {' | '.join(_wl.KINDS)}; {_wl.MIN_LINES} to {_wl.MAX_LINES} lines; until is the backstop day)")
@@ -106,7 +107,7 @@ def event_phrases(spec: Any) -> list[str]:
 
 def mode_of(wait_mode: Any, stored: dict[str, Any]) -> str:
     """The mode of the list a call writes: the one it passes (all or any), else the mode of the list the item already stores, else all. ValueError for a word that is neither."""
-    m = " ".join(str(wait_mode or "").split()).lower()
+    m = one_line(wait_mode).lower()
     if m and m not in _wl.MODES:
         raise ValueError(f"wait_mode is all or any (got {m!r})")
     return m or _wl.mode(stored) or "all"

@@ -42,6 +42,7 @@ from typing import Any, Iterable
 
 from stackshot.model import progress as _progress
 from stackshot.model import steps as _steps
+from stackshot.core.text import one_line
 
 FIELD = "last_activity"
 PR_FIELD = "last_pr_event"      # the newest event on a tied pull request, whatever came after it
@@ -186,7 +187,7 @@ def pr_candidate(kind: str, n: int, ts: Any, now: float) -> dict[str, Any] | Non
 def update_signal(previous: Any, text: Any, at: Any) -> dict[str, Any] | None:
     """The `update` signal for a mover's status write: its text is the words, but only when it differs from the previous status text (compared as words, case and spacing aside). The same text again
     ("no change" said twice), a blank one and a torn time give None: that is no update. `update_signals` applies it to a save; service/writes.py stamps it."""
-    now_t, was = " ".join(str(text or "").split()), " ".join(str(previous or "").split())
+    now_t, was = one_line(text), one_line(previous)
     if not now_t or now_t.casefold() == was.casefold():
         return None
     return signal(UPDATE, at, now_t)

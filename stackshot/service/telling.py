@@ -56,6 +56,8 @@ from stackshot.router import router_live as _router_live, routing as _routing
 from stackshot.service import foryou as _fy, foryou_events as _fyev, front_turn as _front_turn, wake_route as _wake_route, writes as _writes
 from stackshot.service.store import _load, _path
 from stackshot.waits import builderless as _bl, handoff as _ho, held as _held, quiet as _frontq
+from stackshot.core import atomic as _atomic
+from stackshot.core import proc as _proc
 
 
 
@@ -683,7 +685,7 @@ def _writers_read(gid: str, since: float) -> tuple[list[tuple[str, str]], bool]:
         full = False
     try:
         p = _path(gid)
-        lg = subprocess.run(["git", "-C", str(_store.STORE), "log", f"--since={int(since)}", "--name-only", "--format=%x01%H", "--", str(p)], capture_output=True, timeout=10)
+        lg = _proc.git(_store.STORE, "log", f"--since={int(since)}", "--name-only", "--format=%x01%H", "--", str(p), timeout=10)
         if lg.returncode:
             return out, False
         want = []
@@ -696,7 +698,7 @@ def _writers_read(gid: str, since: float) -> tuple[list[tuple[str, str]], bool]:
             return out, full
         if len(want) > 60:
             full = False
-        buf = subprocess.run(["git", "-C", str(_store.STORE), "cat-file", "--batch"], input="".join(want[:60]).encode(), capture_output=True, timeout=10).stdout
+        buf = _proc.git(_store.STORE, "cat-file", "--batch", input="".join(want[:60]).encode(), timeout=10).stdout
         i = 0
         read = 0
         while i < len(buf):
@@ -1326,8 +1328,7 @@ def handback_write(d: dict[str, dict[str, Any]]) -> bool:
             return True
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_name(f".{p.name}.tmp")
-        tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, p)
+        _atomic.write_text(p, json.dumps(d, ensure_ascii=False), tmp=tmp)
         return True
     except OSError as e:
         print(f"hand-back: held lines not written: {e}", file=sys.stderr, flush=True)
@@ -1785,8 +1786,7 @@ def _named_claim(gid: str, wanted: list[str]) -> list[str]:
         while len(d) > _NAMED_KEEP:
             d.pop(next(iter(d)))
         tmp = p.with_suffix(".tmp")
-        tmp.write_text(json.dumps(d), encoding="utf-8")
-        os.replace(tmp, p)
+        _atomic.write_text(p, json.dumps(d), tmp=tmp)
     return fresh
 
 

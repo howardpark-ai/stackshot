@@ -58,7 +58,7 @@ RESTARTED = "local: restarted stackshot-puller.service"
 SKIP = {".git", ".claude", ".venv", "__pycache__", "node_modules", ".suitemap-ci", "tests", "docs"}
 tree = sorted(os.path.relpath(os.path.join(dp, f), STACK) for dp, dns, fns in os.walk(STACK) for f in fns if not SKIP & set(pathlib.Path(os.path.relpath(dp, STACK)).parts))
 with concurrent.futures.ThreadPoolExecutor(8) as pool:
-    puller = [f for f, out in zip(tree, pool.map(lambda f: flags(STACK, [f]), tree)) if "puller" in out]
+    puller = [f for f, out in zip(tree, pool.map(lambda f: flags(STACK, [f]), tree), strict=True) if "puller" in out]
 check("the walk finds the puller's files", {"stackshot/fleet/puller.py", "stackshot/core/config.py", "units/stackshot-puller.service.in"} <= set(puller), puller)
 quiet = [f for f in puller if RESTARTED not in follow(STACK, [f])]
 check("release.sh restarts the puller for every file deploy.sh restarts it for", not quiet, quiet)

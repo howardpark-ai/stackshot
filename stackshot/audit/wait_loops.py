@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import os
 import re
 import sys
 import time
@@ -38,6 +37,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import store as _cstore
 from stackshot.waits import wait_loop as _wl
 from stackshot.waits import watchers as _watch
+from stackshot.core import atomic as _atomic
 
 CATEGORY = "wait-loop"
 RECORD_FILE = "wait-loops.json"          # the pass's record: findings with their send stamps, as filing.json
@@ -137,8 +137,7 @@ def _read_json(p: Path) -> dict[str, Any]:
 def _write_json(p: Path, d: dict[str, Any]) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, p)
+    _atomic.write_text(p, json.dumps(d, ensure_ascii=False, indent=1), tmp=tmp)
 
 
 def stamps(edges: dict[tuple[str, str], str], raw: dict[str, tuple[str, tuple[str, ...], tuple[str, ...], float]], now: float, seen: dict[str, Any]) -> dict[str, float]:
@@ -221,8 +220,7 @@ def log_found(rows: list[dict[str, Any]], now: float) -> None:
             pass
         keep += [json.dumps(r, ensure_ascii=False) for r in rows]
         tmp = p.with_name(p.name + ".tmp")
-        tmp.write_text("\n".join(keep) + "\n", encoding="utf-8")
-        os.replace(tmp, p)
+        _atomic.write_text(p, "\n".join(keep) + "\n", tmp=tmp)
     except OSError as e:
         print(f"wait loops: log not kept: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
 

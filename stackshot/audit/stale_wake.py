@@ -27,13 +27,10 @@ from stackshot.audit import silence as _silence
 from stackshot.model import last_activity as _la
 from stackshot.waits import handoff as _ho
 from stackshot.waits import waiting as _wt
+from stackshot.core.nums import number_or_zero as _num
 
 FIELD = "stale_wake"
 AFTER_S = _la.BAND_BAD_S      # the quiet time past which the mover is woken: the board's "idle over 1 h" mark, strictly more than this
-
-
-def _num(v: Any) -> float:
-    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
 
 
 def record(meta: dict[str, Any] | None) -> dict[str, float]:
